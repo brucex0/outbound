@@ -70,7 +70,7 @@ private struct LoopPlannerScreen: View {
     @State private var camera: MapCameraPosition = .automatic
     @GestureState private var startDragActive = false
     @State private var draggedStart: CLLocationCoordinate2D?
-    @State private var startPinPosition: CGPoint?
+    @State private var startDragOrigin: CGPoint?
     @Environment(\.scenePhase) private var scenePhase
     @State private var needsInputFit = true
     @FocusState private var placeSearchFocused: Bool
@@ -553,7 +553,7 @@ private struct LoopPlannerScreen: View {
     }
     private func cancelStartDrag() {
         guard draggedStart != nil else { return }
-        draggedStart = nil; session.cancelChoosingPoint()
+        draggedStart = nil; startDragOrigin = nil; session.cancelChoosingPoint()
         trackStartInteraction("cancelled")
     }
     private func trackStartInteraction(_ result: String) {
@@ -605,53 +605,16 @@ private struct LoopPlannerScreen: View {
                         }
                     }
                 }
-            }
-            .onMapCameraChange(frequency: .continuous) { _ in
+                // MapKit owns placement from the coordinate, including the first
+                // layout/GPS fix. Rendering must never depend on a projection.
+                // Keep the start annotation after route annotations and lines.
                 if let start = session.start {
-                    startPinPosition = proxy.convert(start.locationCoordinate, to: .local)
+                    Annotation(String(localized: "route.planner.start", defaultValue: "Start"),
+                               coordinate: draggedStart ?? start.locationCoordinate, anchor: .center) {
+                        startPin(proxy: proxy)
+                    }.annotationTitles(.hidden)
                 }
             }
-            .onChange(of: session.start) { _, start in
-                startPinPosition = start.flatMap { proxy.convert($0.locationCoordinate, to: .local) }
-            }
-            .overlay(alignment: .topLeading) {
-                if let start = session.start,
-                   let position = draggedStart.flatMap({ proxy.convert($0, to: .local) })
-                    ?? startPinPosition ?? proxy.convert(start.locationCoordinate, to: .local) {
-                    Image(systemName: "mappin.circle.fill")
-                        .font(.largeTitle).foregroundStyle(Color.primary)
-                        .padding(4).background(OutboundPalette.surface, in: Circle())
-                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                        .accessibilityLabel(String(localized: "route.planner.start", defaultValue: "Start"))
-                        .accessibilityHint(String(localized: "route.planner.drag_start_hint", defaultValue: "Drag to change the start. Double-tap to search for a start."))
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { session.cancelChoosingPoint(); openStartSearch() }
-                        .accessibilityIdentifier("loop.start_pin")
-                        .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("loop.map.coordinates"))
-                            .updating($startDragActive) { _, active, _ in active = true }
-                            .onChanged { value in
-                                guard session.current, let point = proxy.convert(value.location, from: .local) else { return }
-                                if draggedStart == nil {
-                                    startSearchFocused = false; placeSearchFocused = false
-                                    startQuery = ""; query = ""
-                                    session.beginChoosingPoint(); showingWaypointName = false
-                                    trackStartInteraction("started")
-                                }
-                                draggedStart = point
-                            }
-                            .onEnded { value in
-                                guard draggedStart != nil, session.current,
-                                      let point = proxy.convert(value.location, from: .local) else { cancelStartDrag(); return }
-                                draggedStart = nil
-                                trackStartInteraction("completed")
-                                session.setStart(.init(latitude: point.latitude, longitude: point.longitude))
-                            })
-                        .position(position)
-                }
-            }
-            // Enclose both Map and the overlay gesture in the same coordinate
-            // space; drag locations share the origin used by MapReader .local.
-            .coordinateSpace(name: "loop.map.coordinates")
             .onChange(of: startDragActive) { _, active in
                 if !active {
                     cancelStartDrag()
@@ -669,7 +632,9 @@ private struct LoopPlannerScreen: View {
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
                 guard !startDragActive, draggedStart == nil,
                       let point = proxy.convert(tap.location, from: .local) else { return }
-                if let pin = startPinPosition, abs(tap.location.x - pin.x) <= 24, abs(tap.location.y - pin.y) <= 24 { return }
+                if let start = session.start,
+                   let pin = proxy.convert(start.locationCoordinate, to: .local),
+                   abs(tap.location.x - pin.x) <= 24, abs(tap.location.y - pin.y) <= 24 { return }
                 if session.choosingStart {
                     session.setStart(.init(latitude: point.latitude, longitude: point.longitude))
                     trackStartInteraction("map_selected")
@@ -687,6 +652,44 @@ private struct LoopPlannerScreen: View {
                 }
             })
         }
+    }
+    private func startPin(proxy: MapProxy) -> some View {
+        Image(systemName: "mappin.circle.fill")
+            .font(.largeTitle).foregroundStyle(Color.primary)
+            .padding(4).background(OutboundPalette.surface, in: Circle())
+            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            .accessibilityLabel(String(localized: "route.planner.start", defaultValue: "Start"))
+            .accessibilityHint(String(localized: "route.planner.drag_start_hint", defaultValue: "Drag to change the start. Double-tap to search for a start."))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { session.cancelChoosingPoint(); openStartSearch() }
+            .accessibilityIdentifier("loop.start_pin")
+            // Capture the map-local origin once, then use only drag translation.
+            // Annotation hosting/position changes cannot change this origin or
+            // the initial finger offset. Projection is never a render condition.
+            .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                .updating($startDragActive) { _, active, _ in active = true }
+                .onChanged { value in
+                    guard session.current, let start = session.start,
+                          let origin = startDragOrigin ?? proxy.convert(start.locationCoordinate, to: .local),
+                          let point = proxy.convert(CGPoint(x: origin.x + value.translation.width,
+                                                            y: origin.y + value.translation.height), from: .local) else { return }
+                    if draggedStart == nil {
+                        startDragOrigin = origin
+                        startSearchFocused = false; placeSearchFocused = false
+                        startQuery = ""; query = ""
+                        session.beginChoosingPoint(); showingWaypointName = false
+                        trackStartInteraction("started")
+                    }
+                    draggedStart = point
+                }
+                .onEnded { value in
+                    guard draggedStart != nil, session.current, let origin = startDragOrigin,
+                          let point = proxy.convert(CGPoint(x: origin.x + value.translation.width,
+                                                            y: origin.y + value.translation.height), from: .local) else { cancelStartDrag(); return }
+                    draggedStart = nil; startDragOrigin = nil
+                    trackStartInteraction("completed")
+                    session.setStart(.init(latitude: point.latitude, longitude: point.longitude))
+                })
     }
     private func waypointMarker(_ place: LoopPlanningPlace) -> some View {
         Button {
