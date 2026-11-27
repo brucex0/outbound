@@ -62,6 +62,27 @@ extension LoopPlanningLocationProvider {
 }
 
 nonisolated enum LoopPlanningRanking {
+    /// One comparison boundary for generated, saved, community and cached geometry.
+    /// Never connect or reanchor a route to make it satisfy a changed intent.
+    static func matchesIntent(_ candidate: LoopPlanningCandidate, request: LoopPlanningRequest) -> Bool {
+        let points = candidate.points
+        guard request.targetDistanceM.isFinite, (1000...50000).contains(request.targetDistanceM),
+              candidate.distanceM.isFinite, candidate.deviationFraction.isFinite,
+              points.count >= 3, points.count <= 100000,
+              points.allSatisfy({ LoopPlanningCacheEntry.validCoordinate(.init($0)) }),
+              LoopPlanningCacheEntry.validCoordinate(request.start),
+              LoopPlanningCacheEntry.validCoordinate(candidate.snappedStart),
+              abs(candidate.distanceM / request.targetDistanceM - 1) <= 0.1,
+              let first = points.first, let last = points.last else { return false }
+        let distance = LoopPlanningCacheEntry.distance
+        return distance(request.start, .init(first)) <= 50
+            && distance(request.start, candidate.snappedStart) <= 50
+            && distance(request.start, .init(last)) <= 50
+            && distance(.init(first), .init(last)) <= 100
+            && (request.via.map { via in
+                LoopPlanningCacheEntry.validCoordinate(via) && points.contains { distance(via, .init($0)) <= 100 }
+            } ?? true)
+    }
     static func select(_ candidates: [LoopPlanningCandidate], request: LoopPlanningRequest) -> [LoopPlanningCandidate] {
         let origin = request.start
         func distance(_ a: LoopPlanningCoordinate, _ b: LoopPlanningCoordinate) -> Double {
@@ -90,9 +111,7 @@ nonisolated enum LoopPlanningRanking {
             return result
         }
         let scored = candidates.compactMap { candidate -> (LoopPlanningCandidate, Set<String>, Double)? in
-            guard candidate.distanceM.isFinite, candidate.points.count >= 3,
-                  candidate.points.allSatisfy({ $0.latitude.isFinite && $0.longitude.isFinite && abs($0.latitude) <= 90 && abs($0.longitude) <= 180 }),
-                  abs(candidate.distanceM/request.targetDistanceM-1) <= 0.1 else { return nil }
+            guard matchesIntent(candidate, request: request) else { return nil }
             let cells = corridor(candidate.points), unique = Set(cells)
             let backtrack = 1-Double(unique.count)/Double(max(1,cells.count))
             guard backtrack < 0.45 else { return nil }

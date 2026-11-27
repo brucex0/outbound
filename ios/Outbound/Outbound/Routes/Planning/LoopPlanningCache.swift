@@ -32,7 +32,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
             && route.deviationFraction.isFinite
             && Self.distance(.init(points[0]), .init(points[points.count - 1])) <= 100
             && Self.distance(route.snappedStart, .init(points[0])) <= 50
-            && Self.distance(request.start, .init(points[0])) <= 250
+            && Self.distance(request.start, .init(points[0])) <= 50
             && (request.via.map { via in points.contains { Self.distance(via, .init($0)) <= 100 } } ?? true)
     }
     static func validCoordinate(_ p: LoopPlanningRequest.Coordinate) -> Bool {

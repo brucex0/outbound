@@ -86,7 +86,22 @@ import Foundation
         return units.distanceMeters(from: value)
     }
     var canGenerate: Bool { current && supported && start != nil && distanceM != nil && !busy && !locating && !choosingStart && !locationUnavailable }
-    func invalidate() { restoredRoute = nil; revision = UUID(); task?.cancel(); task = nil; resultsCurrent = false; busy = false; searched = false; generationUnavailable = false; rateLimited = false }
+    func invalidate(clearCandidates: Bool = true) {
+        if clearCandidates { candidates = [] }
+        restoredRoute = nil; revision = UUID(); task?.cancel(); task = nil
+        resultsCurrent = false; busy = false; searched = false; generationUnavailable = false; rateLimited = false
+    }
+    func canUse(_ candidate: LoopPlanningCandidate) -> Bool {
+        guard current, resultsCurrent, !choosingStart,
+              candidates.contains(where: { $0.id == candidate.id }) else { return false }
+        // An explicit restored attachment is independent of the workout goal.
+        if restoredRoute?.id == candidate.id { return true }
+        guard let start, let distanceM else { return false }
+        return LoopPlanningRanking.matchesIntent(candidate, request: .init(
+            start: .init(start), via: via.map(LoopPlanningRequest.Coordinate.init),
+            targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running,
+            variationSeed: 0, preference: lessClimbing ? "less_climbing" : "balanced"))
+    }
     /// Map placement is a draft: keep the committed start and usable results.
     /// Late GPS must not replace the point being adjusted.
     func beginChoosingPoint() {
@@ -162,7 +177,10 @@ import Foundation
     func generate(trigger: GenerationTrigger = .explicit, reuseExisting: Bool = false) {
         guard canGenerate, let start, let distanceM else { return }
         let request = LoopPlanningRequest(start: .init(start), via: via.map(LoopPlanningRequest.Coordinate.init), targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: Int.random(in: 0...1000000), preference: lessClimbing ? "less_climbing" : "balanced")
-        invalidate(); let token = revision; busy = true
+        // Same-intent More keeps its preview; a changed exact target or restored
+        // attachment must not retain geometry outside the current request.
+        candidates = candidates.filter { LoopPlanningRanking.matchesIntent($0, request: request) }
+        invalidate(clearCandidates: false); let token = revision; busy = true
         task = Task { [weak self] in
             guard let self else { return }
             var entries = recentResults
@@ -210,7 +228,7 @@ import Foundation
             let result = try await repository.generate(request)
             guard current, revision == token, !Task.isCancelled else { return }
             candidates = LoopPlanningRanking.select(nearby + result + fallback, request: request)
-            let successful = result.map { LoopPlanningCacheEntry(storedAt: Date(), request: request, route: $0) }.filter(\.valid)
+            let successful = result.filter { LoopPlanningRanking.matchesIntent($0, request: request) }.map { LoopPlanningCacheEntry(storedAt: Date(), request: request, route: $0) }.filter(\.valid)
             recentResults.removeAll { old in successful.contains { $0.route.id == old.route.id } }
             recentResults = Array((recentResults.filter { $0.fresh(at: Date()) } + successful).suffix(30))
             if !successful.isEmpty, let cache {

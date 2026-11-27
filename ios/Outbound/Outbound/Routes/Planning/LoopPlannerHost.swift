@@ -13,7 +13,7 @@ struct LoopPlannerHost: View {
     let onCancel: () -> Void
     var body: some View {
         LoopPlannerScreen(presentation: presentation, session: session, onUse: { candidate, number in
-            guard session.current, session.resultsCurrent, session.candidates.contains(where: { $0.id == candidate.id }) else { return false }
+            guard session.canUse(candidate) else { return false }
             let name = session.candidateTitle(candidate, number: number)
             let route = session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil } ?? PreparedRoute(id: candidate.id, name: name,
                 points: candidate.points.map { RouteCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) },
@@ -68,10 +68,11 @@ private struct LoopPlannerScreen: View {
     @State private var selectedIndex = 0
     @State private var viewportHeight = 600.0
     @State private var camera: MapCameraPosition = .automatic
-    @State private var placementCenter: CLLocationCoordinate2D?
-    @State private var cameraBeforePlacement: MapCameraPosition?
+    @GestureState private var startDragActive = false
+    @State private var draggedStart: CLLocationCoordinate2D?
+    @State private var startPinPosition: CGPoint?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var needsInputFit = true
-    @State private var mapSize = CGSize.zero
     @FocusState private var placeSearchFocused: Bool
     @FocusState private var startSearchFocused: Bool
     @State private var query = ""
@@ -251,17 +252,7 @@ private struct LoopPlannerScreen: View {
                     HStack(spacing: OutboundSpacing.compact) { distanceButton; Spacer(minLength: 0); optionsButton }
                 }
             }
-            .disabled(session.choosingStart)
-            if !session.choosingStart {
-                HStack {
-                    Button { moveStart() } label: {
-                        Text(String(localized: "route.planner.adjust_start", defaultValue: "Move start")).outboundTapTarget()
-                    }.buttonStyle(OutboundButtonStyle(.secondary))
-                        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
-                        .accessibilityIdentifier("loop.move_start")
-                    Spacer(minLength: 0)
-                }
-            }
+            .disabled(startDragActive)
             if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ScrollView { placeResults(asVia: false) }.frame(maxHeight: 240)
             }
@@ -272,6 +263,7 @@ private struct LoopPlannerScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
     }
     private func openStartSearch() {
+        session.cancelChoosingPoint()
         startSearchFocused = false
         query = startQuery
         presentation.sheet = .location
@@ -286,26 +278,32 @@ private struct LoopPlannerScreen: View {
     }
     private var comparison: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if session.choosingStart {
-                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                    Text(String(localized: "route.planner.pan_start", defaultValue: "Move the map to place the start under the pin.")).outboundTextStyle(.supporting)
-                    HStack {
-                        Button(String(localized: "Cancel")) { cancelMoveStart() }
-                            .buttonStyle(OutboundButtonStyle(.secondary))
-                            .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
-                        Button(String(localized: "route.planner.confirm_start", defaultValue: "Confirm start")) { confirmMoveStart() }
-                            .buttonStyle(OutboundButtonStyle(.primary))
-                            .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
-                            .disabled(placementCenter == nil)
-                            .accessibilityIdentifier("loop.confirm_start")
-                    }
+            if choosingMapStart {
+                HStack {
+                    Text(String(localized: "route.planner.tap_start", defaultValue: "Tap the map to choose a start.")).outboundTextStyle(.supporting)
+                    Spacer(minLength: 0)
+                    Button(String(localized: "Cancel")) { session.cancelChoosingPoint() }
+                        .buttonStyle(OutboundButtonStyle(.secondary))
+                        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
                 }
             }
-            if !session.choosingStart && !session.locating && !session.busy {
+            if !choosingMapStart && !session.locating && !session.busy {
                 comparisonStatus
             }
-            if !session.choosingStart && !session.candidates.isEmpty {
-                HStack { Spacer(minLength: 0); comparisonNavigation; Spacer(minLength: 0) }
+            if !choosingMapStart && !session.candidates.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        moreRoutesButton.fixedSize()
+                        Spacer(minLength: 0)
+                        comparisonNavigation
+                        Spacer(minLength: 0)
+                        highlightedUseButton.fixedSize()
+                    }
+                    VStack(spacing: 0) {
+                        comparisonNavigation
+                        HStack { moreRoutesButton; Spacer(minLength: 0); highlightedUseButton }
+                    }
+                }
                 TabView(selection: $selectedIndex) {
                     ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
                         ScrollView(.vertical) {
@@ -320,13 +318,6 @@ private struct LoopPlannerScreen: View {
                             .accessibilityIdentifier("loop.candidate.\(index)")
                     }
                 }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
-                ViewThatFits(in: .horizontal) {
-                    HStack { moreRoutesButton; Spacer(); highlightedUseButton }
-                    VStack(alignment: .leading, spacing: 0) {
-                        moreRoutesButton
-                        highlightedUseButton
-                    }
-                }
                 .onChange(of: selectedIndex) { _, _ in
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
                 }
@@ -345,8 +336,8 @@ private struct LoopPlannerScreen: View {
         } else if !session.supported {
             Text(String(localized: "route.planner.unsupported", defaultValue: "Loop planning is not available for this activity yet.")).font(.footnote)
         } else if session.searched && session.candidates.isEmpty {
-            Text(String(localized: "route.planner.no_results", defaultValue: "No loops found within ±10%. Try another start, distance or via place.")).font(.footnote).foregroundStyle(.secondary)
-            Button(String(localized: "route.planner.move_start", defaultValue: "Choose on map")) { moveStart() }
+            Text(String(localized: "route.planner.no_results", defaultValue: "No loops found from this start within ±10%. Move the start onto a nearby road or path, or change the distance or waypoint.")).font(.footnote).foregroundStyle(.secondary)
+            Button(String(localized: "route.planner.choose_start", defaultValue: "Choose a start")) { openStartSearch() }
         }
     }
     private var comparisonSummaryHeight: CGFloat {
@@ -370,10 +361,13 @@ private struct LoopPlannerScreen: View {
         Button { session.generate() } label: {
             compactControlLabel {
                 Text((session.resultsCurrent || session.busy || session.locating) && !session.candidates.isEmpty
-                     ? String(localized: "route.planner.new_routes", defaultValue: "More routes")
+                     ? String(localized: "route.planner.more_short", defaultValue: "More")
                      : String(localized: "route.planner.retry", defaultValue: "Try again"))
             }
         }.buttonStyle(.plain).disabled(!session.canGenerate)
+            .accessibilityLabel(!session.candidates.isEmpty
+                ? String(localized: "route.planner.new_routes", defaultValue: "More routes")
+                : String(localized: "route.planner.retry", defaultValue: "Try again"))
     }
     private func compactControlLabel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
@@ -551,29 +545,20 @@ private struct LoopPlannerScreen: View {
         }
     }
     private func moveStart() {
-        startSearchFocused = false; startQuery = ""
-        cameraBeforePlacement = camera
-        placementCenter = session.start?.locationCoordinate
-        showingWaypointName = false
-        session.beginChoosingPoint(); presentation.sheet = nil; centerOnStart()
-        trackStartPlacement("opened")
+        startSearchFocused = false; startQuery = ""; showingWaypointName = false
+        session.beginChoosingPoint(); presentation.sheet = nil
+        centerOnStart()
+        session.showToast(String(localized: "route.planner.tap_start", defaultValue: "Tap the map to choose a start."))
+        trackStartInteraction("map_opened")
     }
-    private func cancelMoveStart() {
-        session.cancelChoosingPoint()
-        if needsInputFit { fitCandidates(); needsInputFit = false }
-        else if let previous = cameraBeforePlacement { camera = previous }
-        cameraBeforePlacement = nil
-        trackStartPlacement("cancelled")
+    private func cancelStartDrag() {
+        guard draggedStart != nil else { return }
+        draggedStart = nil; session.cancelChoosingPoint()
+        trackStartInteraction("cancelled")
     }
-    private func confirmMoveStart() {
-        guard let point = placementCenter else { return }
-        cameraBeforePlacement = nil
-        session.setStart(.init(latitude: point.latitude, longitude: point.longitude))
-        trackStartPlacement("confirmed")
-    }
-    private func trackStartPlacement(_ result: String) {
+    private func trackStartInteraction(_ result: String) {
         Task { await analytics?.track(.init(.featureExposed, properties: [
-            .feature: .string("loop_planner_start_placement"), .result: .string(result)])) }
+            .feature: .string("loop_planner_start_drag"), .result: .string(result)])) }
     }
     private func centerOnStart() {
         guard let start = session.start else { return }
@@ -592,10 +577,10 @@ private struct LoopPlannerScreen: View {
         let minimum = MKMapPointsPerMeterAtLatitude(session.start?.latitude ?? 0) * 750
         camera = .rect(rect.insetBy(dx: -max(rect.width * 0.2, minimum), dy: -max(rect.height * 0.2, minimum)))
     }
+    private var choosingMapStart: Bool { session.choosingStart && !startDragActive && draggedStart == nil }
     private var map: some View {
         MapReader { proxy in
-            Map(position: $camera) {
-                if !session.choosingStart, let start = session.start { Marker(String(localized: "route.planner.start", defaultValue: "Start"), systemImage: "figure.walk", coordinate: start.locationCoordinate).tint(theme.accentColor) }
+            Map(position: $camera, interactionModes: startDragActive ? [] : .all) {
                 if let place = session.includedPlace {
                     Annotation(String(localized: "route.planner.via", defaultValue: "Waypoint"), coordinate: place.coordinate.locationCoordinate, anchor: .bottom) {
                         waypointMarker(place)
@@ -621,35 +606,73 @@ private struct LoopPlannerScreen: View {
                     }
                 }
             }
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                mapSize = size
-                if session.choosingStart, size.width > 0, size.height > 0 {
-                    placementCenter = proxy.convert(CGPoint(x: size.width / 2, y: size.height / 2), from: .local)
-                }
-            }
             .onMapCameraChange(frequency: .continuous) { _ in
-                if session.choosingStart, mapSize.width > 0, mapSize.height > 0 {
-                    // Use the actual overlay center, rather than assuming the
-                    // optical camera center matches asymmetrical safe insets.
-                    placementCenter = proxy.convert(CGPoint(x: mapSize.width / 2, y: mapSize.height / 2), from: .local)
+                if let start = session.start {
+                    startPinPosition = proxy.convert(start.locationCoordinate, to: .local)
                 }
             }
-            .overlay {
-                if session.choosingStart {
+            .onChange(of: session.start) { _, start in
+                startPinPosition = start.flatMap { proxy.convert($0.locationCoordinate, to: .local) }
+            }
+            .overlay(alignment: .topLeading) {
+                if let start = session.start,
+                   let position = draggedStart.flatMap({ proxy.convert($0, to: .local) })
+                    ?? startPinPosition ?? proxy.convert(start.locationCoordinate, to: .local) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.largeTitle).foregroundStyle(Color.primary)
                         .padding(4).background(OutboundPalette.surface, in: Circle())
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         .accessibilityLabel(String(localized: "route.planner.start", defaultValue: "Start"))
-                        .allowsHitTesting(false)
+                        .accessibilityHint(String(localized: "route.planner.drag_start_hint", defaultValue: "Drag to change the start. Double-tap to search for a start."))
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { session.cancelChoosingPoint(); openStartSearch() }
+                        .accessibilityIdentifier("loop.start_pin")
+                        .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("loop.map.coordinates"))
+                            .updating($startDragActive) { _, active, _ in active = true }
+                            .onChanged { value in
+                                guard session.current, let point = proxy.convert(value.location, from: .local) else { return }
+                                if draggedStart == nil {
+                                    startSearchFocused = false; placeSearchFocused = false
+                                    startQuery = ""; query = ""
+                                    session.beginChoosingPoint(); showingWaypointName = false
+                                    trackStartInteraction("started")
+                                }
+                                draggedStart = point
+                            }
+                            .onEnded { value in
+                                guard draggedStart != nil, session.current,
+                                      let point = proxy.convert(value.location, from: .local) else { cancelStartDrag(); return }
+                                draggedStart = nil
+                                trackStartInteraction("completed")
+                                session.setStart(.init(latitude: point.latitude, longitude: point.longitude))
+                            })
+                        .position(position)
                 }
             }
+            // Enclose both Map and the overlay gesture in the same coordinate
+            // space; drag locations share the origin used by MapReader .local.
+            .coordinateSpace(name: "loop.map.coordinates")
+            .onChange(of: startDragActive) { _, active in
+                if !active {
+                    cancelStartDrag()
+                    if session.current && !session.choosingStart && !session.busy && needsInputFit {
+                        fitCandidates(); needsInputFit = false
+                    }
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { cancelStartDrag() }
+            }
+            .onDisappear { cancelStartDrag() }
             .accessibilityIdentifier("loop.map")
             .startupUIStabilityDiagnostics("loop_map")
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                guard let point = proxy.convert(tap.location, from: .local) else { return }
+                guard !startDragActive, draggedStart == nil,
+                      let point = proxy.convert(tap.location, from: .local) else { return }
+                if let pin = startPinPosition, abs(tap.location.x - pin.x) <= 24, abs(tap.location.y - pin.y) <= 24 { return }
                 if session.choosingStart {
-                    placementCenter = point
-                    camera = .region(.init(center: point, span: camera.region?.span ?? .init(latitudeDelta: 0.015, longitudeDelta: 0.015)))
+                    session.setStart(.init(latitude: point.latitude, longitude: point.longitude))
+                    trackStartInteraction("map_selected")
                     return
                 }
                 // Annotation buttons share the map's simultaneous gesture. A
@@ -748,19 +771,20 @@ private struct LoopPlannerScreen: View {
         }
     }
     private func useButton(_ candidate: LoopPlanningCandidate) -> some View {
-        Button(String(localized: "route.detail.action.use_route", defaultValue: "Use route")) {
+        Button(String(localized: "route.planner.use_short", defaultValue: "Use")) {
             use(candidate)
         }
         .buttonStyle(OutboundButtonStyle(.primary))
         .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
         .frame(minHeight: 44)
-        .disabled(!session.current || !session.resultsCurrent)
+        .disabled(!session.canUse(candidate))
+        .accessibilityLabel(String(localized: "route.detail.action.use_route", defaultValue: "Use route"))
     }
     private func candidateTitle(_ candidate: LoopPlanningCandidate, number: Int) -> String {
         session.candidateTitle(candidate, number: number)
     }
     private func use(_ candidate: LoopPlanningCandidate) {
-        guard session.current, session.resultsCurrent,
+        guard session.canUse(candidate),
               let index = session.candidates.firstIndex(where: { $0.id == candidate.id }) else { return }
         startSearchFocused = false; placeSearchFocused = false
         let accepted = onUse(candidate, index + 1)

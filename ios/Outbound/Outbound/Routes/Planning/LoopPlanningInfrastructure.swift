@@ -62,7 +62,8 @@ struct LoopPlanningSavedRoute {
               route.routeShape == nil || route.routeShape == "loop", route.isUsableForGuidance else { return nil }
         let points = route.directedPoints.map { LoopPlanningCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
         guard let first = points.first, let last = points.last, distance(first, last) <= 100,
-              distance(first, .init(latitude: request.start.latitude, longitude: request.start.longitude)) <= 2000 else { return nil }
+              distance(first, .init(latitude: request.start.latitude, longitude: request.start.longitude)) <= 50,
+              distance(last, .init(latitude: request.start.latitude, longitude: request.start.longitude)) <= 50 else { return nil }
         if let via = request.via, !points.contains(where: { distance($0, .init(latitude: via.latitude, longitude: via.longitude)) <= 100 }) { return nil }
         let length = zip(points, points.dropFirst()).reduce(0) { $0 + distance($1.0, $1.1) }
         guard abs(length / request.targetDistanceM - 1) <= 0.1 else { return nil }
