@@ -40,7 +40,7 @@ struct RecordView: View {
     @AppStorage("auto_stop_at_goal_enabled_v1") private var autoStopAtGoalEnabled = false
     @AppStorage("watch.startWatchApp") private var startWatchApp = true
 #if DEBUG
-    @AppStorage("debug_route_test_mode") private var routeTestMode = false
+    @ObservedObject private var routeTestMode = RouteTestModeStore.shared
 #endif
     private let launchID: UUID
     private let initialIntent: SessionIntent?
@@ -116,7 +116,7 @@ struct RecordView: View {
                  autoPauseWalkingEnabled, autoPauseHikingEnabled,
                  autoStopAtGoalEnabled, startWatchApp)
 #if DEBUG
-        let _ = routeTestMode
+        let _ = routeTestMode.isEnabled
 #endif
         ActivityFlowView(
             owner: activityFlowStore,
@@ -175,7 +175,7 @@ struct RecordView: View {
     }
 
     private var flowPreferences: ActivityFlowPreferences {
-        var preferences = ActivityFlowPreferences(
+        let preferences = ActivityFlowPreferences(
             preferredSessionPageRawValue: ActivityFlowPreferences.persisted(key: "preferred_session_page_v1", defaultValue: SessionPage.map.rawValue),
             isVoiceGuideEnabled: ActivityFlowPreferences.persisted(key: "voice_guide_enabled_v1", defaultValue: true),
             isAICoachEnabled: ActivityFlowPreferences.persisted(key: "ai_coach_enabled_v1", defaultValue: true),
@@ -186,9 +186,6 @@ struct RecordView: View {
             autoStopAtGoalEnabled: ActivityFlowPreferences.persisted(key: "auto_stop_at_goal_enabled_v1", defaultValue: false),
             startWatchApp: ActivityFlowPreferences.persisted(key: "watch.startWatchApp", defaultValue: true)
         )
-#if DEBUG
-        preferences.routeTestMode = ActivityFlowPreferences.persisted(key: "debug_route_test_mode", defaultValue: false)
-#endif
         return preferences
     }
 }

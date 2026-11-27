@@ -14,9 +14,6 @@ struct ActivityFlowPreferences {
     let autoPauseHikingEnabled: ActivityFlowPreference<Bool>
     let autoStopAtGoalEnabled: ActivityFlowPreference<Bool>
     let startWatchApp: ActivityFlowPreference<Bool>
-#if DEBUG
-    var routeTestMode: ActivityFlowPreference<Bool> = .init(key: "debug_route_test_mode", defaultValue: false, store: .standard)
-#endif
 }
 
 /// A live storage accessor, deliberately independent of SwiftUI Binding's

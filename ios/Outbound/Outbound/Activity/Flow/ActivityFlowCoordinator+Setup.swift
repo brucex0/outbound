@@ -737,9 +737,6 @@ extension ActivityFlowCoordinator {
     }
 
     func removeSelectedRoute(_ route: PreparedRoute) {
-#if DEBUG
-        self.isRunSimulationEnabled = false
-#endif
         self.applyRoute(nil)
         self.track(.init(.routeRemoved, properties: [.sourceType: .string(route.source.rawValue)]))
     }
@@ -816,6 +813,7 @@ extension ActivityFlowCoordinator {
             showSetupToast(String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again.")); return
         }
 #if DEBUG
+        if route == nil { self.routeTestMode = false }
         self.isRunSimulationEnabled = route != nil && self.routeTestMode
 #endif
         let currentIntent = self.setup.plannedIntent ?? .freestyleRun

@@ -249,6 +249,7 @@ extension ActivityFlowCoordinator {
         self.dependencies.phoneWorkoutCoordinator.clearCompletedSession()
         self.recorder.clearCompletedSession()
 #if DEBUG
+        self.routeTestMode = false
         self.isRunSimulationEnabled = false
 #endif
     }

@@ -17,7 +17,7 @@ struct CommunityRouteLibraryView: View {
     @EnvironmentObject private var authStore: AuthStore
     @StateObject private var locator = RouteDiscoveryLocator()
 #if DEBUG
-    @AppStorage("debug_route_test_mode") private var routeTestMode = false
+    @ObservedObject private var routeTestMode = RouteTestModeStore.shared
 #endif
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     var allowsPlanner = true
@@ -93,8 +93,8 @@ struct CommunityRouteLibraryView: View {
         List {
 #if DEBUG
             Section {
-                Toggle(String(localized: "route.library.test_mode", defaultValue: "Test Mode"), isOn: $routeTestMode)
-                    .onChange(of: routeTestMode) { _, enabled in
+                Toggle(String(localized: "route.library.test_mode", defaultValue: "Test Mode"), isOn: $routeTestMode.isEnabled)
+                    .onChange(of: routeTestMode.isEnabled) { _, enabled in
                         Task {
                             await analyticsManager?.track(.init(.activityConfigurationChanged, properties: [
                                 .changeType: .string("route_test_mode"),

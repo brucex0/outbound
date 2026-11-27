@@ -413,8 +413,11 @@ final class ActivityFlowCoordinator: ObservableObject {
 #if DEBUG
 
     var routeTestMode: Bool {
-        get { preferences.routeTestMode.wrappedValue }
-        set { setPreference(preferences.routeTestMode, to: newValue) }
+        get { RouteTestModeStore.shared.isEnabled }
+        set {
+            objectWillChange.send()
+            RouteTestModeStore.shared.isEnabled = newValue
+        }
     }
 #endif
 
