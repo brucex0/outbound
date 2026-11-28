@@ -228,6 +228,16 @@ extension ActivityFlowView {
 
     var moreSetupSheet: some View {
         List {
+            if model.isSetupPauseAtGoalAvailable {
+                Toggle(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), isOn: Binding(
+                    get: { model.autoStopAtGoalEnabled },
+                    set: { enabled in
+                        guard enabled != model.autoStopAtGoalEnabled else { return }
+                        model.toggleSetupPauseAtGoal()
+                    }
+                ))
+                .accessibilityIdentifier("activity.more.pause_at_goal")
+            }
 #if DEBUG
             Section(String(localized: "run.simulation.testing.section", defaultValue: "Testing")) {
                 Toggle(isOn: Binding(
