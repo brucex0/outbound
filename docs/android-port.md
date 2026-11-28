@@ -249,7 +249,7 @@ Gate:
 
 Deliverables:
 
-- Foreground recording service, map/camera modes, countdown, goals, structured workouts, GPS filtering, elevation, pause segments, live metrics, photo capture, active-session journal, finish reflection, discard confirmation, and local save. Launch state carries the optional `With dog` companion context through the journal, saved activities, and upload/restore; see `docs/dog-companion-activities.md`.
+- Foreground recording service, map/camera modes, countdown, goals, structured workouts, GPS filtering, elevation, pause segments, live metrics, photo capture, active-session journal, finish reflection, discard confirmation, and local save. Today More and standalone setup share Pause at goal for explicit Distance/Time/Calories (including indoor), off by default; live overrides remain session-only. Goal editors retain target editing and the goal card passively indicates enabled pause. Motion auto-pause is internal, with per-sport defaults and indoor/simulation exclusions; obsolete customization is ignored on fresh starts and recovery. See `activity-launch-live-ux.md`. Launch state carries the optional `With dog` companion context through the journal, saved activities, and upload/restore; see `docs/dog-companion-activities.md`.
 - Notification-channel and permission flows needed for recording.
 - Battery, thermal, storage, lifecycle, and process-death handling.
 

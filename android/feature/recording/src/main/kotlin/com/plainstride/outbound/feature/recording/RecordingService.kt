@@ -77,10 +77,6 @@ class RecordingService : Service() {
                     commandId = commandId,
                     accountId = intent.requireStringExtra(EXTRA_ACCOUNT_ID),
                     activityKind = intent.activityKindExtra(),
-                    autoPauseEnabled = intent.getBooleanExtra(
-                        EXTRA_AUTO_PAUSE_ENABLED,
-                        AutoPauseDefaults.enabled(intent.activityKindExtra()),
-                    ),
                     movingTimeDetectionEnabled = intent.getBooleanExtra(EXTRA_MOVING_TIME_DETECTION_ENABLED, true),
                     sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: UUID.randomUUID().toString(),
                     companionType = intent.getStringExtra(EXTRA_COMPANION_TYPE)?.let { raw ->
@@ -95,7 +91,6 @@ class RecordingService : Service() {
                 ACTION_RECOVER -> coordinator.recover(intent.requireStringExtra(EXTRA_ACCOUNT_ID), commandId)
                 ACTION_LIVE_OPTIONS -> coordinator.updateLiveOptions(
                     commandId,
-                    if (intent.hasExtra("live_auto_pause")) intent.getBooleanExtra("live_auto_pause", false) else null,
                     if (intent.hasExtra("live_voice")) intent.getBooleanExtra("live_voice", false) else null,
                     if (intent.hasExtra("live_goal")) intent.getBooleanExtra("live_goal", false) else null,
                     if (intent.hasExtra("live_goal_handled")) intent.getBooleanExtra("live_goal_handled", false) else null,
@@ -211,7 +206,6 @@ class RecordingService : Service() {
         private const val EXTRA_ACCOUNT_ID = "recording.account_id"
         private const val EXTRA_SESSION_ID = "recording.session_id"
         private const val EXTRA_ACTIVITY_KIND = "recording.activity_kind"
-        private const val EXTRA_AUTO_PAUSE_ENABLED = "recording.auto_pause_enabled"
         private const val EXTRA_MOVING_TIME_DETECTION_ENABLED = "recording.moving_time_detection_enabled"
         private const val EXTRA_PERMISSION = "recording.permission"
         private const val EXTRA_COMPANION_TYPE = "recording.companion_type"
@@ -234,7 +228,6 @@ class RecordingService : Service() {
             permission: LocationPermissionState,
             commandId: String = UUID.randomUUID().toString(),
             sessionId: String = UUID.randomUUID().toString(),
-            autoPauseEnabled: Boolean = AutoPauseDefaults.enabled(activityKind),
             movingTimeDetectionEnabled: Boolean = true,
             companionType: ActivityCompanionType? = null,
             simulatedRun: Boolean = false,
@@ -247,7 +240,6 @@ class RecordingService : Service() {
             putExtra(EXTRA_ACTIVITY_KIND, activityKind.name)
             putExtra(EXTRA_PERMISSION, permission.name)
             putExtra(EXTRA_SESSION_ID, sessionId)
-            putExtra(EXTRA_AUTO_PAUSE_ENABLED, autoPauseEnabled)
             putExtra(EXTRA_MOVING_TIME_DETECTION_ENABLED, movingTimeDetectionEnabled)
             companionType?.let { putExtra(EXTRA_COMPANION_TYPE, it.name) }
             if (simulatedRun && BuildConfig.DEBUG) {
@@ -267,9 +259,8 @@ class RecordingService : Service() {
         }
 
         private const val ACTION_LIVE_OPTIONS = "recording.live_options"
-        fun updateLiveOptions(context: Context, commandId: String, autoPause: Boolean?, voice: Boolean?, goal: Boolean?, handled: Boolean?, aiCoach: Boolean? = null) =
+        fun updateLiveOptions(context: Context, commandId: String, voice: Boolean?, goal: Boolean?, handled: Boolean?, aiCoach: Boolean? = null) =
             dispatch(context, ACTION_LIVE_OPTIONS, commandId) {
-                autoPause?.let { putExtra("live_auto_pause", it) }
                 voice?.let { putExtra("live_voice", it) }
                 aiCoach?.let { putExtra("live_ai_coach", it) }
                 goal?.let { putExtra("live_goal", it) }

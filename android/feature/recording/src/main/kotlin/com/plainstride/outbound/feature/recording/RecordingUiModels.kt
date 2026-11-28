@@ -43,6 +43,7 @@ enum class RecordingGoalType { FREESTYLE, DISTANCE, TIME, CALORIES, WORKOUT }
     val activityKind: ActivityKind = ActivityKind.RUNNING,
     val title: String? = null,
     val goal: RecordingGoal = RecordingGoal(),
+    val manualGoalMode: RecordingGoalType? = null,
     val workoutSteps: List<StructuredWorkoutStep> = emptyList(),
     val guideInstructions: com.plainstride.outbound.core.model.GuideInstructions? = null,
     val entrySource: String = "quick_start",
@@ -66,13 +67,22 @@ enum class RecordingGoalType { FREESTYLE, DISTANCE, TIME, CALORIES, WORKOUT }
     val indoor: Boolean = false,
     val voiceGuideEnabled: Boolean = true,
     val aiCoachEnabled: Boolean = true,
-    val autoPauseEnabled: Boolean? = null,
     val autoStopAtGoal: Boolean? = null,
     val startImmediately: Boolean = false,
     val companionType: ActivityCompanionType? = null,
     val activityEventId: String? = null,
     val activityEventTitle: String? = null,
 )
+
+internal val RecordingLaunchConfiguration.supportsPauseAtGoal: Boolean
+    get() {
+        if (raceIntent != null) return false
+        val explicitGoals = setOf(RecordingGoalType.DISTANCE, RecordingGoalType.TIME, RecordingGoalType.CALORIES)
+        // Today retains its curated selection while switching modes; its ID alone cannot
+        // determine whether the current launch is an explicit manual goal.
+        return manualGoalMode?.let { it in explicitGoals }
+            ?: (plannedWorkoutId == null && standaloneWorkoutId == null && goal.type in explicitGoals)
+    }
 
 enum class RecordingSurfaceMode { MAP, CAMERA }
 

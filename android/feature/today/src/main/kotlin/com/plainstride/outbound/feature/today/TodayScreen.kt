@@ -6,7 +6,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +51,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.VolumeOff
@@ -578,6 +576,14 @@ fun TodayScreen(
 
     var editingGoal by rememberSaveable { mutableStateOf(false) }
     var autoStopAtGoal by rememberSaveable { mutableStateOf(displayPreferences.getBoolean("auto_stop_at_goal", false)) }
+    DisposableEffect(displayPreferences) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
+            if (key == "auto_stop_at_goal") autoStopAtGoal = preferences.getBoolean(key, false)
+        }
+        displayPreferences.registerOnSharedPreferenceChangeListener(listener)
+        autoStopAtGoal = displayPreferences.getBoolean("auto_stop_at_goal", false)
+        onDispose { displayPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var overflowExpanded by rememberSaveable { mutableStateOf(false) }
     var handledStartRequest by rememberSaveable { mutableStateOf(startRequest) }
     var mapOverlayBottomPadding by remember { mutableStateOf(0.dp) }
@@ -801,6 +807,7 @@ fun TodayScreen(
                 indoor = indoor,
                 voiceGuideEnabled = voiceGuideEnabled,
                 aiCoachEnabled = aiCoachEnabled,
+                autoStopAtGoal = autoStopAtGoal,
                 companionType = companionType,
                 onActivityChoice = {
                     if (it == TodayActivityChoice.PLANNED && activePlan == null) {
@@ -827,6 +834,11 @@ fun TodayScreen(
                 onIndoorChanged = { indoor = it; onLaunchConfigurationChanged("environment", if (it) "indoor" else "outdoor") },
                 onVoiceGuideChanged = { voiceGuideEnabled = it; audioPreferences.voiceEnabled = it; onLaunchConfigurationChanged("voice_guide", if (it) "enabled" else "disabled") },
                 onAICoachChanged = { aiCoachEnabled = it; audioPreferences.aiCoachEnabled = it; onLaunchConfigurationChanged("ai_coach", if (it) "enabled" else "disabled") },
+                onAutoStopAtGoalChanged = { enabled ->
+                    autoStopAtGoal = enabled
+                    displayPreferences.edit().putBoolean("auto_stop_at_goal", enabled).apply()
+                    onLaunchConfigurationChanged("auto_stop_at_goal", if (enabled) "enabled" else "disabled")
+                },
                 onCompanionChanged = { enabled ->
                     companionType = if (enabled) com.plainstride.outbound.core.model.activity.ActivityCompanionType.dog else null
                     onLaunchConfigurationChanged("companion", if (enabled) "on" else "off")
@@ -956,12 +968,7 @@ fun TodayScreen(
             onLaunchConfigurationChanged("curated_workout", "selected")
         },
     )
-    if (editingGoal) GoalValueDialog(goalChoice, distanceMeters, durationSeconds, calories, autoStopAtGoal, { editingGoal = false },
-        { enabled ->
-            autoStopAtGoal = enabled
-            displayPreferences.edit().putBoolean("auto_stop_at_goal", enabled).apply()
-            onLaunchConfigurationChanged("auto_stop_at_goal", if (enabled) "enabled" else "disabled")
-        },
+    if (editingGoal) GoalValueDialog(goalChoice, distanceMeters, durationSeconds, calories, { editingGoal = false },
         { distanceMeters = it; saveManualDraft(); editingGoal = false; onLaunchConfigurationChanged("goal_value", "preset") },
         { durationSeconds = it; saveManualDraft(); editingGoal = false; onLaunchConfigurationChanged("goal_value", "preset") },
         { calories = it; saveManualDraft(); editingGoal = false; onLaunchConfigurationChanged("goal_value", "preset") })
@@ -1334,21 +1341,14 @@ private fun ManualGoalCard(goal: TodayGoalChoice, racePlan: TodayRacePlan?, unit
 }
 
 @Composable
-private fun GoalValueDialog(goal: TodayGoalChoice, distanceMeters: Double, durationSeconds: Long, calories: Int, autoStopAtGoal: Boolean, onDismiss: () -> Unit, onAutoStopAtGoalChanged: (Boolean) -> Unit, onDistance: (Double) -> Unit, onTime: (Long) -> Unit, onCalories: (Int) -> Unit) {
+private fun GoalValueDialog(goal: TodayGoalChoice, distanceMeters: Double, durationSeconds: Long, calories: Int, onDismiss: () -> Unit, onDistance: (Double) -> Unit, onTime: (Long) -> Unit, onCalories: (Int) -> Unit) {
     var customValue by rememberSaveable(goal) { mutableStateOf("") }
     AlertDialog(onDismissRequest = onDismiss, title = {
-        Row(
-            // Own the full touch target so taps around the visual checkbox toggle exactly once.
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                value = autoStopAtGoal,
-                role = Role.Checkbox,
-                onValueChange = onAutoStopAtGoalChanged,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.today_stop_at_goal), modifier = Modifier.weight(1f))
-            Checkbox(checked = autoStopAtGoal, onCheckedChange = null)
-        }
+        Text(stringResource(when (goal) {
+            TodayGoalChoice.DISTANCE -> R.string.today_distance
+            TodayGoalChoice.TIME -> R.string.today_time
+            else -> R.string.today_calories
+        }))
     }, text = {
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1371,7 +1371,6 @@ private fun GoalValueDialog(goal: TodayGoalChoice, distanceMeters: Double, durat
         TextButton(
             onClick = {
                 if (customValue.isBlank()) {
-                    // Pause at goal is persisted when toggled, independently of target edits, like iOS.
                     onDismiss()
                 } else {
                     when (goal) {
@@ -1564,12 +1563,14 @@ private fun ActivityLaunchDock(
     indoor: Boolean,
     voiceGuideEnabled: Boolean,
     aiCoachEnabled: Boolean,
+    autoStopAtGoal: Boolean,
     companionType: com.plainstride.outbound.core.model.activity.ActivityCompanionType?,
     onActivityChoice: (TodayActivityChoice) -> Unit,
     onGoalChoice: (TodayGoalChoice) -> Unit,
     onIndoorChanged: (Boolean) -> Unit,
     onVoiceGuideChanged: (Boolean) -> Unit,
     onAICoachChanged: (Boolean) -> Unit,
+    onAutoStopAtGoalChanged: (Boolean) -> Unit,
     onCompanionChanged: (Boolean) -> Unit,
     onReturnToSession: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -1607,6 +1608,9 @@ private fun ActivityLaunchDock(
                             Icon(Icons.Default.MoreVert, stringResource(R.string.today_more), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                         }
                         DropdownMenu(settingsExpanded, { settingsExpanded = false }) {
+                            if (activityChoice != TodayActivityChoice.PLANNED && goalChoice in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES)) {
+                                UtilityButton(stringResource(R.string.today_stop_at_goal), { onAutoStopAtGoalChanged(!autoStopAtGoal) }, autoStopAtGoal, true, wrapLabel = true)
+                            }
                             TodayShoePicker(shoes, selectedShoeId, onSelectShoe, onAddShoe)
                             if (activityChoice.isCompanionEligible(suggestion)) {
                                 UtilityButton(stringResource(R.string.today_companion_dog_title), { onCompanionChanged(companionType == null) }, companionType != null)
@@ -1726,7 +1730,7 @@ private fun GoalPill(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun UtilityButton(label: String, onClick: () -> Unit, selected: Boolean = false, toggle: Boolean = false) {
+private fun UtilityButton(label: String, onClick: () -> Unit, selected: Boolean = false, toggle: Boolean = false, wrapLabel: Boolean = false) {
     Surface(
         onClick = onClick,
         modifier = Modifier.heightIn(min = 48.dp).semantics {
@@ -1743,7 +1747,7 @@ private fun UtilityButton(label: String, onClick: () -> Unit, selected: Boolean 
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
+            maxLines = if (wrapLabel) Int.MAX_VALUE else 1,
         )
     }
 }

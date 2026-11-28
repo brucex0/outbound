@@ -246,14 +246,12 @@ class RecordingViewModel @Inject constructor(
         // Restore only the immutable launch belonging to this account's exact active session.
         // A fresh setup never inherits a route or goal from a previous recording.
         val base = restored ?: configuration
-        val autoPauseEnabled = context.getSharedPreferences(LAUNCH_PREFERENCES, Context.MODE_PRIVATE)
-            .getBoolean(autoPauseKey(base.activityKind), AutoPauseDefaults.enabled(base.activityKind))
         val audioPreferences = com.plainstride.outbound.core.model.activity.ActivityAudioPreferences(context)
         val effective = base.copy(
             voiceGuideEnabled = audioPreferences.voiceEnabled,
             aiCoachEnabled = audioPreferences.aiCoachEnabled,
-            autoPauseEnabled = autoPauseEnabled,
-            autoStopAtGoal = configuration.autoStopAtGoal ?: base.autoStopAtGoal,
+            autoStopAtGoal = base.supportsPauseAtGoal && (if (restored != null) base.autoStopAtGoal == true else
+                configuration.autoStopAtGoal ?: context.getSharedPreferences("today_display", Context.MODE_PRIVATE).getBoolean("auto_stop_at_goal", false)),
             // This is a navigation-time decision from Today, not a persisted setup preference.
             startImmediately = configuration.startImmediately,
             simulatedRunEnabled = BuildConfig.DEBUG && if (base.followedRoute != null) RouteTestMode.enabled else base.simulatedRunEnabled,
@@ -325,7 +323,6 @@ class RecordingViewModel @Inject constructor(
             launch.activityKind,
             permission,
             newCommandId(),
-            autoPauseEnabled = launch.autoPauseEnabled ?: AutoPauseDefaults.enabled(launch.activityKind),
             movingTimeDetectionEnabled = !launch.indoor,
             companionType = launch.companionType,
             simulatedRun = BuildConfig.DEBUG && launch.simulatedRunEnabled,
@@ -339,7 +336,7 @@ class RecordingViewModel @Inject constructor(
             AnalyticsProperty.GroupRunEnabled to startedWithGroup,
             AnalyticsProperty.VoiceGuideEnabled to launch.voiceGuideEnabled,
             AnalyticsProperty.AICoachEnabled to (launch.activityKind == ActivityKind.RUNNING && launch.aiCoachEnabled),
-            AnalyticsProperty.AutoPauseEnabled to (launch.autoPauseEnabled ?: AutoPauseDefaults.enabled(launch.activityKind)),
+            AnalyticsProperty.AutoPauseEnabled to (!launch.indoor && AutoPauseDefaults.enabled(launch.activityKind)),
             AnalyticsProperty.AutoStopAtGoal to (launch.autoStopAtGoal ?: false),
             AnalyticsProperty.DogCompanionEnabled to (launch.companionType != null),
             AnalyticsProperty.UnitSystem to presentationUnitSystem.name,
@@ -352,14 +349,14 @@ class RecordingViewModel @Inject constructor(
         client.recover(accountId, permission, newCommandId())
     }
     fun updatePermission(permission: LocationPermissionState) = client.updatePermission(permission)
-    fun setAutoPauseEnabled(enabled: Boolean) {
+    fun setPauseAtGoalEnabled(enabled: Boolean) {
         val current = mutableState.value.launch
-        if (current.activityKind !in AUTO_PAUSE_ACTIVITY_KINDS) return
-        context.getSharedPreferences(LAUNCH_PREFERENCES, Context.MODE_PRIVATE)
-            .edit().putBoolean(autoPauseKey(current.activityKind), enabled).apply()
-        mutableState.value = mutableState.value.copy(launch = current.copy(autoPauseEnabled = enabled))
+        if (!current.supportsPauseAtGoal) return
+        context.getSharedPreferences("today_display", Context.MODE_PRIVATE)
+            .edit().putBoolean("auto_stop_at_goal", enabled).apply()
+        mutableState.value = mutableState.value.copy(launch = current.copy(autoStopAtGoal = enabled))
         analytics.record(AnalyticsEvent("activity_configuration_changed", mapOf(
-            AnalyticsProperty.ChangeType to "auto_pause",
+            AnalyticsProperty.ChangeType to "auto_stop_at_goal",
             AnalyticsProperty.SelectionType to if (enabled) "enabled" else "disabled",
             AnalyticsProperty.ActivityType to current.activityKind.name.lowercase(),
         )))
@@ -368,7 +365,6 @@ class RecordingViewModel @Inject constructor(
         if (option == "ai_coach") com.plainstride.outbound.core.model.activity.ActivityAudioPreferences(context).aiCoachEnabled = enabled
         if (option == "voice_guide" && !enabled) voice.stopSpeech()
         client.updateLiveOptions(newCommandId(),
-            autoPause = enabled.takeIf { option == "auto_pause" },
             voice = enabled.takeIf { option == "voice_guide" },
             aiCoach = enabled.takeIf { option == "ai_coach" },
             goal = enabled.takeIf { option == "auto_stop_at_goal" },
@@ -1047,8 +1043,6 @@ class RecordingViewModel @Inject constructor(
     }
     private companion object {
         const val TAG = "RecordingStart"
-        val AUTO_PAUSE_ACTIVITY_KINDS = setOf(ActivityKind.RUNNING, ActivityKind.CYCLING, ActivityKind.WALKING, ActivityKind.HIKING)
-        fun autoPauseKey(activityKind: ActivityKind) = "auto_pause_enabled_${activityKind.name.lowercase()}"
         const val LAUNCH_PREFERENCES = "recording_launch"
         const val LAUNCH_KEY = "active"
     }

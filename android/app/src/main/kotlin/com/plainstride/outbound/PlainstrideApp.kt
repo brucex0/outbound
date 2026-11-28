@@ -1835,6 +1835,11 @@ private fun TodayManualLaunch.toRecordingLaunch(defaultGearId: String?, athleteR
             com.plainstride.outbound.feature.recording.RecordingRaceIntent(it.distanceMeters, "target_time", it.goalTimeSeconds, it.targetPaceSecondsPerKilometer, it.pacingStrategy, it.recommendationSource)
         },
         goal = recordingGoal,
+        manualGoalMode = when (goal) {
+            TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES -> recordingGoal.type
+            TodayGoalChoice.CURATED -> RecordingGoalType.WORKOUT
+            else -> RecordingGoalType.FREESTYLE
+        },
         workoutGuideline = raceGuideline.takeIf { goal == TodayGoalChoice.RACE },
         workoutSteps = workout?.steps?.map {
             StructuredWorkoutStep(

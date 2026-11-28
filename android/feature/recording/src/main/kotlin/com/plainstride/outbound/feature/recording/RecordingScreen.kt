@@ -601,6 +601,7 @@ fun RecordingRoute(
         ui.launch.goal,
         weightKilograms,
     ) {
+        if (!ui.launch.supportsPauseAtGoal) return@LaunchedEffect
         if ((snapshot.livePauseAtGoalEnabled ?: ui.launch.autoStopAtGoal) != true || snapshot.goalPauseHandled || snapshot.status != RecordingStatus.ACTIVE) return@LaunchedEffect
         val goal = ui.launch.goal
         val reached = when (goal.type) {
@@ -776,7 +777,7 @@ fun RecordingRoute(
                 cheerSelectedCount = cheerSelectedCount,
                 onExit = onExit,
                 onSimulationChanged = viewModel::configureSimulatedRun,
-                onAutoPauseChanged = viewModel::setAutoPauseEnabled,
+                onPauseAtGoalChanged = viewModel::setPauseAtGoalEnabled,
             )
         }
     }
@@ -915,7 +916,7 @@ private fun ActivitySetupScreen(
     cheerSelectedCount: Int,
     onExit: () -> Unit,
     onSimulationChanged: (Boolean) -> Unit,
-    onAutoPauseChanged: (Boolean) -> Unit,
+    onPauseAtGoalChanged: (Boolean) -> Unit,
 ) {
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { padding ->
         LazyColumn(
@@ -952,9 +953,9 @@ private fun ActivitySetupScreen(
                 item { Text(stringResource(R.string.recording_workout_plan), style = MaterialTheme.typography.titleMedium) }
                 itemsIndexed(configuration.workoutSteps) { index, step -> WorkoutStepRow(index, step) }
             }
-            if (configuration.activityKind in setOf(ActivityKind.RUNNING, ActivityKind.CYCLING, ActivityKind.WALKING, ActivityKind.HIKING)) {
+            if (configuration.supportsPauseAtGoal) {
                 item {
-                    val autoPauseLabel = stringResource(R.string.auto_pause)
+                    val pauseAtGoalLabel = stringResource(R.string.live_pause_at_goal)
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                         Row(
                             Modifier.fillMaxWidth().padding(16.dp),
@@ -962,13 +963,12 @@ private fun ActivitySetupScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(stringResource(R.string.auto_pause), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(stringResource(R.string.auto_pause_detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(pauseAtGoalLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             }
                             Switch(
-                                checked = configuration.autoPauseEnabled ?: AutoPauseDefaults.enabled(configuration.activityKind),
-                                onCheckedChange = onAutoPauseChanged,
-                                modifier = Modifier.semantics { contentDescription = autoPauseLabel },
+                                checked = configuration.autoStopAtGoal == true,
+                                onCheckedChange = onPauseAtGoalChanged,
+                                modifier = Modifier.semantics { contentDescription = pauseAtGoalLabel },
                             )
                         }
                     }
@@ -2377,8 +2377,7 @@ internal fun LiveWorkoutOptions(
                 option(stringResource(R.string.live_ai_coach), snapshot.liveAICoachEnabled ?: launch.aiCoachEnabled, "ai_coach")
                 Text(stringResource(R.string.live_ai_coach_detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            option(stringResource(R.string.live_auto_pause), snapshot.autoPauseEnabled ?: AutoPauseDefaults.enabled(snapshot.activityKind), "auto_pause")
-            if (launch.goal.type in setOf(RecordingGoalType.DISTANCE, RecordingGoalType.TIME, RecordingGoalType.CALORIES)) {
+            if (launch.supportsPauseAtGoal) {
                 val energy = WorkoutCalorieEstimator.liveEnergyKilocalories(snapshot.activityKind.toActivityType(), snapshot.distanceMeters, snapshot.elapsedSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), snapshot.elevationGainMeters, weightKilograms)
                 val reached = (goalProgress(snapshot, launch.goal, energy) ?: 0f) >= 1f
                 option(stringResource(R.string.live_pause_at_goal), snapshot.livePauseAtGoalEnabled ?: (launch.autoStopAtGoal == true), "auto_stop_at_goal", reached)

@@ -7,7 +7,7 @@ import kotlin.math.*
 @Serializable
 data class MovingTimeTracker(
     val stoppedSeconds: Long = 0,
-    private val enabled: Boolean = true,
+    val enabled: Boolean = true,
     private val candidateSeconds: Long = 0,
     private val lastActiveSeconds: Long? = null,
     private val anchor: MovingTimePosition? = null,

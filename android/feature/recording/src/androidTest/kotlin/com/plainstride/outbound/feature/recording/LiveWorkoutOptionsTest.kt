@@ -26,14 +26,13 @@ class LiveWorkoutOptionsTest {
                 LiveWorkoutOptions(snapshot.value, original, 70.0, { sharingOpened = true }, 0) { option, enabled, _ ->
                     snapshot.value = when (option) {
                         "voice_guide" -> snapshot.value.copy(liveVoiceGuideEnabled = enabled)
-                        "auto_pause" -> snapshot.value.copy(autoPauseEnabled = enabled)
                         else -> snapshot.value.copy(livePauseAtGoalEnabled = enabled)
                     }
                 }
             }
         }
         ui.onNodeWithContentDescription(label(R.string.live_voice_guide)).assertIsOn().performClick().assertIsOff()
-        ui.onNodeWithContentDescription(label(R.string.live_auto_pause)).assertIsOn().performClick().assertIsOff()
+        ui.onNodeWithContentDescription(label(R.string.live_auto_pause)).assertDoesNotExist()
         ui.onNodeWithContentDescription(label(R.string.live_pause_at_goal)).assertIsOff().performClick().assertIsOn()
         ui.onNodeWithText(label(R.string.recording_cheer_on)).performClick()
         ui.runOnIdle { assertTrue(sharingOpened); assertEquals(RecordingStatus.ACTIVE, snapshot.value.status); assertTrue(original.voiceGuideEnabled); assertEquals(false, original.autoStopAtGoal) }

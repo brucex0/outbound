@@ -96,6 +96,7 @@ class RecordingCoordinator internal constructor(
         _snapshot.value = recovered.copy(
             status = if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
             autoPaused = false,
+            autoPauseEnabled = recovered.movingTimeTracker.enabled && AutoPauseDefaults.enabled(recovered.activityKind),
             revision = entity.revision,
             recordedAtEpochMilliseconds = if (recovered.status == RecordingStatus.AWAITING_SAVE) recovered.recordedAtEpochMilliseconds else clock.utcMillis(),
             recovered = true,
@@ -113,7 +114,6 @@ class RecordingCoordinator internal constructor(
         commandId: String,
         accountId: String,
         activityKind: ActivityKind,
-        autoPauseEnabled: Boolean = AutoPauseDefaults.enabled(activityKind),
         movingTimeDetectionEnabled: Boolean = true,
         sessionId: String = UUID.randomUUID().toString(),
         companionType: ActivityCompanionType? = null,
@@ -135,6 +135,7 @@ class RecordingCoordinator internal constructor(
                 _snapshot.value = recovered.copy(
                     status = if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
                     autoPaused = false,
+                    autoPauseEnabled = recovered.movingTimeTracker.enabled && AutoPauseDefaults.enabled(recovered.activityKind),
                     revision = existing.revision,
                     recordedAtEpochMilliseconds = clock.utcMillis(),
                     recovered = true,
@@ -170,7 +171,7 @@ class RecordingCoordinator internal constructor(
             accountId = accountId,
             activityKind = activityKind,
             status = RecordingStatus.ACTIVE,
-            autoPauseEnabled = autoPauseEnabled,
+            autoPauseEnabled = movingTimeDetectionEnabled && AutoPauseDefaults.enabled(activityKind),
             movingTimeTracker = MovingTimeTracker(enabled = movingTimeDetectionEnabled),
             revision = 1,
             startedAtEpochMilliseconds = nowUtc,
@@ -197,7 +198,7 @@ class RecordingCoordinator internal constructor(
                 name = "activity_recording_started",
                 properties = mapOf(
                     AnalyticsProperty.ActivityType to activityKind.name.lowercase(),
-                    AnalyticsProperty.AutoPauseEnabled to autoPauseEnabled,
+                    AnalyticsProperty.AutoPauseEnabled to (_snapshot.value.autoPauseEnabled == true),
                     AnalyticsProperty.Permission to permissionState.value.name.lowercase(),
                 ),
             ),
@@ -215,16 +216,11 @@ class RecordingCoordinator internal constructor(
         _events.emit(RecordingEvent.CommandApplied(commandId, RecordingStatus.ACTIVE))
     }
 
-    suspend fun updateLiveOptions(commandId: String, autoPause: Boolean?, voice: Boolean?, pauseAtGoal: Boolean?, goalHandled: Boolean?, aiCoach: Boolean? = null) = serialized(commandId) {
+    suspend fun updateLiveOptions(commandId: String, voice: Boolean?, pauseAtGoal: Boolean?, goalHandled: Boolean?, aiCoach: Boolean? = null) = serialized(commandId) {
         val current = _snapshot.value
         if (current.status !in setOf(RecordingStatus.ACTIVE, RecordingStatus.PAUSED)) return@serialized
-        if (autoPause != null) {
-            autoPauseCandidateStartedAtNanos = null
-            autoResumeCandidateStartedAtNanos = null
-        }
         _snapshot.value = current.copy(
             revision = current.revision + 1,
-            autoPauseEnabled = autoPause ?: current.autoPauseEnabled,
             liveVoiceGuideEnabled = voice ?: current.liveVoiceGuideEnabled,
             liveAICoachEnabled = aiCoach ?: current.liveAICoachEnabled,
             livePauseAtGoalEnabled = pauseAtGoal ?: current.livePauseAtGoalEnabled,

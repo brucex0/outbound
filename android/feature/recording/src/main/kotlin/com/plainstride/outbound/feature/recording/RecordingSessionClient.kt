@@ -57,12 +57,11 @@ class RecordingSessionClient(context: Context) : AutoCloseable {
         activityKind: ActivityKind,
         permission: LocationPermissionState,
         commandId: String,
-        autoPauseEnabled: Boolean,
         movingTimeDetectionEnabled: Boolean = true,
         companionType: ActivityCompanionType? = null,
         simulatedRun: Boolean = false,
         simulatedRoute: FollowedRouteConfiguration? = null,
-    ) = RecordingService.start(appContext, accountId, activityKind, permission, commandId, autoPauseEnabled = autoPauseEnabled, movingTimeDetectionEnabled = movingTimeDetectionEnabled, companionType = companionType, simulatedRun = simulatedRun, simulatedRoute = simulatedRoute)
+    ) = RecordingService.start(appContext, accountId, activityKind, permission, commandId, movingTimeDetectionEnabled = movingTimeDetectionEnabled, companionType = companionType, simulatedRun = simulatedRun, simulatedRoute = simulatedRoute)
 
     fun recover(
         accountId: String,
@@ -74,8 +73,8 @@ class RecordingSessionClient(context: Context) : AutoCloseable {
     }
 
     fun pause(commandId: String) = RecordingService.pause(appContext, commandId)
-    fun updateLiveOptions(commandId: String, autoPause: Boolean? = null, voice: Boolean? = null, goal: Boolean? = null, handled: Boolean? = null, aiCoach: Boolean? = null) =
-        RecordingService.updateLiveOptions(appContext, commandId, autoPause, voice, goal, handled, aiCoach)
+    fun updateLiveOptions(commandId: String, voice: Boolean? = null, goal: Boolean? = null, handled: Boolean? = null, aiCoach: Boolean? = null) =
+        RecordingService.updateLiveOptions(appContext, commandId, voice, goal, handled, aiCoach)
 
     fun pauseAtGoal(distanceGoalMeters: Double?, commandId: String) = RecordingService.pauseAtGoal(appContext, distanceGoalMeters, commandId)
     fun resume(commandId: String) = RecordingService.resume(appContext, commandId)
