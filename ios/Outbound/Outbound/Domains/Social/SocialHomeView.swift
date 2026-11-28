@@ -4551,7 +4551,9 @@ struct SocialAvatar: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 ZStack {
-                    Circle().fill(OutboundPalette.surface)
+                    Circle()
+                        .fill(OutboundPalette.avatarSurface)
+                        .overlay { Circle().strokeBorder(OutboundPalette.primaryText.opacity(0.12), lineWidth: 1) }
                     Text(initials).font(.caption.weight(.semibold)).foregroundStyle(Color.primary)
                 }
             }

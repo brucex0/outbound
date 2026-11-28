@@ -179,6 +179,8 @@ enum OutboundRadius {
 enum OutboundPalette {
     static let background = Color(uiColor: .systemBackground)
     static let surface = Color(uiColor: .secondarySystemBackground)
+    // Initials need a distinct opaque neutral fill when placed on standard cards.
+    static let avatarSurface = Color(uiColor: .systemGray4)
     static let primaryText = Color.primary
     static let secondaryText = Color.secondary
     // Map routes retain semantic selection colors independently of the app theme.
