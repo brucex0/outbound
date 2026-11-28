@@ -45,3 +45,27 @@ Raw generated HTTP JSON and normalized direct adapter candidates are retained; d
 ## Retained experiment
 
 Local report: `/Users/brucexia/Documents/PlainstrideBenchmarks/ai-route-comparison-2026-11-28/REPORT.md`; image `comparison.png`; initial/revised accepted geometry and attempted strategies in adjacent JSON. Interpret the actual measured report before considering any product change. No promotion or deployment is authorized by this prototype.
+
+## GPT context and autonomous-tool experiment
+
+`backend/scripts/compare-chatgpt-routes.mjs` is a separate operator runner; it leaves the Gemini runner and all production transports unchanged. The approved account-supported model is `gpt-6.1-sol`, medium reasoning, default service, Responses API with `store:false`. The initial `gpt-6.2-astra` availability probe returned `model_not_found`; no silent substitution occurred. Credentials are read from existing `OPENAI_API_KEY` or the private raw-key file `~/.config/plainstride/oai.env`, never saved in artifacts.
+
+```sh
+npm run build --prefix backend
+BENCHMARK_REVISION=$(git rev-parse HEAD) node backend/scripts/compare-chatgpt-routes.mjs \
+  --output /path/to/fresh-private-output
+/path/to/benchmark-venv/bin/python backend/scripts/report-chatgpt-routes.py /path/to/output
+```
+
+- A receives retained named-way IDs, coordinates/relative positions, available lengths and endpoint node IDs, baseline simplified geometry/extents and nearby-way evidence. Prior Central Gemini geometry is labeled as prior evidence; selecting it is not new generation. Waypoint routing honors the ordered anchors and must visit each within100m.
+- B starts with only the public goal/start/preferences and generic web search, public HTTPS, response inspection, geometry check and finish tools. It receives no prior catalog or preferred provider names, including after tool calls. The model may independently discover the same services.
+- Each case/arm has180s including model reasoning/search, all custom tools/errors and final validation, eight model turns and twelve network/search calls. Three public starts are fixed. Exact pre-call requests/tool schemas and context hashes, usage, actual model and tool choices are retained outside Git. Built-in search duration is included in model time; separate search duration is unavailable.
+- HTTPS resolves and pins public addresses, rejects private/local addresses, manually surfaces redirects, caps responses at2MB, and permits only GET or read-only search/routing POST queries. No code execution or external account actions are exposed. Generic tool payloads never receive credentials.
+- Geometry must originate in an actual tool response, then pass unchanged `generateLoops` gates. Geometry validity is separate from supported pedestrian routing semantics; unknown suitability is not a completed running-route success. Closures/access/crossings remain unknown. Known restriction classifications are retained for rejection.
+- `--prepare-only` writes all context packs without model calls; `--run-prepared` only admits an unstarted matching prepared output. It is not a resume/retry mechanism for completed or interrupted runs.
+
+The retained Nov28 output is `/Users/brucexia/Documents/PlainstrideBenchmarks/chatgpt-route-comparison-2026-11-28`. A separate sibling `...-transport-pilot` preserves the initial DNS callback defect and its model costs; availability probes are separate from route latency. Some final-model HTTP requests failed after tool validation. The one-time offline recovery command `node backend/scripts/recover-chatgpt-candidates.mjs /path/to/output` preserves original completed results and reconstructs candidates with retained live acceptance feedback or a recorded successful route-check invocation, then revalidates raw geometry with zero network calls. When the final acceptance response was not persisted, the report identifies the weaker invocation evidence and offline revalidation explicitly. It does not convert a missing final model selection into a success. Historical current/Gemini comparisons reuse earlier runs, with unequal model/context/provider budgets; this is not a controlled model-only study.
+
+Pedestrian evidence for independently discovered `routing.openstreetmap.de/routed-foot/route/v1` is documented by the [operator](https://routing.openstreetmap.de/about.html) and [frontend mapping](https://raw.githubusercontent.com/fossgis-routing-server/osrm-frontend/master/src/leaflet_options.js). The backend prefix selects foot routing even when a conventional URL profile token says `driving`. Observe the operator's one-request/second and no-heavy-usage guidance; model turns in this bounded experiment naturally space those requests. Do not infer pedestrian support from a `foot` token sent to an arbitrary driving-only backend.
+
+The executed script is retained as `executed-runner.mjs` with the `results.json` SHA256; later source improvements checkpoint every accepted candidate/tool result and measure failed model requests in `finally`. Those improvements were syntax/build checked without rerunning the paid experiment. Historical failed-request breakdowns explicitly retain unknown residual time rather than inventing an exact model duration. The historical recovery helper is unnecessary for newly checkpointed runs.
