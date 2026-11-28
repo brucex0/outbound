@@ -52,6 +52,7 @@ nonisolated struct LoopPlanningCandidate: Identifiable, Codable {
     func generate(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate]
     func generatePage(_ request: LoopPlanningRequest) async throws -> LoopPlanningPage
     func existing(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate]
+    func enrichmentEnabled() async -> Bool
     func hybridEnabled() async -> Bool
     func nearbyTrails(start: LoopPlanningCoordinate, activity: LoopPlanningActivity) async throws -> [LoopPlanningTrail]
 }
@@ -73,6 +74,7 @@ extension LoopPlanningLocationProvider {
 struct LoopPlanningPage { let candidates: [LoopPlanningCandidate]; let nextPageToken: String? }
 extension LoopPlanningRepository {
     func generatePage(_ request: LoopPlanningRequest) async throws -> LoopPlanningPage { .init(candidates: try await generate(request), nextPageToken: nil) }
+    func enrichmentEnabled() async -> Bool { false }
     func hybridEnabled() async -> Bool { false }
     func nearbyTrails(start: LoopPlanningCoordinate, activity: LoopPlanningActivity) async throws -> [LoopPlanningTrail] { [] }
 }
@@ -90,6 +92,14 @@ nonisolated struct RoutePlanningQuality: Codable, Hashable {
     let trailRouterGreenScore: Double?
     let surfaceEvidence: String?
     let restricted: Bool?
+    var providerOnly: Self {
+        .init(policyVersion: policyVersion, algorithmVersion: "provider-only-v1", dataVersion: nil,
+              coverage: "unknown", coverageFraction: 0, confidence: "unknown", mappedCrossings: nil, signalCrossings: nil,
+              pathFraction: surfaceEvidence == "provider" ? pathFraction : nil,
+              roadFraction: surfaceEvidence == "provider" ? roadFraction : nil,
+              trailRouterGreenScore: trailRouterGreenScore,
+              surfaceEvidence: surfaceEvidence == "provider" ? "provider" : nil, restricted: restricted)
+    }
     func mergingAssessment(_ other: Self) -> Self {
         .init(policyVersion: other.policyVersion, algorithmVersion: other.algorithmVersion, dataVersion: other.dataVersion,
               coverage: other.coverage, coverageFraction: other.coverageFraction, confidence: other.confidence,
@@ -155,7 +165,7 @@ nonisolated enum LoopPlanningRanking {
         let t = length == 0 ? 0 : max(0,min(1,-(ax*dx+ay*dy)/length))
         return hypot(ax+t*dx,ay+t*dy)
     }
-    static func select(_ candidates: [LoopPlanningCandidate], request: LoopPlanningRequest) -> [LoopPlanningCandidate] {
+    static func select(_ candidates: [LoopPlanningCandidate], request: LoopPlanningRequest, enrichmentEnabled: Bool = false) -> [LoopPlanningCandidate] {
         let origin = request.start
         func distance(_ a: LoopPlanningCoordinate, _ b: LoopPlanningCoordinate) -> Double {
             let r = Double.pi / 180
@@ -182,7 +192,13 @@ nonisolated enum LoopPlanningRanking {
             }
             return result
         }
-        let scored = candidates.compactMap { candidate -> (LoopPlanningCandidate, Set<String>, Double)? in
+        let scored = candidates.compactMap { original -> (LoopPlanningCandidate, Set<String>, Double)? in
+            var candidate = original
+            if !enrichmentEnabled {
+                if candidate.source == .generated, candidate.saved != true,
+                   ["osm", "waymarked"].contains(candidate.provenance?.provider ?? "") { return nil }
+                candidate.quality = candidate.quality?.providerOnly
+            }
             guard matchesIntent(candidate, request: request) else { return nil }
             let cells = corridor(candidate.points), unique = Set(cells)
             let backtrack = 1-Double(unique.count)/Double(max(1,cells.count))

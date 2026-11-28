@@ -14,6 +14,7 @@ import Foundation
     }
     @Published private(set) var generation: Generation?
     @Published private(set) var distanceText: String { didSet { invalidate() } }
+    @Published private(set) var enrichmentEnabled = false
     @Published private(set) var hybridEnabled = false
     private var nextPageToken: String?
     @Published private(set) var continuationExhausted = false
@@ -84,7 +85,9 @@ import Foundation
         capabilitiesTask = Task { [weak self] in
             guard let self else { return }
             let enabled = await repository.hybridEnabled()
-            guard current, !Task.isCancelled else { return }; hybridEnabled = enabled
+            let enriched = await repository.enrichmentEnabled()
+            guard current, !Task.isCancelled else { return }; hybridEnabled = enabled; enrichmentEnabled = enriched
+            hybridEvent = .init(result: enriched ? "enrichment_enabled" : "provider_only")
         }
     }
     var current: Bool { active && isCurrentAccount() }
@@ -218,7 +221,7 @@ import Foundation
                 }
             }
             guard current, revision == token, !Task.isCancelled else { return }
-            let fallback = LoopPlanningCacheEntry.matching(entries, request: request)
+            let fallback = LoopPlanningCacheEntry.matching(entries, request: request, enrichmentEnabled: enrichmentEnabled)
             if reuseExisting, !fallback.isEmpty {
                 candidates = fallback; resultsCurrent = true
                 cacheEvent = .init(result: "hit")
@@ -237,7 +240,7 @@ import Foundation
                 guard current, revision == token, !Task.isCancelled else { return }
                 ActivityDiagnosticLog.error(.sync, "route_planner_existing_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
             }
-            let available = LoopPlanningRanking.select(nearby + fallback, request: request)
+            let available = LoopPlanningRanking.select(nearby + fallback, request: request, enrichmentEnabled: enrichmentEnabled)
             if reuseExisting && !available.isEmpty {
                 candidates = available; resultsCurrent = true
             }
@@ -250,7 +253,7 @@ import Foundation
             guard current, revision == token, !Task.isCancelled else { return }
             if request.pageToken != nil { hybridEvent = .init(result: "continued") }
             nextPageToken = page.nextPageToken; continuationExhausted = hybridEnabled && page.nextPageToken == nil
-            candidates = LoopPlanningRanking.select(nearby + result + (reuseExisting || result.isEmpty ? fallback : []), request: request)
+            candidates = LoopPlanningRanking.select(nearby + result + (reuseExisting || result.isEmpty ? fallback : []), request: request, enrichmentEnabled: enrichmentEnabled)
             let successful = result.filter { LoopPlanningRanking.matchesIntent($0, request: request) }.map { LoopPlanningCacheEntry(storedAt: Date(), request: request, route: $0) }.filter(\.valid)
             recentResults.removeAll { old in successful.contains { $0.route.id == old.route.id } }
             recentResults = Array((recentResults.filter { $0.fresh(at: Date()) } + successful).suffix(30))
@@ -267,7 +270,7 @@ import Foundation
             resultsCurrent = true; searched = true; busy = false
         } catch {
             guard current, revision == token, !Task.isCancelled else { return }
-            candidates = LoopPlanningRanking.select(nearby + fallback, request: request)
+            candidates = LoopPlanningRanking.select(nearby + fallback, request: request, enrichmentEnabled: enrichmentEnabled)
             resultsCurrent = !candidates.isEmpty; busy = false; searched = false; generationUnavailable = true
             if hybridEnabled { hybridEvent = .init(result: "failure") }
             ActivityDiagnosticLog.error(.sync, "route_planner_generate_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
@@ -326,7 +329,7 @@ import Foundation
         resultsCurrent = true
     }
     func loadNearbyTrails() {
-        guard current, hybridEnabled, let start else { return }
+        guard current, enrichmentEnabled, let start else { return }
         nearbyTask?.cancel(); let token = revision; loadingTrails = true; nearbyTrails = []
         nearbyTask = Task { [weak self] in
             guard let self else { return }
@@ -343,7 +346,7 @@ import Foundation
         }
     }
     func adopt(_ trail: LoopPlanningTrail) {
-        guard current, hybridEnabled, trail.points.count >= 3, trail.points.count <= 100000,
+        guard current, enrichmentEnabled, trail.points.count >= 3, trail.points.count <= 100000,
               trail.points.allSatisfy({ LoopPlanningCacheEntry.validCoordinate(.init($0)) }), trail.quality?.restricted != true else { return }
         invalidate(); includedPlace = nil; stopLocation()
         committedDistanceM = trail.distanceM

@@ -15,7 +15,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
     let storedAt: Date
     let request: LoopPlanningRequest
     let route: LoopPlanningCandidate
-    var policyVersion = "hybrid-v1"
+    var policyVersion = "hybrid-enrichment-gated-v2"
 
     static let lifetime: TimeInterval = 7 * 24 * 60 * 60
     func fresh(at now: Date) -> Bool { storedAt <= now && now.timeIntervalSince(storedAt) < Self.lifetime }
@@ -44,12 +44,12 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
         let h = pow(sin((b.latitude-a.latitude)*r/2),2) + cos(a.latitude*r)*cos(b.latitude*r)*pow(sin((b.longitude-a.longitude)*r/2),2)
         return 12742000 * asin(min(1, sqrt(h)))
     }
-    static func matching(_ entries: [Self], request: LoopPlanningRequest, now: Date = Date()) -> [LoopPlanningCandidate] {
+    static func matching(_ entries: [Self], request: LoopPlanningRequest, now: Date = Date(), enrichmentEnabled: Bool = false) -> [LoopPlanningCandidate] {
         let matches = entries.reversed().compactMap { entry -> LoopPlanningCandidate? in
             let route = entry.route
             guard entry.fresh(at: now), entry.valid,
                   entry.request.activityType == request.activityType, entry.request.preference == request.preference,
-                  entry.request.via == request.via, entry.request.shape == request.shape, entry.policyVersion == "hybrid-v1", // An explicit required place is never approximated.
+                  entry.request.via == request.via, entry.request.shape == request.shape, entry.policyVersion == "hybrid-enrichment-gated-v2", // An explicit required place is never approximated.
                   let first = route.points.first, let last = route.points.last,
                   distance(request.start, .init(first)) <= 50,
                   distance(request.start, route.snappedStart) <= 50,
@@ -58,6 +58,6 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
                          elevationGainM: route.elevationGainM, deviationFraction: route.distanceM / request.targetDistanceM - 1,
                          requestedStart: request.start, snappedStart: route.snappedStart, attribution: route.attribution, source: route.source, elevationLossM: route.elevationLossM, quality: route.quality, provenance: route.provenance, shape: route.shape)
         }
-        return LoopPlanningRanking.select(matches, request: request)
+        return LoopPlanningRanking.select(matches, request: request, enrichmentEnabled: enrichmentEnabled)
     }
 }

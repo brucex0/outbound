@@ -480,6 +480,8 @@ private struct LoopPlannerScreen: View {
                         Text(String(localized: "route.planner.shape_loop", defaultValue: "Loop")).tag("loop")
                         Text(String(localized: "route.planner.shape_outback", defaultValue: "Allow out-and-back")).tag("outback_allowed")
                     }.pickerStyle(.menu)
+                }
+                if session.enrichmentEnabled {
                     Button { session.loadNearbyTrails(); presentation.sheet = .nearbyTrails
                         Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_trails"), .result: .string("opened")])) }
                     } label: { Text(String(localized: "route.planner.nearby_trails", defaultValue: "Nearby trails")).outboundTapTarget() }
@@ -777,7 +779,7 @@ private struct LoopPlannerScreen: View {
             if let association = candidate.provenance?.trailName, candidate.name != association {
                 Text(association).font(.caption).foregroundStyle(.secondary)
             }
-            if session.hybridEnabled {
+            if session.enrichmentEnabled {
                 Text(candidate.quality?.coverage == "complete" && candidate.quality?.mappedCrossings != nil
                      ? String(format: String(localized: "route.planner.mapped_crossings", defaultValue: "Mapped road crossings: %d"), candidate.quality?.mappedCrossings ?? 0)
                      : candidate.quality?.coverage == "partial"

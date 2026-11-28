@@ -37,6 +37,10 @@ struct LoopPlanningSavedRoute {
         let response = try await APIClient.shared.generateLoopRoutes(request)
         return .init(candidates: response.candidates.map(\.domain), nextPageToken: response.nextPageToken)
     }
+    func enrichmentEnabled() async -> Bool {
+        do { return try await APIClient.shared.routePlanningCapabilities().enrichmentEnabled == true }
+        catch { if !Task.isCancelled { ActivityDiagnosticLog.notice(.sync, "route_planner_enrichment_capabilities unavailable") }; return false }
+    }
     func hybridEnabled() async -> Bool {
         do { return try await APIClient.shared.routePlanningCapabilities().hybridEnabled }
         catch { if !Task.isCancelled { ActivityDiagnosticLog.notice(.sync, "route_planner_capabilities unavailable") }; return false }
@@ -71,7 +75,7 @@ struct LoopPlanningSavedRoute {
             try Task.checkCancellation()
             ActivityDiagnosticLog.error(.sync, "route_planner_nearby_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
         }
-        if await hybridEnabled(), !result.isEmpty {
+        if await enrichmentEnabled(), !result.isEmpty {
             do {
                 let assessments = try await APIClient.shared.assessPlanningRoutes(Array(result.prefix(6)))
                 for (index, assessment) in assessments.assessments.enumerated() where result.indices.contains(index) { result[index].quality = result[index].quality?.mergingAssessment(assessment.quality) ?? assessment.quality }
@@ -141,7 +145,7 @@ struct LoopPlanningSavedRoute {
     }
 }
 
-nonisolated struct RoutePlanningCapabilities: Decodable { let hybridEnabled: Bool }
+nonisolated struct RoutePlanningCapabilities: Decodable { let hybridEnabled: Bool; let enrichmentEnabled: Bool? }
 nonisolated struct LoopPlanningTrailResponse: Decodable { let trails: [LoopPlanningTrail] }
 nonisolated struct RoutePlanningAssessmentResponse: Decodable {
     struct Assessment: Decodable { let quality: RoutePlanningQuality }
