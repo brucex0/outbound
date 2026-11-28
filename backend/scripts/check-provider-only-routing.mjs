@@ -58,7 +58,7 @@ try {
   assert.equal((await routePage('owner',{...request,pageToken:page.nextPageToken},undefined,store)).candidates.length,1);
   assert.equal(await routePage('other',{...request,pageToken:page.nextPageToken},undefined,store),null);
   process.env.ROUTE_ENRICHMENT_ENABLED='true';
-  assert.equal(routePolicy(),'hybrid-enriched-v3');
+  assert.equal(routePolicy(),'hybrid-enriched-v4');
   assert.equal(await routePage('owner',{...request,pageToken:page.nextPageToken},undefined,store),null,'mode change expires old ranked continuation');
   console.info('Provider-only replay passed: TR + ORS, via, no discovery/index, unknown crossings, scenery, ranking and private continuation.');
 } finally {
