@@ -103,17 +103,21 @@ fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerReque
         if(comparison==0 && supportA==0){
             comparison=(qa?.mappedCrossings ?: Int.MAX_VALUE).compareTo(qb?.mappedCrossings ?: Int.MAX_VALUE)
         }
-        if(comparison==0)comparison=minOf(4.0,floor((qb?.pathFraction ?: 0.0).coerceIn(0.0,1.0)*5)).compareTo(minOf(4.0,floor((qa?.pathFraction ?: 0.0).coerceIn(0.0,1.0)*5)))
-        if(comparison==0)comparison=floor((qb?.trailRouterGreenScore ?: 0.0)*100+0.5).compareTo(floor((qa?.trailRouterGreenScore ?: 0.0)*100+0.5))
-        fun namedRun(route:PlannerCandidate):Double = route.quality?.namedRunPathFraction
-            ?.takeIf { route.provenance?.provider=="trailrouter" && it.isFinite() && it in 0.0..1.0 }
-            ?.let { floor(it*100+0.5) } ?: 0.0
-        if(comparison==0)comparison=namedRun(b.first).compareTo(namedRun(a.first))
+        fun basisPoints(value:Double?):Int = value?.takeIf { it.isFinite() }
+            ?.let { floor(it.coerceIn(0.0,1.0)*10000+0.5).toInt() } ?: 0
+        fun utility(item:Pair<PlannerCandidate,Pair<Set<String>,Double>>):Int {
+            val route=item.first;val provider=route.provenance?.provider=="trailrouter"
+            return (4*basisPoints(route.quality?.pathFraction)
+                +4*basisPoints(route.quality?.trailRouterGreenScore.takeIf { provider })
+                +3*basisPoints(route.quality?.namedRunPathFraction.takeIf { provider })
+                -4*basisPoints(item.second.second)-basisPoints(abs(route.distanceM/request.targetDistanceM-1)))
+        }
+        if(comparison==0)comparison=utility(b).compareTo(utility(a))
         fun recommendationRank(route:PlannerCandidate):Int = route.quality?.trailRouterRecommendationRank
             ?.takeIf { route.provenance?.provider=="trailrouter" && it in 0..39 } ?: Int.MAX_VALUE
         if(comparison==0)comparison=recommendationRank(a.first).compareTo(recommendationRank(b.first))
-        if(comparison==0)comparison=a.second.second.compareTo(b.second.second)
-        if(comparison==0)comparison=abs(a.first.distanceM/request.targetDistanceM-1).compareTo(abs(b.first.distanceM/request.targetDistanceM-1))
+        if(comparison==0)comparison=basisPoints(a.second.second).compareTo(basisPoints(b.second.second))
+        if(comparison==0)comparison=basisPoints(abs(a.first.distanceM/request.targetDistanceM-1)).compareTo(basisPoints(abs(b.first.distanceM/request.targetDistanceM-1)))
         comparison
     }
     val selected=mutableListOf<Pair<PlannerCandidate,Pair<Set<String>,Double>>>()
