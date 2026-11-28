@@ -116,6 +116,36 @@ The script runs a local backend build first, deploys `backend/` to Cloud Run wit
 
 Adaptive planning uses Vertex AI through the runtime service account. Production deploys explicitly set `AI_PLANNING_ENABLED=true`, `AI_PLANNING_MODEL=gemini-3.8-flash`, `AI_PLANNING_DEADLINE_MILLISECONDS=20000`, `GEMINI_VERTEX_PROJECT_ID=outbound-494602`, and `GEMINI_VERTEX_LOCATION=global`. Redeploy with `AI_PLANNING_ENABLED=false ./scripts/deploy-backend-gcloud.sh` for the immediate AI-planning kill switch; deterministic planning remains available.
 
+## Optional hybrid route configuration
+
+Provider configuration, current regional coverage and privacy requirements are in [route-planning.md](route-planning.md#configured-provider-baseline-2026-11-28).
+
+- The deploy helper forwards explicitly supplied `ROUTE_HYBRID_ENABLED`, `TRAIL_ROUTER_BASE_URL`, `WAYMARKED_API_BASE_URL` and `ROUTE_OSM_STORE_DIR`; omitted values preserve the deployed routing configuration. An explicitly empty optional endpoint disables that source.
+- `ROUTE_OSM_GCS_BUCKET` adds a read-only `route-osm` GCS volume at the absolute `ROUTE_OSM_STORE_DIR`. `ROUTE_OSM_GCS_PREFIX` selects a versioned directory; mounting opts into Cloud Run generation 2. Runtime identity needs object-read access. Never use an instance-local page directory for Cloud Run continuation.
+- These options do not make the generic deployment helper preserve every existing service setting: its normal approved profile still applies. For a configuration-only or narrowly scoped source rollout that must preserve current settings, clone the current serving revision specification, change only the reviewed image/routing environment/read-only mount, verify the full diff, stage without traffic, and promote only after candidate checks. Preserve ORS secret version, all unrelated environment/secrets, SQL/VPC, scaling, limits and traffic tags. Do not run schema synchronization or seeds for provider configuration.
+
+### GCS mount permission check
+
+Grant the runtime identity object listing and reading on the dedicated topology bucket:
+
+```sh
+gcloud storage buckets add-iam-policy-binding gs://outbound-494602-route-osm \
+  --member=serviceAccount:outbound-api-runtime@outbound-494602.iam.gserviceaccount.com \
+  --role=roles/storage.objectViewer \
+  --project=outbound-494602
+```
+
+Verify `storage.objects.list` and `storage.objects.get` through a zero-traffic revision or bounded job using the actual runtime identity and mounted prefix. An existing conditioned project grant may not apply to this bucket: on 2026-11-28, the first hybrid candidate failed GCSFuse startup with `storage.objects.list` denied. A bucket-scoped object-viewer grant fixed the retry; bucket access remained private. A successful operator-side download does not establish runtime access.
+
+### Hybrid provider activation 2026-11-28
+
+- Production revision `outbound-api-hybrid-fe514da6-r1` serves 100% of traffic. Cloud Build `afa296f9-7fb0-4faf-b61e-b6fef3bf9b4c` compiled the actual serving archive from build `9e1320b4`, with only ten reviewed routing runtime files overlaid from `fe514da6`; unrelated live source was preserved.
+- Immutable image: `us-central1-docker.pkg.dev/outbound-494602/cloud-run-source-deploy/outbound-api@sha256:8f69e8d83ffc2fe243dfba34ea805d583baab825698e4dd9c3554a484d85436e`.
+- The rollout changed the image, reviewed routing environment, generation 2 and read-only topology mount. It preserved all unrelated environment/secrets, ORS secret version 1, SQL/VPC, 512 MiB memory, one CPU, maximum three instances, concurrency 100, 300-second timeout and existing traffic tags. No schema job, reset or seed ran.
+- Candidate and production health checks returned 200. Route capabilities/nearby endpoints retained 401 authentication boundaries. Actual runtime identity Firestore read/write and owner guard passed; client access returned 403 and continuation TTL was active.
+- The final-image mounted-GCS job generated four valid Stanley Park routes using six remote HTTP calls, with two OSM sections, partial coverage on all routes, 22-second cold generation and 232 MiB observed process peak RSS. This bounded public-input probe does not establish full workload memory or authenticated mobile behavior.
+- Independent UX review was `Incomplete`, with no source findings; rendered and authenticated mobile flows remain unchecked. See the provider baseline for exact coverage and source restrictions.
+
 ## Live Cue Rollout — 2026-10-22
 
 - Owner-approved revision `outbound-api-00175-6mb` serves 100% of production traffic after candidate and production `/health` checks returned `ok`.

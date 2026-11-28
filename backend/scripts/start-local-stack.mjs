@@ -21,6 +21,7 @@ const databaseUrl =
 
 loadEnvFileIfPresent(path.join(homedir(), ".config", "plainstride", "ably.env"));
 loadEnvFileIfPresent(path.join(homedir(), ".config", "plainstride", "ors.env"));
+loadEnvFileIfPresent(path.join(homedir(), ".config", "plainstride", "routes.env"));
 loadEnvFileIfPresent(path.join(backendDir, ".env"));
 loadEnvFileIfPresent(path.join(backendDir, ".env.local"));
 

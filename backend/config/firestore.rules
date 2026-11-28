@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Continuation geometry is server-only. Firebase Admin uses runtime IAM.
+    // This dedicated database has no mobile/web collections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

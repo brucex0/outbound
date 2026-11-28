@@ -54,6 +54,12 @@ Environment overrides:
   OPENAI_API_KEY_SECRET       default: outbound-openai-api-key for production; required for configured GPT models
   ORS_API_KEY_SECRET          optional Secret Manager secret name; preserves the existing binding when omitted
   ORS_API_BASE_URL            optional provider URL; preserves the existing value when omitted
+  ROUTE_HYBRID_ENABLED        optional true/false; omitted preserves existing configuration
+  TRAIL_ROUTER_BASE_URL       optional origin (adapter appends /ors/experimentalroutes)
+  WAYMARKED_API_BASE_URL      optional approved API root; empty explicitly disables it
+  ROUTE_OSM_STORE_DIR         optional mounted/container regional topology directory
+  ROUTE_OSM_GCS_BUCKET        optional topology bucket to mount read-only at ROUTE_OSM_STORE_DIR
+  ROUTE_OSM_GCS_PREFIX        optional prefix inside topology bucket (no leading/trailing slash)
   AI_FALLBACK_MODEL           default: gemini-3.6-flash (inactive until validated)
   AI_PLANNING_MODEL           default: gemini-3.8-flash
   AI_PLANNING_DEADLINE_MILLISECONDS default: 20000
@@ -346,6 +352,22 @@ fi
 if [[ -n "$ORS_API_BASE_URL" ]]; then
   environment_bindings+=("ORS_API_BASE_URL=$ORS_API_BASE_URL")
 fi
+# Hybrid settings are opt-in; unset values preserve the deployed configuration.
+# An explicitly empty endpoint disables that optional source.
+for routing_name in ROUTE_HYBRID_ENABLED TRAIL_ROUTER_BASE_URL WAYMARKED_API_BASE_URL ROUTE_OSM_STORE_DIR; do
+  if [[ -n "${!routing_name+x}" ]]; then
+    routing_value="${!routing_name}"
+    if [[ "$routing_value" == *'|'* || "$routing_value" == *$'\n'* ]]; then
+      echo "Invalid delimiter in $routing_name." >&2
+      exit 1
+    fi
+    if [[ "$routing_name" == ROUTE_HYBRID_ENABLED && "$routing_value" != true && "$routing_value" != false ]]; then
+      echo "ROUTE_HYBRID_ENABLED must be true or false." >&2
+      exit 1
+    fi
+    environment_bindings+=("$routing_name=$routing_value")
+  fi
+done
 if [[ -n "$LIVE_COACH_AUDIO_MANIFEST_URL" ]]; then
   environment_bindings+=("LIVE_COACH_AUDIO_MANIFEST_URL=$LIVE_COACH_AUDIO_MANIFEST_URL")
 fi
@@ -402,6 +424,22 @@ deploy_args=(
   "--update-secrets=$secret_vars"
   "--update-env-vars=$environment_vars"
 )
+
+if [[ -n "${ROUTE_OSM_GCS_BUCKET:-}" ]]; then
+  if [[ "${ROUTE_OSM_STORE_DIR:-}" != /* || "$ROUTE_OSM_STORE_DIR" == / ]]; then
+    echo "ROUTE_OSM_GCS_BUCKET requires an absolute non-root ROUTE_OSM_STORE_DIR." >&2
+    exit 1
+  fi
+  if [[ ! "$ROUTE_OSM_GCS_BUCKET" =~ ^[a-z0-9][a-z0-9._-]+$ || "${ROUTE_OSM_GCS_PREFIX:-}" == *[,=]* || "${ROUTE_OSM_GCS_PREFIX:-}" == /* || "${ROUTE_OSM_GCS_PREFIX:-}" == */ ]]; then
+    echo "Invalid topology bucket or prefix." >&2
+    exit 1
+  fi
+  topology_volume="name=route-osm,type=cloud-storage,bucket=$ROUTE_OSM_GCS_BUCKET,readonly=true"
+  if [[ -n "${ROUTE_OSM_GCS_PREFIX:-}" ]]; then
+    topology_volume+=",mount-options=only-dir=$ROUTE_OSM_GCS_PREFIX"
+  fi
+  deploy_args+=("--execution-environment=gen2" "--add-volume=$topology_volume" "--add-volume-mount=volume=route-osm,mount-path=$ROUTE_OSM_STORE_DIR")
+fi
 
 if [[ "$QUIET" == "1" ]]; then
   deploy_args+=(--quiet)
