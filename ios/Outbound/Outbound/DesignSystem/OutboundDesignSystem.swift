@@ -200,6 +200,8 @@ enum OutboundPalette {
     // Product maturity badge: fixed warm amber and dark ink retain contrast in every theme.
     static let betaRibbon = Color(red: 1, green: 0.75, blue: 0.25)
     static let betaRibbonText = Color(red: 0.20, green: 0.12, blue: 0.02)
+    // Fixed error-badge red pairs with white in every theme and appearance.
+    static let errorBadge = Color(red: 0.85, green: 0.05, blue: 0.05)
     // Keep safety warnings amber across themes, with readable contrast on light cards.
     static let warning = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
@@ -675,12 +677,15 @@ extension View {
     func outboundWarningBadge(isVisible: Bool) -> some View {
         overlay(alignment: .topTrailing) {
             if isVisible {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(OutboundPalette.warning)
-                    .background(Color(.systemBackground), in: Circle())
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
+                ZStack {
+                    Circle().fill(OutboundPalette.errorBadge)
+                    Image(systemName: "exclamationmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 14, height: 14)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
             }
         }
     }
