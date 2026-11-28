@@ -142,6 +142,7 @@ fun PlainstrideRouteMap(
     onMarkerDragStarted: ((String) -> Unit)? = null,
     onMarkerDragEnd: ((String, MapCoordinate) -> Unit)? = null,
     topContentPadding: Dp = 0.dp,
+    fitBoundsPoints: List<MapCoordinate>? = null,
 ) {
     val context = LocalContext.current
     val description = stringResource(R.string.route_map_description)
@@ -225,12 +226,13 @@ fun PlainstrideRouteMap(
                 }
         }
     }
-    LaunchedEffect(points, fitRouteOnChange, topContentPadding, bottomContentPadding, fitRoutePadding, mapLoaded) {
+    val boundsPoints = fitBoundsPoints ?: points
+    LaunchedEffect(boundsPoints, fitRouteOnChange, topContentPadding, bottomContentPadding, fitRoutePadding, mapLoaded) {
         if (!mapLoaded) return@LaunchedEffect
-        if (fitRouteOnChange && points.isNotEmpty()) {
+        if (fitRouteOnChange && boundsPoints.isNotEmpty()) {
             val isInitialRouteFocus = !didFocusRoute
             if (!isInitialRouteFocus) delay(250)
-            val bounds = LatLngBounds.builder().also { builder -> points.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }.build()
+            val bounds = LatLngBounds.builder().also { builder -> boundsPoints.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }.build()
             val update = CameraUpdateFactory.newLatLngBounds(bounds, fitRoutePaddingPx)
             runCatching {
                 if (isInitialRouteFocus) camera.move(update) else camera.animate(update)

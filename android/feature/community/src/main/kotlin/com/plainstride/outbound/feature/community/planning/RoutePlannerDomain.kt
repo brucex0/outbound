@@ -15,7 +15,7 @@ import kotlin.math.*
     val id: String, val source: PlannerSource, val name: String?, val activity: PlannerActivity,
     val points: List<PlannerCoordinate>, val distanceM: Double, val elevationGainM: Double?,
     val attribution: String?, val requestedStart: PlannerCoordinate,
-    val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null,
+    val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null, @kotlinx.serialization.Transient val personalMatch: Boolean = false,
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
 data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList())
 @Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate, val reverse: Boolean = false)
@@ -86,7 +86,7 @@ fun matchesPlannerIntent(c:PlannerCandidate,r:PlannerRequest):Boolean {
 }
 fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerRequest):List<PlannerCandidate>{
     val current = if (request.enrichmentEnabled) candidates else candidates
-        .filterNot { it.source == PlannerSource.GENERATED && it.provenance?.provider in setOf("osm", "waymarked") }
+        .filterNot { it.source == PlannerSource.GENERATED && !it.personalMatch && it.provenance?.provider in setOf("osm", "waymarked") }
         .map { candidate -> candidate.copy(quality = candidate.quality?.let { quality ->
             quality.copy(
                 algorithmVersion = "provider-only-v1", dataVersion = null,

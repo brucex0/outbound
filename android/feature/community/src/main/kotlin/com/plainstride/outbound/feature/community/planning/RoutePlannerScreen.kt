@@ -162,10 +162,12 @@ import javax.inject.Inject
                 else if (state.searchFailed) Text(stringResource(R.string.planner_search_failed))
                 state.searchResults.forEach { place -> TextButton(onClick = { choose(place, false) }) { Text(place.name ?: stringResource(R.string.planner_map_point)) } }
             }
-            val mapPoints = (state.candidates.flatMap { it.points } + listOfNotNull(state.start?.coordinate, state.via?.coordinate)).map { MapCoordinate(it.latitude, it.longitude) }
+            val mapPoints = state.candidates.flatMap { it.points }.map { MapCoordinate(it.latitude, it.longitude) }
+            val inputBounds = listOfNotNull(state.start?.coordinate, state.via?.coordinate).map { MapCoordinate(it.latitude, it.longitude) }
             Box(Modifier.fillMaxWidth().weight(1f)) {
             PlainstrideRouteMap(
-                points = mapPoints, modifier = Modifier.fillMaxSize(), showEndpointMarkers = false,
+                points = mapPoints, modifier = Modifier.fillMaxSize(), fitBoundsPoints = mapPoints + inputBounds,
+                fitRouteOnChange = !state.choosingStart, showEndpointMarkers = false,
                 routeSegments = state.candidates.map { candidate ->
                     val selected = candidate.id == highlighted?.id
                     MapRouteSegment(candidate.points.map { MapCoordinate(it.latitude, it.longitude) }, if (selected) colors.selected else colors.alternative,
@@ -189,7 +191,7 @@ import javax.inject.Inject
                 initialCameraCoordinate = state.start?.coordinate?.let { MapCoordinate(it.latitude, it.longitude) },
                 onMapClick = { point -> pickingVia?.let { via -> choose(PlannerPlace(PlannerCoordinate(point.latitude, point.longitude)), via); pickingVia = null } },
             )
-            if (pickingVia == null && (state.locating || state.busy || state.accepting)) {
+            if (!state.choosingStart && pickingVia == null && (state.locating || state.busy || state.accepting)) {
                 Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(24.dp))

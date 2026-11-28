@@ -90,12 +90,16 @@ class RoutePlannerSession(
         }
     }
     fun clearSearch() { searchJob?.cancel(); searchRevision++; mutable.value = state.value.copy(searchResults = emptyList(), searching = false, searchEmpty = false, searchFailed = false) }
-    fun beginChoosingStart() { invalidate(); mutable.value = state.value.copy(locating = false, busy = false, choosingStart = true) }
+    fun beginChoosingStart() {
+        // A map draft stops GPS/search, but leaves the committed intent's generation alive.
+        if (state.value.locating) invalidate()
+        clearSearch()
+        mutable.value = state.value.copy(locating = false, choosingStart = true)
+    }
     fun cancelChoosingStart() { mutable.value = state.value.copy(choosingStart = false) }
     fun locationDenied() { mutable.value = state.value.copy(locationUnavailable = true); event("location_unavailable") }
     fun beginStartDrag() {
-        invalidate()
-        mutable.value = state.value.copy(locating = false, busy = false, choosingStart = true)
+        beginChoosingStart()
         event("start_drag_started")
     }
     fun locate() {
