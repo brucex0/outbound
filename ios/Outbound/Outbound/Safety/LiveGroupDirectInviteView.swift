@@ -106,7 +106,7 @@ struct LiveGroupDirectInviteView: View {
             // The returned invitation belongs to this operation. A concurrent
             // finish/end cannot turn an unrelated active run into success.
             guard let presentation, store.isSharing,
-                  store.activeSession?.inviteURL == presentation.url else {
+                  store.activeSession?.canonicalInviteURL == presentation.url else {
                 canRetry = !hasActiveRun && !stoppedHere
                 return
             }
@@ -145,7 +145,7 @@ struct LiveGroupInviteContent: View {
                             .participantCountBucket: .string(ProductAnalyticsBucket.count(store.participants.count))
                         ]))
                         guard store.activeSession?.isActive == true,
-                              store.activeSession?.inviteURL == presentation.url else { return }
+                              store.activeSession?.canonicalInviteURL == presentation.url else { return }
                         await SystemSharePresenter.present(activityItems: presentation.activityItems)
                     }
                 }

@@ -456,6 +456,7 @@ Use `npm run db:rebuild` only for an explicitly disposable local database. Mobil
 
 ### iOS invitation link recovery
 
+- iOS presents retained `https://run.plainstride.com/live/group/{token}` invitations through the same canonical `plainstride.ai` URL projection used for new invitations, QR encoding and Share. The exact base64url token is preserved; no run is recreated and no membership, consent or workout/goal/route state changes. Scanning or pasting recognized legacy links still requires explicit join consent. Other origins and non-group paths are rejected.
 - New spontaneous-run invitations always use `https://plainstride.ai/live/group/{token}` through the backend's app-invitation URL helper. This app-associated host is deliberately independent of `PUBLIC_WEB_BASE_URL` and the API request host; safety follow and other web URL contracts retain their own configuration.
 
 - The backend serves the modern AASA `appIDs` array with `components` for app, connection, referral, scheduled-activity and live-run invitation paths. Do not mix legacy `appID` with modern `components`. Associated-domain entitlements must match `WT54K7D7VH.plainstride.outbound`.

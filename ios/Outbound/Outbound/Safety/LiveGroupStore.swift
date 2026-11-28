@@ -22,6 +22,10 @@ struct LiveGroupSession: Identifiable, Hashable {
     var inviteToken: String?
     var inviteURL: URL?
 
+    var canonicalInviteURL: URL? {
+        inviteURL.flatMap { PlainstrideLinks.canonicalLiveGroupInvitation(from: $0) }
+    }
+
     var isActive: Bool {
         endedAt == nil && status == "active" && expiresAt > Date()
     }
@@ -197,7 +201,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     func invitePresentation(intent: SessionIntent?) -> LiveGroupStartPresentation? {
-        guard let session = activeSession, let inviteURL = session.inviteURL else { return nil }
+        guard let session = activeSession, let inviteURL = session.canonicalInviteURL else { return nil }
         return LiveGroupStartPresentation(
             url: inviteURL,
             message: shareMessage(url: inviteURL, intent: intent, title: session.displayTitle)
@@ -207,7 +211,7 @@ final class LiveGroupStore: ObservableObject {
     func createGroup(intent: SessionIntent?) async -> LiveGroupStartPresentation? {
         guard !isCreating, !isJoining else { return nil }
         guard !isSharing else {
-            if let inviteURL = activeSession?.inviteURL {
+            if let inviteURL = activeSession?.canonicalInviteURL {
                 return LiveGroupStartPresentation(
                     url: inviteURL,
                     message: shareMessage(url: inviteURL, intent: intent, title: activeSession?.displayTitle)
@@ -239,7 +243,11 @@ final class LiveGroupStore: ObservableObject {
             }
             apply(response)
             connectRealtime(sessionID: response.id)
-            guard let inviteURL = response.inviteURL else { return nil }
+            guard let responseURL = response.inviteURL else {
+                ActivityDiagnosticLog.error(.sync, "Group invitation unavailable operation=create error=missing_invite_url")
+                return nil
+            }
+            guard let inviteURL = PlainstrideLinks.canonicalLiveGroupInvitation(from: responseURL) else { return nil }
             return LiveGroupStartPresentation(
                 url: inviteURL,
                 message: shareMessage(url: inviteURL, intent: intent, title: response.title)
@@ -701,6 +709,10 @@ final class LiveGroupStore: ObservableObject {
     }
 
     private func apply(_ response: LiveGroupSessionResponse) {
+        if let inviteURL = response.inviteURL,
+           PlainstrideLinks.canonicalLiveGroupInvitation(from: inviteURL) == nil {
+            ActivityDiagnosticLog.error(.sync, "Group invitation unavailable operation=apply_response error=invalid_invite_url")
+        }
         activeSession = LiveGroupSession(
             id: response.id,
             activityEventId: response.activityEventId,
