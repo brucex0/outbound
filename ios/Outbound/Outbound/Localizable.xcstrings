@@ -1,6 +1,14 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "social.profile.view_person" : {
+      "comment" : "Accessibility action for a person avatar. [platform:ios]",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "View %@'s profile" } },
+        "es" : { "stringUnit" : { "state" : "translated", "value" : "Ver el perfil de %@" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "查看 %@ 的个人主页" } }
+      }
+    },
     "route.planner.generic_number": {"comment": "Hybrid route planner. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Route %d"}}, "es": {"stringUnit": {"state": "translated", "value": "Ruta %d"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "路线 %d"}}}},
     "route.planner.shape": {"comment": "Hybrid route planner. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Route shape"}}, "es": {"stringUnit": {"state": "translated", "value": "Tipo de ruta"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "路线类型"}}}},
     "route.planner.shape_loop": {"comment": "Hybrid route planner. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Loop"}}, "es": {"stringUnit": {"state": "translated", "value": "Circular"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "环线"}}}},

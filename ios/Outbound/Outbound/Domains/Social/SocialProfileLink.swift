@@ -56,6 +56,52 @@ struct SocialProfileLink<Label: View>: View {
     }
 }
 
+/// Profile affordance for standalone person avatars. Keep SocialAvatar in selection controls.
+struct SocialProfileAvatar: View {
+    let person: TogetherPersonDTO
+    let entrySource: String
+    var size: CGFloat = 40
+    var onOpenProfile: ((TogetherPersonDTO) -> Void)? = nil
+
+    init(person: TogetherPersonDTO, entrySource: String, size: CGFloat = 40, onOpenProfile: ((TogetherPersonDTO) -> Void)? = nil) {
+        self.person = person
+        self.entrySource = entrySource
+        self.size = size
+        self.onOpenProfile = onOpenProfile
+    }
+
+    init(person: GroupPersonDTO, entrySource: String, size: CGFloat = 40, onOpenProfile: ((TogetherPersonDTO) -> Void)? = nil) {
+        self.init(person: TogetherPersonDTO(id: person.id, displayName: person.displayName, avatarUrl: person.avatarUrl),
+                  entrySource: entrySource, size: size, onOpenProfile: onOpenProfile)
+    }
+
+    var body: some View {
+        if person.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            avatar
+        } else if let onOpenProfile {
+            Button { onOpenProfile(person) } label: {
+                profileLabel
+            }
+            .buttonStyle(.plain)
+        } else {
+            SocialProfileLink(person: person, entrySource: entrySource) {
+                profileLabel
+            }
+        }
+    }
+
+    private var avatar: some View {
+        SocialAvatar(name: person.displayName, avatarURL: person.avatarUrl, size: size)
+    }
+
+    private var profileLabel: some View {
+        avatar
+            .outboundTapTarget()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(format: String(localized: "social.profile.view_person", defaultValue: "View %@'s profile"), person.displayName))
+    }
+}
+
 struct SocialProfileDestination: View {
     @EnvironmentObject private var socialStore: TogetherStore
     @Environment(\.dismiss) private var dismiss

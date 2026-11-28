@@ -733,6 +733,7 @@ private struct GroupCreatedView: View {
 }
 
 struct GroupDetailView: View {
+    @EnvironmentObject private var appNavigationStore: AppNavigationStore
     @EnvironmentObject private var liveGroupStore: LiveGroupStore
     @Environment(\.dismiss) private var dismiss
     @State private var showsLeaveConfirmation = false
@@ -747,6 +748,7 @@ struct GroupDetailView: View {
     @State private var showsNoticeComposer = false
     @State private var showsInvite = false
     @State private var showsMembers = false
+    @State private var pendingMemberProfile: TogetherPersonDTO?
     @State private var showsMemberInvite = false
     @State private var memberPendingRemoval: GroupMemberDTO?
 
@@ -825,7 +827,7 @@ struct GroupDetailView: View {
         }
         .sheet(isPresented: $showsFocus) { NavigationStack { GroupFocusEditor(group: current) } }
         .sheet(isPresented: $showsNoticeComposer) { CommunityNoticeComposer(group: current) }
-        .sheet(isPresented: $showsMembers) { fullMembersSheet }
+        .sheet(isPresented: $showsMembers, onDismiss: openPendingMemberProfile) { fullMembersSheet }
         .task {
             await groupStore.refreshGroup(id: current.id)
             if current.trustPolicy == "community", current.unreadNoticeCount > 0 {
@@ -1005,12 +1007,11 @@ struct GroupDetailView: View {
                     HStack(spacing: 12) {
                         ForEach(orderedMembers.prefix(3)) { member in
                             HStack(spacing: 6) {
-                                SocialAvatar(name: member.user.displayName, avatarURL: member.user.avatarUrl, size: 30)
+                                SocialProfileAvatar(person: member.user, entrySource: "group_members_preview", size: 30)
                                 Text(firstName(member.user.displayName))
                                     .font(.subheadline.weight(.medium))
                                     .lineLimit(1)
                             }
-                            .accessibilityElement(children: .combine)
                         }
                     }
                 }
@@ -1024,12 +1025,24 @@ struct GroupDetailView: View {
         }
     }
 
+    private func openPendingMemberProfile() {
+        guard let person = pendingMemberProfile else { return }
+        pendingMemberProfile = nil
+        // Wait for the directory sheet to dismiss before using the root profile presenter.
+        appNavigationStore.openSharedDestination(.runnerProfile(
+            person, username: nil, connection: nil, entrySource: "group_members_directory"
+        ))
+    }
+
     private var fullMembersSheet: some View {
         NavigationStack {
             List {
                 ForEach(orderedMembers) { member in
                     HStack(alignment: .top, spacing: 12) {
-                        SocialAvatar(name: member.user.displayName, avatarURL: member.user.avatarUrl)
+                        SocialProfileAvatar(person: member.user, entrySource: "group_members_directory") { person in
+                            pendingMemberProfile = person
+                            showsMembers = false
+                        }
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text(member.user.displayName).font(.headline)

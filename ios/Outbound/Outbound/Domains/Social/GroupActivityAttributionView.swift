@@ -180,7 +180,12 @@ struct GroupActivityPresenceView: View {
 
     private func participantRow(_ participant: ActivityEventParticipantDTO) -> some View {
         HStack {
-            SocialAvatar(name: participant.person.displayName, avatarURL: participant.person.avatarUrl)
+            if onSelectParticipant != nil {
+                // The outer row selects a live-map participant; do not nest a profile button.
+                SocialAvatar(name: participant.person.displayName, avatarURL: participant.person.avatarUrl)
+            } else {
+                SocialProfileAvatar(person: participant.person, entrySource: "group_activity_participants")
+            }
             Text(participant.person.displayName)
             Spacer()
             Text(status(participant)).foregroundStyle(.secondary)

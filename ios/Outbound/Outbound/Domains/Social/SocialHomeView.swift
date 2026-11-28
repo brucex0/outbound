@@ -2354,7 +2354,7 @@ struct ActivityEventDetailView: View {
 
     private func participantRow(_ participant: ActivityEventParticipantDTO) -> some View {
         HStack(spacing: 10) {
-            SocialAvatar(name: participant.person.displayName, avatarURL: participant.person.avatarUrl)
+            SocialProfileAvatar(person: participant.person, entrySource: "group_activity_participants")
             VStack(alignment: .leading, spacing: 2) {
                 Text(participant.person.displayName)
                 if participant.arrivedAt != nil {

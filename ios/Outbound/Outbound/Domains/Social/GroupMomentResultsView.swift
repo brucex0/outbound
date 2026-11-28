@@ -34,7 +34,7 @@ struct GroupMomentResultsView: View {
                 }
                 ForEach(results.participants) { participant in
                     HStack(alignment: .top, spacing: 10) {
-                        SocialAvatar(name: participant.person.displayName, avatarURL: participant.person.avatarUrl)
+                        SocialProfileAvatar(person: participant.person, entrySource: "group_moment_results")
                         VStack(alignment: .leading, spacing: 4) {
                             Text(participant.person.displayName).font(.subheadline.weight(.semibold))
                             Text(resultLabel(participant)).font(.caption).foregroundStyle(.secondary)
