@@ -169,3 +169,11 @@ adb -s emulator-5554 shell am start -n com.plainstride.outbound.debug/com.plains
 - Change app strings with `adb shell cmd locale set-app-locales com.plainstride.outbound.debug --user 0 --locales es` (or `en`/`zh-CN`). Template prose remains in the fixture's language.
 - For 320dp at the emulator's 420dpi setting, use `adb shell wm size 840x1900` and `adb shell settings put system font_scale 2.0`; restore with `adb shell wm size reset` and `adb shell settings put system font_scale 1.0`.
 - When a running Gradle daemon reports stale source as up-to-date, rebuild with `--no-watch-fs --no-configuration-cache` before installing or recording UI evidence.
+
+## Hybrid route planner build and data policy
+
+- Build-only validation: `JAVA_HOME=/Library/Java/JavaVirtualMachines/openjdk-17.jdk/Contents/Home ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:compileDebugKotlin --max-workers=2 --no-parallel`. No emulator or test suite is implied.
+- Accepted route snapshots use `route_planner.accepted.v2`, with current quality/provenance, actual geometry shape and directional elevation metrics. Older accepted planner cache entries are ignored; no migration or copy is performed. The planner does not add an iOS-style seven-day suggestion cache or change Room schema.
+- Capability discovery gates hybrid controls and optional request fields; default loop generation remains compatible with the deployed ORS endpoint before backend activation. Strict From-here validation uses recomputed length, first/snapped/last50m, closure100m and segment-via100m on all sources. Nearby trails/sections have an explicit Adopt start + distance action; open point-to-point shape and generated source survive recording handoff/recovery without changing workout goals.
+- Both mobile clients retain provider surface/scenic evidence during partial OSM assessment, use the shared crossing/path/scenery/repetition tuple, and show partial/unknown mapped-crossing data explicitly. More consumes validated continuation; exhausted choices require an intent change. Failed continuation retains valid current previews.
+- Source/build checks cover the change. Physical Android interaction, process-death recovery, accessibility and theme/large-font rendering remain manual checks; no runtime verification was requested.

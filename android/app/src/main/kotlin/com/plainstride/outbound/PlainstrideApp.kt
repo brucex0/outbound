@@ -1771,7 +1771,7 @@ private fun RecordingLaunchConfiguration.withTodayRoute(
     planned?.candidate?.let { candidate ->
         return copy(followedRoute=FollowedRouteConfiguration(
             id=candidate.id,name=candidate.name.orEmpty(),source=if(candidate.source==PlannerSource.COMMUNITY) com.plainstride.outbound.feature.recording.FollowedRouteSource.COMMUNITY else com.plainstride.outbound.feature.recording.FollowedRouteSource.GENERATED,
-            attribution=candidate.attribution,shape="loop",distanceMeters=candidate.distanceM,elevationGainMeters=candidate.elevationGainM,reverse=reverse,
+            attribution=candidate.attribution,shape=candidate.shape,quality=candidate.quality,provenance=candidate.provenance,distanceMeters=candidate.distanceM,elevationGainMeters=if(reverse)candidate.elevationLossM else candidate.elevationGainM,elevationLossMeters=if(reverse)candidate.elevationGainM else candidate.elevationLossM,reverse=reverse,
             points=candidate.points.map { com.plainstride.outbound.feature.recording.RecordingRoutePoint(it.latitude,it.longitude,it.altitude) },
         ),startImmediately=true)
     }

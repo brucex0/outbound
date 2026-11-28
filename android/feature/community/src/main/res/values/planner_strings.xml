@@ -38,4 +38,18 @@
     <string name="planner_no_routes">No matching loops found. Try another start or distance.</string>
     <string name="planner_inputs">Start, distance &amp; via</string>
     <string name="planner_done">Done</string>
+
+    <string name="planner_shape">Route shape</string>
+    <string name="planner_shape_loop">Loop</string>
+    <string name="planner_shape_outback">Allow out-and-back</string>
+    <string name="planner_nearby_trails">Nearby trails</string>
+    <string name="planner_trails_help">Established trails use their own start and distance. Your workout goal stays the same.</string>
+    <string name="planner_no_trails">No mapped trails found nearby.</string>
+    <string name="planner_trail_section">Section of %1$s</string>
+    <string name="planner_trail_access">Start is %1$s away</string>
+    <string name="planner_adopt_trail">Adopt start + distance</string>
+    <string name="planner_mapped_crossings">Mapped road crossings: %1$d</string>
+    <string name="planner_partial_crossings">Mapped crossing data is partial</string>
+    <string name="planner_unknown_crossings">Crossing data unavailable</string>
+    <string name="planner_no_more">No more routes for these options. Change the start, distance or route shape.</string>
 </resources>

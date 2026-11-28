@@ -1,6 +1,8 @@
 package com.plainstride.outbound.feature.community.planning
 
 import kotlinx.serialization.Serializable
+import com.plainstride.outbound.core.model.RoutePlanningQuality
+import com.plainstride.outbound.core.model.RoutePlanningProvenance
 import kotlin.math.*
 
 @Serializable data class PlannerCoordinate(val latitude: Double, val longitude: Double, val altitude: Double? = null) {
@@ -13,11 +15,14 @@ import kotlin.math.*
     val id: String, val source: PlannerSource, val name: String?, val activity: PlannerActivity,
     val points: List<PlannerCoordinate>, val distanceM: Double, val elevationGainM: Double?,
     val attribution: String?, val requestedStart: PlannerCoordinate,
+    val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null,
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
-data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int)
+data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null)
 @Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate)
-data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false)
+data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false)
 interface PlannerServices {
+    suspend fun hybridEnabled(accountId:String):Boolean = false
+    suspend fun nearbyTrails(accountId:String,start:PlannerCoordinate,activity:PlannerActivity):List<PlannerTrail> = emptyList()
     fun accountGuard(accountId: String): () -> Boolean
     suspend fun search(query: String): List<PlannerPlace>
     suspend fun currentLocation(): PlannerPlace?
@@ -60,3 +65,38 @@ fun distanceToRouteMeters(point: PlannerCoordinate, line: List<PlannerCoordinate
     val t=if(length==0.0)0.0 else (-(ax*dx+ay*dy)/length).coerceIn(0.0,1.0)
     hypot(ax+t*dx,ay+t*dy)
 } ?: Double.POSITIVE_INFINITY
+
+data class PlannerTrail(val candidate:PlannerCandidate,val accessOffsetM:Double,val section:Boolean)
+fun canonicalDistance(points:List<PlannerCoordinate>)=points.zipWithNext().sumOf{distanceBetween(it.first,it.second)}
+fun plannerBacktrack(points:List<PlannerCoordinate>,origin:PlannerCoordinate):Pair<Set<String>,Double> {
+    val cells=mutableListOf<String>();var carried=0.0
+    fun add(p:PlannerCoordinate){val key="${floor((p.longitude-origin.longitude)*111320*cos(Math.toRadians(origin.latitude))/50).toInt()},${floor((p.latitude-origin.latitude)*111320/50).toInt()}";if(cells.lastOrNull()!=key)cells.add(key)}
+    points.firstOrNull()?.let(::add)
+    for((a,b) in points.zipWithNext()){val length=distanceBetween(a,b);var at=25-carried;while(at<=length){val t=at/length;add(PlannerCoordinate(a.latitude+t*(b.latitude-a.latitude),a.longitude+t*(b.longitude-a.longitude)));at+=25};carried=(carried+length)%25}
+    val unique=cells.toSet();return unique to 1-unique.size.toDouble()/maxOf(1,cells.size)
+}
+fun matchesPlannerIntent(c:PlannerCandidate,r:PlannerRequest):Boolean {
+    if(c.points.size !in 3..100000 || c.points.any{!it.valid} || c.quality?.restricted==true)return false
+    val length=canonicalDistance(c.points)
+    return length in r.targetDistanceM*.9..r.targetDistanceM*1.1 && distanceBetween(c.points.first(),c.points.last())<=100 && distanceBetween(r.start,c.points.first())<=50 && distanceBetween(r.start,c.points.last())<=50 && distanceBetween(r.start,c.snappedStart ?: c.points.first())<=50 && (r.via==null||distanceToRouteMeters(r.via,c.points)<=100) && (r.shape=="outback_allowed"||plannerBacktrack(c.points,r.start).second<.45)
+}
+fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerRequest):List<PlannerCandidate>{
+    val scored=candidates.filter{matchesPlannerIntent(it,request)}.map{it.copy(distanceM=canonicalDistance(it.points)) to plannerBacktrack(it.points,request.start)}
+    val sorted=scored.sortedWith { a,b ->
+        var comparison=if(request.lessClimbing)(a.first.elevationGainM ?: Double.POSITIVE_INFINITY).compareTo(b.first.elevationGainM ?: Double.POSITIVE_INFINITY) else 0
+        val qa=a.first.quality;val qb=b.first.quality
+        val supportA=if(qa?.confidence=="supported")0 else 1;val supportB=if(qb?.confidence=="supported")0 else 1
+        if(comparison==0)comparison=supportA.compareTo(supportB)
+        if(comparison==0 && supportA==0){
+            comparison=(qa?.mappedCrossings ?: Int.MAX_VALUE).compareTo(qb?.mappedCrossings ?: Int.MAX_VALUE)
+        }
+        if(comparison==0)comparison=floor((qb?.pathFraction ?: 0.0)*5).compareTo(floor((qa?.pathFraction ?: 0.0)*5))
+        if(comparison==0)comparison=(qb?.trailRouterGreenScore ?: 0.0).compareTo(qa?.trailRouterGreenScore ?: 0.0)
+        if(comparison==0)comparison=a.second.second.compareTo(b.second.second)
+        if(comparison==0)comparison=abs(a.first.distanceM/request.targetDistanceM-1).compareTo(abs(b.first.distanceM/request.targetDistanceM-1))
+        comparison
+    }
+    val selected=mutableListOf<Pair<PlannerCandidate,Pair<Set<String>,Double>>>()
+    for(item in sorted){if(selected.any{old->old.first.id==item.first.id||old.second.first.intersect(item.second.first).size.toDouble()/maxOf(1,minOf(old.second.first.size,item.second.first.size))>.8})continue;selected.add(item);if(selected.size==3)break}
+    return selected.map{it.first}
+}

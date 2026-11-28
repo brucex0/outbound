@@ -38,4 +38,18 @@
     <string name="planner_no_routes">未找到符合条件的环线。请尝试其他起点或距离。</string>
     <string name="planner_inputs">起点、距离与途经点</string>
     <string name="planner_done">完成</string>
+
+    <string name="planner_shape">路线类型</string>
+    <string name="planner_shape_loop">环线</string>
+    <string name="planner_shape_outback">允许原路往返</string>
+    <string name="planner_nearby_trails">附近步道</string>
+    <string name="planner_trails_help">现有步道使用各自的起点和距离。你的训练目标保持不变。</string>
+    <string name="planner_no_trails">附近未找到已收录的步道。</string>
+    <string name="planner_trail_section">%1$s 的一段</string>
+    <string name="planner_trail_access">起点距离此处 %1$s</string>
+    <string name="planner_adopt_trail">使用此起点和距离</string>
+    <string name="planner_mapped_crossings">已标注的道路穿越点：%1$d</string>
+    <string name="planner_partial_crossings">道路穿越点数据不完整</string>
+    <string name="planner_unknown_crossings">暂无道路穿越点数据</string>
+    <string name="planner_no_more">当前选项下没有更多路线。请更改起点、距离或路线类型。</string>
 </resources>

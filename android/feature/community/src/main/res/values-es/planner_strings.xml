@@ -38,4 +38,18 @@
     <string name="planner_no_routes">No se encontraron circuitos que coincidan. Prueba otro inicio o distancia.</string>
     <string name="planner_inputs">Inicio, distancia y lugar de paso</string>
     <string name="planner_done">Listo</string>
+
+    <string name="planner_shape">Tipo de ruta</string>
+    <string name="planner_shape_loop">Circular</string>
+    <string name="planner_shape_outback">Permitir ida y vuelta</string>
+    <string name="planner_nearby_trails">Senderos cercanos</string>
+    <string name="planner_trails_help">Los senderos establecidos tienen su propio inicio y distancia. Tu objetivo de entrenamiento no cambia.</string>
+    <string name="planner_no_trails">No se encontraron senderos cartografiados cerca.</string>
+    <string name="planner_trail_section">Tramo de %1$s</string>
+    <string name="planner_trail_access">El inicio está a %1$s</string>
+    <string name="planner_adopt_trail">Usar inicio y distancia</string>
+    <string name="planner_mapped_crossings">Cruces de carretera cartografiados: %1$d</string>
+    <string name="planner_partial_crossings">Los datos de cruces cartografiados son parciales</string>
+    <string name="planner_unknown_crossings">Datos de cruces no disponibles</string>
+    <string name="planner_no_more">No hay más rutas con estas opciones. Cambia el inicio, la distancia o el tipo de ruta.</string>
 </resources>
