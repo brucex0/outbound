@@ -5,6 +5,9 @@ import { getAuthenticatedAppUser } from "../services/currentUser.js";
 import { getPrismaClient } from "../services/prisma.js";
 import { requireDatabase } from "../services/database.js";
 import { ablyChannel, issueAblyToken } from "../services/ably.js";
+import { eligibleActivityEvent } from "../services/activityEventParticipation.js";
+import { activityEventCapabilities } from "../services/activityEvents.js";
+import { Prisma } from "@prisma/client";
 import type { AppEnv } from "../types/hono.js";
 
 const router = new Hono<AppEnv>();
@@ -25,9 +28,16 @@ router.post("/token", zValidator("json", tokenSchema), async (c) => {
   if (kind === "group_run") {
     const participant = await prisma.liveGroupParticipant.findUnique({
       where: { sessionId_userId: { sessionId, userId: user.id } },
-      include: { session: true },
+      include: { session: { include: { activityEvent: true } } },
     });
-    if (participant?.session.status === "active" && participant.session.expiresAt > new Date()
+    const event = participant ? await eligibleActivityEvent(user.id, participant.session.activityEventId) : null;
+    if (participant && !event) {
+      await prisma.liveGroupParticipant.updateMany({ where: { sessionId, userId: user.id }, data: {
+        status: "left", leftAt: new Date(), lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
+      } });
+      console.info("group_realtime_access", { result: "revoked", reason: "event_ineligible", status: 404 });
+    }
+    if (event && activityEventCapabilities(event, user.id).mapJoin && participant?.session.status === "active" && participant.session.expiresAt > new Date()
       && participant.status === "active") {
       capabilities = ["publish", "subscribe"];
     }

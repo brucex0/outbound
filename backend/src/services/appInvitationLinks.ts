@@ -2,6 +2,6 @@
 // PUBLIC_WEB_BASE_URL also configures unrelated web links and is not this contract.
 const appInvitationOrigin = "https://plainstride.ai";
 
-export function groupRunInviteURL(token: string): string {
-  return `${appInvitationOrigin}/live/group/${encodeURIComponent(token)}`;
+export function activityEventInviteURL(token: string): string {
+  return `${appInvitationOrigin}/invite/activity/${encodeURIComponent(token)}`;
 }

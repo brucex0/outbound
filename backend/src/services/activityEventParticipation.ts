@@ -31,9 +31,9 @@ export async function startEventParticipation(userId: string, activityEventId: s
   const prisma = getPrismaClient();
   return prisma.$transaction(async (tx) => {
     // Serialize new participation with organizer cancellation; personal saves remain independent.
-    const event = await tx.activityEvent.findUnique({ where: { id: activityEventId }, select: { status: true } });
-    if (!event || event.status === "cancelled") return null;
-    const gate = await tx.activityEvent.updateMany({ where: { id: activityEventId, status: event.status }, data: { status: event.status } });
+    const event = await tx.activityEvent.findUnique({ where: { id: activityEventId }, select: { status: true, closedAt: true, kind: true, endsAt: true } });
+    if (!event || event.status === "cancelled" || (event.closedAt && startedAt > event.closedAt) || (event.kind === "adhoc" && startedAt > event.endsAt)) return null;
+    const gate = await tx.activityEvent.updateMany({ where: { id: activityEventId, status: event.status, closedAt: event.closedAt }, data: { status: event.status } });
     if (!gate.count) return null;
     await tx.activityEventParticipant.upsert({
       where: { activityEventId_userId: { activityEventId, userId } },

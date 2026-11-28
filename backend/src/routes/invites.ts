@@ -26,7 +26,6 @@ router.get("/.well-known/apple-app-site-association", (c) => {
             { "/": "/invite", comment: "Plainstride app invitation" },
             { "/": "/invite/*", comment: "Plainstride run invitations" },
             { "/": "/connect/*", comment: "Plainstride connection links" },
-            { "/": "/live/group/*", comment: "Plainstride live group invitations" },
           ],
         },
       ],
@@ -60,7 +59,6 @@ router.get("/invite/group/:token", groupInvitePreview);
 router.post("/invite/group/:token/consume", groupInviteConsume);
 router.get("/invite/*", inviteLanding);
 router.get("/connect/:token", inviteLanding);
-router.get("/live/group/:token", inviteLanding);
 
 async function inviteLanding(c: Context<AppEnv>) {
   const iosStoreURL = process.env.IOS_APP_STORE_URL?.trim() || DEFAULT_IOS_STORE_URL;

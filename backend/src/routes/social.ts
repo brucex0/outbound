@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -29,6 +28,7 @@ import {
   RewardCodeError,
 } from "../services/entitlements.js";
 
+import { activityEventCapabilities, closeExpiredAdhocEvents, eligibleEventInvitation, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
 import { eligibleActivityEvent, startEventParticipation } from "../services/activityEventParticipation.js";
 
 import { recurrenceSchema, occurrenceScopeSchema, createActivitySeries, ensureGroupActivityOccurrences, updateActivitySeries, cancelActivitySeries, SeriesError } from "../services/groupActivitySeries.js";
@@ -765,9 +765,7 @@ router.post("/activity-events", zValidator("json", createActivityEventSchema), a
       return c.json(activityEventPayload(created, user.id, [], true), 201);
     } catch (error) { return seriesError(c, error, "create activity series"); }
   }
-  const activity = await getPrismaClient().$transaction(async (prisma) => {
-    const created = await prisma.activityEvent.create({
-      data: {
+  const created = await createActivityEvent({
         creatorId: user.id,
         groupId,
         title: input.title,
@@ -781,14 +779,31 @@ router.post("/activity-events", zValidator("json", createActivityEventSchema), a
         activityPolicy: "fixed",
         activityType: input.activityType,
         visibility: groupTrustPolicy === "community" ? "public" : "connections",
-      },
-    });
-    await prisma.activityEventParticipant.create({
-      data: { activityEventId: created.id, userId: user.id, status: "going" },
-    });
-    return prisma.activityEvent.findUniqueOrThrow({ where: { id: created.id }, include: activityEventInclude(user.id) });
   });
+  const activity = await getPrismaClient().activityEvent.findUniqueOrThrow({ where: { id: created.id }, include: activityEventInclude(user.id) });
   return c.json(activityEventPayload(activity, user.id, []), 201);
+});
+
+// Starts-now creation is idempotent across concurrent devices and never opts into GPS.
+router.post("/activity-events/adhoc", zValidator("json", z.object({
+  title: z.string().trim().min(1).max(80),
+  activityType: z.enum(["running", "cycling", "hiking", "walking", "swimming", "strength", "mobility"]).default("running"),
+})), async (c) => {
+  const user = await requireSocialUser(c);
+  if (user instanceof Response) return user;
+  const input = c.req.valid("json");
+  const ensured = await ensureAdhocActivityEvent(user.id, input.title, input.activityType);
+  const activity = await getPrismaClient().activityEvent.findUniqueOrThrow({ where: { id: ensured.event.id }, include: activityEventInclude(user.id) });
+  console.info("activity_event_adhoc_ensured", { result: "ready" });
+  return c.json({ ...activityEventPayload(activity, user.id, [], true), createdForAdhocRequest: ensured.created });
+});
+
+router.post("/activity-events/:id/close", async (c) => {
+  const user = await requireSocialUser(c);
+  if (user instanceof Response) return user;
+  if (!await closeActivityEvent(c.req.param("id"), user.id)) return c.json({ error: "Activity event not found." }, 404);
+  console.info("activity_event_closed", { result: "closed" });
+  return c.json({ ok: true });
 });
 
 router.patch("/activity-events/:id", zValidator("json", updateActivityEventSchema), async (c) => {
@@ -941,13 +956,13 @@ router.post("/activity-events/:id/rsvp", zValidator("json", attendanceModeSchema
   if (!activity) return c.json({ error: "Activity event not found." }, 404);
   if (!(await eligibleActivityEvent(user.id, activity.id))) return c.json({ error: "Activity unavailable." }, 403);
   await refreshActivityEventStatus(activity);
-  if (!["scheduled", "active"].includes(activity.status)) return c.json({ error: "Activity unavailable." }, 409);
+  if (activity.closedAt || !["scheduled", "active"].includes(activity.status)) return c.json({ error: "Activity unavailable." }, 409);
   const attendanceMode = c.req.valid("json").attendanceMode;
   if (attendanceMode === "virtual" && activity.participationMode !== "hybrid") {
     return c.json({ error: "This activity is in-person only." }, 422);
   }
   const participant = await getPrismaClient().$transaction(async (tx) => {
-    const gate = await tx.activityEvent.updateMany({ where: { id: activity.id, status: activity.status, endsAt: { gt: new Date() } }, data: { status: activity.status } });
+    const gate = await tx.activityEvent.updateMany({ where: { id: activity.id, closedAt: null, status: activity.status, endsAt: { gt: new Date() } }, data: { status: activity.status } });
     if (!gate.count) return null;
     return tx.activityEventParticipant.upsert({
       where: { activityEventId_userId: { activityEventId: activity.id, userId: user.id } },
@@ -971,37 +986,27 @@ router.delete("/activity-events/:id/rsvp", async (c) => {
   if (user instanceof Response) return user;
   const activity = await getPrismaClient().activityEvent.findUnique({ where: { id: c.req.param("id") } });
   if (!activity || activity.creatorId === user.id) return c.json({ error: "The creator cannot leave this activity." }, 422);
-  await getPrismaClient().activityEventParticipant.updateMany({
-    where: { activityEventId: activity.id, userId: user.id },
-    data: { status: "left", arrivedAt: null },
-  });
+  await leaveActivityEvent(activity.id, user.id);
   return c.json({ ok: true });
 });
 
 router.post("/activity-events/:id/invitations", zValidator("json", z.object({ recipientUserId: z.string().optional() })), async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
-  const activity = await getPrismaClient().activityEvent.findFirst({ where: { id: c.req.param("id"), creatorId: user.id, status: "scheduled" } });
-  if (!activity) return c.json({ error: "Activity event not found." }, 404);
-  const token = randomBytes(24).toString("base64url");
   const recipientId = c.req.valid("json").recipientUserId;
   if (recipientId && !(await acceptedConnectionIDs(user.id)).includes(recipientId)) return c.json({ error: "Connect with this person before inviting them." }, 403);
-  const invitation = await getPrismaClient().$transaction(async (tx) => {
-    const gate = await tx.activityEvent.updateMany({ where: { id: activity.id, status: "scheduled" }, data: { status: "scheduled" } });
-    if (!gate.count) return null;
-    const created = await tx.invitation.create({ data: { senderId: user.id, recipientId, activityEventId: activity.id, kind: "activityEvent", tokenHash: createHash("sha256").update(token).digest("hex"), expiresAt: new Date(Date.now() + 7 * 86400000) } });
-    if (recipientId) await tx.socialNotification.create({ data: { recipientId, actorId: user.id, type: "runInvitation", objectId: created.id, message: `${user.displayName} invited you to ${activity.title}.` } });
-    return created;
-  });
+  const activity = await getPrismaClient().activityEvent.findUnique({ where: { id: c.req.param("id") } });
+  if (!activity) return c.json({ error: "Activity event not found." }, 404);
+  const invitation = await createEventInvitation(activity.id, user.id, recipientId, `${user.displayName} invited you to ${activity.title}.`);
   if (!invitation) return c.json({ error: "Activity unavailable." }, 409);
-  return c.json({ id: invitation.id, token, status: invitation.status }, 201);
+  return c.json({ id: invitation.id, token: invitation.token, url: invitation.url, status: invitation.status }, 201);
 });
 
 router.post("/activity-events/:id/invitations/batch", zValidator("json", invitationBatchSchema), async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
-  const activity = await getPrismaClient().activityEvent.findFirst({ where: { id: c.req.param("id"), creatorId: user.id, status: "scheduled" } });
-  if (!activity) return c.json({ error: "Activity event not found." }, 404);
+  const activity = await getPrismaClient().activityEvent.findFirst({ where: { id: c.req.param("id"), creatorId: user.id } });
+  if (!activity || !activityEventCapabilities(activity, user.id).canInvite) return c.json({ error: "Activity event not found." }, 404);
   const connectionIds = new Set(await acceptedConnectionIDs(user.id));
   const groupMemberIds = activity.groupId
     ? new Set((await getPrismaClient().groupMember.findMany({ where: { groupId: activity.groupId, status: "active" }, select: { userId: true } })).map((member) => member.userId))
@@ -1025,13 +1030,7 @@ router.post("/activity-events/:id/invitations/batch", zValidator("json", invitat
   for (const recipientId of recipientIds) {
     const existing = await getPrismaClient().invitation.findFirst({ where: { activityEventId: activity.id, recipientId, status: "pending" } });
     if (existing) { invitations.push({ id: existing.id, recipientUserId: recipientId, status: "alreadyInvited" }); continue; }
-    const created = await getPrismaClient().$transaction(async (tx) => {
-      const gate = await tx.activityEvent.updateMany({ where: { id: activity.id, status: "scheduled" }, data: { status: "scheduled" } });
-      if (!gate.count) return null;
-      const invite = await tx.invitation.create({ data: { senderId: user.id, recipientId, activityEventId: activity.id, kind: "activityEvent", expiresAt: new Date(Date.now() + 7 * 86400000) } });
-      await tx.socialNotification.create({ data: { recipientId, actorId: user.id, type: "runInvitation", objectId: invite.id, message: `${user.displayName} invited you to ${activity.title}.` } });
-      return invite;
-    });
+    const created = await createEventInvitation(activity.id, user.id, recipientId, `${user.displayName} invited you to ${activity.title}.`);
     if (!created) return c.json({ error: "Activity unavailable." }, 409);
     invitations.push({ id: created.id, recipientUserId: recipientId, status: "sent" });
   }
@@ -1047,7 +1046,7 @@ router.delete("/activity-events/:activityEventId/invitations/:invitationId", asy
       activityEventId: c.req.param("activityEventId"),
       senderId: user.id,
       status: "pending",
-      activityEvent: { creatorId: user.id, status: "scheduled" },
+      activityEvent: { creatorId: user.id, closedAt: null, OR: [{ kind: "adhoc" }, { status: "scheduled" }] },
     },
   });
   if (!invitation) return c.json({ error: "Invitation not found." }, 404);
@@ -1063,27 +1062,10 @@ router.delete("/activity-events/:activityEventId/invitations/:invitationId", asy
 router.post("/invitations/:id/accept", zValidator("json", attendanceModeSchema), async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
-  const invitation = await getPrismaClient().invitation.findFirst({
-    where: { id: c.req.param("id"), recipientId: user.id, status: "pending", activityEvent: { status: { not: "cancelled" } } },
-  });
-  if (!invitation || !invitation.activityEventId) return c.json({ error: "Invitation not found." }, 404);
-  const eventId = invitation.activityEventId;
-  const accepted = await getPrismaClient().$transaction(async (tx) => {
-    const gate = await tx.activityEvent.updateMany({ where: { id: eventId, status: { not: "cancelled" } }, data: { updatedAt: new Date() } });
-    if (!gate.count) return false;
-    await Promise.all([
-      tx.invitation.update({ where: { id: invitation.id }, data: { status: "accepted" } }),
-      tx.activityEventParticipant.upsert({
-        where: { activityEventId_userId: { activityEventId: eventId, userId: user.id } },
-        create: { activityEventId: eventId, userId: user.id, status: "going", attendanceMode: c.req.valid("json").attendanceMode },
-        update: { status: "going", attendanceMode: c.req.valid("json").attendanceMode, ...(c.req.valid("json").attendanceMode === "virtual" ? { arrivedAt: null } : {}) },
-      }),
-    ]);
-    return true;
-  });
-  if (!accepted) return c.json({ error: "Activity unavailable." }, 409);
+  const invitation = await acceptEventInvitation(user.id, { id: c.req.param("id") }, c.req.valid("json").attendanceMode);
+  if (!invitation?.activityEventId) return c.json({ error: "Invitation not found." }, 404);
   await dismissSocialNotification(user.id, "runInvitation", invitation.id);
-  await createSocialNotification(invitation.senderId, user.id, "invitationAccepted", invitation.activityEventId, `${user.displayName} accepted your activity invitation.`);
+  if (invitation.newlyJoined) await createSocialNotification(invitation.senderId, user.id, "invitationAccepted", invitation.activityEventId, `${user.displayName} accepted your activity invitation.`);
   await awardRecognition(user.id, "relayPlayer", {
     sourceType: "social",
     sourceReferenceId: `activityEvent:${invitation.activityEventId}`,
@@ -1104,33 +1086,22 @@ router.post("/invitations/:id/decline", async (c) => {
   return c.json({ status: "declined", activityEventId: invitation.activityEventId });
 });
 
+// Read-only routing context; receiving a link never accepts or enables GPS.
+router.get("/invitations/token/:token", async (c) => {
+  const user = await requireSocialUser(c);
+  if (user instanceof Response) return user;
+  const invitation = await eligibleEventInvitation(user.id, { token: c.req.param("token") });
+  if (!invitation?.activityEvent) return c.json({ error: "Invitation not found." }, 404);
+  return c.json({ kind: invitation.activityEvent.kind });
+});
+
 router.post("/invitations/token/:token/accept", async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
-  const tokenHash = createHash("sha256").update(c.req.param("token")).digest("hex");
-  const invitation = await getPrismaClient().invitation.findFirst({
-    where: { tokenHash, status: "pending", expiresAt: { gt: new Date() } },
-    include: { activityEvent: true },
-  });
-  if (!invitation?.activityEvent || invitation.activityEvent.status === "cancelled" || (invitation.recipientId && invitation.recipientId !== user.id)) {
-    return c.json({ error: "Invitation not found." }, 404);
-  }
+  const invitation = await acceptEventInvitation(user.id, { token: c.req.param("token") });
+  if (!invitation?.activityEvent) return c.json({ error: "Invitation not found." }, 404);
   const eventId = invitation.activityEvent.id;
-  const accepted = await getPrismaClient().$transaction(async (tx) => {
-    const gate = await tx.activityEvent.updateMany({ where: { id: eventId, status: { not: "cancelled" } }, data: { updatedAt: new Date() } });
-    if (!gate.count) return false;
-    await Promise.all([
-      tx.invitation.update({ where: { id: invitation.id }, data: { status: "accepted", recipientId: user.id } }),
-      tx.activityEventParticipant.upsert({
-        where: { activityEventId_userId: { activityEventId: eventId, userId: user.id } },
-        create: { activityEventId: eventId, userId: user.id, status: "going" },
-        update: { status: "going", outcome: null, resolvedAt: null },
-      }),
-    ]);
-    return true;
-  });
-  if (!accepted) return c.json({ error: "Activity unavailable." }, 409);
-  if (invitation.senderId !== user.id) {
+  if (invitation.newlyJoined && invitation.senderId !== user.id) {
     await createSocialNotification(invitation.senderId, user.id, "activityEventJoined", invitation.activityEvent.id, `${user.displayName} joined ${invitation.activityEvent.title}.`);
   }
   await awardRecognition(user.id, "relayPlayer", {
@@ -1833,6 +1804,9 @@ function activityEventPayload(activity: any, currentUserId: string, connectionId
             : { kind: "invitation", label: `From ${activity.creator.displayName}` };
   const payload: Record<string, unknown> = {
     id: activity.id,
+    kind: activity.kind,
+    closedAt: activity.closedAt,
+    capabilities: activityEventCapabilities(activity, currentUserId),
     title: activity.title,
     seriesId: activity.seriesId ?? null,
     recurrence: activity.series ?? null,
@@ -1915,30 +1889,32 @@ function activityEventResultsPayload(activity: any, currentUserId: string, conne
 }
 
 async function refreshActivityEventStatuses() {
+  await closeExpiredAdhocEvents();
   const prisma = getPrismaClient();
   const now = new Date();
   const graceCutoff = new Date(now.getTime() - activityEventReconciliationWindowMs);
   await prisma.$transaction([
     prisma.activityEvent.updateMany({
-      where: { status: "scheduled", startsAt: { lte: now }, endsAt: { gt: now } },
+      where: { kind: "scheduled", closedAt: null, status: "scheduled", startsAt: { lte: now }, endsAt: { gt: now } },
       data: { status: "active" },
     }),
     prisma.activityEvent.updateMany({
-      where: { status: { in: ["scheduled", "active"] }, endsAt: { lte: now, gt: graceCutoff } },
+      where: { kind: "scheduled", closedAt: null, status: { in: ["scheduled", "active"] }, endsAt: { lte: now, gt: graceCutoff } },
       data: { status: "reconciling" },
     }),
     prisma.activityEvent.updateMany({
-      where: { status: { in: ["scheduled", "active", "reconciling"] }, endsAt: { lte: graceCutoff } },
+      where: { kind: "scheduled", closedAt: null, status: { in: ["scheduled", "active", "reconciling"] }, endsAt: { lte: graceCutoff } },
       data: { status: "completed" },
     }),
   ]);
 }
 
 async function refreshActivityEventStatus(activity: any) {
+  if (activity.kind === "adhoc" && !activity.closedAt) return activity.status;
   if (["completed", "cancelled"].includes(activity.status)) return activity.status;
   const now = Date.now();
   const startsAt = new Date(activity.startsAt).getTime();
-  const endsAt = new Date(activity.endsAt).getTime();
+  const endsAt = new Date(activity.closedAt ?? activity.endsAt).getTime();
   const started = activity.participants.filter((participant: any) => participant.startedAt);
   const allResolved = now >= endsAt && started.length > 0 && started.every((participant: any) => participant.outcome);
   const nextStatus = allResolved || now >= endsAt + activityEventReconciliationWindowMs
@@ -1949,7 +1925,7 @@ async function refreshActivityEventStatus(activity: any) {
         ? "active"
         : "scheduled";
   if (nextStatus !== activity.status) {
-    const changed = await getPrismaClient().activityEvent.updateMany({ where: { id: activity.id, status: activity.status }, data: { status: nextStatus } });
+    const changed = await getPrismaClient().activityEvent.updateMany({ where: { id: activity.id, status: activity.status, closedAt: activity.closedAt }, data: { status: nextStatus } });
     activity.status = changed.count ? nextStatus : (await getPrismaClient().activityEvent.findUniqueOrThrow({ where: { id: activity.id } })).status;
   }
   return activity.status;

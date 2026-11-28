@@ -1,0 +1,150 @@
+import { createHash, randomBytes } from "node:crypto";
+import { Prisma, type ActivityEvent } from "@prisma/client";
+import { getPrismaClient } from "./prisma.js";
+import { assertNoBlockedGroupMember, GroupDomainError } from "./groups.js";
+import { activityEventInviteURL } from "./appInvitationLinks.js";
+
+// Event policy is shared by transport and Social adapters. Timing-completed scheduled
+// events retain their existing explicit map opt-in; explicit closure never reopens.
+export function activityEventCapabilities(event: Pick<ActivityEvent, "kind" | "status" | "closedAt" | "creatorId" | "endsAt">, userId: string) {
+  const open = !event.closedAt && event.status !== "cancelled" && (event.kind !== "adhoc" || event.endsAt > new Date());
+  const owner = event.creatorId === userId;
+  return {
+    canInvite: owner && open && (event.kind === "adhoc" || event.status === "scheduled"),
+    canClose: owner && open,
+    mapJoin: open && ["scheduled", "active", "reconciling", "completed"].includes(event.status),
+    directInvite: event.kind === "adhoc",
+  };
+}
+
+export async function createActivityEvent(data: Prisma.ActivityEventUncheckedCreateInput) {
+  return getPrismaClient().activityEvent.create({
+    data: { ...data, participants: { create: { userId: data.creatorId, status: "going" } } },
+  });
+}
+
+export async function ensureAdhocActivityEvent(creatorId: string, title: string, activityType: string) {
+  const prisma = getPrismaClient();
+  // The unique open slot is the concurrency guard across all server instances.
+  const existing = await prisma.activityEvent.findUnique({ where: { activeAdhocCreatorId: creatorId } });
+  if (existing && !existing.closedAt && existing.endsAt > new Date()) return { event: existing, created: false };
+  if (existing) await closeActivityEvent(existing.id, creatorId);
+  const now = new Date();
+  try {
+    const event = await createActivityEvent({ creatorId, activeAdhocCreatorId: creatorId, kind: "adhoc", title,
+      activityType, startsAt: now, endsAt: new Date(now.getTime() + 4 * 60 * 60_000),
+      visibility: "private", participationMode: "hybrid", status: "active" });
+    return { event, created: true };
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+    return { event: await prisma.activityEvent.findUniqueOrThrow({ where: { activeAdhocCreatorId: creatorId } }), created: false };
+  }
+}
+
+export async function createEventInvitation(eventId: string, senderId: string, recipientId?: string, message?: string) {
+  const prisma = getPrismaClient();
+  return prisma.$transaction(async (tx) => {
+    const event = await tx.activityEvent.findUnique({ where: { id: eventId } });
+    if (!event || !activityEventCapabilities(event, senderId).canInvite) return null;
+    if (recipientId) {
+      const blocked = await tx.socialBlock.findFirst({ where: { OR: [
+        { blockerId: senderId, blockedId: recipientId }, { blockerId: recipientId, blockedId: senderId },
+      ] } });
+      const connected = await tx.connection.findFirst({ where: { status: "accepted", OR: [
+        { requesterId: senderId, addresseeId: recipientId }, { requesterId: recipientId, addresseeId: senderId },
+      ] } });
+      const member = event.groupId ? await tx.groupMember.findFirst({ where: { groupId: event.groupId, userId: recipientId, status: "active" } }) : null;
+      if (blocked || (!connected && !member)) return null;
+    }
+    // Acquire the event row lock shared with close/join/transport renewal.
+    const gate = await tx.activityEvent.updateMany({ where: { id: eventId, closedAt: null, status: event.status }, data: { updatedAt: new Date() } });
+    if (!gate.count) return null;
+    if (!recipientId) {
+      const existing = await tx.invitation.findFirst({ where: { activityEventId: eventId, senderId, recipientId: null, shareToken: { not: null }, status: "pending", expiresAt: { gt: new Date() } } });
+      if (existing?.shareToken) return { ...existing, token: existing.shareToken, url: activityEventInviteURL(existing.shareToken) };
+    }
+    const token = randomBytes(24).toString("base64url");
+    const invitation = await tx.invitation.create({ data: { activityEventId: eventId, senderId, recipientId,
+      kind: "activityEvent", tokenHash: createHash("sha256").update(token).digest("hex"),
+      // Generic reusable QR tokens alone are retained for stable redisplay.
+      shareToken: recipientId ? null : token, expiresAt: new Date(Date.now() + 7 * 86400000) } });
+    if (recipientId && message) await tx.socialNotification.create({ data: { recipientId, actorId: senderId, type: "runInvitation", objectId: invitation.id, message } });
+    return { ...invitation, token, url: activityEventInviteURL(token) };
+  });
+}
+
+export async function eligibleEventInvitation(userId: string, lookup: { id?: string; token?: string }, attendanceMode?: string) {
+  const prisma = getPrismaClient();
+  const invitation = await prisma.invitation.findFirst({ where: {
+    ...(lookup.token ? { tokenHash: createHash("sha256").update(lookup.token).digest("hex") } : { id: lookup.id, recipientId: userId }),
+    status: { in: ["pending", "accepted"] }, expiresAt: { gt: new Date() },
+  }, include: { activityEvent: true } });
+  const event = invitation?.activityEvent;
+  if (!invitation || !event || event.closedAt || event.status === "cancelled" || (event.kind === "adhoc" && event.endsAt <= new Date()) || (invitation.recipientId && invitation.recipientId !== userId)) return null;
+  if (attendanceMode === "virtual" && event.participationMode !== "hybrid") return null;
+  const blocked = await prisma.socialBlock.findFirst({ where: { OR: [
+    { blockerId: userId, blockedId: event.creatorId }, { blockerId: event.creatorId, blockedId: userId },
+    { blockerId: userId, blockedId: invitation.senderId }, { blockerId: invitation.senderId, blockedId: userId },
+  ] } });
+  if (blocked) return null;
+  if (event.groupId) {
+    if (!await prisma.groupMember.findFirst({ where: { groupId: event.groupId, userId, status: "active" } })) return null;
+    try { await assertNoBlockedGroupMember(event.groupId, userId); }
+    catch (error) { if (error instanceof GroupDomainError) return null; throw error; }
+  }
+  return invitation;
+}
+
+export async function acceptEventInvitation(userId: string, lookup: { id?: string; token?: string }, attendanceMode?: string) {
+  const prisma = getPrismaClient();
+  const invitation = await eligibleEventInvitation(userId, lookup, attendanceMode);
+  const event = invitation?.activityEvent;
+  if (!invitation || !event) return null;
+  return prisma.$transaction(async (tx) => {
+    const gate = await tx.activityEvent.updateMany({ where: { id: event.id, closedAt: null, status: { not: "cancelled" }, ...(event.kind === "adhoc" ? { endsAt: { gt: new Date() } } : {}) }, data: { updatedAt: new Date() } });
+    if (!gate.count) return null;
+    const existing = await tx.activityEventParticipant.findUnique({ where: { activityEventId_userId: { activityEventId: event.id, userId } } });
+    if (!existing && event.endsAt <= new Date()) return null;
+    // A reusable QR never becomes somebody's targeted invitation.
+    if (!invitation.shareToken) await tx.invitation.update({ where: { id: invitation.id }, data: { status: "accepted", recipientId: userId } });
+    await tx.activityEventParticipant.upsert({
+      where: { activityEventId_userId: { activityEventId: event.id, userId } },
+      create: { activityEventId: event.id, userId, status: "going", attendanceMode },
+      // Acceptance retries preserve recording state and resolved results.
+      update: { ...(!existing?.startedAt && !existing?.outcome ? { status: "going" } : {}), ...(attendanceMode ? { attendanceMode, ...(attendanceMode === "virtual" ? { arrivedAt: null } : {}) } : {}) },
+    });
+    return { ...invitation, newlyJoined: !existing || (existing.status === "left" && !existing.startedAt && !existing.outcome) };
+  });
+}
+
+export async function closeActivityEvent(eventId: string, userId: string) {
+  const prisma = getPrismaClient();
+  return prisma.$transaction(async (tx) => {
+    const event = await tx.activityEvent.findUnique({ where: { id: eventId } });
+    if (!event || event.creatorId !== userId) return false;
+    const now = event.closedAt ?? new Date();
+    await tx.activityEvent.update({ where: { id: eventId }, data: { closedAt: now, activeAdhocCreatorId: null, status: event.status === "cancelled" ? "cancelled" : "reconciling" } });
+    await tx.invitation.updateMany({ where: { activityEventId: eventId, status: "pending" }, data: { status: "cancelled", expiresAt: now } });
+    await tx.liveGroupSession.updateMany({ where: { activityEventId: eventId }, data: { status: "ended", endedAt: now } });
+    await tx.liveGroupParticipant.updateMany({ where: { session: { activityEventId: eventId } }, data: {
+      status: "left", leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
+    } });
+    return true;
+  });
+}
+
+export async function leaveActivityEvent(eventId: string, userId: string) {
+  const prisma = getPrismaClient();
+  return prisma.$transaction(async (tx) => {
+    await tx.activityEventParticipant.updateMany({ where: { activityEventId: eventId, userId }, data: { status: "left", arrivedAt: null } });
+    await tx.liveGroupParticipant.updateMany({ where: { userId, session: { activityEventId: eventId } }, data: {
+      status: "left", leftAt: new Date(), lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
+    } });
+  });
+}
+
+// Lease expiry closes an adhoc room but never touches personal recordings/results.
+export async function closeExpiredAdhocEvents() {
+  const expired = await getPrismaClient().activityEvent.findMany({ where: { kind: "adhoc", closedAt: null, endsAt: { lte: new Date() } }, select: { id: true, creatorId: true }, take: 100 });
+  for (const event of expired) await closeActivityEvent(event.id, event.creatorId);
+}

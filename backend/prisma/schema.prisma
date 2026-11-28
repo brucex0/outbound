@@ -69,7 +69,6 @@ model User {
   safetyTrustedContactsMarked SafetyTrustedContact[]       @relation("SafetyTrustedContactLink")
   liveShareInvitations        SafetyLiveShareRecipient[]   @relation("LiveShareRecipient")
   liveShareCheersSent         SafetyLiveShareCheer[]       @relation("LiveShareCheerSender")
-  liveGroupSessionsCreated    LiveGroupSession[]           @relation("LiveGroupSessionCreator")
   liveGroupParticipants       LiveGroupParticipant[]
   posts                       Post[]
   following                   Follow[]                     @relation("follower")
@@ -659,15 +658,9 @@ model SafetyLiveSharePoint {
 
 model LiveGroupSession {
   id              String    @id @default(cuid())
-  activityEventId String?   @unique
-  activityEvent   ActivityEvent? @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
-  creatorUserId   String
-  creator         User      @relation("LiveGroupSessionCreator", fields: [creatorUserId], references: [id], onDelete: Cascade)
-  inviteTokenHash String    @unique
-  kind            String    @default("group_run")
+  activityEventId String    @unique
+  activityEvent   ActivityEvent @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
   status          String    @default("active")
-  title           String?
-  sport           String?
   startedAt       DateTime  @default(now())
   expiresAt       DateTime
   endedAt         DateTime?
@@ -676,7 +669,6 @@ model LiveGroupSession {
 
   participants LiveGroupParticipant[]
 
-  @@index([creatorUserId, status])
   @@index([expiresAt])
 }
 
@@ -1723,6 +1715,9 @@ model GroupActivitySeries {
 }
 
 model ActivityEvent {
+  kind              String                     @default("scheduled")
+  closedAt          DateTime?
+  activeAdhocCreatorId String?                  @unique
   id                String                     @id @default(cuid())
   groupId           String?
   group             SocialGroup?               @relation(fields: [groupId], references: [id], onDelete: SetNull)
@@ -1803,6 +1798,7 @@ model Invitation {
   activityEvent   ActivityEvent? @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
   kind            String
   tokenHash       String?        @unique
+  shareToken      String?        @unique
   status          String         @default("pending")
   createdAt       DateTime       @default(now())
   expiresAt       DateTime?
