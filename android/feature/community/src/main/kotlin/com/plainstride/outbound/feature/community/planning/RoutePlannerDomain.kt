@@ -10,7 +10,7 @@ import kotlin.math.*
 }
 @Serializable data class PlannerPlace(val coordinate: PlannerCoordinate, val name: String? = null)
 @Serializable enum class PlannerActivity { RUNNING, WALKING, HIKING, CYCLING }
-@Serializable enum class PlannerSource { COMMUNITY, GENERATED }
+@Serializable enum class PlannerSource { COMMUNITY, IMPORTED, GENERATED }
 @Serializable data class PlannerCandidate(
     val id: String, val source: PlannerSource, val name: String?, val activity: PlannerActivity,
     val points: List<PlannerCoordinate>, val distanceM: Double, val elevationGainM: Double?,
@@ -19,7 +19,7 @@ import kotlin.math.*
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
 data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList())
 @Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate, val reverse: Boolean = false)
-data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false, val providerAttempted: Boolean = true, val generatedCandidates: List<PlannerCandidate> = candidates.filter { it.source == PlannerSource.GENERATED })
+data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false, val providerAttempted: Boolean = true, val generatedCandidates: List<PlannerCandidate> = candidates.filter { it.source == PlannerSource.GENERATED }, val rateLimited: Boolean = false)
 interface PlannerServices {
     suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> = emptyList()
     suspend fun saveSuggestions(accountId: String, request: PlannerRequest, candidates: List<PlannerCandidate>) {}

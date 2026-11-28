@@ -63,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -245,6 +246,10 @@ fun PlainstrideApp(
     val authViewModel: AuthViewModel = hiltViewModel()
     val authState by authViewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val selectionContext = LocalContext.current
+    LaunchedEffect(authState.session) {
+        if (authState.session == SessionState.SignedOut) TodayRouteSelectionStore.clear(selectionContext)
+    }
     val resources = LocalResources.current
     LaunchedEffect(authViewModel) {
         authViewModel.messages.collect { snackbar.showSnackbar(resources.getString(authMessageResource(it))) }
@@ -447,11 +452,28 @@ private fun SignedInApp(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var todaySelectedRoute by remember(accountId) { mutableStateOf<com.plainstride.outbound.feature.community.CommunityRoute?>(null) }
+    val routeSelectionStore = remember(accountId) { TodayRouteSelectionStore(context, accountId) }
+    val restoredRouteSelection = remember(routeSelectionStore) { routeSelectionStore.read() }
+    var todaySelectedRoute by remember(accountId) { mutableStateOf(restoredRouteSelection.route) }
     var plannerActivityContext by rememberSaveable(accountId) { mutableStateOf(PlannerActivity.RUNNING.name) }
     var plannerDistanceContext by rememberSaveable(accountId) { mutableStateOf<Double?>(null) }
-    var todayPlannedRoute by remember(accountId) { mutableStateOf<AcceptedPlannerRoute?>(null) }
-    var todayRouteReversed by rememberSaveable(accountId) { mutableStateOf(false) }
+    var todayPlannedRoute by remember(accountId) { mutableStateOf(restoredRouteSelection.planned) }
+    var todayRouteReversed by remember(accountId) { mutableStateOf(restoredRouteSelection.reverse) }
+    val currentRouteAccount by rememberUpdatedState(accountId)
+    fun commitRouteSelection(route: com.plainstride.outbound.feature.community.CommunityRoute?, planned: AcceptedPlannerRoute?, reverse: Boolean): Boolean {
+        val liveAccount = when (val session = authViewModel.state.value.session) {
+            is SessionState.SignedIn -> session.accountId
+            is SessionState.Refreshing -> session.accountId
+            else -> null
+        }
+        if (currentRouteAccount != accountId || liveAccount != accountId) return false
+        if (!routeSelectionStore.write(TodayRouteSelectionSnapshot(route, planned, reverse))) {
+            android.widget.Toast.makeText(context, com.plainstride.outbound.feature.community.R.string.planner_save_failed, android.widget.Toast.LENGTH_LONG).show()
+            return false
+        }
+        todaySelectedRoute = route; todayPlannedRoute = planned; todayRouteReversed = reverse
+        return true
+    }
     var selectedTodayShoeId by remember(accountId) { mutableStateOf<String?>(null) }
     LaunchedEffect(integration.defaultGearId) {
         if (selectedTodayShoeId == null) selectedTodayShoeId = integration.defaultGearId
@@ -946,7 +968,7 @@ private fun SignedInApp(
                                 if(integration.routeScope != RouteScope.DISCOVERY)integrationViewModel.scope(RouteScope.DISCOVERY)
                                 integrationViewModel.trackTodayRouteLibraryOpened()
                                 todaySelectedRoute?.id?.let(integrationViewModel::loadCommunityRoute)
-                                navController.navigate(COMMUNITY_ROUTES_ROUTE)
+                                navController.navigate("route_loop_planner/${plannerActivity.name}?distance=${explicitDistance ?: 0.0}")
                             },
                             selectedRoute = todayPlannedRoute?.candidate?.let { route ->
                                 val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(route.distanceM, measurementUnitSystem)
@@ -960,15 +982,14 @@ private fun SignedInApp(
                                 TodayRouteSelection(route.id, route.name, label, points, todayRouteReversed, route.distanceM)
                             },
                             onRemoveRoute = {
-                                integrationViewModel.trackTodayRouteRemoved(todaySelectedRoute)
-                                todaySelectedRoute = null
-                                todayPlannedRoute = null
-                                todayRouteReversed = false
-                                integrationViewModel.clearCommunityRoute()
+                                val removed = todaySelectedRoute
+                                if (commitRouteSelection(null, null, false)) {
+                                    integrationViewModel.trackTodayRouteRemoved(removed)
+                                    integrationViewModel.clearCommunityRoute()
+                                }
                             },
                             onRouteDirectionChanged = { reverse ->
-                                if (todayRouteReversed != reverse) integrationViewModel.trackTodayRouteDirection(reverse)
-                                todayRouteReversed = reverse
+                                if (todayRouteReversed != reverse && commitRouteSelection(todaySelectedRoute, todayPlannedRoute, reverse)) integrationViewModel.trackTodayRouteDirection(reverse)
                             },
                             useFahrenheit = settingsState.preferences.temperature == com.plainstride.outbound.feature.settings.TemperatureUnit.Fahrenheit,
                             inboxCount = NotificationPresentationPolicy.attentionCount(integration.notifications),
@@ -1490,7 +1511,7 @@ private fun SignedInApp(
                         com.plainstride.outbound.feature.community.planning.asPlannerCandidateForHost(route)?.let { AcceptedPlannerRoute(requireNotNull(accountId), it, todayRouteReversed) }
                     },
                     onSavedSelection = { route, reverse ->
-                        todaySelectedRoute = route; todayPlannedRoute = null; todayRouteReversed = reverse
+                        if (!commitRouteSelection(route, null, reverse)) return@RoutePlannerScreen
                         val fromToday = selectingRouteForToday
                         selectingRouteForToday = false
                         integrationViewModel.clearCommunityRoute()
@@ -1500,7 +1521,7 @@ private fun SignedInApp(
                     },
                     onAccepted = { accepted ->
                         if(accepted.accountId == accountId) {
-                            todayPlannedRoute=accepted.copy(candidate=accepted.candidate.copy(name=accepted.candidate.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated)));todaySelectedRoute=null;todayRouteReversed=accepted.reverse
+                            if (!commitRouteSelection(null, accepted, accepted.reverse)) return@RoutePlannerScreen
                             val fromToday=selectingRouteForToday
                             selectingRouteForToday=false
                             integrationViewModel.clearCommunityRoute()
@@ -1508,7 +1529,11 @@ private fun SignedInApp(
                             if(navController.currentDestination?.route==COMMUNITY_ROUTES_ROUTE)navController.popBackStack()
                             if(!fromToday)selectTab(TopLevelDestination.Today.route)
                         }
-                    }, onCancel={navController.popBackStack()})
+                    }, onCancel={
+                        selectingRouteForToday = false
+                        integrationViewModel.clearCommunityRoute()
+                        navController.popBackStack()
+                    })
             }
             composable(COMMUNITY_ROUTES_ROUTE) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -1521,7 +1546,7 @@ private fun SignedInApp(
                         }
                         Box(Modifier.weight(1f)) {
                             key(selectingRouteForToday) {
-                                CommunityRouteScreen(requireNotNull(accountId),{navController.navigate(AppDetailRoutes.route(it.id))},integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes, integrationViewModel::search,integrationViewModel::trackRouteImport,routeDetail=integration.selectedCommunityRoute,routeDetailLoading=integration.communityRouteLoading,onLoadDetail=integrationViewModel::loadCommunityRoute,unitSystem=measurementUnitSystem,searchQuery=integration.routeQuery,selectionMode=selectingRouteForToday,initialSelection=todaySelectedRoute,initialSelectionReverse=todayRouteReversed,onSelectRoute={route,reverse->val removedRoute=todaySelectedRoute.takeIf{route==null};todaySelectedRoute=route;todayPlannedRoute=null;todayRouteReversed=reverse;selectingRouteForToday=false;integrationViewModel.clearCommunityRoute();navController.popBackStack();if(removedRoute!=null)integrationViewModel.trackTodayRouteRemoved(removedRoute) else route?.let{integrationViewModel.trackTodayRouteSelected(it)}},onDismissSelection={selectingRouteForToday=false;integrationViewModel.clearCommunityRoute();navController.popBackStack()},onFindLoop={
+                                CommunityRouteScreen(requireNotNull(accountId),{navController.navigate(AppDetailRoutes.route(it.id))},integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes, integrationViewModel::search,integrationViewModel::trackRouteImport,routeDetail=integration.selectedCommunityRoute,routeDetailLoading=integration.communityRouteLoading,onLoadDetail=integrationViewModel::loadCommunityRoute,unitSystem=measurementUnitSystem,searchQuery=integration.routeQuery,selectionMode=selectingRouteForToday,initialSelection=todaySelectedRoute,initialSelectionReverse=todayRouteReversed,onSelectRoute={route,reverse->val removedRoute=todaySelectedRoute.takeIf{route==null};if (!commitRouteSelection(route, null, reverse)) return@CommunityRouteScreen;selectingRouteForToday=false;integrationViewModel.clearCommunityRoute();navController.popBackStack();if(removedRoute!=null)integrationViewModel.trackTodayRouteRemoved(removedRoute) else route?.let{integrationViewModel.trackTodayRouteSelected(it)}},onDismissSelection={selectingRouteForToday=false;integrationViewModel.clearCommunityRoute();navController.popBackStack()},onFindLoop={
                                     val activity=if(selectingRouteForToday)plannerActivityContext else PlannerActivity.RUNNING.name
                                     val distance=if(selectingRouteForToday)plannerDistanceContext else null
                                     navController.navigate("route_loop_planner/$activity?distance=${distance ?: 0.0}")
@@ -1536,9 +1561,7 @@ private fun SignedInApp(
                     accountId = requireNotNull(accountId), routeId = entry.arguments?.getString("routeId").orEmpty(),
                     unitSystem = measurementUnitSystem,
                     onFollow = { route, reverse ->
-                        todaySelectedRoute = route
-                        todayPlannedRoute = null
-                        todayRouteReversed = reverse
+                        if (!commitRouteSelection(route, null, reverse)) return@CommunityRouteDetailDestination
                         selectingRouteForToday = false
                         integrationViewModel.clearCommunityRoute()
                         integrationViewModel.trackTodayRouteSelected(route)
@@ -1798,7 +1821,7 @@ private fun RecordingLaunchConfiguration.withTodayRoute(
 ): RecordingLaunchConfiguration {
     planned?.candidate?.let { candidate ->
         return copy(followedRoute=FollowedRouteConfiguration(
-            id=candidate.id,name=candidate.name.orEmpty(),source=if(candidate.source==PlannerSource.COMMUNITY) com.plainstride.outbound.feature.recording.FollowedRouteSource.COMMUNITY else com.plainstride.outbound.feature.recording.FollowedRouteSource.GENERATED,
+            id=candidate.id,name=candidate.name.orEmpty(),source=com.plainstride.outbound.feature.recording.FollowedRouteSource.valueOf(candidate.source.name),
             attribution=candidate.attribution,shape=candidate.shape,quality=candidate.quality,provenance=candidate.provenance,distanceMeters=candidate.distanceM,elevationGainMeters=if(reverse)candidate.elevationLossM else candidate.elevationGainM,elevationLossMeters=if(reverse)candidate.elevationGainM else candidate.elevationLossM,reverse=reverse,
             points=candidate.points.map { com.plainstride.outbound.feature.recording.RecordingRoutePoint(it.latitude,it.longitude,it.altitude) },
         ),startImmediately=true)

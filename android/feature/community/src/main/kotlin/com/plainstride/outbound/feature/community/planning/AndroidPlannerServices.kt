@@ -162,11 +162,12 @@ class AndroidPlannerServices @Inject constructor(
                 }
             }
         }
+        var rateLimited = false
         val generated=async(start = CoroutineStart.LAZY) {
             val response=apiCall { api.generate(auth,GenerateRouteRequest(request.start.dto(),request.via?.dto(),request.targetDistanceM,request.activity.name.lowercase(),if(request.lessClimbing) "less_climbing" else "balanced",request.variationSeed,request.shape.takeIf{it!="loop"},request.pageToken)) }
             when(response) {
                 is ApiResult.Success -> response.value.candidates.map { candidate -> PlannerCandidate(candidate.id,PlannerSource.GENERATED,candidate.name,request.activity,candidate.points.map{PlannerCoordinate(it.latitude,it.longitude,it.altitude)},candidate.distanceM,candidate.elevationGainM,candidate.attribution,request.start,PlannerCoordinate(candidate.snappedStart.latitude,candidate.snappedStart.longitude),candidate.shape,candidate.quality,candidate.provenance,candidate.elevationLossM) } to Triple(false,response.value.nextPageToken,false)
-                is ApiResult.Failure -> { Log.w("PlainstridePlanner","generate_routes failed status=${response.error.httpStatus} code=${response.error.code}"); emptyList<PlannerCandidate>() to Triple(true,null,response.error.httpStatus==409) }
+                is ApiResult.Failure -> { rateLimited = response.error.httpStatus == 429; Log.w("PlainstridePlanner","generate_routes failed status=${response.error.httpStatus} code=${response.error.code}"); emptyList<PlannerCandidate>() to Triple(true,null,response.error.httpStatus==409) }
             }
         }
         var existing=community.await()
@@ -184,7 +185,7 @@ class AndroidPlannerServices @Inject constructor(
         }
         val (created,status)=generated.await()
         if(!tokens.isCurrent(owner))throw CancellationException("account_changed")
-        PlannerResults(rankPlannerCandidates(existing+created,request),status.first,status.second,status.third, generatedCandidates = created)
+        PlannerResults(rankPlannerCandidates(existing+created,request),status.first,status.second,status.third, generatedCandidates = created, rateLimited = rateLimited)
     }
     } catch(e:CancellationException){throw e} catch(e:Exception){Log.w("PlainstridePlanner","plan_routes failed type=${e.javaClass.simpleName}");throw e}
     override suspend fun accept(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute {

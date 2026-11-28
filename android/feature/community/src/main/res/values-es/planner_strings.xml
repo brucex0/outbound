@@ -10,7 +10,7 @@
     <string name="planner_distance_km">Distancia (km)</string>
     <string name="planner_distance_mi">Distancia (mi)</string>
     <string name="planner_tolerance">Rutas dentro del ±10 % de tu distancia</string>
-    <string name="planner_via">Pasar por un lugar (opcional)</string>
+    <string name="planner_via">Punto de paso</string>
     <string name="planner_remove_via">Quitar lugar</string>
     <string name="planner_less_climbing">Menos subida</string>
     <string name="planner_find">Buscar rutas</string>
@@ -27,12 +27,12 @@
     <string name="planner_save_failed">No se pudo guardar esta ruta. Inténtalo de nuevo.</string>
     <string name="planner_failed">No se pudieron encontrar rutas. Inténtalo de nuevo.</string>
     <string name="planner_close">Cerrar</string>
-    <string name="planner_use">Usar ruta</string>
+    <string name="planner_use">Usar</string>
     <string name="planner_confirm">Confirmar acceso</string>
     <string name="planner_access_title">Confirma un punto accesible</string>
     <string name="planner_access_confirm">Confirma que es una entrada o un acceso utilizable. Para un parque o un lugar grande, elige su entrada en el mapa.</string>
     <string name="planner_elevation">Desnivel positivo: %1$.0f %2$s</string>
-    <string name="planner_elevation_unknown">Desnivel no disponible</string>
+    <string name="planner_elevation_unknown">No disponible</string>
     <string name="planner_start_displacement">El inicio de la ruta está a %1$s del punto elegido.</string>
     <string name="planner_original_start">Esta ruta conserva su inicio original. No se ha añadido un tramo de conexión.</string>
     <string name="planner_no_routes">No se encontraron circuitos que coincidan. Prueba otro inicio o distancia.</string>
@@ -68,4 +68,17 @@
     <string name="planner_device_routes">Guardadas en este dispositivo</string>
     <string name="planner_generated_private">Ruta generada privada</string>
     <string name="planner_route_details">Detalles de la ruta</string>
+    <string name="planner_locating">Buscando tu ubicación…</string>
+    <string name="planner_searching">Buscando rutas circulares…</string>
+    <string name="planner_loop_number">Circuito %1$d</string>
+    <string name="planner_route_number">Ruta %1$d</string>
+    <string name="planner_climbing">Ascenso</string>
+    <string name="planner_search_failed">No se pudieron cargar los lugares. Inténtalo de nuevo.</string>
+    <string name="planner_retry">Reintentar</string>
+    <string name="planner_rate_limited">Espera un minuto antes de buscar más rutas circulares o elige una ruta guardada.</string>
+    <string name="planner_use_route">Usar ruta</string>
+    <string name="planner_clear_search">Borrar búsqueda</string>
+    <string name="planner_add_waypoint">Añadir punto de paso</string>
+    <string name="planner_change_waypoint">Cambiar punto de paso</string>
+    <string name="planner_waypoint_help">Elige un lugar por el que quieras que pase la ruta.</string>
 </resources>

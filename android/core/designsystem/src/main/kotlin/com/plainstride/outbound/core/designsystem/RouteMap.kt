@@ -64,10 +64,10 @@ data class PlannerMapColors(val selected: Color, val alternative: Color, val cas
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     return PlannerMapColors(
         // design-system-allow: semantic selected blue/cyan and alternative purple/lavender map routes remain independent of theme accents.
-        selected = if (dark) Color(0xFF53D8FB) else Color(0xFF007AFF),
+        selected = if (dark) Color(0xFF53CFFF) else Color(0xFF005FCC),
         // design-system-allow: purple/lavender distinguishes unselected route geometry from the selected blue/cyan route.
-        alternative = (if (dark) Color(0xFFC6A6FF) else Color(0xFF8052CA)).copy(alpha = .85f),
-        casing = if (dark) Color.Black.copy(alpha = .8f) else Color.White.copy(alpha = .9f),
+        alternative = (if (dark) Color(0xFFC5A3FF) else Color(0xFF7B3FB2)).copy(alpha = .85f),
+        casing = if (dark) Color.Black.copy(alpha = .85f) else Color.White.copy(alpha = .95f),
     )
 }
 data class MapRouteMarker(
@@ -85,6 +85,8 @@ data class MapRouteMarker(
     val participantInitials: String? = null,
     val pinColor: Color? = null,
     val draggable: Boolean = false,
+    val showInfoWindow: Boolean = false,
+    val number: Int? = null,
 )
 
 private class SuppliedMapLocationSource : LocationSource {
@@ -463,12 +465,17 @@ fun PlainstrideRouteMap(
                 } else {
                     // Keep descriptor identity stable across live-pose recompositions:
                     // repeated setIcon calls reload the SDK texture and flash the pin.
-                    val icon = remember(context, marker.icon, marker.selected, marker.id, marker.participantInitials, marker.alpha, marker.pinColor) {
-                        marker.icon ?: marker.participantInitials?.let {
+                    val numberSurface = MaterialTheme.colorScheme.surface
+                    val numberInk = MaterialTheme.colorScheme.onSurface
+                    val icon = remember(context, marker.icon, marker.selected, marker.id, marker.participantInitials, marker.alpha, marker.pinColor, marker.number, numberSurface, numberInk) {
+                        marker.icon ?: marker.number?.let { number -> plannerNumberIcon(context, number, (marker.pinColor ?: numberInk).toArgb(), numberSurface.toArgb(), numberInk.toArgb()) } ?: marker.participantInitials?.let {
                             createParticipantPinIcon(context, marker.id, it, marker.alpha, marker.pinColor)
                         } ?: BitmapDescriptorFactory.defaultMarker(
                             if (marker.selected) BitmapDescriptorFactory.HUE_ORANGE else BitmapDescriptorFactory.HUE_AZURE,
                         )
+                    }
+                    LaunchedEffect(marker.showInfoWindow) {
+                        if (marker.showInfoWindow) markerPosition.showInfoWindow() else markerPosition.hideInfoWindow()
                     }
                     Marker(
                         state = markerPosition,

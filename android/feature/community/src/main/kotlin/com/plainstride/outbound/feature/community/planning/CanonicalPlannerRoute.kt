@@ -13,14 +13,14 @@ fun PlannerCandidate.asCommunityRoute(): CommunityRoute = CommunityRoute(
     elevationGainM = elevationGainM, routeShape = shape ?: "loop", owner = RouteOwner("local", attribution.orEmpty()),
     geometry = buildJsonObject { put("type", "LineString"); put("coordinates", buildJsonArray {
         points.forEach { point -> add(buildJsonArray { add(point.longitude); add(point.latitude); point.altitude?.let { add(it) } }) }
-    }) }, source = if (source == PlannerSource.GENERATED) CommunityRouteSource.GENERATED else CommunityRouteSource.COMMUNITY, plannerSnapshot = this,
+    }) }, source = CommunityRouteSource.valueOf(source.name), plannerSnapshot = this,
 )
 fun CommunityRoute.asPlannerCandidate(): PlannerCandidate? {
     plannerSnapshot?.let { return it }
     val activity = plannerActivity(activityType) ?: return null
     val points = guidancePoints().map { PlannerCoordinate(it.latitude, it.longitude, it.altitudeM) }
     if (points.size < 2 || points.any { !it.valid }) return null
-    return PlannerCandidate(id, PlannerSource.COMMUNITY, name, activity, points, canonicalDistance(points), elevationGainM, owner.displayName, points.first(), points.first(), routeShape)
+    return PlannerCandidate(id, PlannerSource.valueOf(source.name), name, activity, points, canonicalDistance(points), elevationGainM, owner.displayName, points.first(), points.first(), routeShape)
 }
 
 fun asPlannerCandidateForHost(route: CommunityRoute): PlannerCandidate? = route.asPlannerCandidate()
