@@ -15,7 +15,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
     let storedAt: Date
     let request: LoopPlanningRequest
     let route: LoopPlanningCandidate
-    var policyVersion = "hybrid-enrichment-gated-v2"
+    var policyVersion = "hybrid-provider-parity-v3"
 
     static let lifetime: TimeInterval = 7 * 24 * 60 * 60
     func fresh(at now: Date) -> Bool { storedAt <= now && now.timeIntervalSince(storedAt) < Self.lifetime }
@@ -49,7 +49,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
             let route = entry.route
             guard entry.fresh(at: now), entry.valid,
                   entry.request.activityType == request.activityType, entry.request.preference == request.preference,
-                  entry.request.via == request.via, entry.request.shape == request.shape, entry.policyVersion == "hybrid-enrichment-gated-v2", // An explicit required place is never approximated.
+                  entry.request.via == request.via, entry.request.shape == request.shape, entry.policyVersion == "hybrid-provider-parity-v3", // An explicit required place is never approximated.
                   let first = route.points.first, let last = route.points.last,
                   distance(request.start, .init(first)) <= 50,
                   distance(request.start, route.snappedStart) <= 50,

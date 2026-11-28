@@ -90,6 +90,7 @@ nonisolated struct RoutePlanningQuality: Codable, Hashable {
     let pathFraction: Double?
     let roadFraction: Double?
     let trailRouterGreenScore: Double?
+    var trailRouterRecommendationRank: Int? = nil
     let surfaceEvidence: String?
     let restricted: Bool?
     var providerOnly: Self {
@@ -97,7 +98,7 @@ nonisolated struct RoutePlanningQuality: Codable, Hashable {
               coverage: "unknown", coverageFraction: 0, confidence: "unknown", mappedCrossings: nil, signalCrossings: nil,
               pathFraction: surfaceEvidence == "provider" ? pathFraction : nil,
               roadFraction: surfaceEvidence == "provider" ? roadFraction : nil,
-              trailRouterGreenScore: trailRouterGreenScore,
+              trailRouterGreenScore: trailRouterGreenScore, trailRouterRecommendationRank: trailRouterRecommendationRank,
               surfaceEvidence: surfaceEvidence == "provider" ? "provider" : nil, restricted: restricted)
     }
     func mergingAssessment(_ other: Self) -> Self {
@@ -106,7 +107,7 @@ nonisolated struct RoutePlanningQuality: Codable, Hashable {
               mappedCrossings: other.mappedCrossings, signalCrossings: other.signalCrossings,
               pathFraction: other.coverage == "complete" ? other.pathFraction : pathFraction,
               roadFraction: other.coverage == "complete" ? other.roadFraction : roadFraction,
-              trailRouterGreenScore: trailRouterGreenScore,
+              trailRouterGreenScore: trailRouterGreenScore, trailRouterRecommendationRank: trailRouterRecommendationRank,
               surfaceEvidence: other.coverage == "complete" ? other.surfaceEvidence : surfaceEvidence,
               restricted: restricted == true || other.restricted == true ? true : nil)
     }
@@ -192,6 +193,11 @@ nonisolated enum LoopPlanningRanking {
             }
             return result
         }
+        func recommendationRank(_ route: LoopPlanningCandidate) -> Int {
+            guard route.provenance?.provider == "trailrouter", let rank = route.quality?.trailRouterRecommendationRank,
+                  (0..<40).contains(rank) else { return Int.max }
+            return rank
+        }
         let scored = candidates.compactMap { original -> (LoopPlanningCandidate, Set<String>, Double)? in
             var candidate = original
             if !enrichmentEnabled {
@@ -216,10 +222,12 @@ nonisolated enum LoopPlanningRanking {
                 let crossingA = qa?.mappedCrossings ?? Int.max, crossingB = qb?.mappedCrossings ?? Int.max
                 if crossingA != crossingB { return crossingA < crossingB }
             }
-            let pathsA = Int(floor((qa?.pathFraction ?? 0) * 5)), pathsB = Int(floor((qb?.pathFraction ?? 0) * 5))
+            let pathsA = min(4, Int(floor(max(0, min(1, qa?.pathFraction ?? 0)) * 5))), pathsB = min(4, Int(floor(max(0, min(1, qb?.pathFraction ?? 0)) * 5)))
             if pathsA != pathsB { return pathsA > pathsB }
-            let scenicA = qa?.trailRouterGreenScore ?? 0, scenicB = qb?.trailRouterGreenScore ?? 0
+            let scenicA = ((qa?.trailRouterGreenScore ?? 0) * 100).rounded(), scenicB = ((qb?.trailRouterGreenScore ?? 0) * 100).rounded()
             if scenicA != scenicB { return scenicA > scenicB }
+            let rankA = recommendationRank(a.0), rankB = recommendationRank(b.0)
+            if rankA != rankB { return rankA < rankB }
             if a.2 != b.2 { return a.2 < b.2 }
             return abs(a.0.deviationFraction) < abs(b.0.deviationFraction)
         }
