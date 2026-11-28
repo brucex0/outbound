@@ -41,32 +41,49 @@ export async function generateLoops(request: GenerateLoop, provider: RoutingProv
         if(request.shape!=="outback_allowed"&&backtrack>=.45){counts.rejected++;continue;}
         route.shape=backtrack>=.45?"out_and_back":"loop";
         const candidate={route,cells,backtrack};
-        const duplicate=accepted.findIndex(old=>[...cells].filter(c=>old.cells.has(c)).length/Math.max(1,Math.min(cells.size,old.cells.size))>.8);
-        if(duplicate>=0){const old=accepted[duplicate];if((compareQuality(route,old.route,request.preference)||backtrack-old.backtrack||Math.abs(route.deviationFraction)-Math.abs(old.route.deviationFraction))<0)accepted[duplicate]=candidate;counts.rejected++;continue;}
+        const duplicates=accepted.filter(old=>[...cells].filter(c=>old.cells.has(c)).length/Math.max(1,Math.min(cells.size,old.cells.size))>.8);
+        if(duplicates.length){
+          // Replace only when better than every overlap; first-match replacement can leave conflicting duplicates.
+          if(duplicates.every(old=>compareQuality(route,old.route,request.preference,candidate,old)<0)){
+            for(const old of duplicates)accepted.splice(accepted.indexOf(old),1);
+            accepted.push(candidate);
+          }
+          counts.rejected++;continue;
+        }
         accepted.push(candidate);
       }
     }
     if(signal.aborted&&budget.reason===signal.reason)throw new RouteGenerationCancelled();
     if(!accepted.length&&budget.aborted)throw new RoutingProviderError("timeout");
     if(!accepted.length&&failure)throw failure;
-  } finally {console.info("route_planning generation_outcome",{outcome:signal.aborted&&budget.reason===signal.reason?"cancelled":accepted.length?(failure||budget.aborted?"partial":"success"):failure||budget.aborted?"unavailable":"no_match",accepted:accepted.length,rankingPolicy:"named-run-v4",...counts,calls:provider.remoteCalls??counts.calls,elapsedMs:Date.now()-started});}
-  return accepted.sort((a,b)=>compareQuality(a.route,b.route,request.preference)||a.backtrack-b.backtrack||Math.abs(a.route.deviationFraction)-Math.abs(b.route.deviationFraction)).slice(0,limit).map(c=>c.route);
+  } finally {console.info("route_planning generation_outcome",{outcome:signal.aborted&&budget.reason===signal.reason?"cancelled":accepted.length?(failure||budget.aborted?"partial":"success"):failure||budget.aborted?"unavailable":"no_match",accepted:accepted.length,rankingPolicy:"repetition-utility-v5",...counts,calls:provider.remoteCalls??counts.calls,elapsedMs:Date.now()-started});}
+  return accepted.sort((a,b)=>compareQuality(a.route,b.route,request.preference,a,b)).slice(0,limit).map(c=>c.route);
 }
-/** Shared policy: explicit climbing first; supported crossings/path exposure before minor repetition. Unknown earns no zero-crossing bonus. */
-export function compareQuality(a:CanonicalRoute,b:CanonicalRoute,preference?:string):number {
+type RankingMetrics = { backtrack: number; route: { deviationFraction: number } };
+/** Finite fractions share basis-point rounding on every platform. Missing positive evidence earns no bonus. */
+function basisPoints(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.round(Math.max(0,Math.min(1,value))*10000) : 0;
+}
+/** Shared transitive utility, after explicit climbing and supported crossings. */
+export function compareQuality(a:CanonicalRoute,b:CanonicalRoute,preference?:string,metricsA?:RankingMetrics,metricsB?:RankingMetrics):number {
   if(preference==="less_climbing"){const gain=(a.elevationGainM??Infinity)-(b.elevationGainM??Infinity);if(gain&&!Number.isNaN(gain))return gain;}
   const qa=enrichmentEnabled()?a.quality:providerQuality(a.quality),qb=enrichmentEnabled()?b.quality:providerQuality(b.quality);
   const supportA=qa?.confidence==="supported"?0:1,supportB=qb?.confidence==="supported"?0:1;
   if(supportA!==supportB)return supportA-supportB;
   if(supportA===0){const crossings=(qa?.mappedCrossings??Infinity)-(qb?.mappedCrossings??Infinity);if(crossings&&!Number.isNaN(crossings))return crossings;}
-  const paths=Math.min(4,Math.floor(Math.max(0,Math.min(1,qb?.pathFraction??0))*5))-Math.min(4,Math.floor(Math.max(0,Math.min(1,qa?.pathFraction??0))*5));if(paths)return paths;
-  const scenery=Math.round((qb?.trailRouterGreenScore??0)*100)-Math.round((qa?.trailRouterGreenScore??0)*100);if(scenery)return scenery;
-  const named=(route:CanonicalRoute)=>{const value=route.quality?.namedRunPathFraction;return route.provenance?.provider==="trailrouter"&&typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=1?Math.round(value*100):0;};
-  const continuity=named(b)-named(a);if(continuity)return continuity;
+  const utility=(route:CanonicalRoute,quality:RouteQuality|undefined,metrics:RankingMetrics|undefined)=>{
+    const provider=route.provenance?.provider==="trailrouter";
+    return 4*basisPoints(quality?.pathFraction)+4*basisPoints(provider?quality?.trailRouterGreenScore:undefined)
+      +3*basisPoints(provider?quality?.namedRunPathFraction:undefined)-4*basisPoints(metrics?.backtrack)
+      -basisPoints(Math.abs(metrics?.route.deviationFraction??0));
+  };
+  const score=utility(b,qb,metricsB)-utility(a,qa,metricsA);if(score)return score;
   // Provider recommendation order is meaningful within its search; weight is not comparable across requests/vendors.
   const rank=(route:CanonicalRoute)=>{
     const value=route.quality?.trailRouterRecommendationRank;
     return route.provenance?.provider==="trailrouter"&&typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<40?value:Infinity;
   };
-  const rankA=rank(a),rankB=rank(b);return rankA===rankB?0:rankA-rankB;
+  const rankA=rank(a),rankB=rank(b);if(rankA!==rankB)return rankA-rankB;
+  return basisPoints(metricsA?.backtrack)-basisPoints(metricsB?.backtrack)
+    ||basisPoints(Math.abs(metricsA?.route.deviationFraction??0))-basisPoints(Math.abs(metricsB?.route.deviationFraction??0));
 }

@@ -568,7 +568,7 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - Android reuses `route_planner_result` with `result=shape_loop|shape_outback|trails_opened|trail_adopted|trails_failed|continued|exhausted` in addition to existing outcomes, plus bounded activity/source enums. The typed analytics property allowlist is unchanged.
 - No user query, address, coordinate, route or trail name/ID, provider response body, exact target or exact crossing count is emitted. Server diagnostics retain bounded categories/counts and HTTP status only. Route quality metadata stays in private canonical snapshots and never becomes analytics payload.
 
-- Named route run ranking retains existing generation/cache/attachment events. Bounded `rankingPolicy=named-run-v4` identifies the change; once-per-batch operational `named_run_metadata` adds only available/unavailable counts (0–10); named-run fractions, street names, instructions, recommendation ordinals, provider weights, exact targets, geometry, provider payloads and location are not logged.
+- Named route run ranking retains existing generation/cache/attachment events. Bounded `rankingPolicy=repetition-utility-v5` identifies the current continuous utility and duplicate-ranking policy; once-per-batch operational `named_run_metadata` adds only available/unavailable counts (0–10); named-run fractions, street names, instructions, recommendation ordinals, provider weights, exact targets, geometry, provider payloads and location are not logged.
 
 ### iOS spontaneous-run invitations
 
