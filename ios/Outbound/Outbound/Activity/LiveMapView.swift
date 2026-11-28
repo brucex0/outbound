@@ -976,12 +976,12 @@ private struct LiveGroupRunnerStrip: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(participants.prefix(5))) { participant in
+                    HStack(spacing: 0) {
+                        SocialProfileAvatar(person: TogetherPersonDTO(id: participant.id, displayName: participant.displayName, avatarUrl: participant.avatarURL), entrySource: "live_group_map_strip", size: 28)
                     Button {
                         onSelect(participant)
                     } label: {
                         HStack(spacing: 6) {
-                            SocialAvatar(name: participant.displayName, avatarURL: participant.avatarURL, size: 28)
-                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(shortName(for: participant))
                                     .font(.caption.weight(.bold))
@@ -1008,6 +1008,7 @@ private struct LiveGroupRunnerStrip: View {
                     .accessibilityIdentifier("live.group.participant.\(participant.id)")
                     .accessibilityLabel(participant.displayName)
                     .accessibilityValue(accessibilitySummary(participant))
+                    }
                 }
             }
             .padding(.horizontal, 2)

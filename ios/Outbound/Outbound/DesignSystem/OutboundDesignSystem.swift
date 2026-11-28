@@ -611,6 +611,9 @@ struct OutboundGoalPresetButton: View {
     }
 }
 
+/// The same content-measuring flow also wraps independent compact actions.
+typealias OutboundWrappingFlow = OutboundGoalPresetFlow
+
 struct OutboundGoalPresetFlow: Layout {
     let horizontalSpacing: CGFloat
     let verticalSpacing: CGFloat

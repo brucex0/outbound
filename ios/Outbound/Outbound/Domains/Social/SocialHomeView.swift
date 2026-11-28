@@ -443,7 +443,7 @@ struct SocialHomeView: View {
                     }
                     .padding(.horizontal, 1)
                 }
-                .frame(height: 70)
+                .frame(height: 88)
             }
             .onAppear {
                 guard hasInitializedFeatureTab, selectedFeatureTab == .feed else { return }
@@ -452,68 +452,40 @@ struct SocialHomeView: View {
         }
     }
 
-    @ViewBuilder
     private func activeConnectionLink(_ connection: SocialConnectionDTO) -> some View {
-        if let session = liveCheerStore.sessions.first(where: {
-            $0.runner.id == connection.person.id && $0.status == "active"
-        }) {
-            NavigationLink {
-                LiveCheerView(
-                    sessionID: session.id,
-                    entrySource: "social_active_now",
-                    initialSession: session
-                )
-            } label: {
-                activeConnectionLabel(connection, showsCheer: true)
+        let session = liveCheerStore.sessions.first { $0.runner.id == connection.person.id && $0.status == "active" }
+        return VStack(spacing: 0) {
+            SocialProfileAvatar(person: connection.person, connection: connection, entrySource: "social_active_now")
+                .simultaneousGesture(TapGesture().onEnded { trackActiveNowInteraction("profile") })
+            if let session {
+                NavigationLink {
+                    LiveCheerView(sessionID: session.id, entrySource: "social_active_now", initialSession: session)
+                } label: {
+                    activeConnectionName(connection, showsCheer: true)
+                }
+                .buttonStyle(.plain)
+                .simultaneousGesture(TapGesture().onEnded { trackActiveNowInteraction("cheer") })
+            } else {
+                SocialProfileLink(person: connection.person, connection: connection, entrySource: "social_active_now") {
+                    activeConnectionName(connection, showsCheer: false)
+                }
+                .simultaneousGesture(TapGesture().onEnded { trackActiveNowInteraction("profile") })
             }
-            .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture().onEnded {
-                trackActiveNowInteraction("cheer")
-            })
-        } else {
-            SocialProfileLink(
-                person: connection.person,
-                connection: connection,
-                entrySource: "social_active_now"
-            ) {
-                activeConnectionLabel(connection, showsCheer: false)
-            }
-            .simultaneousGesture(TapGesture().onEnded {
-                trackActiveNowInteraction("profile")
-            })
         }
     }
 
-    private func activeConnectionLabel(
-        _ connection: SocialConnectionDTO,
-        showsCheer: Bool
-    ) -> some View {
-        VStack(spacing: 3) {
-            SocialAvatar(
-                name: connection.person.displayName,
-                avatarURL: connection.person.avatarUrl
-            )
-            .overlay(alignment: .bottomTrailing) {
-                Image(systemName: showsCheer ? "waveform.circle.fill" : "circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(OutboundPalette.companion)
-                    .background(.background, in: Circle())
-            }
-            Text(connection.firstName)
-                .font(.caption2.weight(.medium))
-                .lineLimit(1)
-                .frame(width: 58)
+    private func activeConnectionName(_ connection: SocialConnectionDTO, showsCheer: Bool) -> some View {
+        HStack(spacing: 3) {
+            Text(connection.firstName).font(.caption2.weight(.medium)).lineLimit(1)
+            if showsCheer { Image(systemName: "waveform.circle.fill").font(.caption).foregroundStyle(OutboundPalette.companion) }
         }
+        .frame(width: 72)
+        .outboundTapTarget()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(
-            format: String(localized: "social.active_now.person", defaultValue: "%@ is active now"),
-            connection.person.displayName
-        ))
-        .accessibilityHint(
-            showsCheer
-                ? String(localized: "social.active_now.cheer_hint", defaultValue: "Opens the live Cheer screen")
-                : String(localized: "social.active_now.profile_hint", defaultValue: "Opens this person’s profile")
-        )
+        .accessibilityLabel(String(format: String(localized: "social.active_now.person", defaultValue: "%@ is active now"), connection.person.displayName))
+        .accessibilityHint(showsCheer
+            ? String(localized: "social.active_now.cheer_hint", defaultValue: "Opens the live Cheer screen")
+            : String(localized: "social.active_now.profile_hint", defaultValue: "Opens this person’s profile"))
     }
 
     @ViewBuilder
@@ -1075,14 +1047,7 @@ struct SocialHomeView: View {
             HStack {
                 // Keep profile navigation separate from the native
                 // list row's selection and scroll-to-selection behavior.
-                Button {
-                    appNavigationStore.openSharedDestination(.runnerProfile(
-                        post.user,
-                        username: nil,
-                        connection: nil,
-                        entrySource: "activity_feed"
-                    ))
-                } label: {
+                SocialProfileLink(person: post.user, entrySource: "activity_feed") {
                     HStack {
                         SocialAvatar(name: post.user.displayName, avatarURL: post.user.avatarUrl)
                         VStack(alignment: .leading) {
@@ -1172,7 +1137,7 @@ struct SocialHomeView: View {
                     .font(.subheadline)
                     .padding(.horizontal, OutboundSpacing.screen)
             }
-            HStack(spacing: OutboundSpacing.compact) {
+            OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
                 Button {
                     Task { await toggleCheer(on: post) }
                 } label: {
@@ -1198,7 +1163,6 @@ struct SocialHomeView: View {
                 .accessibilityLabel("Comments")
                 .accessibilityValue("\(post.commentCount)")
 
-                Spacer()
             }
             .padding(.horizontal, OutboundSpacing.screen)
             .padding(.bottom, 12)
@@ -2012,7 +1976,7 @@ struct ActivityEventDetailView: View {
                 Section("Pending invitations") {
                     ForEach(visiblePendingInvitations) { invitation in
                         HStack(spacing: 12) {
-                            SocialAvatar(name: invitation.recipient.displayName, avatarURL: invitation.recipient.avatarUrl)
+                            SocialProfileAvatar(person: invitation.recipient, entrySource: "activity_pending_invitation")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(invitation.recipient.displayName)
                                 Text("Awaiting response")
@@ -2209,7 +2173,7 @@ struct ActivityEventDetailView: View {
                     let isGoing = participantIDs.contains(connection.person.id)
                     let isInvited = invitedUserIDs.contains(connection.person.id)
                     let isUnavailable = isGoing || isInvited
-                    Button {
+                    SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: !isUnavailable) {
                         if selectedConnectionIDs.contains(connection.person.id) {
                             selectedConnectionIDs.remove(connection.person.id)
                         } else if !isUnavailable {
@@ -2217,7 +2181,6 @@ struct ActivityEventDetailView: View {
                         }
                     } label: {
                         HStack(spacing: 12) {
-                            SocialAvatar(name: connection.person.displayName, avatarURL: connection.person.avatarUrl)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(connection.person.displayName).foregroundStyle(.primary)
                                 Text(isGoing ? String(localized: "Going") : isInvited ? String(localized: "Sent") : "@\(connection.person.username)")
@@ -2230,7 +2193,7 @@ struct ActivityEventDetailView: View {
                                 .foregroundStyle(isUnavailable ? .secondary : selectedConnectionIDs.contains(connection.person.id) ? OutboundPalette.companion : .secondary)
                         }
                     }
-                    .disabled(isUnavailable)
+
                     .accessibilityLabel(isGoing ? "\(connection.person.displayName), going" : isInvited ? "\(connection.person.displayName), already invited" : "Select \(connection.person.displayName)")
                 }
                 .navigationTitle("Invite friends")
@@ -2750,7 +2713,13 @@ struct SocialNotificationsView: View {
     }
 
     private func notificationButton(_ item: NotificationCenterPresentationItem) -> some View {
-        Button {
+        HStack(alignment: .top, spacing: OutboundSpacing.compact) {
+            if let actor = item.primary.actor {
+                SocialProfileAvatar(person: actor, entrySource: "notification_actor")
+            } else {
+                SocialAvatar(name: "Plainstride", avatarURL: nil)
+            }
+            Button {
             Task {
                 await analyticsManager?.track(.init(.notificationActionSelected, properties: [
                     .section: .string(item.presentation.tier.analyticsValue),
@@ -2762,7 +2731,6 @@ struct SocialNotificationsView: View {
             openNotification(item.primary)
         } label: {
             HStack(alignment: .top, spacing: OutboundSpacing.compact) {
-                SocialAvatar(name: item.primary.actor?.displayName ?? "Plainstride", avatarURL: item.primary.actor?.avatarUrl)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(localizedGroupNotificationMessage(item.primary))
                         .font(item.hasUnread ? .body.weight(.semibold) : .body)
@@ -2785,9 +2753,11 @@ struct SocialNotificationsView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
+            .outboundTapTarget()
         }
         .buttonStyle(.plain)
         .accessibilityHint(notificationAccessibilityHint(item.primary))
+        }
     }
 
     private func openNotification(_ notification: SocialNotificationDTO) {
@@ -2907,7 +2877,7 @@ private struct SocialNotificationActivityView: View {
                 OutboundCard {
                     VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                         HStack(spacing: OutboundSpacing.compact) {
-                            SocialAvatar(name: post.user.displayName, avatarURL: post.user.avatarUrl)
+                            SocialProfileAvatar(person: post.user, entrySource: "notification_activity")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(post.user.displayName).font(.headline)
                                 ActivityRecencyText(date: post.activityTimestamp)
@@ -3064,7 +3034,8 @@ struct SocialCommentsView: View {
                 } else {
                     ForEach(comments) { comment in
                         HStack(alignment: .top, spacing: 12) {
-                            SocialAvatar(name: comment.author.displayName, avatarURL: comment.author.avatarUrl)
+                            SocialProfileAvatar(person: comment.author, entrySource: "social_comment")
+                                .environment(\.socialDestinationAction, nil)
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     Text(comment.author.displayName).font(.subheadline.weight(.semibold))
@@ -3911,6 +3882,7 @@ struct SocialPersonProfileView: View {
     @EnvironmentObject private var socialRecognitionStore: SocialRecognitionStore
     @EnvironmentObject private var recognitionStore: RecognitionStore
     @EnvironmentObject private var appNavigationStore: AppNavigationStore
+    @Environment(\.socialDestinationAction) private var destinationAction
     let person: TogetherPersonDTO
     var username: String? = nil
     @State private var sharedRecognitions: [RecognitionAwardDTO] = []
@@ -3972,7 +3944,8 @@ struct SocialPersonProfileView: View {
                 } else {
                     ForEach(posts) { post in
                         Button {
-                            appNavigationStore.openSharedDestination(.socialActivity(post))
+                            if let destinationAction { destinationAction(.socialActivity(post)) }
+                            else { appNavigationStore.openSharedDestination(.socialActivity(post)) }
                             Task {
                                 await analyticsManager?.track(.init(.activityDetailOpened, properties: [
                                     .sourceType: .string("friend_profile")
@@ -4260,7 +4233,7 @@ struct SocialActivityDetailView: View {
     }
 
     private var socialActionBar: some View {
-        HStack(spacing: OutboundSpacing.compact) {
+        OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
             Button {
                 Task { await toggleCheer() }
             } label: {
@@ -4284,7 +4257,6 @@ struct SocialActivityDetailView: View {
             .accessibilityLabel(String(localized: "Comments"))
             .accessibilityValue("\(currentPost.commentCount)")
 
-            Spacer()
         }
     }
 
@@ -4444,44 +4416,30 @@ struct SocialCheerAvatarsButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                HStack(spacing: -6) {
-                    ForEach(displayedCheerers) { cheerer in
-                        SocialAvatar(name: cheerer.displayName, avatarURL: cheerer.avatarUrl, size: 24)
-                            .overlay(
-                                Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5)
-                            )
-                    }
-                    if post.reactionCount > displayedCheerers.count {
-                        ZStack {
-                            Circle().fill(Color(.secondarySystemBackground))
-                            Text("+\(post.reactionCount - displayedCheerers.count)")
-                                .font(.caption2.weight(.semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(width: 24, height: 24)
-                        .overlay(
-                            Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5)
-                        )
-                    }
-                }
-                .accessibilityHidden(true)
-
-                Text("\(post.reactionCount)")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
+        OutboundWrappingFlow(horizontalSpacing: 0, verticalSpacing: 0) {
+            ForEach(displayedCheerers) { cheerer in
+                SocialProfileAvatar(person: cheerer, entrySource: "social_cheer_preview", size: 24)
             }
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    if post.reactionCount > displayedCheerers.count {
+                        Text("+\(post.reactionCount - displayedCheerers.count)")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    Text("\(post.reactionCount)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(.primary)
+                .outboundTapTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "activity.social.cheer_count", defaultValue: "Cheers"))
+            .accessibilityValue("\(post.reactionCount)")
+            .accessibilityHint(String(localized: "activity.social.cheer_count.hint", defaultValue: "Shows the full list of people who cheered"))
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "activity.social.cheer_count", defaultValue: "Cheers"))
-        .accessibilityValue("\(post.reactionCount)")
-        .accessibilityHint(String(localized: "activity.social.cheer_count.hint", defaultValue: "Shows the full list of people who cheered"))
     }
+
 }
 
 struct SocialCheersListView: View {
@@ -4529,6 +4487,7 @@ struct SocialCheersListView: View {
                 }
             }
         }
+        .environment(\.socialDestinationAction, nil)
     }
 }
 

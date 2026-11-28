@@ -15,6 +15,7 @@ struct GroupActivityAttributionView: View {
     var eventID: String? = nil
     let activityType: String
     var attribution: GroupActivityAttribution? = nil
+    @Environment(\.socialDestinationAction) private var destinationAction
     @EnvironmentObject private var appNavigationStore: AppNavigationStore
     @EnvironmentObject private var authStore: AuthStore
     @State private var navigationFailed = false
@@ -71,7 +72,8 @@ struct GroupActivityAttributionView: View {
                         group: detail.group, creator: detail.creator, groups: detail.groups,
                         compatibility: detail.compatibility, canParticipate: detail.canParticipate,
                         currentUserGoing: detail.currentUserGoing, status: detail.status)
-                    appNavigationStore.openSharedDestination(.plannedActivity(event, entrySource: "activity_detail"))
+                    if let destinationAction { destinationAction(.plannedActivity(event, entrySource: "activity_detail")) }
+                    else { appNavigationStore.openSharedDestination(.plannedActivity(event, entrySource: "activity_detail")) }
                 } catch {
                     if Task.isCancelled { return }
                     ActivityDiagnosticLog.error(.persistence, "Group activity navigation failed error=\(ActivityDiagnosticLog.errorCategory(error))")
@@ -135,15 +137,8 @@ struct GroupActivityPresenceView: View {
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(participants) { participant in
-                            if let onSelectParticipant {
-                                Button { onSelectParticipant(participant) } label: {
-                                    participantRow(participant)
-                                }
-                                .buttonStyle(.plain)
+                            participantRow(participant)
                                 .accessibilityIdentifier("live.group.activity.participant.\(participant.id)")
-                            } else {
-                                participantRow(participant)
-                            }
                         }
                     }
                 }
@@ -180,18 +175,25 @@ struct GroupActivityPresenceView: View {
 
     private func participantRow(_ participant: ActivityEventParticipantDTO) -> some View {
         HStack {
-            if onSelectParticipant != nil {
-                // The outer row selects a live-map participant; do not nest a profile button.
-                SocialAvatar(name: participant.person.displayName, avatarURL: participant.person.avatarUrl)
+            SocialProfileAvatar(person: participant.person, entrySource: "group_activity_participants")
+            if let onSelectParticipant {
+                Button { onSelectParticipant(participant) } label: {
+                    participantDetails(participant).outboundTapTarget()
+                }.buttonStyle(.plain)
             } else {
-                SocialProfileAvatar(person: participant.person, entrySource: "group_activity_participants")
+                participantDetails(participant)
             }
+        }
+        .font(.caption)
+        .contentShape(Rectangle())
+    }
+
+    private func participantDetails(_ participant: ActivityEventParticipantDTO) -> some View {
+        HStack {
             Text(participant.person.displayName)
             Spacer()
             Text(status(participant)).foregroundStyle(.secondary)
         }
-        .font(.caption)
-        .contentShape(Rectangle())
     }
 
     private func status(_ participant: ActivityEventParticipantDTO) -> String {

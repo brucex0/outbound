@@ -316,7 +316,7 @@ struct CreateActivityEventView: View {
 
             Section(inviteFriendsLabel) {
                 ForEach(socialStore.connections.filter { $0.status == "accepted" }) { connection in
-                    Button {
+                    SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker") {
                         if selectedConnectionIDs.contains(connection.person.id) {
                             selectedConnectionIDs.remove(connection.person.id)
                         } else {
@@ -324,7 +324,6 @@ struct CreateActivityEventView: View {
                         }
                     } label: {
                         HStack(spacing: 12) {
-                            SocialAvatar(name: connection.person.displayName, avatarURL: connection.person.avatarUrl)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(connection.person.displayName).foregroundStyle(.primary)
                                 Text("@\(connection.person.username)").font(.caption).foregroundStyle(.secondary)

@@ -288,11 +288,10 @@ struct LiveGroupParticipantRoster: View {
                 .foregroundStyle(.secondary)
             ForEach(participants) { participant in
                 HStack(spacing: OutboundSpacing.compact) {
-                    Text(participant.initials)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 32, height: 32)
-                        .background(Color(.tertiarySystemBackground), in: Circle())
+                    SocialProfileAvatar(
+                        person: TogetherPersonDTO(id: participant.userId, displayName: participant.displayName, avatarUrl: nil),
+                        entrySource: "live_group_roster", size: 32
+                    )
                     VStack(alignment: .leading, spacing: 2) {
                         Text(participant.isCurrentUser ? String(localized: "You") : participant.displayName)
                             .outboundTextStyle(.supporting)

@@ -1,7 +1,10 @@
 import SwiftUI
 
 struct SocialProfileLink<Label: View>: View {
-    @EnvironmentObject private var appNavigationStore: AppNavigationStore
+    @Environment(\.socialDestinationAction) private var destinationAction
+    @State private var presentedProfile: SharedAppDestination?
+    @State private var leavesSourceAfterProfile = false
+    @Environment(\.dismiss) private var dismissSource
     private let person: TogetherPersonDTO
     private let username: String?
     private let connection: SocialConnectionDTO?
@@ -43,23 +46,38 @@ struct SocialProfileLink<Label: View>: View {
 
     var body: some View {
         Button {
-            appNavigationStore.openSharedDestination(.runnerProfile(
+            let destination = SharedAppDestination.runnerProfile(
                 person,
                 username: username,
                 connection: connection,
                 entrySource: entrySource
-            ))
+            )
+            if let destinationAction { destinationAction(destination) }
+            else { presentedProfile = destination }
         } label: {
-            label
+            label.outboundTapTarget()
         }
         .buttonStyle(.plain)
+        .fullScreenCover(item: $presentedProfile, onDismiss: {
+            if leavesSourceAfterProfile {
+                leavesSourceAfterProfile = false
+                dismissSource()
+            }
+        }) { destination in
+            SocialProfilePresentation(initialDestination: destination) {
+                leavesSourceAfterProfile = true
+                presentedProfile = nil
+            }
+        }
     }
 }
 
-/// Profile affordance for standalone person avatars. Keep SocialAvatar in selection controls.
+/// Standalone avatar action. Row-wide profile buttons reuse SocialAvatar as their label content.
 struct SocialProfileAvatar: View {
     let person: TogetherPersonDTO
     let entrySource: String
+    var username: String? = nil
+    var connection: SocialConnectionDTO? = nil
     var size: CGFloat = 40
     var onOpenProfile: ((TogetherPersonDTO) -> Void)? = nil
 
@@ -75,8 +93,16 @@ struct SocialProfileAvatar: View {
                   entrySource: entrySource, size: size, onOpenProfile: onOpenProfile)
     }
 
+    init(person: SocialPersonDTO, connection: SocialConnectionDTO? = nil, entrySource: String, size: CGFloat = 40) {
+        self.person = TogetherPersonDTO(id: person.id, displayName: person.displayName, avatarUrl: person.avatarUrl)
+        self.username = person.username
+        self.connection = connection
+        self.entrySource = entrySource
+        self.size = size
+    }
+
     var body: some View {
-        if person.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !person.hasProfileIdentity {
             avatar
         } else if let onOpenProfile {
             Button { onOpenProfile(person) } label: {
@@ -84,7 +110,7 @@ struct SocialProfileAvatar: View {
             }
             .buttonStyle(.plain)
         } else {
-            SocialProfileLink(person: person, entrySource: entrySource) {
+            SocialProfileLink(person: person, username: username, connection: connection, entrySource: entrySource) {
                 profileLabel
             }
         }
@@ -410,6 +436,97 @@ private struct ConnectedProfileActions: View {
             guard toast != nil else { return }
             do { try await Task.sleep(for: .seconds(2.5)) } catch { return }
             toast = nil
+        }
+    }
+}
+
+private struct SocialDestinationActionKey: EnvironmentKey {
+    static let defaultValue: ((SharedAppDestination) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var socialDestinationAction: ((SharedAppDestination) -> Void)? {
+        get { self[SocialDestinationActionKey.self] }
+        set { self[SocialDestinationActionKey.self] = newValue }
+    }
+}
+
+extension TogetherPersonDTO {
+    var hasProfileIdentity: Bool {
+        !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !["system", "current-user"].contains(id)
+    }
+}
+
+/// A profile opened from a sheet keeps that sheet and its draft mounted below it.
+/// Nested activity/profile destinations share this owner; app launch commands still use the root store.
+private struct SocialProfilePresentation: View {
+    @EnvironmentObject private var appNavigationStore: AppNavigationStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var destinations: [SharedAppDestination]
+    let onRootHandoff: () -> Void
+
+    init(initialDestination: SharedAppDestination, onRootHandoff: @escaping () -> Void) {
+        self.onRootHandoff = onRootHandoff
+        _destinations = State(initialValue: [initialDestination])
+    }
+
+    var body: some View {
+        NavigationStack {
+            if let destination = destinations.last {
+                SharedAppDestinationContent(destination: destination)
+                    .id(destination.id)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                if destinations.count > 1 { destinations.removeLast() }
+                                else { dismiss() }
+                            } label: {
+                                Label(String(localized: "Back"), systemImage: "chevron.left")
+                            }
+                        }
+                    }
+            }
+        }
+        .environment(\.socialDestinationAction, { destinations.append($0) })
+        .onChange(of: appNavigationStore.pendingActivityEvent?.id) { _, value in
+            if value != nil { destinations.removeAll(); onRootHandoff() }
+        }
+        .onChange(of: appNavigationStore.pendingLiveCheerPresentation) { _, value in
+            if value != nil { destinations.removeAll(); onRootHandoff() }
+        }
+    }
+}
+
+struct SharedAppDestinationContent: View {
+    let destination: SharedAppDestination
+    var body: some View {
+        switch destination {
+        case .savedActivity(let activity): ActivityDetailView(activity: activity)
+        case .socialActivity(let post): SocialActivityDetailView(post: post)
+        case .plannedActivity(let event, let source): ActivityEventDetailView(run: event, entrySource: source)
+        case .runnerProfile(let person, let username, let connection, let source):
+            SocialProfileDestination(person: person, username: username, connection: connection, entrySource: source)
+        }
+    }
+}
+
+/// Keep selection and profile as sibling controls, including when selection is unavailable.
+struct SocialProfileSelectionRow<Label: View>: View {
+    let person: SocialPersonDTO
+    let entrySource: String
+    var isEnabled = true
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        HStack(spacing: OutboundSpacing.compact) {
+            SocialProfileAvatar(person: person, entrySource: entrySource)
+                .environment(\.socialDestinationAction, nil)
+            Button(action: action) {
+                label().frame(maxWidth: .infinity).outboundTapTarget()
+            }
+            .buttonStyle(.plain)
+            .disabled(!isEnabled)
         }
     }
 }

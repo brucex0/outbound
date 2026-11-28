@@ -422,9 +422,8 @@ struct GroupCreateView: View {
                         OutboundCard {
                             VStack(spacing: 0) {
                                 ForEach(Array(connections.enumerated()), id: \.element.id) { index, connection in
-                                    Button { toggle(connection.person.id) } label: {
+                                    SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: selectedIDs.contains(connection.person.id) || selectedIDs.count < inviteLimit) { toggle(connection.person.id) } label: {
                                         HStack(spacing: 12) {
-                                            SocialAvatar(name: connection.person.displayName, avatarURL: connection.person.avatarUrl)
                                             Text(connection.person.displayName).foregroundStyle(.primary)
                                             Spacer()
                                             Image(systemName: selectedIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle")
@@ -440,7 +439,7 @@ struct GroupCreateView: View {
                                         ? String(localized: "group.connection.selected", defaultValue: "Selected")
                                         : String(localized: "group.connection.unselected", defaultValue: "Not selected"))
                                     .buttonStyle(.plain)
-                                    .disabled(!selectedIDs.contains(connection.person.id) && selectedIDs.count >= inviteLimit)
+
                                     if index < connections.count - 1 { Divider().padding(.leading, 52) }
                                 }
                             }
@@ -584,8 +583,8 @@ struct GroupCreateView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
             ForEach(connections) { connection in
-                Button { toggle(connection.person.id) } label: {
-                    HStack { SocialAvatar(name: connection.person.displayName, avatarURL: connection.person.avatarUrl); Text(connection.person.displayName).foregroundStyle(.primary); Spacer(); Image(systemName: selectedIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle") }
+                SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker") { toggle(connection.person.id) } label: {
+                    HStack { Text(connection.person.displayName).foregroundStyle(.primary); Spacer(); Image(systemName: selectedIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle") }
                         .outboundTapTarget()
                 }.buttonStyle(.plain)
             }
@@ -670,10 +669,12 @@ private struct GroupCreatedView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                HStack(spacing: -8) {
-                    ForEach(invitedPeople) { person in
-                        SocialAvatar(name: person.displayName, avatarURL: person.avatarUrl)
-                            .overlay(Circle().stroke(OutboundPalette.background, lineWidth: 2))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: OutboundSpacing.compact) {
+                        ForEach(invitedPeople) { person in
+                            SocialProfileAvatar(person: person, entrySource: "group_created")
+                                .overlay(Circle().stroke(OutboundPalette.background, lineWidth: 2))
+                        }
                     }
                 }
                 if current.trustPolicy == "community" {
@@ -733,7 +734,6 @@ private struct GroupCreatedView: View {
 }
 
 struct GroupDetailView: View {
-    @EnvironmentObject private var appNavigationStore: AppNavigationStore
     @EnvironmentObject private var liveGroupStore: LiveGroupStore
     @Environment(\.dismiss) private var dismiss
     @State private var showsLeaveConfirmation = false
@@ -748,7 +748,6 @@ struct GroupDetailView: View {
     @State private var showsNoticeComposer = false
     @State private var showsInvite = false
     @State private var showsMembers = false
-    @State private var pendingMemberProfile: TogetherPersonDTO?
     @State private var showsMemberInvite = false
     @State private var memberPendingRemoval: GroupMemberDTO?
 
@@ -827,7 +826,7 @@ struct GroupDetailView: View {
         }
         .sheet(isPresented: $showsFocus) { NavigationStack { GroupFocusEditor(group: current) } }
         .sheet(isPresented: $showsNoticeComposer) { CommunityNoticeComposer(group: current) }
-        .sheet(isPresented: $showsMembers, onDismiss: openPendingMemberProfile) { fullMembersSheet }
+        .sheet(isPresented: $showsMembers) { fullMembersSheet }
         .task {
             await groupStore.refreshGroup(id: current.id)
             if current.trustPolicy == "community", current.unreadNoticeCount > 0 {
@@ -1025,24 +1024,13 @@ struct GroupDetailView: View {
         }
     }
 
-    private func openPendingMemberProfile() {
-        guard let person = pendingMemberProfile else { return }
-        pendingMemberProfile = nil
-        // Wait for the directory sheet to dismiss before using the root profile presenter.
-        appNavigationStore.openSharedDestination(.runnerProfile(
-            person, username: nil, connection: nil, entrySource: "group_members_directory"
-        ))
-    }
-
     private var fullMembersSheet: some View {
         NavigationStack {
             List {
                 ForEach(orderedMembers) { member in
                     HStack(alignment: .top, spacing: 12) {
-                        SocialProfileAvatar(person: member.user, entrySource: "group_members_directory") { person in
-                            pendingMemberProfile = person
-                            showsMembers = false
-                        }
+                        SocialProfileAvatar(person: member.user, entrySource: "group_members_directory")
+                            .environment(\.socialDestinationAction, nil)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text(member.user.displayName).font(.headline)
@@ -1320,7 +1308,7 @@ struct GroupDetailView: View {
                 OutboundCard {
                     HStack(spacing: 12) {
                         if let recipient = invitation.recipient {
-                            SocialAvatar(name: recipient.displayName, avatarURL: recipient.avatarUrl)
+                            SocialProfileAvatar(person: recipient, entrySource: "group_pending_invitation")
                             Text(recipient.displayName).font(.headline)
                         } else {
                             Image(systemName: "person.crop.circle.badge.clock")
@@ -1972,7 +1960,7 @@ private struct GroupInviteView: View {
     var body: some View {
         NavigationStack {
             List(eligible) { connection in
-                Button {
+                SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: selected.contains(connection.person.id) || selected.count < max(0, group.memberLimit - group.memberCount - group.invitations.count)) {
                     if selected.contains(connection.person.id) {
                         selected.remove(connection.person.id)
                     } else {
@@ -1980,7 +1968,6 @@ private struct GroupInviteView: View {
                     }
                 } label: {
                     HStack {
-                        SocialAvatar(name: connection.person.displayName, avatarURL: connection.person.avatarUrl)
                         Text(connection.person.displayName).foregroundStyle(.primary)
                         Spacer()
                         Image(systemName: selected.contains(connection.person.id) ? "checkmark.circle.fill" : "circle")
@@ -1991,7 +1978,7 @@ private struct GroupInviteView: View {
                 .accessibilityValue(selected.contains(connection.person.id)
                     ? String(localized: "group.connection.selected", defaultValue: "Selected")
                     : String(localized: "group.connection.unselected", defaultValue: "Not selected"))
-                .disabled(!selected.contains(connection.person.id) && selected.count >= max(0, group.memberLimit - group.memberCount - group.invitations.count))
+
             }
             .overlay {
                 if eligible.isEmpty {

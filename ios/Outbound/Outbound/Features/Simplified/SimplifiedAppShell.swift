@@ -567,16 +567,7 @@ struct SimplifiedAppShell: View {
 
     @ViewBuilder
     private func sharedDestinationView(_ destination: SharedAppDestination) -> some View {
-        switch destination {
-        case .savedActivity(let activity):
-            ActivityDetailView(activity: activity)
-        case .socialActivity(let post):
-            SocialActivityDetailView(post: post)
-        case .plannedActivity(let event, let entrySource):
-            ActivityEventDetailView(run: event, entrySource: entrySource)
-        case .runnerProfile(let person, let username, let connection, let entrySource):
-            SocialProfileDestination(person: person, username: username, connection: connection, entrySource: entrySource)
-        }
+        SharedAppDestinationContent(destination: destination)
     }
 
     private func connectionFeedbackToast(_ feedback: ConnectionLinkFeedback) -> some View {
