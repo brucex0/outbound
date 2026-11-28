@@ -1,5 +1,7 @@
 package com.plainstride.outbound
 
+import com.plainstride.outbound.feature.social.isRoomOpen
+
 import androidx.compose.foundation.selection.selectable
 import com.plainstride.outbound.feature.community.planning.*
 import com.plainstride.outbound.core.model.activity.resolveTarget
@@ -499,7 +501,7 @@ private fun SignedInApp(
     val groupRecordingPreferences = remember(accountId) { context.getSharedPreferences("group_recording_${accountId}", android.content.Context.MODE_PRIVATE) }
     var selectedRecordingEventId by remember(accountId) { mutableStateOf(groupRecordingPreferences.getString("selected_event", null)) }
     val todayGroupEvent = groupSocialState.home.upcomingRuns.firstOrNull { event ->
-        event.currentUserOutcome == null && !groupRecordingPreferences.getStringSet("completed_events", emptySet()).orEmpty().contains(event.id) &&
+        event.kind != "adhoc" && event.closedAt == null && event.currentUserOutcome == null && !groupRecordingPreferences.getStringSet("completed_events", emptySet()).orEmpty().contains(event.id) &&
         (event.joined || event.canParticipate == true) && event.status in setOf("scheduled", "active") &&
             (event.status == "active" || runCatching { java.time.Instant.parse(event.startsAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now() }.onFailure { android.util.Log.w("PlainstrideGroups", "today_event_start_parse type=${it.javaClass.simpleName}") }.getOrDefault(false))
     }
@@ -520,6 +522,21 @@ private fun SignedInApp(
     val recordingSafetyViewModel: RecordingSafetyViewModel = hiltViewModel()
     val sharedLiveGroupRun by recordingSafetyViewModel.coordinator.group.collectAsStateWithLifecycle()
     val groupRunJoining by recordingSafetyViewModel.coordinator.groupJoining.collectAsStateWithLifecycle()
+    var pendingActivityInvite by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
+    var presentedActivityInvite by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
+    var activityInviteSubmitting by remember { mutableStateOf(false) }
+    val sharedEventRoom by recordingSafetyViewModel.coordinator.eventRoom.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedEventRoom?.id, sharedEventRoom?.isRoomOpen, sharedEventRoom?.joined, hasActiveSession) {
+        val event=sharedEventRoom?.takeIf { it.kind=="adhoc" } ?: return@LaunchedEffect
+        if(!event.isRoomOpen || !event.joined || !groupRecordingPreferences.getBoolean("join_choice_${event.id}",false) || event.currentUserOutcome!=null || groupRecordingPreferences.getStringSet("completed_events",emptySet()).orEmpty().contains(event.id)) {
+            if(selectedRecordingEventId==event.id)selectedRecordingEventId=null
+            if(!hasActiveSession && recordingLaunch.activityEventId==event.id)recordingLaunch=recordingLaunch.copy(activityEventId=null,activityEventTitle=null)
+        } else if (hasActiveSession) recordingViewModel.attachGroupActivity(event.id,event.name)
+        else {
+            selectedRecordingEventId = event.id
+            recordingLaunch = recordingLaunch.copy(activityEventId=event.id,activityEventTitle=event.name)
+        }
+    }
     val toggleActivityLiveMap: (String) -> Unit = { eventId ->
         if (recordingSafetyViewModel.coordinator.isSharingEvent(eventId)) {
             recordingSafetyViewModel.coordinator.group.value?.let { run ->
@@ -545,7 +562,7 @@ private fun SignedInApp(
             integrationViewModel.trackGroupRecordingSelection(true, "today_rsvp_default")
         }
         val shareDefaultKey = "share_default_applied_${event.id}"
-        if (selectedRecordingEventId == event.id && !groupRecordingPreferences.getBoolean(shareDefaultKey, false)
+        if (event.kind != "adhoc" && selectedRecordingEventId == event.id && !groupRecordingPreferences.getBoolean(shareDefaultKey, false)
             && !recordingSafetyViewModel.coordinator.hasDifferentActiveGroup(event.id) && !groupRunJoining) {
             // Apply once, before the request: a refresh or later Stop sharing must never re-enable it.
             groupRecordingPreferences.edit().putBoolean(shareDefaultKey, true).apply()
@@ -571,8 +588,8 @@ private fun SignedInApp(
         val cameraAtStart = todayCameraReader?.invoke()?.takeIf { it.zoom > 0f }
         val changedRun = recordingLaunch.entrySource == "today_changed_run"
         val configuration = recordingLaunch.copy(
-            activityEventId = todayGroupEvent?.id?.takeIf { !changedRun && it == selectedRecordingEventId },
-            activityEventTitle = todayGroupEvent?.name?.takeIf { !changedRun && todayGroupEvent.id == selectedRecordingEventId },
+            activityEventId = (sharedEventRoom?.takeIf { it.kind == "adhoc" && it.isRoomOpen && it.currentUserOutcome == null && it.id == selectedRecordingEventId } ?: todayGroupEvent?.takeIf { !changedRun && it.id == selectedRecordingEventId })?.id,
+            activityEventTitle = (sharedEventRoom?.takeIf { it.kind == "adhoc" && it.isRoomOpen && it.currentUserOutcome == null && it.id == selectedRecordingEventId } ?: todayGroupEvent?.takeIf { !changedRun && it.id == selectedRecordingEventId })?.name,
         )
         todayStartJob = scope.launch {
             try {
@@ -683,6 +700,11 @@ private fun SignedInApp(
     }
     LaunchedEffect(navigationUri, accountId) {
         if (accountId == null) return@LaunchedEffect
+        if (navigationUri?.scheme == "https" && navigationUri.host == "plainstride.ai" && navigationUri.pathSegments.take(2) == listOf("invite", "activity") && navigationUri.pathSegments.size == 3) {
+            pendingActivityInvite = navigationUri.toString()
+            onNavigationUriConsumed()
+            return@LaunchedEffect
+        }
         val destination = navigationUri?.pathSegments?.firstOrNull() ?: return@LaunchedEffect
         navigationUri.getQueryParameter("type")?.let { integrationViewModel.trackPushOpened(destination, it) }
         integrationViewModel.refreshInbox()
@@ -734,7 +756,7 @@ private fun SignedInApp(
                                 recordingViewModel.attachGroupActivity(event.id, event.name)
                                 recordingLaunch = recordingViewModel.state.value.launch
                             } else {
-                                recordingLaunch = event.recordingLaunch()
+                                recordingLaunch = if (event.kind == "adhoc") recordingLaunch.copy(activityEventId=event.id,activityEventTitle=event.name,startImmediately=true) else event.recordingLaunch()
                                 recordingLaunchCamera = null
                             }
                             navController.navigate(RECORDING_ROUTE) { launchSingleTop = true }
@@ -748,7 +770,16 @@ private fun SignedInApp(
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            Column {
+                pendingActivityInvite?.let {
+                    OutlinedButton(onClick={presentedActivityInvite=pendingActivityInvite},modifier=Modifier.padding(horizontal=16.dp),enabled=!activityInviteSubmitting) {
+                        Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_review_queued))
+                    }
+                }
+                SnackbarHost(snackbar)
+            }
+        },
         bottomBar = {
             val primaryDestination = TopLevelDestination.entries.firstOrNull { it.route == currentRoute }
             if (primaryDestination != null) {
@@ -1267,7 +1298,7 @@ private fun SignedInApp(
                             recordingViewModel.attachGroupActivity(event.id, event.name)
                             recordingLaunch = recordingViewModel.state.value.launch
                         } else {
-                            recordingLaunch = event.recordingLaunch()
+                            recordingLaunch = if (event.kind == "adhoc") recordingLaunch.copy(activityEventId=event.id,activityEventTitle=event.name,startImmediately=true) else event.recordingLaunch()
                             recordingLaunchCamera = null
                         }
                         navController.navigate(RECORDING_ROUTE) { launchSingleTop = true }
@@ -1681,6 +1712,30 @@ private fun SignedInApp(
             units = if (measurementUnitSystem == MeasurementUnitSystem.metric) ProgressUnitSystem.METRIC else ProgressUnitSystem.IMPERIAL,
             onDismiss = { addShoeSheetVisible = false },
             onAdd = { shoe: NewShoe -> integrationViewModel.addGearShoe(shoe); addShoeSheetVisible = false },
+        )
+    }
+    presentedActivityInvite?.let { reviewedInvite ->
+        AlertDialog(
+            onDismissRequest={if(!activityInviteSubmitting)presentedActivityInvite=null},
+            title={Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_invited))},
+            text={Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_consent))},
+            confirmButton={TextButton(enabled=!activityInviteSubmitting&&!groupRunJoining,onClick={
+                activityInviteSubmitting=true
+                scope.launch {
+                    try {
+                        val result=recordingSafetyViewModel.coordinator.acceptEventInvite(reviewedInvite)
+                        if(result.isSuccess) {
+                            if(pendingActivityInvite==reviewedInvite)pendingActivityInvite=null
+                            presentedActivityInvite=null
+                            integrationViewModel.refreshSocialState("foreground")
+                        } else snackbar.showSnackbar(resources.getString(com.plainstride.outbound.feature.safety.R.string.run_together_join_error))
+                    } finally {activityInviteSubmitting=false}
+                }
+            }){Text(stringResource(if(activityInviteSubmitting)com.plainstride.outbound.feature.safety.R.string.run_together_joining else com.plainstride.outbound.feature.safety.R.string.run_together_join_and_share))}},
+            dismissButton={TextButton(enabled=!activityInviteSubmitting,onClick={
+                if(pendingActivityInvite==reviewedInvite)pendingActivityInvite=null
+                presentedActivityInvite=null
+            }){Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_decline))}},
         )
     }
     if (showNotificationPermissionPrimer) AlertDialog(

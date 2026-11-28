@@ -61,6 +61,7 @@
                 <data android:scheme="https" android:host="plainstride.ai" android:pathPrefix="/connect/" />
                 <data android:scheme="https" android:host="plainstride.ai" android:pathPrefix="/invite/r/" />
                 <data android:scheme="https" android:host="plainstride.ai" android:pathPrefix="/invite/group/" />
+                <data android:scheme="https" android:host="plainstride.ai" android:pathPrefix="/invite/activity/" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>

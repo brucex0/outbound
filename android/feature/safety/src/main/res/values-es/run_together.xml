@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
+<resources>
+    <string name="run_together_active_conflict">Ya estás compartiendo tu ubicación en otra carrera. Sal de ella o termínala antes de unirte a esta.</string>
+    <string name="run_together_camera_permission">Permite el acceso a la cámara en Ajustes para escanear una invitación a correr.</string>
+    <string name="run_together_chip">Corriendo juntos · %1$s</string>
+    <string name="run_together_chip_hint">Abre la sala de la carrera y las invitaciones</string>
+    <string name="run_together_consent">Al unirte, compartes tu ubicación en directo con los participantes de esta carrera mientras grabas tu actividad. Puedes dejar de compartirla cuando quieras.</string>
+    <string name="run_together_decline">Rechazar</string>
+    <string name="run_together_end">Cerrar el mapa para todos</string>
+    <string name="run_together_error">No se puede compartir la carrera. Vuelve a intentarlo.</string>
+    <string name="run_together_finished">Finalizado</string>
+    <string name="run_together_invalid_code">Este código no es una invitación a correr de Plainstride.</string>
+    <string name="run_together_invite_closed">Este mapa en directo está cerrado. Toca Listo para volver a tu actividad.</string>
+    <string name="run_together_invite_context">Esta invitación abre un mapa compartido en directo para una carrera sin programar. Inicia y termina tu propia grabación desde Hoy.</string>
+    <string name="run_together_invite_only">No estás compartiendo tu ubicación en esta carrera. Puedes seguir compartiendo su invitación.</string>
+    <string name="run_together_invite_unavailable">No hay una invitación disponible para este mapa en directo.</string>
+    <string name="run_together_invited">Te han invitado a correr en grupo</string>
+    <string name="run_together_join_and_share">Unirse y compartir mapa en directo</string>
+    <string name="run_together_join_error">No se pudo unir a esta carrera. Comprueba la invitación y vuelve a intentarlo.</string>
+    <string name="run_together_join_title">Unirse a una carrera</string>
+    <string name="run_together_joined">Se unió</string>
+    <string name="run_together_joining">Uniéndote…</string>
+    <string name="run_together_last_seen">Última ubicación</string>
+    <string name="run_together_leave">Salir de la carrera</string>
+    <string name="run_together_left">Ha salido</string>
+    <string name="run_together_live">En directo</string>
+    <string name="run_together_participants">Corredores contigo</string>
+    <string name="run_together_preparing">Preparando…</string>
+    <string name="run_together_qr_accessibility">Código QR de invitación a la carrera</string>
+    <string name="run_together_ready">Ya está todo listo. Cierra esta pantalla y toca Iniciar cuando quieras correr.</string>
+    <string name="run_together_review_invite">Revisar invitación</string>
+    <string name="run_together_review_queued">Revisar invitación a correr</string>
+    <string name="run_together_scan">Escanear código</string>
+    <string name="run_together_scan_help">Tus amigos pueden escanear este código para revisar la invitación y unirse a tu carrera.</string>
+    <string name="run_together_scan_help_camera">Escanea una invitación a correr de Plainstride.</string>
+    <string name="run_together_scanner_unavailable">Este dispositivo no puede escanear códigos. Pega un enlace de invitación.</string>
+    <string name="run_together_setup">Invita a tus amigos para verse en el mapa en directo. Cada persona inicia y termina su propia grabación.</string>
+    <string name="run_together_share_link">Compartir enlace de invitación</string>
+    <string name="run_together_sharing">Compartiendo</string>
+    <string name="run_together_title">Correr juntos ahora</string>
+    <string name="run_together_waiting_location">Se unió · esperando ubicación</string>
+</resources>

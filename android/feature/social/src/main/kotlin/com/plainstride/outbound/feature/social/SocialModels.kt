@@ -94,7 +94,12 @@ import kotlinx.serialization.json.JsonElement
     val canJoin: Boolean? = null,
     val contextLabel: String? = null,
 )
+@Serializable data class EventCapabilities(val canInvite:Boolean=false,val canClose:Boolean=false,val mapJoin:Boolean=false,val directInvite:Boolean=false)
 @Serializable data class SocialEvent(
+    val createdForAdhocRequest: Boolean? = null,
+    val kind: String = "scheduled",
+    val closedAt: String? = null,
+    val capabilities: EventCapabilities = EventCapabilities(),
     val id: String,
     val seriesId: String? = null,
     val recurrence: EventRecurrence? = null,
@@ -125,6 +130,18 @@ import kotlinx.serialization.json.JsonElement
     val options: List<SocialEventOption> = emptyList(),
     val compatibility: SocialEventCompatibility? = null,
 )
+// A scheduled event's clock is not its live-map lifetime. Adhoc room leases
+// additionally honor the server capability and their own absolute deadline.
+val SocialEvent.isRoomOpen: Boolean
+    get() {
+        if (closedAt != null || status == "cancelled") return false
+        if (kind != "adhoc") return true
+        if (!capabilities.mapJoin) return false
+        val deadline = endsAt?.let { value -> runCatching { java.time.Instant.parse(value) }.getOrNull() }
+            ?: return false
+        return deadline.isAfter(java.time.Instant.now())
+    }
+
 @Serializable data class SocialEventSource(val kind: String)
 @Serializable data class SocialEventParticipant(val person: SocialPerson, val attendanceMode: String? = null, val status: String = "going", val outcome: String? = null, val startedAt: String? = null, val isRecording: Boolean = false)
 @Serializable data class SocialEventOption(val id: String, val label: String, val distanceMeters: Double? = null)

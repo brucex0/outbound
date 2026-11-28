@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Job
@@ -24,8 +25,11 @@ import java.time.Instant
  private val mutableContacts=MutableStateFlow<List<TrustedContact>>(emptyList());val trustedContacts=mutableContacts.asStateFlow()
  private val mutableDefaultSharing=MutableStateFlow(false);val sharesWithTrustedContactsByDefault=mutableDefaultSharing.asStateFlow()
  val activeShare=liveShare.active
+ private val mutableRoomErrors=kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity=1);val roomErrors=mutableRoomErrors.asSharedFlow()
  private val mutableGroupDetail=MutableStateFlow<GroupRun?>(null);val groupDetail=mutableGroupDetail.asStateFlow()
  private val mutableGroupDetailLoading=MutableStateFlow(false);val groupDetailLoading=mutableGroupDetailLoading.asStateFlow()
+ val eventRoom=liveShare.eventRoom
+ val eventInvitation=liveShare.eventInvitation
  val groupRun=liveShare.group
  val groupJoining=liveShare.groupJoining
  val selectedRecipientIds=liveShare.selectedRecipientIds
@@ -100,8 +104,9 @@ import java.time.Instant
   result.onFailure { Log.w(REALTIME_TAG,"live_share_reconfigure failed type=${it.javaClass.simpleName} status=${(it as? SafetyRequestException)?.status}") }
   return result.isSuccess
  }
- fun createGroup()=viewModelScope.launch{liveShare.createGroupRun(CreateGroupRunRequest())}
- fun joinGroup(invite:String)=viewModelScope.launch{liveShare.joinGroupRun(invite)}
+ fun trackGroupInviteShared() { analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent("group_run_invite_shared",mapOf(com.plainstride.outbound.core.analytics.AnalyticsProperty.ParticipantCountBucket to when(liveShare.group.value?.participants?.size?:0){0->"0";1->"1";in 2..3->"2_3";in 4..7->"4_7";else->"8_plus"}))) }
+ fun createGroup(title:String)=viewModelScope.launch{liveShare.createAdhocEvent(title).onFailure{Log.w(REALTIME_TAG,"adhoc_event_create failed type=${it.javaClass.simpleName}");mutableRoomErrors.tryEmit(Unit)}}
+ fun joinGroup(invite:String)=viewModelScope.launch{liveShare.acceptEventInvite(invite).onFailure{Log.w(REALTIME_TAG,"event_invite_accept failed type=${it.javaClass.simpleName}");mutableRoomErrors.tryEmit(Unit)}}
  fun openGroup(id:String)=viewModelScope.launch{
   mutableGroupDetail.value=liveShare.cachedGroupRun(id)
   mutableGroupDetailLoading.value=true
@@ -121,7 +126,7 @@ import java.time.Instant
   onComplete(result.isSuccess)
  }
  fun refreshGroup(id:String)=viewModelScope.launch{liveShare.groupRun(id)}
- fun joinActivityGroupRun(activityEventId:String)=viewModelScope.launch{liveShare.joinActivityGroupRun(activityEventId)}
+ fun joinActivityGroupRun(activityEventId:String)=viewModelScope.launch{liveShare.joinActivityGroupRun(activityEventId).onFailure{mutableRoomErrors.tryEmit(Unit)}}
  fun isSharingEvent(activityEventId:String)=liveShare.isSharingEvent(activityEventId)
  fun hasDifferentActiveGroup(activityEventId:String)=liveShare.hasDifferentActiveGroup(activityEventId)
  fun stopGroupSharing()=viewModelScope.launch{liveShare.leaveGroupRun(false)}
@@ -252,7 +257,13 @@ import java.time.Instant
   return !candidateInstant.isBefore(currentInstant)
  }
  fun sendVoiceCheer(audioBase64:String,durationMs:Int)=viewModelScope.launch{val id=mutableFollower.value?.id?:return@launch;mutableFollowerMessage.value=null;liveShare.sendVoiceCheer(id,audioBase64,durationMs).onSuccess{mutableFollowerMessage.value="sent"}.onFailure{mutableFollowerMessage.value="send_failed"}}
- fun leaveGroup()=viewModelScope.launch{liveShare.group.value?.let{liveShare.leaveGroupRun(it.id,false)}}
+ fun leaveGroup()=viewModelScope.launch {
+  val event=liveShare.eventRoom.value;val run=liveShare.group.value
+  val result=if(event?.capabilities?.canClose==true&&event.capabilities.directInvite||run?.capabilities?.canClose==true&&run.capabilities.directInvite)liveShare.closeEventRoom()
+   else if(event?.capabilities?.directInvite==true||run?.capabilities?.directInvite==true)liveShare.leaveEventRoom()
+   else run?.let{liveShare.leaveGroupRun(it.id,false).map{Unit}}?:Result.success(Unit)
+  result.onFailure{Log.w(REALTIME_TAG,"event_room_leave_close failed type=${it.javaClass.simpleName}");mutableRoomErrors.tryEmit(Unit)}
+ }
  private fun reload(){
   val account=activeAccountId?:return
   viewModelScope.launch {

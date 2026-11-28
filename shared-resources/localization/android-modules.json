@@ -93,6 +93,7 @@
       "resourceRoot": "android/feature/recording/src/main/res",
       "file": "post_save_celebration.xml"
     },
+    { "keyPrefix": "run_together", "androidPrefix": "run_together_", "resourceRoot": "android/feature/safety/src/main/res", "file": "run_together.xml" },
     { "keyPrefix": "safety", "androidPrefix": "", "resourceRoot": "android/feature/safety/src/main/res", "file": "strings.xml" },
     { "keyPrefix": "settings", "androidPrefix": "", "resourceRoot": "android/feature/settings/src/main/res", "file": "strings.xml" },
     {

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
+<resources>
+    <string name="run_together_active_conflict">你正在另一次跑步中共享位置。请先退出或结束该群组，再加入本次跑步。</string>
+    <string name="run_together_camera_permission">请在“设置”中允许使用相机，以扫描跑步邀请。</string>
+    <string name="run_together_chip">一起跑 · %1$s</string>
+    <string name="run_together_chip_hint">打开跑步等候区和邀请选项</string>
+    <string name="run_together_consent">加入后，记录运动期间会向本次跑步的参与者共享你的实时位置。你可以随时停止共享。</string>
+    <string name="run_together_decline">拒绝</string>
+    <string name="run_together_end">结束所有人的实时地图</string>
+    <string name="run_together_error">暂时无法共享跑步，请重试。</string>
+    <string name="run_together_finished">已完成</string>
+    <string name="run_together_invalid_code">这不是 Plainstride 跑步邀请。</string>
+    <string name="run_together_invite_closed">此实时地图已关闭。轻点“完成”返回运动。</string>
+    <string name="run_together_invite_context">此邀请用于加入一次临时跑步的共享实时地图。请在“今天”页面自行开始和结束运动记录。</string>
+    <string name="run_together_invite_only">你未在本次跑步中共享位置，但仍可分享邀请。</string>
+    <string name="run_together_invite_unavailable">此实时地图暂无可用邀请。</string>
+    <string name="run_together_invited">有人邀请你一起跑</string>
+    <string name="run_together_join_and_share">加入并共享实时地图</string>
+    <string name="run_together_join_error">无法加入本次跑步。请检查邀请后重试。</string>
+    <string name="run_together_join_title">加入跑步</string>
+    <string name="run_together_joined">已加入</string>
+    <string name="run_together_joining">正在加入…</string>
+    <string name="run_together_last_seen">上次位置</string>
+    <string name="run_together_leave">退出跑步群组</string>
+    <string name="run_together_left">已退出</string>
+    <string name="run_together_live">实时</string>
+    <string name="run_together_participants">一起跑的伙伴</string>
+    <string name="run_together_preparing">正在准备…</string>
+    <string name="run_together_qr_accessibility">跑步邀请二维码</string>
+    <string name="run_together_ready">准备好了。关闭此页面，想开始跑步时轻点“开始”。</string>
+    <string name="run_together_review_invite">查看邀请</string>
+    <string name="run_together_review_queued">查看跑步邀请</string>
+    <string name="run_together_scan">扫码加入</string>
+    <string name="run_together_scan_help">朋友可以扫描此二维码，查看邀请并加入你的跑步。</string>
+    <string name="run_together_scan_help_camera">扫描 Plainstride 跑步邀请。</string>
+    <string name="run_together_scanner_unavailable">此设备无法扫码。请粘贴邀请链接。</string>
+    <string name="run_together_setup">邀请朋友，在实时地图上看到彼此。每个人自行开始和结束运动记录。</string>
+    <string name="run_together_share_link">分享邀请链接</string>
+    <string name="run_together_sharing">正在共享</string>
+    <string name="run_together_title">现在一起跑</string>
+    <string name="run_together_waiting_location">已加入 · 等待位置</string>
+</resources>

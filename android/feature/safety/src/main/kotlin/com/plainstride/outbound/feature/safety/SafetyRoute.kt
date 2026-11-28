@@ -31,9 +31,14 @@ fun SafetyRoute(
     onBack: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(viewModel) {
+        viewModel.roomErrors.collect { android.widget.Toast.makeText(context,R.string.run_together_error,android.widget.Toast.LENGTH_LONG).show() }
+    }
     val contacts by viewModel.trustedContacts.collectAsStateWithLifecycle()
     val activeShare by viewModel.activeShare.collectAsStateWithLifecycle()
     val groupRun by viewModel.groupRun.collectAsStateWithLifecycle()
+    val eventRoom by viewModel.eventRoom.collectAsStateWithLifecycle()
+    val eventInvitation by viewModel.eventInvitation.collectAsStateWithLifecycle()
     val groupDetail by viewModel.groupDetail.collectAsStateWithLifecycle()
     val groupDetailLoading by viewModel.groupDetailLoading.collectAsStateWithLifecycle()
     val follower by viewModel.follower.collectAsStateWithLifecycle()
@@ -84,8 +89,10 @@ fun SafetyRoute(
         onArm = viewModel::arm,
         activeShare = activeShare,
         groupRun = groupRun,
-        onShare = share,
-        onCreateGroup = viewModel::createGroup,
+        eventRoom = eventRoom, eventInvitation = eventInvitation,
+        onShareRoomMap = { (eventRoom?.id ?: groupRun?.activityEventId)?.let { viewModel.joinActivityGroupRun(it) } },
+        onShare = { url -> if(url==eventInvitation || url==groupRun?.inviteURL)viewModel.trackGroupInviteShared();share(url) },
+        onCreateGroup = { viewModel.createGroup(context.getString(R.string.run_together_title)) },
         onJoinGroup = viewModel::joinGroup,
         onLeaveGroup = viewModel::leaveGroup,
     )

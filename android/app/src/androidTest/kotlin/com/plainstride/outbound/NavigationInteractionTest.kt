@@ -290,7 +290,7 @@ class NavigationInteractionTest {
     }
 
     @Test fun liveAndGroupRunDetailsResolveWithoutSafetySettingsAnchor() {
-        responses["/v1/live/group-runs/fixture-live-group"] = PlainstrideJson.encodeToString(GroupRun("fixture-live-group", "ended", title="Fixture Live Group", creatorUserId="fixture-self", currentUserId="fixture-self", startedAt="2026-10-30T08:00:00Z", expiresAt="2026-10-31T08:00:00Z"))
+        responses["/v1/live/group-runs/fixture-live-group"] = PlainstrideJson.encodeToString(GroupRun("fixture-live-group", "ended", activityEventId="fixture-event",activityEventKind="scheduled",capabilities=com.plainstride.outbound.feature.social.EventCapabilities(), title="Fixture Live Group", creatorUserId="fixture-self", currentUserId="fixture-self", startedAt="2026-10-30T08:00:00Z", expiresAt="2026-10-31T08:00:00Z"))
         launch("plainstride://notification/group_run?id=fixture-live-group")
         shown("Fixture Live Group")
         ui.onNodeWithText("Trusted contacts").assertDoesNotExist()
@@ -476,7 +476,7 @@ class NavigationInteractionTest {
     }
 
     @Test fun groupRunLeaveUsesTheViewedIdAndReturnsToCaller() {
-        val group=GroupRun("fixture-leave-group","active",title="Leave Fixture Group",creatorUserId="fixture-self",currentUserId="fixture-self",startedAt="2026-10-30T08:00:00Z",expiresAt="2026-10-31T08:00:00Z",participants=listOf(GroupRunParticipant("fixture-participant","fixture-self","Fixture Self","active")))
+        val group=GroupRun("fixture-leave-group","active",activityEventId="fixture-event",activityEventKind="scheduled",capabilities=com.plainstride.outbound.feature.social.EventCapabilities(),title="Leave Fixture Group",creatorUserId="fixture-self",currentUserId="fixture-self",startedAt="2026-10-30T08:00:00Z",expiresAt="2026-10-31T08:00:00Z",participants=listOf(GroupRunParticipant("fixture-participant","fixture-self","Fixture Self","active")))
         val path="/v1/live/group-runs/fixture-leave-group"
         responses[path]=PlainstrideJson.encodeToString(group)
         responses["$path/participants/me/leave"]=PlainstrideJson.encodeToString(group.copy(status="ended"))

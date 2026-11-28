@@ -90,7 +90,7 @@ data class SavedActivity(
     @kotlinx.serialization.Transient val linkedPlannedWorkoutId: String? = null,
 ) {
     val completedWorkoutDisplayContext: com.plainstride.outbound.core.model.CompletedWorkoutDisplayContext?
-        get() = if (activityEventId == null && followedRouteId == null) performedWorkoutReference?.displayContext else null
+        get() = if (followedRouteId == null) performedWorkoutReference?.displayContext else null
     val completedWorkoutDisplayTitle: String get() = completedWorkoutDisplayContext?.workoutTitle ?: title
 
     val elapsedDurationSecs: Int get() = maxOf(durationSecs,

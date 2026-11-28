@@ -2032,7 +2032,7 @@ private fun ReflectionScreen(
                 ) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val completedWorkoutContext = launch.performedWorkoutReference?.displayContext
-                            ?.takeIf { launch.activityEventId == null && launch.followedRoute == null }
+                            ?.takeIf { launch.followedRoute == null }
                         if (completedWorkoutContext != null) {
                             com.plainstride.outbound.core.designsystem.CompletedWorkoutTitle(
                                 completedWorkoutContext.workoutTitle, completedWorkoutContext,

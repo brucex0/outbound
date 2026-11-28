@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +24,7 @@ import com.plainstride.outbound.core.designsystem.PlainstrideRouteMap
 import com.plainstride.outbound.feature.social.SocialAvatar
 import com.plainstride.outbound.feature.social.SocialProfileAvatar
 import com.plainstride.outbound.feature.social.SocialPerson
+import com.plainstride.outbound.feature.social.isRoomOpen
 
 interface TrustedContactStore {
  suspend fun contacts(accountId:String):List<TrustedContact>
@@ -166,7 +169,7 @@ fun TrustedContactsSettingsScreen(
     }
 }
 
-@Composable fun SafetySettingsScreen(contacts:List<TrustedContact>, permission:NotificationPermissionState,onRequestPermission:()->Unit,onOpenSettings:()->Unit,onAdd:()->Unit,onRemove:(TrustedContact)->Unit,onArm:()->Unit,activeShare:LiveShare?,groupRun:GroupRun?,onShare:(String)->Unit,onCreateGroup:()->Unit,onJoinGroup:(String)->Unit,onLeaveGroup:()->Unit){
+@Composable fun SafetySettingsScreen(contacts:List<TrustedContact>, permission:NotificationPermissionState,onRequestPermission:()->Unit,onOpenSettings:()->Unit,onAdd:()->Unit,onRemove:(TrustedContact)->Unit,onArm:()->Unit,activeShare:LiveShare?,groupRun:GroupRun?,eventRoom:com.plainstride.outbound.feature.social.SocialEvent?=null,eventInvitation:String?=null,onShareRoomMap:()->Unit={},onShare:(String)->Unit,onCreateGroup:()->Unit,onJoinGroup:(String)->Unit,onLeaveGroup:()->Unit){
  var invite by rememberSaveable { mutableStateOf("") }
  LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
   item{Text(stringResource(R.string.safety_title),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)}
@@ -178,11 +181,37 @@ fun TrustedContactsSettingsScreen(
   item{Button(onArm,Modifier.fillMaxWidth(),enabled=contacts.isNotEmpty()){Text(stringResource(R.string.safety_arm))}}
   activeShare?.shareURL?.let{url->item{OutlinedButton({onShare(url)},Modifier.fillMaxWidth()){Icon(Icons.Outlined.Share,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.safety_share_link))}}}
   item{Text(stringResource(R.string.safety_group_title),style=MaterialTheme.typography.titleLarge)}
-  if(groupRun==null){item{OutlinedTextField(invite,{invite=it},Modifier.fillMaxWidth(),label={Text(stringResource(R.string.safety_group_invite))});Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onCreateGroup,Modifier.weight(1f)){Text(stringResource(R.string.safety_group_create))};OutlinedButton({onJoinGroup(invite)},Modifier.weight(1f),enabled=invite.isNotBlank()){Text(stringResource(R.string.safety_group_join))}}}} else {
+  if(eventRoom!=null && eventRoom.isRoomOpen && (groupRun==null || groupRun.activityEventId!=eventRoom.id)) item {
+   Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Text(eventRoom.name,style=MaterialTheme.typography.titleMedium)
+    eventInvitation?.let { url ->
+     val qr=remember(url){com.plainstride.outbound.feature.social.personalInviteQrBitmap(url)}
+     qr?.let{Image(it.asImageBitmap(),stringResource(R.string.run_together_qr_accessibility),Modifier.size(280.dp))}
+     Button({onShare(url)}){Text(stringResource(R.string.run_together_share_link))}
+    }
+    OutlinedButton(onShareRoomMap){Text(stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_share_location))}
+    OutlinedButton(onLeaveGroup){Text(stringResource(if(eventRoom.capabilities.canClose)R.string.run_together_end else R.string.safety_group_leave))}
+   }
+  }
+  if((groupRun==null && eventRoom==null) || eventRoom?.isRoomOpen==false || groupRun?.eventClosedAt!=null || groupRun?.capabilities?.mapJoin==false){item{Text(stringResource(R.string.run_together_consent));OutlinedTextField(invite,{invite=it},Modifier.fillMaxWidth(),label={Text(stringResource(R.string.safety_group_invite))});Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onCreateGroup,Modifier.weight(1f)){Text(stringResource(R.string.run_together_title))};OutlinedButton({onJoinGroup(invite)},Modifier.weight(1f),enabled=invite.isNotBlank()){Text(stringResource(R.string.run_together_join_and_share))}}}} else if(groupRun!=null) {
+   val sharingOwnLocation=groupRun.status=="active"&&groupRun.participants.any{it.userId==groupRun.currentUserId&&it.status in setOf("active","stale")}
+   if(!sharingOwnLocation&&groupRun.eventClosedAt==null)item {
+    OutlinedButton(onShareRoomMap){Text(stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_share_location))}
+   }
+   groupRun.inviteURL?.let { url -> item {
+    val qr = remember(url) { com.plainstride.outbound.feature.social.personalInviteQrBitmap(url) }
+    qr?.let { Image(it.asImageBitmap(),stringResource(R.string.run_together_qr_accessibility),Modifier.size(280.dp)) }
+   } }
    val located=groupRun.participants.mapNotNull{it.lastLocation?.let{point->MapCoordinate(point.latitude,point.longitude)}}
    if(located.isNotEmpty())item{PlainstrideRouteMap(located,Modifier.fillMaxWidth().height(220.dp))}
+   if(eventRoom?.id==groupRun.activityEventId && eventRoom.participants.isNotEmpty()) {
+    items(eventRoom.participants,key={it.person.id}) { participant ->
+     ListItem(headlineContent={Text(participant.person.displayName)},leadingContent={SocialProfileAvatar(participant.person,entrySource="live_group_roster",size=40.dp)})
+    }
+   } else {
    items(groupRun.participants,key=GroupRunParticipant::id){participant->ListItem(headlineContent={Text(participant.displayName)},supportingContent={Text(stringResource(R.string.safety_group_progress,participant.lastActivitySnapshot?.distanceM?.div(1000.0)?:0.0))},leadingContent={Icon(Icons.Outlined.Groups,null)})}
-   item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){groupRun.inviteURL?.let{url->OutlinedButton({onShare(url)},Modifier.weight(1f)){Text(stringResource(R.string.safety_share_link))}};Button(onLeaveGroup,Modifier.weight(1f)){Text(stringResource(R.string.safety_group_leave))}}}
+   }
+   item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){groupRun.inviteURL?.let{url->OutlinedButton({onShare(url)},Modifier.weight(1f)){Text(stringResource(R.string.safety_share_link))}};Button(onLeaveGroup,Modifier.weight(1f)){Text(stringResource(if(groupRun.capabilities.canClose&&groupRun.capabilities.directInvite)R.string.run_together_end else R.string.safety_group_leave))}}}
   }
   item{Text(stringResource(R.string.safety_disclaimer),style=MaterialTheme.typography.bodySmall)}
  }

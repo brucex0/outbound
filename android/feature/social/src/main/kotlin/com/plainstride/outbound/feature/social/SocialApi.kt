@@ -52,7 +52,13 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class EventInviteBatchBody(val recipientUserIds:List<String>)
 @Serializable data class LinkActivityBody(val activityId:String)
 
+@Serializable data class AdhocEventBody(val title:String,val activityType:String="running")
+@Serializable data class AcceptedEventInvitation(val activityEventId:String)
 interface SocialApiService {
+    @POST("v1/social/activity-events/adhoc") suspend fun ensureAdhocEvent(@Header("Authorization") auth:String,@Body body:AdhocEventBody):Response<SocialEvent>
+    @POST("v1/social/invitations/token/{token}/accept") suspend fun acceptEventToken(@Header("Authorization") auth:String,@Path("token") token:String):Response<AcceptedEventInvitation>
+    @POST("v1/social/activity-events/{id}/close") suspend fun closeEvent(@Header("Authorization") auth:String,@Path("id") id:String):Response<Unit>
+
     @GET("v1/safety/live-shares/invited") suspend fun invitedLiveSessions(@Header("Authorization") auth: String): Response<ActiveLiveSessionsResponse>
     @GET("v1/social/home") suspend fun home(@Header("Authorization") auth: String): Response<SocialHome>
     @GET("v1/social/home") suspend fun feed(@Header("Authorization") auth: String, @Query("feedCursor") cursor: String? = null): Response<SocialHome>
