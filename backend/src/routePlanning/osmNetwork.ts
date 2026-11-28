@@ -1,3 +1,4 @@
+import { enrichmentEnabled } from "./enrichment.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { distance, segmentDistance, lineDistance, validGeometry, type Coordinate, type RouteQuality, type NearbyTrail } from "./domain.js";
@@ -113,4 +114,4 @@ export class OSMNetwork {
   }
 }
 let cached:{path:string;network:OSMNetwork}|undefined;
-export function osmNetwork():OSMNetwork {const path=process.env.ROUTE_OSM_STORE_DIR??"";if(cached?.path===path)return cached.network;const regions:OSMRegion[]=[];if(path){try{for(const file of readdirSync(path).filter(f=>f.endsWith(".json")).slice(0,40)){const r=JSON.parse(readFileSync(`${path}/${file}`,"utf8")) as OSMRegion;if(r.schemaVersion===1&&Array.isArray(r.bounds)&&r.bounds.length===4&&Array.isArray(r.elements)&&typeof r.dataVersion==="string")regions.push(r);}}catch(error){console.error("route_planning topology_load_failed",{category:error instanceof SyntaxError?"invalid_data":"configuration"});}}const network=new OSMNetwork(regions);cached={path,network};return network;}
+export function osmNetwork():OSMNetwork {if(!enrichmentEnabled())return new OSMNetwork([]);const path=process.env.ROUTE_OSM_STORE_DIR??"";if(cached?.path===path)return cached.network;const regions:OSMRegion[]=[];if(path){try{for(const file of readdirSync(path).filter(f=>f.endsWith(".json")).slice(0,40)){const r=JSON.parse(readFileSync(`${path}/${file}`,"utf8")) as OSMRegion;if(r.schemaVersion===1&&Array.isArray(r.bounds)&&r.bounds.length===4&&Array.isArray(r.elements)&&typeof r.dataVersion==="string")regions.push(r);}}catch(error){console.error("route_planning topology_load_failed",{category:error instanceof SyntaxError?"invalid_data":"configuration"});}}const network=new OSMNetwork(regions);cached={path,network};return network;}

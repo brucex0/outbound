@@ -1,3 +1,4 @@
+import { enrichmentEnabled } from "./enrichment.js";
 import { RoutingProviderError, segmentDistance, type NearbyTrail, type CanonicalRoute, type GenerateLoop, type RoutingProvider } from "./domain.js";
 import { RoutingTransport } from "./transport.js";
 import { TrailRouter } from "./trailRouter.js";
@@ -12,7 +13,7 @@ export class HybridProvider implements RoutingProvider {
   async generate(request:GenerateLoop,attempt:number,signal:AbortSignal):Promise<CanonicalRoute|null>{return(await this.generateBatch(request,attempt,signal))[0]??null;}
   async generateBatch(request:GenerateLoop,_attempt:number,signal:AbortSignal):Promise<CanonicalRoute[]>{
     let canonical:CanonicalRoute[]=[];
-    if(!this.discovered&&process.env.ROUTE_HYBRID_ENABLED==="true"){
+    if(!this.discovered&&enrichmentEnabled()){
       this.discovered=true;
       try{this.trails=await nearbyTrails(request.start,signal,this.transport,2);canonical=this.trails;}
       catch(error){if(this.transport.callerCancelled)throw error;console.error("route_planning discovery_unavailable",{category:error instanceof RoutingProviderError?error.category:"configuration"});}
@@ -39,6 +40,6 @@ export function routingProvider(signal:AbortSignal):HybridProvider {
   const transport=new RoutingTransport(signal),providers:RoutingProvider[]=[];
   if(process.env.ROUTE_HYBRID_ENABLED==="true"&&process.env.TRAIL_ROUTER_BASE_URL?.trim())providers.push(new TrailRouter(transport,process.env.TRAIL_ROUTER_BASE_URL.trim()));
   if(process.env.ORS_API_KEY?.trim())providers.push(new OpenRouteService(process.env.ORS_API_KEY.trim(),process.env.ORS_API_BASE_URL,transport));
-  if(!providers.length&&!(process.env.ROUTE_HYBRID_ENABLED==="true"&&(process.env.WAYMARKED_API_BASE_URL||process.env.ROUTE_OSM_STORE_DIR)))throw new RoutingProviderError("configuration",true);
+  if(!providers.length&&!(enrichmentEnabled()&&(process.env.WAYMARKED_API_BASE_URL||process.env.ROUTE_OSM_STORE_DIR)))throw new RoutingProviderError("configuration",true);
   return new HybridProvider(transport,providers);
 }

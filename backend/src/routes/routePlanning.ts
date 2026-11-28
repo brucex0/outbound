@@ -1,3 +1,4 @@
+import { enrichmentEnabled, routePolicy } from "../routePlanning/enrichment.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
@@ -15,7 +16,7 @@ import { generateLoops } from "../routePlanning/generateLoops.js";
 const coordinate = z.object({ latitude: z.number().finite().min(-85).max(85), longitude: z.number().finite().min(-180).max(180) }).strict();
 const schema = z.object({ start: coordinate, via: coordinate.optional(), targetDistanceM: z.number().finite().min(1000).max(50000), activityType: z.enum(["running", "walking", "hiking", "cycling"]), variationSeed: z.number().int().min(0).max(1000000).optional(), preference: z.enum(["balanced", "less_climbing"]).optional(), shape: z.enum(["loop", "outback_allowed"]).optional(), pageToken:z.string().uuid().optional() }).strict();
 const router = new Hono<AppEnv>();
-router.get("/capabilities",async c=>{if(!await getAuthenticatedAppUser(c))return c.json({error:"Authentication is required."},401);return c.json({hybridEnabled:process.env.ROUTE_HYBRID_ENABLED==="true",policyVersion:"hybrid-v1"});});
+router.get("/capabilities",async c=>{if(!await getAuthenticatedAppUser(c))return c.json({error:"Authentication is required."},401);return c.json({hybridEnabled:process.env.ROUTE_HYBRID_ENABLED==="true",enrichmentEnabled:enrichmentEnabled(),policyVersion:routePolicy()});});
 router.post("/generate", bodyLimit({ maxSize: 2048 }), rateLimit({ name: "route-generation", limit: 3, windowMs: 60000, key: "identity" }), zValidator("json", schema), async c => {
   const user=await getAuthenticatedAppUser(c);
   if (!user) return c.json({ error: "Authentication is required." }, 401);
@@ -35,7 +36,7 @@ router.post("/generate", bodyLimit({ maxSize: 2048 }), rateLimit({ name: "route-
 const nearbySchema=z.object({start:coordinate,activityType:z.enum(["running","walking","hiking"])}).strict();
 router.post("/nearby-trails",bodyLimit({maxSize:2048}),rateLimit({name:"route-trail-discovery",limit:6,windowMs:60000,key:"identity"}),zValidator("json",nearbySchema),async c=>{
   if(!await getAuthenticatedAppUser(c))return c.json({error:"Authentication is required."},401);
-  if(process.env.ROUTE_HYBRID_ENABLED!=="true")return c.json({code:"route_planning_unavailable"},503);
+  if(!enrichmentEnabled())return c.json({code:"route_enrichment_unavailable",error:"Trail discovery and crossing assessment are disabled."},503);
   try { const {start}=c.req.valid("json");return c.json({trails:await nearbyTrails(start,c.req.raw.signal)}); }
   catch(error){if(error instanceof RouteGenerationCancelled)return new Response(null,{status:499});console.error("route_planning discovery_failed",{category:error instanceof RoutingProviderError?error.category:"unknown"});return c.json({code:"route_planning_unavailable"},503);}
 });
@@ -43,7 +44,7 @@ router.post("/nearby-trails",bodyLimit({maxSize:2048}),rateLimit({name:"route-tr
 const assessSchema=z.object({routes:z.array(z.object({points:z.array(coordinate).min(3).max(100000)}).strict()).min(1).max(6)}).strict();
 router.post("/assess",bodyLimit({maxSize:6*1024*1024}),rateLimit({name:"route-assessment",limit:6,windowMs:60000,key:"identity"}),zValidator("json",assessSchema),async c=>{
   if(!await getAuthenticatedAppUser(c))return c.json({error:"Authentication is required."},401);
-  if(process.env.ROUTE_HYBRID_ENABLED!=="true")return c.json({code:"route_planning_unavailable"},503);
+  if(!enrichmentEnabled())return c.json({code:"route_enrichment_unavailable",error:"Trail discovery and crossing assessment are disabled."},503);
   const routes=c.req.valid("json").routes;if(routes.reduce((n,r)=>n+r.points.length,0)>100000)return c.json({error:"Too many geometry points."},400);
   if(c.req.raw.signal.aborted)return new Response(null,{status:499});
   return c.json({assessments:routes.map(r=>({distanceM:lineDistance(r.points),quality:osmNetwork().assess(r.points,c.req.raw.signal)}))});

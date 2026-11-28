@@ -55,6 +55,7 @@ Environment overrides:
   ORS_API_KEY_SECRET          optional Secret Manager secret name; preserves the existing binding when omitted
   ORS_API_BASE_URL            optional provider URL; preserves the existing value when omitted
   ROUTE_HYBRID_ENABLED        optional true/false; omitted preserves existing configuration
+  ROUTE_ENRICHMENT_ENABLED    optional true/false for established trails/OSM evidence; default false
   TRAIL_ROUTER_BASE_URL       optional origin (adapter appends /ors/experimentalroutes)
   WAYMARKED_API_BASE_URL      optional approved API root; empty explicitly disables it
   ROUTE_OSM_STORE_DIR         optional mounted/container regional topology directory
@@ -354,15 +355,15 @@ if [[ -n "$ORS_API_BASE_URL" ]]; then
 fi
 # Hybrid settings are opt-in; unset values preserve the deployed configuration.
 # An explicitly empty endpoint disables that optional source.
-for routing_name in ROUTE_HYBRID_ENABLED TRAIL_ROUTER_BASE_URL WAYMARKED_API_BASE_URL ROUTE_OSM_STORE_DIR; do
+for routing_name in ROUTE_HYBRID_ENABLED ROUTE_ENRICHMENT_ENABLED TRAIL_ROUTER_BASE_URL WAYMARKED_API_BASE_URL ROUTE_OSM_STORE_DIR; do
   if [[ -n "${!routing_name+x}" ]]; then
     routing_value="${!routing_name}"
     if [[ "$routing_value" == *'|'* || "$routing_value" == *$'\n'* ]]; then
       echo "Invalid delimiter in $routing_name." >&2
       exit 1
     fi
-    if [[ "$routing_name" == ROUTE_HYBRID_ENABLED && "$routing_value" != true && "$routing_value" != false ]]; then
-      echo "ROUTE_HYBRID_ENABLED must be true or false." >&2
+    if [[ ( "$routing_name" == ROUTE_HYBRID_ENABLED || "$routing_name" == ROUTE_ENRICHMENT_ENABLED ) && "$routing_value" != true && "$routing_value" != false ]]; then
+      echo "$routing_name must be true or false." >&2
       exit 1
     fi
     environment_bindings+=("$routing_name=$routing_value")

@@ -563,6 +563,7 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 
 ### Hybrid route planner
 
+- Capability resolution additionally emits bounded `enrichment_enabled|provider_only` through iOS `feature_exposed(feature=loop_planner_hybrid)` and Android `route_planner_result`. No route data or exact counts are added.
 - iOS reuses `feature_exposed` with bounded `feature=loop_planner_shape`, `result=loop|outback_allowed`; `feature=loop_planner_trails`, `result=opened|adopted`; and `feature=loop_planner_hybrid`, `result=continued|exhausted|expired|failure|trails_failed`. These use the existing feature/result property allowlist. Existing generation/cache/attachment events remain.
 - Android reuses `route_planner_result` with `result=shape_loop|shape_outback|trails_opened|trail_adopted|trails_failed|continued|exhausted` in addition to existing outcomes, plus bounded activity/source enums. The typed analytics property allowlist is unchanged.
 - No user query, address, coordinate, route or trail name/ID, provider response body, exact target or exact crossing count is emitted. Server diagnostics retain bounded categories/counts and HTTP status only. Route quality metadata stays in private canonical snapshots and never becomes analytics payload.

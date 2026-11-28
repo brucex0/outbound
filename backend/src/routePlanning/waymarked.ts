@@ -1,5 +1,6 @@
+import { enrichmentEnabled } from "./enrichment.js";
 import { createHash } from "node:crypto";
-import { distance, lineDistance, validGeometry, type Coordinate, type NearbyTrail } from "./domain.js";
+import { RoutingProviderError, distance, lineDistance, validGeometry, type Coordinate, type NearbyTrail } from "./domain.js";
 import { osmNetwork } from "./osmNetwork.js";
 import { RoutingTransport, providerJSON } from "./transport.js";
 const mercator=(p:Coordinate)=>[p.longitude*20037508.342789244/180,Math.log(Math.tan((90+Math.max(-85,Math.min(85,p.latitude)))*Math.PI/360))*6378137];
@@ -39,6 +40,7 @@ export function waymarkedTrails(detail:any,start:Coordinate):NearbyTrail[]{
 }
 const cache=new Map<string,{expires:number;routes:NearbyTrail[]}>();
 export async function nearbyTrails(start:Coordinate,signal:AbortSignal, sharedTransport?:RoutingTransport, maxDetails=5):Promise<NearbyTrail[]>{
+  if(!enrichmentEnabled())throw new RoutingProviderError("configuration",true);
   const local=osmNetwork().trails(start),base=process.env.WAYMARKED_API_BASE_URL?.trim();if(!base)return local;
   const key=createHash("sha256").update(`${base}:${Math.floor(start.latitude*100)}:${Math.floor(start.longitude*100)}`).digest("hex"),old=cache.get(key);
   const rebase=(r:NearbyTrail)=>{const points=distance(start,r.points[0])<=distance(start,r.points.at(-1)!)?r.points:[...r.points].reverse();return {...r,points,start:points[0],accessOffsetM:distance(start,points[0])};};

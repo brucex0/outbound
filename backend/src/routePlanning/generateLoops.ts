@@ -1,3 +1,4 @@
+import { enrichmentEnabled, providerQuality } from "./enrichment.js";
 import { randomUUID } from "node:crypto";
 import { RouteGenerationCancelled, RoutingProviderError, distance, lineDistance, segmentDistance, validGeometry, type RouteQuality, type CanonicalRoute, type Candidate, type GenerateLoop, type RoutingProvider } from "./domain.js";
 import { osmNetwork } from "./osmNetwork.js";
@@ -34,7 +35,7 @@ export async function generateLoops(request: GenerateLoop, provider: RoutingProv
         if(!validGeometry(result.points)){counts.rejected++;continue;}
         const distanceM=lineDistance(result.points),first=result.points[0],last=result.points.at(-1)!,snapped=result.snappedStart??first;
         if(Math.abs(distanceM/request.targetDistanceM-1)>.1||distance(first,last)>100||distance(request.start,first)>50||distance(request.start,last)>50||distance(request.start,snapped)>50||request.via&&!result.points.slice(1).some((p,i)=>segmentDistance(request.via!,result.points[i],p)<=100)){counts.rejected++;continue;}
-        const assessed=osmNetwork().assess(result.points,budget);const quality:RouteQuality=assessed.coverage!=="complete"&&result.quality?{...assessed,pathFraction:result.quality.pathFraction,roadFraction:result.quality.roadFraction,surfaceEvidence:result.quality.surfaceEvidence}:assessed;if(result.quality?.trailRouterGreenScore!==undefined)quality.trailRouterGreenScore=result.quality.trailRouterGreenScore;if(quality.restricted){counts.rejected++;continue;}
+        const assessed=enrichmentEnabled()?osmNetwork().assess(result.points,budget):providerQuality(result.quality);const quality:RouteQuality=enrichmentEnabled()&&assessed.coverage!=="complete"&&result.quality?{...assessed,pathFraction:result.quality.pathFraction,roadFraction:result.quality.roadFraction,surfaceEvidence:result.quality.surfaceEvidence}:assessed;if(result.quality?.trailRouterGreenScore!==undefined)quality.trailRouterGreenScore=result.quality.trailRouterGreenScore;if(quality.restricted){counts.rejected++;continue;}
         const route:Candidate={...result,distanceM,quality,id:randomUUID(),deviationFraction:distanceM/request.targetDistanceM-1,requestedStart:request.start,snappedStart:snapped};
         const all=corridor(route.points,request.start),cells=new Set(all),backtrack=1-cells.size/Math.max(1,all.length);
         if(request.shape!=="outback_allowed"&&backtrack>=.45){counts.rejected++;continue;}
@@ -54,7 +55,7 @@ export async function generateLoops(request: GenerateLoop, provider: RoutingProv
 /** Shared policy: explicit climbing first; supported crossings/path exposure before minor repetition. Unknown earns no zero-crossing bonus. */
 export function compareQuality(a:CanonicalRoute,b:CanonicalRoute,preference?:string):number {
   if(preference==="less_climbing"){const gain=(a.elevationGainM??Infinity)-(b.elevationGainM??Infinity);if(gain&&!Number.isNaN(gain))return gain;}
-  const qa=a.quality,qb=b.quality;
+  const qa=enrichmentEnabled()?a.quality:providerQuality(a.quality),qb=enrichmentEnabled()?b.quality:providerQuality(b.quality);
   const supportA=qa?.confidence==="supported"?0:1,supportB=qb?.confidence==="supported"?0:1;
   if(supportA!==supportB)return supportA-supportB;
   if(supportA===0){const crossings=(qa?.mappedCrossings??Infinity)-(qb?.mappedCrossings??Infinity);if(crossings&&!Number.isNaN(crossings))return crossings;}
