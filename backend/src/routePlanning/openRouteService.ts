@@ -1,6 +1,8 @@
 import { RoutingProviderError, distance, type CanonicalRoute, type GenerateLoop, type RoutingProvider } from "./domain.js";
+import { RoutingTransport, providerJSON } from "./transport.js";
 export class OpenRouteService implements RoutingProvider {
-  constructor(private readonly key: string, private readonly base = "https://api.heigit.org/openrouteservice") {}
+  readonly name = "ors";
+  constructor(private readonly key: string, private readonly base = "https://api.heigit.org/openrouteservice", private readonly transport?: RoutingTransport) {}
   private viaVariant = 0;
   private viaCalls = 0;
   private viaPerimeter?: number;
@@ -38,9 +40,9 @@ export class OpenRouteService implements RoutingProvider {
     }
     let response: Response;
     try {
-      response = await fetch(`${this.base.replace(/\/$/, "")}/v2/directions/${profile}/geojson`, {
+      response = await (this.transport?.fetch.bind(this.transport) ?? fetch)(`${this.base.replace(/\/$/, "")}/v2/directions/${profile}/geojson`, {
         method: "POST", headers: { Authorization: this.key, "Content-Type": "application/json" },
-        body: JSON.stringify({ coordinates, options, elevation: true, instructions: false }),
+        body: JSON.stringify({ coordinates, options: { ...options, avoid_features: ["ferries"] }, elevation: true, instructions: false }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
       });
     } catch (error) {
@@ -53,7 +55,7 @@ export class OpenRouteService implements RoutingProvider {
       // ORS documents 2009 as no route and 2010 as no routable point.
       // Do not interpret an arbitrary 404 (wrong service URL) as no route.
       if (response.status === 400 || response.status === 404) {
-        const body = await response.json().catch(() => null) as { error?: { code?: number } } | null;
+        const body = await providerJSON(response,true).catch(() => null) as { error?: { code?: number } } | null;
         if (body?.error?.code === 2009 || body?.error?.code === 2010) {
           if (via) this.advanceVia(); else this.advanceSeed();
           return null;
@@ -61,7 +63,7 @@ export class OpenRouteService implements RoutingProvider {
       }
       throw new RoutingProviderError(response.status >= 500 ? "upstream" : "configuration", response.status < 500, response.status);
     }
-    const payload = await response.json().catch(() => { throw new RoutingProviderError("invalid_response"); }) as { metadata?: { attribution?: string }; features?: { geometry?: { coordinates?: unknown }; properties?: { ascent?: number; summary?: { ascent?: number } } }[] };
+    const payload = await providerJSON(response) as { metadata?: { attribution?: string }; features?: { geometry?: { coordinates?: unknown }; properties?: { ascent?: number; descent?:number; summary?: { ascent?: number; descent?:number } } }[] };
     if (!payload || typeof payload !== "object") throw new RoutingProviderError("invalid_response");
     const raw = payload.features?.[0]?.geometry?.coordinates;
     if (!Array.isArray(raw) || raw.length < 3 || raw.length > 100000) throw new RoutingProviderError("invalid_response");
@@ -89,8 +91,9 @@ export class OpenRouteService implements RoutingProvider {
         this.proposedLength = Math.max(request.targetDistanceM * 0.5, Math.min(request.targetDistanceM * 1.5, proposed * request.targetDistanceM / distanceM));
       } else this.advanceSeed();
     }
+    const descent = payload.features?.[0]?.properties?.descent ?? payload.features?.[0]?.properties?.summary?.descent;
     const ascent = payload.features?.[0]?.properties?.ascent ?? payload.features?.[0]?.properties?.summary?.ascent;
-    return { points, distanceM, attribution: payload.metadata?.attribution?.slice(0,1000) || "© openrouteservice by HeiGIT | Data from OpenStreetMap", ...(typeof ascent === "number" && Number.isFinite(ascent) && ascent >= 0 ? { elevationGainM: ascent } : {}) };
+    return { points, distanceM, provenance: { provider: "ors", canonical: false, attribution: "© openrouteservice by HeiGIT | © OpenStreetMap contributors" }, attribution: payload.metadata?.attribution?.slice(0,1000) || "© openrouteservice by HeiGIT | Data from OpenStreetMap", ...(typeof descent === "number" && Number.isFinite(descent) && descent >= 0 ? { elevationLossM: descent } : {}), ...(typeof ascent === "number" && Number.isFinite(ascent) && ascent >= 0 ? { elevationGainM: ascent } : {}) };
   }
   private advanceVia(): void {
     this.viaVariant++;

@@ -1,0 +1,30 @@
+// Bounded module replay, not the application test suite. No network or private coordinates.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {OSMNetwork} from '../dist/routePlanning/osmNetwork.js';
+import {waymarkedTrails} from '../dist/routePlanning/waymarked.js';
+import {compareQuality,generateLoops} from '../dist/routePlanning/generateLoops.js';
+import {RoutingTransport} from '../dist/routePlanning/transport.js';
+import {lineDistance} from '../dist/routePlanning/domain.js';
+import {routePage} from '../dist/routePlanning/pages.js';
+const p=(x,y)=>({longitude:x/111195,latitude:y/111195});
+const node=(id,x,y,tags)=>({type:'node',id,lon:p(x,y).longitude,lat:p(x,y).latitude,tags});
+const way=(id,nodes,tags)=>({type:'way',id,nodes,tags});
+const elements=[node(1,-100,0),node(2,0,0,{highway:'crossing',crossing:'traffic_signals'}),node(3,100,0),node(4,0,-100),node(5,0,100),way(10,[1,2,3],{highway:'footway'}),way(11,[4,2,5],{highway:'residential'})];
+const network=(e=elements)=>new OSMNetwork([{schemaVersion:1,dataVersion:'replay-public-synthetic',bounds:[-.01,-.01,.01,.01],elements:e}]);
+const crossing=network().assess([p(-100,0),p(0,0),p(100,0)]);assert.equal(crossing.coverage,'complete');assert.equal(crossing.mappedCrossings,1);assert.equal(crossing.signalCrossings,1);
+assert.equal(network().assess([p(-100,0),p(-10,0),p(-100,0)]).mappedCrossings,0,'turnaround before road');
+assert.equal(network().assess([p(-100,0),p(100,0),p(-100,0)]).mappedCrossings,2,'repeat traversal');
+assert.equal(network(elements.map(e=>e.type==='way'&&e.id===10?{...e,tags:{...e.tags,bridge:'yes',layer:'1'}}:e)).assess([p(-100,0),p(100,0)]).mappedCrossings,0,'bridge');
+const tJunction=elements.filter(e=>e.id!==4).map(e=>e.id===2?{...e,tags:{}}:e.id===11?{...e,nodes:[2,5]}:e);
+assert.equal(network(tJunction).assess([p(-100,0),p(100,0)]).mappedCrossings,0,'opposite-side T junction');
+assert.equal(new OSMNetwork([]).assess([p(-100,0),p(100,0)]).mappedCrossings,undefined,'no data is unknown');
+const partial=new OSMNetwork([{schemaVersion:1,dataVersion:'partial',bounds:[-.01,-.01,-.0004,.01],elements}]).assess([p(-100,0),p(100,0)]);assert.equal(partial.coverage,'partial');
+const quality=n=>({...crossing,mappedCrossings:n});const routes=[{quality:quality(4)},{quality:{...crossing,confidence:'unknown',mappedCrossings:undefined}},{quality:quality(1)}];assert.deepEqual(routes.sort((a,b)=>compareQuality(a,b)).map(r=>r.quality.mappedCrossings),[1,4,undefined]);
+const square=[p(0,0),p(300,0),p(300,300),p(0,300),p(0,0)];const req={start:p(0,0),targetDistanceM:lineDistance(square),activityType:'running'};
+const accepted=await generateLoops(req,{generate:async()=>({points:square,distanceM:999999,attribution:'synthetic'})},new AbortController().signal);assert.equal(accepted.length,1);assert.ok(Math.abs(accepted[0].distanceM-1200)<2,'canonical distance recomputed');
+assert.equal((await generateLoops({...req,start:p(60,0)},{generate:async()=>({points:square,distanceM:1200,attribution:'synthetic'})},new AbortController().signal)).length,0,'strict 50m start');
+const pages=new Map();const storage={get:async token=>pages.get(token)??null,put:async(token,page)=>{pages.set(token,page)}};const page=await routePage('owner',req,[...accepted,...accepted,...accepted,...accepted],storage);assert.equal(page.candidates.length,3);assert.ok(page.nextPageToken);assert.equal(await routePage('other',{...req,pageToken:page.nextPageToken},undefined,storage),null,'account-bound page');assert.equal((await routePage('owner',{...req,pageToken:page.nextPageToken},undefined,storage)).candidates.length,1);
+const oldFetch=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;return new Response('{}')};const transport=new RoutingTransport(new AbortController().signal);for(let i=0;i<6;i++)await transport.fetch('https://example.invalid');await assert.rejects(transport.fetch('https://example.invalid'));assert.equal(calls,6);globalThis.fetch=oldFetch;
+if(process.argv[2]){const trails=waymarkedTrails(JSON.parse(readFileSync(process.argv[2],'utf8')),{latitude:47.67,longitude:-122.12});assert.ok(trails.length);assert.ok(trails.every(t=>t.points.every(p=>Math.abs(p.latitude)<90&&Math.abs(p.longitude)<180)));assert.ok(trails.every(t=>Math.abs(t.distanceM-lineDistance(t.points))<1));console.info('WMT full canonical sections',trails.length);}
+console.info('hybrid routing replay passed: canonical/start, junction/repeat/T/turnaround/bridge, coverage, transitive quality, pages, real-call quota');

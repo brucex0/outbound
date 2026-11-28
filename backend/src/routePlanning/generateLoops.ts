@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { RouteGenerationCancelled, RoutingProviderError, distance, type Candidate, type GenerateLoop, type RoutingProvider } from "./domain.js";
+import { RouteGenerationCancelled, RoutingProviderError, distance, lineDistance, segmentDistance, validGeometry, type RouteQuality, type CanonicalRoute, type Candidate, type GenerateLoop, type RoutingProvider } from "./domain.js";
+import { osmNetwork } from "./osmNetwork.js";
 // Resample at metric intervals before corridor comparison so provider vertex
 // density cannot change duplication or backtracking decisions.
 function corridor(points: Candidate["points"], reference: GenerateLoop["start"]): string[] {
@@ -18,57 +19,46 @@ function corridor(points: Candidate["points"], reference: GenerateLoop["start"])
   }
   return result;
 }
-export async function generateLoops(request: GenerateLoop, provider: RoutingProvider, signal: AbortSignal): Promise<Candidate[]> {
-  const started = Date.now();
-  const counts = { calls: 0, noRoute: 0, providerFailures: 0, invalidGeometry: 0, distance: 0, closure: 0, start: 0, via: 0, backtrack: 0, duplicate: 0 };
-  const accepted: { route: Candidate; cells: Set<string>; backtrack: number }[] = [];
-  let failure: RoutingProviderError | undefined;
-  const budget = AbortSignal.any([signal, AbortSignal.timeout(25000)]);
-  const callerCancelled = () => signal.aborted && budget.reason === signal.reason;
+export async function generateLoops(request: GenerateLoop, provider: RoutingProvider, signal: AbortSignal, limit=3): Promise<Candidate[]> {
+  const started=Date.now(), accepted:{route:Candidate;cells:Set<string>;backtrack:number}[]=[];
+  let failure:RoutingProviderError|undefined;const budget=provider.deadlineSignal??AbortSignal.any([signal,AbortSignal.timeout(25000)]);
+  const counts={calls:0,rejected:0,providerFailures:0};
   try {
-    if (callerCancelled()) throw new RouteGenerationCancelled();
-    if (request.via && 2 * distance(request.start, request.via) > request.targetDistanceM * 1.1) {
-      counts.noRoute++;
-      return [];
-    }
-    for (let attempt = 0; attempt < 6 && !budget.aborted && accepted.length < 3; attempt++) {
-      let result;
-      counts.calls++;
-      try { result = await provider.generate(request, attempt, budget); }
-      catch (error) {
-        if (callerCancelled()) throw new RouteGenerationCancelled();
-        failure = error instanceof RoutingProviderError ? error : new RoutingProviderError(budget.aborted ? "timeout" : "transport");
-        counts.providerFailures++;
-        console.error("route_planning attempt_failed", { category: failure.category, ...(failure.status !== undefined ? { status: failure.status } : {}) });
-        if (budget.aborted || failure.terminal) break;
-        continue;
+    if(signal.aborted&&budget.reason===signal.reason)throw new RouteGenerationCancelled();
+    if(request.via&&2*distance(request.start,request.via)>request.targetDistanceM*1.1)return [];
+    for(let attempt=0;attempt<6&&!budget.aborted&&accepted.length<limit;attempt++){
+      let results;counts.calls++;
+      try { results=provider.generateBatch?await provider.generateBatch(request,attempt,budget):[await provider.generate(request,attempt,budget)].filter((x):x is NonNullable<typeof x>=>!!x); }
+      catch(error){if(signal.aborted&&budget.reason===signal.reason)throw new RouteGenerationCancelled();failure=error instanceof RoutingProviderError?error:new RoutingProviderError(budget.aborted?"timeout":"transport");counts.providerFailures++;console.error("route_planning attempt_failed",{category:failure.category,...(failure.status?{status:failure.status}:{})});if(failure.terminal||budget.aborted)break;continue;}
+      for(const result of results){
+        if(!validGeometry(result.points)){counts.rejected++;continue;}
+        const distanceM=lineDistance(result.points),first=result.points[0],last=result.points.at(-1)!,snapped=result.snappedStart??first;
+        if(Math.abs(distanceM/request.targetDistanceM-1)>.1||distance(first,last)>100||distance(request.start,first)>50||distance(request.start,last)>50||distance(request.start,snapped)>50||request.via&&!result.points.slice(1).some((p,i)=>segmentDistance(request.via!,result.points[i],p)<=100)){counts.rejected++;continue;}
+        const assessed=osmNetwork().assess(result.points,budget);const quality:RouteQuality=assessed.coverage!=="complete"&&result.quality?{...assessed,pathFraction:result.quality.pathFraction,roadFraction:result.quality.roadFraction,surfaceEvidence:result.quality.surfaceEvidence}:assessed;if(result.quality?.trailRouterGreenScore!==undefined)quality.trailRouterGreenScore=result.quality.trailRouterGreenScore;if(quality.restricted){counts.rejected++;continue;}
+        const route:Candidate={...result,distanceM,quality,id:randomUUID(),deviationFraction:distanceM/request.targetDistanceM-1,requestedStart:request.start,snappedStart:snapped};
+        const all=corridor(route.points,request.start),cells=new Set(all),backtrack=1-cells.size/Math.max(1,all.length);
+        if(request.shape!=="outback_allowed"&&backtrack>=.45){counts.rejected++;continue;}
+        route.shape=backtrack>=.45?"out_and_back":"loop";
+        const candidate={route,cells,backtrack};
+        const duplicate=accepted.findIndex(old=>[...cells].filter(c=>old.cells.has(c)).length/Math.max(1,Math.min(cells.size,old.cells.size))>.8);
+        if(duplicate>=0){const old=accepted[duplicate];if((compareQuality(route,old.route,request.preference)||backtrack-old.backtrack||Math.abs(route.deviationFraction)-Math.abs(old.route.deviationFraction))<0)accepted[duplicate]=candidate;counts.rejected++;continue;}
+        accepted.push(candidate);
       }
-      if (!result) { counts.noRoute++; continue; }
-      if (!Number.isFinite(result.distanceM) || result.distanceM <= 0 || result.points.length < 3 || result.points.some(p => !Number.isFinite(p.latitude) || !Number.isFinite(p.longitude) || Math.abs(p.latitude) > 90 || Math.abs(p.longitude) > 180)) { counts.invalidGeometry++; continue; }
-      if (Math.abs(result.distanceM / request.targetDistanceM - 1) > 0.1) { counts.distance++; continue; }
-      const first = result.points[0], last = result.points.at(-1)!;
-      if (distance(first, last) > 100) { counts.closure++; continue; }
-      if (distance(request.start, first) > 250) { counts.start++; continue; }
-      if (request.via && !result.points.some(p => distance(p, request.via!) <= 100)) { counts.via++; continue; }
-      const route: Candidate = { ...result, id: randomUUID(), deviationFraction: result.distanceM / request.targetDistanceM - 1, requestedStart: request.start, snappedStart: first };
-      const all = corridor(route.points, request.start), cells = new Set(all), backtrack = 1 - cells.size / Math.max(1, all.length);
-      if (backtrack >= 0.45) { counts.backtrack++; continue; }
-      if (accepted.some(old => [...cells].filter(c => old.cells.has(c)).length / Math.max(1, Math.min(cells.size, old.cells.size)) > 0.8)) { counts.duplicate++; continue; }
-      accepted.push({ route, cells, backtrack });
     }
-    if (callerCancelled()) throw new RouteGenerationCancelled();
-    if (accepted.length === 0 && budget.aborted) throw new RoutingProviderError("timeout");
-    // Empty success requires actual provider evidence of no suitable route.
-    if (accepted.length === 0 && failure) throw failure;
-    if (accepted.length === 0 && counts.invalidGeometry > 0) throw new RoutingProviderError("invalid_response");
-  } finally {
-    console.info("route_planning generation_outcome", { outcome: callerCancelled() ? "cancelled" : accepted.length ? (failure || budget.aborted ? "partial" : "success") : (failure || budget.aborted || counts.invalidGeometry ? "unavailable" : "no_match"), accepted: accepted.length, ...counts, elapsedMs: Date.now() - started });
-  }
-  return accepted.sort((a,b) => {
-    if (request.preference === "less_climbing") {
-      const gain = (a.route.elevationGainM ?? Infinity) - (b.route.elevationGainM ?? Infinity);
-      if (gain && !Number.isNaN(gain)) return gain;
-    }
-    return a.backtrack - b.backtrack || Math.abs(a.route.deviationFraction) - Math.abs(b.route.deviationFraction);
-  }).slice(0,3).map(c => c.route);
+    if(signal.aborted&&budget.reason===signal.reason)throw new RouteGenerationCancelled();
+    if(!accepted.length&&budget.aborted)throw new RoutingProviderError("timeout");
+    if(!accepted.length&&failure)throw failure;
+  } finally {console.info("route_planning generation_outcome",{outcome:signal.aborted&&budget.reason===signal.reason?"cancelled":accepted.length?(failure||budget.aborted?"partial":"success"):failure||budget.aborted?"unavailable":"no_match",accepted:accepted.length,...counts,calls:provider.remoteCalls??counts.calls,elapsedMs:Date.now()-started});}
+  return accepted.sort((a,b)=>compareQuality(a.route,b.route,request.preference)||a.backtrack-b.backtrack||Math.abs(a.route.deviationFraction)-Math.abs(b.route.deviationFraction)).slice(0,limit).map(c=>c.route);
+}
+/** Shared policy: explicit climbing first; supported crossings/path exposure before minor repetition. Unknown earns no zero-crossing bonus. */
+export function compareQuality(a:CanonicalRoute,b:CanonicalRoute,preference?:string):number {
+  if(preference==="less_climbing"){const gain=(a.elevationGainM??Infinity)-(b.elevationGainM??Infinity);if(gain&&!Number.isNaN(gain))return gain;}
+  const qa=a.quality,qb=b.quality;
+  const supportA=qa?.confidence==="supported"?0:1,supportB=qb?.confidence==="supported"?0:1;
+  if(supportA!==supportB)return supportA-supportB;
+  if(supportA===0){const crossings=(qa?.mappedCrossings??Infinity)-(qb?.mappedCrossings??Infinity);if(crossings&&!Number.isNaN(crossings))return crossings;}
+  const paths=Math.floor((qb?.pathFraction??0)*5)-Math.floor((qa?.pathFraction??0)*5);if(paths)return paths;
+  const scenery=(qb?.trailRouterGreenScore??0)-(qa?.trailRouterGreenScore??0);if(scenery)return scenery;
+  return 0;
 }
