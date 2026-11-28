@@ -103,7 +103,7 @@ import javax.inject.Inject
                         Text(routeDistance(c.distanceM,metric),style=MaterialTheme.typography.bodyLarge)
                         c.name?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
                         c.provenance?.trailName?.takeIf{it!=c.name}?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
-                        if(state.hybridEnabled)CrossingEvidence(c)
+                        if(state.enrichmentEnabled)CrossingEvidence(c)
                     } }
                 }
             }
@@ -137,7 +137,7 @@ import javax.inject.Inject
                     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         FilterChip(selected=state.shape=="loop",onClick={session.edit(shape="loop")},label={Text(stringResource(R.string.planner_shape_loop))})
                         FilterChip(selected=state.shape=="outback_allowed",onClick={session.edit(shape="outback_allowed")},label={Text(stringResource(R.string.planner_shape_outback))})
-                        OutlinedButton(onClick={session.loadNearbyTrails();showingTrails=true;editingInputs=false}){Text(stringResource(R.string.planner_nearby_trails))}
+                        if(state.enrichmentEnabled)OutlinedButton(onClick={session.loadNearbyTrails();showingTrails=true;editingInputs=false}){Text(stringResource(R.string.planner_nearby_trails))}
                     }
                 }
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -185,7 +185,7 @@ import javax.inject.Inject
                 Text(candidate.elevationGainM?.let{stringResource(R.string.planner_elevation,if(metric)it else it*3.28084,if(metric)"m" else "ft")} ?: stringResource(R.string.planner_elevation_unknown))
                 Text(stringResource(R.string.planner_start_displacement,routeDistance(candidate.startDisplacementM,metric)))
                 if(candidate.source==PlannerSource.COMMUNITY)Text(stringResource(R.string.planner_original_start),style=MaterialTheme.typography.bodySmall)
-                if(state.hybridEnabled)CrossingEvidence(candidate)
+                if(state.enrichmentEnabled)CrossingEvidence(candidate)
                 candidate.provenance?.trailName?.takeIf{it!=candidate.name}?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
                 candidate.attribution?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)) {

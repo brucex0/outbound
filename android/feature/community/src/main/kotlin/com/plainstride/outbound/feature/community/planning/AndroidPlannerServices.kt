@@ -32,6 +32,14 @@ class AndroidPlannerServices @Inject constructor(
             is ApiResult.Failure -> { Log.i("PlainstridePlanner","hybrid_capabilities unavailable status=${response.error.httpStatus}");false }
         }
     }
+    override suspend fun enrichmentEnabled(accountId:String):Boolean {
+        val owner=tokens.captureAccount(accountId) ?: return false
+        val token=tokens.validAccessToken(owner) ?: return false
+        return when(val response=apiCall{api.capabilities("Bearer $token")}) {
+            is ApiResult.Success -> tokens.isCurrent(owner) && response.value.enrichmentEnabled
+            is ApiResult.Failure -> { Log.i("PlainstridePlanner","enrichment_capabilities unavailable status=${response.error.httpStatus}");false }
+        }
+    }
     override suspend fun nearbyTrails(accountId:String,start:PlannerCoordinate,activity:PlannerActivity):List<PlannerTrail>{
         val owner=tokens.captureAccount(accountId) ?: error("account_changed")
         val token=tokens.validAccessToken(owner) ?: error("signed_out")
@@ -96,7 +104,7 @@ class AndroidPlannerServices @Inject constructor(
             }
         }
         var existing=community.await()
-        if(hybridEnabled(accountId) && existing.isNotEmpty()){
+        if(request.enrichmentEnabled && existing.isNotEmpty()){
             when(val assessed=apiCall{api.assess(auth,AssessRoutesRequest(existing.take(6).map{AssessRouteGeometry(it.points.map{p->p.dto()})}))}){
                 is ApiResult.Success -> { if(!tokens.isCurrent(owner))throw CancellationException("account_changed");existing=existing.mapIndexed{i,c->c.copy(quality=assessed.value.assessments.getOrNull(i)?.quality?.let{c.quality?.mergingAssessment(it) ?: it} ?: c.quality)} }
                 is ApiResult.Failure -> Log.w("PlainstridePlanner","assess_routes failed status=${assessed.error.httpStatus}")

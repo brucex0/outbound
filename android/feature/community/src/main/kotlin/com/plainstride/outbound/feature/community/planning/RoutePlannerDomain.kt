@@ -17,11 +17,12 @@ import kotlin.math.*
     val attribution: String?, val requestedStart: PlannerCoordinate,
     val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null,
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
-data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null)
+data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false)
 @Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate)
 data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false)
 interface PlannerServices {
     suspend fun hybridEnabled(accountId:String):Boolean = false
+    suspend fun enrichmentEnabled(accountId:String):Boolean = false
     suspend fun nearbyTrails(accountId:String,start:PlannerCoordinate,activity:PlannerActivity):List<PlannerTrail> = emptyList()
     fun accountGuard(accountId: String): () -> Boolean
     suspend fun search(query: String): List<PlannerPlace>
@@ -81,7 +82,19 @@ fun matchesPlannerIntent(c:PlannerCandidate,r:PlannerRequest):Boolean {
     return length in r.targetDistanceM*.9..r.targetDistanceM*1.1 && distanceBetween(c.points.first(),c.points.last())<=100 && distanceBetween(r.start,c.points.first())<=50 && distanceBetween(r.start,c.points.last())<=50 && distanceBetween(r.start,c.snappedStart ?: c.points.first())<=50 && (r.via==null||distanceToRouteMeters(r.via,c.points)<=100) && (r.shape=="outback_allowed"||plannerBacktrack(c.points,r.start).second<.45)
 }
 fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerRequest):List<PlannerCandidate>{
-    val scored=candidates.filter{matchesPlannerIntent(it,request)}.map{it.copy(distanceM=canonicalDistance(it.points)) to plannerBacktrack(it.points,request.start)}
+    val current = if (request.enrichmentEnabled) candidates else candidates
+        .filterNot { it.source == PlannerSource.GENERATED && it.provenance?.provider in setOf("osm", "waymarked") }
+        .map { candidate -> candidate.copy(quality = candidate.quality?.let { quality ->
+            quality.copy(
+                algorithmVersion = "provider-only-v1", dataVersion = null,
+                coverage = "unknown", coverageFraction = 0.0, confidence = "unknown",
+                mappedCrossings = null, signalCrossings = null,
+                pathFraction = quality.pathFraction.takeIf { quality.surfaceEvidence == "provider" },
+                roadFraction = quality.roadFraction.takeIf { quality.surfaceEvidence == "provider" },
+                surfaceEvidence = quality.surfaceEvidence.takeIf { it == "provider" },
+            )
+        }) }
+    val scored=current.filter{matchesPlannerIntent(it,request)}.map{it.copy(distanceM=canonicalDistance(it.points)) to plannerBacktrack(it.points,request.start)}
     val sorted=scored.sortedWith { a,b ->
         var comparison=if(request.lessClimbing)(a.first.elevationGainM ?: Double.POSITIVE_INFINITY).compareTo(b.first.elevationGainM ?: Double.POSITIVE_INFINITY) else 0
         val qa=a.first.quality;val qb=b.first.quality
