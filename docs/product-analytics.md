@@ -560,3 +560,9 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - iOS direct start-pin interaction emits `feature_exposed` with only `feature=loop_planner_start_drag`, `result=started|completed|cancelled|map_opened|map_selected`. Drag frames and camera movement emit no events. Release or alternative map-tap commit retains the existing `confirmed_start` generation trigger. Coordinates, map regions, pin positions, names and place labels are excluded.
 
 - iOS Music warning visibility uses existing `feature_exposed` with fixed `feature=music_warning_badge`, `result=shown`. Setup and shared live playback affordances use one derived warning state; search text, error payloads, music identifiers and titles are excluded.
+
+### Hybrid route planner
+
+- iOS reuses `feature_exposed` with bounded `feature=loop_planner_shape`, `result=loop|outback_allowed`; `feature=loop_planner_trails`, `result=opened|adopted`; and `feature=loop_planner_hybrid`, `result=continued|exhausted|expired|failure|trails_failed`. These use the existing feature/result property allowlist. Existing generation/cache/attachment events remain.
+- Android reuses `route_planner_result` with `result=shape_loop|shape_outback|trails_opened|trail_adopted|trails_failed|continued|exhausted` in addition to existing outcomes, plus bounded activity/source enums. The typed analytics property allowlist is unchanged.
+- No user query, address, coordinate, route or trail name/ID, provider response body, exact target or exact crossing count is emitted. Server diagnostics retain bounded categories/counts and HTTP status only. Route quality metadata stays in private canonical snapshots and never becomes analytics payload.

@@ -14,6 +14,14 @@ import Foundation
     }
     @Published private(set) var generation: Generation?
     @Published private(set) var distanceText: String { didSet { invalidate() } }
+    @Published private(set) var hybridEnabled = false
+    private var nextPageToken: String?
+    @Published private(set) var continuationExhausted = false
+    @Published private(set) var routeShape = "loop"
+    @Published private(set) var nearbyTrails: [LoopPlanningTrail] = []
+    @Published private(set) var loadingTrails = false
+    private var nearbyTask: Task<Void, Never>?
+    private var capabilitiesTask: Task<Void, Never>?
     @Published private(set) var lessClimbing = false { didSet { invalidate() } }
     @Published private(set) var startLabel = String(localized: "route.planner.my_location", defaultValue: "My location")
     @Published private(set) var start: LoopPlanningCoordinate?
@@ -59,6 +67,7 @@ import Foundation
         let id = UUID()
         let result: String
     }
+    @Published private(set) var hybridEvent: CacheEvent?
     @Published private(set) var cacheEvent: CacheEvent?
 
     init(activity: ActivityType, distanceM: Double?, units: MeasurementUnitSystem,
@@ -72,6 +81,11 @@ import Foundation
         self.placeSearch = placeSearch; self.location = location; self.isCurrentAccount = isCurrentAccount
         start = location.cachedLocation()
         distanceText = distanceM.map { String(format: "%.1f", units.distanceValue(meters: $0)) } ?? (units == .metric ? "5" : "3")
+        capabilitiesTask = Task { [weak self] in
+            guard let self else { return }
+            let enabled = await repository.hybridEnabled()
+            guard current, !Task.isCancelled else { return }; hybridEnabled = enabled
+        }
     }
     var current: Bool { active && isCurrentAccount() }
     var supported: Bool { [.running, .walking, .hiking].contains(activity) }
@@ -87,7 +101,8 @@ import Foundation
     }
     var canGenerate: Bool { current && supported && start != nil && distanceM != nil && !busy && !locating && !choosingStart && !locationUnavailable }
     func invalidate(clearCandidates: Bool = true) {
-        if clearCandidates { candidates = [] }
+        if clearCandidates { candidates = []; nextPageToken = nil; continuationExhausted = false }
+        nearbyTask?.cancel(); nearbyTrails = []; loadingTrails = false
         restoredRoute = nil; revision = UUID(); task?.cancel(); task = nil
         resultsCurrent = false; busy = false; searched = false; generationUnavailable = false; rateLimited = false
     }
@@ -100,7 +115,7 @@ import Foundation
         return LoopPlanningRanking.matchesIntent(candidate, request: .init(
             start: .init(start), via: via.map(LoopPlanningRequest.Coordinate.init),
             targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running,
-            variationSeed: 0, preference: lessClimbing ? "less_climbing" : "balanced"))
+            variationSeed: 0, preference: lessClimbing ? "less_climbing" : "balanced", shape: hybridEnabled && routeShape == "outback_allowed" ? routeShape : nil))
     }
     /// Map placement is a draft: keep the committed start and usable results.
     /// Late GPS must not replace the point being adjusted.
@@ -170,13 +185,18 @@ import Foundation
         committedDistanceM = meters
         distanceText = text; generate(reuseExisting: true)
     }
-    func applyPreference(lessClimbing: Bool) {
+    func applyPreference(lessClimbing: Bool, shape: String? = nil) {
         guard current else { return }
+        if let shape, hybridEnabled { routeShape = shape }
         self.lessClimbing = lessClimbing; generate(reuseExisting: true)
     }
     func generate(trigger: GenerationTrigger = .explicit, reuseExisting: Bool = false) {
         guard canGenerate, let start, let distanceM else { return }
-        let request = LoopPlanningRequest(start: .init(start), via: via.map(LoopPlanningRequest.Coordinate.init), targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: Int.random(in: 0...1000000), preference: lessClimbing ? "less_climbing" : "balanced")
+        if hybridEnabled, !reuseExisting, searched, continuationExhausted {
+            hybridEvent = .init(result: "exhausted")
+            showToast(String(localized: "route.planner.no_more_routes", defaultValue: "No more routes for these options. Change the start, distance or route shape.")); return
+        }
+        let request = LoopPlanningRequest(start: .init(start), via: via.map(LoopPlanningRequest.Coordinate.init), targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: Int.random(in: 0...1000000), preference: lessClimbing ? "less_climbing" : "balanced", shape: hybridEnabled && routeShape == "outback_allowed" ? routeShape : nil, pageToken: reuseExisting ? nil : nextPageToken)
         // Same-intent More keeps its preview; a changed exact target or restored
         // attachment must not retain geometry outside the current request.
         candidates = candidates.filter { LoopPlanningRanking.matchesIntent($0, request: request) }
@@ -225,9 +245,12 @@ import Foundation
                 searched = true; busy = false; return
             }
             generation = Generation(trigger: trigger)
-            let result = try await repository.generate(request)
+            let page = try await repository.generatePage(request)
+            let result = page.candidates
             guard current, revision == token, !Task.isCancelled else { return }
-            candidates = LoopPlanningRanking.select(nearby + result + fallback, request: request)
+            if request.pageToken != nil { hybridEvent = .init(result: "continued") }
+            nextPageToken = page.nextPageToken; continuationExhausted = hybridEnabled && page.nextPageToken == nil
+            candidates = LoopPlanningRanking.select(nearby + result + (reuseExisting || result.isEmpty ? fallback : []), request: request)
             let successful = result.filter { LoopPlanningRanking.matchesIntent($0, request: request) }.map { LoopPlanningCacheEntry(storedAt: Date(), request: request, route: $0) }.filter(\.valid)
             recentResults.removeAll { old in successful.contains { $0.route.id == old.route.id } }
             recentResults = Array((recentResults.filter { $0.fresh(at: Date()) } + successful).suffix(30))
@@ -246,8 +269,12 @@ import Foundation
             guard current, revision == token, !Task.isCancelled else { return }
             candidates = LoopPlanningRanking.select(nearby + fallback, request: request)
             resultsCurrent = !candidates.isEmpty; busy = false; searched = false; generationUnavailable = true
+            if hybridEnabled { hybridEvent = .init(result: "failure") }
             ActivityDiagnosticLog.error(.sync, "route_planner_generate_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-            if case let APIError.http(statusCode, _, _) = error, statusCode == 429 { rateLimited = true }
+            if case let APIError.http(statusCode, _, _) = error {
+                if statusCode == 429 { rateLimited = true }
+                if statusCode == 409, hybridEnabled { nextPageToken = nil; continuationExhausted = true; hybridEvent = .init(result: "expired") }
+            }
             showToast(fallback.isEmpty ? generationFailureMessage : String(localized: "route.planner.cached_fallback", defaultValue: "Couldn’t load new routes. Showing saved suggestions."))
         }
     }
@@ -290,14 +317,40 @@ import Foundation
         restoredRoute = route
         let points = route.directedPoints.map { LoopPlanningCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
         let distance = zip(points, points.dropFirst()).reduce(0.0) { $0 + LoopPlanningCacheEntry.distance(.init($1.0), .init($1.1)) }
-        let gain: Double? = points.allSatisfy { $0.altitude != nil }
-            ? zip(points, points.dropFirst()).reduce(0) { $0 + max(0, $1.1.altitude! - $1.0.altitude!) } : nil
+        let gain = route.directedElevationGainM
         let origin = LoopPlanningRequest.Coordinate(.init(latitude: first.latitude, longitude: first.longitude))
         start = points.first; startLabel = route.name
         candidates = [.init(id: route.id, name: route.name, points: points, distanceM: distance, elevationGainM: gain,
                             deviationFraction: 0, requestedStart: origin, snappedStart: origin,
-                            attribution: route.attribution ?? "", source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, saved: true)]
+                            attribution: route.attribution ?? "", source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM, quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: true)]
         resultsCurrent = true
+    }
+    func loadNearbyTrails() {
+        guard current, hybridEnabled, let start else { return }
+        nearbyTask?.cancel(); let token = revision; loadingTrails = true; nearbyTrails = []
+        nearbyTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let trails = try await repository.nearbyTrails(start: start, activity: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running)
+                guard current, revision == token, !Task.isCancelled else { return }
+                nearbyTrails = trails; loadingTrails = false
+            } catch {
+                guard current, revision == token, !Task.isCancelled else { return }; loadingTrails = false
+                hybridEvent = .init(result: "trails_failed")
+                ActivityDiagnosticLog.error(.sync, "route_planner_trails_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                showToast(String(localized: "route.planner.trails_failed", defaultValue: "Nearby trails could not be loaded. Try again."))
+            }
+        }
+    }
+    func adopt(_ trail: LoopPlanningTrail) {
+        guard current, hybridEnabled, trail.points.count >= 3, trail.points.count <= 100000,
+              trail.points.allSatisfy({ LoopPlanningCacheEntry.validCoordinate(.init($0)) }), trail.quality?.restricted != true else { return }
+        invalidate(); includedPlace = nil; stopLocation()
+        committedDistanceM = trail.distanceM
+        distanceText = String(format: "%.1f", units.distanceValue(meters: trail.distanceM))
+        let name = trail.section == true ? String(format: String(localized: "route.planner.trail_section", defaultValue: "Section of %@"), trail.name ?? "") : (trail.name ?? "")
+        let route = PreparedRoute(id: trail.id, name: name, points: trail.points.map { RouteCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }, source: .generated, activityType: activity, routeShape: trail.shape, attribution: trail.attribution, preservesWorkoutContext: true, quality: trail.quality, provenance: trail.provenance, elevationGainM: trail.elevationGainM, elevationLossM: trail.elevationLossM)
+        restoreSelection(route)
     }
     private func loadRecommendations() {
         recommendationTask?.cancel(); recommendationRevision = UUID(); let token = recommendationRevision
@@ -325,6 +378,6 @@ import Foundation
             guard !Task.isCancelled else { return }; self?.toast = nil
         }
     }
-    func cancel() { guard active else { return }; active = false; stopLocation(); invalidate(); candidates = []; recentResults = []; choosingStart = false; start = nil; includedPlace = nil; recommendations = []; clearSearch(); recommendationTask?.cancel(); toastTask?.cancel() }
-    deinit { locationTask?.cancel(); task?.cancel(); placeTask?.cancel(); recommendationTask?.cancel(); toastTask?.cancel() }
+    func cancel() { guard active else { return }; active = false; capabilitiesTask?.cancel(); nearbyTask?.cancel(); stopLocation(); invalidate(); candidates = []; recentResults = []; choosingStart = false; start = nil; includedPlace = nil; recommendations = []; clearSearch(); recommendationTask?.cancel(); toastTask?.cancel() }
+    deinit { capabilitiesTask?.cancel(); nearbyTask?.cancel(); locationTask?.cancel(); task?.cancel(); placeTask?.cancel(); recommendationTask?.cancel(); toastTask?.cancel() }
 }

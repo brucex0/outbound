@@ -15,6 +15,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
     let storedAt: Date
     let request: LoopPlanningRequest
     let route: LoopPlanningCandidate
+    var policyVersion = "hybrid-v1"
 
     static let lifetime: TimeInterval = 7 * 24 * 60 * 60
     func fresh(at now: Date) -> Bool { storedAt <= now && now.timeIntervalSince(storedAt) < Self.lifetime }
@@ -33,7 +34,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
             && Self.distance(.init(points[0]), .init(points[points.count - 1])) <= 100
             && Self.distance(route.snappedStart, .init(points[0])) <= 50
             && Self.distance(request.start, .init(points[0])) <= 50
-            && (request.via.map { via in points.contains { Self.distance(via, .init($0)) <= 100 } } ?? true)
+            && (request.via.map { via in zip(points,points.dropFirst()).contains { LoopPlanningRanking.segmentDistance(via,.init($0.0),.init($0.1)) <= 100 } } ?? true)
     }
     static func validCoordinate(_ p: LoopPlanningRequest.Coordinate) -> Bool {
         p.latitude.isFinite && p.longitude.isFinite && abs(p.latitude) <= 90 && abs(p.longitude) <= 180
@@ -48,14 +49,14 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
             let route = entry.route
             guard entry.fresh(at: now), entry.valid,
                   entry.request.activityType == request.activityType, entry.request.preference == request.preference,
-                  entry.request.via == request.via, // An explicit required place is never approximated.
+                  entry.request.via == request.via, entry.request.shape == request.shape, entry.policyVersion == "hybrid-v1", // An explicit required place is never approximated.
                   let first = route.points.first, let last = route.points.last,
                   distance(request.start, .init(first)) <= 50,
                   distance(request.start, route.snappedStart) <= 50,
                   distance(request.start, .init(last)) <= 50 else { return nil }
             return .init(id: route.id, name: route.name, points: route.points, distanceM: route.distanceM,
                          elevationGainM: route.elevationGainM, deviationFraction: route.distanceM / request.targetDistanceM - 1,
-                         requestedStart: request.start, snappedStart: route.snappedStart, attribution: route.attribution, source: route.source)
+                         requestedStart: request.start, snappedStart: route.snappedStart, attribution: route.attribution, source: route.source, elevationLossM: route.elevationLossM, quality: route.quality, provenance: route.provenance, shape: route.shape)
         }
         return LoopPlanningRanking.select(matches, request: request)
     }

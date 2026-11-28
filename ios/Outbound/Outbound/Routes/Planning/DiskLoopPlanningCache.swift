@@ -14,8 +14,15 @@ actor DiskLoopPlanningCache: LoopPlanningCache {
         let entries: [LoopPlanningCacheEntry]
     }
     init(directory: URL? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
-        self.directory = directory ?? URL.applicationSupportDirectory.appending(path: "LoopSuggestions-v1", directoryHint: .isDirectory)
+        self.directory = directory ?? URL.applicationSupportDirectory.appending(path: "LoopSuggestions-v2", directoryHint: .isDirectory)
         self.now = now
+        if directory == nil {
+            let obsolete = URL.applicationSupportDirectory.appending(path: "LoopSuggestions-v1", directoryHint: .isDirectory)
+            if FileManager.default.fileExists(atPath: obsolete.path) {
+                do { try FileManager.default.removeItem(at: obsolete) }
+                catch { logger.error("route_cache_reset_failed category=filesystem") }
+            } // Obsolete private suggestions intentionally reset.
+        }
     }
     private func url(_ account: ActivityAccountContext) -> URL {
         let digest = SHA256.hash(data: Data(account.owner.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -32,7 +39,7 @@ actor DiskLoopPlanningCache: LoopPlanningCache {
         do {
             let file = try JSONDecoder().decode(File.self, from: Data(contentsOf: path))
             try validate(account)
-            guard file.schema == 1, file.owner == account.owner else {
+            guard file.schema == 2, file.owner == account.owner else {
                 try FileManager.default.removeItem(at: path)
                 logger.notice("route_cache_discard category=schema_or_owner")
                 return .init(entries: [])
@@ -64,7 +71,7 @@ actor DiskLoopPlanningCache: LoopPlanningCache {
         var dataDirectory = directory
         var values = URLResourceValues(); values.isExcludedFromBackup = true
         try dataDirectory.setResourceValues(values)
-        let data = try JSONEncoder().encode(File(schema: 1, owner: account.owner, entries: entries))
+        let data = try JSONEncoder().encode(File(schema: 2, owner: account.owner, entries: entries))
         try validate(account)
         try data.write(to: url(account), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

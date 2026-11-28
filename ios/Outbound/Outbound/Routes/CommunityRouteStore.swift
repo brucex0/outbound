@@ -33,6 +33,10 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
     let direction: RouteDirection
     let attribution: String?
     let preservesWorkoutContext: Bool
+    let elevationGainM: Double?
+    let elevationLossM: Double?
+    let quality: RoutePlanningQuality?
+    let provenance: RoutePlanningProvenance?
 
     nonisolated enum Source: String, Codable, Hashable { case community, imported, generated }
 
@@ -45,7 +49,9 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         routeShape: String? = nil,
         direction: RouteDirection = .forward,
         attribution: String? = nil,
-        preservesWorkoutContext: Bool = false
+        preservesWorkoutContext: Bool = false,
+        quality: RoutePlanningQuality? = nil, provenance: RoutePlanningProvenance? = nil,
+        elevationGainM: Double? = nil, elevationLossM: Double? = nil
     ) {
         self.id = id
         self.name = name
@@ -56,12 +62,21 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         self.direction = direction
         self.attribution = attribution
         self.preservesWorkoutContext = preservesWorkoutContext
+        self.quality = quality; self.provenance = provenance
+        self.elevationGainM = elevationGainM; self.elevationLossM = elevationLossM
     }
 
     var directedPoints: [RouteCoordinate] {
         direction == .forward ? points : Array(points.reversed())
     }
 
+    var directedElevationGainM: Double? {
+        let directed = directedPoints
+        if directed.allSatisfy({ $0.altitude != nil }) {
+            return zip(directed,directed.dropFirst()).reduce(0.0) { $0 + max(0,$1.1.altitude! - $1.0.altitude!) }
+        }
+        return direction == .forward ? elevationGainM : elevationLossM
+    }
     var isLoop: Bool { routeShape == "loop" }
 
     var hasValidCanonicalGeometry: Bool {
@@ -91,24 +106,24 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
             routeShape: routeShape,
             direction: direction,
             attribution: attribution,
-            preservesWorkoutContext: preservesWorkoutContext
+            preservesWorkoutContext: preservesWorkoutContext, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM
         )
     }
 
     func preservingWorkoutContext() -> PreparedRoute {
         PreparedRoute(id: id, name: name, points: points, source: source, activityType: activityType,
-                      routeShape: routeShape, direction: direction, attribution: attribution, preservesWorkoutContext: true)
+                      routeShape: routeShape, direction: direction, attribution: attribution, preservesWorkoutContext: true, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM)
     }
 
     /// Canonical route caches own geometry/provenance, never a host's attachment policy.
     func withoutWorkoutAttachmentPolicy() -> PreparedRoute {
         PreparedRoute(id: id, name: name, points: points, source: source,
                       activityType: activityType, routeShape: routeShape, direction: direction,
-                      attribution: attribution, preservesWorkoutContext: false)
+                      attribution: attribution, preservesWorkoutContext: false, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, points, source, activityType, routeShape, direction, attribution, preservesWorkoutContext
+        case id, name, points, source, activityType, routeShape, direction, attribution, preservesWorkoutContext, quality, provenance, elevationGainM, elevationLossM
     }
 
     init(from decoder: Decoder) throws {
@@ -121,6 +136,10 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         routeShape = try container.decodeIfPresent(String.self, forKey: .routeShape)
         direction = try container.decodeIfPresent(RouteDirection.self, forKey: .direction) ?? .forward
         attribution = try container.decodeIfPresent(String.self, forKey: .attribution)
+        elevationGainM = try container.decodeIfPresent(Double.self, forKey: .elevationGainM)
+        elevationLossM = try container.decodeIfPresent(Double.self, forKey: .elevationLossM)
+        quality = try container.decodeIfPresent(RoutePlanningQuality.self, forKey: .quality)
+        provenance = try container.decodeIfPresent(RoutePlanningProvenance.self, forKey: .provenance)
         preservesWorkoutContext = try container.decodeIfPresent(Bool.self, forKey: .preservesWorkoutContext) ?? false
     }
 }
@@ -556,7 +575,7 @@ final class CommunityRouteStore: ObservableObject {
     private func plannerSnapshot(_ route: PreparedRoute, summary: CommunityRoute) -> LoopPlanningSavedRoute {
         let canonical = PreparedRoute(id: route.id, name: route.name, points: route.points, source: route.source,
             activityType: route.activityType, routeShape: route.routeShape, direction: route.direction,
-            attribution: route.attribution ?? summary.owner.displayName)
+            attribution: route.attribution ?? summary.owner.displayName, quality: route.quality, provenance: route.provenance, elevationGainM: route.elevationGainM ?? summary.elevationGainM, elevationLossM: route.elevationLossM)
         return .init(route: canonical, elevationGainM: summary.elevationGainM)
     }
 

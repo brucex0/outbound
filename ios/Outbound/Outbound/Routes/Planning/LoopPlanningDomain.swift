@@ -23,6 +23,8 @@ nonisolated struct LoopPlanningRequest: Codable {
     let activityType: LoopPlanningActivity
     let variationSeed: Int
     let preference: String
+    var shape: String? = nil
+    var pageToken: String? = nil
 }
 nonisolated struct LoopPlanningPlace: Identifiable {
     let id: UUID
@@ -40,11 +42,18 @@ nonisolated struct LoopPlanningCandidate: Identifiable, Codable {
     let snappedStart: LoopPlanningRequest.Coordinate
     let attribution: String
     let source: LoopPlanningSource
+    var elevationLossM: Double? = nil
+    var quality: RoutePlanningQuality? = nil
+    var provenance: RoutePlanningProvenance? = nil
+    var shape: String? = nil
     var saved: Bool? = nil // Personal-match ranking; local persistence is not explicit membership.
 }
 @MainActor protocol LoopPlanningRepository {
     func generate(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate]
+    func generatePage(_ request: LoopPlanningRequest) async throws -> LoopPlanningPage
     func existing(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate]
+    func hybridEnabled() async -> Bool
+    func nearbyTrails(start: LoopPlanningCoordinate, activity: LoopPlanningActivity) async throws -> [LoopPlanningTrail]
 }
 @MainActor protocol LoopPlanningPlaceSearch {
     func search(_ query: String, near: LoopPlanningCoordinate?) async throws -> [LoopPlanningPlace]
@@ -61,6 +70,60 @@ extension LoopPlanningLocationProvider {
     func cachedLocation() -> LoopPlanningCoordinate? { nil }
 }
 
+struct LoopPlanningPage { let candidates: [LoopPlanningCandidate]; let nextPageToken: String? }
+extension LoopPlanningRepository {
+    func generatePage(_ request: LoopPlanningRequest) async throws -> LoopPlanningPage { .init(candidates: try await generate(request), nextPageToken: nil) }
+    func hybridEnabled() async -> Bool { false }
+    func nearbyTrails(start: LoopPlanningCoordinate, activity: LoopPlanningActivity) async throws -> [LoopPlanningTrail] { [] }
+}
+nonisolated struct RoutePlanningQuality: Codable, Hashable {
+    let policyVersion: String
+    let algorithmVersion: String
+    let dataVersion: String?
+    let coverage: String
+    let coverageFraction: Double
+    let confidence: String
+    let mappedCrossings: Int?
+    let signalCrossings: Int?
+    let pathFraction: Double?
+    let roadFraction: Double?
+    let trailRouterGreenScore: Double?
+    let surfaceEvidence: String?
+    let restricted: Bool?
+    func mergingAssessment(_ other: Self) -> Self {
+        .init(policyVersion: other.policyVersion, algorithmVersion: other.algorithmVersion, dataVersion: other.dataVersion,
+              coverage: other.coverage, coverageFraction: other.coverageFraction, confidence: other.confidence,
+              mappedCrossings: other.mappedCrossings, signalCrossings: other.signalCrossings,
+              pathFraction: other.coverage == "complete" ? other.pathFraction : pathFraction,
+              roadFraction: other.coverage == "complete" ? other.roadFraction : roadFraction,
+              trailRouterGreenScore: trailRouterGreenScore,
+              surfaceEvidence: other.coverage == "complete" ? other.surfaceEvidence : surfaceEvidence,
+              restricted: restricted == true || other.restricted == true ? true : nil)
+    }
+}
+nonisolated struct RoutePlanningProvenance: Codable, Hashable {
+    let provider: String
+    let trailId: String?
+    let trailName: String?
+    let trailURL: String?
+    let attribution: String
+    let canonical: Bool
+}
+nonisolated struct LoopPlanningTrail: Decodable, Identifiable {
+    let id: String
+    let name: String?
+    let points: [LoopPlanningCoordinate]
+    let distanceM: Double
+    let elevationGainM: Double?
+    let attribution: String
+    let shape: String?
+    let quality: RoutePlanningQuality?
+    let provenance: RoutePlanningProvenance?
+    let elevationLossM: Double?
+    let accessOffsetM: Double
+    let start: LoopPlanningRequest.Coordinate
+    let section: Bool?
+}
 nonisolated enum LoopPlanningRanking {
     /// One comparison boundary for generated, saved, community and cached geometry.
     /// Never connect or reanchor a route to make it satisfy a changed intent.
@@ -72,7 +135,8 @@ nonisolated enum LoopPlanningRanking {
               points.allSatisfy({ LoopPlanningCacheEntry.validCoordinate(.init($0)) }),
               LoopPlanningCacheEntry.validCoordinate(request.start),
               LoopPlanningCacheEntry.validCoordinate(candidate.snappedStart),
-              abs(candidate.distanceM / request.targetDistanceM - 1) <= 0.1,
+              abs(zip(points,points.dropFirst()).reduce(0.0) { $0 + LoopPlanningCacheEntry.distance(.init($1.0),.init($1.1)) } / request.targetDistanceM - 1) <= 0.1,
+              candidate.quality?.restricted != true,
               let first = points.first, let last = points.last else { return false }
         let distance = LoopPlanningCacheEntry.distance
         return distance(request.start, .init(first)) <= 50
@@ -80,8 +144,16 @@ nonisolated enum LoopPlanningRanking {
             && distance(request.start, .init(last)) <= 50
             && distance(.init(first), .init(last)) <= 100
             && (request.via.map { via in
-                LoopPlanningCacheEntry.validCoordinate(via) && points.contains { distance(via, .init($0)) <= 100 }
+                LoopPlanningCacheEntry.validCoordinate(via) && zip(points, points.dropFirst()).contains { segmentDistance(via, .init($0.0), .init($0.1)) <= 100 }
             } ?? true)
+    }
+    static func segmentDistance(_ point: LoopPlanningRequest.Coordinate, _ a: LoopPlanningRequest.Coordinate, _ b: LoopPlanningRequest.Coordinate) -> Double {
+        let scale = cos(point.latitude * .pi / 180) * 111195
+        let ax = (a.longitude-point.longitude)*scale, ay = (a.latitude-point.latitude)*111195
+        let bx = (b.longitude-point.longitude)*scale, by = (b.latitude-point.latitude)*111195
+        let dx = bx-ax, dy = by-ay, length = dx*dx+dy*dy
+        let t = length == 0 ? 0 : max(0,min(1,-(ax*dx+ay*dy)/length))
+        return hypot(ax+t*dx,ay+t*dy)
     }
     static func select(_ candidates: [LoopPlanningCandidate], request: LoopPlanningRequest) -> [LoopPlanningCandidate] {
         let origin = request.start
@@ -114,16 +186,24 @@ nonisolated enum LoopPlanningRanking {
             guard matchesIntent(candidate, request: request) else { return nil }
             let cells = corridor(candidate.points), unique = Set(cells)
             let backtrack = 1-Double(unique.count)/Double(max(1,cells.count))
-            guard backtrack < 0.45 else { return nil }
+            guard request.shape == "outback_allowed" || backtrack < 0.45 else { return nil }
             return (candidate,unique,backtrack)
         }.sorted { a,b in
             if request.preference == "less_climbing" {
                 let gainA = a.0.elevationGainM ?? .infinity, gainB = b.0.elevationGainM ?? .infinity
                 if gainA != gainB { return gainA < gainB }
             }
-            let priorityA = a.0.saved == true ? 0 : (a.0.source == .community ? 1 : 2)
-            let priorityB = b.0.saved == true ? 0 : (b.0.source == .community ? 1 : 2)
-            if priorityA != priorityB { return priorityA < priorityB }
+            let qa = a.0.quality, qb = b.0.quality
+            let supportA = qa?.confidence == "supported" ? 0 : 1, supportB = qb?.confidence == "supported" ? 0 : 1
+            if supportA != supportB { return supportA < supportB }
+            if supportA == 0 {
+                let crossingA = qa?.mappedCrossings ?? Int.max, crossingB = qb?.mappedCrossings ?? Int.max
+                if crossingA != crossingB { return crossingA < crossingB }
+            }
+            let pathsA = Int(floor((qa?.pathFraction ?? 0) * 5)), pathsB = Int(floor((qb?.pathFraction ?? 0) * 5))
+            if pathsA != pathsB { return pathsA > pathsB }
+            let scenicA = qa?.trailRouterGreenScore ?? 0, scenicB = qb?.trailRouterGreenScore ?? 0
+            if scenicA != scenicB { return scenicA > scenicB }
             if a.2 != b.2 { return a.2 < b.2 }
             return abs(a.0.deviationFraction) < abs(b.0.deviationFraction)
         }

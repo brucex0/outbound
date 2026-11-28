@@ -5,19 +5,25 @@ import MapKit
 nonisolated struct LoopPlanningResponse: Decodable {
     struct CandidateDTO: Decodable {
         let id: String
+        let name: String?
+        let quality: RoutePlanningQuality?
+        let provenance: RoutePlanningProvenance?
+        let shape: String?
         let points: [LoopPlanningCoordinate]
         let distanceM: Double
         let elevationGainM: Double?
+        let elevationLossM: Double?
         let deviationFraction: Double
         let requestedStart: LoopPlanningRequest.Coordinate
         let snappedStart: LoopPlanningRequest.Coordinate
         let attribution: String
         var domain: LoopPlanningCandidate {
-            .init(id: id, name: nil, points: points, distanceM: distanceM, elevationGainM: elevationGainM,
-                  deviationFraction: deviationFraction, requestedStart: requestedStart, snappedStart: snappedStart, attribution: attribution, source: .generated)
+            .init(id: id, name: name, points: points, distanceM: distanceM, elevationGainM: elevationGainM,
+                  deviationFraction: deviationFraction, requestedStart: requestedStart, snappedStart: snappedStart, attribution: attribution, source: .generated, elevationLossM: elevationLossM, quality: quality, provenance: provenance, shape: shape)
         }
     }
     let candidates: [CandidateDTO]
+    let nextPageToken: String?
 }
 struct LoopPlanningSavedRoute {
     let route: PreparedRoute
@@ -26,6 +32,17 @@ struct LoopPlanningSavedRoute {
 @MainActor struct HTTPLoopPlanningRepository: LoopPlanningRepository {
     func generate(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate] {
         try await APIClient.shared.generateLoopRoutes(request).candidates.map(\.domain)
+    }
+    func generatePage(_ request: LoopPlanningRequest) async throws -> LoopPlanningPage {
+        let response = try await APIClient.shared.generateLoopRoutes(request)
+        return .init(candidates: response.candidates.map(\.domain), nextPageToken: response.nextPageToken)
+    }
+    func hybridEnabled() async -> Bool {
+        do { return try await APIClient.shared.routePlanningCapabilities().hybridEnabled }
+        catch { if !Task.isCancelled { ActivityDiagnosticLog.notice(.sync, "route_planner_capabilities unavailable") }; return false }
+    }
+    func nearbyTrails(start: LoopPlanningCoordinate, activity: LoopPlanningActivity) async throws -> [LoopPlanningTrail] {
+        try await APIClient.shared.nearbyPlanningTrails(start: start, activity: activity).trails
     }
     var personalRoutes: (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] }
     func existing(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate] {
@@ -54,25 +71,34 @@ struct LoopPlanningSavedRoute {
             try Task.checkCancellation()
             ActivityDiagnosticLog.error(.sync, "route_planner_nearby_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
         }
+        if await hybridEnabled(), !result.isEmpty {
+            do {
+                let assessments = try await APIClient.shared.assessPlanningRoutes(Array(result.prefix(6)))
+                for (index, assessment) in assessments.assessments.enumerated() where result.indices.contains(index) { result[index].quality = result[index].quality?.mergingAssessment(assessment.quality) ?? assessment.quality }
+            } catch {
+                try Task.checkCancellation()
+                ActivityDiagnosticLog.error(.sync, "route_planner_assessment_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+            }
+        }
         return result
     }
     private static func candidate(_ route: PreparedRoute, request: LoopPlanningRequest, saved: Bool, gain: Double? = nil, attribution: String? = nil) -> LoopPlanningCandidate? {
         // Unknown-sport imports remain available via Saved, never auto-matched.
         guard route.activityType?.rawValue == request.activityType.rawValue,
-              route.routeShape == nil || route.routeShape == "loop", route.isUsableForGuidance else { return nil }
+              route.routeShape == nil || route.routeShape == "loop" || request.shape == "outback_allowed", route.isUsableForGuidance else { return nil }
         let points = route.directedPoints.map { LoopPlanningCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
         guard let first = points.first, let last = points.last, distance(first, last) <= 100,
               distance(first, .init(latitude: request.start.latitude, longitude: request.start.longitude)) <= 50,
               distance(last, .init(latitude: request.start.latitude, longitude: request.start.longitude)) <= 50 else { return nil }
-        if let via = request.via, !points.contains(where: { distance($0, .init(latitude: via.latitude, longitude: via.longitude)) <= 100 }) { return nil }
+        if let via = request.via, !zip(points, points.dropFirst()).contains(where: { LoopPlanningRanking.segmentDistance(via, .init($0.0), .init($0.1)) <= 100 }) { return nil }
         let length = zip(points, points.dropFirst()).reduce(0) { $0 + distance($1.0, $1.1) }
         guard abs(length / request.targetDistanceM - 1) <= 0.1 else { return nil }
         let measuredGain: Double? = points.allSatisfy { $0.altitude != nil }
             ? zip(points, points.dropFirst()).reduce(0) { $0 + max(0, $1.1.altitude! - $1.0.altitude!) } : nil
         return .init(id: route.id, name: route.name, points: points, distanceM: length,
-            elevationGainM: gain ?? measuredGain, deviationFraction: length / request.targetDistanceM - 1,
+            elevationGainM: route.directedElevationGainM ?? (route.direction == .forward ? gain : nil) ?? measuredGain, deviationFraction: length / request.targetDistanceM - 1,
             requestedStart: request.start, snappedStart: .init(first), attribution: route.attribution ?? attribution ?? "",
-            source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, saved: saved)
+            source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM, quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: saved)
     }
     private static func distance(_ a: LoopPlanningCoordinate, _ b: LoopPlanningCoordinate) -> Double {
         CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
@@ -113,4 +139,11 @@ struct LoopPlanningSavedRoute {
         if let requestID { source.cancel(id: requestID) }
         requestID = nil
     }
+}
+
+nonisolated struct RoutePlanningCapabilities: Decodable { let hybridEnabled: Bool }
+nonisolated struct LoopPlanningTrailResponse: Decodable { let trails: [LoopPlanningTrail] }
+nonisolated struct RoutePlanningAssessmentResponse: Decodable {
+    struct Assessment: Decodable { let quality: RoutePlanningQuality }
+    let assessments: [Assessment]
 }

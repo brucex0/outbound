@@ -45,6 +45,17 @@ final class APIClient {
         try await post("/routes/generate", body: request)
     }
 
+    func routePlanningCapabilities() async throws -> RoutePlanningCapabilities { try await get("/routes/capabilities") }
+    func nearbyPlanningTrails(start: LoopPlanningCoordinate, activity: LoopPlanningActivity) async throws -> LoopPlanningTrailResponse {
+        struct Body: Encodable { let start: LoopPlanningRequest.Coordinate; let activityType: LoopPlanningActivity }
+        return try await post("/routes/nearby-trails", body: Body(start: .init(start), activityType: activity))
+    }
+    func assessPlanningRoutes(_ routes: [LoopPlanningCandidate]) async throws -> RoutePlanningAssessmentResponse {
+        struct Route: Encodable { let points: [LoopPlanningRequest.Coordinate] }
+        struct Body: Encodable { let routes: [Route] }
+        return try await post("/routes/assess", body: Body(routes: routes.map { Route(points: $0.points.map(LoopPlanningRequest.Coordinate.init)) }))
+    }
+
     func fetchGuideProfile() async throws -> GuideProfile {
         try await get("/guide/profile")
     }

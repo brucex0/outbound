@@ -4,7 +4,7 @@ import Foundation
 /// One opening, retained by its caller. View disappearance is not cancellation.
 @MainActor final class LoopPlanningPresentation: ObservableObject, Identifiable {
     enum Sheet: Identifiable {
-        case distance, location, options, via, savedRoutes
+        case distance, location, options, via, savedRoutes, nearbyTrails
         var id: String {
             switch self {
             case .distance: "distance"
@@ -12,6 +12,7 @@ import Foundation
             case .options: "options"
             case .via: "via"
             case .savedRoutes: "saved_routes"
+            case .nearbyTrails: "nearby_trails"
             }
         }
     }

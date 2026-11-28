@@ -18,7 +18,7 @@ struct LoopPlannerHost: View {
             let route = session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil } ?? PreparedRoute(id: candidate.id, name: name,
                 points: candidate.points.map { RouteCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) },
                 source: PreparedRoute.Source(rawValue: candidate.source.rawValue) ?? .imported,
-                activityType: session.activity, routeShape: "loop", attribution: candidate.attribution, preservesWorkoutContext: true)
+                activityType: session.activity, routeShape: candidate.shape ?? "loop", attribution: candidate.attribution, preservesWorkoutContext: true, quality: candidate.quality, provenance: candidate.provenance, elevationGainM: candidate.elevationGainM, elevationLossM: candidate.elevationLossM)
             guard route.isUsableForGuidance, routeStore.persistPlannerSelection(route), ActivityLaunchPreferenceStore.selectRoute(route) else { return false }
             onSelect(route); return true
         }, onSavedSelection: { route in
@@ -29,7 +29,7 @@ struct LoopPlannerHost: View {
             onSavedSelection(route.map {
                 PreparedRoute(id: $0.id, name: $0.name, points: $0.points, source: $0.source,
                               activityType: $0.activityType, routeShape: $0.routeShape, direction: $0.direction,
-                              attribution: $0.attribution, preservesWorkoutContext: true)
+                              attribution: $0.attribution, preservesWorkoutContext: true, quality: $0.quality, provenance: $0.provenance, elevationGainM: $0.elevationGainM, elevationLossM: $0.elevationLossM)
             })
         }, onCancel: onCancel)
     }
@@ -42,7 +42,10 @@ private extension LoopPlanningSession {
         if candidates.count == 1, let restoredRoute, restoredRoute.id == candidate.id {
             return restoredRoute.name
         }
-        let numbered = String(format: String(localized: "route.planner.route_number", defaultValue: "Loop %d"), number)
+        if candidate.provenance?.canonical == true, let name = candidate.name { return name }
+        let numbered = candidate.shape == "loop" || candidate.shape == nil
+            ? String(format: String(localized: "route.planner.route_number", defaultValue: "Loop %d"), number)
+            : String(format: String(localized: "route.planner.generic_number", defaultValue: "Route %d"), number)
         guard candidate.source == .generated else { return candidate.name ?? numbered }
         // Generated snapshots have no authored/renameable title. Their stored
         // slot label belongs to an older comparison, not the current map order.
@@ -65,6 +68,7 @@ private struct LoopPlannerScreen: View {
     @ObservedObject var presentation: LoopPlanningPresentation
     @ObservedObject var session: LoopPlanningSession
     @State private var summaryHeights: [String: CGFloat] = [:]
+    @State private var shapeDraft = "loop"
     @State private var selectedIndex = 0
     @State private var viewportHeight = 600.0
     @State private var camera: MapCameraPosition = .automatic
@@ -158,6 +162,10 @@ private struct LoopPlannerScreen: View {
                     Task { await analytics?.track(.init(.featureExposed, properties: [
                         .feature: .string("loop_planner_cache"), .result: .string(event.result)])) }
                 }
+                .onChange(of: session.hybridEvent) { _, event in
+                    guard let event else { return }
+                    Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_hybrid"), .result: .string(event.result)])) }
+                }
                 .onChange(of: session.candidates.map(\.points)) { _, _ in
                     selectedIndex = 0
                     if needsInputFit && !session.busy { fitCandidates() }
@@ -232,7 +240,7 @@ private struct LoopPlannerScreen: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
     }
     private var optionsButton: some View {
-        Button { startSearchFocused = false; climbingDraft = session.lessClimbing; presentation.sheet = .options } label: {
+        Button { startSearchFocused = false; climbingDraft = session.lessClimbing; shapeDraft = session.routeShape; presentation.sheet = .options } label: {
             compactControlLabel { Image(systemName: "slider.horizontal.3") }
         }
             .accessibilityLabel(String(localized: "route.planner.options", defaultValue: "Route options")).accessibilityIdentifier("loop.options")
@@ -413,6 +421,7 @@ private struct LoopPlannerScreen: View {
         switch sheet {
         case .distance: String(localized: "route.planner.distance", defaultValue: "Distance")
         case .location: String(localized: "route.planner.start", defaultValue: "Start")
+        case .nearbyTrails: String(localized: "route.planner.nearby_trails", defaultValue: "Nearby trails")
         case .via: String(localized: "route.planner.via", defaultValue: "Waypoint")
         default: String(localized: "route.planner.options", defaultValue: "Route options")
         }
@@ -448,7 +457,34 @@ private struct LoopPlannerScreen: View {
                         Button { choose(place, asVia: true) } label: { Label(place.name, systemImage: "leaf").outboundTapTarget() }
                     }
                 }
+            case .nearbyTrails:
+                Text(String(localized: "route.planner.trails_help", defaultValue: "Established trails use their own start and distance. Your workout goal stays the same."))
+                    .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                if session.loadingTrails { ProgressView() }
+                else if session.nearbyTrails.isEmpty { Text(String(localized: "route.planner.no_trails", defaultValue: "No mapped trails found nearby.")) }
+                ForEach(session.nearbyTrails) { trail in
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        Text(trail.section == true ? String(format: String(localized: "route.planner.trail_section", defaultValue: "Section of %@"), trail.name ?? "") : (trail.name ?? "")).font(.headline)
+                        Text(session.units.distanceString(meters: trail.distanceM, fractionDigits: 2))
+                        Text(String(format: String(localized: "route.planner.trail_access", defaultValue: "Start is %@ away"), session.units.distanceString(meters: trail.accessOffsetM, fractionDigits: 2))).font(.caption).foregroundStyle(.secondary)
+                        Text(trail.attribution).font(.caption).foregroundStyle(.secondary)
+                        Button { session.adopt(trail); presentation.sheet = nil; selectedIndex = 0
+                            Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_trails"), .result: .string("adopted")])) }
+                        } label: { Text(String(localized: "route.planner.adopt_trail", defaultValue: "Adopt start + distance")).outboundTapTarget() }
+                        .buttonStyle(OutboundButtonStyle(.secondary))
+                    }
+                }
             case .options:
+                if session.hybridEnabled {
+                    Picker(String(localized: "route.planner.shape", defaultValue: "Route shape"), selection: $shapeDraft) {
+                        Text(String(localized: "route.planner.shape_loop", defaultValue: "Loop")).tag("loop")
+                        Text(String(localized: "route.planner.shape_outback", defaultValue: "Allow out-and-back")).tag("outback_allowed")
+                    }.pickerStyle(.menu)
+                    Button { session.loadNearbyTrails(); presentation.sheet = .nearbyTrails
+                        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_trails"), .result: .string("opened")])) }
+                    } label: { Text(String(localized: "route.planner.nearby_trails", defaultValue: "Nearby trails")).outboundTapTarget() }
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+                }
                 Toggle(String(localized: "route.planner.less_climbing", defaultValue: "Less climbing"), isOn: $climbingDraft).accessibilityIdentifier("loop.less_climbing")
                 includedPlaceControl
                 Button(session.includedPlace == nil
@@ -466,7 +502,11 @@ private struct LoopPlannerScreen: View {
     private func applyEditor(_ sheet: LoopPlanningPresentation.Sheet) {
         presentation.sheet = nil
         if sheet.id == "distance" { session.applyDistance(distanceDraft) }
-        else { session.applyPreference(lessClimbing: climbingDraft) }
+        else {
+            let result = shapeDraft == "outback_allowed" ? "outback_allowed" : "loop"
+            Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_shape"), .result: .string(result)])) }
+            session.applyPreference(lessClimbing: climbingDraft, shape: shapeDraft)
+        }
     }
     private var waypointSearch: some View {
         HStack(spacing: OutboundSpacing.compact) {
@@ -733,6 +773,17 @@ private struct LoopPlannerScreen: View {
                 metric(symbol: "mountain.2", label: String(localized: "route.planner.climbing", defaultValue: "Climbing"),
                        value: candidate.elevationGainM.map { session.units.elevationString(meters: $0) }
                            ?? String(localized: "route.planner.unknown_elevation", defaultValue: "Unavailable"))
+            }
+            if let association = candidate.provenance?.trailName, candidate.name != association {
+                Text(association).font(.caption).foregroundStyle(.secondary)
+            }
+            if session.hybridEnabled {
+                Text(candidate.quality?.coverage == "complete" && candidate.quality?.mappedCrossings != nil
+                     ? String(format: String(localized: "route.planner.mapped_crossings", defaultValue: "Mapped road crossings: %d"), candidate.quality?.mappedCrossings ?? 0)
+                     : candidate.quality?.coverage == "partial"
+                        ? String(localized: "route.planner.partial_crossings", defaultValue: "Mapped crossing data is partial")
+                        : String(localized: "route.planner.unknown_crossings", defaultValue: "Crossing data unavailable"))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if startDistance(candidate) >= 50 {
                 Text(String(format: String(localized: "route.planner.start_distance", defaultValue: "Route starts %@ from your chosen start"), session.units.distanceString(meters: startDistance(candidate), fractionDigits: 2)))
