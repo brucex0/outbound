@@ -314,7 +314,7 @@ extension ActivityFlowView {
                 .autocorrectionDisabled()
 
             Button(String(localized: "record.group.join.action", defaultValue: "Join")) {
-                model.joinGroupFromInvite()
+                model.dependencies.liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: model.setup.groupInviteText)
             }
 
             Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {

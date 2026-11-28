@@ -12,6 +12,8 @@ extension ActivityFlowView {
             usesEmbeddedPlannedContent: model.usesEmbeddedPlannedContent,
             showsRouteCard: model.setup.plannedIntent?.preparedRoute != nil,
             showsLaunchGoalCard: model.showsLaunchGoalCard,
+            showsGroupChip: showsSpontaneousGroupChip,
+            groupChip: AnyView(spontaneousGroupChip),
             showsManualGoalPills: model.setup.showsManualGoalPills,
             showsEnableLocationChip: model.showsEnableLocationChip,
             map: AnyView(launchMap),
@@ -32,6 +34,8 @@ extension ActivityFlowView {
             usesEmbeddedPlannedContent: model.usesEmbeddedPlannedContent,
             showsRouteCard: model.setup.plannedIntent?.preparedRoute != nil,
             showsLaunchGoalCard: model.setup.selectedWorkoutChoice != .planned,
+            showsGroupChip: showsSpontaneousGroupChip,
+            groupChip: AnyView(spontaneousGroupChip),
             showsManualGoalPills: false,
             showsEnableLocationChip: model.showsEnableLocationChip,
             map: AnyView(EmptyView()),
@@ -44,6 +48,34 @@ extension ActivityFlowView {
             contextualStartControl: AnyView(EmptyView()),
             onAppear: model.prepareSetupSurface
         )
+    }
+
+    var showsSpontaneousGroupChip: Bool {
+        model.dependencies.liveGroupStore.isSharing
+            && model.dependencies.liveGroupStore.activeSession?.isLinkedToActivityEvent == false
+    }
+
+    var spontaneousGroupChip: some View {
+        Button {
+            model.track(.init(.featureExposed, properties: [
+                .feature: .string("run_together_lobby"), .result: .string("reopened")
+            ]))
+            model.setup.setupSheet = .groupRun
+        } label: {
+            Label(
+                String(format: String(localized: "run_together.chip", defaultValue: "Running together · %@"),
+                    model.dependencies.liveGroupStore.activeParticipantCount.formatted()),
+                systemImage: "person.2.fill"
+            )
+            .outboundTextStyle(.compactButton)
+            .padding(.horizontal, OutboundSpacing.standard)
+            .padding(.vertical, OutboundSpacing.compact)
+            .background(.regularMaterial, in: Capsule())
+            .outboundTapTarget()
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .accessibilityHint(String(localized: "run_together.chip_hint", defaultValue: "Opens the run lobby and invitations"))
     }
 
     @ViewBuilder

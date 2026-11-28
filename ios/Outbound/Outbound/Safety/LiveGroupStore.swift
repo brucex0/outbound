@@ -3,6 +3,11 @@ import CoreLocation
 import Foundation
 import Ably
 
+struct LiveGroupInvitation: Identifiable {
+    let id = UUID()
+    let invite: String
+}
+
 struct LiveGroupSession: Identifiable, Hashable {
     let id: String
     let activityEventId: String?
@@ -31,7 +36,7 @@ struct LiveGroupSession: Identifiable, Hashable {
 
     var displayTitle: String {
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? "Group run" : trimmed
+        return trimmed.isEmpty ? String(localized: "record.group.title", defaultValue: "Group run") : trimmed
     }
 }
 
@@ -72,18 +77,18 @@ struct LiveGroupParticipant: Identifiable, Hashable {
     }
 
     var statusLabel: String {
-        if isCurrentUser, status == "active" { return "You - sharing" }
+        if isCurrentUser, status == "active" { return String(localized: "run_together.sharing", defaultValue: "Sharing") }
         switch status {
         case "active":
-            return lastLocationAt == nil ? "Joined - waiting for location" : "Live"
+            return lastLocationAt == nil ? String(localized: "run_together.waiting_location", defaultValue: "Joined · waiting for location") : String(localized: "run_together.live", defaultValue: "Live")
         case "stale":
-            return "Last seen"
+            return String(localized: "run_together.last_seen", defaultValue: "Last seen")
         case "left":
-            return "Left"
+            return String(localized: "run_together.left", defaultValue: "Left")
         case "finished":
-            return "Finished"
+            return String(localized: "run_together.finished", defaultValue: "Finished")
         default:
-            return status.capitalized
+            return String(localized: "run_together.joined", defaultValue: "Joined")
         }
     }
 
@@ -132,6 +137,7 @@ struct LiveGroupStartPresentation: Identifiable, Hashable {
 
 @MainActor
 final class LiveGroupStore: ObservableObject {
+    @Published var pendingInvitation: LiveGroupInvitation?
     @Published private(set) var activeSession: LiveGroupSession?
     @Published private(set) var participants: [LiveGroupParticipant] = []
     @Published private(set) var lastErrorMessage: String?
@@ -181,7 +187,13 @@ final class LiveGroupStore: ObservableObject {
     }
 
     var displayTitle: String {
-        activeSession?.displayTitle ?? "Group run"
+        activeSession?.displayTitle ?? String(localized: "record.group.title", defaultValue: "Group run")
+    }
+
+    func consumePendingInvitation(id: UUID) {
+        // A newer link may arrive while an earlier invitation is being reviewed.
+        guard pendingInvitation?.id == id else { return }
+        pendingInvitation = nil
     }
 
     func invitePresentation(intent: SessionIntent?) -> LiveGroupStartPresentation? {
@@ -193,6 +205,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     func createGroup(intent: SessionIntent?) async -> LiveGroupStartPresentation? {
+        guard !isCreating, !isJoining else { return nil }
         guard !isSharing else {
             if let inviteURL = activeSession?.inviteURL {
                 return LiveGroupStartPresentation(
@@ -206,6 +219,8 @@ final class LiveGroupStore: ObservableObject {
 #if DEBUG
         isDebugTestGroupRun = false
 #endif
+        sharingRevision += 1
+        let revision = sharingRevision
         isCreating = true
         lastErrorMessage = nil
         defer { isCreating = false }
@@ -213,11 +228,15 @@ final class LiveGroupStore: ObservableObject {
         do {
             let response = try await api.createLiveGroupRun(
                 LiveGroupCreateRequest(
-                    title: intent?.title ?? "Plainstride group run",
+                    title: intent?.title ?? String(localized: "run_together.title", defaultValue: "Run together now"),
                     sport: intent?.sport.rawValue,
                     expiresInSeconds: 4 * 60 * 60
                 )
             )
+            guard revision == sharingRevision else {
+                _ = try await api.endLiveGroupRun(sessionID: response.id)
+                return nil
+            }
             apply(response)
             connectRealtime(sessionID: response.id)
             guard let inviteURL = response.inviteURL else { return nil }
@@ -226,16 +245,23 @@ final class LiveGroupStore: ObservableObject {
                 message: shareMessage(url: inviteURL, intent: intent, title: response.title)
             )
         } catch {
-            lastErrorMessage = "Group sharing unavailable: \(error.localizedDescription)"
+            guard revision == sharingRevision else { return nil }
+            if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return nil }
+            ActivityDiagnosticLog.error(.sync, "Group create failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            lastErrorMessage = String(localized: "run_together.error", defaultValue: "Group sharing is unavailable. Please try again.")
             activeSession = nil
             participants = []
             return nil
         }
     }
 
-    func joinGroup(invite: String) async {
+    @discardableResult
+    func joinGroup(invite: String) async -> Bool {
+        // Membership and live-location consent are explicit. Never replace another
+        // active session, including an event-linked map, on an incoming invite.
+        guard !isSharing, !isCreating, !isJoining else { return false }
         let trimmed = invite.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
 
 #if DEBUG
         if isDebugTestGroupRun {
@@ -243,16 +269,27 @@ final class LiveGroupStore: ObservableObject {
             stopLocalState(markEnded: true)
         }
 #endif
+        sharingRevision += 1
+        let revision = sharingRevision
         isJoining = true
         lastErrorMessage = nil
         defer { isJoining = false }
 
         do {
             let response = try await api.joinLiveGroupRun(LiveGroupJoinRequest(invite: trimmed))
+            guard revision == sharingRevision else {
+                _ = try await api.leaveLiveGroupRun(sessionID: response.id)
+                return false
+            }
             apply(response)
             connectRealtime(sessionID: response.id)
+            return isSharing && activeSession?.id == response.id
         } catch {
-            lastErrorMessage = "Could not join group: \(error.localizedDescription)"
+            guard revision == sharingRevision else { return false }
+            if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return false }
+            ActivityDiagnosticLog.error(.sync, "Group join failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            lastErrorMessage = String(localized: "run_together.join_error", defaultValue: "Could not join this run. Check the invite and try again.")
+            return false
         }
     }
 
@@ -261,7 +298,7 @@ final class LiveGroupStore: ObservableObject {
         intent: SessionIntent? = nil,
         snapshot: ActiveSessionSnapshot? = nil
     ) async {
-        guard activeSession == nil, !isJoining else { return }
+        guard activeSession == nil, !isJoining, !isCreating else { return }
 #if DEBUG
         // This group exists only on device, so never send its synthetic ID to the API.
         if sessionID == "debug-test-group-run" {
@@ -296,7 +333,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     func joinActivityEvent(_ activityEventID: String) async {
-        guard !isSharing, !isJoining else { return }
+        guard !isSharing, !isJoining, !isCreating else { return }
         sharingRevision += 1
         let revision = sharingRevision
         isJoining = true
@@ -581,6 +618,7 @@ final class LiveGroupStore: ObservableObject {
         activityEventID: String? = nil,
         distanceMeters: Double = 0
     ) {
+        sharingRevision += 1
         updateTask?.cancel()
         pollingTask?.cancel()
         updateTask = nil
@@ -689,7 +727,8 @@ final class LiveGroupStore: ObservableObject {
                 else { return next }
                 return old
             }
-            .filter { $0.isCurrentUser || $0.isVisibleOnMap || $0.status == "active" || $0.status == "stale" }
+        // Membership history is the lobby's source of truth. Map visibility is
+        // a separate projection (`visibleParticipants`), never a roster filter.
         if !isSharing {
             pollingTask?.cancel()
             realtime?.close()

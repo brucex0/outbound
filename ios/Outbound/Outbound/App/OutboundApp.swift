@@ -265,6 +265,14 @@ struct OutboundApp: App {
             .environmentObject(gearStore)
             .environmentObject(liveShareStore)
             .environmentObject(liveGroupStore)
+            .overlay(alignment: .top) {
+                if authStore.isAuthenticated, startupDestination == .main {
+                    LiveGroupInvitationInboxView(store: liveGroupStore) {
+                        appNavigationStore.closeAllSharedDestinations()
+                        appNavigationStore.open(AssistantNavigationTarget(destination: .today))
+                    }
+                }
+            }
             .environmentObject(safetyContactStore)
             .environmentObject(personalizationStore)
             .environmentObject(togetherStore)
@@ -507,8 +515,8 @@ struct OutboundApp: App {
         if let token = PlainstrideLinks.groupInviteToken(from: url) {
             guard await groupStore.consumeInvite(token: token) else { return }
         } else if let token = PlainstrideLinks.liveGroupToken(from: url) {
-            await liveGroupStore.joinGroup(invite: token)
-            guard liveGroupStore.activeSession != nil else { return }
+            // Receiving an invitation never grants location-sharing consent.
+            liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: token)
         } else if let token = PlainstrideLinks.activityEventToken(from: url) {
             guard await togetherStore.acceptActivityEventInvitation(token: token) else { return }
         } else if let code = PlainstrideLinks.connectionCode(from: url) {

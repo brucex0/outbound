@@ -66,7 +66,7 @@ struct StableActivityMenu: UIViewRepresentable {
         let titles = [
             photo == nil ? String(localized: "record.photo.take", defaultValue: "Take photo", locale: locale) : String(localized: "record.photo.view", defaultValue: "View photo", locale: locale),
             hasRoute ? String(localized: "record.route.change", defaultValue: "Change route", locale: locale) : String(localized: "record.route.find", defaultValue: "Find a route", locale: locale),
-            String(localized: "record.group.title", defaultValue: "Group run", locale: locale),
+            String(localized: "run_together.title", defaultValue: "Run together now", locale: locale),
             String(localized: "record.route.remove", defaultValue: "Remove route", locale: locale)
         ]
         guard !coordinator.configured || coordinator.photo !== photo || coordinator.hasRoute != hasRoute || coordinator.titles != titles else { return }

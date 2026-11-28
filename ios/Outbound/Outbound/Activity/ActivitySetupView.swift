@@ -8,6 +8,8 @@ struct ActivitySetupView: View {
     let usesEmbeddedPlannedContent: Bool
     let showsRouteCard: Bool
     let showsLaunchGoalCard: Bool
+    let showsGroupChip: Bool
+    let groupChip: AnyView
     let showsManualGoalPills: Bool
     let showsEnableLocationChip: Bool
     let map: AnyView
@@ -37,6 +39,7 @@ struct ActivitySetupView: View {
 
             VStack(spacing: 10) {
                 offlineStatus
+                if showsGroupChip { groupChip }
                 Spacer(minLength: 96)
                 if showsLaunchGoalCard { goalCard.padding(.horizontal, 18) }
                 if showsManualGoalPills { goalPillRow.padding(.bottom, 2) }
@@ -54,13 +57,16 @@ struct ActivitySetupView: View {
             ZStack(alignment: .bottom) {
                 Color.clear.allowsHitTesting(false)
 
-                if showsLaunchGoalCard || showsRouteCard {
+                if showsLaunchGoalCard || showsRouteCard || showsGroupChip {
                     VStack(spacing: 10) {
                         offlineStatus
                         Spacer(minLength: 72)
-                        ActivityLaunchSummaryLayout {
-                            if showsRouteCard { routeCard }
-                            if showsLaunchGoalCard { goalCard }
+                        VStack(spacing: 10) {
+                            if showsGroupChip { groupChip }
+                            ActivityLaunchSummaryLayout {
+                                if showsRouteCard { routeCard }
+                                if showsLaunchGoalCard { goalCard }
+                            }
                         }
                         .padding(.horizontal, 18)
                         .padding(.bottom, showsLaunchGoalCard ? 20 : 12)

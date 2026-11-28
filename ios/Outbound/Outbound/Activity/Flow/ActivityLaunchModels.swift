@@ -20,7 +20,7 @@ enum ActivitySetupSheet: String, Identifiable {
         case .goal: String(localized: "record.goal.edit", defaultValue: "Edit Goal")
         case .music: String(localized: "record.setup.music", defaultValue: "Music")
         case .more: String(localized: "record.setup.more", defaultValue: "More")
-        case .groupRun: String(localized: "record.group.title", defaultValue: "Group run")
+        case .groupRun: String(localized: "run_together.title", defaultValue: "Run together now")
         }
     }
 }

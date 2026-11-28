@@ -569,3 +569,9 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - No user query, address, coordinate, route or trail name/ID, provider response body, exact target or exact crossing count is emitted. Server diagnostics retain bounded categories/counts and HTTP status only. Route quality metadata stays in private canonical snapshots and never becomes analytics payload.
 
 - Named route run ranking retains existing generation/cache/attachment events. Bounded `rankingPolicy=named-run-v4` identifies the change; once-per-batch operational `named_run_metadata` adds only available/unavailable counts (0–10); named-run fractions, street names, instructions, recommendation ordinals, provider weights, exact targets, geometry, provider payloads and location are not logged.
+
+### iOS spontaneous-run lobby
+
+- Hosting, joining and explicit share-link actions retain `group_run_create_attempted`, `group_run_created`, `group_run_join_attempted`, `group_run_joined` and `group_run_invite_shared`; successful creation/join and sharing retain coarse participant-count buckets.
+- `feature_exposed` uses fixed `feature=run_together_lobby`, `result=reopened`; `feature=run_together_invite|run_together_consent`, `result=opened`; `feature=run_together_invitation_review`, `result=opened` only after the queued Review action presents consent; and `feature=run_together_scanner` for the shared QR scanner. Reviewing an incoming, pasted or scanned invite never emits a joined event or changes membership until explicit consent succeeds.
+- No invitation tokens/URLs, host or participant names/IDs, titles, coordinates, sport/goal/route contents, or exact roster counts enter these new events. Diagnostics use only operation and bounded error category.

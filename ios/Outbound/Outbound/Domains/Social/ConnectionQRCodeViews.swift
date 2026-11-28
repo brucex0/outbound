@@ -11,6 +11,7 @@ struct SocialConnectionQRCodeView: View {
 }
 
 struct SocialConnectionQRScannerView: View {
+    var onGroupInvite: ((String) -> Void)? = nil
     private enum CameraState {
         case requesting
         case ready
@@ -41,13 +42,13 @@ struct SocialConnectionQRScannerView: View {
                 case .denied:
                     unavailableView(
                         title: String(localized: "Camera access needed", table: "ConnectionQRCode"),
-                        description: String(localized: "Allow camera access in Settings to scan a Plainstride connection code.", table: "ConnectionQRCode"),
+                        description: onGroupInvite == nil ? String(localized: "Allow camera access in Settings to scan a Plainstride connection code.", table: "ConnectionQRCode") : String(localized: "run_together.camera_permission", defaultValue: "Allow camera access in Settings to scan a run invitation."),
                         showsSettingsButton: true
                     )
                 case .unavailable:
                     unavailableView(
                         title: String(localized: "Scanner unavailable", table: "ConnectionQRCode"),
-                        description: String(localized: "This device can’t scan connection codes.", table: "ConnectionQRCode"),
+                        description: onGroupInvite == nil ? String(localized: "This device can’t scan connection codes.", table: "ConnectionQRCode") : String(localized: "run_together.scanner_unavailable", defaultValue: "This device can’t scan codes. Paste an invite link instead."),
                         showsSettingsButton: false
                     )
                 }
@@ -73,7 +74,7 @@ struct SocialConnectionQRScannerView: View {
 
     private var scannerOverlay: some View {
         VStack(spacing: 0) {
-            Text(String(localized: "Scan a friend’s Plainstride QR code.", table: "ConnectionQRCode"))
+            Text(onGroupInvite == nil ? String(localized: "Scan a friend’s Plainstride QR code.", table: "ConnectionQRCode") : String(localized: "run_together.scan_help_camera", defaultValue: "Scan a Plainstride run invitation."))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
@@ -124,7 +125,7 @@ struct SocialConnectionQRScannerView: View {
 
     private func prepareCamera() async {
         await analyticsManager?.track(.init(.featureExposed, properties: [
-            .feature: .string("connection_qr_scanner")
+            .feature: .string(onGroupInvite == nil ? "connection_qr_scanner" : "run_together_scanner")
         ]))
 
         guard DataScannerViewController.isSupported,
@@ -147,6 +148,15 @@ struct SocialConnectionQRScannerView: View {
 
     private func handlePayload(_ payload: String) {
         guard !isProcessing else { return }
+        if let onGroupInvite {
+            guard let url = URL(string: payload), PlainstrideLinks.liveGroupToken(from: url) != nil else {
+                scannerMessage = String(localized: "run_together.invalid_code", defaultValue: "This isn’t a Plainstride run invitation.")
+                return
+            }
+            isProcessing = true
+            onGroupInvite(payload)
+            return
+        }
         guard let url = URL(string: payload),
               let code = PlainstrideLinks.personalInvitationCode(from: url) else {
             scannerMessage = String(localized: "Not a Plainstride connection code", table: "ConnectionQRCode")

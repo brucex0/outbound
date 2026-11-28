@@ -107,12 +107,14 @@ extension ActivityFlowView {
                     groupRunSetupSheet
                 }
             }
+            .interactiveDismissDisabled(isGroupInviteSubmitting)
             .navigationTitle(sheet.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if sheet != .goal {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(String(localized: "common.done", defaultValue: "Done")) { model.setup.setupSheet = nil }
+                            .disabled(isGroupInviteSubmitting)
                     }
                 }
             }

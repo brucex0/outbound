@@ -53,11 +53,6 @@ extension ActivityFlowView {
             }
                 Divider()
                 liveGroupSetup
-                if let message = model.dependencies.liveGroupStore.lastErrorMessage {
-                    Text(message)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
-                }
             }
             .padding(.top, 12)
         } label: {
@@ -74,228 +69,17 @@ extension ActivityFlowView {
     }
 
     var groupRunSetupSheet: some View {
-        List {
-            Section(String(localized: "record.group.title", defaultValue: "Group run")) {
-                liveGroupSetup
-            }
-            Section {
-                Text(String(
-                    localized: "record.group.detail",
-                    defaultValue: "Everyone in the group appears on the map while you run. Group runs end automatically when the run ends."
-                ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                if model.setup.plannedIntent?.activityEvent?.id != nil {
-                    Text(String(
-                        localized: "record.group.event.detail",
-                        defaultValue: "Members can join this activity’s live map without an RSVP. Each participant chooses whether to share."
-                    ))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-            }
+        ScrollView {
+            liveGroupSetup.padding(OutboundSpacing.screen)
         }
     }
 
     var liveGroupSetup: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let eventID = model.setup.plannedIntent?.activityEvent?.id {
-                GroupActivityPresenceView(eventID: eventID)
-            }
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label(String(localized: "record.group.people", defaultValue: "Runners with you"), systemImage: "person.2.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(model.dependencies.liveGroupStore.isSharing ? model.dependencies.liveGroupStore.displayTitle : "Create or join a group run")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-                }
-                Spacer()
-                Text(model.dependencies.liveGroupStore.statusSummary)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-
-            if model.dependencies.liveGroupStore.isSharing {
-                liveGroupParticipantDisclosure
-
-                HStack(spacing: 10) {
-                    if model.dependencies.liveGroupStore.activeSession?.isLinkedToActivityEvent != true {
-                        Button {
-                        Task {
-                            model.track(.init(.groupRunInviteShared, properties: [
-                                .participantCountBucket: .string(ProductAnalyticsBucket.count(model.dependencies.liveGroupStore.participants.count))
-                            ]))
-                            guard let presentation = model.dependencies.liveGroupStore.invitePresentation(intent: model.setup.plannedIntent) else { return }
-                            await SystemSharePresenter.present(activityItems: presentation.activityItems)
-                        }
-                        } label: {
-                            Label(String(localized: "common.invite", defaultValue: "Invite"), systemImage: "square.and.arrow.up")
-                                .font(.caption.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 40)
-                                .background(Color(.tertiarySystemBackground), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Button(role: .destructive) {
-                        model.dependencies.liveGroupStore.stopFromManagementControl()
-                    } label: {
-                        Label(
-                            model.dependencies.liveGroupStore.activeSession?.isLinkedToActivityEvent == true
-                                ? String(localized: "record.group.event.stop", defaultValue: "Stop sharing")
-                                : (model.dependencies.liveGroupStore.activeSession?.isCreatedByCurrentUser == true ? "End" : "Leave"),
-                            systemImage: "xmark"
-                        )
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background(Color(.tertiarySystemBackground), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
-                }
-            } else {
-                if let activityEventID = model.setup.plannedIntent?.activityEvent?.id {
-                    VStack(spacing: 10) {
-                        Button {
-                            Task {
-                                model.track(.init(.groupRunJoinAttempted))
-                                await model.dependencies.liveGroupStore.joinActivityEvent(activityEventID)
-                                if model.dependencies.liveGroupStore.isSharing {
-                                    model.track(.init(.groupRunJoined, properties: [
-                                        .participantCountBucket: .string(ProductAnalyticsBucket.count(model.dependencies.liveGroupStore.participants.count))
-                                    ]))
-                                }
-                            }
-                        } label: {
-                            Label(
-                                model.dependencies.liveGroupStore.isJoining ? "Joining..." : String(localized: "record.group.event.share", defaultValue: "Share live map with attendees"),
-                                systemImage: "person.2.wave.2.fill"
-                            )
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background(Color(.tertiarySystemBackground), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(model.dependencies.liveGroupStore.isJoining)
-
-#if DEBUG
-                        Button {
-                            model.dependencies.liveGroupStore.startDebugTestGroupRun(
-                                intent: model.setup.plannedIntent,
-                                center: model.recorder.locationManager.location?.coordinate,
-                                activityEventID: activityEventID
-                            )
-                        } label: {
-                            Label(
-                                String(localized: "record.group.event.debug.start", defaultValue: "Simulate attendees"),
-                                systemImage: "person.3.fill"
-                            )
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background(Color(.tertiarySystemBackground), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-#endif
-                    }
-
-                } else {
-                    HStack(spacing: 10) {
-                        Button {
-                            Task {
-                                model.track(.init(.groupRunCreateAttempted))
-                                if let presentation = await model.dependencies.liveGroupStore.createGroup(intent: model.setup.plannedIntent) {
-                                    model.track(.init(.groupRunCreated, properties: [
-                                        .participantCountBucket: .string(ProductAnalyticsBucket.count(model.dependencies.liveGroupStore.participants.count))
-                                    ]))
-                                    await SystemSharePresenter.present(activityItems: presentation.activityItems)
-                                }
-                            }
-                        } label: {
-                            Label(model.dependencies.liveGroupStore.isCreating ? "Creating..." : "Create", systemImage: "plus")
-                                .font(.caption.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 40)
-                                .background(Color(.tertiarySystemBackground), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(model.dependencies.liveGroupStore.isCreating)
-
-                        Button {
-                            model.setup.groupInviteText = ""
-                            model.trackFeatureExposure("group_run")
-                            model.setup.isGroupJoinAlertPresented = true
-                        } label: {
-                            Label(model.dependencies.liveGroupStore.isJoining ? "Joining..." : "Join", systemImage: "link")
-                                .font(.caption.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 40)
-                                .background(Color(.tertiarySystemBackground), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(model.dependencies.liveGroupStore.isJoining)
-                    }
-#if DEBUG
-                    Button {
-                        model.dependencies.liveGroupStore.startDebugTestGroupRun(
-                            intent: model.setup.plannedIntent,
-                            center: model.recorder.locationManager.location?.coordinate
-                        )
-                    } label: {
-                        Label(
-                            String(localized: "record.group.debug.start", defaultValue: "Start test group"),
-                            systemImage: "person.3.fill"
-                        )
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 40)
-                        .background(Color(.tertiarySystemBackground), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-#endif
-                }
-            }
-        }
-    }
-
-    var liveGroupParticipantDisclosure: some View {
-        DisclosureGroup(isExpanded: binding(\.setup.isGroupParticipantsExpanded)) {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(model.dependencies.liveGroupStore.participants) { participant in
-                    HStack(spacing: 10) {
-                        Text(participant.initials)
-                            .font(.caption.weight(.black))
-                            .foregroundStyle(.white)
-                            .frame(width: 28, height: 28)
-                            .background(Circle().fill(participant.isCurrentUser ? Color.orange : Color.blue))
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(participant.isCurrentUser ? "You" : participant.displayName)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text(model.setup.groupParticipantStatus(participant))
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer(minLength: 8)
-                    }
-                }
-            }
-            .padding(.top, 8)
-        } label: {
-            Text(model.dependencies.liveGroupStore.participants.isEmpty ? "Participants" : "Participants (\(model.dependencies.liveGroupStore.participants.count))")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-        }
-        .tint(.secondary)
+        LiveGroupLobbyView(
+            store: model.dependencies.liveGroupStore,
+            intent: model.setup.plannedIntent,
+            isSubmittingInvite: $isGroupInviteSubmitting
+        )
     }
 
     func setupOptionButton(
