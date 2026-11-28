@@ -223,21 +223,24 @@ nonisolated enum LoopPlanningRanking {
                 let crossingA = qa?.mappedCrossings ?? Int.max, crossingB = qb?.mappedCrossings ?? Int.max
                 if crossingA != crossingB { return crossingA < crossingB }
             }
-            let pathsA = min(4, Int(floor(max(0, min(1, qa?.pathFraction ?? 0)) * 5))), pathsB = min(4, Int(floor(max(0, min(1, qb?.pathFraction ?? 0)) * 5)))
-            if pathsA != pathsB { return pathsA > pathsB }
-            let scenicA = ((qa?.trailRouterGreenScore ?? 0) * 100).rounded(), scenicB = ((qb?.trailRouterGreenScore ?? 0) * 100).rounded()
-            if scenicA != scenicB { return scenicA > scenicB }
-            func namedRun(_ route: LoopPlanningCandidate) -> Double {
-                guard route.provenance?.provider == "trailrouter", let value = route.quality?.namedRunPathFraction,
-                      value.isFinite, (0...1).contains(value) else { return 0 }
-                return (value * 100).rounded()
+            func basisPoints(_ value: Double?) -> Int {
+                guard let value, value.isFinite else { return 0 }
+                return Int((max(0, min(1, value)) * 10000).rounded())
             }
-            let namedA = namedRun(a.0), namedB = namedRun(b.0)
-            if namedA != namedB { return namedA > namedB }
+            func utility(_ route: LoopPlanningCandidate, repetition: Double) -> Int {
+                let provider = route.provenance?.provider == "trailrouter"
+                return 4 * basisPoints(route.quality?.pathFraction)
+                    + 4 * basisPoints(provider ? route.quality?.trailRouterGreenScore : nil)
+                    + 3 * basisPoints(provider ? route.quality?.namedRunPathFraction : nil)
+                    - 4 * basisPoints(repetition) - basisPoints(abs(route.deviationFraction))
+            }
+            let utilityA = utility(a.0, repetition: a.2), utilityB = utility(b.0, repetition: b.2)
+            if utilityA != utilityB { return utilityA > utilityB }
             let rankA = recommendationRank(a.0), rankB = recommendationRank(b.0)
             if rankA != rankB { return rankA < rankB }
-            if a.2 != b.2 { return a.2 < b.2 }
-            return abs(a.0.deviationFraction) < abs(b.0.deviationFraction)
+            let repetitionA = basisPoints(a.2), repetitionB = basisPoints(b.2)
+            if repetitionA != repetitionB { return repetitionA < repetitionB }
+            return basisPoints(abs(a.0.deviationFraction)) < basisPoints(abs(b.0.deviationFraction))
         }
         var selected: [(LoopPlanningCandidate, Set<String>, Double)] = []
         for candidate in scored {
