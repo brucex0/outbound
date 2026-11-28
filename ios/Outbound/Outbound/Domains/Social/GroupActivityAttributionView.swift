@@ -66,12 +66,7 @@ struct GroupActivityAttributionView: View {
             Task {
                 do {
                     let detail = try await APIClient.shared.fetchActivityEvent(id: id)
-                    let event = ActivityEventDTO(id: detail.id, title: detail.title, activityType: detail.activityType,
-                        startsAt: detail.startsAt, endsAt: detail.endsAt, locationName: detail.locationName,
-                        latitude: detail.latitude, longitude: detail.longitude, paceNote: detail.paceNote,
-                        group: detail.group, creator: detail.creator, groups: detail.groups,
-                        compatibility: detail.compatibility, canParticipate: detail.canParticipate,
-                        currentUserGoing: detail.currentUserGoing, status: detail.status)
+                    let event = detail.activityEvent
                     if let destinationAction { destinationAction(.plannedActivity(event, entrySource: "activity_detail")) }
                     else { appNavigationStore.openSharedDestination(.plannedActivity(event, entrySource: "activity_detail")) }
                 } catch {
@@ -108,6 +103,7 @@ struct GroupActivityPresenceView: View {
     var onToggleLiveMap: (() -> Void)? = nil
     var onParticipantsLoaded: (([ActivityEventParticipantDTO]) -> Void)? = nil
     var onSelectParticipant: ((ActivityEventParticipantDTO) -> Void)? = nil
+    var onEventLoaded: ((ActivityEventDetailDTO) -> Void)? = nil
     @State private var participants: [ActivityEventParticipantDTO] = []
     @State private var isExpanded = false
     @State private var hasTrackedPresence = false
@@ -157,6 +153,7 @@ struct GroupActivityPresenceView: View {
                 do {
                     let detail = try await APIClient.shared.fetchActivityEvent(id: eventID)
                     participants = detail.participants ?? []
+                    onEventLoaded?(detail)
                     onParticipantsLoaded?(participants)
                     if !hasTrackedPresence {
                         hasTrackedPresence = true

@@ -11,7 +11,7 @@ struct LiveGroupDirectInviteView: View {
     @State private var stoppedHere = false
     @State private var toast: String?
 
-    private var hasActiveRun: Bool { store.activeSession?.isActive == true }
+    private var hasActiveRun: Bool { store.hasOpenRoom }
 
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
@@ -24,14 +24,28 @@ struct LiveGroupDirectInviteView: View {
                     : String(localized: "run_together.invite_only", defaultValue: "You’re not sharing your location with this run. You can still share its invitation."))
                     .outboundTextStyle(.supporting)
                     .foregroundStyle(.secondary)
-                LiveGroupParticipantRoster(participants: store.participants)
-                if store.isSharing {
+                if let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
+                    GroupActivityPresenceView(eventID: eventID, title: store.displayTitle, onEventLoaded: store.refreshEventMetadata)
+                } else {
+                    LiveGroupParticipantRoster(participants: store.participants)
+                }
+                if !store.isSharing, let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
+                    Button(String(localized: "record.group.event.share", defaultValue: "Share live map with attendees")) {
+                        Task { await store.joinActivityEvent(eventID) }
+                    }
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+                    .frame(minHeight: 44)
+                    .disabled(store.isJoining)
+                }
+                if store.isSharing || store.canManageRoom || store.hasRoomMembership {
                     Button(role: .destructive) {
                         stoppedHere = true
                         canRetry = false
-                        store.stopFromManagementControl()
+                        if store.isDirectInviteEvent && store.canManageRoom { store.end() }
+                        else if store.isDirectInviteEvent { store.leaveRoom() }
+                        else { store.leave() }
                     } label: {
-                        Text(store.activeSession?.isCreatedByCurrentUser == true
+                        Text(store.canManageRoom
                             ? String(localized: "run_together.end", defaultValue: "End live map for everyone")
                             : String(localized: "run_together.leave", defaultValue: "Leave run"))
                     }
@@ -105,8 +119,8 @@ struct LiveGroupDirectInviteView: View {
             await attemptTracking.value
             // The returned invitation belongs to this operation. A concurrent
             // finish/end cannot turn an unrelated active run into success.
-            guard let presentation, store.isSharing,
-                  store.activeSession?.canonicalInviteURL == presentation.url else {
+            guard let presentation, store.hasOpenRoom,
+                  store.currentInvitationURL == presentation.url else {
                 canRetry = !hasActiveRun && !stoppedHere
                 return
             }
@@ -126,7 +140,7 @@ struct LiveGroupInviteContent: View {
 
     var body: some View {
         VStack(spacing: OutboundSpacing.standard) {
-            if store.activeSession?.isActive == true,
+            if store.hasOpenRoom,
                let presentation = store.invitePresentation(intent: intent) {
                 Text(String(localized: "run_together.scan_help", defaultValue: "Friends can scan this code to review and join your run."))
                     .outboundTextStyle(.supporting)
@@ -144,8 +158,8 @@ struct LiveGroupInviteContent: View {
                         await analyticsManager?.track(.init(.groupRunInviteShared, properties: [
                             .participantCountBucket: .string(ProductAnalyticsBucket.count(store.participants.count))
                         ]))
-                        guard store.activeSession?.isActive == true,
-                              store.activeSession?.canonicalInviteURL == presentation.url else { return }
+                        guard store.hasOpenRoom,
+                              store.currentInvitationURL == presentation.url else { return }
                         await SystemSharePresenter.present(activityItems: presentation.activityItems)
                     }
                 }

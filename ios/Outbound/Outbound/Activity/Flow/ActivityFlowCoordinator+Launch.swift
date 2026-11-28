@@ -67,7 +67,7 @@ extension ActivityFlowCoordinator {
     func toggleRecordingEventLiveMap() {
         self.track(.init(.groupActivityLocationSharingChanged, properties: [.selectionType: .string(self.isSharingRecordingEventLiveMap ? "off" : "on"), .result: .string("requested")]))
         if self.isSharingRecordingEventLiveMap {
-            self.dependencies.liveGroupStore.stopFromManagementControl()
+            self.dependencies.liveGroupStore.leave()
         } else if let event = (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent {
             Task {
                 self.track(.init(.groupRunJoinAttempted))

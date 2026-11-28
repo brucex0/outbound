@@ -134,6 +134,7 @@ struct SocialConnectionMutationDTO: Codable, Sendable {
     let id: String?
     let status: String?
     let ok: Bool?
+    var activityEventId: String? = nil
 }
 
 struct TogetherGroupDTO: Codable, Identifiable, Sendable {
@@ -173,6 +174,9 @@ struct TogetherCompatibilityDTO: Codable, Sendable {
 }
 
 struct ActivityEventDTO: Codable, Identifiable, Sendable {
+    var kind: String? = nil
+    var closedAt: Date? = nil
+    var capabilities: ActivityEventCapabilitiesDTO? = nil
     let id: String
 
     var meetupCoordinate: CLLocationCoordinate2D? {
@@ -207,8 +211,24 @@ struct ActivityEventDTO: Codable, Identifiable, Sendable {
     var currentUserAttendanceMode: String? = nil
 }
 
+struct ActivityEventCapabilitiesDTO: Codable, Sendable, Hashable {
+    let canInvite: Bool
+    let canClose: Bool
+    let mapJoin: Bool
+    let directInvite: Bool
+}
+
 extension SessionIntent {
+    func addingEventContext(_ event: ActivityEventDTO, attendanceMode: String? = nil) -> SessionIntent {
+        var result = self
+        result.activityEvent = ActivityEventLaunchContext(id: event.id, title: event.title,
+            role: event.currentUserRole ?? "participant", attendanceMode: attendanceMode ?? event.currentUserAttendanceMode,
+            organizerName: event.creator.displayName)
+        return result
+    }
+
     func paired(with event: ActivityEventDTO, attendanceMode: String? = nil) -> SessionIntent {
+        if event.kind == "adhoc" { return addingEventContext(event, attendanceMode: attendanceMode) }
         let eventDuration = event.endsAt.map { max(60, Int($0.timeIntervalSince(event.startsAt).rounded())) }
         let eventDetail = eventDuration.map { duration in
             String(
@@ -262,6 +282,10 @@ struct ActivityEventRecurrenceDTO: Codable, Sendable {
 }
 
 struct ActivityEventDetailDTO: Codable, Identifiable, Sendable {
+    var createdForAdhocRequest: Bool? = nil
+    var kind: String? = nil
+    var closedAt: Date? = nil
+    var capabilities: ActivityEventCapabilitiesDTO? = nil
     let id: String
     var seriesId: String? = nil
     var recurrence: ActivityEventRecurrenceDTO? = nil
@@ -300,6 +324,24 @@ struct ActivityEventDetailDTO: Codable, Identifiable, Sendable {
     var pendingInvitations: [ActivityEventPendingInvitationDTO]? = nil
     var currentUserRole: String? = nil
     var currentUserCanCancel: Bool? = nil
+}
+
+extension ActivityEventDetailDTO {
+    var activityEventContext: ActivityEventLaunchContext {
+        ActivityEventLaunchContext(id: id, title: title, role: currentUserRole ?? "participant",
+            attendanceMode: currentUserAttendanceMode, organizerName: creator.displayName)
+    }
+    var activityEvent: ActivityEventDTO {
+        ActivityEventDTO(kind: kind, closedAt: closedAt, capabilities: capabilities,
+            id: id, title: title, activityType: activityType, startsAt: startsAt, endsAt: endsAt,
+            locationName: locationName, latitude: latitude, longitude: longitude, paceNote: paceNote,
+            group: group, creator: creator, groups: groups, compatibility: compatibility, source: source,
+            attendeeCount: attendeeCount, attendeePreview: attendeePreview, canParticipate: canParticipate,
+            startedCount: startedCount, currentUserGoing: currentUserGoing, status: status,
+            participationMode: participationMode, currentUserRole: currentUserRole,
+            currentUserCanCancel: currentUserCanCancel, currentUserOutcome: currentUserOutcome,
+            currentUserAttendanceMode: currentUserAttendanceMode)
+    }
 }
 
 struct ActivityEventPendingInvitationDTO: Codable, Identifiable, Sendable {

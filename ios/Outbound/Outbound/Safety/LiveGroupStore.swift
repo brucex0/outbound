@@ -10,7 +10,7 @@ struct LiveGroupInvitation: Identifiable {
 
 struct LiveGroupSession: Identifiable, Hashable {
     let id: String
-    let activityEventId: String?
+    let activityEventId: String
     let creatorUserId: String
     let currentUserId: String
     let title: String?
@@ -19,12 +19,9 @@ struct LiveGroupSession: Identifiable, Hashable {
     let expiresAt: Date
     var endedAt: Date?
     var status: String
-    var inviteToken: String?
-    var inviteURL: URL?
-
-    var canonicalInviteURL: URL? {
-        inviteURL.flatMap { PlainstrideLinks.canonicalLiveGroupInvitation(from: $0) }
-    }
+    var eventKind: String = "scheduled"
+    var canClose: Bool = false
+    var directInvite: Bool = false
 
     var isActive: Bool {
         endedAt == nil && status == "active" && expiresAt > Date()
@@ -32,10 +29,6 @@ struct LiveGroupSession: Identifiable, Hashable {
 
     var isCreatedByCurrentUser: Bool {
         creatorUserId == currentUserId
-    }
-
-    var isLinkedToActivityEvent: Bool {
-        activityEventId != nil
     }
 
     var displayTitle: String {
@@ -142,6 +135,10 @@ struct LiveGroupStartPresentation: Identifiable, Hashable {
 @MainActor
 final class LiveGroupStore: ObservableObject {
     @Published var pendingInvitation: LiveGroupInvitation?
+    @Published private(set) var currentEvent: ActivityEventDetailDTO?
+    @Published private(set) var currentInvitationURL: URL?
+    @Published private(set) var roomClosed = false
+    @Published private(set) var hasRoomMembership = false
     @Published private(set) var activeSession: LiveGroupSession?
     @Published private(set) var participants: [LiveGroupParticipant] = []
     @Published private(set) var lastErrorMessage: String?
@@ -157,6 +154,7 @@ final class LiveGroupStore: ObservableObject {
     private var realtime: AblySessionTransport?
     private var realtimeSessionID: String?
     private var sharingRevision = 0
+    private var hasLocationConsent = false
     private var lastCheckpointAt: Date?
     private var isRefreshingRoster = false
 #if DEBUG
@@ -168,7 +166,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     var isSharing: Bool {
-        guard activeSession?.isActive == true else { return false }
+        guard hasLocationConsent, activeSession?.isActive == true else { return false }
 #if DEBUG
         if isDebugTestGroupRun { return true }
 #endif
@@ -191,7 +189,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     var displayTitle: String {
-        activeSession?.displayTitle ?? String(localized: "record.group.title", defaultValue: "Group run")
+        currentEvent?.title ?? activeSession?.displayTitle ?? String(localized: "record.group.title", defaultValue: "Group run")
     }
 
     func consumePendingInvitation(id: UUID) {
@@ -200,26 +198,47 @@ final class LiveGroupStore: ObservableObject {
         pendingInvitation = nil
     }
 
+    var isDirectInviteEvent: Bool {
+        currentEvent?.capabilities?.directInvite ?? activeSession?.directInvite ?? false
+    }
+
+    var hasOpenRoom: Bool {
+        !roomClosed && (currentEvent.map { $0.closedAt == nil && $0.status != "cancelled" && ($0.kind != "adhoc" || ($0.endsAt ?? .distantFuture) > Date()) } ?? (activeSession?.isActive == true))
+    }
+
+    func refreshEventMetadata(_ event: ActivityEventDetailDTO) {
+        guard currentEvent?.id == event.id || activeSession?.activityEventId == event.id else { return }
+        currentEvent = event
+        hasRoomMembership = event.currentUserGoing
+        if event.closedAt != nil || event.status == "cancelled" {
+            roomClosed = true
+            currentInvitationURL = nil
+            markCurrentUserInactive(status: "left")
+            ActivityFlowStore.shared.clearEventSelection(for: event.id)
+        } else if event.kind == "adhoc", !event.currentUserGoing || event.currentUserOutcome != nil {
+            ActivityFlowStore.shared.clearEventSelection(for: event.id)
+        }
+    }
+
+    var selectedRoomEvent: ActivityEventDTO? {
+        guard hasOpenRoom, hasRoomMembership, let event = currentEvent,
+              event.currentUserGoing, event.currentUserOutcome == nil else { return nil }
+        return event.activityEvent
+    }
+
+    var canManageRoom: Bool {
+        !roomClosed && (currentEvent?.capabilities?.canClose ?? activeSession?.canClose ?? false)
+    }
+
     func invitePresentation(intent: SessionIntent?) -> LiveGroupStartPresentation? {
-        guard let session = activeSession, let inviteURL = session.canonicalInviteURL else { return nil }
-        return LiveGroupStartPresentation(
-            url: inviteURL,
-            message: shareMessage(url: inviteURL, intent: intent, title: session.displayTitle)
-        )
+        guard hasOpenRoom, let url = currentInvitationURL else { return nil }
+        return LiveGroupStartPresentation(url: url, message: shareMessage(url: url, intent: intent, title: displayTitle))
     }
 
     func createGroup(intent: SessionIntent?) async -> LiveGroupStartPresentation? {
         guard !isCreating, !isJoining else { return nil }
-        guard !isSharing else {
-            if let inviteURL = activeSession?.canonicalInviteURL {
-                return LiveGroupStartPresentation(
-                    url: inviteURL,
-                    message: shareMessage(url: inviteURL, intent: intent, title: activeSession?.displayTitle)
-                )
-            }
-            return nil
-        }
-
+        if let existing = invitePresentation(intent: intent) { return existing }
+        guard !isSharing else { return nil }
 #if DEBUG
         isDebugTestGroupRun = false
 #endif
@@ -228,74 +247,84 @@ final class LiveGroupStore: ObservableObject {
         isCreating = true
         lastErrorMessage = nil
         defer { isCreating = false }
-
         do {
-            let response = try await api.createLiveGroupRun(
-                LiveGroupCreateRequest(
-                    title: intent?.title ?? String(localized: "run_together.title", defaultValue: "Run together now"),
-                    sport: intent?.sport.rawValue,
-                    expiresInSeconds: 4 * 60 * 60
-                )
-            )
+            let service = ActivityEventRoomService(api: api)
+            let event = try await service.ensureAdhoc(intent: intent)
+            let url = try await service.invitation(eventID: event.id)
+            guard revision == sharingRevision else { return nil }
+            if activeSession?.activityEventId != event.id { stopLocalState(markEnded: false) }
+            currentEvent = event
+            hasRoomMembership = event.currentUserGoing
+            currentInvitationURL = url
+            roomClosed = false
+            if event.createdForAdhocRequest != true {
+                // Reopening an existing room never silently restores consent.
+                if event.currentUserGoing && event.currentUserOutcome == nil { selectEventForPersonalRecording(event) }
+                return invitePresentation(intent: intent)
+            }
+            // This explicit host action arms live-map consent. Event creation by
+            // itself and RSVP/default selection do not call the transport join.
+            let response = try await api.joinLiveGroupRun(activityEventID: event.id)
             guard revision == sharingRevision else {
-                _ = try await api.endLiveGroupRun(sessionID: response.id)
+                _ = try await api.leaveLiveGroupRun(sessionID: response.id)
                 return nil
             }
+            hasLocationConsent = true
             apply(response)
+            selectEventForPersonalRecording(event)
             connectRealtime(sessionID: response.id)
-            guard let responseURL = response.inviteURL else {
-                ActivityDiagnosticLog.error(.sync, "Group invitation unavailable operation=create error=missing_invite_url")
-                return nil
-            }
-            guard let inviteURL = PlainstrideLinks.canonicalLiveGroupInvitation(from: responseURL) else { return nil }
-            return LiveGroupStartPresentation(
-                url: inviteURL,
-                message: shareMessage(url: inviteURL, intent: intent, title: response.title)
-            )
+            return invitePresentation(intent: intent)
         } catch {
             guard revision == sharingRevision else { return nil }
             if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return nil }
-            ActivityDiagnosticLog.error(.sync, "Group create failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            ActivityDiagnosticLog.error(.sync, "Activity event host failed error=\(ActivityDiagnosticLog.errorCategory(error))")
             lastErrorMessage = String(localized: "run_together.error", defaultValue: "Group sharing is unavailable. Please try again.")
-            activeSession = nil
-            participants = []
             return nil
         }
     }
 
+    private func selectEventForPersonalRecording(_ event: ActivityEventDetailDTO) {
+        guard event.kind == "adhoc" else { return }
+        ActivityFlowStore.shared.coordinator?.attachActivityEventIfRecording(event.activityEventContext)
+        ActivityFlowStore.shared.rememberLocationSharingChoice(for: event.id)
+        ActivityFlowStore.shared.setJoined(event.activityEvent, joined: true, entrySource: "run_together")
+        Task { await ActivityFlowStore.shared.coordinator?.dependencies.socialStore.refresh() }
+    }
+
     @discardableResult
     func joinGroup(invite: String) async -> Bool {
-        // Membership and live-location consent are explicit. Never replace another
-        // active session, including an event-linked map, on an incoming invite.
         guard !isSharing, !isCreating, !isJoining else { return false }
         let trimmed = invite.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-
 #if DEBUG
-        if isDebugTestGroupRun {
-            isDebugTestGroupRun = false
-            stopLocalState(markEnded: true)
-        }
+        isDebugTestGroupRun = false
 #endif
         sharingRevision += 1
         let revision = sharingRevision
         isJoining = true
         lastErrorMessage = nil
         defer { isJoining = false }
-
         do {
-            let response = try await api.joinLiveGroupRun(LiveGroupJoinRequest(invite: trimmed))
+            let event = try await ActivityEventRoomService(api: api).accept(invite: trimmed)
+            guard revision == sharingRevision else { return false }
+            let response = try await api.joinLiveGroupRun(activityEventID: event.id)
             guard revision == sharingRevision else {
                 _ = try await api.leaveLiveGroupRun(sessionID: response.id)
                 return false
             }
+            currentEvent = event
+            hasRoomMembership = true
+            currentInvitationURL = nil // Only organizers issue invitation URLs.
+            roomClosed = false
+            hasLocationConsent = true
             apply(response)
+            selectEventForPersonalRecording(event)
             connectRealtime(sessionID: response.id)
-            return isSharing && activeSession?.id == response.id
+            return isSharing && activeSession?.activityEventId == event.id
         } catch {
             guard revision == sharingRevision else { return false }
             if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return false }
-            ActivityDiagnosticLog.error(.sync, "Group join failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            ActivityDiagnosticLog.error(.sync, "Activity invitation join failed error=\(ActivityDiagnosticLog.errorCategory(error))")
             lastErrorMessage = String(localized: "run_together.join_error", defaultValue: "Could not join this run. Check the invite and try again.")
             return false
         }
@@ -324,12 +353,22 @@ final class LiveGroupStore: ObservableObject {
         }
 #endif
         isJoining = true
+        let revision = sharingRevision
         defer { isJoining = false }
         do {
             let response = try await api.fetchLiveGroupRun(sessionID: sessionID)
-            guard activeSession == nil else { return }
+            guard activeSession == nil, revision == sharingRevision else { return }
             guard response.status == "active", response.endedAt == nil, response.expiresAt > Date(),
                   response.participants.contains(where: { $0.userId == response.currentUserId && ($0.status == "active" || $0.status == "stale") }) else { return }
+            let restoredEvent = try await api.fetchActivityEvent(id: response.activityEventId)
+            let restoredURL = restoredEvent.capabilities?.canInvite == true
+                ? try await ActivityEventRoomService(api: api).invitation(eventID: response.activityEventId) : nil
+            guard activeSession == nil, revision == sharingRevision else { return }
+            currentEvent = restoredEvent
+            hasRoomMembership = restoredEvent.currentUserGoing
+            roomClosed = restoredEvent.closedAt != nil
+            currentInvitationURL = restoredURL
+            hasLocationConsent = true
             apply(response)
             connectRealtime(sessionID: response.id)
             ActivityDiagnosticLog.notice(.recovery, "Live group recovery completed")
@@ -349,15 +388,23 @@ final class LiveGroupStore: ObservableObject {
         defer { isJoining = false }
 
         do {
+            let event = try await ActivityEventRoomService(api: api).eventForMapOptIn(eventID: activityEventID)
             let response = try await api.joinLiveGroupRun(activityEventID: activityEventID)
             guard revision == sharingRevision else {
                 // Finish won while consent was being enabled; undo only our membership.
                 _ = try await api.leaveLiveGroupRun(sessionID: response.id)
                 return
             }
+            if currentEvent?.id != event.id { currentInvitationURL = nil }
+            currentEvent = event
+            hasRoomMembership = true
+            roomClosed = false
+            hasLocationConsent = true
             apply(response)
+            selectEventForPersonalRecording(event)
             connectRealtime(sessionID: response.id)
         } catch {
+            if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return }
             ActivityDiagnosticLog.error(.persistence, "Event live map join failed error=\(ActivityDiagnosticLog.errorCategory(error))")
             lastErrorMessage = String(localized: "group.activity.live_error", table: "GroupActivity")
         }
@@ -373,7 +420,7 @@ final class LiveGroupStore: ObservableObject {
                 centeredAt: CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude),
                 timestamp: snapshot.recordedAt,
                 distanceMeters: snapshot.distanceMeters,
-                includesRemoteAttendee: session.isLinkedToActivityEvent
+                includesRemoteAttendee: session.eventKind != "adhoc"
             )
             return false
         }
@@ -454,6 +501,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     private func markCurrentUserInactive(status: String) {
+        hasLocationConsent = false
         sharingRevision += 1
         updateTask?.cancel()
         updateTask = nil
@@ -471,12 +519,24 @@ final class LiveGroupStore: ObservableObject {
         // Retain the roster; local consent is not the group's lifetime.
     }
 
-    func stopFromManagementControl() {
-        guard let session = activeSession else { return }
-        if session.isCreatedByCurrentUser && !session.isLinkedToActivityEvent {
-            end()
-        } else {
-            leave()
+    func leaveRoom() {
+        guard isDirectInviteEvent, let eventID = currentEvent?.id ?? activeSession?.activityEventId else { leave(); return }
+        hasRoomMembership = false
+        ActivityFlowStore.shared.clearEventSelection(for: eventID)
+        markCurrentUserInactive(status: "left")
+        Task { [api] in
+            do {
+                _ = try await api.leaveActivityEvent(id: eventID)
+                guard currentEvent?.id == eventID else { return }
+                trackRoomOperation("leave", result: "success")
+            }
+            catch {
+                guard currentEvent?.id == eventID, !Task.isCancelled else { return }
+                trackRoomOperation("leave", result: "failure")
+                ActivityDiagnosticLog.error(.sync, "Activity event leave failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                lastErrorMessage = String(localized: "run_together.error", defaultValue: "Group sharing is unavailable. Please try again.")
+                hasRoomMembership = true // Keep the explicit Leave action available for retry.
+            }
         }
     }
 
@@ -505,7 +565,11 @@ final class LiveGroupStore: ObservableObject {
     }
 
     func end() {
-        guard let sessionID = activeSession?.id else { return }
+        guard let eventID = currentEvent?.id ?? activeSession?.activityEventId else { return }
+        sharingRevision += 1
+        ActivityFlowStore.shared.clearEventSelection(for: eventID)
+        hasRoomMembership = false
+        roomClosed = true
 #if DEBUG
         if isDebugTestGroupRun {
             isDebugTestGroupRun = false
@@ -515,8 +579,26 @@ final class LiveGroupStore: ObservableObject {
 #endif
         stopLocalState(markEnded: true)
         Task { [api] in
-            _ = try? await api.endLiveGroupRun(sessionID: sessionID)
+            do {
+                _ = try await api.closeActivityEvent(id: eventID)
+                guard currentEvent?.id == eventID else { return }
+                currentInvitationURL = nil
+                trackRoomOperation("close", result: "success")
+            }
+            catch {
+                guard currentEvent?.id == eventID, !Task.isCancelled else { return }
+                trackRoomOperation("close", result: "failure")
+                ActivityDiagnosticLog.error(.sync, "Activity event close failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                lastErrorMessage = String(localized: "run_together.error", defaultValue: "Group sharing is unavailable. Please try again.")
+                roomClosed = false // Keep management available for explicit retry.
+            }
         }
+    }
+
+    private func trackRoomOperation(_ operation: String, result: String) {
+        ActivityFlowStore.shared.coordinator?.track(.init(.featureExposed, properties: [
+            .feature: .string("run_together_\(operation)"), .result: .string(result)
+        ]))
     }
 
     private func connectRealtime(sessionID: String) {
@@ -544,7 +626,7 @@ final class LiveGroupStore: ObservableObject {
         pollingTask?.cancel()
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, self.activeSession?.id == sessionID, self.isSharing else { return }
+                guard let self, self.activeSession?.id == sessionID, self.hasOpenRoom else { return }
                 await self.refreshRoster(sessionID: sessionID)
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
@@ -558,7 +640,7 @@ final class LiveGroupStore: ObservableObject {
         let revision = sharingRevision
         do {
             let response = try await api.fetchLiveGroupRun(sessionID: sessionID)
-            guard activeSession?.id == sessionID, isSharing, revision == sharingRevision else { return }
+            guard activeSession?.id == sessionID, revision == sharingRevision else { return }
             apply(response)
         } catch {
             if Task.isCancelled { return }
@@ -595,6 +677,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     private func stopLocalState(markEnded: Bool) {
+        hasLocationConsent = false
         updateTask?.cancel()
         pollingTask?.cancel()
         realtime?.close()
@@ -640,9 +723,10 @@ final class LiveGroupStore: ObservableObject {
         let sessionID = "debug-test-group-run"
         let currentUserID = "debug-current-runner"
         isDebugTestGroupRun = true
+        hasLocationConsent = true
         activeSession = LiveGroupSession(
             id: sessionID,
-            activityEventId: activityEventID,
+            activityEventId: activityEventID ?? "debug-adhoc-event",
             creatorUserId: currentUserID,
             currentUserId: currentUserID,
             title: "Test group run",
@@ -651,8 +735,8 @@ final class LiveGroupStore: ObservableObject {
             expiresAt: now.addingTimeInterval(4 * 60 * 60),
             endedAt: nil,
             status: "active",
-            inviteToken: nil,
-            inviteURL: nil
+            eventKind: activityEventID == nil ? "adhoc" : "scheduled",
+            canClose: true, directInvite: activityEventID == nil
         )
         participants = Self.debugParticipants(
             centeredAt: origin,
@@ -709,9 +793,11 @@ final class LiveGroupStore: ObservableObject {
     }
 
     private func apply(_ response: LiveGroupSessionResponse) {
-        if let inviteURL = response.inviteURL,
-           PlainstrideLinks.canonicalLiveGroupInvitation(from: inviteURL) == nil {
-            ActivityDiagnosticLog.error(.sync, "Group invitation unavailable operation=apply_response error=invalid_invite_url")
+        if currentEvent?.id != response.activityEventId {
+            currentEvent = nil
+            currentInvitationURL = nil
+            roomClosed = false
+            hasRoomMembership = false
         }
         activeSession = LiveGroupSession(
             id: response.id,
@@ -724,12 +810,16 @@ final class LiveGroupStore: ObservableObject {
             expiresAt: response.expiresAt,
             endedAt: response.endedAt,
             status: response.status,
-            inviteToken: response.inviteToken ?? activeSession?.inviteToken,
-            inviteURL: response.inviteURL ?? activeSession?.inviteURL
+            eventKind: response.activityEventKind,
+            canClose: response.capabilities.canClose,
+            directInvite: response.capabilities.directInvite
         )
         participants = response.participants
             .map { incoming in
                 let next = Self.participant(incoming, currentUserID: response.currentUserId)
+                if next.isCurrentUser, !hasLocationConsent,
+                   let old = participants.first(where: { $0.isCurrentUser }),
+                   old.status == "left" || old.status == "finished" { return old }
                 // A recovery checkpoint must not move a live pin backwards. Lifecycle status stays server-owned.
                 guard next.status == "active" || next.status == "stale",
                       let old = participants.first(where: { $0.id == next.id }),
@@ -741,8 +831,11 @@ final class LiveGroupStore: ObservableObject {
             }
         // Membership history is the lobby's source of truth. Map visibility is
         // a separate projection (`visibleParticipants`), never a roster filter.
+        if response.eventClosedAt != nil {
+            roomClosed = true; currentInvitationURL = nil; hasLocationConsent = false
+            ActivityFlowStore.shared.clearEventSelection(for: response.activityEventId)
+        }
         if !isSharing {
-            pollingTask?.cancel()
             realtime?.close()
             realtime = nil
             realtimeSessionID = nil

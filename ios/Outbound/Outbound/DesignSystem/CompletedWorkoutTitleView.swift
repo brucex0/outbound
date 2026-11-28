@@ -35,7 +35,7 @@ struct CompletedWorkoutTitleView: View {
 
 extension SavedActivity {
     var completedWorkoutDisplayContext: CompletedWorkoutDisplayContext? {
-        guard activityEventID == nil, followedRoute == nil else { return nil }
+        guard followedRoute == nil else { return nil }
         return performedWorkoutReference?.displayContext
     }
 

@@ -2251,7 +2251,7 @@ struct ActivityEventDetailView: View {
 
     private func toggleActivityLiveMapSharing() {
         if isSharingLiveMapForThisActivity {
-            liveGroupStore.stopFromManagementControl()
+            liveGroupStore.leave()
             return
         }
 

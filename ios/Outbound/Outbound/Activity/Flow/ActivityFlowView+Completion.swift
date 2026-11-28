@@ -70,7 +70,7 @@ extension ActivityFlowView {
 
     private var completedWorkoutContext: CompletedWorkoutDisplayContext? {
         guard let intent = model.activeIntent ?? model.setup.plannedIntent,
-              intent.activityEvent == nil, intent.preparedRoute == nil else { return nil }
+              intent.preparedRoute == nil else { return nil }
         return intent.workoutReference?.performedWorkoutReference?.displayContext
     }
 

@@ -51,8 +51,8 @@ extension ActivityFlowView {
     }
 
     var showsSpontaneousGroupChip: Bool {
-        model.dependencies.liveGroupStore.isSharing
-            && model.dependencies.liveGroupStore.activeSession?.isLinkedToActivityEvent == false
+        model.dependencies.liveGroupStore.hasOpenRoom
+            && model.dependencies.liveGroupStore.isDirectInviteEvent
     }
 
     var spontaneousGroupChip: some View {
@@ -64,7 +64,7 @@ extension ActivityFlowView {
         } label: {
             Label(
                 String(format: String(localized: "run_together.chip", defaultValue: "Running together · %@"),
-                    model.dependencies.liveGroupStore.activeParticipantCount.formatted()),
+                    (model.dependencies.liveGroupStore.currentEvent?.attendeeCount ?? model.dependencies.liveGroupStore.activeParticipantCount).formatted()),
                 systemImage: "person.2.fill"
             )
             .outboundTextStyle(.compactButton)

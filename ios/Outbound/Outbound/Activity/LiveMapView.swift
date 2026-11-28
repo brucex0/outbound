@@ -214,7 +214,7 @@ struct LiveMapView: View {
     private func toggleEventLiveMap() {
         track(.init(.groupActivityLocationSharingChanged, properties: [.selectionType: .string(isSharingEventLiveMap ? "off" : "on"), .result: .string("requested")]))
         if isSharingEventLiveMap {
-            liveGroupStore.stopFromManagementControl()
+            liveGroupStore.leave()
         } else if let event = intent?.activityEvent {
             Task {
                 track(.init(.groupRunJoinAttempted))
@@ -259,7 +259,7 @@ struct LiveMapView: View {
                         }
                     },
                     onStop: {
-                        liveGroupStore.stopFromManagementControl()
+                        liveGroupStore.leave()
                     }
                 )
                 .padding(.horizontal, 16)

@@ -43,6 +43,7 @@ extension ActivityFlowCoordinator {
     }
 
     func savedActivityTitle(for savedActivityType: ActivityType) -> String? {
+        if let intent = self.activeIntent, intent.workoutReference != nil { return intent.title }
         // Event titles must win over the generic running fallback. The
         // fallback used to turn a run whose live title was correct into e.g.
         // “Monday evening run” when it was saved.

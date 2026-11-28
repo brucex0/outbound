@@ -1317,7 +1317,7 @@ private struct SimplifiedTodayView: View {
 
     private var activityEventToday: ActivityEventDTO? {
         socialStore.state.upcomingRuns.first {
-            guard !activityFlowStore.hasCompletedEvent($0.id), $0.currentUserOutcome == nil,
+            guard $0.kind != "adhoc", $0.closedAt == nil, !activityFlowStore.hasCompletedEvent($0.id), $0.currentUserOutcome == nil,
                   ["scheduled", "active"].contains($0.status ?? "scheduled"),
                   $0.currentUserGoing == true || $0.canParticipate == true else { return false }
             return Calendar.current.isDateInToday($0.startsAt) || $0.status == "active"
@@ -1459,7 +1459,7 @@ private struct SimplifiedTodayView: View {
             .selectionType: .string(isSharingLiveMap(for: event) ? "off" : "on"), .result: .string("requested")
         ])) }
         if isSharingLiveMap(for: event) {
-            liveGroupStore.stopFromManagementControl()
+            liveGroupStore.leave()
             return
         }
 

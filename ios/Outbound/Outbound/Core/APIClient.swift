@@ -1124,12 +1124,16 @@ final class APIClient {
         try await post("/realtime/token", body: RealtimeTokenRequestDTO(kind: kind, sessionId: sessionID))
     }
 
-    func createLiveGroupRun(_ request: LiveGroupCreateRequest) async throws -> LiveGroupSessionResponse {
-        try await post("/live/group-runs", body: request)
+    func ensureAdhocActivityEvent(_ request: AdhocActivityEventRequest) async throws -> ActivityEventDetailDTO {
+        try await post("/social/activity-events/adhoc", body: request)
     }
 
-    func joinLiveGroupRun(_ request: LiveGroupJoinRequest) async throws -> LiveGroupSessionResponse {
-        try await post("/live/group-runs/join", body: request)
+    func activityEventInvitationContext(token: String) async throws -> ActivityEventInvitationContext {
+        try await get("/social/invitations/token/\(token)")
+    }
+
+    func closeActivityEvent(id: String) async throws -> SocialConnectionMutationDTO {
+        try await post("/social/activity-events/\(id)/close", body: EmptyBody())
     }
 
     func joinLiveGroupRun(activityEventID: String) async throws -> LiveGroupSessionResponse {
@@ -1155,9 +1159,7 @@ final class APIClient {
         try await post("/live/group-runs/\(sessionID)/participants/me/finish", body: EmptyBody())
     }
 
-    func endLiveGroupRun(sessionID: String) async throws -> LiveGroupSessionResponse {
-        try await post("/live/group-runs/\(sessionID)/end", body: EmptyBody())
-    }
+
 
     // MARK: - Helpers
 
@@ -3089,15 +3091,12 @@ struct SubscriptionReconciliationDTO: Decodable {
     let expiresAt: Date?
 }
 
-struct LiveGroupCreateRequest: Encodable {
-    let title: String?
-    let sport: String?
-    let expiresInSeconds: Int?
+struct AdhocActivityEventRequest: Encodable {
+    let title: String
+    let activityType: String
 }
 
-struct LiveGroupJoinRequest: Encodable {
-    let invite: String
-}
+struct ActivityEventInvitationContext: Decodable { let kind: String }
 
 struct LiveGroupLocationUpdateRequest: Encodable {
     let recordedAt: Date
@@ -3112,7 +3111,7 @@ struct LiveGroupLocationUpdateRequest: Encodable {
 
 struct LiveGroupSessionResponse: Decodable {
     let id: String
-    let activityEventId: String?
+    let activityEventId: String
     let status: String
     let title: String?
     let sport: String?
@@ -3121,8 +3120,9 @@ struct LiveGroupSessionResponse: Decodable {
     let startedAt: Date
     let expiresAt: Date
     let endedAt: Date?
-    let inviteToken: String?
-    let inviteURL: URL?
+    let activityEventKind: String
+    let eventClosedAt: Date?
+    let capabilities: ActivityEventCapabilitiesDTO
     let participants: [LiveGroupParticipantResponse]
 }
 

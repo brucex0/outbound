@@ -149,7 +149,7 @@ struct SocialConnectionQRScannerView: View {
     private func handlePayload(_ payload: String) {
         guard !isProcessing else { return }
         if let onGroupInvite {
-            guard let url = URL(string: payload), PlainstrideLinks.liveGroupToken(from: url) != nil else {
+            guard let url = URL(string: payload), PlainstrideLinks.activityEventToken(from: url) != nil else {
                 scannerMessage = String(localized: "run_together.invalid_code", defaultValue: "This isn’t a Plainstride run invitation.")
                 return
             }

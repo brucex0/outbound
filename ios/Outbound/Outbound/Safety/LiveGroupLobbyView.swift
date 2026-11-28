@@ -18,9 +18,9 @@ struct LiveGroupLobbyView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-            if let eventID { GroupActivityPresenceView(eventID: eventID) }
+            if let eventID { GroupActivityPresenceView(eventID: eventID, onEventLoaded: store.refreshEventMetadata) }
 
-            if store.isSharing {
+            if store.hasOpenRoom {
                 Text(store.displayTitle)
                     .outboundTextStyle(.sectionHeading)
                 Text(String(localized: "run_together.ready", defaultValue: "You’re ready. Close this and tap Start whenever you want to run."))
@@ -127,7 +127,15 @@ struct LiveGroupLobbyView: View {
     }
 
     @ViewBuilder private var managementActions: some View {
-        if store.activeSession?.isLinkedToActivityEvent != true {
+        if !store.isSharing, let eventID = eventID ?? store.activeSession?.activityEventId {
+            Button(String(localized: "record.group.event.share", defaultValue: "Share live map with attendees")) {
+                Task { await store.joinActivityEvent(eventID) }
+            }
+            .buttonStyle(OutboundButtonStyle(.secondary))
+            .frame(minHeight: 44)
+            .disabled(store.isJoining)
+        }
+        if store.currentInvitationURL != nil {
             Button(String(localized: "common.invite", defaultValue: "Invite")) {
                 showsQRCode = true
                 trackFeature("run_together_invite", result: "opened")
@@ -135,10 +143,12 @@ struct LiveGroupLobbyView: View {
             .buttonStyle(OutboundButtonStyle(.secondary))
             .frame(minHeight: 44)
         }
-        Button(role: .destructive) { store.stopFromManagementControl() } label: {
-            Text(store.activeSession?.isLinkedToActivityEvent == true
+        Button(role: .destructive) { if store.isDirectInviteEvent && store.canManageRoom { store.end() }
+                        else if store.isDirectInviteEvent { store.leaveRoom() }
+                        else { store.leave() } } label: {
+            Text(!store.isDirectInviteEvent
                 ? String(localized: "record.group.event.stop", defaultValue: "Stop sharing")
-                : (store.activeSession?.isCreatedByCurrentUser == true
+                : (store.canManageRoom
                     ? String(localized: "run_together.end", defaultValue: "End live map for everyone")
                     : String(localized: "run_together.leave", defaultValue: "Leave run")))
         }
@@ -173,7 +183,7 @@ struct LiveGroupLobbyView: View {
         } else {
             await analyticsManager?.track(.init(.groupRunCreateAttempted))
             _ = await store.createGroup(intent: intent)
-            if store.isSharing { await analyticsManager?.track(.init(.groupRunCreated, properties: [
+            if store.hasOpenRoom { await analyticsManager?.track(.init(.groupRunCreated, properties: [
                             .participantCountBucket: .string(ProductAnalyticsBucket.count(store.participants.count))
                         ])) }
         }

@@ -206,7 +206,7 @@ struct CameraHUDView: View {
 
             if liveGroupStore.isSharing {
                 Button {
-                    liveGroupStore.stopFromManagementControl()
+                    liveGroupStore.leave()
                 } label: {
                     Image(systemName: "person.2.fill")
                         .font(.title3)

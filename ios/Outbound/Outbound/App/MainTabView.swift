@@ -208,7 +208,7 @@ struct MainTabView: View {
         }
         .onChange(of: appNavigationStore.pendingActivityEvent?.id) { _, eventID in
             guard eventID != nil, let event = appNavigationStore.pendingActivityEvent else { return }
-            let baseIntent = appNavigationStore.pendingActivityEventStartImmediately
+            let baseIntent = appNavigationStore.pendingActivityEventStartImmediately && event.kind != "adhoc"
                 ? SessionIntent.freestyleRun : (personalTodayIntent ?? .freestyleRun)
             let intent = baseIntent.paired(
                 with: event,
@@ -524,7 +524,7 @@ struct MainTabView: View {
 
     private var joinedActivityEventToday: ActivityEventDTO? {
         socialStore.state.upcomingRuns.first { event in
-            guard event.currentUserGoing == true else { return false }
+            guard event.kind != "adhoc", event.closedAt == nil, event.currentUserGoing == true else { return false }
             return Calendar.current.isDateInToday(event.startsAt) || event.status == "active"
         }
     }

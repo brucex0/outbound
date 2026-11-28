@@ -489,7 +489,6 @@ struct OutboundApp: App {
     private func handleIncomingURL(_ url: URL) {
         if authStore.handleOpenURL(url) { return }
         guard PlainstrideLinks.groupInviteToken(from: url) != nil
-                || PlainstrideLinks.liveGroupToken(from: url) != nil
                 || PlainstrideLinks.activityEventToken(from: url) != nil
                 || PlainstrideLinks.connectionCode(from: url) != nil
                 || PlainstrideLinks.referralCode(from: url) != nil else { return }
@@ -514,11 +513,19 @@ struct OutboundApp: App {
         defer { isConsumingPendingInvite = false }
         if let token = PlainstrideLinks.groupInviteToken(from: url) {
             guard await groupStore.consumeInvite(token: token) else { return }
-        } else if let token = PlainstrideLinks.liveGroupToken(from: url) {
-            // Receiving an invitation never grants location-sharing consent.
-            liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: token)
         } else if let token = PlainstrideLinks.activityEventToken(from: url) {
-            guard await togetherStore.acceptActivityEventInvitation(token: token) else { return }
+            do {
+                let context = try await APIClient.shared.activityEventInvitationContext(token: token)
+                if context.kind == "adhoc" {
+                    // Opening/scanning only queues explicit consent.
+                    liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: token)
+                } else {
+                    guard await togetherStore.acceptActivityEventInvitation(token: token) else { return }
+                }
+            } catch {
+                ActivityDiagnosticLog.error(.sync, "Activity invitation context failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                return
+            }
         } else if let code = PlainstrideLinks.connectionCode(from: url) {
             let outcome = await togetherStore.previewConnectionLink(code: code)
             guard outcome.shouldClearPendingURL else { return }

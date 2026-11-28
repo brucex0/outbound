@@ -27,14 +27,26 @@ final class ActivityFlowStore: ObservableObject {
     }
     func selectedEventForStart(in events: [ActivityEventDTO]) -> ActivityEventLaunchContext? {
         guard let selected = selectedEvent, !hasCompletedEvent(selected.id),
-              events.contains(where: { event in
-                  event.id == selected.id && event.currentUserOutcome == nil
+              (events + (coordinator?.dependencies.liveGroupStore.selectedRoomEvent.map { [$0] } ?? [])).contains(where: { event in
+                  event.id == selected.id && event.closedAt == nil && event.currentUserOutcome == nil
+                    && (event.kind != "adhoc" || (event.endsAt ?? .distantPast) > Date())
                     && ["scheduled", "active"].contains(event.status ?? "scheduled")
                     && (event.currentUserGoing == true || event.canParticipate == true)
                     && (Calendar.current.isDateInToday(event.startsAt) || event.status == "active")
               }) else { return nil }
         return selected
     }
+    func clearEventSelection(for eventID: String) {
+        objectWillChange.send()
+        if selectedEvent?.id == eventID { UserDefaults.standard.removeObject(forKey: selectionKey) }
+        UserDefaults.standard.set(false, forKey: joinChoiceKey(eventID))
+        if let coordinator, coordinator.recorder.state == .idle,
+           var intent = coordinator.setup.plannedIntent, intent.activityEvent?.id == eventID {
+            intent.activityEvent = nil
+            coordinator.setup.plannedIntent = intent
+        }
+    }
+
     func hasCompletedEvent(_ id: String) -> Bool {
         (UserDefaults.standard.stringArray(forKey: completedKey) ?? []).contains(id)
     }
@@ -60,7 +72,7 @@ final class ActivityFlowStore: ObservableObject {
     }
 
     func consumeLocationSharingDefault(_ event: ActivityEventDTO) -> Bool {
-        guard !hasUnfinishedSession, selectedEvent?.id == event.id,
+        guard event.kind != "adhoc", !hasUnfinishedSession, selectedEvent?.id == event.id,
               !UserDefaults.standard.bool(forKey: shareDefaultKey(event.id)) else { return false }
         // Consume before the request so refreshes and later opt-outs cannot re-enable sharing.
         UserDefaults.standard.set(true, forKey: shareDefaultKey(event.id))
@@ -88,7 +100,7 @@ final class ActivityFlowStore: ObservableObject {
         if var intent = coordinator?.setup.plannedIntent {
             // A cancelled countdown may already have copied the selection into setup.
             // Clear that copy so unchecking really starts solo; start reapplies a checked event.
-            intent.activityEvent = nil
+            intent.activityEvent = joined && event.kind == "adhoc" ? context : nil
             coordinator?.setup.plannedIntent = intent
         }
         coordinator?.track(.init(.groupActivityRecordingSelectionChanged, properties: [
