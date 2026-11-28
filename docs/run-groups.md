@@ -317,6 +317,7 @@ The destructive cutover removes `/v1/circles`, legacy `/clubs`, `sourceCircleId`
 ### iOS
 
 - The iOS implementation uses one focused `GroupStore` and `GroupContracts` under `Domains/Social`; the old Circle store and contracts are deleted.
+- Cancelled iOS Group list, invitation, and detail reads retain their saved state without publishing an unavailable toast or `group_operation_failed` analytics. Real HTTP, network, and decoding failures still report safe diagnostics and the existing failure feedback; access-denial responses still remove unavailable joined detail.
 - Remove `.circle` from `SocialFeatureTab`; keep `.groups` as the only destination.
 - Render detail modules from the server's policy-specific payload, not client guesses based on member count or badges.
 - Weekly Theme, commitment, contribution, Cheer, post-activity, and account-scoped cache behavior use Group naming; Today contains no Group container card or primary-Group state.

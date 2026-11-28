@@ -83,6 +83,7 @@ final class GroupStore: ObservableObject {
     }
 
     func refresh() async {
+        guard !Task.isCancelled else { return }
         if isUITestSeedData {
             let fixture = Self.uiTestGroup(themeKey: uiTestThemeKey)
             groups = [fixture]
@@ -95,7 +96,7 @@ final class GroupStore: ObservableObject {
         defer { if generation == authGeneration { isLoading = false } }
         do {
             let response = try await api.fetchGroups()
-            guard generation == authGeneration, activeUserID == userID else { return }
+            guard generation == authGeneration, activeUserID == userID, !Task.isCancelled else { return }
             memberLimit = response.policy.memberLimit
             // GET /social/groups returns directory summaries. Preserve loaded
             // detail payloads instead of replacing members, theme, and activity
@@ -112,22 +113,26 @@ final class GroupStore: ObservableObject {
             errorMessage = nil
         } catch {
             guard generation == authGeneration else { return }
+            guard !Self.isCancelledRead(error) else { return }
             Self.logFailure(error, operation: "refresh mine groups")
             errorMessage = String(localized: "group.error.offline", defaultValue: "Your Group is temporarily unavailable. Showing saved information.")
         }
     }
 
     func refreshInvitations() async {
+        guard !Task.isCancelled else { return }
         if isUITestSeedData { invitations = []; errorMessage = nil; return }
         let generation = authGeneration
         guard activeUserID != nil else { return }
         do {
             let response = try await api.fetchGroupInvitations()
             guard generation == authGeneration else { return }
+            guard !Task.isCancelled else { return }
             invitations = response.invitations
             errorMessage = nil
         } catch {
             guard generation == authGeneration else { return }
+            guard !Self.isCancelledRead(error) else { return }
             Self.logFailure(error, operation: "refresh group invitations")
             errorMessage = String(localized: "group.error.invitations", defaultValue: "Group invitations could not be refreshed.")
         }
@@ -135,6 +140,7 @@ final class GroupStore: ObservableObject {
 
     @discardableResult
     func refreshGroup(id: String, invitationID: String? = nil) async -> Bool {
+        guard !Task.isCancelled else { return false }
         unavailableGroupIDs.remove(id)
         if isUITestSeedData { upsert(Self.uiTestGroup(themeKey: uiTestThemeKey)); errorMessage = nil; return true }
         let generation = authGeneration
@@ -142,6 +148,7 @@ final class GroupStore: ObservableObject {
         do {
             let group = try await api.fetchGroup(id: id, invitationID: invitationID)
             guard generation == authGeneration else { return false }
+            guard !Task.isCancelled else { return false }
             unavailableGroupIDs.remove(id)
             if group.invitationPreview {
                 invitationPreviews[id] = group
@@ -156,6 +163,7 @@ final class GroupStore: ObservableObject {
             return true
         } catch {
             guard generation == authGeneration else { return false }
+            guard !Self.isCancelledRead(error) else { return false }
             Self.logFailure(error, operation: "refresh group detail")
             if case APIError.http(let status, _, _) = error, [403, 404, 409, 410].contains(status) {
                 unavailableGroupIDs.insert(id)
@@ -429,6 +437,12 @@ final class GroupStore: ObservableObject {
         Self.logFailure(error, operation: operation)
         errorMessage = String(localized: "group.error.operation", defaultValue: "That Group update didn’t go through. Try again.")
         return nil
+    }
+
+    private nonisolated static func isCancelledRead(_ error: Error) -> Bool {
+        // Leaving a screen or changing account cancels its read task. Keep the
+        // last snapshot and error state; cancellation is not an API failure.
+        Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     private nonisolated static func logFailure(_ error: Error, operation: String) {
