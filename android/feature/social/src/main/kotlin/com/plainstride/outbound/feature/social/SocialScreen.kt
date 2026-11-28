@@ -242,6 +242,7 @@ fun ConnectionScannerDestination(onCode: (String) -> Unit, onBack: () -> Unit, v
 fun SocialGroupDestination(
     accountId: String, localeTag: String, groupId: String, invitationId: String?, entrySource: String,
     unitSystem: MeasurementUnitSystem, onOpenEvent: (String, String) -> Unit,
+    onOpenProfile: (SocialPerson, String) -> Unit,
     onBack: () -> Unit, viewModel: SocialViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -289,6 +290,7 @@ fun SocialGroupDestination(
             changeRole = { userId, role -> viewModel.updateGroupMemberRole(group, userId, role) },
             transferOwnership = { userId -> viewModel.transferGroupOwnership(group, userId) },
             trackMembersOpened = viewModel::trackGroupMembersOpened,
+            openProfile = { person, source -> viewModel.prepareProfile(person) { onOpenProfile(person, source) } },
             unitSystem = unitSystem,
             trackMomentOpened = viewModel::trackGroupMomentOpened,
             loadMomentResults = viewModel::loadGroupMomentResults,
@@ -385,6 +387,7 @@ fun SocialActivityEventDestination(
     groupRunJoining: Boolean,
     onToggleActivityLiveMap: () -> Unit,
     onStartActivity: (SocialEvent) -> Unit,
+    onOpenProfile: (SocialPerson) -> Unit,
     entrySource: String,
     viewModel: SocialViewModel,
     onBack: () -> Unit,
@@ -405,6 +408,7 @@ fun SocialActivityEventDestination(
     SocialEventDetailScreen(event, unitSystem, { viewModel.closeEvent(); onBack() },
         { going, mode -> viewModel.setEventRsvp(event, going, mode) }, { inviting = true },
         { viewModel.refreshEvent(event.id) }, groupRun, groupRunJoining, onToggleActivityLiveMap, { onStartActivity(event) }, { editing = true }, state.eventCancelling,
+        { person -> viewModel.prepareProfile(person) { onOpenProfile(person) } },
         { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } })
     if (editing) GroupActivityComposer(close = { editing = false }, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
     if (inviting) PersonPickerDialog(stringResource(R.string.social_invite), state.home.connections, { inviting = false }) { person ->
@@ -2008,6 +2012,7 @@ private fun SocialEventDetailScreen(
     onStartActivity: () -> Unit,
     onEdit: () -> Unit,
     cancelling: Boolean,
+    openProfile: (SocialPerson) -> Unit,
     onCancel: (String) -> Unit,
 ) {
     var cancelConfirmation by rememberSaveable(event.id) { mutableStateOf(false) }
@@ -2186,7 +2191,7 @@ private fun SocialEventDetailScreen(
                             }
                             (if (showAllParticipants) participants else participants.take(3)).forEach { person ->
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SocialAvatar(person)
+                                    SocialProfileAvatar(person, openProfile)
                                     Column {
                                         Text(person.displayName, style = MaterialTheme.typography.bodyMedium)
                                         event.participants.firstOrNull { it.person.id == person.id }?.let { participant ->

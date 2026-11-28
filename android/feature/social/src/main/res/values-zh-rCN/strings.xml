@@ -172,4 +172,5 @@
     <string name="social_active_now_cheer_hint">打开实时加油页面</string>
     <string name="social_active_now_profile_hint">打开此人的个人资料</string>
     <string name="social_profile_request_sent">已发送</string>
+    <string name="social_profile_view_person">查看 %1$s 的个人主页</string>
 </resources>

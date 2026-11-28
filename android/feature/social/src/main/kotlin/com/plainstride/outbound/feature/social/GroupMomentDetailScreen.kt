@@ -46,6 +46,7 @@ import java.util.Locale
     group: GroupSummary, moment: GroupMoment, unitSystem: MeasurementUnitSystem,
     close: () -> Unit, trackOpened: (String) -> Unit,
     loadResults: suspend (String) -> Result<ActivityEventResult>, loadPhoto: suspend (String) -> ByteArray?,
+    openProfile: (SocialPerson, String) -> Unit,
 ) {
     BackHandler(onBack = close)
     LaunchedEffect(moment.id) { trackOpened(moment.type) }
@@ -67,7 +68,7 @@ import java.util.Locale
                         Text(group.name, style = MaterialTheme.typography.titleMedium)
                         Text(date, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (moment.type == "completed_activity" && moment.id.startsWith("event:")) {
-                            MomentResults(moment.id.removePrefix("event:"), unitSystem, loadResults, loadPhoto)
+                            MomentResults(moment.id.removePrefix("event:"), unitSystem, loadResults, loadPhoto) { openProfile(it, "group_moment_results") }
                         }
                         if (moment.type == "cheer") {
                             Text(stringResource(when (moment.title) { "celebration" -> R.string.moment_celebration; "support" -> R.string.moment_support; else -> R.string.moment_encouragement }), style = MaterialTheme.typography.titleMedium)
@@ -107,7 +108,7 @@ import java.util.Locale
 }
 
 @Composable private fun MomentResults(eventId: String, units: MeasurementUnitSystem,
-    load: suspend (String) -> Result<ActivityEventResult>, loadPhoto: suspend (String) -> ByteArray?) {
+    load: suspend (String) -> Result<ActivityEventResult>, loadPhoto: suspend (String) -> ByteArray?, openProfile: (SocialPerson) -> Unit) {
     var results by remember(eventId) { mutableStateOf<ActivityEventResult?>(null) }
     var loading by remember(eventId) { mutableStateOf(true) }
     var failed by remember(eventId) { mutableStateOf(false) }
@@ -131,7 +132,7 @@ import java.util.Locale
                 if (data.participants.isEmpty()) Text(stringResource(R.string.moment_results_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 data.participants.forEach { participant ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SocialAvatar(participant.person)
+                        SocialProfileAvatar(participant.person, openProfile)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(participant.person.displayName, fontWeight = FontWeight.SemiBold)
                             val result = participant.result

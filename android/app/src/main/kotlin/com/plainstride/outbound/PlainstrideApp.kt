@@ -1226,6 +1226,7 @@ private fun SignedInApp(
                     accountId = requireNotNull(accountId), localeTag = groupLocale,
                     eventId = eventId, entrySource = entry.arguments?.getString("source") ?: "social_upcoming",
                     unitSystem = measurementUnitSystem, groupRun = sharedLiveGroupRun?.toSharedLiveRun(),
+                    onOpenProfile = { person -> navController.navigate(AppDetailRoutes.profile(person.id, "group_activity_participants")) },
                     groupRunJoining = groupRunJoining, onToggleActivityLiveMap = { toggleActivityLiveMap(eventId) },
                     onStartActivity = { event ->
                         if (hasActiveSession) {
@@ -1259,6 +1260,7 @@ private fun SignedInApp(
                     invitationId = entry.arguments?.getString("invitation")?.takeIf(String::isNotBlank),
                     entrySource = entry.arguments?.getString("source") ?: "deep_link", unitSystem = measurementUnitSystem,
                     onOpenEvent = { id, source -> navController.navigate(AppDetailRoutes.event(id, source)) },
+                    onOpenProfile = { person, source -> navController.navigate(AppDetailRoutes.profile(person.id, source)) },
                     onBack = { navController.popBackStack() },
                 )
             }

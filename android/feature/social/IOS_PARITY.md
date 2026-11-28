@@ -9,6 +9,13 @@
 - Android connection QR flow: `src/main/kotlin/com/plainstride/outbound/feature/social/ConnectionQrScreens.kt`
 - Android avatar loading: `src/main/kotlin/com/plainstride/outbound/feature/social/SocialAvatar.kt`
 
+## Group Member Avatar Profiles
+
+- Group previews, expanded members, activity-event participants, and moment-result avatars use shared `SocialProfileAvatar` around the unchanged `SocialAvatar` loader. Images and initials share a localized profile action and minimum 48 dp target; blank identities remain non-interactive.
+- Navigation caches the existing share-safe preview and uses the ID-addressed profile destination, retaining permission checks and `social_profile_opened` source-only analytics. The expanded members dialog closes before navigation so it cannot cover the profile.
+- Selection pickers, missing invitation recipients, decorative stacks, and existing row profile actions keep their semantics. Profile/menu actions remain separate.
+- Runtime navigation, TalkBack, themes, narrow screens, and font scaling require physical-device verification; builds do not establish those behaviors.
+
 ## Profile Connection Actions
 
 - ID-based profiles persist already-exposed share-safe previews before navigation, preserving offline and restored search/pending-contact rendering. The current backend refreshes basic identity and connection state by ID while retaining connection-gated recognitions and blocked-user privacy.

@@ -106,6 +106,7 @@ fun GroupDetailScreen(
     changeRole: (String, String) -> Unit,
     transferOwnership: (String) -> Unit,
     trackMembersOpened: (Int) -> Unit,
+    openProfile: (SocialPerson, String) -> Unit,
     unitSystem: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem,
     trackMomentOpened: (String) -> Unit,
     loadMomentResults: suspend (String) -> Result<ActivityEventResult>,
@@ -151,7 +152,7 @@ fun GroupDetailScreen(
     val dateFormatter = remember(context) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, context.resources.configuration.locales[0]) }
 
     group.recentMoments.firstOrNull { it.id == selectedMomentID }?.let { moment ->
-        GroupMomentDetailScreen(group, moment, unitSystem, { selectedMomentID = null }, trackMomentOpened, loadMomentResults, loadMomentPhoto)
+        GroupMomentDetailScreen(group, moment, unitSystem, { selectedMomentID = null }, trackMomentOpened, loadMomentResults, loadMomentPhoto, openProfile)
         return
     }
 
@@ -212,13 +213,13 @@ fun GroupDetailScreen(
                         }
                     }
                     upcomingActivityItems(group, dateFormatter, openActivity)
-                    if (isMember) memberSection(group, orderedMembers, canInviteMore, invite, showMembers = { showMembers = true; trackMembersOpened(group.memberCount.takeIf { it > 0 } ?: group.members.size) })
+                    if (isMember) memberSection(group, orderedMembers, canInviteMore, invite, { openProfile(it, "group_members_preview") }, showMembers = { showMembers = true; trackMembersOpened(group.memberCount.takeIf { it > 0 } ?: group.members.size) })
                     if (canManage && group.capabilities.notices) item { OutlinedButton({ showNoticeComposer = true }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.group_post_update)) } }
                     if (canPlanActivity) item { Button(planActivity, Modifier.fillMaxWidth()) { Text(stringResource(R.string.group_plan_activity)) } }
                 } else {
                     upcomingActivityItems(group, dateFormatter, openActivity)
                     item { privateFocusCard(group, focusOpen = { focusOpen = true }) }
-                    memberSection(group, orderedMembers, canInviteMore, invite, showMembers = { showMembers = true; trackMembersOpened(group.memberCount.takeIf { it > 0 } ?: group.members.size) })
+                    memberSection(group, orderedMembers, canInviteMore, invite, { openProfile(it, "group_members_preview") }, showMembers = { showMembers = true; trackMembersOpened(group.memberCount.takeIf { it > 0 } ?: group.members.size) })
                     if (group.invitations.isNotEmpty()) items(group.invitations.filter { it.status in setOf("pending", "awaiting_approval") }, key = GroupInvitationSnapshot::id) { invitation ->
                         ElevatedCard { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             SocialAvatar(invitation.recipient ?: SocialPerson(id = invitation.id, displayName = stringResource(R.string.group_invited_person)))
@@ -274,7 +275,7 @@ fun GroupDetailScreen(
                             ElevatedCard {
                                 Column(Modifier.padding(14.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        SocialAvatar(member.person)
+                                        SocialProfileAvatar(member.person, { person -> showMembers = false; openProfile(person, "group_members_directory") })
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(member.person.displayName, fontWeight = FontWeight.SemiBold)
@@ -371,7 +372,7 @@ private fun LazyListScope.upcomingActivityItems(group: GroupSummary, dateFormat:
     }
 }
 
-private fun LazyListScope.memberSection(group: GroupSummary, members: List<GroupMember>, canInviteMore: Boolean, invite: () -> Unit, showMembers: () -> Unit) {
+private fun LazyListScope.memberSection(group: GroupSummary, members: List<GroupMember>, canInviteMore: Boolean, invite: () -> Unit, openProfile: (SocialPerson) -> Unit, showMembers: () -> Unit) {
     item {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -383,7 +384,7 @@ private fun LazyListScope.memberSection(group: GroupSummary, members: List<Group
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         members.take(3).forEach { member ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SocialAvatar(member.person)
+                                SocialProfileAvatar(member.person, openProfile)
                                 Text(member.person.displayName.trim().split(Regex("\\s+")).firstOrNull().orEmpty(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
                             }
                         }

@@ -3,6 +3,14 @@ package com.plainstride.outbound.feature.social
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -95,3 +103,28 @@ private fun normalizedAvatarUrl(value: String?, baseUrl: String): String? {
 }
 
 private val LocalDevelopmentHosts = setOf("localhost", "127.0.0.1", "10.0.2.2")
+
+/** Standalone avatar profile action; selection and decorative avatars use SocialAvatar directly. */
+@Composable
+fun SocialProfileAvatar(
+    person: SocialPerson,
+    openProfile: (SocialPerson) -> Unit,
+    size: Dp = 42.dp,
+    modifier: Modifier = Modifier,
+) {
+    if (person.id.isBlank()) {
+        SocialAvatar(person, size, modifier)
+        return
+    }
+    val label = stringResource(R.string.social_profile_view_person, person.displayName)
+    Box(
+        modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(role = Role.Button, onClickLabel = label) { openProfile(person) }
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                onClick(label) { openProfile(person); true }
+            },
+        contentAlignment = Alignment.Center,
+    ) { SocialAvatar(person, size) }
+}
