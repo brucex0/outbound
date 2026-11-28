@@ -35,7 +35,7 @@ export async function generateLoops(request: GenerateLoop, provider: RoutingProv
         if(!validGeometry(result.points)){counts.rejected++;continue;}
         const distanceM=lineDistance(result.points),first=result.points[0],last=result.points.at(-1)!,snapped=result.snappedStart??first;
         if(Math.abs(distanceM/request.targetDistanceM-1)>.1||distance(first,last)>100||distance(request.start,first)>50||distance(request.start,last)>50||distance(request.start,snapped)>50||request.via&&!result.points.slice(1).some((p,i)=>segmentDistance(request.via!,result.points[i],p)<=100)){counts.rejected++;continue;}
-        const assessed=enrichmentEnabled()?osmNetwork().assess(result.points,budget):providerQuality(result.quality);const quality:RouteQuality=enrichmentEnabled()&&assessed.coverage!=="complete"&&result.quality?{...assessed,pathFraction:result.quality.pathFraction,roadFraction:result.quality.roadFraction,surfaceEvidence:result.quality.surfaceEvidence}:assessed;if(result.quality?.trailRouterGreenScore!==undefined)quality.trailRouterGreenScore=result.quality.trailRouterGreenScore;if(quality.restricted){counts.rejected++;continue;}
+        const assessed=enrichmentEnabled()?osmNetwork().assess(result.points,budget):providerQuality(result.quality);const quality:RouteQuality=enrichmentEnabled()&&assessed.coverage!=="complete"&&result.quality?{...assessed,pathFraction:result.quality.pathFraction,roadFraction:result.quality.roadFraction,surfaceEvidence:result.quality.surfaceEvidence}:assessed;if(result.quality?.trailRouterGreenScore!==undefined)quality.trailRouterGreenScore=result.quality.trailRouterGreenScore;if(result.quality?.trailRouterRecommendationRank!==undefined)quality.trailRouterRecommendationRank=result.quality.trailRouterRecommendationRank;if(quality.restricted){counts.rejected++;continue;}
         const route:Candidate={...result,distanceM,quality,id:randomUUID(),deviationFraction:distanceM/request.targetDistanceM-1,requestedStart:request.start,snappedStart:snapped};
         const all=corridor(route.points,request.start),cells=new Set(all),backtrack=1-cells.size/Math.max(1,all.length);
         if(request.shape!=="outback_allowed"&&backtrack>=.45){counts.rejected++;continue;}
@@ -49,7 +49,7 @@ export async function generateLoops(request: GenerateLoop, provider: RoutingProv
     if(signal.aborted&&budget.reason===signal.reason)throw new RouteGenerationCancelled();
     if(!accepted.length&&budget.aborted)throw new RoutingProviderError("timeout");
     if(!accepted.length&&failure)throw failure;
-  } finally {console.info("route_planning generation_outcome",{outcome:signal.aborted&&budget.reason===signal.reason?"cancelled":accepted.length?(failure||budget.aborted?"partial":"success"):failure||budget.aborted?"unavailable":"no_match",accepted:accepted.length,...counts,calls:provider.remoteCalls??counts.calls,elapsedMs:Date.now()-started});}
+  } finally {console.info("route_planning generation_outcome",{outcome:signal.aborted&&budget.reason===signal.reason?"cancelled":accepted.length?(failure||budget.aborted?"partial":"success"):failure||budget.aborted?"unavailable":"no_match",accepted:accepted.length,rankingPolicy:"provider-parity-v3",...counts,calls:provider.remoteCalls??counts.calls,elapsedMs:Date.now()-started});}
   return accepted.sort((a,b)=>compareQuality(a.route,b.route,request.preference)||a.backtrack-b.backtrack||Math.abs(a.route.deviationFraction)-Math.abs(b.route.deviationFraction)).slice(0,limit).map(c=>c.route);
 }
 /** Shared policy: explicit climbing first; supported crossings/path exposure before minor repetition. Unknown earns no zero-crossing bonus. */
@@ -59,7 +59,12 @@ export function compareQuality(a:CanonicalRoute,b:CanonicalRoute,preference?:str
   const supportA=qa?.confidence==="supported"?0:1,supportB=qb?.confidence==="supported"?0:1;
   if(supportA!==supportB)return supportA-supportB;
   if(supportA===0){const crossings=(qa?.mappedCrossings??Infinity)-(qb?.mappedCrossings??Infinity);if(crossings&&!Number.isNaN(crossings))return crossings;}
-  const paths=Math.floor((qb?.pathFraction??0)*5)-Math.floor((qa?.pathFraction??0)*5);if(paths)return paths;
-  const scenery=(qb?.trailRouterGreenScore??0)-(qa?.trailRouterGreenScore??0);if(scenery)return scenery;
-  return 0;
+  const paths=Math.min(4,Math.floor(Math.max(0,Math.min(1,qb?.pathFraction??0))*5))-Math.min(4,Math.floor(Math.max(0,Math.min(1,qa?.pathFraction??0))*5));if(paths)return paths;
+  const scenery=Math.round((qb?.trailRouterGreenScore??0)*100)-Math.round((qa?.trailRouterGreenScore??0)*100);if(scenery)return scenery;
+  // Provider recommendation order is meaningful within its search; weight is not comparable across requests/vendors.
+  const rank=(route:CanonicalRoute)=>{
+    const value=route.quality?.trailRouterRecommendationRank;
+    return route.provenance?.provider==="trailrouter"&&typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<40?value:Infinity;
+  };
+  const rankA=rank(a),rankB=rank(b);return rankA===rankB?0:rankA-rankB;
 }
