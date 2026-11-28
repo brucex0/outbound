@@ -421,6 +421,7 @@ fun SocialActivityEventDestination(
 fun SocialProfileDestination(
     accountId: String, localeTag: String,
     personId: String? = null, connectionCode: String? = null, entrySource: String,
+    initialPerson: SocialPerson? = null,
     viewModel: SocialViewModel, onOpenSharedActivity: (SocialPost) -> Unit, onBack: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -428,6 +429,7 @@ fun SocialProfileDestination(
         else personId?.let { viewModel.loadProfile(it, entrySource) }; Unit }
     LaunchedEffect(accountId, localeTag, personId, connectionCode) {
         viewModel.start(accountId, localeTag, trackOpen = false)
+        if (initialPerson != null) viewModel.prepareProfile(initialPerson) {}.join()
         load()
     }
     SocialFeedback(viewModel)
@@ -645,7 +647,7 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
                 if (activeConnections.isNotEmpty()) item {
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         SectionHeader(stringResource(R.string.social_active_now_title))
-                        LazyRow(Modifier.height(70.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 1.dp)) {
+                        LazyRow(Modifier.height(96.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 1.dp)) {
                             items(activeConnections, key = SocialPerson::id) { person ->
                                 val session = state.liveSessions.firstOrNull { it.runner.id == person.id && it.status == "active" }
                                 val activePersonLabel = stringResource(R.string.social_active_now_person, person.displayName)
@@ -654,25 +656,17 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
                                     viewModel.trackActiveNowSelected(if (session != null) "cheer" else "profile")
                                     if (session != null) onOpenLiveCheer(session.id) else openProfile(person)
                                 }
-                                Column(
-                                    Modifier.width(58.dp).clickable(onClickLabel = actionHint, onClick = selectPerson)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SocialProfileAvatar(person, { member -> viewModel.trackActiveNowSelected("profile"); openProfile(member) }, size = 40.dp)
+                                    Row(Modifier.width(72.dp).heightIn(min = 48.dp).clickable(onClickLabel = actionHint, onClick = selectPerson)
                                         .clearAndSetSemantics {
                                             contentDescription = activePersonLabel
                                             role = Role.Button
                                             onClick(actionHint) { selectPerson(); true }
-                                        },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Box {
-                                        SocialAvatar(person, 40.dp)
-                                        Box(Modifier.align(Alignment.BottomEnd).size(15.dp)
-                                            .background(MaterialTheme.colorScheme.surface, CircleShape).padding(1.dp)
-                                            .background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
-                                            if (session != null) Icon(Icons.Outlined.GraphicEq, null, Modifier.size(10.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                                        }
+                                        }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                        Text(person.displayName.substringBefore(' '), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                        if (session != null) Icon(Icons.Outlined.GraphicEq, null, Modifier.size(12.dp))
                                     }
-                                    Text(person.displayName.substringBefore(' '), maxLines = 1, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -1007,7 +1001,7 @@ private fun groupDisplayName(group: GroupSummary, all: List<GroupSummary>): Stri
     }
 }
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPhotoThumbnail: suspend (String) -> ByteArray?, profile: () -> Unit, openActivity:()->Unit, cheer: () -> Unit, comments:()->Unit, openProfile: (SocialPerson) -> Unit, safety: () -> Unit, openEvent: (String) -> Unit) {
     var cheerersOpen by rememberSaveable(post.id) { mutableStateOf(false) }
     Card(
@@ -1071,9 +1065,9 @@ private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPh
                 }
             }
             post.caption?.takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium) }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
-                    Modifier.heightIn(min = 40.dp).clip(CircleShape).clickable(onClick = cheer)
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape).clickable(onClick = cheer)
                         .semantics { contentDescription = "$cheerLabel, ${post.cheerCount}" },
                     shape = CircleShape,
                     color = (if (post.viewerHasCheered) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary).copy(alpha = .08f),
@@ -1084,7 +1078,7 @@ private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPh
                 }
                 if (post.cheerCount > 0) SocialCheerAvatarsButton(post) { cheerersOpen = true }
                 Surface(
-                    Modifier.heightIn(min = 40.dp).clip(CircleShape).clickable(onClick = comments)
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape).clickable(onClick = comments)
                         .semantics { contentDescription = "$commentsLabel, ${post.commentCount}" },
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.tertiary.copy(alpha = .08f),
@@ -1123,7 +1117,7 @@ private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPh
     }
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SocialActivityDetail(
     post: SocialPost,
@@ -1357,9 +1351,9 @@ private fun SocialActivityDetail(
                 }
                 post.caption?.takeIf(String::isNotEmpty)?.let { caption -> item { Text(caption, style = MaterialTheme.typography.bodyMedium) } }
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
-                            Modifier.heightIn(min = 40.dp).clip(CircleShape).clickable(onClick = cheer)
+                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape).clickable(onClick = cheer)
                                 .semantics { contentDescription = cheerLabel },
                             shape = CircleShape,
                             color = (if (post.viewerHasCheered) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary).copy(alpha = .08f),
@@ -1374,7 +1368,7 @@ private fun SocialActivityDetail(
                         }
                         if (post.cheerCount > 0) SocialCheerAvatarsButton(post, { cheerersOpen = true })
                         Surface(
-                            Modifier.heightIn(min = 40.dp).clip(CircleShape).clickable(onClick = comments)
+                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape).clickable(onClick = comments)
                                 .semantics { contentDescription = "$commentLabel, ${post.commentCount}" },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.tertiary.copy(alpha = .08f),
@@ -1579,31 +1573,21 @@ private fun saveShareCardToGallery(context: android.content.Context, export: Act
 private enum class SocialActivitySheetLevel { Collapsed, Split, Expanded }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun SocialCheerAvatarsButton(post: SocialPost, onClick: () -> Unit) {
     val cheersLabel = stringResource(ActivityR.string.activity_social_cheer_count)
-    Row(
-        Modifier.heightIn(min = 40.dp).clip(CircleShape).clickable(onClick = onClick)
-            .semantics {
-                contentDescription = "$cheersLabel, ${post.cheerCount}"
-            }
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy((-6).dp), verticalAlignment = Alignment.CenterVertically) {
-            post.cheers.take(3).forEach { person ->
-                Box(Modifier.size(27.dp).border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape).padding(1.5.dp)) {
-                    SocialAvatar(person, size = 24.dp)
-                }
-            }
-            if (post.cheerCount > post.cheers.size.coerceAtMost(3)) {
-                Surface(Modifier.size(24.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("+${post.cheerCount - post.cheers.size.coerceAtMost(3)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+    FlowRow {
+        post.cheers.take(3).forEach { person ->
+            SocialProfileAvatar(person, entrySource = "social_cheer_preview", size = 24.dp)
         }
-        Text(post.cheerCount.toString(), Modifier.padding(start = 7.dp, end = 7.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        TextButton(onClick, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = "$cheersLabel, ${post.cheerCount}" }) {
+            if (post.cheerCount > post.cheers.size.coerceAtMost(3)) {
+                Text("+${post.cheerCount - post.cheers.size.coerceAtMost(3)}", style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(post.cheerCount.toString(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -1811,7 +1795,7 @@ private fun CommentsDialog(
                     items(comments, key = SocialComment::id) { comment ->
                         var menu by remember { mutableStateOf(false) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                            SocialAvatar(comment.author)
+                            SocialProfileAvatar(comment.author, entrySource = "social_comment", onLeaveSource = close)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(comment.author.displayName, fontWeight = FontWeight.SemiBold)
                                 RelativeActivityTime(comment.createdAt)
@@ -2387,4 +2371,58 @@ fun TodayGroupActivityCard(
             }
         }
     }
+}
+
+
+private data class MemberProfilePage(val id: String, val source: String, val isActivity: Boolean = false, val isEvent: Boolean = false, val person: SocialPerson? = null, val key: String = java.util.UUID.randomUUID().toString())
+
+/** Owns nested destinations above a retained picker/comment dialog, with independent ViewModels. */
+@Composable
+fun MemberProfileDialogContent(
+    person: SocialPerson, entrySource: String, accountId: String, localeTag: String,
+    unitSystem: MeasurementUnitSystem, close: () -> Unit,
+    onRootHandoff: () -> Unit,
+    eventContent: @Composable (String, (SocialPerson) -> Unit, () -> Unit, () -> Unit) -> Unit,
+    onPublishRoute: suspend (String, String) -> Boolean,
+) {
+    var pages by remember(person.id) { mutableStateOf(listOf(MemberProfilePage(person.id, entrySource, person = person))) }
+    val back = { if (pages.size > 1) pages = pages.dropLast(1) else close() }
+    BackHandler(onBack = back)
+    val openProfile: (SocialPerson, String) -> Unit = { member, source -> pages = pages + MemberProfilePage(member.id, source, person = member) }
+    val parentOwner = checkNotNull(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner.current)
+    val owner = remember { MemberProfileViewModelOwner(parentOwner) }
+    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+    CompositionLocalProvider(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner provides owner) {
+        val page = pages.last()
+        key(page.key) {
+            val socialViewModel: SocialViewModel = hiltViewModel(key = "member_profile_${page.key}")
+            if (page.isEvent) {
+                eventContent(page.id, { openProfile(it, "group_activity_participants") }, back, onRootHandoff)
+            } else if (page.isActivity) {
+                val activityViewModel: ActivityViewModel = hiltViewModel(key = "member_activity_${page.key}")
+                SocialActivityDetailDestination(
+                    accountId, localeTag, page.id,
+                    onOpenGroupActivity = { pages = pages + MemberProfilePage(it, "activity_detail", isEvent = true) },
+                    unitSystem, socialViewModel, activityViewModel, onPublishRoute,
+                    onOpenSharedProfile = { openProfile(it, "social_activity_detail") }, onBack = back,
+                )
+            } else {
+                SocialProfileDestination(
+                    accountId, localeTag, personId = page.id, entrySource = page.source, initialPerson = page.person,
+                    viewModel = socialViewModel,
+                    onOpenSharedActivity = { pages = pages + MemberProfilePage(it.id, "friend_profile", isActivity = true) },
+                    onBack = back,
+                )
+            }
+        }
+    }
+}
+
+
+private class MemberProfileViewModelOwner(parent: androidx.lifecycle.ViewModelStoreOwner) :
+    androidx.lifecycle.ViewModelStoreOwner, androidx.lifecycle.HasDefaultViewModelProviderFactory {
+    override val viewModelStore = androidx.lifecycle.ViewModelStore()
+    private val defaults = parent as androidx.lifecycle.HasDefaultViewModelProviderFactory
+    override val defaultViewModelProviderFactory get() = defaults.defaultViewModelProviderFactory
+    override val defaultViewModelCreationExtras get() = defaults.defaultViewModelCreationExtras
 }

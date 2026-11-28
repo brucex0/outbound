@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -104,27 +104,51 @@ private fun normalizedAvatarUrl(value: String?, baseUrl: String): String? {
 
 private val LocalDevelopmentHosts = setOf("localhost", "127.0.0.1", "10.0.2.2")
 
-/** Standalone avatar profile action; selection and decorative avatars use SocialAvatar directly. */
+/** Shared standalone profile action. Embedded row profile controls use SocialAvatar as label content. */
 @Composable
 fun SocialProfileAvatar(
     person: SocialPerson,
-    openProfile: (SocialPerson) -> Unit,
+    openProfile: ((SocialPerson) -> Unit)? = null,
+    entrySource: String = "member_avatar",
+    onLeaveSource: () -> Unit = {},
     size: Dp = 42.dp,
     modifier: Modifier = Modifier,
 ) {
-    if (person.id.isBlank()) {
+    if (person.id.isBlank() || person.id == "system") {
         SocialAvatar(person, size, modifier)
         return
+    }
+    val dialogContent = LocalMemberProfileDialog.current
+    var showsProfile by remember(person.id) { mutableStateOf(false) }
+    val open = {
+        when {
+            openProfile != null -> openProfile(person)
+            else -> showsProfile = true
+        }
+    }
+    if (showsProfile && dialogContent != null) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showsProfile = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            androidx.compose.material3.Surface(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                dialogContent(person, entrySource, { showsProfile = false }, onLeaveSource)
+            }
+        }
     }
     val label = stringResource(R.string.social_profile_view_person, person.displayName)
     Box(
         modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(role = Role.Button, onClickLabel = label) { openProfile(person) }
+            .clickable(role = Role.Button, onClickLabel = label) { open() }
             .clearAndSetSemantics {
                 contentDescription = label
                 role = Role.Button
-                onClick(label) { openProfile(person); true }
+                onClick(label) { open(); true }
             },
         contentAlignment = Alignment.Center,
     ) { SocialAvatar(person, size) }
 }
+
+
+/** Installed by the signed-in app; content is rendered inside the active dialog's window. */
+val LocalMemberProfileDialog = staticCompositionLocalOf<(@Composable (SocialPerson, String, () -> Unit, () -> Unit) -> Unit)?> { null }

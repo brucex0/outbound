@@ -41,7 +41,7 @@ import androidx.compose.foundation.lazy.LazyListScope
     item{GroupCreationHero(template!!)}
     if(template=="motivation"){
      item{Text(stringResource(R.string.group_create_people),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text(stringResource(R.string.group_create_selected,selected.size),style=MaterialTheme.typography.bodySmall)}
-     items(connections,key=SocialPerson::id){person->val checked=person.id in selected;Card(onClick={selected=if(checked)selected-person.id else selected+person.id}){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){SocialAvatar(person);Spacer(Modifier.width(12.dp));Text(person.displayName,Modifier.weight(1f));Checkbox(checked,{selected=if(checked)selected-person.id else selected+person.id})}}}
+     items(connections,key=SocialPerson::id){person->val checked=person.id in selected;Card{Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){SocialProfileAvatar(person, entrySource = "group_create_picker");Spacer(Modifier.width(12.dp));Text(person.displayName,Modifier.weight(1f).clickable { selected=if(checked)selected-person.id else selected+person.id }.heightIn(min=48.dp));Checkbox(checked,{selected=if(checked)selected-person.id else selected+person.id})}}}
     }
     item{OutlinedTextField(name,{name=it.take(80)},Modifier.fillMaxWidth(),label={Text(stringResource(R.string.group_create_name))},supportingText={Text(if(template=="activities")stringResource(R.string.group_create_community_name_help) else stringResource(R.string.group_create_name_help))})}
     if(template=="activities") item{OutlinedTextField(city,{city=it.take(120)},Modifier.fillMaxWidth(),label={Text(stringResource(R.string.group_create_city))},singleLine=true)}
@@ -222,7 +222,8 @@ fun GroupDetailScreen(
                     memberSection(group, orderedMembers, canInviteMore, invite, { openProfile(it, "group_members_preview") }, showMembers = { showMembers = true; trackMembersOpened(group.memberCount.takeIf { it > 0 } ?: group.members.size) })
                     if (group.invitations.isNotEmpty()) items(group.invitations.filter { it.status in setOf("pending", "awaiting_approval") }, key = GroupInvitationSnapshot::id) { invitation ->
                         ElevatedCard { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SocialAvatar(invitation.recipient ?: SocialPerson(id = invitation.id, displayName = stringResource(R.string.group_invited_person)))
+                            if (invitation.recipient != null) SocialProfileAvatar(invitation.recipient, entrySource = "group_pending_invitation")
+                            else SocialAvatar(SocialPerson(id = "", displayName = stringResource(R.string.group_invited_person)))
                             Text(invitation.recipient?.displayName ?: stringResource(R.string.group_invited_person), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                             Text(stringResource(if (invitation.status == "awaiting_approval") R.string.group_membership_pending else R.string.group_invited_status), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } }

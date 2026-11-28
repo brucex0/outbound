@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -690,6 +691,35 @@ private fun SignedInApp(
         onGroupInviteConsumed()
     }
 
+    CompositionLocalProvider(com.plainstride.outbound.feature.social.LocalMemberProfileDialog provides { person, source, close, leaveSource ->
+        accountId?.let { signedInAccount ->
+            com.plainstride.outbound.feature.social.MemberProfileDialogContent(
+                person, source, signedInAccount, groupLocale, measurementUnitSystem, close,
+                onRootHandoff = { close(); leaveSource() },
+                eventContent = { eventId, openProfile, back, handoff ->
+                    val eventViewModel: SocialViewModel = hiltViewModel(key = "member_event_$eventId")
+                    SocialActivityEventDestination(
+                        accountId = signedInAccount, localeTag = groupLocale, eventId = eventId,
+                        unitSystem = measurementUnitSystem, groupRun = sharedLiveGroupRun?.toSharedLiveRun(),
+                        groupRunJoining = groupRunJoining, onToggleActivityLiveMap = { toggleActivityLiveMap(eventId) },
+                        onOpenProfile = openProfile, entrySource = "activity_detail", viewModel = eventViewModel, onBack = back,
+                        onStartActivity = { event ->
+                            handoff()
+                            if (hasActiveSession) {
+                                recordingViewModel.attachGroupActivity(event.id, event.name)
+                                recordingLaunch = recordingViewModel.state.value.launch
+                            } else {
+                                recordingLaunch = event.recordingLaunch()
+                                recordingLaunchCamera = null
+                            }
+                            navController.navigate(RECORDING_ROUTE) { launchSingleTop = true }
+                        },
+                    )
+                },
+                onPublishRoute = { id, name -> integrationViewModel.publishSavedActivityRoute(id, name, "social_activity_detail") },
+            )
+        }
+    }) {
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -1663,6 +1693,7 @@ private fun SignedInApp(
         confirmButton = { TextButton(onClick = { authViewModel.deleteAccount(context) }) { Text(stringResource(R.string.delete_account_confirm)) } },
         dismissButton = { TextButton(onClick = authViewModel::cancelDeletion) { Text(stringResource(R.string.cancel)) } },
     )
+    }
 }
 
 @Composable

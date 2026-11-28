@@ -20,6 +20,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.plainstride.outbound.core.designsystem.MapCoordinate
 import com.plainstride.outbound.core.designsystem.PlainstrideRouteMap
 import com.plainstride.outbound.feature.social.SocialAvatar
+import com.plainstride.outbound.feature.social.SocialProfileAvatar
 import com.plainstride.outbound.feature.social.SocialPerson
 
 interface TrustedContactStore {
@@ -254,11 +255,11 @@ fun CheerInvitationPickerDialog(
                             }
                         }
                     } else {
-                        items(trusted, key = SocialPerson::id) { person -> CheerInvitationRow(person, person.id in selected) { selectionEdited = true; selected = selected.toggle(person.id) } }
+                        items(trusted, key = SocialPerson::id) { person -> CheerInvitationRow(person, person.id in selected, onDismiss) { selectionEdited = true; selected = selected.toggle(person.id) } }
                     }
                     if (others.isNotEmpty()) {
                         item { Text(stringResource(R.string.cheer_picker_others), Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall) }
-                        items(others, key = SocialPerson::id) { person -> CheerInvitationRow(person, person.id in selected) { selectionEdited = true; selected = selected.toggle(person.id) } }
+                        items(others, key = SocialPerson::id) { person -> CheerInvitationRow(person, person.id in selected, onDismiss) { selectionEdited = true; selected = selected.toggle(person.id) } }
                     }
                     item {
                         Text(
@@ -275,11 +276,11 @@ fun CheerInvitationPickerDialog(
 }
 
 @Composable
-private fun CheerInvitationRow(person: SocialPerson, checked: Boolean, onToggle: () -> Unit) {
-    Surface(onClick = onToggle, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
+private fun CheerInvitationRow(person: SocialPerson, checked: Boolean, onLeaveSource: () -> Unit, onToggle: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SocialAvatar(person)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            SocialProfileAvatar(person, entrySource = "cheer_invitation_picker", onLeaveSource = onLeaveSource)
+            Column(Modifier.weight(1f).clickable(onClick = onToggle).heightIn(min = 48.dp).padding(horizontal = 12.dp)) {
                 Text(person.displayName, color = MaterialTheme.colorScheme.onSurface)
                 person.username?.takeIf(String::isNotBlank)?.let { Text("@$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -396,7 +397,7 @@ fun TrustedConnectionPickerDialog(
                             Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SocialAvatar(person)
+                            SocialProfileAvatar(person, entrySource = "trusted_contact_picker", onLeaveSource = close)
                             Spacer(Modifier.width(12.dp))
                             Text(person.displayName, Modifier.weight(1f))
                             TextButton({ confirm(TrustedContact(person.id, person.displayName, false)) }) {

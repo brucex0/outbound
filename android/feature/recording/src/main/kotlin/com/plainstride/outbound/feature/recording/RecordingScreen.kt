@@ -1265,7 +1265,7 @@ private fun LiveRecordingScreen(
             if (!dashboardExpanded && configuration.activityEventId != null) {
                 com.plainstride.outbound.core.designsystem.GroupActivityPresencePanel(configuration.activityEventTitle ?: stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_label), participants, groupRun?.participants?.any { it.userId == groupRun.currentUserId && it.status in setOf("active", "stale") } == true, liveMapBusy, onToggleActivityLiveMap,
                     Modifier.fillMaxWidth(),
-                    avatar = { person -> com.plainstride.outbound.feature.social.SocialAvatar(com.plainstride.outbound.feature.social.SocialPerson(person.id, person.displayName, avatarUrl = person.avatarUrl), size = 40.dp) },
+                    avatar = { person -> com.plainstride.outbound.feature.social.SocialProfileAvatar(com.plainstride.outbound.feature.social.SocialPerson(person.id, person.displayName, avatarUrl = person.avatarUrl), entrySource = "live_group_roster", size = 40.dp) },
                     onSelectParticipant = if (mode == RecordingSurfaceMode.MAP) { attendee -> focusParticipant(attendee.person.id, "group_card") } else null)
             }
         }
@@ -1429,9 +1429,9 @@ internal fun GroupParticipantStrip(
     onSelect: (com.plainstride.outbound.core.model.activity.SharedLiveParticipant) -> Unit,
     modifier: Modifier = Modifier,
     avatar: @Composable (com.plainstride.outbound.core.model.activity.GroupActivityPerson) -> Unit = { person ->
-        com.plainstride.outbound.feature.social.SocialAvatar(
+        com.plainstride.outbound.feature.social.SocialProfileAvatar(
             com.plainstride.outbound.feature.social.SocialPerson(person.id, person.displayName, avatarUrl = person.avatarUrl),
-            size = 36.dp,
+            entrySource = "live_group_map_strip", size = 36.dp,
         )
     },
     onLocationUnavailable: () -> Unit = {},
@@ -1447,10 +1447,10 @@ internal fun GroupParticipantStrip(
                 groupLocationIsStale(live.status, age) -> stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_stale, formatDuration(age ?: 0))
                 else -> stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_recent, formatDuration(age ?: 0))
             }
-            Surface(onClick = { if (live != null) onSelect(live) else onLocationUnavailable() }, shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp) {
+            Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp) {
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     avatar(person)
-                    Column {
+                    Column(Modifier.heightIn(min = 48.dp).clickable { if (live != null) onSelect(live) else onLocationUnavailable() }) {
                         Text(person.displayName, style = MaterialTheme.typography.labelMedium)
                         Text(status, style = MaterialTheme.typography.labelSmall)
                         live?.accuracyMeters?.takeIf { it.isFinite() && it >= 0 }?.let { accuracy ->
