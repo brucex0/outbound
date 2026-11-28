@@ -12,6 +12,9 @@ final class AppleMusicService: MusicService {
     private var currentSelection: [MusicSearchResult] = []
     private var queuedSongs: MusicItemCollection<Song>?
     private var lastKnownIsPlaying = false
+    private var hasPreparedQueue = false
+    private var hasStartedCurrentQueue = false
+    private var playbackGeneration = 0
     private var playbackUpdateHandler: (@MainActor (MusicPlaybackSnapshot) -> Void)?
     private var playbackObservers: Set<AnyCancellable> = []
 
@@ -64,7 +67,7 @@ final class AppleMusicService: MusicService {
 
     func loadQuickPicks() async throws -> [MusicQuickPick] {
         var picks: [MusicQuickPick] = []
-        if queuedSongs != nil || currentQuickPick != nil || !currentSelection.isEmpty {
+        if hasStartedCurrentQueue {
             picks.append(
                 MusicQuickPick(
                     id: "continue-current",
@@ -128,6 +131,19 @@ final class AppleMusicService: MusicService {
     }
 
     func play(quickPick: MusicQuickPick, repeatAll: Bool, shuffle: Bool) async throws -> MusicPlaybackSnapshot {
+        do {
+            return try await playQuickPick(quickPick: quickPick, repeatAll: repeatAll, shuffle: shuffle)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Self.logger.error("Apple Music start failed. operation=resolve_or_play \(self.describe(error), privacy: .public)")
+            if (error as NSError).domain == "OutboundMusic" { throw error }
+            throw userFacingError(from: error, fallbackMessage: String(localized: "music.error.playback"))
+        }
+    }
+
+    private func playQuickPick(quickPick: MusicQuickPick, repeatAll: Bool, shuffle: Bool) async throws -> MusicPlaybackSnapshot {
+        let generation = playbackGeneration
         Self.logger.info(
             "Attempt Apple Music playback. quickPickID=\(quickPick.id, privacy: .public) kind=\(quickPick.kind.rawValue, privacy: .public)"
         )
@@ -141,6 +157,7 @@ final class AppleMusicService: MusicService {
                 ])
             }
             let songs = try await loadSongs(for: query)
+            guard generation == playbackGeneration else { throw CancellationError() }
             guard !songs.isEmpty else {
                 Self.logger.error(
                     "Apple Music search returned no songs. quickPickID=\(quickPick.id, privacy: .public) query=\(query, privacy: .public)"
@@ -155,11 +172,14 @@ final class AppleMusicService: MusicService {
             queuedSongs = songs
             currentQuickPick = quickPick
             currentSelection = []
+            playbackGeneration += 1
+            hasPreparedQueue = false
+            hasStartedCurrentQueue = false
+            lastKnownIsPlaying = false
             player.queue = ApplicationMusicPlayer.Queue(for: songs)
             player.state.repeatMode = repeatAll ? .all : .none
             player.state.shuffleMode = shuffle ? .songs : .off
-            try await player.prepareToPlay()
-            try await player.play()
+            try await prepareAndPlay(operation: "start_mix")
             lastKnownIsPlaying = true
             Self.logger.info(
                 "Apple Music player started. quickPickID=\(quickPick.id, privacy: .public)"
@@ -170,6 +190,19 @@ final class AppleMusicService: MusicService {
     }
 
     func play(selection: [MusicSearchResult], repeatAll: Bool, shuffle: Bool) async throws -> MusicPlaybackSnapshot {
+        do {
+            return try await playSelection(selection: selection, repeatAll: repeatAll, shuffle: shuffle)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Self.logger.error("Apple Music start failed. operation=resolve_or_play \(self.describe(error), privacy: .public)")
+            if (error as NSError).domain == "OutboundMusic" { throw error }
+            throw userFacingError(from: error, fallbackMessage: String(localized: "music.error.playback"))
+        }
+    }
+
+    private func playSelection(selection: [MusicSearchResult], repeatAll: Bool, shuffle: Bool) async throws -> MusicPlaybackSnapshot {
+        let generation = playbackGeneration
         guard let category = selection.first?.category, selection.allSatisfy({ $0.category == category }) else {
             throw NSError(domain: "OutboundMusic", code: 4, userInfo: [NSLocalizedDescriptionKey: "Choose songs together, or choose one album or playlist."])
         }
@@ -177,28 +210,42 @@ final class AppleMusicService: MusicService {
         switch category {
         case .songs:
             let response = try await MusicCatalogResourceRequest<Song>(matching: \.id, memberOf: ids).response()
+            guard generation == playbackGeneration else { throw CancellationError() }
             guard !response.items.isEmpty else { throw emptySelectionError() }
             queuedSongs = response.items
+            playbackGeneration += 1
+            hasPreparedQueue = false
+            hasStartedCurrentQueue = false
+            lastKnownIsPlaying = false
             player.queue = ApplicationMusicPlayer.Queue(for: response.items)
         case .albums:
             guard let id = ids.first else { throw emptySelectionError() }
             let response = try await MusicCatalogResourceRequest<Album>(matching: \.id, equalTo: id).response()
+            guard generation == playbackGeneration else { throw CancellationError() }
             guard let album = response.items.first else { throw emptySelectionError() }
             queuedSongs = nil
+            playbackGeneration += 1
+            hasPreparedQueue = false
+            hasStartedCurrentQueue = false
+            lastKnownIsPlaying = false
             player.queue = ApplicationMusicPlayer.Queue(for: [album])
         case .playlists:
             guard let id = ids.first else { throw emptySelectionError() }
             let response = try await MusicCatalogResourceRequest<Playlist>(matching: \.id, equalTo: id).response()
+            guard generation == playbackGeneration else { throw CancellationError() }
             guard let playlist = response.items.first else { throw emptySelectionError() }
             queuedSongs = nil
+            playbackGeneration += 1
+            hasPreparedQueue = false
+            hasStartedCurrentQueue = false
+            lastKnownIsPlaying = false
             player.queue = ApplicationMusicPlayer.Queue(for: [playlist])
         }
         currentQuickPick = nil
         currentSelection = selection
         player.state.repeatMode = repeatAll ? .all : .none
         player.state.shuffleMode = shuffle ? .songs : .off
-        try await player.prepareToPlay()
-        try await player.play()
+        try await prepareAndPlay(operation: "start_selection")
         lastKnownIsPlaying = true
         return playbackSnapshot()
     }
@@ -212,7 +259,9 @@ final class AppleMusicService: MusicService {
 
     func stop() async -> MusicPlaybackSnapshot {
         Self.logger.info("Stop Apple Music playback at workout end.")
+        playbackGeneration += 1
         player.stop()
+        hasPreparedQueue = false
         lastKnownIsPlaying = false
         return playbackSnapshot()
     }
@@ -225,7 +274,14 @@ final class AppleMusicService: MusicService {
 
     func skipToNext() async throws -> MusicPlaybackSnapshot {
         Self.logger.info("Skip Apple Music track.")
-        try await player.skipToNextEntry()
+        do {
+            try await player.skipToNextEntry()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Self.logger.error("Apple Music playback failed. operation=skip \(self.describe(error), privacy: .public)")
+            throw userFacingError(from: error, fallbackMessage: String(localized: "music.error.playback"))
+        }
         return playbackSnapshot()
     }
 
@@ -240,44 +296,40 @@ final class AppleMusicService: MusicService {
     }
 
     private func resumeIfPossible() async throws {
-        if queuedSongs != nil || currentQuickPick != nil || !currentSelection.isEmpty {
-            Self.logger.info("Resume existing Apple Music queue.")
-            try await player.play()
-            lastKnownIsPlaying = true
-            return
+        guard queuedSongs != nil || currentQuickPick != nil || !currentSelection.isEmpty else {
+            throw NSError(domain: "OutboundMusic", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: String(localized: "music.error.choose_mix")
+            ])
         }
+        // A queue assignment is not proof of readiness: a previous prepare may
+        // have failed, or the media service may have discarded its prepared state.
+        try await prepareAndPlay(operation: "resume")
+    }
 
+    private func prepareAndPlay(operation: String) async throws {
+        let generation = playbackGeneration
+        var stage = "prepare"
         do {
-            let fallbackSongs = try await loadSongs(for: "upbeat pop dance workout")
-            guard !fallbackSongs.isEmpty else {
-                Self.logger.error("Fallback Apple Music search returned no songs.")
-                throw NSError(domain: "OutboundMusic", code: 3, userInfo: [
-                    NSLocalizedDescriptionKey: "Connect Apple Music and pick a mix before starting playback."
-                ])
-            }
-            queuedSongs = fallbackSongs
-            currentQuickPick = MusicQuickPick(
-                id: "outbound-upbeat",
-                title: "Upbeat run mix",
-                subtitle: "Fast pop and dance energy.",
-                symbolName: "bolt.fill",
-                kind: .searchSongs,
-                query: "upbeat pop dance workout"
-            )
-            player.queue = ApplicationMusicPlayer.Queue(for: fallbackSongs)
-            player.state.repeatMode = .all
             try await player.prepareToPlay()
+            guard generation == playbackGeneration else { throw CancellationError() }
+            try Task.checkCancellation()
+            stage = "play"
             try await player.play()
+            guard generation == playbackGeneration else {
+                player.stop()
+                throw CancellationError()
+            }
+            hasPreparedQueue = true
+            hasStartedCurrentQueue = true
             lastKnownIsPlaying = true
-            Self.logger.info("Started fallback Apple Music queue.")
-            return
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            Self.logger.error("Fallback Apple Music playback failed. \(self.describe(error), privacy: .public)")
+            hasPreparedQueue = false
+            lastKnownIsPlaying = false
+            Self.logger.error("Apple Music playback failed. operation=\(operation, privacy: .public) stage=\(stage, privacy: .public) \(self.describe(error), privacy: .public)")
+            throw userFacingError(from: error, fallbackMessage: String(localized: "music.error.playback"))
         }
-
-        throw NSError(domain: "OutboundMusic", code: 3, userInfo: [
-            NSLocalizedDescriptionKey: "Connect Apple Music and pick a mix before starting playback."
-        ])
     }
 
     private func loadSongs(for query: String) async throws -> MusicItemCollection<Song> {
@@ -287,7 +339,7 @@ final class AppleMusicService: MusicService {
             let response = try await request.response()
             return response.songs
         } catch {
-            Self.logger.error("Apple Music search failed. query=\(query, privacy: .public) \(self.describe(error), privacy: .public)")
+            Self.logger.error("Apple Music search failed. \(self.describe(error), privacy: .public)")
             throw userFacingError(from: error, fallbackMessage: "Apple Music could not load tracks for this mix.")
         }
     }
@@ -322,7 +374,7 @@ final class AppleMusicService: MusicService {
                 statusTitle: canPlayCatalogContent ? "Connected" : "Connected, playback unavailable",
                 statusDetail: canPlayCatalogContent
                     ? "Play Apple Music mixes during workouts and control them inside Plainstride."
-                    : "Apple Music permission is granted, but catalog playback is unavailable. Check that this device has Apple Music playback access and that MusicKit is enabled for Plainstride's App ID.",
+                    : String(localized: "music.error.account"),
                 canPlayCatalogContent: canPlayCatalogContent
             )
         case .denied:
@@ -370,12 +422,12 @@ final class AppleMusicService: MusicService {
                 title: currentQuickPick.title,
                 subtitle: currentQuickPick.subtitle,
                 isPlaying: isPlaying,
-                hasActiveQueue: queuedSongs != nil
+                hasActiveQueue: hasPreparedQueue
             )
         }
         if let first = currentSelection.first {
             let title = currentSelection.count > 1 ? "\(currentSelection.count) songs" : first.title
-            return MusicPlaybackSnapshot(title: title, subtitle: first.subtitle, isPlaying: isPlaying, hasActiveQueue: true)
+            return MusicPlaybackSnapshot(title: title, subtitle: first.subtitle, isPlaying: isPlaying, hasActiveQueue: hasPreparedQueue)
         }
         return .empty
     }
@@ -391,25 +443,11 @@ final class AppleMusicService: MusicService {
 
     private func describe(_ error: Error) -> String {
         let nsError = error as NSError
-        var details = [
-            "error=\(nsError.domain)(\(nsError.code))",
-            "localizedDescription=\(nsError.localizedDescription)"
-        ]
-
-        if !nsError.localizedFailureReason.isNilOrEmpty {
-            details.append("failureReason=\(nsError.localizedFailureReason!)")
-        }
-        if !nsError.localizedRecoverySuggestion.isNilOrEmpty {
-            details.append("recoverySuggestion=\(nsError.localizedRecoverySuggestion!)")
-        }
+        var details = "error=\(nsError.domain)(\(nsError.code))"
         if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
-            details.append("underlying=\(underlying.domain)(\(underlying.code)) \(underlying.localizedDescription)")
+            details += " underlying=\(underlying.domain)(\(underlying.code))"
         }
-        if !nsError.userInfo.isEmpty {
-            details.append("userInfo=\(String(describing: nsError.userInfo))")
-        }
-
-        return details.joined(separator: " | ")
+        return details
     }
 
     private func userFacingError(from error: Error, fallbackMessage: String) -> NSError {
@@ -420,13 +458,13 @@ final class AppleMusicService: MusicService {
 
         if combined.contains("developer token") {
             return NSError(domain: "OutboundMusic", code: 101, userInfo: [
-                NSLocalizedDescriptionKey: "Apple Music setup is incomplete. Plainstride could not get a MusicKit developer token. Enable MusicKit for Plainstride's App ID in the Apple Developer portal, then reinstall or relaunch the app."
+                NSLocalizedDescriptionKey: String(localized: "music.error.connection")
             ])
         }
 
         if combined.contains("subscription") || combined.contains("can play catalog content") {
             return NSError(domain: "OutboundMusic", code: 102, userInfo: [
-                NSLocalizedDescriptionKey: "Apple Music playback is unavailable for this account. Confirm the device is signed into an active Apple Music subscription."
+                NSLocalizedDescriptionKey: String(localized: "music.error.account")
             ])
         }
 
@@ -434,16 +472,5 @@ final class AppleMusicService: MusicService {
             NSLocalizedDescriptionKey: fallbackMessage,
             NSUnderlyingErrorKey: nsError
         ])
-    }
-}
-
-private extension Optional where Wrapped == String {
-    var isNilOrEmpty: Bool {
-        switch self {
-        case .none:
-            return true
-        case .some(let value):
-            return value.isEmpty
-        }
     }
 }

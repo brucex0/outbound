@@ -35,6 +35,7 @@ final class MusicStore: ObservableObject {
     private let workoutPlaybackOwnedKey = "music_workout_playback_owned_v1"
     private let workoutPlaybackShouldResumeKey = "music_workout_playback_should_resume_v1"
     private let workoutQuickPickKey = "music_workout_quick_pick_v1"
+    private var workoutPlaybackGeneration = 0
     private var pendingWorkoutPlayback = false
     private var startedPlaybackForWorkout = false
     private var shouldResumeWorkoutPlayback = false
@@ -127,7 +128,7 @@ final class MusicStore: ObservableObject {
     var troubleshootingLine: String? {
         guard !hasDeveloperTokenError else { return nil }
         guard needsPlaybackSetup else { return nil }
-        return "If you're testing on a real device, make sure the device is signed into an active Apple Music subscription and that MusicKit is enabled for Plainstride's App ID in the Apple Developer portal."
+        return String(localized: "music.error.account")
     }
 
     var musicKitSetupBannerText: String? {
@@ -210,6 +211,7 @@ final class MusicStore: ObservableObject {
     }
 
     func disableMusic() {
+        workoutPlaybackGeneration += 1
         Self.logger.info("Music disabled from workout setup.")
         selectedQuickPickID = nil
         selectedCustomItems = []
@@ -217,6 +219,10 @@ final class MusicStore: ObservableObject {
         didChooseMusicForCurrentSetup = true
         pendingWorkoutPlayback = false
         clearWorkoutPlaybackRecoveryState()
+        if isStartingPlayback {
+            // Invalidate a queue still being prepared before it can start.
+            Task { @MainActor [service] in _ = await service.stop() }
+        }
         persistMusicDisabled()
         persistSelectedQuickPick()
         persistSelectedCustomItems()
@@ -300,7 +306,7 @@ final class MusicStore: ObservableObject {
     }
 
     func beginWorkoutPlaybackIfNeeded() async {
-        guard isConnected, !isMusicDisabled else { return }
+        guard isConnected, !isMusicDisabled, !isStartingPlayback else { return }
         guard selectedQuickPick != nil || !selectedCustomItems.isEmpty else { return }
         activeWorkoutQuickPick = selectedQuickPick
         pendingWorkoutPlayback = true
@@ -323,6 +329,9 @@ final class MusicStore: ObservableObject {
             startedPlaybackForWorkout = playback.hasActiveQueue
             shouldResumeWorkoutPlayback = playback.isPlaying
             persistWorkoutPlaybackRecoveryState()
+        } catch is CancellationError {
+            // Leaving this flow is normal; preserve the selection for an explicit retry.
+            return
         } catch {
             Self.logger.error("Begin workout playback failed. \(self.describe(error), privacy: .public)")
             lastErrorMessage = error.localizedDescription
@@ -339,20 +348,25 @@ final class MusicStore: ObservableObject {
               !didAttemptRecoveredWorkoutPlayback
         else { return nil }
 
+        let generation = workoutPlaybackGeneration
         didAttemptRecoveredWorkoutPlayback = true
         isStartingPlayback = true
         defer { isStartingPlayback = false }
         lastErrorMessage = nil
         Self.logger.info("Recover workout music after interrupted activity resumed.")
 
-        snapshot = await service.refreshSnapshot()
+        let refreshedSnapshot = await service.refreshSnapshot()
+        guard generation == workoutPlaybackGeneration else { return nil }
+        snapshot = refreshedSnapshot
         guard isConnected else {
             lastErrorMessage = snapshot.statusDetail
             pendingWorkoutPlayback = true
             return .failed
         }
 
-        playback = await service.refreshPlayback()
+        let refreshedPlayback = await service.refreshPlayback()
+        guard generation == workoutPlaybackGeneration else { return nil }
+        playback = refreshedPlayback
         if playback.isPlaying {
             pendingWorkoutPlayback = false
             return .alreadyPlaying
@@ -360,22 +374,24 @@ final class MusicStore: ObservableObject {
 
         do {
             let outcome: WorkoutMusicRecoveryOutcome
+            let recoveredPlayback: MusicPlaybackSnapshot
             if playback.hasActiveQueue {
-                playback = try await service.resume()
+                recoveredPlayback = try await service.resume()
                 outcome = .resumedExistingQueue
             } else {
                 if quickPicks.isEmpty {
                     await loadQuickPicks()
+                    guard generation == workoutPlaybackGeneration else { return nil }
                 }
                 let quickPick = selectedQuickPick ?? activeWorkoutQuickPick
                 if selectedCustomItems.isEmpty, let quickPick {
-                    playback = try await service.play(
+                    recoveredPlayback = try await service.play(
                         quickPick: quickPick,
                         repeatAll: repeatsQueue,
                         shuffle: shufflesQueue
                     )
                 } else if !selectedCustomItems.isEmpty {
-                    playback = try await service.play(
+                    recoveredPlayback = try await service.play(
                         selection: selectedCustomItems,
                         repeatAll: repeatsQueue,
                         shuffle: shufflesQueue
@@ -388,6 +404,8 @@ final class MusicStore: ObservableObject {
                 outcome = .rebuiltSelection
             }
 
+            guard generation == workoutPlaybackGeneration else { return nil }
+            playback = recoveredPlayback
             guard playback.isPlaying else {
                 pendingWorkoutPlayback = true
                 return .failed
@@ -397,16 +415,29 @@ final class MusicStore: ObservableObject {
             shouldResumeWorkoutPlayback = true
             persistWorkoutPlaybackRecoveryState()
             return outcome
+        } catch is CancellationError {
+            return nil
         } catch {
+            guard generation == workoutPlaybackGeneration else { return nil }
             Self.logger.error("Recover workout playback failed. \(self.describe(error), privacy: .public)")
             lastErrorMessage = error.localizedDescription
-            playback = await service.refreshPlayback()
+            let refreshedPlayback = await service.refreshPlayback()
+            guard generation == workoutPlaybackGeneration else { return nil }
+            playback = refreshedPlayback
             pendingWorkoutPlayback = true
             return .failed
         }
     }
 
     func togglePlayback() async {
+        guard !isStartingPlayback else { return }
+        if !playback.isPlaying, pendingWorkoutPlayback || !playback.hasActiveQueue,
+           selectedQuickPick != nil || !selectedCustomItems.isEmpty {
+            await beginWorkoutPlaybackIfNeeded()
+            return
+        }
+        isStartingPlayback = true
+        defer { isStartingPlayback = false }
         Self.logger.info("Toggle music playback. currentlyPlaying=\(self.playback.isPlaying)")
         lastErrorMessage = nil
         do {
@@ -419,6 +450,8 @@ final class MusicStore: ObservableObject {
                 shouldResumeWorkoutPlayback = playback.isPlaying
                 persistWorkoutPlaybackRecoveryState()
             }
+        } catch is CancellationError {
+            return
         } catch {
             Self.logger.error("Toggle music playback failed. \(self.describe(error), privacy: .public)")
             lastErrorMessage = error.localizedDescription
@@ -435,6 +468,9 @@ final class MusicStore: ObservableObject {
     }
 
     func skipToNext() async {
+        guard !isStartingPlayback else { return }
+        isStartingPlayback = true
+        defer { isStartingPlayback = false }
         Self.logger.info("Skip to next music track.")
         lastErrorMessage = nil
         do {
@@ -443,6 +479,8 @@ final class MusicStore: ObservableObject {
                 shouldResumeWorkoutPlayback = playback.isPlaying
                 persistWorkoutPlaybackRecoveryState()
             }
+        } catch is CancellationError {
+            return
         } catch {
             Self.logger.error("Skip music track failed. \(self.describe(error), privacy: .public)")
             lastErrorMessage = error.localizedDescription
@@ -462,7 +500,13 @@ final class MusicStore: ObservableObject {
     }
 
     func endWorkoutPlaybackIfNeeded() async {
+        workoutPlaybackGeneration += 1
         pendingWorkoutPlayback = false
+        if isStartingPlayback {
+            clearWorkoutPlaybackRecoveryState()
+            playback = await service.stop()
+            return
+        }
         guard startedPlaybackForWorkout else {
             clearWorkoutPlaybackRecoveryState()
             return
@@ -516,25 +560,11 @@ final class MusicStore: ObservableObject {
 
     private func describe(_ error: Error) -> String {
         let nsError = error as NSError
-        var details = [
-            "error=\(nsError.domain)(\(nsError.code))",
-            "localizedDescription=\(nsError.localizedDescription)"
-        ]
-
-        if let failureReason = nsError.localizedFailureReason, !failureReason.isEmpty {
-            details.append("failureReason=\(failureReason)")
-        }
-        if let recoverySuggestion = nsError.localizedRecoverySuggestion, !recoverySuggestion.isEmpty {
-            details.append("recoverySuggestion=\(recoverySuggestion)")
-        }
+        var details = "error=\(nsError.domain)(\(nsError.code))"
         if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
-            details.append("underlying=\(underlying.domain)(\(underlying.code)) \(underlying.localizedDescription)")
+            details += " underlying=\(underlying.domain)(\(underlying.code))"
         }
-        if !nsError.userInfo.isEmpty {
-            details.append("userInfo=\(String(describing: nsError.userInfo))")
-        }
-
-        return details.joined(separator: " | ")
+        return details
     }
 }
 

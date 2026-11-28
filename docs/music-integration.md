@@ -233,6 +233,12 @@ Implementation guidance:
 
 For app-owned Apple Music queues, prepare the `ApplicationMusicPlayer` after assigning a new queue and before calling `play()`. Playback failures from activity start should use the shared transient toast so a selected mix never fails silently.
 
+- Resume also prepares the existing queue before playing; assigned queue metadata alone does not establish successful preparation. Continue last mix is offered only after the current queue has successfully prepared and started; normal workout completion preserves this history separately from readiness.
+- When workout startup fails, live Play retries the selected mix, songs, album, or playlist; it never silently substitutes a default mix. Concurrent start/play/skip requests are ignored while a music command is in flight. Finish or disabling music invalidates interrupted-workout recovery across connection, queue-refresh, and quick-pick awaits before it can issue a new playback command or persist ownership.
+- Playback errors provide localized Music-app checks and retry/selection guidance. Diagnostics record operation, preparation/play stage, and error domain/code (including the immediate underlying error), without music metadata or raw error payloads. A media-player domain/code alone does not establish an account, content, or device cause.
+- Existing music control/failure analytics remain in use with bounded control and error-category values; no track or playlist identifiers are added.
+- Real Apple Music playback, interruption and companion-voice coexistence require physical-device verification with playback access; source/build checks cannot establish them.
+
 Workout queues repeat all entries so a shorter song set or album can cover a longer activity. A future focused picker should support multi-select songs, albums, and library playlists while persisting only provider item identifiers and display metadata.
 
 Suggested future file:
