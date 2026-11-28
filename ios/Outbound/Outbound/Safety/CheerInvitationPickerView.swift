@@ -99,6 +99,7 @@ struct CheerInvitationPickerView: View {
                 Image(systemName: selectedIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selectedIDs.contains(connection.person.id) ? .orange : .secondary)
             }
+            .outboundTapTarget()
         }
     }
 }

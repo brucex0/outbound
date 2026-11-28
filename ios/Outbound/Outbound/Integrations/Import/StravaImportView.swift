@@ -259,6 +259,7 @@ struct StravaImportView: View {
                             toggleCandidate(candidate)
                         } label: {
                             candidateRow(candidate)
+                                .outboundTapTarget()
                         }
                         .buttonStyle(.plain)
                     }

@@ -815,11 +815,11 @@ struct SocialHomeView: View {
                             Text("\(connection.person.displayName) wants to connect").font(.headline)
                             Text("@\(connection.person.username)").font(.caption).foregroundStyle(.secondary)
                         }
+                        Spacer(minLength: 0)
                     }
                     .foregroundStyle(.primary)
                     .contentShape(Rectangle())
                 }
-                Spacer()
                 NavigationLink("Review") {
                     SocialConnectionsView()
                 }
@@ -2700,6 +2700,7 @@ struct SocialNotificationsView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
+            .outboundTapTarget()
         }
         .buttonStyle(.plain)
         .accessibilityHint(String(localized: "health.import.notification.hint", defaultValue: "Review and choose which workouts to import."))
@@ -3582,10 +3583,9 @@ struct SocialConnectionsView: View {
                         Text(connection.person.displayName).font(.headline).foregroundStyle(.primary)
                         Text("@\(connection.person.username)").font(.caption).foregroundStyle(.secondary)
                     }
+                    Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
             }
-            Spacer()
             actions()
         }
     }
@@ -3813,10 +3813,9 @@ private struct SocialPeopleSearchRow: View {
                         Text(person.displayName).font(.headline).foregroundStyle(.primary)
                         Text("@\(person.username)").font(.caption).foregroundStyle(.secondary)
                     }
+                    Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
             }
-            Spacer(minLength: 8)
             relationshipAction
         }
         .padding(.horizontal, compact ? OutboundSpacing.standard : 0)

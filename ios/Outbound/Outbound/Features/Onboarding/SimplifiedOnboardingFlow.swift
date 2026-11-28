@@ -1462,6 +1462,7 @@ struct SimplifiedOnboardingFlow: View {
                     .foregroundStyle(OutboundPalette.companion)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
+            .outboundTapTarget()
         }
         .buttonStyle(.plain)
         .planBuilderCard()

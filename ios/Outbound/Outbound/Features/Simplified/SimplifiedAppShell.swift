@@ -2806,6 +2806,7 @@ private struct SimplifiedMeView: View {
                                                 .font(.caption.weight(.semibold))
                                                 .foregroundStyle(.tertiary)
                                         }
+                                        .outboundTapTarget()
                                     }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(.primary)
@@ -2863,6 +2864,7 @@ private struct SimplifiedMeView: View {
                                             Spacer()
                                             Text(measurementPreferences.unitSystem.distanceString(meters: activity.distanceM, fractionDigits: 1)).font(.subheadline.monospacedDigit())
                                         }
+                                        .outboundTapTarget()
                                     }
                                 }
                             }

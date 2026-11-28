@@ -188,6 +188,7 @@ extension ActivityFlowView {
                     Image(systemName: "chevron.right")
                 }
                 .frame(minHeight: 44)
+                .outboundTapTarget()
             }
             .accessibilityIdentifier("LiveCheerMeOn")
         }

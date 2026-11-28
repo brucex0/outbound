@@ -56,6 +56,14 @@ Use these roles for new shared/product text, retaining contextual emphasis where
 - Exact action-palette luminance calculations across all eight themes and both appearances give at least 5.07:1 for the black/white foreground selected by `actionForegroundColor`; white alone falls to 2.21:1. This checks opaque palette pairs only, not native rendering, materials, disabled opacity, or photography.
 - Source review and the added-line design-system checker cover this change. Physical-device visual checks across themes/appearances, largest accessibility text and narrow widths, screen-reader behavior, and interaction/state flows remain unverified until checked on device. No simulator runtime or test suite is required or implied by this audit.
 
+### iOS list hit-area audit — 2026-11-28
+
+- Reviewed source inventories of navigation/profile links, tap gestures, row helpers and expanding action labels across Social/Groups, person pickers, notifications, Me/Progress/history, route and workout libraries, activity setup/music, import, onboarding and settings.
+- Moved the external spacer into the profile label for Connections, People search/autocomplete and incoming-request cards. `SocialProfileLink` already applies `outboundTapTarget()` after its label layout; accept/decline/cancel and Review remain sibling actions.
+- Added the shared rectangular target inside seven existing row labels: Cheer invitation picker, Strava import candidates, Apple Health import inbox entry, Me recent activities and private check-in, live Cheer settings, and onboarding event-date entry. Existing destinations, selection handlers, accessibility labels, localization and analytics are retained; no new event or personal-data property is needed for the larger hit area.
+- Existing shared selection rows, notification actions, Cheers lists, scheduled workouts, music choices, Health import selections, route selectors and activity-history gestures already define their row hit shape. Card-backed links retain their filled label surface; native form/list links and toggles retain platform handling. Non-action metadata rows, compact standalone controls, and containers with independent avatar/profile or selection/actions are not converted into a single action.
+- Source inspection and the design-system guardrail cover this audit. Physical-device taps through row whitespace, independent trailing actions, VoiceOver, narrow widths, large text, translations and light/dark themes remain runtime checks; no simulator or test suite was run.
+
 ## Goal preset choices
 
 - iOS route-distance and manual Distance, Time, and Calories editors use `OutboundGoalPresetButton` in `OutboundGoalPresetFlow`.
