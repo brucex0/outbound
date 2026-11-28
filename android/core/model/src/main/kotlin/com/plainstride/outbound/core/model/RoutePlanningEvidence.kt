@@ -5,12 +5,14 @@ import kotlinx.serialization.Serializable
     val coverage:String, val coverageFraction:Double, val confidence:String,
     val mappedCrossings:Int?=null, val signalCrossings:Int?=null, val pathFraction:Double?=null,
     val roadFraction:Double?=null, val trailRouterGreenScore:Double?=null, val surfaceEvidence:String?=null, val restricted:Boolean?=null,
+    val trailRouterRecommendationRank:Int?=null,
 ) {
     fun mergingAssessment(other:RoutePlanningQuality)=other.copy(
         pathFraction=if(other.coverage=="complete")other.pathFraction else pathFraction,
         roadFraction=if(other.coverage=="complete")other.roadFraction else roadFraction,
         surfaceEvidence=if(other.coverage=="complete")other.surfaceEvidence else surfaceEvidence,
         trailRouterGreenScore=trailRouterGreenScore,
+        trailRouterRecommendationRank=trailRouterRecommendationRank,
         restricted=if(restricted==true||other.restricted==true)true else null,
     )
 }

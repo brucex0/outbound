@@ -103,8 +103,11 @@ fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerReque
         if(comparison==0 && supportA==0){
             comparison=(qa?.mappedCrossings ?: Int.MAX_VALUE).compareTo(qb?.mappedCrossings ?: Int.MAX_VALUE)
         }
-        if(comparison==0)comparison=floor((qb?.pathFraction ?: 0.0)*5).compareTo(floor((qa?.pathFraction ?: 0.0)*5))
-        if(comparison==0)comparison=(qb?.trailRouterGreenScore ?: 0.0).compareTo(qa?.trailRouterGreenScore ?: 0.0)
+        if(comparison==0)comparison=minOf(4.0,floor((qb?.pathFraction ?: 0.0).coerceIn(0.0,1.0)*5)).compareTo(minOf(4.0,floor((qa?.pathFraction ?: 0.0).coerceIn(0.0,1.0)*5)))
+        if(comparison==0)comparison=floor((qb?.trailRouterGreenScore ?: 0.0)*100+0.5).compareTo(floor((qa?.trailRouterGreenScore ?: 0.0)*100+0.5))
+        fun recommendationRank(route:PlannerCandidate):Int = route.quality?.trailRouterRecommendationRank
+            ?.takeIf { route.provenance?.provider=="trailrouter" && it in 0..39 } ?: Int.MAX_VALUE
+        if(comparison==0)comparison=recommendationRank(a.first).compareTo(recommendationRank(b.first))
         if(comparison==0)comparison=a.second.second.compareTo(b.second.second)
         if(comparison==0)comparison=abs(a.first.distanceM/request.targetDistanceM-1).compareTo(abs(b.first.distanceM/request.targetDistanceM-1))
         comparison
