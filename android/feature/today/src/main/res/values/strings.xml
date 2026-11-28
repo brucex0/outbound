@@ -68,7 +68,7 @@
     <string name="today_retry">Try again</string>
     <string name="today_return_run">Return to run</string>
     <string name="today_route_as_saved">As saved</string>
-    <string name="today_route_distance_format">%1$.1f %s</string>
+    <string name="today_route_distance_format">%1$.1f %2$s</string>
     <string name="today_route_reverse">Reverse</string>
     <string name="today_run">Run</string>
     <string name="today_set_up_plan">Set up a plan</string>

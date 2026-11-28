@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_set_goal">设置目标</string>
+    <string name="today_goal_summary">目标：%1$s</string>
+    <string name="today_workout_summary">训练：%1$s</string>
+    <string name="today_race_summary">比赛：%1$s</string>
+    <string name="today_calorie_estimate">约 %1$s · %2$d 分钟</string>
+    <string name="today_goal_custom">自定义</string>
+    <string name="today_goal_cancel">取消</string>
+    <string name="today_goal_unit_km">公里</string>
+    <string name="today_goal_unit_mi">英里</string>
+    <string name="today_goal_unit_minutes">分钟</string>
+    <string name="today_goal_unit_calories">千卡</string>
+    <string name="today_route_goal_loops">完成 %1$d 圈即可达到 %2$s 的目标。</string>
+    <string name="today_route_goal_loops_remaining">完成 %1$d 圈后，再前进约 %2$s，即可达到 %3$s 的目标。</string>
+    <string name="today_route_goal_after">完成此路线后，再前进约 %1$s，即可达到 %2$s 的目标。</string>
+    <string name="today_route_goal_before">你将在距路线终点约 %2$s 处达到 %1$s 的目标。</string>
+    <string name="today_goal_weight_title">热量目标所需的体重</string>
+    <string name="today_goal_weight_body">添加体重以估算热量进度。体重仅保存在你的私人体征资料中。</string>
+    <string name="today_goal_weight">体重</string>
+    <string name="today_goal_unit_kg">公斤</string>
+    <string name="today_goal_unit_lb">磅</string>
+    <string name="today_goal_profile_failed">无法加载或保存体征资料，请重试。</string>
+    <string name="today_goal_unit_meters">米</string>
+    <string name="today_goal_unit_feet">英尺</string>
+    <string name="today_goal_distance_advisory">%1$s %2$s</string>
+</resources>

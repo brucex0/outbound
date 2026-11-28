@@ -63,7 +63,7 @@ interface TodayRepository {
     suspend fun previewWorkoutAdjustment(request: com.plainstride.outbound.core.network.WorkoutAdjustmentPreviewRequest): Result<com.plainstride.outbound.core.model.AdjustmentProposal?>
     suspend fun decideAdjustment(accountId: String, localeTag: String, adjustmentId: String, accept: Boolean): Result<Unit>
     suspend fun submitFeedback(accountId: String, localeTag: String, request: WorkoutFeedbackRequest): Result<PersonalizationSnapshot>
-    suspend fun trainingProfile(): Result<TrainingProfile>
+    suspend fun trainingProfile(preferCached: Boolean = false, allowCachedFallback: Boolean = true): Result<TrainingProfile>
     suspend fun updateTrainingProfile(request: TrainingProfileRequest): Result<TrainingProfile>
 }
 

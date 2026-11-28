@@ -36,7 +36,10 @@ data class PlainstrideThemeColors(
     val heroGradient: List<Color>,
     val glow: Color,
     val heroForeground: Color,
-)
+) {
+    /** Opaque action controls use the same maximum-contrast ink rule as iOS. */
+    val actionForeground: Color get() = if (action.luminance() > .179f) Color.Black else Color.White
+}
 
 private data class AdaptiveThemeColors(val light: PlainstrideThemeColors, val dark: PlainstrideThemeColors)
 

@@ -68,7 +68,7 @@
     <string name="today_retry">重试</string>
     <string name="today_return_run">返回跑步</string>
     <string name="today_route_as_saved">按保存方向</string>
-    <string name="today_route_distance_format">%1$.1f %s</string>
+    <string name="today_route_distance_format">%1$.1f %2$s</string>
     <string name="today_route_reverse">反向</string>
     <string name="today_run">跑步</string>
     <string name="today_set_up_plan">创建计划</string>

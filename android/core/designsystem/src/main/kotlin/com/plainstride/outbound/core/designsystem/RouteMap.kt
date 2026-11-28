@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.google.android.gms.maps.LocationSource
@@ -110,6 +112,7 @@ fun PlainstrideRouteMap(
     focusOnUser: Boolean = false,
     interactive: Boolean = true,
     showEndpointMarkers: Boolean = true,
+    launchRouteStyle: Boolean = false,
     showPointsOfInterest: Boolean = true,
     routeSegments: List<MapRouteSegment> = emptyList(),
     markers: List<MapRouteMarker> = emptyList(),
@@ -136,6 +139,7 @@ fun PlainstrideRouteMap(
     onRouteClick: ((String) -> Unit)? = null,
     onMarkerDragStarted: ((String) -> Unit)? = null,
     onMarkerDragEnd: ((String, MapCoordinate) -> Unit)? = null,
+    topContentPadding: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val description = stringResource(R.string.route_map_description)
@@ -219,7 +223,7 @@ fun PlainstrideRouteMap(
                 }
         }
     }
-    LaunchedEffect(points, fitRouteOnChange, bottomContentPadding, fitRoutePadding, mapLoaded) {
+    LaunchedEffect(points, fitRouteOnChange, topContentPadding, bottomContentPadding, fitRoutePadding, mapLoaded) {
         if (!mapLoaded) return@LaunchedEffect
         if (fitRouteOnChange && points.isNotEmpty()) {
             val isInitialRouteFocus = !didFocusRoute
@@ -276,8 +280,45 @@ fun PlainstrideRouteMap(
             didFocusSelectedMarker = true
         }
     }
+    var launchMapSize by remember { mutableStateOf(IntSize.Zero) }
+    val routeAction = LocalPlainstrideThemeColors.current.action
+    val routeActionInk = LocalPlainstrideThemeColors.current.actionForeground
+    val routeDensity = androidx.compose.ui.platform.LocalDensity.current.density
+    val directionSamples = remember(points, launchRouteStyle) {
+        if (launchRouteStyle) launchDirectionSamples(points) else emptyList()
+    }
+    val directionIcon = remember(context, routeAction, mapLoaded, launchRouteStyle, routeDensity) {
+        if (mapLoaded && launchRouteStyle) launchDirectionIcon(context, routeAction) else null
+    }
+    val visibleDirections by remember(directionSamples, camera, routeDensity, launchMapSize) {
+        derivedStateOf {
+            // Reading position refreshes projection after pan/zoom/rotation without changing camera ownership.
+            camera.position
+            val projection = camera.projection
+            if (projection == null) emptyList() else buildList {
+                val endpoints = listOfNotNull(points.firstOrNull(), points.lastOrNull()).map {
+                    projection.toScreenLocation(LatLng(it.latitude, it.longitude))
+                }
+                val accepted = mutableListOf<android.graphics.Point>()
+                directionSamples.forEach { sample ->
+                    val tip = projection.toScreenLocation(LatLng(sample.tip.latitude, sample.tip.longitude))
+                    val behind = projection.toScreenLocation(LatLng(sample.behind.latitude, sample.behind.longitude))
+                    fun separated(point: android.graphics.Point, minimum: Float) =
+                        kotlin.math.hypot((point.x - tip.x).toDouble(), (point.y - tip.y).toDouble()) >= minimum * routeDensity
+                    if (accepted.size < 12 && tip.x >= 12*routeDensity && tip.x <= launchMapSize.width-12*routeDensity &&
+                        tip.y >= 12*routeDensity && tip.y <= launchMapSize.height-12*routeDensity &&
+                        kotlin.math.hypot((tip.x-behind.x).toDouble(), (tip.y-behind.y).toDouble()) > .1*routeDensity &&
+                        endpoints.all { separated(it, 30f) } && accepted.all { separated(it, 70f) }) {
+                        val rotation = Math.toDegrees(kotlin.math.atan2((tip.x-behind.x).toDouble(), (behind.y-tip.y).toDouble())).toFloat()
+                        add(sample.tip to rotation)
+                        accepted.add(tip)
+                    }
+                }
+            }
+        }
+    }
     GoogleMap(
-        modifier = modifier.semantics { contentDescription = description },
+        modifier = modifier.onSizeChanged { launchMapSize = it }.semantics { contentDescription = description },
         cameraPositionState = camera,
         locationSource = suppliedSource.takeIf { useSuppliedUserLocation },
         properties = MapProperties(
@@ -286,7 +327,7 @@ fun PlainstrideRouteMap(
         ),
         onMapClick = { onMapClick?.invoke(MapCoordinate(it.latitude, it.longitude)) },
         onMapLoaded = { mapLoaded = true; onMapLoadedCallback?.invoke() },
-        contentPadding = PaddingValues(bottom = bottomContentPadding),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = bottomContentPadding),
         uiSettings = MapUiSettings(
             compassEnabled = interactive,
             indoorLevelPickerEnabled = interactive,
@@ -303,8 +344,14 @@ fun PlainstrideRouteMap(
         if (points.size > 1) {
             val latLngs = points.map { LatLng(it.latitude, it.longitude) }
             if (routeSegments.isEmpty()) {
-                Polyline(points = latLngs, color = Color.Black.copy(alpha = 0.18f), width = 20f, zIndex = 1f)
-                Polyline(points = latLngs, color = MaterialTheme.colorScheme.primary, width = 12f, zIndex = 2f)
+                Polyline(points = latLngs, color = if (launchRouteStyle) Color.White.copy(alpha = .9f) else Color.Black.copy(alpha = 0.18f),
+                    width = if (launchRouteStyle) 8f * routeDensity else 20f, zIndex = 1f,
+                    startCap = if (launchRouteStyle) com.google.android.gms.maps.model.RoundCap() else com.google.android.gms.maps.model.ButtCap(),
+                    endCap = if (launchRouteStyle) com.google.android.gms.maps.model.RoundCap() else com.google.android.gms.maps.model.ButtCap())
+                Polyline(points = latLngs, color = if (launchRouteStyle) routeAction else MaterialTheme.colorScheme.primary,
+                    width = if (launchRouteStyle) 5f * routeDensity else 12f, zIndex = 2f,
+                    startCap = if (launchRouteStyle) com.google.android.gms.maps.model.RoundCap() else com.google.android.gms.maps.model.ButtCap(),
+                    endCap = if (launchRouteStyle) com.google.android.gms.maps.model.RoundCap() else com.google.android.gms.maps.model.ButtCap())
             } else {
                 routeSegments.filter { it.points.size > 1 }.forEach { segment ->
                     val segmentPoints = segment.points.map { LatLng(it.latitude, it.longitude) }
@@ -320,7 +367,28 @@ fun PlainstrideRouteMap(
                 }
             }
         }
-        if (showEndpointMarkers) {
+        if (launchRouteStyle && directionIcon != null) {
+            visibleDirections.forEach { (coordinate, rotation) ->
+                Marker(state = rememberUpdatedMarkerState(LatLng(coordinate.latitude, coordinate.longitude)),
+                    icon = directionIcon, anchor = Offset(.5f, .5f), rotation = rotation, zIndex = 3f,
+                    onClick = { true })
+            }
+        }
+        if (showEndpointMarkers && launchRouteStyle && mapLoaded) {
+            val start = points.firstOrNull()
+            val finish = points.lastOrNull()
+            val loop = start != null && finish != null && distanceMeters(start, finish) <= 20
+            val finishIcon = remember(context, routeAction, routeActionInk, routeDensity) { launchEndpointIcon(context, routeAction, routeActionInk, false) }
+            val startIcon = remember(context, routeDensity) {
+                // design-system-allow: semantic green marks the route start, matching the iOS route map.
+                launchEndpointIcon(context, Color(0xFF34C759), Color.White, true)
+            }
+            if (start != null && !loop) Marker(state = rememberUpdatedMarkerState(LatLng(start.latitude, start.longitude)),
+                title = stringResource(R.string.route_start), icon = startIcon, anchor = Offset(.5f,.5f), zIndex = 4f)
+            val finishCoordinate = if (loop) start else finish
+            if (finishCoordinate != null) Marker(state = rememberUpdatedMarkerState(LatLng(finishCoordinate.latitude, finishCoordinate.longitude)),
+                title = stringResource(if (loop) R.string.route_start_and_finish else R.string.route_finish), icon = finishIcon, anchor = Offset(.5f,.5f), zIndex = 4f)
+        } else if (showEndpointMarkers) {
             points.firstOrNull()?.let { Marker(state = rememberUpdatedMarkerState(LatLng(it.latitude, it.longitude)), title = stringResource(R.string.route_start)) }
             points.lastOrNull()?.takeIf { points.size > 1 }?.let { Marker(state = rememberUpdatedMarkerState(LatLng(it.latitude, it.longitude)), title = stringResource(R.string.route_finish)) }
         }
@@ -694,4 +762,73 @@ private fun distanceMeters(a: MapCoordinate, b: MapCoordinate): Double {
     val haversine = kotlin.math.sin(deltaLat / 2).let { it * it } +
         kotlin.math.cos(lat1) * kotlin.math.cos(lat2) * kotlin.math.sin(deltaLon / 2).let { it * it }
     return 6_371_000.0 * 2.0 * kotlin.math.atan2(kotlin.math.sqrt(haversine), kotlin.math.sqrt(1.0 - haversine))
+}
+
+
+private data class LaunchDirectionSample(val tip: MapCoordinate, val behind: MapCoordinate)
+
+/** Bounded, distance-spaced pool; screen projection suppresses crowded/endpoint arrows. */
+private fun launchDirectionSamples(points: List<MapCoordinate>): List<LaunchDirectionSample> {
+    if (points.size < 2 || points.any { !it.latitude.isFinite() || !it.longitude.isFinite() || it.latitude !in -90.0..90.0 || it.longitude !in -180.0..180.0 }) return emptyList()
+    val segments = points.zipWithNext().map { (a,b) -> Triple(a,b,distanceMeters(a,b)) }.filter { it.third > .01 }
+    val total = segments.sumOf { it.third }
+    if (!total.isFinite() || total <= 0) return emptyList()
+    var index = 0
+    var traversed = 0.0
+    return (1..128).map { number ->
+        val target = total * number / 129
+        while (index < segments.lastIndex && traversed + segments[index].third < target) {
+            traversed += segments[index].third
+            index++
+        }
+        val segment = segments[index]
+        val fraction = ((target - traversed) / segment.third).coerceIn(0.0, 1.0).toFloat()
+        LaunchDirectionSample(interpolateCoordinate(segment.first,segment.second,fraction),
+            interpolateCoordinate(segment.first,segment.second,(fraction-.25f).coerceAtLeast(0f)))
+    }
+}
+
+private fun launchDirectionIcon(context: Context, color: Color): BitmapDescriptor {
+    val density = context.resources.displayMetrics.density
+    val size = (20*density).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bitmap)
+    val path = android.graphics.Path().apply {
+        moveTo(5*density,13*density); lineTo(10*density,7*density); lineTo(15*density,13*density)
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE; strokeJoin=Paint.Join.ROUND; strokeCap=Paint.Cap.ROUND }
+    paint.color=android.graphics.Color.WHITE; paint.strokeWidth=5*density
+    canvas.drawPath(path,paint)
+    paint.color=color.toArgb(); paint.strokeWidth=2.5f*density
+    canvas.drawPath(path,paint)
+    return BitmapDescriptorFactory.fromBitmap(bitmap)
+}
+
+private fun launchEndpointIcon(context: Context, color: Color, foreground: Color, start: Boolean): BitmapDescriptor {
+    val density=context.resources.displayMetrics.density
+    val size=(34*density).toInt().coerceAtLeast(1)
+    val bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+    val canvas=AndroidCanvas(bitmap)
+    val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color=color.toArgb(); canvas.drawCircle(17*density,17*density,15*density,paint)
+    paint.style=Paint.Style.STROKE; paint.strokeWidth=2*density; paint.color=android.graphics.Color.WHITE
+    canvas.drawCircle(17*density,17*density,14*density,paint)
+    paint.style=Paint.Style.FILL
+    paint.color=foreground.toArgb()
+    if (start) {
+        // A runner glyph preserves the start meaning independently of color.
+        paint.strokeWidth=2*density; paint.strokeCap=Paint.Cap.ROUND
+        canvas.drawCircle(18*density,10*density,2*density,paint)
+        canvas.drawLine(17*density,14*density,14*density,20*density,paint)
+        canvas.drawLine(17*density,14*density,22*density,17*density,paint)
+        canvas.drawLine(14*density,20*density,20*density,23*density,paint)
+        canvas.drawLine(14*density,20*density,10*density,25*density,paint)
+    } else {
+        // Checkered finish stays distinct when start and finish coincide.
+        for (row in 0..2) for (column in 0..3) if ((row+column)%2==0) {
+            canvas.drawRect((11+column*3)*density,(11+row*3)*density,(14+column*3)*density,(14+row*3)*density,paint)
+        }
+        paint.strokeWidth=1.5f*density; canvas.drawLine(11*density,11*density,11*density,25*density,paint)
+    }
+    return BitmapDescriptorFactory.fromBitmap(bitmap)
 }

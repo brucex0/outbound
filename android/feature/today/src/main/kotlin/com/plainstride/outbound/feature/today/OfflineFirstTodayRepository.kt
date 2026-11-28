@@ -199,8 +199,34 @@ class OfflineFirstTodayRepository @Inject constructor(
             refresh(accountId, localeTag)
         }
     override suspend fun submitFeedback(accountId: String, localeTag: String, request: WorkoutFeedbackRequest) = personalizationMutation(accountId, localeTag) { apiCall { api.feedback(it, request.workoutId, request) } }
-    override suspend fun trainingProfile() = authenticated { apiCall { api.trainingProfile(it) } }
-    override suspend fun updateTrainingProfile(request: TrainingProfileRequest) = planningSideEffect(null) { apiCall { api.updateTrainingProfile(it, request) } }
+    override suspend fun trainingProfile(preferCached: Boolean, allowCachedFallback: Boolean): Result<TrainingProfile> {
+        val owner = tokens.currentContext() ?: return Result.failure(TodayRepositoryException(TodayDataError.SignedOut))
+        val cached = cache.get(owner.accountId, TRAINING_PROFILE, DEFAULT_KEY, "")?.let { entry ->
+            try { PlainstrideJson.decodeFromString(TrainingProfile.serializer(), entry.payloadJson) }
+            catch (error: kotlinx.serialization.SerializationException) {
+                android.util.Log.w("PlainstrideToday", "goal_profile_cache_decode_failed type=${error.javaClass.simpleName}")
+                null
+            }
+        }
+        if (!reads.isCurrent(owner)) return Result.failure(TodayRepositoryException(TodayDataError.SignedOut))
+        if (preferCached && cached != null) return Result.success(cached)
+        val result = authenticatedOwned(owner) { apiCall { api.trainingProfile(it) } }
+        val error = result.exceptionOrNull()
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        result.getOrNull()?.let { persist(owner.accountId, "", TRAINING_PROFILE, it, TrainingProfile.serializer(), ONE_DAY, owner) }
+        return if (result.isFailure && allowCachedFallback && cached != null && reads.isCurrent(owner)) {
+            android.util.Log.w("PlainstrideToday", "goal_profile_read_failed fallback=account_cache type=${error?.javaClass?.simpleName}")
+            Result.success(cached)
+        } else result
+    }
+
+    override suspend fun updateTrainingProfile(request: TrainingProfileRequest): Result<TrainingProfile> {
+        val owner = tokens.currentContext() ?: return Result.failure(TodayRepositoryException(TodayDataError.SignedOut))
+        return authenticatedOwned(owner) { apiCall { api.updateTrainingProfile(it, request) } }.onSuccess {
+            persist(owner.accountId, "", TRAINING_PROFILE, it, TrainingProfile.serializer(), ONE_DAY, owner)
+            reads.invalidate(owner)
+        }
+    }
 
     private suspend fun <T : Any> planningSideEffect(accountId: String?, call: suspend (String) -> ApiResult<T>): Result<T> {
         val owner = if (accountId != null) reads.context(accountId) else tokens.currentContext()
@@ -270,6 +296,7 @@ class OfflineFirstTodayRepository @Inject constructor(
         const val PERSONALIZATION = "personalization.snapshot"
         const val READINESS_QUEUE = "personalization.readiness_queue"
         const val CATALOG = "planning.standalone_catalog"
+        const val TRAINING_PROFILE = "training.profile.current"
         const val FIVE_MINUTES = 5 * 60 * 1_000L
         const val ONE_DAY = 24 * 60 * 60 * 1_000L
     }

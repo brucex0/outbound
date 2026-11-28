@@ -2,10 +2,13 @@ package com.plainstride.outbound.feature.today
 
 import com.plainstride.outbound.core.data.AccountConfigurationStore
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +54,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.VolumeOff
@@ -166,6 +170,7 @@ data class TodayRouteSelection(
     val distanceLabel: String,
     val points: List<com.plainstride.outbound.core.designsystem.MapCoordinate>,
     val reverse: Boolean = false,
+    val distanceMeters: Double = 0.0,
 )
 
 enum class TodayActivityChoice { PLANNED, RUN, WALK, HIKE, BIKE }
@@ -359,6 +364,9 @@ fun TodayRoute(
         onRacePlannerOpened = viewModel::trackRacePlannerOpened,
         onLaunchConfigurationChanged = viewModel::trackLaunchConfiguration,
         calorieEstimate = viewModel::calorieEstimate,
+        readGoalProfile = viewModel::readGoalProfile,
+        onGoalEditorOpened = viewModel::trackGoalEditorOpened,
+        saveGoalWeight = viewModel::saveGoalWeight,
         guidanceContent = guidanceContent,
         startRequest = startRequest,
         initialWorkoutId = initialWorkoutId,
@@ -450,6 +458,9 @@ fun TodayScreen(
     onRacePlannerOpened: () -> Unit = {},
     onLaunchConfigurationChanged: (String, String) -> Unit = { _, _ -> },
     calorieEstimate:suspend (TodayActivityChoice,Int)->PlannedCalorieEstimate?={_,_->null},
+    readGoalProfile: suspend () -> com.plainstride.outbound.core.model.TrainingProfile? = { null },
+    onGoalEditorOpened: (TodayActivityChoice, TodayGoalChoice) -> Unit = { _, _ -> },
+    saveGoalWeight: suspend (Double) -> Boolean = { false },
     guidanceContent: @Composable () -> Unit = {},
     groupActivityContent: (@Composable (planLabel: String?, onOpenPlan: (() -> Unit)?) -> Unit)? = null,
     startRequest: Int = 0,
@@ -575,6 +586,29 @@ fun TodayScreen(
     }
 
     var editingGoal by rememberSaveable { mutableStateOf(false) }
+    var choosingGoalMode by rememberSaveable { mutableStateOf(false) }
+    var needsGoalWeight by rememberSaveable(accountKey) { mutableStateOf(false) }
+    var goalProfileBusy by remember(accountKey) { mutableStateOf(false) }
+    val goalScope = androidx.compose.runtime.key(accountKey) { rememberCoroutineScope() }
+    var goalRequestGeneration by remember(accountKey) { mutableStateOf(0L) }
+    var pendingGoalJob by remember(accountKey) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun cancelPendingGoalRequest() {
+        goalRequestGeneration += 1
+        pendingGoalJob?.cancel()
+        pendingGoalJob = null
+        goalProfileBusy = false
+        needsGoalWeight = false
+    }
+    var previousGoalContext by remember { mutableStateOf(Triple(activityChoice, accountKey, state.activeSession)) }
+    LaunchedEffect(activityChoice, accountKey, state.activeSession) {
+        val current = Triple(activityChoice, accountKey, state.activeSession)
+        if (current != previousGoalContext) {
+            cancelPendingGoalRequest()
+            choosingGoalMode = false
+            editingGoal = false
+            previousGoalContext = current
+        }
+    }
     var autoStopAtGoal by rememberSaveable { mutableStateOf(displayPreferences.getBoolean("auto_stop_at_goal", false)) }
     DisposableEffect(displayPreferences) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
@@ -588,12 +622,18 @@ fun TodayScreen(
     var handledStartRequest by rememberSaveable { mutableStateOf(startRequest) }
     var mapOverlayBottomPadding by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
+    val mapTopControlInset = 16.dp
+    var mapTopStartHeight by remember { mutableStateOf(0.dp) }
+    var mapTopEndHeight by remember { mutableStateOf(0.dp) }
     var setupPhoto by remember { mutableStateOf<Bitmap?>(null) }
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { photo ->
         if (photo != null) setupPhoto = photo
     }
     val suggestion = state.primarySuggestion
-    LaunchedEffect(activityChoice, calories, goalChoice) {
+    LaunchedEffect(selectedRoute?.id, selectedRoute?.reverse) {
+        if ((selectedRoute?.points?.size ?: 0) > 1) onFeatureExposed("route_direction_arrows")
+    }
+    LaunchedEffect(activityChoice, calories, goalChoice, accountKey) {
         caloriePlan = if (goalChoice == TodayGoalChoice.CALORIES) {
             calorieEstimate(activityChoice, calories)
         } else {
@@ -617,6 +657,9 @@ fun TodayScreen(
         onFindRoute(sport,explicitDistance)
     }
     val launchPreparedActivity = launch@ {
+        cancelPendingGoalRequest()
+        choosingGoalMode = false
+        editingGoal = false
         if (activityChoice == TodayActivityChoice.PLANNED) {
             if (state.scheduledRestDay) {
                 Toast.makeText(context, context.getString(R.string.today_scheduled_rest_body), Toast.LENGTH_SHORT).show()
@@ -656,15 +699,19 @@ fun TodayScreen(
                 suppliedUserLocation = mapLocation,
                 onCameraSnapshotReader = onMapCameraSnapshotReader,
                 preciseLocationGranted = locationGranted,
-                focusOnUser = true,
+                focusOnUser = selectedRoute == null,
+                launchRouteStyle = true,
                 bottomContentPadding = mapOverlayBottomPadding,
+                topContentPadding = maxOf(if (state.activeSession) 0.dp else mapTopStartHeight, mapTopEndHeight) + mapTopControlInset,
             )
             if (!state.activeSession) {
-                Surface(Modifier.align(Alignment.TopStart).padding(16.dp), shape = CircleShape, tonalElevation = 3.dp) {
+                Surface(Modifier.align(Alignment.TopStart).padding(mapTopControlInset)
+                    .onSizeChanged { mapTopStartHeight = with(density) { it.height.toDp() } }, shape = CircleShape, tonalElevation = 3.dp) {
                     TextButton(onClick = onOpenStretch) { Text(stringResource(R.string.today_stretch)) }
                 }
             }
-            Row(Modifier.align(Alignment.TopEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.TopEnd).padding(mapTopControlInset)
+                .onSizeChanged { mapTopEndHeight = with(density) { it.height.toDp() } }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TodayTopControls(weather, useFahrenheit, inboxCount, {
                     if (locationGranted && weather != null) {
                         onWeatherDetailsOpened()
@@ -690,16 +737,19 @@ fun TodayScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val pillCap = (maxWidth - 12.dp) / 2
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        selectedRoute?.let { route ->
-                            SelectedRoutePill(route, Modifier.widthIn(max = pillCap), findRoute, onRemoveRoute, onRouteDirectionChanged)
-                        }
-                        if (activityChoice != TodayActivityChoice.PLANNED && goalChoice != TodayGoalChoice.FREE) {
-                            ManualGoalCard(goalChoice, racePlan, unitSystem, curatedWorkout, distanceMeters, durationSeconds, calories, caloriePlan, autoStopAtGoal, Modifier.widthIn(max = pillCap)) {
-                                if (goalChoice == TodayGoalChoice.RACE) showsRacePlanner = true else if (goalChoice == TodayGoalChoice.CURATED) showsCatalog = true else editingGoal = true
-                            }
+                TodayLaunchSummaryLayout(Modifier.fillMaxWidth()) {
+                    selectedRoute?.let { route ->
+                        SelectedRoutePill(route, Modifier, findRoute, onRemoveRoute, onRouteDirectionChanged,
+                            goalMeters = if (activityChoice == TodayActivityChoice.PLANNED) suggestion?.effectiveWorkout?.targetDistanceMeters
+                                else if (goalChoice == TodayGoalChoice.DISTANCE) distanceMeters else if (goalChoice == TodayGoalChoice.RACE) racePlan?.distanceMeters
+                                else if (goalChoice == TodayGoalChoice.CURATED) curatedWorkout?.targetDistanceMeters else null,
+                            units = unitSystem)
+                    }
+                    if (activityChoice != TodayActivityChoice.PLANNED) {
+                        ManualGoalCard(goalChoice, racePlan, unitSystem, curatedWorkout, distanceMeters, durationSeconds, calories, caloriePlan, autoStopAtGoal, Modifier) {
+                            cancelPendingGoalRequest()
+                            onGoalEditorOpened(activityChoice, goalChoice)
+                            choosingGoalMode = true
                         }
                     }
                 }
@@ -735,7 +785,7 @@ fun TodayScreen(
                             OutlinedButton(onClick = { openPlanDetails("today_plan_availability") }) { Text(stringResource(R.string.today_plan)) }
                         }
                     }
-                    state.suggestion is CachedResource.Loading && state.refreshError == null -> TodaySkeleton()
+                    state.suggestion is CachedResource.Loading && state.refreshError == null && activityChoice == TodayActivityChoice.PLANNED -> TodaySkeleton()
                     suggestion != null && activityChoice == TodayActivityChoice.PLANNED -> WorkoutRecommendationCard(
                         suggestion = suggestion,
                         stale = state.isStale,
@@ -807,9 +857,9 @@ fun TodayScreen(
                 indoor = indoor,
                 voiceGuideEnabled = voiceGuideEnabled,
                 aiCoachEnabled = aiCoachEnabled,
-                autoStopAtGoal = autoStopAtGoal,
                 companionType = companionType,
                 onActivityChoice = {
+                    if (it != activityChoice) cancelPendingGoalRequest()
                     if (it == TodayActivityChoice.PLANNED && activePlan == null) {
                         if (state.hasConfirmedNoPlan) onSetUpPlan() else onRefresh()
                     } else if (it == activityChoice) {
@@ -821,24 +871,15 @@ fun TodayScreen(
                         onLaunchConfigurationChanged("activity_type", it.name.lowercase())
                     }
                 },
-                onGoalChoice = { choice ->
-                    if (choice == TodayGoalChoice.RACE) {
-                        showsRacePlanner = true
-                    } else {
-                        goalChoice = choice
-                        saveManualDraft()
-                        if (choice == TodayGoalChoice.CURATED) showsCatalog = true
-                        onLaunchConfigurationChanged("goal", choice.name.lowercase())
-                    }
-                },
-                onIndoorChanged = { indoor = it; onLaunchConfigurationChanged("environment", if (it) "indoor" else "outdoor") },
-                onVoiceGuideChanged = { voiceGuideEnabled = it; audioPreferences.voiceEnabled = it; onLaunchConfigurationChanged("voice_guide", if (it) "enabled" else "disabled") },
-                onAICoachChanged = { aiCoachEnabled = it; audioPreferences.aiCoachEnabled = it; onLaunchConfigurationChanged("ai_coach", if (it) "enabled" else "disabled") },
+                autoStopAtGoal = autoStopAtGoal,
                 onAutoStopAtGoalChanged = { enabled ->
                     autoStopAtGoal = enabled
                     displayPreferences.edit().putBoolean("auto_stop_at_goal", enabled).apply()
                     onLaunchConfigurationChanged("auto_stop_at_goal", if (enabled) "enabled" else "disabled")
                 },
+                onIndoorChanged = { indoor = it; onLaunchConfigurationChanged("environment", if (it) "indoor" else "outdoor") },
+                onVoiceGuideChanged = { voiceGuideEnabled = it; audioPreferences.voiceEnabled = it; onLaunchConfigurationChanged("voice_guide", if (it) "enabled" else "disabled") },
+                onAICoachChanged = { aiCoachEnabled = it; audioPreferences.aiCoachEnabled = it; onLaunchConfigurationChanged("ai_coach", if (it) "enabled" else "disabled") },
                 onCompanionChanged = { enabled ->
                     companionType = if (enabled) com.plainstride.outbound.core.model.activity.ActivityCompanionType.dog else null
                     onLaunchConfigurationChanged("companion", if (enabled) "on" else "off")
@@ -960,18 +1001,87 @@ fun TodayScreen(
     if (showsCatalog) CuratedWorkoutSheet(
         workouts = (state.catalog as? CachedResource.Available)?.value?.workouts.orEmpty()
             .filter { it.sport.lowercase() in activityChoice.catalogSportNames() },
-        onDismiss = { showsCatalog = false; if (curatedWorkout == null) { goalChoice = TodayGoalChoice.FREE; curatedWorkoutCatalogVersion = null; saveManualDraft() } },
+        onDismiss = { showsCatalog = false },
         onChoose = {
             curatedWorkout = it
+            goalChoice = TodayGoalChoice.CURATED
+            saveManualDraft()
             curatedWorkoutCatalogVersion = (state.catalog as? CachedResource.Available)?.value?.version
             showsCatalog = false
             onLaunchConfigurationChanged("curated_workout", "selected")
         },
     )
-    if (editingGoal) GoalValueDialog(goalChoice, distanceMeters, durationSeconds, calories, { editingGoal = false },
-        { distanceMeters = it; saveManualDraft(); editingGoal = false; onLaunchConfigurationChanged("goal_value", "preset") },
-        { durationSeconds = it; saveManualDraft(); editingGoal = false; onLaunchConfigurationChanged("goal_value", "preset") },
-        { calories = it; saveManualDraft(); editingGoal = false; onLaunchConfigurationChanged("goal_value", "preset") })
+    if (choosingGoalMode) GoalModeSheet(activityChoice, goalChoice, { choosingGoalMode = false }) { choice ->
+        cancelPendingGoalRequest()
+        choosingGoalMode = false
+        onLaunchConfigurationChanged("goal_mode", choice.name.lowercase())
+        when (choice) {
+            TodayGoalChoice.RACE -> showsRacePlanner = true
+            TodayGoalChoice.CURATED -> showsCatalog = true
+            TodayGoalChoice.CALORIES -> if (!goalProfileBusy) {
+                goalProfileBusy = true
+                val initiatingSport = activityChoice
+                val initiatingAccount = accountKey
+                val generation = goalRequestGeneration
+                val previouslySelectedCalories = goalChoice == TodayGoalChoice.CALORIES || manualModes[activityChoice] == TodayGoalChoice.CALORIES
+                pendingGoalJob = goalScope.launch {
+                    try {
+                        val profile = readGoalProfile()
+                        if (generation != goalRequestGeneration || activityChoice != initiatingSport || AccountConfigurationStore.accountId != initiatingAccount) return@launch
+                        if (profile == null && previouslySelectedCalories) {
+                            goalChoice = choice
+                            editingGoal = true
+                        } else if (profile == null) Toast.makeText(context, context.getString(R.string.today_goal_profile_failed), Toast.LENGTH_SHORT).show()
+                        else if (profile.weightKilograms?.let { it.isFinite() && it in 25.0..350.0 } == true) {
+                            goalChoice = choice
+                            saveManualDraft()
+                            editingGoal = true
+                        } else needsGoalWeight = true
+                    } finally {
+                        if (generation == goalRequestGeneration) goalProfileBusy = false
+                    }
+                }
+            }
+            else -> {
+                goalChoice = choice
+                saveManualDraft()
+                editingGoal = choice != TodayGoalChoice.FREE
+            }
+        }
+    }
+    if (needsGoalWeight) GoalWeightDialog(unitSystem, goalProfileBusy, { cancelPendingGoalRequest() }) { kilograms ->
+        goalProfileBusy = true
+        val initiatingSport = activityChoice
+        val initiatingAccount = accountKey
+        val generation = goalRequestGeneration
+        pendingGoalJob = goalScope.launch {
+            try {
+                val saved = saveGoalWeight(kilograms)
+                if (generation != goalRequestGeneration || activityChoice != initiatingSport || AccountConfigurationStore.accountId != initiatingAccount) return@launch
+                if (saved) {
+                    needsGoalWeight = false
+                    goalChoice = TodayGoalChoice.CALORIES
+                    saveManualDraft()
+                    editingGoal = true
+                } else Toast.makeText(context, context.getString(R.string.today_goal_profile_failed), Toast.LENGTH_SHORT).show()
+            } finally {
+                if (generation == goalRequestGeneration) goalProfileBusy = false
+            }
+        }
+    }
+    if (editingGoal) GoalValueDialog(goalChoice, unitSystem, distanceMeters, durationSeconds, calories, { calorieEstimate(activityChoice, it) }, raceHistory,
+        onDismiss = { editingGoal = false },
+        onApply = { value, selection ->
+            when (goalChoice) {
+                TodayGoalChoice.DISTANCE -> distanceMeters = value
+                TodayGoalChoice.TIME -> durationSeconds = value.toLong()
+                TodayGoalChoice.CALORIES -> calories = value.toInt()
+                else -> Unit
+            }
+            saveManualDraft()
+            editingGoal = false
+            onLaunchConfigurationChanged("goal_value", selection)
+        })
 }
 
 @Composable
@@ -1257,136 +1367,6 @@ private fun Context.openAppLocationSettings() {
 }
 
 @Composable
-private fun SelectedRouteCard(
-    route: TodayRouteSelection,
-    onChange: () -> Unit,
-    onRemove: () -> Unit,
-    onDirectionChanged: (Boolean) -> Unit,
-) {
-    val removeRouteLabel = stringResource(R.string.today_remove_route)
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .96f))) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Route, null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(route.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(route.distanceLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = onChange) { Text(stringResource(R.string.today_change_route)) }
-            IconButton(onClick = onRemove, modifier = Modifier.size(44.dp).semantics { contentDescription = removeRouteLabel }) {
-                Icon(Icons.Default.Close, removeRouteLabel, tint = MaterialTheme.colorScheme.error)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !route.reverse, onClick = { onDirectionChanged(false) }, label = { Text(stringResource(R.string.today_route_as_saved)) })
-            FilterChip(selected = route.reverse, onClick = { onDirectionChanged(true) }, label = { Text(stringResource(R.string.today_route_reverse)) })
-        }
-    }
-}
-
-private fun compactLaunchUnits(value: String): String = value
-    .replace(Regex("(?<=\\d)[\\s\\u00a0\\u202f]+(?=[\\p{L}])"), "")
-    .replace(Regex("([.,])0(?=[\\p{L}])"), "")
-
-@Composable
-private fun SelectedRoutePill(route: TodayRouteSelection, modifier: Modifier, onChange: () -> Unit, onRemove: () -> Unit, onDirectionChanged: (Boolean) -> Unit) {
-    var showsDetails by remember { mutableStateOf(false) }
-    val distance = compactLaunchUnits(route.distanceLabel)
-    Surface(onClick = { showsDetails = true }, modifier = modifier, shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = .96f)) {
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp).semantics(mergeDescendants = true) { contentDescription = "${route.name}, $distance" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(route.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(distance, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
-        }
-    }
-    if (showsDetails) AlertDialog(
-        onDismissRequest = { showsDetails = false },
-        title = { Text(route.name) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlainstrideRouteMap(points = if (route.reverse) route.points.reversed() else route.points, modifier = Modifier.fillMaxWidth().height(138.dp))
-                SelectedRouteCard(route, { showsDetails = false; onChange() }, { showsDetails = false; onRemove() }, onDirectionChanged)
-            }
-        },
-        confirmButton = { TextButton(onClick = { showsDetails = false }) { Text(stringResource(R.string.today_done)) } },
-    )
-}
-
-@Composable
-private fun ManualGoalCard(goal: TodayGoalChoice, racePlan: TodayRacePlan?, unitSystem: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem, curatedWorkout: StandaloneWorkout?, distanceMeters: Double, durationSeconds: Long, calories: Int, caloriePlan: PlannedCalorieEstimate?, autoStopAtGoal: Boolean, modifier: Modifier, onEdit: () -> Unit) {
-    val value = when (goal) {
-                TodayGoalChoice.CURATED -> curatedWorkout?.title ?: stringResource(goal.valueResource())
-                TodayGoalChoice.RACE -> {
-                    val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(racePlan?.distanceMeters ?: distanceMeters, unitSystem)
-                    stringResource(R.string.race_distance_format, distance.value, if (unitSystem == com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric) "km" else "mi") + " · " + (racePlan?.goalTimeSeconds?.let(::raceDuration) ?: stringResource(R.string.race_planner_start))
-                }
-                TodayGoalChoice.DISTANCE -> stringResource(R.string.today_distance_format, distanceMeters / 1_000)
-                TodayGoalChoice.TIME -> stringResource(R.string.today_time_format, durationSeconds / 60)
-                TodayGoalChoice.CALORIES -> stringResource(R.string.today_calories_format, calories)
-                TodayGoalChoice.FREE -> stringResource(goal.valueResource())
-            }
-    val pauseAtGoal = autoStopAtGoal && goal in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES)
-    val pauseLabel = stringResource(R.string.today_stop_at_goal)
-    val hint = if (goal == TodayGoalChoice.RACE) stringResource(R.string.race_planner_tap_change) else if (goal == TodayGoalChoice.CALORIES && caloriePlan != null) {
-        "${stringResource(R.string.today_distance_format, caloriePlan.distanceMeters / 1_000)} · ${stringResource(R.string.today_time_format, caloriePlan.durationSeconds / 60)}"
-    } else ""
-    Surface(onClick = onEdit, modifier = modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .96f)) {
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp).semantics(mergeDescendants = true) {
-            contentDescription = listOf(value, if (pauseAtGoal) pauseLabel else hint).filter { it.isNotEmpty() }.joinToString(", ")
-        }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (pauseAtGoal) Icon(Icons.Default.Pause, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(if (goal == TodayGoalChoice.CURATED) value else compactLaunchUnits(value), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun GoalValueDialog(goal: TodayGoalChoice, distanceMeters: Double, durationSeconds: Long, calories: Int, onDismiss: () -> Unit, onDistance: (Double) -> Unit, onTime: (Long) -> Unit, onCalories: (Int) -> Unit) {
-    var customValue by rememberSaveable(goal) { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = {
-        Text(stringResource(when (goal) {
-            TodayGoalChoice.DISTANCE -> R.string.today_distance
-            TodayGoalChoice.TIME -> R.string.today_time
-            else -> R.string.today_calories
-        }))
-    }, text = {
-        Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when (goal) {
-                    TodayGoalChoice.DISTANCE -> listOf(3_000.0, 5_000.0, 10_000.0).forEach { value -> OutlinedButton({ onDistance(value) }) { Text(stringResource(R.string.today_distance_format, value / 1_000), fontWeight = if (value == distanceMeters) FontWeight.Bold else FontWeight.Normal) } }
-                    TodayGoalChoice.TIME -> listOf(1_200L, 1_800L, 2_700L).forEach { value -> OutlinedButton({ onTime(value) }) { Text(stringResource(R.string.today_time_format, value / 60), fontWeight = if (value == durationSeconds) FontWeight.Bold else FontWeight.Normal) } }
-                    TodayGoalChoice.CALORIES -> listOf(200, 300, 500).forEach { value -> OutlinedButton({ onCalories(value) }) { Text(stringResource(R.string.today_calories_format, value), fontWeight = if (value == calories) FontWeight.Bold else FontWeight.Normal) } }
-                    else -> Text(stringResource(R.string.today_goal_edit_hint))
-                }
-            }
-            if(goal in setOf(TodayGoalChoice.DISTANCE,TodayGoalChoice.TIME,TodayGoalChoice.CALORIES)) OutlinedTextField(customValue,{customValue=it.filter{character->character.isDigit()||character=='.'}.take(7)},Modifier.fillMaxWidth(),singleLine=true,label={Text(stringResource(when(goal){TodayGoalChoice.DISTANCE->R.string.today_distance;TodayGoalChoice.TIME->R.string.today_time;else->R.string.today_calories}))},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-        }
-    }, confirmButton = {
-        val validCustomValue = when (goal) {
-            TodayGoalChoice.DISTANCE -> customValue.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true
-            TodayGoalChoice.TIME -> customValue.toLongOrNull()?.let { it > 0 } == true
-            TodayGoalChoice.CALORIES -> customValue.toIntOrNull()?.let { it > 0 } == true
-            else -> false
-        }
-        TextButton(
-            onClick = {
-                if (customValue.isBlank()) {
-                    onDismiss()
-                } else {
-                    when (goal) {
-                        TodayGoalChoice.DISTANCE -> onDistance(customValue.toDouble() * 1_000)
-                        TodayGoalChoice.TIME -> onTime(customValue.toLong() * 60)
-                        TodayGoalChoice.CALORIES -> onCalories(customValue.toInt())
-                        else -> onDismiss()
-                    }
-                }
-            },
-            enabled = customValue.isBlank() || validCustomValue,
-        ) { Text(stringResource(R.string.today_done)) }
-    }, dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.today_change)) } })
-}
-
-@Composable
 private fun WorkoutRecommendationCard(
     suggestion: ActivitySuggestion?,
     stale: Boolean,
@@ -1563,14 +1543,13 @@ private fun ActivityLaunchDock(
     indoor: Boolean,
     voiceGuideEnabled: Boolean,
     aiCoachEnabled: Boolean,
-    autoStopAtGoal: Boolean,
     companionType: com.plainstride.outbound.core.model.activity.ActivityCompanionType?,
     onActivityChoice: (TodayActivityChoice) -> Unit,
-    onGoalChoice: (TodayGoalChoice) -> Unit,
+    autoStopAtGoal: Boolean,
+    onAutoStopAtGoalChanged: (Boolean) -> Unit,
     onIndoorChanged: (Boolean) -> Unit,
     onVoiceGuideChanged: (Boolean) -> Unit,
     onAICoachChanged: (Boolean) -> Unit,
-    onAutoStopAtGoalChanged: (Boolean) -> Unit,
     onCompanionChanged: (Boolean) -> Unit,
     onReturnToSession: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -1586,13 +1565,6 @@ private fun ActivityLaunchDock(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        if (activityChoice != TodayActivityChoice.PLANNED) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TodayGoalChoice.entries.filter { it != TodayGoalChoice.RACE || activityChoice == TodayActivityChoice.RUN }.filter { it != TodayGoalChoice.CALORIES || activityChoice == TodayActivityChoice.RUN || activityChoice == TodayActivityChoice.WALK }.forEach { choice ->
-                    GoalPill(stringResource(choice.labelResource()), choice == goalChoice) { onGoalChoice(choice) }
-                }
-            }
-        }
         Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = .98f), tonalElevation = 8.dp) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             var activityExpanded by remember { mutableStateOf(false) }
@@ -1608,10 +1580,10 @@ private fun ActivityLaunchDock(
                             Icon(Icons.Default.MoreVert, stringResource(R.string.today_more), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                         }
                         DropdownMenu(settingsExpanded, { settingsExpanded = false }) {
+                            TodayShoePicker(shoes, selectedShoeId, onSelectShoe, onAddShoe)
                             if (activityChoice != TodayActivityChoice.PLANNED && goalChoice in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES)) {
                                 UtilityButton(stringResource(R.string.today_stop_at_goal), { onAutoStopAtGoalChanged(!autoStopAtGoal) }, autoStopAtGoal, true, wrapLabel = true)
                             }
-                            TodayShoePicker(shoes, selectedShoeId, onSelectShoe, onAddShoe)
                             if (activityChoice.isCompanionEligible(suggestion)) {
                                 UtilityButton(stringResource(R.string.today_companion_dog_title), { onCompanionChanged(companionType == null) }, companionType != null)
                             }
@@ -1719,13 +1691,6 @@ private fun CompactDockIcon(label: String, icon: ImageVector, selected: Boolean,
                     tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
             }
         }
-    }
-}
-
-@Composable
-private fun GoalPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface) {
-        Text(label, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge)
     }
 }
 

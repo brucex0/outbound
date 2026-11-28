@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_set_goal">Set goal</string>
+    <string name="today_goal_summary">Goal: %1$s</string>
+    <string name="today_workout_summary">Workout: %1$s</string>
+    <string name="today_race_summary">Race: %1$s</string>
+    <string name="today_calorie_estimate">About %1$s · %2$d min</string>
+    <string name="today_goal_custom">Custom</string>
+    <string name="today_goal_cancel">Cancel</string>
+    <string name="today_goal_unit_km">km</string>
+    <string name="today_goal_unit_mi">mi</string>
+    <string name="today_goal_unit_minutes">min</string>
+    <string name="today_goal_unit_calories">kcal</string>
+    <string name="today_route_goal_loops">Complete %1$d loops to reach your %2$s goal.</string>
+    <string name="today_route_goal_loops_remaining">Complete %1$d loops, then about %2$s more to reach your %3$s goal.</string>
+    <string name="today_route_goal_after">After this route, continue about %1$s more to reach your %2$s goal.</string>
+    <string name="today_route_goal_before">You’ll reach your %1$s goal about %2$s before the route ends.</string>
+    <string name="today_goal_weight_title">Weight for calorie goals</string>
+    <string name="today_goal_weight_body">Add your weight to estimate calorie progress. It stays in your private body profile.</string>
+    <string name="today_goal_weight">Weight</string>
+    <string name="today_goal_unit_kg">kg</string>
+    <string name="today_goal_unit_lb">lb</string>
+    <string name="today_goal_profile_failed">Couldn’t load or save your body profile. Try again.</string>
+    <string name="today_goal_unit_meters">m</string>
+    <string name="today_goal_unit_feet">ft</string>
+    <string name="today_goal_distance_advisory">%1$s %2$s</string>
+</resources>

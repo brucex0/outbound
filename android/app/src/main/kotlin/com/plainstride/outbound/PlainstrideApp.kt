@@ -951,13 +951,13 @@ private fun SignedInApp(
                             selectedRoute = todayPlannedRoute?.candidate?.let { route ->
                                 val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(route.distanceM, measurementUnitSystem)
                                 val label = resources.getString(TodayR.string.today_route_distance_format, distance.value, if(measurementUnitSystem == MeasurementUnitSystem.metric) "km" else "mi")
-                                TodayRouteSelection(route.id, route.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated), label, route.points.map { MapCoordinate(it.latitude,it.longitude) }, todayRouteReversed)
+                                TodayRouteSelection(route.id, route.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated), label, route.points.map { MapCoordinate(it.latitude,it.longitude) }, todayRouteReversed, route.distanceM)
                             } ?: todaySelectedRoute?.let { route ->
                                 val points = route.guidancePoints().map { MapCoordinate(it.latitude, it.longitude) }
                                 val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(route.distanceM, measurementUnitSystem)
                                 val unit = if (measurementUnitSystem == MeasurementUnitSystem.metric) "km" else "mi"
                                 val label = resources.getString(TodayR.string.today_route_distance_format, distance.value, unit)
-                                TodayRouteSelection(route.id, route.name, label, points, todayRouteReversed)
+                                TodayRouteSelection(route.id, route.name, label, points, todayRouteReversed, route.distanceM)
                             },
                             onRemoveRoute = {
                                 integrationViewModel.trackTodayRouteRemoved(todaySelectedRoute)

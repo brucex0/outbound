@@ -537,7 +537,7 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 
 - iOS inline Plan-tab entry retains `planning_surface_opened` with the existing `plan_details` / `plan_picker` surface and bounded entry source. Today footer View activity retains `feature_exposed(feature=plan_completed_activity,result=opened)` with `entry_source=today_complete_footer`; footer Link activity records `feature_exposed(feature=manual_workout_completion,selection_type=link,result=opened)` with the same entry source. Link results retain existing manual-completion success/failure events. No workout/activity identifiers or titles are added.
 
-## Compact goal card (iOS)
+## Compact goal card (iOS and Android)
 
 - Today card/Free-entry opens retain `goal_editor_opened` with bounded `entry_source = compact_goal_card`, existing activity/goal types, and no target values or workout prose.
 - Selecting a mode emits `activity_configuration_changed` with `change_type = goal_mode`, a stable mode enum as `selection_type`, and the same bounded entry source. Existing editor, curated selection, and race planner events continue unchanged.
@@ -583,3 +583,9 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - Android Plan tab exposure uses existing `planning_surface_opened` with `entry_source=plan_tab`; existing schedule/completion/benchmark/race and plan-selection events remain. Adjust reuses the fixed `feature_exposed` feature family `plan_adjustment_<operation>` with `opened|previewed|applied|failed` and no optional reason or schedule content.
 - Planner adds bounded `route_planner_result.result` values `cache_hit|cache_miss|cache_expired|cache_error|cache_bypass`, `location_success|location_unavailable`, `start_selected|map_opened|map_cancelled|start_drag_started|start_drag_completed`, `included_place_selected|included_place_removed|included_place_viewed`, `distance_applied|options_applied|browsed`, and `saved_opened|saved_selected|saved_removed`. Existing activity/source properties remain coarse enums. No query, address, coordinates, place/route/account IDs or names, exact target, geometry, payload or filename is emitted.
 - Canonical local generated-route detail uses `route_detail_opened.source_type=generated`; imported/community values retain their existing meaning. Today AI Coach reuses the existing `activity_configuration_changed` event with `change_type=ai_coach` and enabled/disabled selection, plus localized switch semantics. Its state remains the same persisted adaptive-coach preference.
+
+### Android Today contextual goal/route parity — 2026-11-28
+
+- Android now emits `goal_editor_opened` with bounded activity/goal types and `entry_source=compact_goal_card`, and `activity_configuration_changed(change_type=goal_mode)` on mode selection with the same entry source. Goal target application retains `goal_value` with `selection_type=preset|custom`; canceled draft values emit no application event.
+- Private calorie prerequisite save emits `feature_exposed(feature=calorie_goal_weight,result=saved|failed)` only. Body measurements, profile fields, error text and account identifiers are excluded.
+- Today directed geometry exposes existing `feature_exposed(feature=route_direction_arrows)`. Camera/arrow frames emit no events. Route direction/removal/attachment retain existing analytics; no coordinates, route names/IDs, exact targets or draft text enter analytics.

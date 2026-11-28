@@ -580,8 +580,17 @@ class TodayViewModel @Inject constructor(
     fun trackLaunchConfiguration(changeType: String, selection: String) = analytics.record(
         AnalyticsEvent(
             "activity_configuration_changed",
-            mapOf(AnalyticsProperty.ChangeType to changeType, AnalyticsProperty.SelectionType to selection),
+            buildMap {
+                put(AnalyticsProperty.ChangeType, changeType)
+                put(AnalyticsProperty.SelectionType, selection)
+                if (changeType == "goal_mode") put(AnalyticsProperty.EntrySource, "compact_goal_card")
+            },
         ),
+    )
+
+    fun trackGoalEditorOpened(activity: TodayActivityChoice, goal: TodayGoalChoice) = analytics.record(
+        AnalyticsEvent("goal_editor_opened", mapOf(AnalyticsProperty.ActivityType to activity.name.lowercase(),
+            AnalyticsProperty.GoalType to goal.name.lowercase(), AnalyticsProperty.EntrySource to "compact_goal_card")),
     )
 
     fun trackManualWorkoutStarted(activity: TodayActivityChoice, goal: TodayGoalChoice) = analytics.record(
@@ -591,11 +600,46 @@ class TodayViewModel @Inject constructor(
         ),
     )
 
+    suspend fun readGoalProfile(): com.plainstride.outbound.core.model.TrainingProfile? {
+        val result = repository.trainingProfile()
+        val error = result.exceptionOrNull()
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        if (error != null) android.util.Log.w("PlainstrideToday", "goal_profile_read_failed type=${error.javaClass.simpleName}")
+        return result.getOrNull()
+    }
+
+    suspend fun saveGoalWeight(kilograms: Double): Boolean {
+        if (!kilograms.isFinite() || kilograms !in 25.0..350.0) return false
+        // Re-read immediately before patching; never invent or overwrite unrelated profile values.
+        val initiatingAccount = accountScope.value.first
+        val fresh = repository.trainingProfile(allowCachedFallback = false)
+        fresh.exceptionOrNull()?.let { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            android.util.Log.w("PlainstrideToday", "goal_weight_profile_read_failed type=${error.javaClass.simpleName}")
+        }
+        val profile = fresh.getOrNull() ?: return false
+        if (accountScope.value.first != initiatingAccount) return false
+        val result = repository.updateTrainingProfile(com.plainstride.outbound.core.network.TrainingProfileRequest(
+            sexAtBirth = profile.sexAtBirth, birthDate = profile.birthDate, heightCentimeters = profile.heightCentimeters,
+            weightKilograms = kilograms, primaryMotivation = profile.primaryMotivation, preferredRunGoalType = profile.preferredRunGoalType,
+        ))
+        val error = result.exceptionOrNull()
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        if (error != null) android.util.Log.w("PlainstrideToday", "goal_weight_save_failed type=${error.javaClass.simpleName}")
+        analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "calorie_goal_weight", AnalyticsProperty.Result to if (result.isSuccess) "saved" else "failed")))
+        return result.isSuccess && accountScope.value.first == initiatingAccount
+    }
+
     suspend fun calorieEstimate(
         activity: TodayActivityChoice,
         target: Int,
     ): PlannedCalorieEstimate? {
-        val profile = repository.trainingProfile().getOrNull() ?: return null
+        val profileResult = repository.trainingProfile(preferCached = true)
+        profileResult.exceptionOrNull()?.let { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            android.util.Log.w("PlainstrideToday", "calorie_estimate_profile_read_failed type=${error.javaClass.simpleName}")
+        }
+        val profile = profileResult.getOrNull() ?: return null
         if (activity == TodayActivityChoice.WALK) {
             return WorkoutCalorieEstimator.plannedWalk(target, profile.weightKilograms)
         }

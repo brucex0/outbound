@@ -68,7 +68,7 @@
     <string name="today_retry">Reintentar</string>
     <string name="today_return_run">Volver a la carrera</string>
     <string name="today_route_as_saved">Como está guardada</string>
-    <string name="today_route_distance_format">%1$.1f %s</string>
+    <string name="today_route_distance_format">%1$.1f %2$s</string>
     <string name="today_route_reverse">En sentido inverso</string>
     <string name="today_run">Correr</string>
     <string name="today_set_up_plan">Crear un plan</string>
