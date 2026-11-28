@@ -10,6 +10,7 @@ const router = new Hono<AppEnv>();
 
 const APPLE_TEAM_ID = "WT54K7D7VH";
 const IOS_BUNDLE_ID = "plainstride.outbound";
+const IOS_APP_STORE_ID = "6800191455";
 const DEFAULT_IOS_STORE_URL = "https://apps.apple.com/us/app/plainstride/id6800191455";
 const DEFAULT_ANDROID_STORE_URL = "https://play.google.com/store/search?q=Plainstride&c=apps";
 
@@ -19,7 +20,8 @@ router.get("/.well-known/apple-app-site-association", (c) => {
       apps: [],
       details: [
         {
-          appID: `${APPLE_TEAM_ID}.${IOS_BUNDLE_ID}`,
+          // Modern AASA format pairs appIDs (array) with components.
+          appIDs: [`${APPLE_TEAM_ID}.${IOS_BUNDLE_ID}`],
           components: [
             { "/": "/invite", comment: "Plainstride app invitation" },
             { "/": "/invite/*", comment: "Plainstride run invitations" },
@@ -83,6 +85,10 @@ async function inviteLanding(c: Context<AppEnv>) {
   const escapedCanonicalURL = escapeHTML(canonicalURL);
   const isApple = /iPhone|iPad|iPod|Macintosh/i.test(userAgent);
   const isAndroid = /Android/i.test(userAgent);
+  // Landing copy/store links vary by platform; never cache one platform's
+  // response for another or force an installed user back into the App Store.
+  c.header("Cache-Control", "no-store");
+  c.header("Vary", "User-Agent");
   const productionLinks = isAndroid
     ? [{ label: "Get it on Google Play", url: androidStoreURL }]
     : isApple
@@ -99,6 +105,13 @@ async function inviteLanding(c: Context<AppEnv>) {
           ...(iosBetaURL ? [{ label: "Join the iOS beta", url: iosBetaURL }] : []),
           ...(androidBetaURL ? [{ label: "Join the Android beta", url: androidBetaURL }] : []),
         ];
+  const isAppleSafari = (/iPhone|iPad|iPod/i.test(userAgent)
+    || (/Macintosh/i.test(userAgent) && /Mobile/i.test(userAgent)))
+    && /Safari/i.test(userAgent)
+    && !/CriOS|FxiOS|EdgiOS|OPiOS|Chrome|Chromium|Edg\//i.test(userAgent);
+  const openingHelp = isAppleSafari
+    ? "Already installed? Tap OPEN in the Plainstride app banner above when it appears."
+    : "Already installed? Open the original invitation from your message to continue in Plainstride.";
   const storeButtons = productionLinks
     .map(({ label, url }) => `<a class="button" href="${escapeHTML(url)}">${escapeHTML(label)}</a>`)
     .join("");
@@ -113,6 +126,7 @@ async function inviteLanding(c: Context<AppEnv>) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="apple-itunes-app" content="app-id=${IOS_APP_STORE_ID}, app-argument=${escapedCanonicalURL}">
   <title>Join me on Plainstride</title>
   <meta name="description" content="Run together with Plainstride.">
   <meta property="og:title" content="Join me on Plainstride">
@@ -138,11 +152,11 @@ async function inviteLanding(c: Context<AppEnv>) {
 <body>
   <main>
     <div class="mark" aria-hidden="true">🏃</div>
-    <h1>Install, then reopen your invitation.</h1>
-    <p>This link contains your Plainstride invitation code.</p>
+    <h1>Open your Plainstride invitation.</h1>
+    <p>${escapeHTML(openingHelp)}</p>
     <ol>
-      <li>Download Plainstride for your device.</li>
-      <li>Return to the original invitation message and tap the same link again. Plainstride will claim the code after you sign in.</li>
+      <li>If you need the app, download Plainstride for your device.</li>
+      <li>After installing, return to the original invitation message and tap the same link again to continue in Plainstride.</li>
     </ol>
     <div class="stores">${storeButtons}</div>
     ${betaButtons}
