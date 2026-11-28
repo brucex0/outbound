@@ -213,6 +213,13 @@ Recommended ownership:
 - `RecordView` asks the coordinator to bind the current activity session
 - `VirtualGuide` exposes a narrow callback or notification when speech begins and ends
 
+## Music warning indicator
+
+- Today/standalone Music entries and the setup Music disclosure show a semantic amber exclamation badge when enabled music needs attention. The shared live camera/map music glyph and retry button show the same badge, retaining the existing selected-music retry control after a failed start even without a prepared queue.
+- Never-connected and initial/unfetched capability states remain neutral. A selected mix with verified denied/restricted or unavailable playback access shows a warning; explicit connection, search, quick-pick, and playback failures also require attention.
+- Failure categories resolve independently; concurrent song, album, and playlist searches clear only their own search failure. Successful playback clears playback failure and stale connection/search warnings, and confirms playback access until the next connection check. While music plays, lower-priority setup warnings remain hidden; unrelated successful search/refresh does not clear playback failure. No music clears failures and hides the badge. The badge does not change the control action or touch target; VoiceOver announces a localized attention state.
+- Existing `feature_exposed` analytics records only `feature=music_warning_badge`, `result=shown` when the shared warning becomes visible. No music metadata is collected.
+
 ## Audio Session Strategy
 
 Outbound already declares `audio` in `UIBackgroundModes`, but it does not yet have an explicit music/guidance audio strategy.

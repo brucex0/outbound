@@ -558,3 +558,5 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - iOS included-place selection/removal emits `feature_exposed` with only `feature=loop_planner_included_place` and `result=selected|removed|viewed` (`viewed` when its map marker reveals the name). No place names, coordinates, queries, route IDs or exact targets are collected.
 
 - iOS direct start-pin interaction emits `feature_exposed` with only `feature=loop_planner_start_drag`, `result=started|completed|cancelled|map_opened|map_selected`. Drag frames and camera movement emit no events. Release or alternative map-tap commit retains the existing `confirmed_start` generation trigger. Coordinates, map regions, pin positions, names and place labels are excluded.
+
+- iOS Music warning visibility uses existing `feature_exposed` with fixed `feature=music_warning_badge`, `result=shown`. Setup and shared live playback affordances use one derived warning state; search text, error payloads, music identifiers and titles are excluded.

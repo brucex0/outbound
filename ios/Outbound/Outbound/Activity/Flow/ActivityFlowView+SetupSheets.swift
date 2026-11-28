@@ -412,6 +412,9 @@ extension ActivityFlowView {
             .padding(.top, 12)
         } label: {
             compactSetupLabel(title: "Music", value: model.dependencies.musicStore.musicSummaryLine, systemImage: "music.note.list")
+                .outboundWarningBadge(isVisible: model.dependencies.musicStore.needsAttention)
+                .accessibilityValue(model.dependencies.musicStore.needsAttention
+                    ? String(localized: "music.attention.accessibility") : model.dependencies.musicStore.musicSummaryLine)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

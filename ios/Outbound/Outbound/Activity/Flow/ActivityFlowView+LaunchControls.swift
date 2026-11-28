@@ -210,6 +210,9 @@ extension ActivityFlowView {
             model.setup.dismissMusicDiscoveryTip(result: "opened")
             model.setup.setupSheet = .music
         }
+        .outboundWarningBadge(isVisible: model.dependencies.musicStore.needsAttention)
+        .accessibilityValue(model.dependencies.musicStore.needsAttention
+            ? String(localized: "music.attention.accessibility") : model.setup.musicSetupValue)
         .coordinatedTooltip(
             .musicDiscovery,
             isEligible: model.canRequestMusicDiscoveryTip,

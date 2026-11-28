@@ -91,8 +91,9 @@ struct CameraHUDView: View {
                         elevationLabel: measurementPreferences.unitSystem.elevationLabel,
                         heartRateText: heartRateDisplayText,
                         guideMessage: guideMessage,
-                        musicPlayback: musicStore.playback.hasActiveQueue ? musicStore.playback : nil,
+                        musicPlayback: musicStore.playbackForControls,
                         showsMusicDisabledState: musicStore.hasDeveloperTokenError,
+                        musicNeedsAttention: musicStore.needsAttention,
                         musicErrorMessage: musicStore.hasDeveloperTokenError ? nil : musicStore.lastErrorMessage,
                         onTogglePlayback: {
                             trackMusicControl(musicStore.playback.isPlaying ? "pause" : "resume")
@@ -737,6 +738,7 @@ struct SessionStatusCard: View {
     let guideMessage: String?
     let musicPlayback: MusicPlaybackSnapshot?
     let showsMusicDisabledState: Bool
+    var musicNeedsAttention = false
     let musicErrorMessage: String?
     let onTogglePlayback: () -> Void
     let onSkipTrack: () -> Void
@@ -1250,6 +1252,7 @@ struct SessionStatusCard: View {
             }
             .buttonStyle(SessionIconButtonStyle(background: Color(.secondarySystemBackground), foreground: .primary, size: 44))
             .accessibilityLabel(String(localized: "session.music.skip_track", defaultValue: "Skip track"))
+            .disabled(!playback.hasActiveQueue)
         }
         .padding(.horizontal, 14)
         .frame(height: 68)
@@ -1303,7 +1306,9 @@ struct SessionStatusCard: View {
                         Button(action: onTogglePlayback) {
                             Image(systemName: musicPlayback.isPlaying ? "pause.fill" : "play.fill")
                                 .frame(minWidth: 44, minHeight: 44)
+                                .outboundWarningBadge(isVisible: musicNeedsAttention)
                         }
+                        .accessibilityValue(musicNeedsAttention ? String(localized: "music.attention.accessibility") : "")
                         .accessibilityLabel(musicPlayback.isPlaying
                             ? String(localized: "Pause music")
                             : String(localized: "session.music.resume", defaultValue: "Resume music"))
@@ -1341,6 +1346,7 @@ struct SessionStatusCard: View {
                 .accessibilityLabel(musicPlayback.isPlaying
                     ? String(localized: "Pause music")
                     : String(localized: "session.music.resume", defaultValue: "Resume music"))
+                .accessibilityValue(musicNeedsAttention ? String(localized: "music.attention.accessibility") : "")
                 .accessibilityIdentifier("CollapsedMusicControl")
             }
 
@@ -1467,6 +1473,7 @@ struct SessionStatusCard: View {
                 Button(action: onSkipTrack) {
                     Label(String(localized: "session.music.skip_track", defaultValue: "Skip track"), systemImage: "forward.fill")
                 }
+                .disabled(!musicPlayback.hasActiveQueue)
             } label: {
                 musicIcon(isPlaying: musicPlayback.isPlaying, symbolName: "music.note")
             }
@@ -1494,6 +1501,9 @@ struct SessionStatusCard: View {
         .foregroundStyle(symbolName == "exclamationmark.triangle.fill" ? Color.orange : Color.secondary)
         .frame(width: 34, height: 34)
         .background(Color(.systemGroupedBackground), in: Circle())
+        .outboundWarningBadge(isVisible: musicNeedsAttention)
+        .accessibilityLabel(String(localized: "record.setup.music", defaultValue: "Music"))
+        .accessibilityValue(musicNeedsAttention ? String(localized: "music.attention.accessibility") : "")
     }
 
     private struct MusicWaveView: View {

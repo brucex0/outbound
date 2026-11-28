@@ -359,8 +359,9 @@ struct LiveMapView: View {
             elevationLabel: measurementPreferences.unitSystem.elevationLabel,
             heartRateText: heartRateDisplayText,
             guideMessage: guideMessage,
-            musicPlayback: musicStore.playback.hasActiveQueue ? musicStore.playback : nil,
+            musicPlayback: musicStore.playbackForControls,
             showsMusicDisabledState: musicStore.hasDeveloperTokenError,
+            musicNeedsAttention: musicStore.needsAttention,
             musicErrorMessage: musicStore.hasDeveloperTokenError ? nil : musicStore.lastErrorMessage,
             onTogglePlayback: {
                 trackMusicControl(musicStore.playback.isPlaying ? "pause" : "resume")

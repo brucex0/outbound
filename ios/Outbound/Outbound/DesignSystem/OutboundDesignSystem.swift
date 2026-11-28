@@ -669,3 +669,19 @@ struct OutboundGoalPresetFlow: Layout {
         return rows
     }
 }
+
+extension View {
+    /// Decorative overlay preserves the control's existing layout and touch target.
+    func outboundWarningBadge(isVisible: Bool) -> some View {
+        overlay(alignment: .topTrailing) {
+            if isVisible {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(OutboundPalette.warning)
+                    .background(Color(.systemBackground), in: Circle())
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}

@@ -260,6 +260,11 @@ extension ActivityFlowView {
         .onChange(of: model.dependencies.liveGroupStore.lastErrorMessage) { _, message in
             model.showSetupToast(message)
         }
+        .onChange(of: model.dependencies.musicStore.needsAttention, initial: true) { _, needsAttention in
+            guard needsAttention,
+                  model.recorder.state == .idle || model.dependencies.musicStore.shouldShowPlaybackControls else { return }
+            model.track(.init(.featureExposed, properties: [.feature: .string("music_warning_badge"), .result: .string("shown")]))
+        }
         .onChange(of: model.dependencies.musicStore.lastErrorMessage) { _, message in
             guard let message else { return }
             model.track(.init(.musicOperationFailed, properties: [
