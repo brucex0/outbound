@@ -91,6 +91,7 @@ nonisolated struct RoutePlanningQuality: Codable, Hashable {
     let roadFraction: Double?
     let trailRouterGreenScore: Double?
     var trailRouterRecommendationRank: Int? = nil
+    var namedRunPathFraction: Double? = nil
     let surfaceEvidence: String?
     let restricted: Bool?
     var providerOnly: Self {
@@ -98,7 +99,7 @@ nonisolated struct RoutePlanningQuality: Codable, Hashable {
               coverage: "unknown", coverageFraction: 0, confidence: "unknown", mappedCrossings: nil, signalCrossings: nil,
               pathFraction: surfaceEvidence == "provider" ? pathFraction : nil,
               roadFraction: surfaceEvidence == "provider" ? roadFraction : nil,
-              trailRouterGreenScore: trailRouterGreenScore, trailRouterRecommendationRank: trailRouterRecommendationRank,
+              trailRouterGreenScore: trailRouterGreenScore, trailRouterRecommendationRank: trailRouterRecommendationRank, namedRunPathFraction: namedRunPathFraction,
               surfaceEvidence: surfaceEvidence == "provider" ? "provider" : nil, restricted: restricted)
     }
     func mergingAssessment(_ other: Self) -> Self {
@@ -107,7 +108,7 @@ nonisolated struct RoutePlanningQuality: Codable, Hashable {
               mappedCrossings: other.mappedCrossings, signalCrossings: other.signalCrossings,
               pathFraction: other.coverage == "complete" ? other.pathFraction : pathFraction,
               roadFraction: other.coverage == "complete" ? other.roadFraction : roadFraction,
-              trailRouterGreenScore: trailRouterGreenScore, trailRouterRecommendationRank: trailRouterRecommendationRank,
+              trailRouterGreenScore: trailRouterGreenScore, trailRouterRecommendationRank: trailRouterRecommendationRank, namedRunPathFraction: namedRunPathFraction,
               surfaceEvidence: other.coverage == "complete" ? other.surfaceEvidence : surfaceEvidence,
               restricted: restricted == true || other.restricted == true ? true : nil)
     }
@@ -226,6 +227,13 @@ nonisolated enum LoopPlanningRanking {
             if pathsA != pathsB { return pathsA > pathsB }
             let scenicA = ((qa?.trailRouterGreenScore ?? 0) * 100).rounded(), scenicB = ((qb?.trailRouterGreenScore ?? 0) * 100).rounded()
             if scenicA != scenicB { return scenicA > scenicB }
+            func namedRun(_ route: LoopPlanningCandidate) -> Double {
+                guard route.provenance?.provider == "trailrouter", let value = route.quality?.namedRunPathFraction,
+                      value.isFinite, (0...1).contains(value) else { return 0 }
+                return (value * 100).rounded()
+            }
+            let namedA = namedRun(a.0), namedB = namedRun(b.0)
+            if namedA != namedB { return namedA > namedB }
             let rankA = recommendationRank(a.0), rankB = recommendationRank(b.0)
             if rankA != rankB { return rankA < rankB }
             if a.2 != b.2 { return a.2 < b.2 }
