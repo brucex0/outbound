@@ -456,6 +456,8 @@ Use `npm run db:rebuild` only for an explicitly disposable local database. Mobil
 
 ### iOS invitation link recovery
 
+- New spontaneous-run invitations always use `https://plainstride.ai/live/group/{token}` through the backend's app-invitation URL helper. This app-associated host is deliberately independent of `PUBLIC_WEB_BASE_URL` and the API request host; safety follow and other web URL contracts retain their own configuration.
+
 - The backend serves the modern AASA `appIDs` array with `components` for app, connection, referral, scheduled-activity and live-run invitation paths. Do not mix legacy `appID` with modern `components`. Associated-domain entitlements must match `WT54K7D7VH.plainstride.outbound`.
 - Installed iOS apps open directly through the OS Universal Link handoff. Public invitation HTML never forces an App Store redirect: Safari’s Smart App Banner provides **OPEN** for an installed app or **VIEW** to get the app. Store buttons remain available on the fallback page. Responses use `Cache-Control: no-store` and `Vary: User-Agent`; formal Group preview/consume JSON APIs and referral click tracking are unchanged.
 - Invitation HTML includes Safari’s Smart App Banner with App Store ID `6800191455` and the canonical invitation as `app-argument`. Its **OPEN** action recovers an installed app when a link reaches Safari instead of opening directly. Safari-specific instructions appear only for recognized mobile Apple Safari requests; Android, desktop and other browsers receive neutral invitation instructions. Plainstride has no registered invitation custom URL scheme; its Firebase authentication scheme is not an invitation fallback.

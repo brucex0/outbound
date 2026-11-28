@@ -10,6 +10,7 @@ import type { AppEnv } from "../types/hono.js";
 import { ablyChannel, publishAbly } from "../services/ably.js";
 
 import { eligibleActivityEvent } from "../services/activityEventParticipation.js";
+import { groupRunInviteURL } from "../services/appInvitationLinks.js";
 
 const router = new Hono<AppEnv>();
 
@@ -185,7 +186,7 @@ router.post("/group-runs", zValidator("json", createGroupRunSchema), async (c) =
   });
 
   void publishAbly(ablyChannel("group_run", session.id), "participant.changed", {}).catch(() => false);
-  return c.json(groupRunPayload(session, user.id, token, groupRunInviteURL(c.req.url, token)), 201);
+  return c.json(groupRunPayload(session, user.id, token, groupRunInviteURL(token)), 201);
 });
 
 router.post("/group-runs/join", zValidator("json", joinGroupRunSchema), async (c) => {
@@ -228,7 +229,7 @@ router.post("/group-runs/join", zValidator("json", joinGroupRunSchema), async (c
   });
 
   void publishAbly(ablyChannel("group_run", session.id), "participant.changed", {}).catch(() => false);
-  return c.json(groupRunPayload(updated, user.id, token, groupRunInviteURL(c.req.url, token)));
+  return c.json(groupRunPayload(updated, user.id, token, groupRunInviteURL(token)));
 });
 
 router.get("/group-runs/:id", async (c) => {
@@ -549,12 +550,6 @@ function inviteToken(rawInvite: string) {
   } catch {
     return trimmed;
   }
-}
-
-function groupRunInviteURL(requestURL: string, token: string) {
-  const configured = process.env.PUBLIC_WEB_BASE_URL?.trim();
-  const origin = configured && configured.length > 0 ? configured : new URL(requestURL).origin;
-  return `${origin.replace(/\/$/, "")}/live/group/${encodeURIComponent(token)}`;
 }
 
 export default router;
