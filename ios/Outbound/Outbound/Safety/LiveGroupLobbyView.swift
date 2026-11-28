@@ -104,22 +104,8 @@ struct LiveGroupLobbyView: View {
         .sheet(isPresented: $showsQRCode) {
             NavigationStack {
                 ScrollView {
-                    VStack(spacing: OutboundSpacing.standard) {
-                        Text(String(localized: "run_together.scan_help", defaultValue: "Friends can scan this code to review and join your run."))
-                            .outboundTextStyle(.supporting)
-                            .multilineTextAlignment(.center)
-                        if let url = store.invitePresentation(intent: intent)?.url,
-                           let image = QRCodeRenderer.image(for: url) {
-                            Image(uiImage: image)
-                                .interpolation(.none)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxWidth: 280)
-                                .accessibilityLabel(String(localized: "run_together.qr_accessibility", defaultValue: "Run invitation QR code"))
-                        }
-                        shareButton
-                    }
-                    .padding(OutboundSpacing.screen)
+                    LiveGroupInviteContent(store: store, intent: intent)
+                        .padding(OutboundSpacing.screen)
                 }
                 .navigationTitle(String(localized: "common.invite", defaultValue: "Invite"))
                 .navigationBarTitleDisplayMode(.inline)
@@ -157,20 +143,6 @@ struct LiveGroupLobbyView: View {
                     : String(localized: "run_together.leave", defaultValue: "Leave run")))
         }
         .buttonStyle(OutboundButtonStyle(.secondary))
-            .frame(minHeight: 44)
-    }
-
-    private var shareButton: some View {
-        Button(String(localized: "run_together.share_link", defaultValue: "Share invite link")) {
-            guard let presentation = store.invitePresentation(intent: intent) else { return }
-            Task {
-                await analyticsManager?.track(.init(.groupRunInviteShared, properties: [
-                    .participantCountBucket: .string(ProductAnalyticsBucket.count(store.participants.count))
-                ]))
-                await SystemSharePresenter.present(activityItems: presentation.activityItems)
-            }
-        }
-        .buttonStyle(OutboundButtonStyle(.primary))
             .frame(minHeight: 44)
     }
 
@@ -311,7 +283,7 @@ struct LiveGroupParticipantRoster: View {
     }
 }
 
-private struct LiveGroupToast: View {
+struct LiveGroupToast: View {
     let message: String?
     var body: some View {
         if let message {

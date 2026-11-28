@@ -70,7 +70,15 @@ extension ActivityFlowView {
 
     var groupRunSetupSheet: some View {
         ScrollView {
-            liveGroupSetup.padding(OutboundSpacing.screen)
+            if model.setup.plannedIntent?.activityEvent != nil || (
+                model.dependencies.liveGroupStore.activeSession?.isActive == true &&
+                model.dependencies.liveGroupStore.activeSession?.isLinkedToActivityEvent == true
+            ) {
+                liveGroupSetup.padding(OutboundSpacing.screen)
+            } else {
+                LiveGroupDirectInviteView(store: model.dependencies.liveGroupStore, intent: model.setup.plannedIntent)
+                    .padding(OutboundSpacing.screen)
+            }
         }
     }
 
