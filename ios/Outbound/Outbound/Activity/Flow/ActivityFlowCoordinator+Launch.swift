@@ -707,7 +707,6 @@ extension ActivityFlowCoordinator {
             activityType: self.activeIntent?.resolvedActivityType ?? .running,
             movingTimeDetectionEnabled: !self.setup.isIndoorSession,
             isIndoor: self.setup.isIndoorSession,
-            autoPauseEnabled: self.autoPauseEnabled(for: self.activeIntent?.resolvedActivityType ?? .running),
             routeGuidance: routeGuidance,
             canonicalStartDate: canonicalStartDate,
             sessionMetadata: self.dependencies.phoneWorkoutCoordinator.recordingMetadata(),

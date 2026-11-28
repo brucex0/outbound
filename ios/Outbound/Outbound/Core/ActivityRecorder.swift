@@ -64,13 +64,6 @@ final class ActivityRecorder: ObservableObject {
         persistJournal(force: true)
     }
 
-    func setLiveAutoPauseEnabled(_ enabled: Bool) {
-        guard state == .active || state == .paused else { return }
-        autoPauseEnabled = enabled && !isIndoor
-        autoPauseCandidateStart = nil
-        autoResumeCandidateStart = nil
-        persistJournal(force: true)
-    }
     @Published private(set) var lastAutoPauseRecoveredDurationSeconds = 0
     @Published private(set) var recoveredSession = false
     @Published private(set) var recoveredAwaitingSave = false
@@ -171,7 +164,6 @@ final class ActivityRecorder: ObservableObject {
         activityType: ActivityType = .running,
         movingTimeDetectionEnabled: Bool = true,
         isIndoor: Bool = false,
-        autoPauseEnabled: Bool? = nil,
         routeGuidance: ActiveRouteGuidanceJournal? = nil,
         canonicalStartDate: Date? = nil,
         sessionMetadata: ActivityRecordingSessionMetadata? = nil,
@@ -203,7 +195,7 @@ final class ActivityRecorder: ObservableObject {
         self.activityType = activityType
         liveWorkoutOptions = nil
         self.isIndoor = isIndoor
-        self.autoPauseEnabled = !isIndoor && (autoPauseEnabled ?? AutoPauseDefaults.isEnabled(for: activityType))
+        self.autoPauseEnabled = !isIndoor && AutoPauseDefaults.isEnabled(for: activityType)
         self.sessionMetadata = sessionMetadata
         self.companionType = companionType
         recordingActivityEvent = activityEvent
@@ -850,7 +842,9 @@ final class ActivityRecorder: ObservableObject {
         cadenceTracker.suspend()
         currentCadenceStepsPerMinute = nil
         liveWorkoutOptions = journal.liveWorkoutOptions
-        autoPauseEnabled = !isIndoor && (journal.autoPauseEnabled ?? AutoPauseDefaults.isEnabled(for: activityType))
+        // Motion pausing follows internal sport defaults, including for journals
+        // written when the old user-configurable override was available.
+        autoPauseEnabled = !isIndoor && AutoPauseDefaults.isEnabled(for: activityType)
         goalDistanceAdjustmentMeters = journal.goalDistanceAdjustmentMeters ?? 0
         companionType = journal.companionType
         recordingActivityEvent = journal.activityEvent

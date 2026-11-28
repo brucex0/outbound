@@ -35,7 +35,7 @@ extension ActivityFlowView {
                         launchCompanionControl
                         launchWatchRecorderControl
                         launchEnvironmentControl
-                        launchAutoPauseControl
+                        launchPauseAtGoalControl
                     }
                     .padding(.leading, 16)
                     .padding(.trailing, host.isEmbeddedInToday ? 16 : 0)
@@ -155,9 +155,8 @@ extension ActivityFlowView {
         }
         items.append(.init(id: "watch", title: String(localized: "watch.app.toggle", defaultValue: "Watch app"), selected: model.startWatchApp))
         items.append(.init(id: "environment", title: model.setup.indoorOutdoorLabel))
-        let activityType = model.setup.setupActivityType
-        if !model.setup.isIndoorSession, [.running, .cycling, .walking, .hiking].contains(activityType) {
-            items.append(.init(id: "auto_pause", title: String(localized: "record.setup.auto_pause", defaultValue: "Auto Pause"), selected: model.autoPauseEnabled(for: activityType)))
+        if model.isSetupPauseAtGoalAvailable {
+            items.append(.init(id: "pause_at_goal", title: String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), selected: model.autoStopAtGoalEnabled))
         }
         items.append(.init(id: "more", title: String(localized: "record.setup.more_options", defaultValue: "More options")))
         return items
@@ -182,14 +181,7 @@ extension ActivityFlowView {
             model.track(.init(.activityConfigurationChanged, properties: [
                 .changeType: .string("environment"), .selectionType: .string(model.setup.isIndoorSession ? "indoor" : "outdoor")
             ]))
-        case "auto_pause":
-            let activityType = model.setup.setupActivityType
-            let enabled = !model.autoPauseEnabled(for: activityType)
-            model.setAutoPauseEnabled(enabled, for: activityType)
-            model.track(.init(.activityConfigurationChanged, properties: [
-                .changeType: .string("auto_pause"), .selectionType: .string(enabled ? "enabled" : "disabled"),
-                .activityType: .string(activityType.rawValue)
-            ]))
+        case "pause_at_goal": model.toggleSetupPauseAtGoal()
         case "more": model.setup.setupSheet = .more
         default:
             guard let shoe = model.setup.sessionShoeMenuItems.first(where: { "shoe:\($0.id.uuidString)" == id }) else { return }
@@ -310,26 +302,17 @@ extension ActivityFlowView {
         })
     }
 
-    var launchAutoPauseControl: AnyView {
-        let activityType = model.setup.setupActivityType
-        guard !model.setup.isIndoorSession, [.running, .cycling, .walking, .hiking].contains(activityType) else {
-            return AnyView(EmptyView())
-        }
-        let enabled = model.autoPauseEnabled(for: activityType)
+    var launchPauseAtGoalControl: AnyView {
+        guard model.isSetupPauseAtGoalAvailable else { return AnyView(EmptyView()) }
+        let enabled = model.autoStopAtGoalEnabled
         return AnyView(setupUtilityButton(
-            title: String(localized: "record.setup.auto_pause", defaultValue: "Auto Pause"),
+            title: String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"),
             value: enabled
                 ? String(localized: "common.on", defaultValue: "On")
                 : String(localized: "common.off", defaultValue: "Off"),
             isConfigured: enabled
         ) {
-            let newValue = !model.autoPauseEnabled(for: activityType)
-            model.setAutoPauseEnabled(newValue, for: activityType)
-            model.track(.init(.activityConfigurationChanged, properties: [
-                .changeType: .string("auto_pause"),
-                .selectionType: .string(newValue ? "enabled" : "disabled"),
-                .activityType: .string(activityType.rawValue)
-            ]))
+            model.toggleSetupPauseAtGoal()
         })
     }
 

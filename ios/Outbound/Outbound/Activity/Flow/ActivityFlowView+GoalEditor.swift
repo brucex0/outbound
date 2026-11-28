@@ -52,28 +52,6 @@ extension ActivityFlowView {
 
     var goalValueEditor: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if model.setup.goalEditorKind != nil {
-                Button(action: model.toggleSetupPauseAtGoal) {
-                    HStack(spacing: 10) {
-                        Image(systemName: model.autoStopAtGoalEnabled ? "checkmark.square.fill" : "square")
-                            .font(.headline.weight(.semibold))
-                            .foregroundStyle(model.autoStopAtGoalEnabled ? theme.accentColor : Color.secondary)
-                        Text(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("activity.goal.pauseAtGoal")
-                .accessibilityLabel(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"))
-                .accessibilityValue(model.autoStopAtGoalEnabled
-                    ? String(localized: "common.on", defaultValue: "On")
-                    : String(localized: "common.off", defaultValue: "Off"))
-            }
-
             if let kind = model.setup.goalEditorKind {
                 OutboundGoalPresetFlow(horizontalSpacing: 8, verticalSpacing: 4) {
                     ForEach(model.setup.goalEditorPresetGoals(for: kind), id: \.self) { goal in

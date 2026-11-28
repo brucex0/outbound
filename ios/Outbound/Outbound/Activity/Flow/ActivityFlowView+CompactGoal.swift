@@ -29,10 +29,9 @@ extension ActivityFlowView {
             .accessibilityIdentifier("activity.goal.edit")
             .accessibilityHint(String(localized: "record.goal.mode_picker_hint", defaultValue: "Choose a goal or workout mode"))
         } else {
-            // Independent sibling targets: opening the selector must never
-            // toggle Pause at goal, and the pause control never opens a sheet.
-            HStack(spacing: 0) {
-                Button(action: openCompactLaunchModes) {
+            // Pause at goal is configured in More settings; this is a passive state cue.
+            Button(action: openCompactLaunchModes) {
+                HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(compactGoalTitle)
                             .font(.subheadline.weight(.semibold))
@@ -45,31 +44,21 @@ extension ActivityFlowView {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .outboundTapTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("activity.goal.edit")
-                .accessibilityHint(String(localized: "record.goal.mode_picker_hint", defaultValue: "Choose a goal or workout mode"))
-
-                if [.distance, .time, .calories].contains(model.setup.selectedGoalMode) {
-                    Button(action: model.toggleSetupPauseAtGoal) {
-                        Image(systemName: model.autoStopAtGoalEnabled ? "pause.circle.fill" : "pause.circle")
+                    if model.isSetupPauseAtGoalAvailable, model.autoStopAtGoalEnabled {
+                        Image(systemName: "pause.circle.fill")
                             .font(.title2)
-                            .foregroundStyle(model.autoStopAtGoalEnabled ? theme.actionColor : Color.secondary)
-                            .outboundTapTarget()
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"))
+                            .accessibilityValue(String(localized: "common.on", defaultValue: "On"))
                     }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, 6)
-                    .accessibilityIdentifier("activity.goal.pauseAtGoal")
-                    .accessibilityLabel(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"))
-                    .accessibilityValue(model.autoStopAtGoalEnabled
-                        ? String(localized: "common.on", defaultValue: "On")
-                        : String(localized: "common.off", defaultValue: "Off"))
-                    .accessibilityAddTraits(model.autoStopAtGoalEnabled ? .isSelected : [])
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .outboundTapTarget()
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("activity.goal.edit")
+            .accessibilityHint(String(localized: "record.goal.mode_picker_hint", defaultValue: "Choose a goal or workout mode"))
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.card, style: .continuous))
         }
     }

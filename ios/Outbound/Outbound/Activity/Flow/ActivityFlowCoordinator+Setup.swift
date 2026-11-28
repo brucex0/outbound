@@ -37,24 +37,9 @@ extension ActivityFlowCoordinator {
         }
     }
 
-    func autoPauseEnabled(for activityType: ActivityType) -> Bool {
-        switch activityType {
-        case .running: self.autoPauseRunningEnabled
-        case .cycling: self.autoPauseCyclingEnabled
-        case .walking: self.autoPauseWalkingEnabled
-        case .hiking: self.autoPauseHikingEnabled
-        case .swimming, .strengthTraining, .mobility: AutoPauseDefaults.isEnabled(for: activityType)
-        }
-    }
-
-    func setAutoPauseEnabled(_ enabled: Bool, for activityType: ActivityType) {
-        switch activityType {
-        case .running: self.autoPauseRunningEnabled = enabled
-        case .cycling: self.autoPauseCyclingEnabled = enabled
-        case .walking: self.autoPauseWalkingEnabled = enabled
-        case .hiking: self.autoPauseHikingEnabled = enabled
-        case .swimming, .strengthTraining, .mobility: break
-        }
+    var isSetupPauseAtGoalAvailable: Bool {
+        [.distance, .time, .calories].contains(setup.selectedGoalMode)
+            && !setup.currentActivityGoal.isFreestyle
     }
 
     func savedActivityTitle(for savedActivityType: ActivityType) -> String? {
@@ -112,6 +97,7 @@ extension ActivityFlowCoordinator {
     }
 
     func toggleSetupPauseAtGoal() {
+        guard isSetupPauseAtGoalAvailable else { return }
         autoStopAtGoalEnabled.toggle()
         track(.init(.activityConfigurationChanged, properties: [
             .changeType: .string("auto_stop_at_goal"),

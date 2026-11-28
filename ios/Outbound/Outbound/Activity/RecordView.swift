@@ -33,10 +33,6 @@ struct RecordView: View {
     @AppStorage("preferred_session_page_v1") private var preferredSessionPageRawValue = SessionPage.map.rawValue
     @AppStorage("voice_guide_enabled_v1") private var isVoiceGuideEnabled = true
     @AppStorage("ai_coach_enabled_v1") private var isAICoachEnabled = true
-    @AppStorage("auto_pause_running_enabled_v1") private var autoPauseRunningEnabled = true
-    @AppStorage("auto_pause_cycling_enabled_v1") private var autoPauseCyclingEnabled = true
-    @AppStorage("auto_pause_walking_enabled_v1") private var autoPauseWalkingEnabled = false
-    @AppStorage("auto_pause_hiking_enabled_v1") private var autoPauseHikingEnabled = false
     @AppStorage("auto_stop_at_goal_enabled_v1") private var autoStopAtGoalEnabled = false
     @AppStorage("watch.startWatchApp") private var startWatchApp = true
 #if DEBUG
@@ -112,8 +108,6 @@ struct RecordView: View {
     var body: some View {
         // Register the view's AppStorage dependencies for edits from settings/sync.
         let _ = (preferredSessionPageRawValue, isVoiceGuideEnabled, isAICoachEnabled,
-                 autoPauseRunningEnabled, autoPauseCyclingEnabled,
-                 autoPauseWalkingEnabled, autoPauseHikingEnabled,
                  autoStopAtGoalEnabled, startWatchApp)
 #if DEBUG
         let _ = routeTestMode.isEnabled
@@ -179,10 +173,6 @@ struct RecordView: View {
             preferredSessionPageRawValue: ActivityFlowPreferences.persisted(key: "preferred_session_page_v1", defaultValue: SessionPage.map.rawValue),
             isVoiceGuideEnabled: ActivityFlowPreferences.persisted(key: "voice_guide_enabled_v1", defaultValue: true),
             isAICoachEnabled: ActivityFlowPreferences.persisted(key: "ai_coach_enabled_v1", defaultValue: true),
-            autoPauseRunningEnabled: ActivityFlowPreferences.persisted(key: "auto_pause_running_enabled_v1", defaultValue: true),
-            autoPauseCyclingEnabled: ActivityFlowPreferences.persisted(key: "auto_pause_cycling_enabled_v1", defaultValue: true),
-            autoPauseWalkingEnabled: ActivityFlowPreferences.persisted(key: "auto_pause_walking_enabled_v1", defaultValue: false),
-            autoPauseHikingEnabled: ActivityFlowPreferences.persisted(key: "auto_pause_hiking_enabled_v1", defaultValue: false),
             autoStopAtGoalEnabled: ActivityFlowPreferences.persisted(key: "auto_stop_at_goal_enabled_v1", defaultValue: false),
             startWatchApp: ActivityFlowPreferences.persisted(key: "watch.startWatchApp", defaultValue: true)
         )

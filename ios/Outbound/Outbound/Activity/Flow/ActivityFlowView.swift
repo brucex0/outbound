@@ -26,10 +26,6 @@ struct ActivityFlowView: View {
         values.append(String(describing: preferences.preferredSessionPageRawValue.wrappedValue))
         values.append(String(describing: preferences.isVoiceGuideEnabled.wrappedValue))
         values.append(String(describing: preferences.isAICoachEnabled.wrappedValue))
-        values.append(String(describing: preferences.autoPauseRunningEnabled.wrappedValue))
-        values.append(String(describing: preferences.autoPauseCyclingEnabled.wrappedValue))
-        values.append(String(describing: preferences.autoPauseWalkingEnabled.wrappedValue))
-        values.append(String(describing: preferences.autoPauseHikingEnabled.wrappedValue))
         values.append(String(describing: preferences.autoStopAtGoalEnabled.wrappedValue))
         values.append(String(describing: preferences.startWatchApp.wrappedValue))
 #if DEBUG

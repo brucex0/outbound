@@ -381,26 +381,6 @@ final class ActivityFlowCoordinator: ObservableObject {
         return isAICoachEnabled
     }
 
-    var autoPauseRunningEnabled: Bool {
-        get { preferences.autoPauseRunningEnabled.wrappedValue }
-        set { setPreference(preferences.autoPauseRunningEnabled, to: newValue) }
-    }
-
-    var autoPauseCyclingEnabled: Bool {
-        get { preferences.autoPauseCyclingEnabled.wrappedValue }
-        set { setPreference(preferences.autoPauseCyclingEnabled, to: newValue) }
-    }
-
-    var autoPauseWalkingEnabled: Bool {
-        get { preferences.autoPauseWalkingEnabled.wrappedValue }
-        set { setPreference(preferences.autoPauseWalkingEnabled, to: newValue) }
-    }
-
-    var autoPauseHikingEnabled: Bool {
-        get { preferences.autoPauseHikingEnabled.wrappedValue }
-        set { setPreference(preferences.autoPauseHikingEnabled, to: newValue) }
-    }
-
     var autoStopAtGoalEnabled: Bool {
         get { preferences.autoStopAtGoalEnabled.wrappedValue }
         set { setPreference(preferences.autoStopAtGoalEnabled, to: newValue) }
