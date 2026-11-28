@@ -243,4 +243,6 @@
     <string name="plan_completion_sync_first">活动已保存。请等待同步完成后重试。</string>
     <string name="today_dock_cheer">加油</string>
     <string name="today_dock_route">路线</string>
+    <string name="today_control_on">已开启</string>
+    <string name="today_control_off">已关闭</string>
 </resources>

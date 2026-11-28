@@ -85,9 +85,11 @@ internal fun ActivePlanDetailsSheet(
     onRunningBenchmarkOpened: () -> Unit = {},
     onPlanScheduleWeekToggled: (Boolean) -> Unit = {},
     onUpdateRunningBenchmark: suspend (String, com.plainstride.outbound.core.model.RunningBenchmarkReport?) -> Boolean = { _, _ -> false },
+    embedded: Boolean = false,
+    onAdjustPlan: () -> Unit = {},
 ) {
     val plan = planning.plan ?: return
-    val today = LocalDate.now(planning.calendar?.zone() ?: java.time.ZoneId.systemDefault())
+    val today = LocalDate.now(planning.calendar?.zone() ?: java.time.ZoneOffset.UTC)
     val todaySuggestion = suggestion?.takeIf {
         !suggestionStale && it.planContext?.planId == plan.id &&
             it.isCurrent(zone = planning.calendar?.zone() ?: java.time.ZoneOffset.UTC)
@@ -97,11 +99,12 @@ internal fun ActivePlanDetailsSheet(
     var selectedWorkoutId by rememberSaveable(plan.id) { mutableStateOf<String?>(null) }
     var showsRaceGoal by rememberSaveable(plan.id) { mutableStateOf(false) }
     var confirmsEnd by rememberSaveable(plan.id) { mutableStateOf(false) }
-    PlanDetailsSheet(onDismiss = onDismiss) {
+    PlanDetailsSheet(onDismiss = onDismiss, embedded = embedded) {
         PlanDetailsHeading(
             title = listOfNotNull(planTitle(planning), planning.goal?.targetDistanceMeters?.let { workoutDistance(it, units) }).joinToString(" · "),
             subtitle = null,
             actions = {
+                PlanDetailsAction(stringResource(R.string.plan_adjust_action_adjust), !busy, onClick = onAdjustPlan)
                 PlanDetailsAction(stringResource(R.string.plan_details_change), !busy, onClick = onChangePlan)
                 PlanDetailsAction(stringResource(R.string.plan_details_end), !busy, destructive = true) {
                     confirmsEnd = true
@@ -175,7 +178,7 @@ internal fun ActivePlanDetailsSheet(
             adjustment = planning.latestAdjustment?.message,
             units = units,
             onBack = { selectedWorkoutId = null },
-            onDone = onDismiss,
+            onDone = if (embedded) ({ selectedWorkoutId = null }) else onDismiss,
             onChangeWorkout = onChangeWorkout?.takeIf { workout.isFor(today) && workout.status !in TERMINAL_WORKOUT_STATUSES },
             busy = busy,
             completionContent = { PlannedWorkoutCompletionControls(workout, planningLogicalDate(workout.scheduledDate)?.let { it <= today } == true, planning.calendar?.zone() ?: java.time.ZoneOffset.UTC, units, onCompletionCandidates, onManualCompletion) },
@@ -197,6 +200,7 @@ internal fun ActivePlanDetailsSheet(
 @Composable
 internal fun DailyRecommendationDetailsSheet(
     recommendation: ActivitySuggestionEnvelope,
+    embedded: Boolean = false,
     stale: Boolean,
     busy: Boolean,
     onDismiss: () -> Unit,
@@ -204,7 +208,7 @@ internal fun DailyRecommendationDetailsSheet(
     onSetUpPlan: () -> Unit,
 ) {
     val workout = recommendation.primary ?: return
-    PlanDetailsSheet(onDismiss = onDismiss) {
+    PlanDetailsSheet(onDismiss = onDismiss, embedded = embedded) {
         PlanDetailsHeading(
             title = workout.title,
             subtitle = stringResource(R.string.plan_details_today),
@@ -239,7 +243,11 @@ internal fun DailyRecommendationDetailsSheet(
 /** Shared hierarchy for active plans and the daily recommendation, matching the iOS plan page. */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun PlanDetailsSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun PlanDetailsSheet(onDismiss: () -> Unit, embedded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    if (embedded) {
+        PlanPage(title = stringResource(R.string.plan_details_title), asDialog = false, showsDismissButton = false, onDismiss = onDismiss, content = content)
+        return
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val density = LocalDensity.current
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
@@ -298,12 +306,12 @@ private fun PlanDetailsAction(
     trailingContent: @Composable (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    TextButton(
+    OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.heightIn(min = 48.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface),
     ) {
         if (trailingContent == null) {
             Text(label)

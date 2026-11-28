@@ -88,4 +88,6 @@
     <string name="search_music">Search Spotify</string>
     <string name="send">Send</string>
     <string name="shuffle">Shuffle</string>
+    <string name="assistant_destination_plan">Plan</string>
+    <string name="assistant_destination_plan_summary">Review your training plan, schedule and adjustments.</string>
 </resources>

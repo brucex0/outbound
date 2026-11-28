@@ -40,6 +40,9 @@ sealed interface TodayDataError {
 }
 
 interface TodayRepository {
+    suspend fun planChangeContext(): Result<com.plainstride.outbound.core.network.PlanChangeContext> = Result.failure(IllegalStateException("unsupported"))
+    suspend fun previewPlanChange(request: com.plainstride.outbound.core.network.PlanChangeRequest): Result<com.plainstride.outbound.core.network.PlanChangePreview> = Result.failure(IllegalStateException("unsupported"))
+    suspend fun applyPlanChange(accountId: String, localeTag: String, request: com.plainstride.outbound.core.network.PlanChangeApplyRequest): Result<Unit> = Result.failure(IllegalStateException("unsupported"))
     fun observePlanning(accountId: String, localeTag: String): Flow<CachedResource<PlanningState>>
     fun observeSuggestion(accountId: String, localeTag: String): Flow<CachedResource<ActivitySuggestionEnvelope>>
     fun observePersonalization(accountId: String, localeTag: String): Flow<CachedResource<PersonalizationSnapshot>>
@@ -64,4 +67,4 @@ interface TodayRepository {
     suspend fun updateTrainingProfile(request: TrainingProfileRequest): Result<TrainingProfile>
 }
 
-class TodayRepositoryException(val dataError: TodayDataError) : Exception()
+class TodayRepositoryException(val dataError: TodayDataError, val httpStatus: Int? = null, val wireCode: String? = null) : Exception()

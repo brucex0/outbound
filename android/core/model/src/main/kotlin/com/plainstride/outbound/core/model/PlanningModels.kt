@@ -99,6 +99,7 @@ data class TrainingGoal(
     val preferredRunGoalType: RunGoalType? = null,
     val createdAt: String? = null,
     val currentRunningFitness: RunningBenchmarkFitness? = null,
+    val constraints: PlanGoalConstraints? = null,
 )
 
 @Serializable data class TrainingPlan(val id: String, val currentPhase: String, val source: String, val createdAt: String? = null)

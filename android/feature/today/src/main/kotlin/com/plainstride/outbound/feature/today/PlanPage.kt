@@ -38,6 +38,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 @Composable
 internal fun PlanPage(
     title: String,
+    asDialog: Boolean = true,
+    showsDismissButton: Boolean = true,
+    doneLabel: String? = null,
     onDismiss: () -> Unit,
     onDone: () -> Unit = onDismiss,
     dismissEnabled: Boolean = true,
@@ -46,8 +49,12 @@ internal fun PlanPage(
     bottomActions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val page: @Composable () -> Unit = {
+        PlanPageContent(title, onDismiss, onDone, dismissEnabled, contentSpacing, onBack, bottomActions, showsDismissButton, doneLabel, content)
+    }
+    if (!asDialog) { page(); return }
     Dialog(
-        onDismissRequest = { if (dismissEnabled) onDismiss() },
+        onDismissRequest = { if (dismissEnabled) (onBack ?: onDismiss).invoke() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val view = LocalView.current
@@ -60,6 +67,16 @@ internal fun PlanPage(
                 }
             }
         }
+        page()
+    }
+}
+
+@Composable
+private fun PlanPageContent(
+    title: String, onDismiss: () -> Unit, onDone: () -> Unit, dismissEnabled: Boolean,
+    contentSpacing: Dp, onBack: (() -> Unit)?, bottomActions: (@Composable () -> Unit)?,
+    showsDismissButton: Boolean, doneLabel: String?, content: @Composable ColumnScope.() -> Unit,
+) {
         val scrollState = rememberScrollState()
         val collapsedTitleThreshold = with(LocalDensity.current) { 72.dp.roundToPx() }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -73,8 +90,8 @@ internal fun PlanPage(
                     if (scrollState.value > collapsedTitleThreshold) {
                         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     } else Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDone, enabled = dismissEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.today_done))
+                    if (showsDismissButton) TextButton(onClick = onDone, enabled = dismissEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(doneLabel ?: stringResource(R.string.today_done))
                     }
                 }
                 Column(
@@ -89,5 +106,4 @@ internal fun PlanPage(
                 }
             }
         }
-    }
 }

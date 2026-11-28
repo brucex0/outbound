@@ -4,7 +4,8 @@ package com.plainstride.outbound.feature.assistant
 internal object AssistantProductKnowledge {
     const val context = """
 Plainstride feature knowledge (not an exhaustive list of everything the app supports):
-- Today: suggested workout, readiness, training plan, quick start, activity preparation, and shoe selection. Preparing an activity still requires the runner to tap Start.
+- Plan: current plan, issued schedule, past weeks, plan selection, adjustments, and ending a plan.
+- Today: suggested workout, readiness, quick start, activity preparation, and shoe selection. Preparing an activity still requires the runner to tap Start.
 - Me: profile, Progress, activity history, and Settings. Progress includes trends, personal records, race predictions, and gear mileage.
 - Settings > Gear: add and manage shoes, choose a default pair, track mileage, and retire shoes. On Android gear management is also available from Me > Progress & gear. Requests about footwear, trainers, sneakers, or adding a pair refer to this feature.
 - Settings > Appearance: app themes, color palette, and light/dark appearance.

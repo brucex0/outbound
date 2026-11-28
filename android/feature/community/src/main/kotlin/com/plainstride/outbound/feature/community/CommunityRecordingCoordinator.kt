@@ -20,11 +20,18 @@ object CommunityRecordingCoordinator {
             entrySource = "community_route",
             followedRoute = FollowedRouteConfiguration(
                 id = route.id,
-                source = if(route.source == CommunityRouteSource.IMPORTED) com.plainstride.outbound.feature.recording.FollowedRouteSource.IMPORTED else com.plainstride.outbound.feature.recording.FollowedRouteSource.COMMUNITY,
+                source = when (route.source) {
+                    CommunityRouteSource.GENERATED -> com.plainstride.outbound.feature.recording.FollowedRouteSource.GENERATED
+                    CommunityRouteSource.IMPORTED -> com.plainstride.outbound.feature.recording.FollowedRouteSource.IMPORTED
+                    else -> com.plainstride.outbound.feature.recording.FollowedRouteSource.COMMUNITY
+                },
+                attribution = route.plannerSnapshot?.attribution,
+                quality = route.plannerSnapshot?.quality, provenance = route.plannerSnapshot?.provenance,
+                elevationLossMeters = if (reverse) route.plannerSnapshot?.elevationGainM else route.plannerSnapshot?.elevationLossM,
                 name = route.name,
                 shape = route.routeShape,
                 distanceMeters = route.distanceM,
-                elevationGainMeters = route.elevationGainM,
+                elevationGainMeters = if (reverse) route.plannerSnapshot?.elevationLossM else route.elevationGainM,
                 reverse = reverse,
                 points = points.map { RecordingRoutePoint(it.latitude, it.longitude, it.altitudeM) },
             ),

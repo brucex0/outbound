@@ -52,7 +52,22 @@ data class MapCameraSnapshot(
 )
 typealias MapCameraSnapshotReader = () -> MapCameraSnapshot
 
-data class MapRouteSegment(val points: List<MapCoordinate>, val color: Color, val id: String? = null)
+data class MapRouteSegment(
+    val points: List<MapCoordinate>, val color: Color, val id: String? = null,
+    val width: Float = 12f, val casingColor: Color? = null, val casingWidth: Float = 20f, val zIndex: Float = 2f,
+)
+/** Semantic map comparison colors remain distinct from theme accents and road/start meaning. */
+data class PlannerMapColors(val selected: Color, val alternative: Color, val casing: Color)
+@Composable fun plannerMapColors(): PlannerMapColors {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    return PlannerMapColors(
+        // design-system-allow: semantic selected blue/cyan and alternative purple/lavender map routes remain independent of theme accents.
+        selected = if (dark) Color(0xFF53D8FB) else Color(0xFF007AFF),
+        // design-system-allow: purple/lavender distinguishes unselected route geometry from the selected blue/cyan route.
+        alternative = (if (dark) Color(0xFFC6A6FF) else Color(0xFF8052CA)).copy(alpha = .85f),
+        casing = if (dark) Color.Black.copy(alpha = .8f) else Color.White.copy(alpha = .9f),
+    )
+}
 data class MapRouteMarker(
     val id: String,
     val coordinate: MapCoordinate,
@@ -67,6 +82,7 @@ data class MapRouteMarker(
     val alpha: Float = 1f,
     val participantInitials: String? = null,
     val pinColor: Color? = null,
+    val draggable: Boolean = false,
 )
 
 private class SuppliedMapLocationSource : LocationSource {
@@ -118,6 +134,8 @@ fun PlainstrideRouteMap(
     suppliedUserLocation: android.location.Location? = null,
     onMapClick: ((MapCoordinate) -> Unit)? = null,
     onRouteClick: ((String) -> Unit)? = null,
+    onMarkerDragStarted: ((String) -> Unit)? = null,
+    onMarkerDragEnd: ((String, MapCoordinate) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val description = stringResource(R.string.route_map_description)
@@ -290,14 +308,14 @@ fun PlainstrideRouteMap(
             } else {
                 routeSegments.filter { it.points.size > 1 }.forEach { segment ->
                     val segmentPoints = segment.points.map { LatLng(it.latitude, it.longitude) }
-                    Polyline(points = segmentPoints, color = Color.Black.copy(alpha = 0.18f), width = 20f, zIndex = 1f)
+                    Polyline(points = segmentPoints, color = segment.casingColor ?: Color.Black.copy(alpha = 0.18f), width = segment.casingWidth, zIndex = segment.zIndex - .1f)
                     Polyline(
                         points = segmentPoints,
                         color = segment.color,
                         clickable = onRouteClick != null && segment.id != null,
                         onClick = { segment.id?.let { onRouteClick?.invoke(it) } },
-                        width = 12f,
-                        zIndex = 2f,
+                        width = segment.width,
+                        zIndex = segment.zIndex,
                     )
                 }
             }
@@ -310,6 +328,18 @@ fun PlainstrideRouteMap(
             key(marker.id) {
                 val markerPosition = remember(marker.id) {
                     MarkerState(LatLng(marker.coordinate.latitude, marker.coordinate.longitude))
+                }
+                val dragStarted by rememberUpdatedState(onMarkerDragStarted)
+                val dragEnded by rememberUpdatedState(onMarkerDragEnd)
+                LaunchedEffect(marker.id, marker.draggable) {
+                    if (marker.draggable) {
+                        var wasDragging = false
+                        snapshotFlow { markerPosition.isDragging }.collect { dragging ->
+                            if (dragging && !wasDragging) dragStarted?.invoke(marker.id)
+                            if (!dragging && wasDragging) dragEnded?.invoke(marker.id, MapCoordinate(markerPosition.position.latitude, markerPosition.position.longitude))
+                            wasDragging = dragging
+                        }
+                    }
                 }
                 LaunchedEffect(marker.id, marker.coordinate, marker.animatePosition) {
                     val target = LatLng(marker.coordinate.latitude, marker.coordinate.longitude)
@@ -353,6 +383,7 @@ fun PlainstrideRouteMap(
                     val frame = if (isMoving) (phase * RUNNER_ANIMATION_FRAMES).toInt() else 0
                     Marker(
                         state = markerPosition,
+                        draggable = marker.draggable && onMarkerDragEnd != null,
                         title = marker.title,
                         alpha = marker.alpha,
                         icon = runnerFrames.getOrNull(frame) ?: BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE),
@@ -373,6 +404,7 @@ fun PlainstrideRouteMap(
                     }
                     Marker(
                         state = markerPosition,
+                        draggable = marker.draggable && onMarkerDragEnd != null,
                         title = marker.title,
                         alpha = if (marker.participantInitials != null) 1f else marker.alpha,
                         icon = icon,

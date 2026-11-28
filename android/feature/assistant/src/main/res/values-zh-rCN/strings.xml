@@ -88,4 +88,6 @@
     <string name="search_music">搜索 Spotify</string>
     <string name="send">发送</string>
     <string name="shuffle">随机</string>
+    <string name="assistant_destination_plan">计划</string>
+    <string name="assistant_destination_plan_summary">查看训练计划、日程和调整选项。</string>
 </resources>

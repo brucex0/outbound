@@ -243,4 +243,6 @@
     <string name="plan_completion_sync_first">Your activity is saved. Let it finish syncing, then try again.</string>
     <string name="today_dock_cheer">Cheer</string>
     <string name="today_dock_route">Route</string>
+    <string name="today_control_on">On</string>
+    <string name="today_control_off">Off</string>
 </resources>

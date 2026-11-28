@@ -6,6 +6,7 @@ import android.content.Context
 import android.location.Geocoder
 import java.util.Locale
 import kotlinx.coroutines.flow.*
+import com.plainstride.outbound.feature.community.planning.*
 import com.plainstride.outbound.core.database.*
 import com.plainstride.outbound.core.network.*
 import com.plainstride.outbound.core.analytics.*
@@ -52,19 +53,26 @@ class CommunityRouteRepository @Inject constructor(
   }
  }
  private val importLock = kotlinx.coroutines.sync.Mutex()
- fun observeImports(accountId: String): Flow<List<CommunityRoute>> = cache.observe(accountId, "routes.imported.v2", "library", "und").map { row ->
-  row?.let { decodeSnapshot<RoutesResponse>(it.payloadJson)?.routes }.orEmpty()
+ fun observeImports(accountId: String): Flow<List<CommunityRoute>> = combine(
+  cache.observe(accountId, "routes.imported.v2", "library", "und"), cache.observeEntries(accountId, "route_planner.accepted.v2"),
+ ) { imported, accepted ->
+  val generated = accepted.mapNotNull { row -> decodeSnapshot<AcceptedPlannerRoute>(row.payloadJson)?.takeIf { it.accountId == accountId && it.candidate.source == PlannerSource.GENERATED }?.candidate?.asCommunityRoute() }
+  (generated + imported?.let { decodeSnapshot<RoutesResponse>(it.payloadJson)?.routes }.orEmpty()).distinctBy { it.id }
  }
  suspend fun saveImport(accountId: String, route: CommunityRoute) = updateImports(accountId) { routes -> listOf(route) + routes.filterNot { it.id == route.id } }
- suspend fun deleteImport(accountId: String, id: String) = updateImports(accountId) { routes -> routes.filterNot { it.id == id } }
+ suspend fun deleteImport(accountId: String, id: String) {
+  if (id.startsWith("generated:")) cache.delete(accountId, "route_planner.accepted.v2", id, "und")
+  else updateImports(accountId) { routes -> routes.filterNot { it.id == id } }
+ }
  private suspend fun updateImports(accountId: String, update: (List<CommunityRoute>) -> List<CommunityRoute>) {
   importLock.lock()
   try {
-   val routes = observeImports(accountId).first()
+   val routes = observeImports(accountId).first().filter { it.source == CommunityRouteSource.IMPORTED }
    cache.upsert(AccountCacheEntity(accountId, "routes.imported.v2", "library", "und", PlainstrideJson.encodeToString(RoutesResponse(update(routes))), null, System.currentTimeMillis(), null))
   } finally { importLock.unlock() }
  }
  suspend fun cacheDetail(accountId: String, route: CommunityRoute) {
+  if (route.id.startsWith("generated:")) return
   if (route.id.startsWith("import:")) {
    if (cachedDetail(accountId, route.id) == null) saveImport(accountId, route)
   } else {
@@ -75,7 +83,7 @@ class CommunityRouteRepository @Inject constructor(
  }
  suspend fun deleteCachedDetail(accountId: String, id: String) = cache.delete(accountId, "routes.detail", id, "und")
  suspend fun cachedDetail(accountId: String, id: String): CommunityRoute? =
-  if (id.startsWith("import:")) observeImports(accountId).first().firstOrNull { it.id == id }
+  if (id.startsWith("import:") || id.startsWith("generated:")) observeImports(accountId).first().firstOrNull { it.id == id }
   else cache.get(accountId, "routes.detail", id, "und")?.let { decodeSnapshot<CommunityRoute>(it.payloadJson) }
  private inline fun <reified T> decodeSnapshot(payload: String): T? = try {
   PlainstrideJson.decodeFromString<T>(payload)

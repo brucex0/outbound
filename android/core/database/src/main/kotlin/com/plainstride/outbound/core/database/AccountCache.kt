@@ -55,6 +55,9 @@ interface AccountCacheDao {
     @Query("SELECT * FROM account_cache WHERE accountId = :accountId AND namespace = :namespace")
     suspend fun entries(accountId: String, namespace: String): List<AccountCacheEntity>
 
+    @Query("SELECT * FROM account_cache WHERE accountId = :accountId AND namespace = :namespace ORDER BY updatedAtEpochMs DESC")
+    fun observeEntries(accountId: String, namespace: String): Flow<List<AccountCacheEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: AccountCacheEntity)
 
@@ -63,6 +66,9 @@ interface AccountCacheDao {
 
     @Query("DELETE FROM account_cache WHERE accountId = :accountId AND namespace = :namespace AND cacheKey = :cacheKey AND localeTag = :localeTag")
     suspend fun delete(accountId: String, namespace: String, cacheKey: String, localeTag: String)
+
+    @Query("DELETE FROM account_cache WHERE accountId = :accountId AND namespace = :namespace AND cacheKey = :cacheKey AND localeTag = :localeTag AND etag = :etag")
+    suspend fun deleteOwned(accountId: String, namespace: String, cacheKey: String, localeTag: String, etag: String)
 
     @Query("DELETE FROM account_cache WHERE accountId = :accountId")
     suspend fun deleteForAccount(accountId: String)

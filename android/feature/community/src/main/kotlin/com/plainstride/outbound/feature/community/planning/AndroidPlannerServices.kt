@@ -11,6 +11,7 @@ import com.plainstride.outbound.core.analytics.*
 import com.plainstride.outbound.core.database.*
 import com.plainstride.outbound.core.network.*
 import com.plainstride.outbound.feature.community.*
+import com.plainstride.outbound.feature.community.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.*
@@ -24,6 +25,71 @@ class AndroidPlannerServices @Inject constructor(
     private val cache: AccountCacheDao, private val analytics: ProductAnalytics,
     @ApplicationContext private val context: Context,
 ) : PlannerServices {
+    override suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> {
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        val now = System.currentTimeMillis()
+        var expired = false
+        val candidates = cache.entries(accountId, SUGGESTIONS).mapNotNull { entry ->
+            val value = try { PlainstrideJson.decodeFromString<PlannerSuggestion>(entry.payloadJson) }
+            catch (error: Exception) { Log.w("PlainstridePlanner", "suggestion_cache operation=read category=invalid_payload"); null }
+            if (value == null || value.policy != "hybrid-repetition-utility-v5" || now - value.createdAt !in 0 until SEVEN_DAYS) {
+                expired = true
+                if (tokens.isCurrent(owner)) cache.delete(accountId, SUGGESTIONS, entry.cacheKey, "und")
+                null
+            } else value.takeIf {
+                it.candidate.activity == request.activity && it.lessClimbing == request.lessClimbing && it.shape == request.shape &&
+                    it.enrichmentEnabled == request.enrichmentEnabled &&
+                    ((it.via == null && request.via == null) || (it.via != null && request.via != null && it.via.latitude == request.via.latitude && it.via.longitude == request.via.longitude)) &&
+                    matchesPlannerIntent(it.candidate, request)
+            }?.candidate
+        }
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        event(if (candidates.isNotEmpty()) "cache_hit" else if (expired) "cache_expired" else "cache_miss", request.activity)
+        return rankPlannerCandidates(candidates, request)
+    }
+    override suspend fun saveSuggestions(accountId: String, request: PlannerRequest, candidates: List<PlannerCandidate>) {
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        val now = System.currentTimeMillis()
+        candidates.filter { it.source == PlannerSource.GENERATED && matchesPlannerIntent(it, request) }.forEach { candidate ->
+            if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+            val createdAt = now
+            ownedUpsert(owner, AccountCacheEntity(accountId, SUGGESTIONS, candidate.id, "und", PlainstrideJson.encodeToString(PlannerSuggestion(candidate, request.via, request.lessClimbing, request.shape, request.enrichmentEnabled, createdAt)), null, createdAt, createdAt + SEVEN_DAYS))
+        }
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        cache.entries(accountId, SUGGESTIONS).sortedByDescending { it.updatedAtEpochMs }.forEachIndexed { index, entry ->
+            if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+            if (index >= 30 || entry.expiresAtEpochMs?.let { it <= now } == true) cache.delete(accountId, SUGGESTIONS, entry.cacheKey, "und")
+        }
+    }
+    override suspend fun nearbyPlaces(start: PlannerCoordinate): List<PlannerPlace> = withContext(Dispatchers.IO) {
+        // Android's platform Geocoder has no POI category API. Bias a localized park/path
+        // search to the selected start and keep map access-point confirmation explicit.
+        if (!Geocoder.isPresent()) return@withContext emptyList()
+        try {
+            @Suppress("DEPRECATION")
+            Geocoder(context, Locale.getDefault()).getFromLocationName(context.getString(R.string.planner_nearby_query), 5,
+                (start.latitude - .03).coerceAtLeast(-90.0), (start.longitude - .05).coerceAtLeast(-180.0),
+                (start.latitude + .03).coerceAtMost(90.0), (start.longitude + .05).coerceAtMost(180.0)).orEmpty()
+                .map { PlannerPlace(PlannerCoordinate(it.latitude, it.longitude), it.featureName ?: it.getAddressLine(0)) }
+                .filter { it.coordinate.valid && distanceBetween(start, it.coordinate) < 5000 }
+        } catch (error: CancellationException) { throw error }
+        catch (error: Exception) { Log.w("PlainstridePlanner", "nearby_places failed type=${error.javaClass.simpleName}"); throw error }
+    }
+    /** A departing account cannot repopulate caches after its logout cleanup. A conditional
+     * delete cannot erase a newer sign-in's replacement of the same canonical route. */
+    private suspend fun ownedUpsert(owner: AccountRequestContext, row: AccountCacheEntity) = withContext(NonCancellable) {
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        val etag = "planner:${owner.generation}"
+        cache.upsert(row.copy(etag = etag))
+        if (!tokens.isCurrent(owner)) {
+            cache.deleteOwned(row.accountId, row.namespace, row.cacheKey, row.localeTag, etag)
+            throw CancellationException("account_changed")
+        }
+    }
+    private companion object {
+        const val SUGGESTIONS = "route_planner.suggestions.v1"
+        const val SEVEN_DAYS = 7L * 24 * 60 * 60 * 1000
+    }
     override suspend fun hybridEnabled(accountId:String):Boolean {
         val owner=tokens.captureAccount(accountId) ?: return false
         val token=tokens.validAccessToken(owner) ?: return false
@@ -84,7 +150,7 @@ class AndroidPlannerServices @Inject constructor(
                 is ApiResult.Success -> { cache.upsert(AccountCacheEntity(accountId,"route_planner.nearby","latest","und",PlainstrideJson.encodeToString(nearby.value),null,System.currentTimeMillis(),null));nearby.value.routes }
                 is ApiResult.Failure -> { Log.w("PlainstridePlanner","nearby_routes failed status=${nearby.error.httpStatus} code=${nearby.error.code}");cache.get(accountId,"route_planner.nearby","latest","und")?.let { PlainstrideJson.decodeFromString<RoutesResponse>(it.payloadJson).routes }.orEmpty() }
             }
-            summaries.filter { it.activityType.equals(request.activity.name,true) && it.routeShape.lowercase() in (if(request.shape=="outback_allowed")setOf("loop","out_and_back","round_trip","roundtrip") else setOf("loop","round_trip","roundtrip")) && it.distanceM in request.targetDistanceM*.9..request.targetDistanceM*1.1 }.take(12).mapNotNull { summary ->
+            summaries.filter { plannerActivity(it.activityType) == request.activity && it.routeShape.lowercase() in (if(request.shape=="outback_allowed")setOf("loop","out_and_back","round_trip","roundtrip") else setOf("loop","round_trip","roundtrip")) && it.distanceM in request.targetDistanceM*.9..request.targetDistanceM*1.1 }.take(12).mapNotNull { summary ->
                 val detail=if(summary.geometry!=null) summary else when(val response=apiCall { api.detail(auth,summary.id) }.also { if(!tokens.isCurrent(owner))throw CancellationException("account_changed") }) {
                     is ApiResult.Success -> { cache.upsert(AccountCacheEntity(accountId,"routes.detail",summary.id,"und",PlainstrideJson.encodeToString(response.value),null,System.currentTimeMillis(),null)); response.value }
                     is ApiResult.Failure -> { Log.w("PlainstridePlanner","route_detail failed status=${response.error.httpStatus}");cache.get(accountId,"routes.detail",summary.id,"und")?.let { PlainstrideJson.decodeFromString<CommunityRoute>(it.payloadJson) } }
@@ -96,7 +162,7 @@ class AndroidPlannerServices @Inject constructor(
                 }
             }
         }
-        val generated=async {
+        val generated=async(start = CoroutineStart.LAZY) {
             val response=apiCall { api.generate(auth,GenerateRouteRequest(request.start.dto(),request.via?.dto(),request.targetDistanceM,request.activity.name.lowercase(),if(request.lessClimbing) "less_climbing" else "balanced",request.variationSeed,request.shape.takeIf{it!="loop"},request.pageToken)) }
             when(response) {
                 is ApiResult.Success -> response.value.candidates.map { candidate -> PlannerCandidate(candidate.id,PlannerSource.GENERATED,candidate.name,request.activity,candidate.points.map{PlannerCoordinate(it.latitude,it.longitude,it.altitude)},candidate.distanceM,candidate.elevationGainM,candidate.attribution,request.start,PlannerCoordinate(candidate.snappedStart.latitude,candidate.snappedStart.longitude),candidate.shape,candidate.quality,candidate.provenance,candidate.elevationLossM) } to Triple(false,response.value.nextPageToken,false)
@@ -111,16 +177,25 @@ class AndroidPlannerServices @Inject constructor(
             }
         }
         withContext(Dispatchers.Main.immediate){if(tokens.isCurrent(owner))onExisting(rankPlannerCandidates(existing,request))}
+        val available = rankPlannerCandidates(existing + request.cachedCandidates, request)
+        if (request.reuseExisting && available.size >= 3) {
+            generated.cancel()
+            return@withContext PlannerResults(available, providerAttempted = false, generatedCandidates = emptyList())
+        }
         val (created,status)=generated.await()
         if(!tokens.isCurrent(owner))throw CancellationException("account_changed")
-        PlannerResults(rankPlannerCandidates(existing+created,request),status.first,status.second,status.third)
+        PlannerResults(rankPlannerCandidates(existing+created,request),status.first,status.second,status.third, generatedCandidates = created)
     }
     } catch(e:CancellationException){throw e} catch(e:Exception){Log.w("PlainstridePlanner","plan_routes failed type=${e.javaClass.simpleName}");throw e}
     override suspend fun accept(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute {
         val owner=tokens.captureAccount(accountId) ?: error("account_changed")
         check(tokens.isCurrent(owner))
-        val accepted=AcceptedPlannerRoute(accountId,candidate)
-        try { cache.upsert(AccountCacheEntity(accountId,"route_planner.accepted.v2",candidate.id,"und",PlainstrideJson.encodeToString(accepted),null,System.currentTimeMillis(),null)) }
+        val canonical = candidate.copy(
+            id = if (candidate.source == PlannerSource.GENERATED && !candidate.id.startsWith("generated:")) "generated:${candidate.id}" else candidate.id,
+            name = candidate.name ?: context.getString(R.string.planner_generated),
+        )
+        val accepted=AcceptedPlannerRoute(accountId, canonical)
+        try { ownedUpsert(owner, AccountCacheEntity(accountId,"route_planner.accepted.v2",canonical.id,"und",PlainstrideJson.encodeToString(accepted),null,System.currentTimeMillis(),null)) }
         catch(e: CancellationException){throw e} catch(e: Exception){Log.w("PlainstridePlanner","accept_route_save failed type=${e.javaClass.simpleName}");throw e}
         check(tokens.isCurrent(owner))
         return accepted

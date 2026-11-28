@@ -157,6 +157,8 @@ import com.plainstride.outbound.core.designsystem.PlainstrideFloatingAction
 import com.plainstride.outbound.core.designsystem.LocationEnableChip
 import com.plainstride.outbound.core.designsystem.LocationPermissionEducationDialog
 import com.plainstride.outbound.core.location.LocationPermissionAccess
+import com.plainstride.outbound.core.model.planUnavailableToday
+import com.plainstride.outbound.core.model.planAvailability
 import com.plainstride.outbound.core.model.activity.PlannedCalorieEstimate
 
 data class TodayShoeOption(val id: String, val displayName: String)
@@ -213,7 +215,7 @@ fun TodayRoute(
     selectedShoeId: String? = null,
     onSelectShoe: (TodayShoeOption) -> Unit = {},
     onAddShoe: () -> Unit,
-    onOpenMusic: () -> Unit = {},
+    onOpenPlan: (() -> Unit)? = null,
     onOpenLiveTrack: () -> Unit,
     cheerRecipientsSelected: Boolean = false,
     onOpenInbox: () -> Unit,
@@ -242,7 +244,6 @@ fun TodayRoute(
     LaunchedEffect(refreshRequest) { if (refreshRequest > 0) viewModel.refresh() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
-    val music by viewModel.music.collectAsStateWithLifecycle()
     val planPicker by viewModel.planPicker.collectAsStateWithLifecycle()
     var locationGranted by remember(context) { mutableStateOf(LocationPermissionAccess.hasPermission(context)) }
     var showsLocationPermission by remember { mutableStateOf(false) }
@@ -337,8 +338,7 @@ fun TodayRoute(
         selectedShoeId = selectedShoeId,
         onSelectShoe = onSelectShoe,
         onAddShoe = onAddShoe,
-        onOpenMusic = onOpenMusic,
-        musicConfigured = music.queue.items.isNotEmpty(),
+        onOpenPlan = onOpenPlan,
         onFeatureExposed = viewModel::trackLaunchFeatureExposed,
         onOpenLiveTrack = onOpenLiveTrack,
         cheerRecipientsSelected = cheerRecipientsSelected,
@@ -428,8 +428,7 @@ fun TodayScreen(
     selectedShoeId: String? = null,
     onSelectShoe: (TodayShoeOption) -> Unit = {},
     onAddShoe: () -> Unit = {},
-    onOpenMusic: () -> Unit = {},
-    musicConfigured: Boolean = false,
+    onOpenPlan: (() -> Unit)? = null,
     onFeatureExposed: (String) -> Unit = {},
     onOpenLiveTrack: () -> Unit = {},
     cheerRecipientsSelected: Boolean = false,
@@ -472,6 +471,7 @@ fun TodayScreen(
     val confirmedNoPlan = state.hasConfirmedNoPlan && dailyRecommendation == null
     val hasPlanDetails = !confirmedNoPlan
     fun openPlanDetails(entrySource: String) {
+        if (onOpenPlan != null && (activePlan != null || dailyRecommendation == null)) { onOpenPlan(); return }
         if (activePlan == null && dailyRecommendation != null) onDailyRecommendationDetailsOpened(entrySource)
         else onPlanDetailsOpened(planning?.planWeekSnapshot()?.targetSessions ?: 0, entrySource)
         resolvesPlanSetup = activePlan == null && dailyRecommendation == null
@@ -723,6 +723,12 @@ fun TodayScreen(
                             Text(stringResource(R.string.plan_details_pending), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    planning?.planUnavailableToday() == true && activityChoice == TodayActivityChoice.PLANNED -> Card {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(if (planning.planAvailability?.paused == true) R.string.plan_adjust_today_paused else R.string.plan_adjust_today_unavailable))
+                            OutlinedButton(onClick = { openPlanDetails("today_plan_availability") }) { Text(stringResource(R.string.today_plan)) }
+                        }
+                    }
                     state.suggestion is CachedResource.Loading && state.refreshError == null -> TodaySkeleton()
                     suggestion != null && activityChoice == TodayActivityChoice.PLANNED -> WorkoutRecommendationCard(
                         suggestion = suggestion,
@@ -833,8 +839,6 @@ fun TodayScreen(
                 onAddShoe = onAddShoe,
                 onOpenLiveTrack = onOpenLiveTrack,
                 cheerRecipientsSelected = cheerRecipientsSelected,
-                onOpenMusic = onOpenMusic,
-                musicConfigured = musicConfigured,
                 onFindRoute = { onLaunchConfigurationChanged("route_entry", "launch_dock"); findRoute() },
                 routeSelected = selectedRoute != null,
                 onFeatureExposed = onFeatureExposed,
@@ -966,6 +970,7 @@ fun TodayScreen(
 @Composable
 internal fun PlanPickerDialog(
     picker: PlanPickerUiState,
+    embedded: Boolean = false,
     hasActivePlan: Boolean,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
@@ -988,6 +993,8 @@ internal fun PlanPickerDialog(
     if (recommendation != null) {
         val template = recommendation.template
         PlanPage(
+            asDialog = !embedded,
+            showsDismissButton = !embedded,
             title = stringResource(R.string.plan_details_title),
             onDismiss = { if (!picker.replacing) onSelect(null) },
             onDone = onDismiss,
@@ -1067,6 +1074,8 @@ internal fun PlanPickerDialog(
         }
     } else {
         PlanPage(
+            asDialog = !embedded,
+            showsDismissButton = !embedded,
             title = stringResource(R.string.plan_picker_title),
             onDismiss = onDismiss,
             dismissEnabled = !picker.replacing,
@@ -1568,8 +1577,6 @@ private fun ActivityLaunchDock(
     selectedShoeId: String?,
     onSelectShoe: (TodayShoeOption) -> Unit,
     onAddShoe: () -> Unit,
-    onOpenMusic: () -> Unit,
-    musicConfigured: Boolean,
     onFindRoute: () -> Unit,
     routeSelected: Boolean,
     onFeatureExposed: (String) -> Unit,
@@ -1590,60 +1597,62 @@ private fun ActivityLaunchDock(
             var activityExpanded by remember { mutableStateOf(false) }
             var settingsExpanded by remember { mutableStateOf(false) }
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-                // Reserve More's target on both sides of a balanced five-control
-                // lane. Narrow phones reduce only the leading reserve, never targets.
                 val availableWidth = maxWidth
                 val sideDiameter = (34f + (availableWidth.value - 308f) * 6f / 110f).coerceIn(34f, 40f).dp
-                val leadingReserve = minOf(48.dp, maxOf(0.dp, availableWidth - 288.dp))
-                val mainWidth = availableWidth - leadingReserve - 48.dp
-                Row(Modifier.width(availableWidth), verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(leadingReserve))
-                    Row(Modifier.width(mainWidth), verticalAlignment = Alignment.CenterVertically) {
-                        CompactDockIcon(stringResource(R.string.today_music), Icons.Default.MusicNote, musicConfigured, onOpenMusic, iconDiameter = sideDiameter)
+                val supportsCoach = activityChoice == TodayActivityChoice.RUN ||
+                    (activityChoice == TodayActivityChoice.PLANNED && (suggestion == null || suggestion.modality == Modality.run))
+                val moreControl: @Composable () -> Unit = {
+                    Box(Modifier.size(48.dp)) {
+                        IconButton(onClick = { settingsExpanded = true; onFeatureExposed("launch_settings") }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.MoreVert, stringResource(R.string.today_more), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
+                        }
+                        DropdownMenu(settingsExpanded, { settingsExpanded = false }) {
+                            TodayShoePicker(shoes, selectedShoeId, onSelectShoe, onAddShoe)
+                            if (activityChoice.isCompanionEligible(suggestion)) {
+                                UtilityButton(stringResource(R.string.today_companion_dog_title), { onCompanionChanged(companionType == null) }, companionType != null)
+                            }
+                            UtilityButton(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor), { onIndoorChanged(!indoor) }, true)
+                        }
+                    }
+                }
+                val mainControls: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { width ->
+                    Row(Modifier.width(width), verticalAlignment = Alignment.CenterVertically) {
+                        if (supportsCoach) CompactDockIcon(stringResource(R.string.today_ai_coach), Icons.Default.AutoAwesome,
+                            aiCoachEnabled, { onAICoachChanged(!aiCoachEnabled) }, toggle = true, iconDiameter = sideDiameter)
+                        else Spacer(Modifier.size(48.dp))
                         Spacer(Modifier.weight(1f))
                         CompactDockIcon(stringResource(R.string.today_voice), if (voiceGuideEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
                             voiceGuideEnabled, { onVoiceGuideChanged(!voiceGuideEnabled) }, toggle = true, iconDiameter = sideDiameter)
                         Spacer(Modifier.weight(1f))
-                    Box(Modifier.size(48.dp)) {
-                        ChoiceButton(stringResource(activityChoice.labelResource()), activityChoice.icon(), true) {
-                            activityExpanded = true
-                            onFeatureExposed("activity_picker")
-                        }
-                        DropdownMenu(activityExpanded, { activityExpanded = false }) {
-                            TodayActivityChoice.entries.forEach { choice ->
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(choice.labelResource())) },
-                                    leadingIcon = { Icon(choice.icon(), null) },
-                                    trailingIcon = if (choice == activityChoice) ({ Icon(Icons.Default.Check, null) }) else null,
-                                    onClick = { activityExpanded = false; onActivityChoice(choice) },
-                                )
+                        Box(Modifier.size(48.dp)) {
+                            ChoiceButton(stringResource(activityChoice.labelResource()), activityChoice.icon(), true) {
+                                activityExpanded = true
+                                onFeatureExposed("activity_picker")
+                            }
+                            DropdownMenu(activityExpanded, { activityExpanded = false }) {
+                                TodayActivityChoice.entries.forEach { choice ->
+                                    DropdownMenuItem(text = { Text(stringResource(choice.labelResource())) },
+                                        leadingIcon = { Icon(choice.icon(), null) },
+                                        trailingIcon = if (choice == activityChoice) ({ Icon(Icons.Default.Check, null) }) else null,
+                                        onClick = { activityExpanded = false; onActivityChoice(choice) })
+                                }
                             }
                         }
-                    }
                         Spacer(Modifier.weight(1f))
                         CompactDockIcon(stringResource(R.string.today_dock_route), Icons.Default.Route, routeSelected, onFindRoute, iconDiameter = sideDiameter)
                         Spacer(Modifier.weight(1f))
                         CompactDockIcon(stringResource(R.string.today_cheer), Icons.Default.Favorite, cheerRecipientsSelected, onOpenLiveTrack, iconDiameter = sideDiameter)
                     }
-                        Box(Modifier.size(48.dp)) {
-                            IconButton(
-                                onClick = { settingsExpanded = true; onFeatureExposed("launch_settings") },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(Icons.Default.MoreVert, stringResource(R.string.today_more), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
-                            }
-                            DropdownMenu(settingsExpanded, { settingsExpanded = false }) {
-                                if (activityChoice == TodayActivityChoice.RUN ||
-                                    (activityChoice == TodayActivityChoice.PLANNED && (suggestion == null || suggestion.modality == Modality.run))) {
-                                    UtilityButton(stringResource(R.string.today_ai_coach), { onAICoachChanged(!aiCoachEnabled) }, aiCoachEnabled, true)
-                                }
-                                TodayShoePicker(shoes, selectedShoeId, onSelectShoe, onAddShoe)
-                                if (activityChoice.isCompanionEligible(suggestion)) {
-                                    UtilityButton(stringResource(R.string.today_companion_dog_title), { onCompanionChanged(companionType == null) }, companionType != null)
-                                }
-                                UtilityButton(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor), { onIndoorChanged(!indoor) }, true)
-                            }
-                        }
+                }
+                // Five 48dp targets remain centered. More reflows below on narrow
+                // screens instead of shrinking a reservation and shifting the sport.
+                if (availableWidth >= 336.dp) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.size(48.dp))
+                    mainControls(availableWidth - 96.dp)
+                    moreControl()
+                } else Column {
+                    mainControls(availableWidth)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { moreControl() }
                 }
             }
             when {
@@ -1683,12 +1692,14 @@ private fun ChoiceButton(label: String, icon: ImageVector, selected: Boolean, on
 
 @Composable
 private fun CompactDockIcon(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit, toggle: Boolean = false, iconDiameter: androidx.compose.ui.unit.Dp = 34.dp) {
+    val toggleStateLabel = stringResource(if (selected) R.string.today_control_on else R.string.today_control_off)
     Surface(
         onClick = onClick,
         modifier = Modifier.size(48.dp).semantics {
             contentDescription = label
             if (toggle) {
                 role = Role.Switch
+                stateDescription = toggleStateLabel
                 toggleableState = androidx.compose.ui.state.ToggleableState(selected)
             } else { this.selected = selected }
         },

@@ -51,7 +51,7 @@ class RouteDestinationViewModel @Inject constructor(
         mutableLoading.value = true
         perform("route_detail_load", notify = false) {
             mutableDetail.value = repository.cachedDetail(account, id)
-            if (!id.startsWith("import:")) repository.detail(id).onSuccess {
+            if (!id.startsWith("import:") && !id.startsWith("generated:")) repository.detail(id).onSuccess {
                 repository.cacheDetail(account, it)
                 mutableDetail.value = it
             }.onFailure {
@@ -63,7 +63,7 @@ class RouteDestinationViewModel @Inject constructor(
             }
             if (mutableDetail.value == null) Log.i("PlainstrideRoutes", "route_detail_load unavailable")
             analytics.record(AnalyticsEvent("route_detail_opened", mapOf(
-                AnalyticsProperty.SourceType to if (id.startsWith("import:")) "imported" else "community",
+                AnalyticsProperty.SourceType to if (id.startsWith("generated:")) "generated" else if (id.startsWith("import:")) "imported" else "community",
                 AnalyticsProperty.Result to if (mutableDetail.value == null) "failure" else "success",
             )))
         }

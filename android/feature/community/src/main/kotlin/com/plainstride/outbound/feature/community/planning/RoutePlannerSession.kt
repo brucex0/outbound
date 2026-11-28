@@ -1,101 +1,205 @@
 package com.plainstride.outbound.feature.community.planning
 
+import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 data class PlannerState(
     val activity: PlannerActivity, val targetDistanceM: Double?, val start: PlannerPlace? = null,
-    val via: PlannerPlace? = null, val lessClimbing: Boolean = false, val shape:String="loop", val hybridEnabled:Boolean=false,val enrichmentEnabled:Boolean=false,
-    val nearbyTrails:List<PlannerTrail> = emptyList(),val loadingTrails:Boolean=false,val nextPageToken:String?=null,val continuationExhausted:Boolean=false,
+    val via: PlannerPlace? = null, val lessClimbing: Boolean = false, val shape: String = "loop",
+    val hybridEnabled: Boolean = false, val enrichmentEnabled: Boolean = false, val capabilitiesReady: Boolean = false,
+    val nearbyTrails: List<PlannerTrail> = emptyList(), val loadingTrails: Boolean = false,
+    val nearbyPlaces: List<PlannerPlace> = emptyList(), val loadingPlaces: Boolean = false,
+    val nextPageToken: String? = null, val continuationExhausted: Boolean = false,
     val candidates: List<PlannerCandidate> = emptyList(), val selected: PlannerCandidate? = null,
-    val searchResults: List<PlannerPlace> = emptyList(), val busy: Boolean = false, val accepting: Boolean = false,
-    val generationUnavailable: Boolean = false, val completed: Boolean = false, val message: PlannerMessage? = null,
+    val searchResults: List<PlannerPlace> = emptyList(), val searching: Boolean = false,
+    val busy: Boolean = false, val locating: Boolean = false, val accepting: Boolean = false,
+    val generationUnavailable: Boolean = false, val completed: Boolean = false, val explicitPreview: Boolean = false, val reverse: Boolean = false,
+    val message: PlannerMessage? = null,
 )
-enum class PlannerMessage { FAILED, LOCATION_UNAVAILABLE, NO_PLACES, INVALID_DISTANCE, SAVE_FAILED }
-/** One request revision guards every asynchronous write, including place lookup and acceptance. */
-class RoutePlannerSession(private val accountId: String, activity: PlannerActivity, initialDistanceM: Double?, private val services: PlannerServices, private val scope: CoroutineScope) {
-    private val mutable = MutableStateFlow(PlannerState(activity, initialDistanceM))
+enum class PlannerMessage { FAILED, LOCATION_UNAVAILABLE, NO_PLACES, INVALID_DISTANCE, SAVE_FAILED, CACHED_FALLBACK }
+
+/** Intent and account revisions guard every asynchronous result and canonical acceptance. */
+class RoutePlannerSession(
+    private val accountId: String, activity: PlannerActivity, initialDistanceM: Double?,
+    private val services: PlannerServices, private val scope: CoroutineScope, initialAccepted: AcceptedPlannerRoute? = null,
+) {
+    private val restored = initialAccepted?.takeIf { it.accountId == accountId }?.candidate
+    private val mutable = MutableStateFlow(PlannerState(activity, restored?.distanceM ?: initialDistanceM,
+        start = restored?.let { PlannerPlace(if (initialAccepted?.reverse == true) it.points.last() else it.requestedStart, it.name) },
+        candidates = listOfNotNull(restored), selected = restored, completed = restored != null, explicitPreview = restored != null, reverse = initialAccepted?.reverse == true))
     val state: StateFlow<PlannerState> = mutable.asStateFlow()
-    private val accountCurrent=services.accountGuard(accountId)
-    val current get()=active && accountCurrent()
-    private var active=true
+    private val accountCurrent = services.accountGuard(accountId)
+    private var active = true
+    val current get() = active && accountCurrent()
     private var revision = 0L
     private var job: Job? = null
+    private var searchJob: Job? = null
+    private var searchRevision = 0L
     private var seed = kotlin.random.Random.nextInt(1, 1000000)
     init {
         services.event("opened", activity)
         scope.launch {
             try {
-                val enabled = services.hybridEnabled(accountId)
+                val hybrid = services.hybridEnabled(accountId)
                 val enriched = services.enrichmentEnabled(accountId)
-                if (active && accountCurrent()) {
-                    mutable.value = state.value.copy(hybridEnabled = enabled, enrichmentEnabled = enriched)
+                if (current) {
+                    mutable.value = state.value.copy(hybridEnabled = hybrid, enrichmentEnabled = enriched, capabilitiesReady = true)
                     services.event(if (enriched) "enrichment_enabled" else "provider_only", activity)
                 }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { android.util.Log.i("PlainstridePlanner", "capabilities unavailable type=${e.javaClass.simpleName}") }
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
+                diagnostic("capabilities", error)
+                if (current) mutable.value = state.value.copy(capabilitiesReady = true)
+            }
         }
     }
     private fun invalidate(): Long { job?.cancel(); return ++revision }
-    private fun valid(value: Long) = active && value == revision && accountCurrent()
-    fun edit(distance: Double? = state.value.targetDistanceM, start: PlannerPlace? = state.value.start, via: PlannerPlace? = state.value.via, lessClimbing: Boolean = state.value.lessClimbing,shape:String=state.value.shape) {
-        if(shape!=state.value.shape)services.event(if(shape=="loop")"shape_loop" else "shape_outback",state.value.activity)
-        invalidate(); mutable.value = state.value.copy(targetDistanceM=distance,start=start,via=via,lessClimbing=lessClimbing,shape=shape,nextPageToken=null,continuationExhausted=false,nearbyTrails=emptyList(),loadingTrails=false,candidates=emptyList(),selected=null,busy=false,message=null,generationUnavailable=false,completed=false)
+    private fun valid(value: Long) = current && value == revision
+    private fun diagnostic(operation: String, error: Exception) { Log.w("PlainstridePlanner", "$operation failed type=${error.javaClass.simpleName}") }
+    fun event(result: String) { services.event(result, state.value.activity) }
+    fun edit(
+        distance: Double? = state.value.targetDistanceM, start: PlannerPlace? = state.value.start,
+        via: PlannerPlace? = state.value.via, lessClimbing: Boolean = state.value.lessClimbing, shape: String = state.value.shape,
+    ) {
+        val old = state.value
+        if (distance == old.targetDistanceM && start == old.start && via == old.via && lessClimbing == old.lessClimbing && shape == old.shape) return
+        if (shape != old.shape) event(if (shape == "loop") "shape_loop" else "shape_outback")
+        invalidate()
+        mutable.value = old.copy(targetDistanceM = distance, start = start, via = via, lessClimbing = lessClimbing,
+            shape = shape, nextPageToken = null, continuationExhausted = false, nearbyTrails = emptyList(),
+            nearbyPlaces = emptyList(), loadingTrails = false, loadingPlaces = false, candidates = emptyList(),
+            selected = null, busy = false, locating = false, accepting = false, message = null,
+            generationUnavailable = false, completed = false, explicitPreview = false, reverse = false)
     }
     fun search(query: String) {
-        val rev=invalidate(); mutable.value=state.value.copy(searchResults=emptyList(),busy=true,message=null)
-        job=scope.launch { try {
-            val places=services.search(query)
-            if(valid(rev)) mutable.value=state.value.copy(searchResults=places,busy=false,message=PlannerMessage.NO_PLACES.takeIf{places.isEmpty()})
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { if(valid(rev)) mutable.value=state.value.copy(busy=false,message=PlannerMessage.FAILED) } }
+        searchJob?.cancel(); val token = ++searchRevision
+        mutable.value = state.value.copy(searchResults = emptyList(), searching = true, message = null)
+        searchJob = scope.launch {
+            try {
+                delay(300)
+                val places = services.search(query)
+                if (current && token == searchRevision) mutable.value = state.value.copy(searchResults = places, searching = false, message = PlannerMessage.NO_PLACES.takeIf { places.isEmpty() })
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { diagnostic("search", error); if (current && token == searchRevision) mutable.value = state.value.copy(searching = false, message = PlannerMessage.FAILED) }
+        }
     }
-    fun clearSearch() { invalidate(); mutable.value=state.value.copy(searchResults=emptyList(),busy=false) }
+    fun clearSearch() { searchJob?.cancel(); searchRevision++; mutable.value = state.value.copy(searchResults = emptyList(), searching = false) }
+    fun beginStartDrag() {
+        invalidate()
+        mutable.value = state.value.copy(locating = false, busy = false)
+        event("start_drag_started")
+    }
     fun locate() {
-        val rev=invalidate(); mutable.value=state.value.copy(busy=true,message=null)
-        job=scope.launch { try {
-            val place=services.currentLocation()
-            if(valid(rev)) { mutable.value=state.value.copy(busy=false); if(place!=null) edit(start=place) else mutable.value=state.value.copy(message=PlannerMessage.LOCATION_UNAVAILABLE) }
-        } catch(e: CancellationException){throw e} catch(e: Exception){if(valid(rev))mutable.value=state.value.copy(busy=false,message=PlannerMessage.LOCATION_UNAVAILABLE)} }
+        val token = invalidate()
+        mutable.value = state.value.copy(busy = false, locating = true, message = null)
+        job = scope.launch {
+            try {
+                val place = services.currentLocation()
+                if (valid(token)) {
+                    mutable.value = state.value.copy(locating = false)
+                    if (place != null) { edit(start = place); event("location_success") }
+                    else { mutable.value = state.value.copy(message = PlannerMessage.LOCATION_UNAVAILABLE); event("location_unavailable") }
+                }
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { diagnostic("location", error); if (valid(token)) mutable.value = state.value.copy(locating = false, message = PlannerMessage.LOCATION_UNAVAILABLE) }
+        }
     }
-    fun generate() {
-        val value=state.value; val distance=value.targetDistanceM
-        if(value.hybridEnabled && value.completed && value.continuationExhausted){services.event("exhausted",value.activity);return}
-        if(distance==null || !distance.isFinite() || distance !in 1000.0..50000.0) { mutable.value=value.copy(message=PlannerMessage.INVALID_DISTANCE); return }
-        val start=value.start ?: return
-        val rev=invalidate(); mutable.value=value.copy(busy=true,selected=null,candidates=value.candidates,message=null,completed=false)
-        val request=PlannerRequest(start.coordinate,value.via?.coordinate,distance,value.activity,value.lessClimbing,seed.also{seed=(seed+1)%1000001},value.shape,value.nextPageToken,value.enrichmentEnabled)
-        if(value.nextPageToken!=null)services.event("continued",value.activity)
-        job=scope.launch { try {
-            val result=services.candidates(accountId,request) { existing -> if(valid(rev) && existing.isNotEmpty()) mutable.value=state.value.copy(candidates=rankPlannerCandidates(existing+value.candidates,request)) }
-            if(valid(rev)) { mutable.value=state.value.copy(busy=false,candidates=if(state.value.selected!=null)state.value.candidates else if(result.generationUnavailable)rankPlannerCandidates(result.candidates+value.candidates,request) else result.candidates.take(3),generationUnavailable=result.generationUnavailable,nextPageToken=if(result.generationUnavailable && !result.continuationExpired)value.nextPageToken else result.nextPageToken,continuationExhausted=value.hybridEnabled && !result.generationUnavailable && result.nextPageToken==null,completed=true); services.event(if(result.generationUnavailable)"failure" else if(result.candidates.isEmpty()) "empty" else "success",value.activity) }
-        } catch(e: CancellationException){throw e} catch(e: Exception){if(valid(rev)){mutable.value=state.value.copy(busy=false,message=PlannerMessage.FAILED);services.event("failure",value.activity)}} }
+    fun generate(reuseExisting: Boolean = false) {
+        val value = state.value
+        if (!value.capabilitiesReady || value.activity == PlannerActivity.CYCLING) return
+        if (!reuseExisting && value.hybridEnabled && value.completed && value.continuationExhausted) { event("exhausted"); return }
+        val distance = value.targetDistanceM
+        if (distance == null || !distance.isFinite() || distance !in 1000.0..50000.0) { mutable.value = value.copy(message = PlannerMessage.INVALID_DISTANCE); return }
+        val start = value.start ?: return
+        val token = invalidate()
+        mutable.value = value.copy(busy = true, message = null, explicitPreview = false, reverse = false)
+        val request = PlannerRequest(start.coordinate, value.via?.coordinate, distance, value.activity, value.lessClimbing,
+            seed.also { seed = (seed + 1) % 1000001 }, value.shape, value.nextPageToken.takeUnless { reuseExisting }, value.enrichmentEnabled)
+        if (request.pageToken != null) event("continued")
+        job = scope.launch {
+            var fallback = value.candidates
+            try {
+                val cached = try { services.cachedSuggestions(accountId, request) }
+                catch (error: CancellationException) { throw error }
+                catch (error: Exception) { diagnostic("cache_read", error); event("cache_error"); emptyList() }
+                if (!valid(token)) return@launch
+                fallback = rankPlannerCandidates(cached + value.candidates, request).take(3)
+                if (reuseExisting && fallback.isNotEmpty()) mutable.value = state.value.copy(candidates = fallback, selected = fallback.first())
+                if (!reuseExisting) event("cache_bypass")
+                val result = services.candidates(accountId, request.copy(reuseExisting = reuseExisting, cachedCandidates = fallback)) { existing ->
+                    if (valid(token) && reuseExisting && existing.isNotEmpty()) {
+                        val ranked = rankPlannerCandidates(existing + fallback, request).take(3)
+                        mutable.value = state.value.copy(candidates = ranked, selected = ranked.firstOrNull())
+                    }
+                }
+                if (!valid(token)) return@launch
+                val ranked = rankPlannerCandidates(result.candidates + if (reuseExisting || result.generationUnavailable) fallback else emptyList(), request).take(3)
+                mutable.value = state.value.copy(busy = false, candidates = ranked, selected = ranked.firstOrNull(),
+                    generationUnavailable = result.generationUnavailable,
+                    nextPageToken = if (result.generationUnavailable && !result.continuationExpired) value.nextPageToken else result.nextPageToken,
+                    continuationExhausted = value.hybridEnabled && result.providerAttempted && (result.continuationExpired || !result.generationUnavailable && result.nextPageToken == null),
+                    completed = true, message = if (result.generationUnavailable && ranked.isNotEmpty()) PlannerMessage.CACHED_FALLBACK else null)
+                event(if (result.generationUnavailable) "failure" else if (ranked.isEmpty()) "empty" else "success")
+                try { services.saveSuggestions(accountId, request, result.generatedCandidates) }
+                catch (error: CancellationException) { throw error }
+                catch (error: Exception) { diagnostic("cache_write", error); event("cache_error") }
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
+                diagnostic("generation", error)
+                if (valid(token)) {
+                    mutable.value = state.value.copy(busy = false, candidates = fallback, selected = fallback.firstOrNull(), generationUnavailable = true,
+                        message = if (fallback.isEmpty()) PlannerMessage.FAILED else PlannerMessage.CACHED_FALLBACK)
+                    event("failure")
+                }
+            }
+        }
     }
-    fun loadNearbyTrails(){
-        val value=state.value;val start=value.start ?: return;if(!value.enrichmentEnabled)return
-        val rev=invalidate();mutable.value=value.copy(busy=false,accepting=false,loadingTrails=true,nearbyTrails=emptyList())
-        services.event("trails_opened",value.activity)
-        job=scope.launch{try{val trails=services.nearbyTrails(accountId,start.coordinate,value.activity);if(valid(rev))mutable.value=state.value.copy(nearbyTrails=trails,loadingTrails=false)}catch(e:CancellationException){throw e}catch(e:Exception){if(valid(rev)){mutable.value=state.value.copy(loadingTrails=false,message=PlannerMessage.FAILED);services.event("trails_failed",value.activity)}}}
+    fun loadPlaces() {
+        val value = state.value; val start = value.start ?: return; val token = revision
+        mutable.value = value.copy(loadingPlaces = true)
+        scope.launch {
+            try { val places = services.nearbyPlaces(start.coordinate); if (valid(token)) mutable.value = state.value.copy(nearbyPlaces = places, loadingPlaces = false) }
+            catch (error: CancellationException) { throw error }
+            catch (error: Exception) { diagnostic("nearby_places", error); if (valid(token)) mutable.value = state.value.copy(loadingPlaces = false, message = PlannerMessage.FAILED) }
+        }
     }
-    fun adopt(trail:PlannerTrail,displayName:String){
-        if(!accountCurrent()||!state.value.enrichmentEnabled||trail.candidate.quality?.restricted==true||trail.candidate.points.size !in 3..100000||trail.candidate.points.any{!it.valid})return
-        invalidate();val c=trail.candidate.copy(name=displayName,requestedStart=trail.candidate.points.first(),snappedStart=trail.candidate.points.first())
-        mutable.value=state.value.copy(start=PlannerPlace(c.points.first(),displayName),targetDistanceM=c.distanceM,via=null,candidates=listOf(c),selected=c,busy=false,nearbyTrails=emptyList(),loadingTrails=false,completed=true,nextPageToken=null,continuationExhausted=true)
-        services.event("trail_adopted",c.activity)
+    fun loadNearbyTrails() {
+        val value = state.value; val start = value.start ?: return; if (!value.enrichmentEnabled) return
+        val token = revision
+        mutable.value = value.copy(loadingTrails = true)
+        event("trails_opened")
+        scope.launch {
+            try { val trails = services.nearbyTrails(accountId, start.coordinate, value.activity); if (valid(token)) mutable.value = state.value.copy(nearbyTrails = trails, loadingTrails = false) }
+            catch (error: CancellationException) { throw error }
+            catch (error: Exception) { diagnostic("nearby_trails", error); if (valid(token)) { mutable.value = state.value.copy(loadingTrails = false, message = PlannerMessage.FAILED); event("trails_failed") } }
+        }
     }
-    fun select(candidate: PlannerCandidate?) {
-        if(state.value.accepting) { invalidate();mutable.value=state.value.copy(selected=candidate,busy=false,accepting=false) }
-        else mutable.value=state.value.copy(selected=candidate)
+    fun adopt(trail: PlannerTrail, displayName: String) {
+        if (!current || !state.value.enrichmentEnabled || trail.candidate.quality?.restricted == true || trail.candidate.points.size !in 3..100000 || trail.candidate.points.any { !it.valid }) return
+        invalidate()
+        val candidate = trail.candidate.copy(name = displayName, requestedStart = trail.candidate.points.first(), snappedStart = trail.candidate.points.first())
+        mutable.value = state.value.copy(start = PlannerPlace(candidate.points.first(), displayName), targetDistanceM = candidate.distanceM,
+            via = null, candidates = listOf(candidate), selected = candidate, busy = false, locating = false,
+            nearbyTrails = emptyList(), loadingTrails = false, completed = true, explicitPreview = true, reverse = false, nextPageToken = null, continuationExhausted = true)
+        event("trail_adopted")
     }
-    fun consumeMessage() { mutable.value=state.value.copy(message=null) }
-    fun accept(callback: (AcceptedPlannerRoute)->Unit) {
-        val candidate=state.value.selected ?: return
-        val rev=invalidate(); mutable.value=state.value.copy(busy=true,accepting=true)
-        job=scope.launch { try {
-            check(accountCurrent())
-            val accepted=services.accept(accountId,candidate)
-            if(valid(rev)){ mutable.value=state.value.copy(busy=false,accepting=false);services.event("accepted",candidate.activity,candidate.source);callback(accepted) }
-        } catch(e: CancellationException){throw e} catch(e: Exception){if(valid(rev))mutable.value=state.value.copy(busy=false,accepting=false,message=PlannerMessage.SAVE_FAILED)} }
+    fun select(candidate: PlannerCandidate?) { if (!state.value.accepting) { mutable.value = state.value.copy(selected = candidate); event("browsed") } }
+    fun consumeMessage() { mutable.value = state.value.copy(message = null) }
+    fun accept(callback: (AcceptedPlannerRoute) -> Unit, candidate: PlannerCandidate? = state.value.selected) {
+        if (candidate == null || state.value.accepting) return
+        val reverse = state.value.reverse && candidate.id == state.value.selected?.id
+        val token = invalidate()
+        mutable.value = state.value.copy(busy = false, accepting = true)
+        job = scope.launch {
+            try {
+                check(accountCurrent())
+                val accepted = services.accept(accountId, candidate)
+                if (valid(token)) { mutable.value = state.value.copy(accepting = false); services.event("accepted", candidate.activity, candidate.source); callback(accepted.copy(reverse = reverse)) }
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { diagnostic("accept", error); if (valid(token)) mutable.value = state.value.copy(accepting = false, message = PlannerMessage.SAVE_FAILED) }
+        }
     }
-    fun close() { active=false;invalidate() }
-    fun cancel() { active=false;invalidate();services.event("cancelled",state.value.activity) }
+    fun close() { active = false; invalidate(); clearSearch() }
+    fun cancel() { event("cancelled"); close() }
 }

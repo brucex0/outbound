@@ -143,9 +143,6 @@ private fun SharedCommunityRouteLibrary(
      Text(stringResource(if(selectedForToday==null&&initialSelection!=null)R.string.route_library_action_remove_selection else R.string.route_library_action_use_selection))
     }
    }
-   onFindLoop?.let { findLoop ->
-    OutlinedButton(onClick=findLoop,modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp)) { Text(stringResource(R.string.planner_title)) }
-   }
    Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     TextField(query,{value->query=value;if(value.isBlank()&&submittedQuery){submittedQuery=false;if(scope!=RouteScope.MINE)onSearch("")}},Modifier.weight(1f),singleLine=true,shape=RoundedCornerShape(28.dp),placeholder={Text(stringResource(R.string.route_library_search_prompt))},leadingIcon={Icon(Icons.Outlined.Search,null)},keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(imeAction=androidx.compose.ui.text.input.ImeAction.Search),keyboardActions=androidx.compose.foundation.text.KeyboardActions(onSearch={submittedQuery=query.isNotBlank();if(scope!=RouteScope.MINE)onSearch(query);keyboardController?.hide()}),trailingIcon={if(query.isNotEmpty())IconButton({query="";submittedQuery=false;if(scope!=RouteScope.MINE)onSearch("")}){Icon(Icons.Outlined.Close,stringResource(R.string.route_library_action_clear_search))}},colors=TextFieldDefaults.colors(focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
     Box {
@@ -177,8 +174,9 @@ private fun SharedCommunityRouteLibrary(
   }
   if(scope!=RouteScope.MINE)item {
    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp)) {
+    RouteLibraryAction(stringResource(R.string.route_library_action_find_nearby),Icons.Outlined.MyLocation){if(context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)pendingNearby=true else{query="";submittedQuery=false;onScope(RouteScope.NEARBY)}}
     if(scope==RouteScope.NEARBY)RouteLibraryAction(stringResource(R.string.route_library_action_show_all),Icons.Outlined.Map){query="";submittedQuery=false;onScope(RouteScope.DISCOVERY)}
-    else RouteLibraryAction(stringResource(R.string.route_library_action_find_nearby),Icons.Outlined.MyLocation){if(context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)pendingNearby=true else{query="";submittedQuery=false;onScope(RouteScope.NEARBY)}}
+    onFindLoop?.let { findLoop -> RouteLibraryAction(stringResource(R.string.planner_title),Icons.Outlined.Route,findLoop) }
     RouteLibraryAction(stringResource(R.string.route_library_action_import),Icons.Outlined.FileOpen){importFile.launch(arrayOf("application/gpx+xml","application/geo+json","application/json","text/xml","text/plain"))}
    }
   }
@@ -187,20 +185,30 @@ private fun SharedCommunityRouteLibrary(
     RouteLibraryAction(stringResource(R.string.route_library_action_import),Icons.Outlined.FileOpen){importFile.launch(arrayOf("application/gpx+xml","application/geo+json","application/json","text/xml","text/plain"))}
    }
   }
+  if(selectionMode && selectedForToday != null) item {
+   val selection = requireNotNull(selectedForToday)
+   Card(Modifier.fillMaxWidth().padding(16.dp)) {
+    Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+     Text(selection.name,style=MaterialTheme.typography.titleMedium)
+     Text(routeDistanceLabel(selection.distanceM,unitSystem),style=MaterialTheme.typography.bodyMedium)
+     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.routes_reverse),Modifier.weight(1f));Switch(reverseForToday,{reverseForToday=it}, modifier=Modifier.semantics { contentDescription=context.getString(R.string.routes_reverse) })}
+     OutlinedButton(onClick={openRoute(selection)}){Text(stringResource(R.string.planner_route_details))}
+    }
+   }
+  }
   if(library.stale)item{Text(stringResource(R.string.routes_offline),Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.labelMedium)}
   if(importedRoutes.isNotEmpty()) {
-   item { RouteLibrarySectionLabel(stringResource(R.string.route_library_section_imported)) }
+   item { RouteLibrarySectionLabel(stringResource(R.string.planner_device_routes)) }
    items(importedRoutes,key=CommunityRoute::id){route->
     Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable{
      if(selectionMode){if(selectedForToday?.id==route.id){selectedForToday=null;pendingSelectionId=null}else{selectedForToday=route;pendingSelectionId=null;reverseForToday=false}}
      else openRoute(route)
     }.padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
      RouteLibraryGlyph(Icons.Outlined.FileOpen)
-     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {Text(route.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(stringResource(R.string.route_library_imported_device_private),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {Text(route.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(stringResource(if(route.source==CommunityRouteSource.GENERATED)R.string.planner_generated_private else R.string.route_library_imported_device_private),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
      if(selectionMode&&selectedForToday?.id==route.id)Icon(Icons.Outlined.Check,stringResource(R.string.route_library_accessibility_selected),tint=MaterialTheme.colorScheme.primary)
      else if(!selectionMode)IconButton({confirmDeleteImported=route},modifier=Modifier.sizeIn(minWidth=44.dp,minHeight=44.dp)){Icon(Icons.Outlined.Delete,stringResource(R.string.route_library_action_delete))}
     }
-    HorizontalDivider(Modifier.padding(start=62.dp))
    }
   }
   if(displayedRoutes.isEmpty()&&routeDetailLoading) item { Box(Modifier.fillMaxWidth().padding(vertical=28.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(28.dp));Text(stringResource(R.string.route_library_loading),Modifier.padding(top=44.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
@@ -227,7 +235,6 @@ private fun SharedCommunityRouteLibrary(
     else if(selectionMode&&selectedForToday?.id==route.id)Icon(Icons.Outlined.Check,stringResource(R.string.route_library_accessibility_selected),tint=MaterialTheme.colorScheme.primary)
     else if(route.isBookmarked&&!route.isOwner)Icon(Icons.Outlined.Bookmark,stringResource(R.string.route_library_accessibility_saved),tint=MaterialTheme.colorScheme.primary)
    }
-   HorizontalDivider(Modifier.padding(start=62.dp))
   }
  }
  }
@@ -273,8 +280,8 @@ fun CommunityRouteDetailDestination(
     TextButton({viewModel.load(accountId,routeId,force=true)}) { Text(stringResource(R.string.route_library_detail_retry)) }
    }
   }
- } else if (routeId.startsWith("import:")) {
-  ImportedRoutePreview(detail,onBack,{onFollow(detail,false)},{confirmDelete=true})
+ } else if ((routeId.startsWith("import:") || routeId.startsWith("generated:"))) {
+  ImportedRoutePreview(detail,onBack,{reverse->onFollow(detail,reverse)},{confirmDelete=true})
  } else {
   EmbeddedCommunityRouteDetail(detail,loading,unitSystem,onBack,{viewModel.load(accountId,routeId,force=true)},
    {reverse->onFollow(detail,reverse)},
@@ -295,18 +302,21 @@ private fun RouteFeedback(viewModel: RouteDestinationViewModel) {
  } }
 }
 
-@Composable private fun ImportedRoutePreview(route:CommunityRoute,onClose:()->Unit,onUse:()->Unit,onDelete:()->Unit){
+@Composable private fun ImportedRoutePreview(route:CommunityRoute,onClose:()->Unit,onUse:(Boolean)->Unit,onDelete:()->Unit){
+ var reverse by rememberSaveable(route.id) { mutableStateOf(false) }
+ val context=LocalContext.current
  Box(Modifier.fillMaxSize()) {
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
    Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClose){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.routes_close))};Text(stringResource(R.string.route_import_preview_title),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)}
     Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
      val points=route.coordinates()
-     if(points.size>1)PlainstrideRouteMap(points,Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)))
+     if(points.size>1)PlainstrideRouteMap(if(reverse)points.reversed() else points,Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)))
      Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {Text(route.name,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text(stringResource(R.string.route_import_preview_privacy),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}
-     Button(onUse,Modifier.fillMaxWidth().heightIn(min=48.dp)){Icon(Icons.AutoMirrored.Outlined.DirectionsRun,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.route_import_action_use))}
+     Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.routes_reverse),Modifier.weight(1f));Switch(reverse,{reverse=it}, modifier=Modifier.semantics { contentDescription=context.getString(R.string.routes_reverse) })}
+     Button({onUse(reverse)},Modifier.heightIn(min=48.dp)){Icon(Icons.AutoMirrored.Outlined.DirectionsRun,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.route_import_action_use))}
 
-     OutlinedButton(onDelete,Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Icon(Icons.Outlined.Delete,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.route_import_action_delete))}
+     OutlinedButton(onDelete,Modifier.heightIn(min=48.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Icon(Icons.Outlined.Delete,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.route_import_action_delete))}
     }
    }
   }
@@ -343,7 +353,7 @@ private fun routeDistanceLabel(meters:Double,unitSystem:com.plainstride.outbound
       Text(stringResource(R.string.route_library_detail_stats_format,route.bookmarkCount,route.completionCount),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
       route.description?.takeIf(String::isNotBlank)?.let{Text(it,Modifier.padding(top=4.dp),style=MaterialTheme.typography.bodyMedium)}
      } }
-     item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.routes_reverse),Modifier.weight(1f));Switch(reverse,{reverse=it})} }
+     item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.routes_reverse),Modifier.weight(1f));Switch(reverse,{reverse=it}, modifier=Modifier.semantics { contentDescription=context.getString(R.string.routes_reverse) })} }
      item { Button({onFollow(reverse)},Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=route.guidancePoints().size>1){Text(stringResource(R.string.route_library_action_start))} }
      item { TextButton({shareRoute(context,route)},Modifier.fillMaxWidth(),enabled=route.guidancePoints().size>1){Text(stringResource(R.string.routes_export))} }
      item {

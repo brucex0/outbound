@@ -1,5 +1,5 @@
 <resources>
-    <string name="planner_title">Buscar un circuito</string>
+    <string name="planner_title">Buscar una ruta</string>
     <string name="planner_back">Atrás</string>
     <string name="planner_start">Inicio</string>
     <string name="planner_choose_start">Elige un punto de inicio</string>
@@ -52,4 +52,20 @@
     <string name="planner_partial_crossings">Los datos de cruces cartografiados son parciales</string>
     <string name="planner_unknown_crossings">Datos de cruces no disponibles</string>
     <string name="planner_no_more">No hay más rutas con estas opciones. Cambia el inicio, la distancia o el tipo de ruta.</string>
+    <string name="planner_distance">Distancia</string>
+    <string name="planner_options">Opciones de ruta</string>
+    <string name="planner_my_routes">Mis rutas</string>
+    <string name="planner_no_saved">Aún no hay rutas guardadas para esta actividad.</string>
+    <string name="planner_cancel">Cancelar</string>
+    <string name="planner_more">Más</string>
+    <string name="planner_previous">Ruta anterior</string>
+    <string name="planner_next">Ruta siguiente</string>
+    <string name="planner_position">%1$d de %2$d</string>
+    <string name="planner_included_place">Incluye %1$s</string>
+    <string name="planner_recommended_places">Lugares cercanos para incluir</string>
+    <string name="planner_nearby_query">parques y senderos</string>
+    <string name="planner_cached_fallback">No se pudieron cargar nuevas rutas. Se muestran sugerencias guardadas.</string>
+    <string name="planner_device_routes">Guardadas en este dispositivo</string>
+    <string name="planner_generated_private">Ruta generada privada</string>
+    <string name="planner_route_details">Detalles de la ruta</string>
 </resources>

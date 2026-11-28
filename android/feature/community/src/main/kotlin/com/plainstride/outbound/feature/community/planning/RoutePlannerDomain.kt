@@ -17,10 +17,13 @@ import kotlin.math.*
     val attribution: String?, val requestedStart: PlannerCoordinate,
     val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null,
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
-data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false)
-@Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate)
-data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false)
+data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList())
+@Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate, val reverse: Boolean = false)
+data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false, val providerAttempted: Boolean = true, val generatedCandidates: List<PlannerCandidate> = candidates.filter { it.source == PlannerSource.GENERATED })
 interface PlannerServices {
+    suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> = emptyList()
+    suspend fun saveSuggestions(accountId: String, request: PlannerRequest, candidates: List<PlannerCandidate>) {}
+    suspend fun nearbyPlaces(start: PlannerCoordinate): List<PlannerPlace> = emptyList()
     suspend fun hybridEnabled(accountId:String):Boolean = false
     suspend fun enrichmentEnabled(accountId:String):Boolean = false
     suspend fun nearbyTrails(accountId:String,start:PlannerCoordinate,activity:PlannerActivity):List<PlannerTrail> = emptyList()
@@ -124,3 +127,10 @@ fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerReque
     for(item in sorted){if(selected.any{old->old.first.id==item.first.id||old.second.first.intersect(item.second.first).size.toDouble()/maxOf(1,minOf(old.second.first.size,item.second.first.size))>.8})continue;selected.add(item);if(selected.size==3)break}
     return selected.map{it.first}
 }
+
+/** Only generated strict-loop suggestions enter this private, expiring cache. */
+@Serializable data class PlannerSuggestion(
+    val candidate: PlannerCandidate, val via: PlannerCoordinate?, val lessClimbing: Boolean,
+    val shape: String, val enrichmentEnabled: Boolean, val createdAt: Long,
+    val policy: String = "hybrid-repetition-utility-v5",
+)

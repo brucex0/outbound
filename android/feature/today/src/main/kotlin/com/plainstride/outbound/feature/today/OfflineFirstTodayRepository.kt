@@ -39,6 +39,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.time.LocalDate
 import java.time.ZoneOffset
+import com.plainstride.outbound.core.model.planUnavailableAt
 
 /** Account- and locale-scoped cache; workout IDs and launch prescriptions remain server-authored. */
 class OfflineFirstTodayRepository @Inject constructor(
@@ -49,6 +50,15 @@ class OfflineFirstTodayRepository @Inject constructor(
     private val reads: com.plainstride.outbound.core.data.AccountReadRepository,
 ) : TodayRepository {
     private val refreshMutex = Mutex()
+    override suspend fun planChangeContext() = authenticated { apiCall { api.planChangeContext(it) } }
+    override suspend fun previewPlanChange(request: com.plainstride.outbound.core.network.PlanChangeRequest) = authenticated { apiCall { api.previewPlanChange(it, request) } }
+    override suspend fun applyPlanChange(accountId: String, localeTag: String, request: com.plainstride.outbound.core.network.PlanChangeApplyRequest): Result<Unit> {
+        val owner = reads.context(accountId) ?: return Result.failure(TodayRepositoryException(TodayDataError.SignedOut))
+        return authenticatedOwned(owner) { apiCall { api.applyPlanChange(it, request) } }.map { response ->
+            reads.acceptPlanning(owner, response.state, command = true)
+            persist(accountId, localeTag, SUGGESTION, response.activitySuggestion, ActivitySuggestionEnvelope.serializer(), FIVE_MINUTES, owner)
+        }
+    }
 
     override fun observePlanning(accountId: String, localeTag: String): Flow<CachedResource<PlanningState>> = reads.observePlanning(accountId).map { row ->
         if (row == null) CachedResource.Loading else CachedResource.Available(StructuredWorkoutText(context, localeTag).planning(row.value), row.stale, row.updatedAt)
@@ -60,10 +70,11 @@ class OfflineFirstTodayRepository @Inject constructor(
             val belongsToOldPlan = planning != null && envelope.planContext != null && envelope.planContext?.planId != planning.value.plan?.id
             val zone = planning?.value?.calendar?.zone() ?: ZoneOffset.UTC
             val expired = !envelope.isCurrent(now, zone)
+            val unavailable = planning?.value?.planUnavailableAt(now) == true
             val savedIds = planning?.value?.workouts.orEmpty().filter { it.status == "pending" || it.status == "completed" }.mapTo(mutableSetOf()) { it.id }
             val filtered = envelope.copy(primary = envelope.primary?.takeUnless { it.plannedWorkoutId in savedIds },
                 alternates = envelope.alternates.filterNot { it.plannedWorkoutId in savedIds })
-            StructuredWorkoutText(context, localeTag).envelope(if (belongsToOldPlan || expired)
+            StructuredWorkoutText(context, localeTag).envelope(if (belongsToOldPlan || expired || unavailable)
                 envelope.copy(primary = null, alternates = emptyList(), planContext = null) else filtered)
         }
         when (projected) {
@@ -205,7 +216,7 @@ class OfflineFirstTodayRepository @Inject constructor(
                 reads.acceptPlanning(owner, result.value, command = true)
                 Result.success(result.value)
             } else Result.failure(TodayRepositoryException(TodayDataError.SignedOut))
-            is ApiResult.Failure -> Result.failure(TodayRepositoryException(result.error.toTodayError()))
+            is ApiResult.Failure -> Result.failure(TodayRepositoryException(result.error.toTodayError(), result.error.httpStatus, result.error.wireCode))
         }
     }
 
@@ -228,7 +239,7 @@ class OfflineFirstTodayRepository @Inject constructor(
         val auth = token?.let { "Bearer $it" } ?: return Result.failure(TodayRepositoryException(TodayDataError.SignedOut))
         return when (val result = call(auth)) {
             is ApiResult.Success -> if (owner == null || tokens.isCurrent(owner)) Result.success(result.value) else Result.failure(TodayRepositoryException(TodayDataError.SignedOut))
-            is ApiResult.Failure -> Result.failure(TodayRepositoryException(result.error.toTodayError()))
+            is ApiResult.Failure -> Result.failure(TodayRepositoryException(result.error.toTodayError(), result.error.httpStatus, result.error.wireCode))
         }
     }
 

@@ -22,6 +22,7 @@ import com.plainstride.outbound.core.analytics.ProductAnalytics
 import com.plainstride.outbound.core.model.ActivitySuggestion
 import com.plainstride.outbound.core.model.ActivitySuggestionEnvelope
 import com.plainstride.outbound.core.model.isCurrent
+import com.plainstride.outbound.core.model.planUnavailableToday
 import java.time.ZoneOffset
 import com.plainstride.outbound.core.model.AdjustmentProposal
 import com.plainstride.outbound.core.model.Modality
@@ -82,7 +83,7 @@ data class TodayUiState(
                 CachedResource.Loading -> null
             } ?: return null
             return snapshot.takeIf {
-                completedPlannedWorkoutToday == null && it.primary != null && it.isCurrentForAccount() && !isSavedPlannedWorkout(it.primary?.plannedWorkoutId)
+                planningSnapshot?.planUnavailableToday() != true && completedPlannedWorkoutToday == null && it.primary != null && it.isCurrentForAccount() && !isSavedPlannedWorkout(it.primary?.plannedWorkoutId)
             }
         }
     val recoveryChangeRecommended: Boolean
@@ -106,7 +107,7 @@ data class TodayUiState(
             return snapshot.value.plan == null && !hasCurrentPlanSuggestion
         }
     val primarySuggestion: ActivitySuggestion?
-        get() = (suggestion as? CachedResource.Available)?.value?.takeIf { completedPlannedWorkoutToday == null && it.isCurrentForAccount() }?.primary?.takeUnless { isSavedPlannedWorkout(it.plannedWorkoutId) }
+        get() = (suggestion as? CachedResource.Available)?.value?.takeIf { planningSnapshot?.planUnavailableToday() != true && completedPlannedWorkoutToday == null && it.isCurrentForAccount() }?.primary?.takeUnless { isSavedPlannedWorkout(it.plannedWorkoutId) }
     private fun isSavedPlannedWorkout(workoutId: String?): Boolean = workoutId != null &&
         planningSnapshot?.workouts?.any { it.id == workoutId && (it.status == "pending" || it.status == "completed") } == true
     val pendingAdjustment: AdjustmentProposal?
@@ -315,6 +316,16 @@ class TodayViewModel @Inject constructor(
             )
         }
     }
+
+    suspend fun planChangeContext() = repository.planChangeContext()
+    suspend fun previewPlanChange(request: com.plainstride.outbound.core.network.PlanChangeRequest) = repository.previewPlanChange(request)
+    suspend fun applyPlanChange(request: com.plainstride.outbound.core.network.PlanChangeApplyRequest): Result<Unit> {
+        if (mutationInFlight.value) return Result.failure(IllegalStateException("busy"))
+        mutationInFlight.value = true
+        return try { repository.applyPlanChange(accountScope.value.first, accountScope.value.second, request) }
+        finally { mutationInFlight.value = false }
+    }
+    fun trackPlanAdjustment(operation: String, result: String) = analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "plan_adjustment_$operation", AnalyticsProperty.Result to result)))
 
     fun closePlanPicker() { mutablePlanPicker.value = PlanPickerUiState() }
 

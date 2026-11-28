@@ -5,6 +5,7 @@ import android.content.Context
 internal enum class AssistantDestination(val routeId: String, val resource: Int, val summaryResource: Int, val terms: List<String>) {
     Today("today", R.string.assistant_destination_today, R.string.assistant_destination_today_summary, listOf("today", "workout", "readiness", "quick run", "start run")),
     Social("social", R.string.assistant_destination_social, R.string.assistant_destination_social_summary, listOf("social", "friends", "connections", "groups", "invitations")),
+    Plan("plan", R.string.assistant_destination_plan, R.string.assistant_destination_plan_summary, listOf("training plan", "plan", "weekly schedule", "schedule")),
     Me("me", R.string.assistant_destination_me, R.string.assistant_destination_me_summary, listOf("me", "profile", "progress", "personal", "personal record", "race prediction")),
     Settings("settings", R.string.assistant_destination_settings, R.string.assistant_destination_settings_summary, listOf("settings", "preferences", "account", "gear", "shoe", "sneaker", "footwear")),
     Appearance("settings", R.string.assistant_destination_appearance, R.string.assistant_destination_appearance_summary, listOf("appearance", "app theme", "theme", "color theme", "light mode", "dark mode")),

@@ -175,6 +175,7 @@ fun MeRoute(
     statisticsCached: Boolean = false,
     onMyQrCode: () -> Unit = {},
     onMyRoutes: () -> Unit = {},
+    onOpenPlan: () -> Unit = {},
     onOpenProgressInsights: () -> Unit = {},
     onMeDestination: (String) -> Unit = {},
     benefitsContent: @Composable () -> Unit = {},
@@ -213,6 +214,7 @@ fun MeRoute(
             accountWeeklyMinutes, accountWeeklyDistanceMeters, weeklyRunGoal, statisticsAvailable, statisticsCached,
             onMyQrCode = onMyQrCode,
             onMyRoutes = { onMeDestination("my_routes"); onMyRoutes() },
+            onOpenPlan = { onMeDestination("plan"); onOpenPlan() },
             onOpenProgressInsights = onOpenProgressInsights,
             inboxCount = inboxCount,
             onNotifications = onNotifications,
@@ -260,6 +262,7 @@ private fun MeOverview(
     statisticsCached: Boolean,
     onMyQrCode: () -> Unit,
     onMyRoutes: () -> Unit,
+    onOpenPlan: () -> Unit,
     onOpenProgressInsights: () -> Unit,
     inboxCount: Int,
     onNotifications: () -> Unit,
@@ -384,7 +387,7 @@ private fun MeOverview(
             item { MilestonesOverviewCard(milestones, onMilestones) }
             item { SectionTitle(stringResource(R.string.current_focus)) }
             item {
-                OutlinedCard(Modifier.fillMaxWidth()) {
+                OutlinedCard(onClick = onOpenPlan, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             when {

@@ -88,4 +88,6 @@
     <string name="search_music">Buscar en Spotify</string>
     <string name="send">Enviar</string>
     <string name="shuffle">Aleatorio</string>
+    <string name="assistant_destination_plan">Plan</string>
+    <string name="assistant_destination_plan_summary">Revisa tu plan de entrenamiento, calendario y ajustes.</string>
 </resources>

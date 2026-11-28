@@ -1,5 +1,6 @@
 package com.plainstride.outbound
 
+import androidx.compose.foundation.selection.selectable
 import com.plainstride.outbound.feature.community.planning.*
 import com.plainstride.outbound.core.model.activity.resolveTarget
 
@@ -95,6 +96,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -224,6 +226,7 @@ private enum class TopLevelDestination(
 ) {
     Social("social", R.string.tab_social, R.string.social_headline, R.string.social_body),
     Today("today", R.string.tab_today, R.string.today_headline, R.string.today_body),
+    Plan("plan", R.string.tab_plan, R.string.tab_plan, R.string.tab_plan),
     Me("me", R.string.tab_me, R.string.me_headline, R.string.me_body),
 }
 
@@ -742,100 +745,71 @@ private fun SignedInApp(
                     }
                 }
                 BoxWithConstraints(
-                    Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .offset(y = 8.dp),
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 6.dp).offset(y = 8.dp),
                 ) {
-                    val navigationWidth = minOf(252.dp, maxWidth - (56.dp + 10.dp) * 2)
-                    Row(
-                        Modifier.fillMaxWidth().offset(x = (-33).dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                    key(accountId) {
-                        FoxCompanionLauncher(
-                            eligible = companionEligible,
-                            notifications = integration.notifications.takeIf { integration.notificationAccountId == accountId }.orEmpty(),
-                            claimDelivery = integrationViewModel::claimCompanionDelivery,
-                            onPresence = integrationViewModel::trackCompanionPresence,
-                            onAction = integrationViewModel::trackCompanionAction,
-                            onOpenAssistant = {
-                                assistantEntryDestination = primaryDestination.route
-                                integrationViewModel.trackAssistantOpened(primaryDestination.route)
-                                navController.navigate(ASSISTANT_ROUTE) { launchSingleTop = true }
-                            },
-                            onOpenInbox = { navController.navigate(NOTIFICATIONS_ROUTE) { launchSingleTop = true } },
-                            onOpenNotification = { item ->
-                                integrationViewModel.openNotification(item)
-                                navController.navigate(notificationRoute(item)) { launchSingleTop = true }
-                            },
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
+                    // iOS positions the second of four 52dp slots at the absolute
+                    // screen center. Material NavigationBar's internal padding would
+                    // move that target, so each tab owns its explicit slot here.
+                    val slotWidth = 52.dp
+                    val pillInset = 5.dp
+                    val pillLeading = maxWidth / 2 - slotWidth * 1.5f - pillInset
                     val contextualStart = primaryDestination == TopLevelDestination.Today && !hasActiveSession
-                    NavigationBar(
-                        modifier = Modifier.width(navigationWidth).height(64.dp).clip(RoundedCornerShape(32.dp)),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
-                        tonalElevation = 0.dp,
-                    ) {
-                        TopLevelDestination.entries.forEach { destination ->
-                            val isContextualStart = destination == TopLevelDestination.Today && contextualStart
-                            NavigationBarItem(
-                                selected = destination == primaryDestination,
-                                onClick = {
-                                    if (isContextualStart) {
-                                        todayStartRequest += 1
-                                    } else {
-                                        selectTab(destination.route)
-                                    }
-                                },
-                                icon = {
-                                    if (isContextualStart) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(46.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.PlayArrow,
-                                                contentDescription = stringResource(TodayR.string.today_start),
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(32.dp),
-                                            )
-                                        }
-                                    } else {
+                    Box(Modifier.fillMaxWidth().height(64.dp)) {
+                        Box(Modifier.align(Alignment.CenterStart).offset(x = pillLeading - 66.dp)) {
+                            key(accountId) {
+                                FoxCompanionLauncher(
+                                    eligible = companionEligible,
+                                    notifications = integration.notifications.takeIf { integration.notificationAccountId == accountId }.orEmpty(),
+                                    claimDelivery = integrationViewModel::claimCompanionDelivery,
+                                    onPresence = integrationViewModel::trackCompanionPresence,
+                                    onAction = integrationViewModel::trackCompanionAction,
+                                    onOpenAssistant = {
+                                        assistantEntryDestination = primaryDestination.route
+                                        integrationViewModel.trackAssistantOpened(primaryDestination.route)
+                                        navController.navigate(ASSISTANT_ROUTE) { launchSingleTop = true }
+                                    },
+                                    onOpenInbox = { navController.navigate(NOTIFICATIONS_ROUTE) { launchSingleTop = true } },
+                                    onOpenNotification = { item ->
+                                        integrationViewModel.openNotification(item)
+                                        navController.navigate(notificationRoute(item)) { launchSingleTop = true }
+                                    },
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier.offset(x = pillLeading).width(slotWidth * 4 + pillInset * 2).height(64.dp)
+                                .clip(RoundedCornerShape(32.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .78f))
+                                .padding(horizontal = pillInset),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TopLevelDestination.entries.forEach { destination ->
+                                val isStart = destination == TopLevelDestination.Today && contextualStart
+                                val selected = destination == primaryDestination
+                                Box(
+                                    Modifier.width(slotWidth).height(64.dp).selectable(
+                                        selected = selected, role = androidx.compose.ui.semantics.Role.Tab,
+                                        onClick = { if (isStart) todayStartRequest += 1 else selectTab(destination.route) },
+                                    ), contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(Modifier.size(46.dp).clip(CircleShape).background(
+                                        if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = .10f) else Color.Transparent,
+                                    ), contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = when (destination) {
+                                            imageVector = if (isStart) Icons.Default.PlayArrow else when(destination) {
                                                 TopLevelDestination.Social -> Icons.Outlined.PeopleAlt
                                                 TopLevelDestination.Today -> Icons.Default.AutoAwesome
-                                                else -> Icons.Default.Person
+                                                TopLevelDestination.Plan -> Icons.Default.MenuBook
+                                                TopLevelDestination.Me -> Icons.Default.Person
                                             },
-                                            contentDescription = stringResource(destination.label),
-                                            tint = if (destination == primaryDestination) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            modifier = Modifier.size(32.dp),
+                                            contentDescription = stringResource(if (isStart) TodayR.string.today_start else destination.label),
+                                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(if (isStart) 23.dp else if (destination == TopLevelDestination.Me) 27.dp else 24.dp),
                                         )
                                     }
-                                },
-                                label = null,
-                                alwaysShowLabel = false,
-                                colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    indicatorColor = Color.Transparent,
-                                ),
-                            )
+                                }
+                            }
                         }
-                    }
                     }
                 }
             }
@@ -955,7 +929,7 @@ private fun SignedInApp(
                             selectedShoeId = selectedTodayShoeIdForLaunch,
                             onSelectShoe = { shoe -> selectedTodayShoeId = shoe.id; integrationViewModel.trackShoeSelected("active_shoe") },
                             onAddShoe = { integrationViewModel.trackShoeSelected("add_new"); addShoeSheetVisible = true },
-                            onOpenMusic = { navController.navigate(MUSIC_ROUTE) },
+                            onOpenPlan = { selectTab(TopLevelDestination.Plan.route) },
                             onOpenLiveTrack = { cheerPickerVisible = true },
                             cheerRecipientsSelected = selectedCheerIdSet.isNotEmpty(),
                             onOpenInbox = { navController.navigate(NOTIFICATIONS_ROUTE) },
@@ -1006,6 +980,14 @@ private fun SignedInApp(
                             guidanceContent = { CycleTodayGuidance(cycleState,onKeep={},{ todayViewModel.state.value.primarySuggestion?.let{suggestion->cycleViewModel.requestGentler(suggestion.plannedWorkoutId?:suggestion.id)} }) },
                             initialWorkoutId = reminderWorkoutId,
                         )
+                    } else if (destination == TopLevelDestination.Plan) {
+                        com.plainstride.outbound.feature.today.PlanTabRoute(
+                            accountId = requireNotNull(accountId), localeTag = groupLocale,
+                            unitSystem = measurementUnitSystem, viewModel = todayViewModel,
+                            onBuildPlan = { planBuilderSource = PlanBuilderSource.AllPlans },
+                            onOpenCompletedActivity = { navController.navigate(AppDetailRoutes.activity(it, "plan")) },
+                            onMessage = { snackbar.showSnackbar(resources.getString(todayMessageResource(it))) },
+                        )
                     } else if (destination == TopLevelDestination.Me) {
                         MeRoute(
                             viewModel = settingsViewModel,
@@ -1044,6 +1026,7 @@ private fun SignedInApp(
                                 integrationViewModel.scope(com.plainstride.outbound.feature.community.RouteScope.MINE)
                                 navController.navigate(COMMUNITY_ROUTES_ROUTE) { launchSingleTop = true }
                             },
+                            onOpenPlan = { selectTab(TopLevelDestination.Plan.route) },
                             onOpenProgressInsights = {
                                 navController.navigate(PROGRESS_ROUTE) { launchSingleTop = true }
                             },
@@ -1327,7 +1310,7 @@ private fun SignedInApp(
                         if (navController.currentDestination?.route != ASSISTANT_ROUTE) return@navigate
                         navController.popBackStack()
                         val target = when (route) {
-                            "today", "social", "me", MUSIC_ROUTE, ACTIVITY_HISTORY_ROUTE, HEALTH_ROUTE -> route
+                            "today", "social", "me", "plan", MUSIC_ROUTE, ACTIVITY_HISTORY_ROUTE, HEALTH_ROUTE -> route
                             else -> TopLevelDestination.Me.route
                         }
                         integrationViewModel.trackAssistantDestinationOpened(target)
@@ -1503,9 +1486,21 @@ private fun SignedInApp(
                 val activity=entry.arguments?.getString("activity")?.let { value->PlannerActivity.entries.firstOrNull{it.name==value} } ?: PlannerActivity.RUNNING
                 val distance=entry.arguments?.getString("distance")?.toDoubleOrNull()?.takeIf{it.isFinite() && it>0}
                 RoutePlannerScreen(requireNotNull(accountId),activity,distance,measurementUnitSystem,
+                    initialAccepted = todayPlannedRoute?.copy(reverse=todayRouteReversed).takeIf { selectingRouteForToday } ?: todaySelectedRoute?.takeIf { selectingRouteForToday }?.let { route ->
+                        com.plainstride.outbound.feature.community.planning.asPlannerCandidateForHost(route)?.let { AcceptedPlannerRoute(requireNotNull(accountId), it, todayRouteReversed) }
+                    },
+                    onSavedSelection = { route, reverse ->
+                        todaySelectedRoute = route; todayPlannedRoute = null; todayRouteReversed = reverse
+                        val fromToday = selectingRouteForToday
+                        selectingRouteForToday = false
+                        integrationViewModel.clearCommunityRoute()
+                        navController.popBackStack()
+                        if (navController.currentDestination?.route == COMMUNITY_ROUTES_ROUTE) navController.popBackStack()
+                        if (!fromToday) selectTab(TopLevelDestination.Today.route)
+                    },
                     onAccepted = { accepted ->
                         if(accepted.accountId == accountId) {
-                            todayPlannedRoute=accepted.copy(candidate=accepted.candidate.copy(name=accepted.candidate.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated)));todaySelectedRoute=null;todayRouteReversed=false
+                            todayPlannedRoute=accepted.copy(candidate=accepted.candidate.copy(name=accepted.candidate.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated)));todaySelectedRoute=null;todayRouteReversed=accepted.reverse
                             val fromToday=selectingRouteForToday
                             selectingRouteForToday=false
                             integrationViewModel.clearCommunityRoute()

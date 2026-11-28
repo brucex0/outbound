@@ -130,4 +130,5 @@
     <string name="connectivity_pending_accessibility">仍有部分已保存内容待同步。Plainstride 会自动重试。</string>
     <string name="connectivity_workout_conflict">训练已保存。请重试同步计划。</string>
     <string name="connectivity_retry">重试</string>
+    <string name="tab_plan">计划</string>
 </resources>

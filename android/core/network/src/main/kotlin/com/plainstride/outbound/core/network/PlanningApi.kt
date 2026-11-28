@@ -83,7 +83,18 @@ data class CreateTrainingGoalRequest(
 @Serializable data class CycleTrainingSignalResponse(val workoutId:String?=null,val day:String,val signal:String,val action:String,val explanation:String,val rawHealthDataStored:Boolean)
 @Serializable data class PersonalizationMutationResponse(val accepted: Boolean? = null, val adjustment: AdjustmentProposal? = null, val personalization: PersonalizationSnapshot)
 
+@Serializable data class PlanChangeWorkout(val id: String, val date: String, val title: String, val durationSeconds: Int, val optional: Boolean, val status: String)
+@Serializable data class PlanChangeContext(val planId: String, val today: String, val timeZone: String, val workouts: List<PlanChangeWorkout>, val availability: com.plainstride.outbound.core.model.PlanAvailability, val undoCommandId: String? = null)
+@Serializable(with = PlanChangeOperationSerializer::class) data class PlanChangeOperation(val operation: String, val workoutId: String? = null, val toDate: String? = null, val fromDate: String? = null, val throughDate: String? = null, val availableDays: List<Int>? = null, val reminderDate: String? = null, val commandId: String? = null)
+@Serializable data class PlanChangeRequest(val planId: String, val idempotencyKey: String, val reason: String? = null, val change: PlanChangeOperation)
+@Serializable data class PlanChangePreview(val previewId: String, val operation: String, val expiresAt: String, val applied: Boolean, val before: List<PlanChangeWorkout>, val after: List<PlanChangeWorkout>, val availability: com.plainstride.outbound.core.model.PlanAvailability)
+@Serializable data class PlanChangeApplyRequest(val previewId: String, val idempotencyKey: String)
+@Serializable data class PlanChangeApplyResponse(val state: PlanningState, val activitySuggestion: ActivitySuggestionEnvelope)
+
 interface PlanningApiService {
+    @GET("v1/planning/plan-changes/context") suspend fun planChangeContext(@Header("Authorization") authorization: String): Response<PlanChangeContext>
+    @POST("v1/planning/plan-changes/preview") suspend fun previewPlanChange(@Header("Authorization") authorization: String, @Body request: PlanChangeRequest): Response<PlanChangePreview>
+    @POST("v1/planning/plan-changes/apply") suspend fun applyPlanChange(@Header("Authorization") authorization: String, @Body request: PlanChangeApplyRequest): Response<PlanChangeApplyResponse>
     @POST("v1/live-coach/stretch/audio")
     suspend fun stretchAudio(@Header("Authorization") authorization: String, @Body request: StretchAudioRequest): Response<okhttp3.ResponseBody>
 
@@ -122,3 +133,25 @@ fun createPlanningApi(baseUrl: String, client: OkHttpClient): PlanningApiService
     .create(PlanningApiService::class.java)
 
 @Serializable data class StretchAudioRequest(val cue: String, val locale: String, val voiceProfileId: String = "plainstride_warm_1")
+
+/** Backend operations are strict discriminated schemas. Include only their own keys. */
+object PlanChangeOperationSerializer : kotlinx.serialization.KSerializer<PlanChangeOperation> {
+    override val descriptor = kotlinx.serialization.json.JsonObject.serializer().descriptor
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: PlanChangeOperation) {
+        val change = kotlinx.serialization.json.buildJsonObject {
+            put("operation", kotlinx.serialization.json.JsonPrimitive(value.operation))
+            fun field(key: String, text: String?) { put(key, text?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull) }
+            when (value.operation) {
+                "move" -> { field("workoutId", value.workoutId); field("toDate", value.toDate) }
+                "availability" -> {
+                    field("fromDate", value.fromDate); field("throughDate", value.throughDate)
+                    put("availableDays", kotlinx.serialization.json.JsonArray(value.availableDays.orEmpty().map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                }
+                "pause" -> { field("fromDate", value.fromDate); field("reminderDate", value.reminderDate) }
+                "undo" -> field("commandId", value.commandId)
+            }
+        }
+        (encoder as kotlinx.serialization.json.JsonEncoder).encodeJsonElement(change)
+    }
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): PlanChangeOperation = error("request_only")
+}

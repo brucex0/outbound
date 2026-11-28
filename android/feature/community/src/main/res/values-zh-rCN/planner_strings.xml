@@ -1,5 +1,5 @@
 <resources>
-    <string name="planner_title">寻找环线</string>
+    <string name="planner_title">查找路线</string>
     <string name="planner_back">返回</string>
     <string name="planner_start">起点</string>
     <string name="planner_choose_start">选择起点</string>
@@ -52,4 +52,20 @@
     <string name="planner_partial_crossings">道路穿越点数据不完整</string>
     <string name="planner_unknown_crossings">暂无道路穿越点数据</string>
     <string name="planner_no_more">当前选项下没有更多路线。请更改起点、距离或路线类型。</string>
+    <string name="planner_distance">距离</string>
+    <string name="planner_options">路线选项</string>
+    <string name="planner_my_routes">我的路线</string>
+    <string name="planner_no_saved">此运动暂无已保存的路线。</string>
+    <string name="planner_cancel">取消</string>
+    <string name="planner_more">更多</string>
+    <string name="planner_previous">上一条路线</string>
+    <string name="planner_next">下一条路线</string>
+    <string name="planner_position">第 %1$d 条，共 %2$d 条</string>
+    <string name="planner_included_place">途经 %1$s</string>
+    <string name="planner_recommended_places">附近可途经的地点</string>
+    <string name="planner_nearby_query">公园和步道</string>
+    <string name="planner_cached_fallback">无法加载新路线，正在显示已缓存的建议。</string>
+    <string name="planner_device_routes">保存在此设备上</string>
+    <string name="planner_generated_private">私人生成路线</string>
+    <string name="planner_route_details">路线详情</string>
 </resources>

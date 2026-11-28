@@ -130,4 +130,5 @@
     <string name="connectivity_pending_accessibility">Aún quedan elementos guardados por sincronizar. Plainstride volverá a intentarlo automáticamente.</string>
     <string name="connectivity_workout_conflict">Sesión guardada. Vuelve a intentar sincronizar el plan.</string>
     <string name="connectivity_retry">Reintentar</string>
+    <string name="tab_plan">Plan</string>
 </resources>
