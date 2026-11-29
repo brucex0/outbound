@@ -38,8 +38,34 @@ extension ActivityFlowCoordinator {
     }
 
     var isSetupPauseAtGoalAvailable: Bool {
-        [.distance, .time, .calories].contains(setup.selectedGoalMode)
-            && !setup.currentActivityGoal.isFreestyle
+        pauseAtGoalTarget(mode: setup.selectedGoalMode, intent: setup.plannedIntent) != nil
+    }
+
+    func pauseAtGoalTarget(mode: SessionGoalMode, intent: SessionIntent?) -> ActivityGoal? {
+        guard let intent, intent.raceIntent == nil else { return nil }
+        switch mode {
+        case .distance, .time, .calories:
+            return intent.activityGoal.isFreestyle ? nil : intent.activityGoal
+        case .planned, .curated:
+            return intent.workoutPauseAtGoalTarget
+        case .freestyle, .race:
+            return nil
+        }
+    }
+
+    var livePauseAtGoalTarget: ActivityGoal? {
+        pauseAtGoalTarget(mode: liveGoalMode, intent: activeIntent ?? setup.plannedIntent)
+    }
+
+    func pauseAtGoalCompletionRatio(distanceMeters: Double, durationSeconds: Int) -> Double? {
+        guard let target = livePauseAtGoalTarget else { return nil }
+        switch target {
+        case .distanceMeters(let meters): return meters > 0 ? distanceMeters / meters : nil
+        case .timeSeconds(let seconds): return seconds > 0 ? Double(durationSeconds) / Double(seconds) : nil
+        case .calories(let calories):
+            return calories > 0 ? estimatedLiveEnergyKilocalories(distanceMeters: distanceMeters, durationSeconds: durationSeconds).map { $0 / Double(calories) } : nil
+        case .freestyle: return nil
+        }
     }
 
     func savedActivityTitle(for savedActivityType: ActivityType) -> String? {
@@ -365,8 +391,7 @@ extension ActivityFlowCoordinator {
               self.recorder.liveWorkoutOptions?.goalPauseHandled != true,
               !self.didAutoStopAtGoal,
               self.recorder.state == .active,
-              [.distance, .time, .calories].contains(self.liveGoalMode),
-              let ratio = self.goalCompletionRatio(
+              let ratio = self.pauseAtGoalCompletionRatio(
                 distanceMeters: snapshot.distanceMeters,
                 durationSeconds: snapshot.elapsedSeconds
               ),
@@ -376,7 +401,7 @@ extension ActivityFlowCoordinator {
         self.didAutoStopAtGoal = true
         self.recorder.updateLiveWorkoutOptions(goalHandled: true)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        let distanceGoal = self.liveGoalMode == .distance ? self.activeIntent?.activityGoal.targetDistanceMeters : nil
+        let distanceGoal = self.livePauseAtGoalTarget?.targetDistanceMeters
         self.pauseRecording(distanceGoalMeters: distanceGoal)
     }
 

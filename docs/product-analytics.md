@@ -606,3 +606,5 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - Never emit waypoint names, queries, coordinates, identifiers, geometry or exact distance. Ordering events contain only action direction and coarse count.
 
 - Waypoint selection/removal/reordering analytics describe draft interactions. Only Route options Done commits intent; its existing options/generation instrumentation records application. Cancellation and picker Close do not generate routes.
+
+- Pause at goal now uses the same existing `auto_stop_at_goal` configuration/live-option events and `autoStopAtGoal` launch property for eligible Planned/Curated workouts. Eligibility uses the complete authored workout endpoint, with no new target values, workout titles, interval details or identifiers in analytics.

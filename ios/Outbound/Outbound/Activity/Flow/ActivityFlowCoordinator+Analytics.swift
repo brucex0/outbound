@@ -227,7 +227,7 @@ extension ActivityFlowCoordinator {
             .aiCoachEnabled: .boolean(self.aiCoachEnabled),
             .autoPauseEnabled: .boolean(self.recorder.autoPauseEnabled),
             .autoStopAtGoal: .boolean(
-                self.autoStopAtGoalEnabled && [.distance, .time, .calories].contains(self.setup.selectedGoalMode)
+                self.autoStopAtGoalEnabled && self.isSetupPauseAtGoalAvailable
             ),
             .participantCountBucket: .string(ProductAnalyticsBucket.count(self.dependencies.liveGroupStore.participants.count)),
             .dogCompanionEnabled: .boolean(intent.resolvedActivityType.ineligibleForCompanion != true && self.setup.companionType != nil)

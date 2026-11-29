@@ -156,7 +156,7 @@ extension ActivityFlowView {
             if host.isEmbeddedInToday {
                 HStack(spacing: 4) {
                     if model.autoStopAtGoalEnabled,
-                       [.distance, .time, .calories].contains(model.setup.selectedGoalMode) {
+                       model.isSetupPauseAtGoalAvailable {
                         Image(systemName: "pause.fill")
                             .accessibilityLabel(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"))
                     }
@@ -181,7 +181,7 @@ extension ActivityFlowView {
                             .lineLimit(1)
                             .minimumScaleFactor(0.78)
                         if model.autoStopAtGoalEnabled,
-                           [.distance, .time, .calories].contains(model.setup.selectedGoalMode) {
+                           model.isSetupPauseAtGoalAvailable {
                             HStack(spacing: 4) {
                                 Image(systemName: "pause.fill")
                                 Text(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"))

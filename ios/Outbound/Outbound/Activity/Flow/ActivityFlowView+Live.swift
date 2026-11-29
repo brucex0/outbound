@@ -167,11 +167,11 @@ extension ActivityFlowView {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if [.distance, .time, .calories].contains(model.liveGoalMode) {
+            if model.livePauseAtGoalTarget != nil {
                 Toggle(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), isOn: Binding(
                     get: { model.recorder.liveWorkoutOptions?.pauseAtGoalEnabled ?? model.autoStopAtGoalEnabled },
                     set: { enabled in
-                        let reached = (model.goalCompletionRatio(distanceMeters: model.recorder.distanceMeters, durationSeconds: model.recorder.elapsedSeconds) ?? 0) >= 1
+                        let reached = (model.pauseAtGoalCompletionRatio(distanceMeters: model.recorder.distanceMeters, durationSeconds: model.recorder.elapsedSeconds) ?? 0) >= 1
                         model.recorder.updateLiveWorkoutOptions(pauseAtGoal: enabled, goalHandled: enabled && reached ? true : nil)
                         model.trackLiveOption("auto_stop_at_goal", enabled: enabled)
                     }

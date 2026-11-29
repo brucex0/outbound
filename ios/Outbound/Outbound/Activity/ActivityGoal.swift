@@ -275,3 +275,24 @@ extension SessionIntent {
         }
     }
 }
+
+// A workout ends after its full authored structure, including recovery/cooldown.
+// Mixed-unit cues have no single absolute endpoint; never invent a total for them.
+extension SessionIntent {
+    var workoutPauseAtGoalTarget: ActivityGoal? {
+        if !workoutSteps.isEmpty && workoutSteps.allSatisfy({ $0.durationSeconds > 0 }) {
+            return .timeSeconds(workoutSteps.reduce(0) { $0 + $1.durationSeconds })
+        }
+        if !workoutCues.isEmpty {
+            if workoutCues.allSatisfy({ $0.trigger.type == .distance && ($0.trigger.endMeters ?? 0) > 0 }) {
+                return workoutCues.compactMap(\.trigger.endMeters).max().map(ActivityGoal.distanceMeters)
+            }
+            if workoutCues.allSatisfy({ $0.trigger.type == .elapsedTime && ($0.trigger.endSeconds ?? 0) > 0 }) {
+                return workoutCues.compactMap(\.trigger.endSeconds).max().map(ActivityGoal.timeSeconds)
+            }
+            return nil
+        }
+        guard !workoutSteps.contains(where: { $0.durationSeconds > 0 }) else { return nil }
+        return activityGoal.isFreestyle ? nil : activityGoal
+    }
+}
