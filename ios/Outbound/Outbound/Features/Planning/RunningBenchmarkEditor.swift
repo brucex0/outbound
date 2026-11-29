@@ -30,11 +30,11 @@ struct RunningBenchmarkUpdateRequest: Codable {
     }
 }
 
-struct RunningPhasePace: Codable, Hashable {
+nonisolated struct RunningPhasePace: Codable, Hashable, Sendable {
     let targetSecondsPerKilometer: Double?
     let fasterToleranceSeconds: Double
     let slowerToleranceSeconds: Double?
-    func rangeLabel(units: MeasurementUnitSystem) -> String? {
+    @MainActor func rangeLabel(units: MeasurementUnitSystem) -> String? {
         guard let center = targetSecondsPerKilometer, center.isFinite, center > fasterToleranceSeconds else { return nil }
         let faster = units.paceString(secondsPerKilometer: center - fasterToleranceSeconds)
         let slower = units.paceString(secondsPerKilometer: center + (slowerToleranceSeconds ?? fasterToleranceSeconds))

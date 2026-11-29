@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "plan_catalog.activating" : {"comment": "Shown while a server plan selection is being saved. [android:plan_catalog]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Confirming plan…"}}, "es": {"stringUnit": {"state": "translated", "value": "Confirmando el plan…"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在确认训练计划…"}}}},
+    "plan_catalog.load_failed" : {"comment": "Server-owned plan catalog browsing and selection. [android:plan_catalog]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Plans could not be refreshed. Saved plans remain available offline. Connect and retry to load the latest plans."}}, "es": {"stringUnit": {"state": "translated", "value": "No se pudieron actualizar los planes. Los planes guardados siguen disponibles sin conexión. Conéctate y vuelve a intentarlo para ver los más recientes."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法刷新训练计划。已保存的计划仍可离线浏览，请联网后重试以获取最新计划。"}}}},
+    "plan_catalog.activation_failed" : {"comment": "Server-owned plan catalog browsing and selection. [android:plan_catalog]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "The plan could not be confirmed. Check your connection and try again."}}, "es": {"stringUnit": {"state": "translated", "value": "No se pudo confirmar el plan. Comprueba tu conexión e inténtalo de nuevo."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法确认训练计划，请检查网络连接后重试。"}}}},
+    "plan_catalog.refresh_required" : {"comment": "Server-owned plan catalog browsing and selection. [android:plan_catalog]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "The plan catalog changed. Refresh plans and choose again."}}, "es": {"stringUnit": {"state": "translated", "value": "El catálogo de planes ha cambiado. Actualiza los planes y vuelve a elegir."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "训练计划目录已更新，请刷新后重新选择。"}}}},
+
     "social.profile.view_person" : {
       "comment" : "Accessibility action for a person avatar. [platform:ios]",
       "localizations" : {

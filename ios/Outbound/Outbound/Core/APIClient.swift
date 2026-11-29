@@ -551,6 +551,23 @@ final class APIClient {
         try await get("/planning/recommendations")
     }
 
+    func fetchPublicPlanCatalog() async throws -> PublicPlanCatalogResponse {
+        try await ActivityAccountBoundary.withAccount {
+            try ActivityAccountBoundary.validate()
+            var request = URLRequest(url: url(for: "/planning/catalog"))
+            configureLocale(on: &request)
+            if let token = try await resolvedAuthToken() { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            let (data, response) = try await authenticatedData(for: request)
+            try validate(response: response, data: data)
+            let catalog = try await Task.detached(priority: .userInitiated) {
+                try JSONDecoder().decode(PublicPlanCatalogResponse.self, from: data)
+            }.value
+            try Task.checkCancellation()
+            try ActivityAccountBoundary.validate()
+            return catalog
+        }
+    }
+
     func fetchStandaloneWorkouts() async throws -> StandaloneWorkoutCatalogResponse {
         // Keep auth/retry/account validation on the usual path, but decode this
         // full browsing catalog away from the main actor used by APIClient.
@@ -1415,6 +1432,7 @@ nonisolated enum APIError: LocalizedError, Sendable {
             case "long_run_days_catalog": return String(localized: "planning.long_days.catalog")
             default: break
             }
+            if code == "plan_catalog_refresh_required" { return String(localized: "plan_catalog.refresh_required") }
             if code == "planning_context_changed" { return String(localized: "planning.context_changed", defaultValue: "Your training context changed. Refresh and review your answers before creating your plan.") }
             if code == "daily_availability_conflict" { return eventText("daily_conflict") }
             if code == "running_schedule_conflict" { return String(localized: "planning.running_schedule_conflict") }
@@ -1437,6 +1455,11 @@ extension Error {
               let code,
               ["daily_availability_conflict", "running_baseline_required", "running_schedule_conflict", "programme_timeline_conflict", "programme_constraints_conflict", "goal_timeline_unrealistic", "long_run_days_selection", "long_run_days_capacity", "long_run_days_modalities", "long_run_days_programme", "long_run_days_catalog"].contains(code) else { return nil }
         return apiError.errorDescription
+    }
+
+    nonisolated var isPlanCatalogRefreshRequired: Bool {
+        guard let apiError = self as? APIError, case let .http(_, _, code) = apiError else { return false }
+        return code == "plan_catalog_refresh_required"
     }
 
     nonisolated var isPlanningContextChanged: Bool {
@@ -2578,7 +2601,10 @@ struct PlanningGoalRequest: Encodable {
         riskTolerance = "balanced"
         weekdaySessionMinutes = nil
         enduranceContext = nil
-        constraints = PlanningGoalConstraints(values: ["candidateID": recommendation.id, "templateID": recommendation.template.id], preferredLongRunDays: [])
+        var selection = ["candidateID": recommendation.id, "templateID": recommendation.template.id]
+        if let source = recommendation.selectionSource { selection["selectionSource"] = source }
+        if let version = recommendation.catalogVersion { selection["catalogVersion"] = version }
+        constraints = PlanningGoalConstraints(values: selection, preferredLongRunDays: [])
     }
 }
 

@@ -198,6 +198,7 @@ struct SimplifiedAppShell: View {
     @State private var showsPlanPicker = false
     @State private var selectedPlanRecommendation: TrainingPlanRecommendation?
     @State private var replacementPlanRecommendation: TrainingPlanRecommendation?
+    @State private var planActivationToast: ProfileToast?
     @State private var connectionFeedback: ConnectionLinkFeedback?
     @State private var connectionProfilePresentation: ConnectionProfilePresentation?
     @State private var appShellPresentation: SimplifiedAppShellPresentation?
@@ -438,29 +439,13 @@ struct SimplifiedAppShell: View {
         }
         .sheet(item: $selectedPlanRecommendation) { recommendation in
             NavigationStack {
-                TrainingPlanRecommendationDetailView(
+                planActivationSurface(TrainingPlanRecommendationDetailView(
                     recommendation: recommendation,
                     accentColor: theme.accentColor,
                     onUsePlan: { requestPlanActivation(recommendation) },
                     onMorePlans: { returnToPlanPicker() }
-                )
+                ), isVisible: selectedPlanRecommendation?.id == recommendation.id)
             }
-        }
-        .confirmationDialog(
-            "Replace your current training plan?",
-            isPresented: Binding(
-                get: { replacementPlanRecommendation != nil },
-                set: { if !$0 { replacementPlanRecommendation = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Replace plan", role: .destructive) {
-                guard let recommendation = replacementPlanRecommendation else { return }
-                activatePlan(recommendation)
-            }
-            Button("Keep current plan", role: .cancel) { replacementPlanRecommendation = nil }
-        } message: {
-            Text("This replaces your current multi-week schedule with the selected plan. Completed activities stay in your history.")
         }
         .onAppear { weatherStore.refreshForToday() }
         .onChange(of: appNavigationStore.pendingAssistantTarget) { _, target in
@@ -827,9 +812,11 @@ struct SimplifiedAppShell: View {
     }
 
     private func planPicker(showsDismissButton: Bool) -> some View {
-        TrainingPlanPickerView(
+        planActivationSurface(TrainingPlanPickerView(
             recommendations: trainingPlanStore.planOptions,
-            isRefreshing: trainingPlanStore.isRefreshingPlanRecommendations,
+            isRefreshing: trainingPlanStore.isRefreshingPlanCatalog,
+            loadFailed: trainingPlanStore.planCatalogLoadFailed,
+            onRetry: { trainingPlanStore.refreshPublicPlanCatalog() },
             accentColor: theme.accentColor,
             onBuildPlan: {
                 showsPlanPicker = false
@@ -841,7 +828,11 @@ struct SimplifiedAppShell: View {
             },
             onUsePlan: { requestPlanActivation($0) },
             showsDismissButton: showsDismissButton
-        )
+        ), isVisible: selectedPlanRecommendation == nil && (showsDismissButton || !showsPlanPicker))
+        .task(id: trainingPlanStore.planCatalogScopeID) { trainingPlanStore.refreshPublicPlanCatalog() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, showsDismissButton || selection == .plan { trainingPlanStore.refreshPublicPlanCatalog() }
+        }
     }
 
     private func openPlanManagement(from entrySource: String) {
@@ -884,15 +875,48 @@ struct SimplifiedAppShell: View {
     }
 
     private func requestPlanActivation(_ recommendation: TrainingPlanRecommendation) {
-        if trainingPlanStore.activePlan != nil {
-            showsPlanPicker = false
-            selectedPlanRecommendation = nil
-            Task { @MainActor in
-                await Task.yield()
-                replacementPlanRecommendation = recommendation
+        guard !trainingPlanStore.isActivatingPlan else { return }
+        if trainingPlanStore.activePlan != nil { replacementPlanRecommendation = recommendation }
+        else { activatePlan(recommendation) }
+    }
+
+    private func planActivationSurface<Content: View>(_ content: Content, isVisible: Bool) -> some View {
+        content
+            .disabled(trainingPlanStore.isActivatingPlan)
+            .interactiveDismissDisabled(trainingPlanStore.isActivatingPlan)
+            .overlay(alignment: .top) {
+                if isVisible {
+                    VStack(spacing: OutboundSpacing.compact) {
+                        if trainingPlanStore.isActivatingPlan {
+                            ProgressView(String(localized: "plan_catalog.activating"))
+                                .padding(OutboundSpacing.standard)
+                                .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: OutboundRadius.card))
+                        }
+                        if let planActivationToast { ProfileToastView(toast: planActivationToast) }
+                    }
+                    .padding(.top, OutboundSpacing.standard)
+                }
             }
-        } else {
-            activatePlan(recommendation)
+            .task(id: planActivationToast?.id) {
+                guard planActivationToast != nil else { return }
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                planActivationToast = nil
+            }
+        .confirmationDialog(
+            "Replace your current training plan?",
+            isPresented: Binding(
+                get: { isVisible && replacementPlanRecommendation != nil },
+                set: { if isVisible && !$0 { replacementPlanRecommendation = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Replace plan", role: .destructive) {
+                guard let recommendation = replacementPlanRecommendation else { return }
+                activatePlan(recommendation)
+            }
+            Button("Keep current plan", role: .cancel) { replacementPlanRecommendation = nil }
+        } message: {
+            Text("This replaces your current multi-week schedule with the selected plan. Completed activities stay in your history.")
         }
     }
 
@@ -905,10 +929,27 @@ struct SimplifiedAppShell: View {
     }
 
     private func activatePlan(_ recommendation: TrainingPlanRecommendation) {
-        trainingPlanStore.acceptRecommendation(recommendation)
-        replacementPlanRecommendation = nil
-        selectedPlanRecommendation = nil
-        showsPlanPicker = false
+        guard !trainingPlanStore.isActivatingPlan else { return }
+        let replacing = trainingPlanStore.activePlan != nil
+        Task { @MainActor in
+            do {
+                try await trainingPlanStore.acceptRecommendation(recommendation)
+                replacementPlanRecommendation = nil
+                selectedPlanRecommendation = nil
+                showsPlanPicker = false
+                await analyticsManager?.track(.init(.trainingPlanRecommendationSelected, properties: [
+                    .result: .string("success"), .selectionType: .string(replacing ? "replace" : "new")
+                ]))
+            } catch is CancellationError { return }
+            catch {
+                planActivationToast = ProfileToast(text: error.isPlanCatalogRefreshRequired
+                    ? String(localized: "plan_catalog.refresh_required")
+                    : error.planningValidationMessage ?? String(localized: "plan_catalog.activation_failed"), style: .error)
+                await analyticsManager?.track(.init(.trainingPlanRecommendationSelected, properties: [
+                    .result: .string("failure"), .selectionType: .string(replacing ? "replace" : "new")
+                ]))
+            }
+        }
     }
 
     private func trackPlanningSurfaceOpened(_ surface: String, entrySource: String) {

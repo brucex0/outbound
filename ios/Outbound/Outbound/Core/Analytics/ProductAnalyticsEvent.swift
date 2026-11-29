@@ -185,6 +185,7 @@ enum ProductEventName: String, Sendable, CaseIterable {
     case planningSurfaceOpened = "planning_surface_opened"
     case raceGoalUpdated = "race_goal_updated"
     case trainingPlanEnded = "training_plan_ended"
+    case trainingPlanRecommendationSelected = "training_plan_recommendation_selected"
     case musicAuthorizationRequested = "music_authorization_requested"
     case musicAuthorizationCompleted = "music_authorization_completed"
     case motionAuthorizationRequested = "motion_authorization_requested"
@@ -574,6 +575,7 @@ enum ProductAnalyticsSchema {
         .planningSurfaceOpened: [.sourceType, .entrySource, .countBucket],
         .raceGoalUpdated: [.result, .selectionType],
         .trainingPlanEnded: [.entrySource],
+        .trainingPlanRecommendationSelected: [.result, .selectionType],
         .musicAuthorizationRequested: [],
         .musicAuthorizationCompleted: [.result],
         .motionAuthorizationRequested: [],

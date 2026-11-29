@@ -12,6 +12,8 @@ struct TrainingPlanPickerView: View {
 
     let recommendations: [TrainingPlanRecommendation]
     let isRefreshing: Bool
+    let loadFailed: Bool
+    let onRetry: () -> Void
     let accentColor: Color
     let onBuildPlan: () -> Void
     let onSelectPlan: (TrainingPlanRecommendation) -> Void
@@ -38,12 +40,18 @@ struct TrainingPlanPickerView: View {
                 }
                 .buttonStyle(.plain)
 
+                if loadFailed {
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        Text(String(localized: "plan_catalog.load_failed")).font(.subheadline).foregroundStyle(.secondary)
+                        Button(String(localized: "Retry"), action: onRetry).buttonStyle(OutboundButtonStyle(.secondary))
+                    }
+                }
                 if recommendations.isEmpty {
                     HStack(spacing: 10) {
                         if isRefreshing {
                             ProgressView()
                         }
-                        Text(isRefreshing ? "Loading plans..." : "No alternate plans are available right now.")
+                        Text(isRefreshing ? String(localized: "Loading plans...") : String(localized: "No alternate plans are available right now."))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

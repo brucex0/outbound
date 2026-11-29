@@ -718,7 +718,7 @@ final class DailyCheckInStore: ObservableObject {
     }
 }
 
-enum TrainingPlanSport: String, Codable, CaseIterable, Identifiable {
+nonisolated enum TrainingPlanSport: String, Codable, CaseIterable, Identifiable, Sendable {
     case run
     case walk
     case bike
@@ -751,7 +751,7 @@ enum TrainingPlanSport: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum TrainingPlanFocus: String, Codable, CaseIterable, Identifiable {
+nonisolated enum TrainingPlanFocus: String, Codable, CaseIterable, Identifiable, Sendable {
     case consistency
     case comeback
     case fiveK
@@ -775,7 +775,7 @@ enum TrainingPlanFocus: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct TrainingPlanSource: Codable, Hashable {
+nonisolated struct TrainingPlanSource: Codable, Hashable, Sendable {
     let name: String
     let license: String
     let attribution: String
@@ -783,7 +783,7 @@ struct TrainingPlanSource: Codable, Hashable {
     let importNotes: String
 }
 
-enum TrainingPlanWorkoutKind: String, Codable, Hashable {
+nonisolated enum TrainingPlanWorkoutKind: String, Codable, Hashable, Sendable {
     case easy
     case recovery
     case walkRun
@@ -813,7 +813,7 @@ enum TrainingPlanWorkoutKind: String, Codable, Hashable {
     }
 }
 
-enum TrainingPlanWorkoutStepKind: String, Codable, Hashable {
+nonisolated enum TrainingPlanWorkoutStepKind: String, Codable, Hashable, Sendable {
     case warmup
     case run
     case walk
@@ -845,7 +845,7 @@ enum TrainingPlanWorkoutStepKind: String, Codable, Hashable {
     }
 }
 
-struct TrainingPlanWorkoutStep: Identifiable, Codable, Hashable {
+nonisolated struct TrainingPlanWorkoutStep: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let kind: TrainingPlanWorkoutStepKind
     let label: String
@@ -872,11 +872,11 @@ struct TrainingPlanWorkoutStep: Identifiable, Codable, Hashable {
     }
 }
 
-struct TrainingPlanWorkout: Identifiable, Codable, Hashable {
+nonisolated struct TrainingPlanWorkout: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let scheduledDate: Date?
     var scheduledDateKey: String? = nil
-    var logicalScheduledDate: Date? {
+    @MainActor var logicalScheduledDate: Date? {
         scheduledDateKey.flatMap { PlanningCalendarContext.logicalDate($0, calendar: PlanningCalendarContext.accountCalendar()) } ?? scheduledDate
     }
     let title: String
@@ -895,6 +895,7 @@ struct TrainingPlanWorkout: Identifiable, Codable, Hashable {
     var completionMode: String? = nil
     var modality: String? = nil
     var stimulus: String? = nil
+    var display: PlanCatalogDisplay? = nil
 
     init(
         id: String,
@@ -943,6 +944,7 @@ struct TrainingPlanWorkout: Identifiable, Codable, Hashable {
     }
 
     var durationLabel: String {
+        if let label = display?.durationLabel { return label }
         if durationSeconds % 60 == 0 {
             return String(localized: "\(durationSeconds / 60) min")
         }
@@ -960,6 +962,7 @@ struct TrainingPlanWorkout: Identifiable, Codable, Hashable {
     }
 
     var intervalEffortLabel: String? {
+        if let label = display?.intervalEffortLabel { return label }
         func range(for kind: TrainingPlanWorkoutStepKind) -> String? {
             let values = steps.filter { $0.kind == kind }
             let efforts = values.compactMap { step -> (Int, Int)? in
@@ -993,7 +996,7 @@ struct TrainingPlanWorkout: Identifiable, Codable, Hashable {
     }
 }
 
-struct TrainingPlanWeek: Identifiable, Codable, Hashable {
+nonisolated struct TrainingPlanWeek: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let index: Int
     let focus: String
@@ -1006,7 +1009,13 @@ struct TrainingPlanWeek: Identifiable, Codable, Hashable {
     }
 }
 
-struct TrainingPlanTemplate: Identifiable, Codable, Hashable {
+nonisolated struct PlanCatalogDisplay: Codable, Hashable, Sendable {
+    var title: String?
+    var durationLabel: String?
+    var intervalEffortLabel: String?
+}
+
+nonisolated struct TrainingPlanTemplate: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let focus: TrainingPlanFocus
     let sport: TrainingPlanSport
@@ -1022,12 +1031,14 @@ struct TrainingPlanTemplate: Identifiable, Codable, Hashable {
     let source: TrainingPlanSource?
     let weeks: [TrainingPlanWeek]
 
+    var display: PlanCatalogDisplay? = nil
+
     var localizedTitle: String {
-        String(localized: String.LocalizationValue(titleKey))
+        display?.title ?? String(localized: String.LocalizationValue(titleKey))
     }
 }
 
-struct TrainingPlanRecommendation: Identifiable, Codable, Hashable {
+nonisolated struct TrainingPlanRecommendation: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let template: TrainingPlanTemplate
     let durationWeeks: Int
@@ -1036,6 +1047,8 @@ struct TrainingPlanRecommendation: Identifiable, Codable, Hashable {
     let longSessionMinutes: Int
     let rationale: String
     let tradeoff: String
+    var selectionSource: String? = nil
+    var catalogVersion: String? = nil
 }
 
 struct ActiveTrainingPlan: Codable, Identifiable, Equatable {
@@ -1114,6 +1127,13 @@ final class TrainingPlanStore: ObservableObject {
     @Published private(set) var activitySuggestion: ActivitySuggestionResponse?
     @Published private(set) var scheduledWorkouts: [ScheduledWorkoutReminder] = []
     @Published private(set) var isRefreshingPlanRecommendations = false
+    @Published private(set) var isRefreshingPlanCatalog = false
+    @Published private(set) var planCatalogLoadFailed = false
+    @Published private(set) var isActivatingPlan = false
+    private var publicCatalog: PublicPlanCatalogResponse?
+    private var publicCatalogScope: String?
+    private var catalogLoadGeneration: UInt64 = 0
+    private var catalogRefreshTask: Task<Void, Never>?
     @Published private(set) var acceptedCommandGeneration: UInt64 = 0
 
     private let defaults: UserDefaults
@@ -1136,6 +1156,8 @@ final class TrainingPlanStore: ObservableObject {
     private(set) var serverRevision: Int?
     private var refreshTask: Task<Void, Never>?
     private var recommendationRefreshTask: Task<Void, Never>?
+
+    var planCatalogScopeID: String { accountContext.owner + ":" + AppLanguage.currentIdentifier }
 
     /// Persisted account zone also applies to the food journal without an active plan.
     var nutritionCalendar: Calendar {
@@ -1277,6 +1299,13 @@ final class TrainingPlanStore: ObservableObject {
     func activateAccount() {
         refreshTask?.cancel()
         recommendationRefreshTask?.cancel()
+        catalogRefreshTask?.cancel()
+        catalogLoadGeneration &+= 1
+        publicCatalog = nil
+        publicCatalogScope = nil
+        isRefreshingPlanCatalog = false
+        planCatalogLoadFailed = false
+        isActivatingPlan = false
         accountContext = ActivityAccountBoundary.current
         HomeWorkoutWidgetStore.clear()
         authoritativeState = nil
@@ -1503,50 +1532,31 @@ final class TrainingPlanStore: ObservableObject {
         resetDismissedRecommendationIfNeeded(now: now)
         updatePlanOptions(activities: activities, phase: phase, now: now)
         let cachedRecommendations = cachedPlanRecommendations(now: now)
-        if !cachedRecommendations.isEmpty {
-            recommendations = cachedRecommendations
-        } else {
-            recommendations = Self.makeRecommendations(
-                activities: activities,
-                phase: phase,
-                calendar: calendar,
-                now: now,
-                excludingTemplateID: activePlan?.templateID
-            )
-        }
+        recommendations = cachedRecommendations
+        refreshPublicPlanCatalog()
         persistState()
         refreshPlanRecommendations(activities: activities, phase: phase, now: now)
     }
 
-    func acceptRecommendation(_ recommendation: TrainingPlanRecommendation, now: Date = Date()) {
-        refreshTask?.cancel()
-        recommendationRefreshTask?.cancel()
-        isRefreshingPlanRecommendations = false
-        activePlan = ActiveTrainingPlan(
-            id: UUID().uuidString,
-            templateID: recommendation.template.id,
-            focus: recommendation.template.focus,
-            sport: recommendation.template.sport,
-            titleKey: recommendation.template.titleKey,
-            subtitle: recommendation.template.subtitle,
-            durationWeeks: recommendation.durationWeeks,
-            sessionsPerWeek: recommendation.sessionsPerWeek,
-            targetWeeklyMinutes: recommendation.targetWeeklyMinutes,
-            longSessionMinutes: recommendation.longSessionMinutes,
-            createdAt: now
-        )
-        applyLocalFallback(activities: lastActivities, readiness: lastReadiness, phase: lastPhase, now: now)
-
-        refreshTask = accountTask { [self] in
+    func acceptRecommendation(_ recommendation: TrainingPlanRecommendation, now: Date = Date()) async throws {
+        guard !isActivatingPlan else { throw CancellationError() }
+        let context = accountContext
+        isActivatingPlan = true
+        defer { if context == accountContext { isActivatingPlan = false } }
+        try await ActivityAccountBoundary.$operation.withValue(context) {
+            refreshTask?.cancel()
+            recommendationRefreshTask?.cancel()
+            isRefreshingPlanRecommendations = false
             do {
                 let state = try await api.createTrainingPlan(from: recommendation, readiness: lastReadiness)
-                guard !Task.isCancelled else { return }
-                try await checkpointAcceptedCommand(state)
-                _ = try await commitServerState(state, now: now)
+                try Task.checkCancellation()
+                try await checkpointAcceptedCommand(state, now: now)
             } catch {
-                guard !Task.isCancelled else { return }
-                print("[TrainingPlanStore] active plan sync failed: \(error.localizedDescription)")
-                persistState()
+                if !(error is CancellationError) {
+                    ActivityDiagnosticLog.error(.sync, "Public plan activation failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                    if error.isPlanCatalogRefreshRequired { refreshPublicPlanCatalog() }
+                }
+                throw error
             }
         }
     }
@@ -1647,22 +1657,8 @@ final class TrainingPlanStore: ObservableObject {
             : nil
         activePlan = state.activePlan
 
-        if activePlan == nil, state.recommendations.isEmpty {
-            updateLocalRecommendationsIfNeeded(activities: lastActivities, phase: lastPhase, now: now)
-        } else {
-            recommendations = state.recommendations
-            if !state.recommendations.isEmpty {
-                cachePlanRecommendations(
-                    PlanRecommendationsResponse(
-                        recommendations: state.recommendations,
-                        source: "server",
-                        generatedAt: now,
-                        activePlanId: activePlan?.id,
-                        catalogVersion: nil
-                    )
-                )
-            }
-        }
+        recommendations = state.recommendations
+        cachePlanRecommendations(PlanRecommendationsResponse(recommendations: state.recommendations, source: "server", generatedAt: now, activePlanId: activePlan?.id, catalogVersion: nil))
         if activePlan == nil, dismissedRecommendationWeekStart == startOfWeek(for: now) {
             recommendations = []
         }
@@ -1705,13 +1701,8 @@ final class TrainingPlanStore: ObservableObject {
             return
         }
 
-        currentWeek = Self.makeWeekSnapshot(plan: activePlan, activities: activities, calendar: calendar, now: now)
-        scheduledWorkouts = Self.localReminderSchedule(
-            plan: activePlan,
-            week: currentWeek,
-            calendar: calendar,
-            now: now
-        )
+        // Offline active workouts/reminders come from the durable issued server state.
+        // A recipe is never expanded locally into a replacement schedule.
         if let activitySuggestion, activitySuggestion.isValid(now: now) {
             todaySuggestion = activitySuggestion.todayTrainingSuggestion()
                 ?? (activitySuggestion.shouldSuppressLocalSuggestion
@@ -1776,48 +1767,64 @@ final class TrainingPlanStore: ObservableObject {
         }
     }
 
-    private func refreshPlanRecommendations(
-        activities: [SavedActivity],
-        phase: MotivationPhase,
-        now: Date
-    ) {
+    private func refreshPlanRecommendations(activities: [SavedActivity], phase: MotivationPhase, now: Date) {
         recommendationRefreshTask?.cancel()
         isRefreshingPlanRecommendations = true
         recommendationRefreshTask = accountTask { [self] in
             do {
                 let response = try await api.fetchPlanRecommendations()
-                guard !Task.isCancelled else { return }
-                let serverRecommendations = recommendationsForCurrentPlan(response.recommendations)
-                if !serverRecommendations.isEmpty {
-                    recommendations = serverRecommendations
-                    cachePlanRecommendations(response)
-                    persistState()
-                } else if recommendations.isEmpty {
-                    recommendations = Self.makeRecommendations(
-                        activities: activities,
-                        phase: phase,
-                        calendar: calendar,
-                        now: now,
-                        excludingTemplateID: activePlan?.templateID
-                    )
-                    persistState()
-                }
-                isRefreshingPlanRecommendations = false
-            } catch {
-                guard !Task.isCancelled else { return }
-                print("[TrainingPlanStore] plan recommendations refresh failed: \(error.localizedDescription)")
-                if recommendations.isEmpty {
-                    recommendations = Self.makeRecommendations(
-                        activities: activities,
-                        phase: phase,
-                        calendar: calendar,
-                        now: now,
-                        excludingTemplateID: activePlan?.templateID
-                    )
-                    persistState()
-                }
-                isRefreshingPlanRecommendations = false
+                try Task.checkCancellation()
+                recommendations = recommendationsForCurrentPlan(response.recommendations)
+                cachePlanRecommendations(response)
+                persistState()
+            } catch is CancellationError { return }
+            catch {
+                ActivityDiagnosticLog.error(.sync, "Plan recommendations refresh failed error=\(ActivityDiagnosticLog.errorCategory(error))")
             }
+            isRefreshingPlanRecommendations = false
+        }
+    }
+
+    /// Last-good snapshots remain useful offline. Only a successful response replaces them,
+    /// including an authoritative empty catalog. Scope/generation guards reject obsolete work.
+    func refreshPublicPlanCatalog() {
+        catalogRefreshTask?.cancel()
+        catalogLoadGeneration &+= 1
+        let generation = catalogLoadGeneration
+        let owner = accountContext.owner
+        let locale = AppLanguage.currentIdentifier
+        let scope = owner + ":" + locale
+        if publicCatalogScope != scope {
+            publicCatalog = nil
+            planOptions = []
+            publicCatalogScope = scope
+        }
+        planCatalogLoadFailed = false
+        isRefreshingPlanCatalog = true
+        catalogRefreshTask = accountTask { [self] in
+            @MainActor func isCurrent() -> Bool {
+                !Task.isCancelled && generation == catalogLoadGeneration && owner == accountContext.owner && locale == AppLanguage.currentIdentifier
+            }
+            if publicCatalog == nil, let cached = await PublicPlanCatalogCache.shared.load(owner: owner, locale: locale), isCurrent() {
+                publicCatalog = cached
+                updatePlanOptions(activities: [], phase: .firstSession, now: Date())
+            }
+            do {
+                let response = try await api.fetchPublicPlanCatalog()
+                guard isCurrent() else { return }
+                try response.validate(locale: locale)
+                publicCatalog = response
+                updatePlanOptions(activities: [], phase: .firstSession, now: Date())
+                await PublicPlanCatalogCache.shared.save(response, owner: owner, locale: locale)
+                guard isCurrent() else { return }
+            } catch is CancellationError { return }
+            catch {
+                guard isCurrent() else { return }
+                planCatalogLoadFailed = true
+                ActivityDiagnosticLog.error(.sync, "Public plan catalog refresh failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            }
+            guard isCurrent() else { return }
+            isRefreshingPlanCatalog = false
         }
     }
 
@@ -1843,45 +1850,15 @@ final class TrainingPlanStore: ObservableObject {
         }
     }
 
-    private func updatePlanOptions(
-        activities: [SavedActivity],
-        phase: MotivationPhase,
-        now: Date
-    ) {
-        planOptions = Self.makePlanOptions(
-            activities: activities,
-            phase: phase,
-            calendar: calendar,
-            now: now,
-            excludingTemplateID: activePlan?.templateID
-        )
+    private func updatePlanOptions(activities: [SavedActivity], phase: MotivationPhase, now: Date) {
+        guard publicCatalogScope == accountContext.owner + ":" + AppLanguage.currentIdentifier else { planOptions = []; return }
+        planOptions = recommendationsForCurrentPlan(publicCatalog?.recommendations ?? [])
     }
 
-    private func updateLocalRecommendationsIfNeeded(
-        activities: [SavedActivity],
-        phase: MotivationPhase,
-        now: Date,
-        persist: Bool = false
-    ) {
+    private func updateLocalRecommendationsIfNeeded(activities: [SavedActivity], phase: MotivationPhase, now: Date, persist: Bool = false) {
         guard activePlan == nil else { return }
-        guard dismissedRecommendationWeekStart != startOfWeek(for: now) else {
-            recommendations = []
-            if persist { persistState() }
-            return
-        }
-
-        let localRecommendations = Self.makeRecommendations(
-            activities: activities,
-            phase: phase,
-            calendar: calendar,
-            now: now
-        )
-        guard !localRecommendations.isEmpty else { return }
-
-        recommendations = localRecommendations
-        if persist {
-            persistState()
-        }
+        recommendations = dismissedRecommendationWeekStart == startOfWeek(for: now) ? [] : cachedPlanRecommendations(now: now)
+        if persist { persistState() }
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, from data: Data?) -> T? {
@@ -1900,250 +1877,6 @@ final class TrainingPlanStore: ObservableObject {
 }
 
 private extension TrainingPlanStore {
-    struct RecentTrainingStats {
-        let recentSessionCount: Int
-        let recentDistanceKilometers: Double
-        let weeklySessionAverage: Double
-        let weeklyMinutesAverage: Double
-        let longestSessionMinutes: Int
-    }
-
-    static let templates: [TrainingPlanTemplate] = TrainingPlanLibrary.templates
-    static let templateLookup: [String: TrainingPlanTemplate] = Dictionary(
-        uniqueKeysWithValues: templates.map { ($0.id, $0) }
-    )
-    static let publicPlanTemplateIDs: [String] = [
-        "run-base-30-v1",
-        "run-consistency-v1",
-        "run-comeback-v1",
-        "run-5k-v1",
-        "run-10k-v1",
-        "run-10mile-v1",
-        "run-half-v1",
-        "run-marathon-v1"
-    ]
-
-    static func makeRecommendations(
-        activities: [SavedActivity],
-        phase: MotivationPhase,
-        calendar: Calendar,
-        now: Date,
-        excludingTemplateID: String? = nil
-    ) -> [TrainingPlanRecommendation] {
-        let stats = recentTrainingStats(activities: activities, calendar: calendar, now: now)
-        var templateIDs = recommendedTemplateIDs(stats: stats, phase: phase)
-        if let excludingTemplateID {
-            templateIDs.removeAll { $0 == excludingTemplateID }
-        }
-        if templateIDs.isEmpty {
-            templateIDs = templates.map(\.id).filter { $0 != excludingTemplateID }
-        }
-        return templateIDs.compactMap { templateID in
-            guard let template = templateLookup[templateID] else { return nil }
-            return makeRecommendation(template: template, stats: stats, phase: phase)
-        }
-    }
-
-    static func makePlanOptions(
-        activities: [SavedActivity],
-        phase: MotivationPhase,
-        calendar: Calendar,
-        now: Date,
-        excludingTemplateID: String? = nil
-    ) -> [TrainingPlanRecommendation] {
-        let stats = recentTrainingStats(activities: activities, calendar: calendar, now: now)
-        return publicPlanTemplateIDs
-            .filter { $0 != excludingTemplateID }
-            .compactMap { templateID in
-                guard let template = templateLookup[templateID] else { return nil }
-                return makeRecommendation(template: template, stats: stats, phase: phase)
-            }
-    }
-
-    static func recommendedTemplateIDs(stats: RecentTrainingStats, phase: MotivationPhase) -> [String] {
-        switch phase {
-        case .firstSession:
-            return [
-                "run-comeback-v1",
-                "run-5k-v1",
-                "run-consistency-v1",
-                "run-base-30-v1"
-            ]
-        case .comeback:
-            return [
-                "run-comeback-v1",
-                "run-consistency-v1",
-                "run-5k-v1",
-                "run-base-30-v1"
-            ]
-        case .momentum:
-            if stats.recentDistanceKilometers >= 65 || stats.longestSessionMinutes >= 85 || stats.weeklySessionAverage >= 4.5 {
-                return [
-                    "run-marathon-v1",
-                    "run-half-v1",
-                    "run-10mile-v1",
-                    "run-10k-v1",
-                    "run-base-30-v1"
-                ]
-            } else if stats.recentDistanceKilometers >= 35 || stats.longestSessionMinutes >= 55 || stats.weeklySessionAverage >= 3 {
-                return [
-                    "run-10k-v1",
-                    "run-10mile-v1",
-                    "run-half-v1",
-                    "run-base-30-v1",
-                    "run-5k-v1"
-                ]
-            } else {
-                return [
-                    "run-5k-v1",
-                    "run-consistency-v1",
-                    "run-base-30-v1",
-                    "run-comeback-v1",
-                    "run-10k-v1"
-                ]
-            }
-        case .steady, .completedToday:
-            if stats.recentDistanceKilometers >= 60 || stats.longestSessionMinutes >= 80 || stats.weeklySessionAverage >= 4 {
-                return [
-                    "run-marathon-v1",
-                    "run-10mile-v1",
-                    "run-half-v1",
-                    "run-10k-v1",
-                    "run-base-30-v1"
-                ]
-            } else if stats.recentDistanceKilometers >= 28 || stats.longestSessionMinutes >= 45 || stats.weeklySessionAverage >= 2.5 {
-                return [
-                    "run-10k-v1",
-                    "run-base-30-v1",
-                    "run-half-v1",
-                    "run-5k-v1",
-                    "run-consistency-v1"
-                ]
-            } else {
-                return [
-                    "run-5k-v1",
-                    "run-consistency-v1",
-                    "run-base-30-v1",
-                    "run-comeback-v1"
-                ]
-            }
-        }
-    }
-
-    static func makeRecommendation(template: TrainingPlanTemplate, stats: RecentTrainingStats, phase: MotivationPhase) -> TrainingPlanRecommendation {
-        let baselineSessions = max(1, Int(stats.weeklySessionAverage.rounded()))
-        let baselineMinutes = max(20, Int(stats.weeklyMinutesAverage.rounded()))
-        let suggestedSessions: Int
-
-        switch template.focus {
-        case .comeback:
-            suggestedSessions = min(template.maxSessionsPerWeek, max(template.minSessionsPerWeek, baselineSessions <= 1 ? 2 : baselineSessions))
-        case .consistency:
-            suggestedSessions = min(template.maxSessionsPerWeek, max(template.minSessionsPerWeek, baselineSessions + (phase == .momentum ? 1 : 0)))
-        case .fiveK, .tenK, .tenMile, .halfMarathon, .marathon:
-            suggestedSessions = min(template.maxSessionsPerWeek, max(template.minSessionsPerWeek, baselineSessions))
-        }
-
-        let targetWeeklyMinutes = max(
-            template.baseWeeklyMinutes,
-            baselineMinutes + weeklyMinuteLift(for: template.focus, phase: phase)
-        )
-        let longSessionMinutes = min(
-            max(template.baseLongSessionMinutes, stats.longestSessionMinutes + longMinuteLift(for: template.focus)),
-            max(15, targetWeeklyMinutes - 10)
-        )
-
-        return TrainingPlanRecommendation(
-            id: "\(template.id)-\(suggestedSessions)-\(targetWeeklyMinutes)",
-            template: template,
-            durationWeeks: template.defaultWeeks,
-            sessionsPerWeek: suggestedSessions,
-            targetWeeklyMinutes: targetWeeklyMinutes,
-            longSessionMinutes: longSessionMinutes,
-            rationale: rationale(for: template.focus, stats: stats, phase: phase, suggestedSessions: suggestedSessions),
-            tradeoff: tradeoff(for: template.focus, sessionsPerWeek: suggestedSessions)
-        )
-    }
-
-    static func makeWeekSnapshot(plan: ActiveTrainingPlan, activities: [SavedActivity], calendar: Calendar, now: Date) -> TrainingPlanWeekSnapshot {
-        let calendar = plan.calendar?.calendar ?? PlanningCalendarContext.accountCalendar(timeZone: calendar.timeZone.identifier)
-        let weekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? calendar.startOfDay(for: now)
-        let planWeekStart = calendar.dateInterval(of: .weekOfYear, for: plan.createdAt)?.start ?? plan.createdAt
-        let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) ?? now
-        let weekActivities = activities.filter { $0.startedAt >= weekStart && $0.startedAt < weekEnd }
-        let completedSessions = weekActivities.count
-        let completedMinutes = Int(ceil(Double(weekActivities.reduce(0) { $0 + $1.durationSecs }) / 60.0))
-        let weekIndex = max(1, min(plan.durationWeeks, (calendar.dateComponents([.weekOfYear], from: planWeekStart, to: now).weekOfYear ?? 0) + 1))
-        let scheduledWeek = templateLookup[plan.templateID]?.weeks[safe: weekIndex - 1]
-        let targetSessions = scheduledWeek?.workouts.filter { !$0.isOptional }.count ?? plan.sessionsPerWeek
-        let targetMinutes = scheduledWeek?.targetMinutes ?? plan.targetWeeklyMinutes
-        let progressPercent = min(
-            1,
-            max(
-                Double(completedSessions) / Double(max(1, targetSessions)),
-                Double(completedMinutes) / Double(max(1, targetMinutes))
-            )
-        )
-
-        return TrainingPlanWeekSnapshot(
-            currentWeekIndex: weekIndex,
-            totalWeeks: plan.durationWeeks,
-            completedSessions: completedSessions,
-            targetSessions: targetSessions,
-            completedMinutes: completedMinutes,
-            targetMinutes: targetMinutes,
-            progressPercent: progressPercent,
-            summaryLine: TrainingPlanWeekSnapshot.progressSummary(completedSessions: completedSessions, targetSessions: targetSessions, completedMinutes: completedMinutes, targetMinutes: targetMinutes),
-            guideLine: guideLine(for: plan, completedSessions: completedSessions, completedMinutes: completedMinutes),
-            focus: scheduledWeek?.focus ?? "Settle into the week",
-            weekSummary: scheduledWeek?.summary ?? plan.subtitle,
-            scheduledWorkouts: scheduledWeek?.workouts ?? [],
-            notes: scheduledWeek?.notes ?? []
-        )
-    }
-
-    static func localReminderSchedule(
-        plan: ActiveTrainingPlan,
-        week: TrainingPlanWeekSnapshot?,
-        calendar: Calendar,
-        now: Date
-    ) -> [ScheduledWorkoutReminder] {
-        guard let week, let template = templateLookup[plan.templateID] else { return [] }
-        let weekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? calendar.startOfDay(for: now)
-        var seenDays = Set<String>()
-        var reminders: [ScheduledWorkoutReminder] = []
-        for relativeWeek in 0...1 {
-            let templateIndex = week.currentWeekIndex - 1 + relativeWeek
-            guard templateIndex < min(plan.durationWeeks, template.weeks.count) else { continue }
-            let reminderWeekStart = calendar.date(byAdding: .day, value: relativeWeek * 7, to: weekStart) ?? weekStart
-            for workout in template.weeks[templateIndex].workouts {
-                guard workout.durationSeconds > 0,
-                      !workout.title.localizedCaseInsensitiveContains("rest"),
-                      !workout.isOptional else { continue }
-                let normalized = workout.dayLabel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let weekday = calendar.shortWeekdaySymbols.firstIndex {
-                    normalized.hasPrefix($0.lowercased()) || $0.lowercased().hasPrefix(normalized)
-                } ?? calendar.firstWeekday - 1
-                let dayOffset = (weekday - (calendar.firstWeekday - 1) + 7) % 7
-                let date = workout.scheduledDate
-                    ?? calendar.date(byAdding: .day, value: dayOffset, to: reminderWeekStart)
-                    ?? reminderWeekStart
-                let dayKey = calendar.startOfDay(for: date).description
-                guard seenDays.insert(dayKey).inserted else { continue }
-                reminders.append(ScheduledWorkoutReminder(
-                    id: "\(plan.id)-\(workout.id)-\(dayKey)",
-                    workoutID: workout.id,
-                    date: date,
-                    title: workout.title,
-                    durationSeconds: workout.durationSeconds,
-                    sport: plan.sport,
-                    source: "local_plan_cache"
-                ))
-            }
-        }
-        return reminders
-    }
-
     static func makeTodaySuggestion(plan: ActiveTrainingPlan, week: TrainingPlanWeekSnapshot?, readiness: DailyReadiness?, calendar: Calendar, now: Date) -> TodayTrainingSuggestion? {
         let accountCalendar = plan.calendar?.calendar ?? PlanningCalendarContext.accountCalendar(timeZone: calendar.timeZone.identifier)
         let today = accountCalendar.startOfDay(for: now)
@@ -2198,86 +1931,6 @@ private extension TrainingPlanStore {
             workout: workout,
             stepSummary: workout.stepSummary
         )
-    }
-
-    static func recentTrainingStats(activities: [SavedActivity], calendar: Calendar, now: Date) -> RecentTrainingStats {
-        let start = calendar.date(byAdding: .day, value: -28, to: now) ?? now
-        let recentActivities = activities.filter { $0.startedAt >= start }
-        let distanceKilometers = recentActivities.reduce(0.0) { $0 + $1.distanceM } / 1000
-        let weeklyMinutesAverage = (Double(recentActivities.reduce(0) { $0 + $1.durationSecs }) / 60.0) / 4.0
-        return RecentTrainingStats(
-            recentSessionCount: recentActivities.count,
-            recentDistanceKilometers: distanceKilometers,
-            weeklySessionAverage: Double(recentActivities.count) / 4.0,
-            weeklyMinutesAverage: weeklyMinutesAverage,
-            longestSessionMinutes: recentActivities.map { Int(ceil(Double($0.durationSecs) / 60.0)) }.max() ?? 0
-        )
-    }
-
-    static func weeklyMinuteLift(for focus: TrainingPlanFocus, phase: MotivationPhase) -> Int {
-        switch focus {
-        case .comeback: return 10
-        case .consistency: return phase == .momentum ? 25 : 15
-        case .fiveK: return 20
-        case .tenK: return 30
-        case .tenMile: return 40
-        case .halfMarathon: return 50
-        case .marathon: return 70
-        }
-    }
-
-    static func longMinuteLift(for focus: TrainingPlanFocus) -> Int {
-        switch focus {
-        case .comeback: return 0
-        case .consistency: return 5
-        case .fiveK: return 8
-        case .tenK: return 10
-        case .tenMile: return 12
-        case .halfMarathon: return 15
-        case .marathon: return 20
-        }
-    }
-
-    static func rationale(for focus: TrainingPlanFocus, stats: RecentTrainingStats, phase: MotivationPhase, suggestedSessions: Int) -> String {
-        switch focus {
-        case .comeback:
-            return "You've had enough gap or variability that a softer re-entry will stick better than a harder block."
-        case .consistency:
-            return "You've shown enough movement to support a simple weekly rhythm of \(suggestedSessions) runs without adding too much pressure."
-        case .fiveK:
-            return stats.recentSessionCount < 6 ? "A 5K block is specific enough to feel motivating, but still realistic for your current base." : "You already have a base. A 5K block can sharpen it without needing a heavy schedule."
-        case .tenK:
-            return "Your recent volume suggests you can handle a steadier endurance block that points toward a 10K."
-        case .tenMile:
-            return "You've built enough baseline work that a longer endurance focus can be realistic if the week stays controlled."
-        case .halfMarathon:
-            return phase == .momentum ? "Your recent rhythm supports a half build, so long as the week keeps adapting around fatigue." : "You have enough baseline to start a half build, but the plan still needs to stay grounded in your current routine."
-        case .marathon:
-            return "Your recent long-run pattern is strong enough to consider a marathon build, with cutbacks and taper weeks protecting the risk."
-        }
-    }
-
-    static func tradeoff(for focus: TrainingPlanFocus, sessionsPerWeek: Int) -> String {
-        switch focus {
-        case .comeback: return "Best for re-entry, but slower if you want fast progression."
-        case .consistency: return "Best for habit, not race specificity."
-        case .fiveK: return "\(sessionsPerWeek)x per week with one slightly more focused day."
-        case .tenK: return "More steady work each week, but still manageable for a normal schedule."
-        case .tenMile: return "Needs honest recovery and a real long-run slot."
-        case .halfMarathon: return "A real endurance build with bigger long-run expectations."
-        case .marathon: return "Highest commitment: long-run progression, fueling practice, and honest recovery matter."
-        }
-    }
-
-    static func guideLine(for plan: ActiveTrainingPlan, completedSessions: Int, completedMinutes: Int) -> String {
-        if completedSessions >= plan.sessionsPerWeek || completedMinutes >= plan.targetWeeklyMinutes {
-            return "You covered this week's core work. Anything extra can stay easy."
-        }
-
-        let remainingSessions = max(0, plan.sessionsPerWeek - completedSessions)
-        return remainingSessions <= 1
-            ? "One more honest session would round out this week well."
-            : "\(remainingSessions) more sessions would give this week the shape this plan is aiming for."
     }
 
     static func adjustedWorkout(from workout: TrainingPlanWorkout) -> TrainingPlanWorkout {
