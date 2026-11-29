@@ -1298,7 +1298,6 @@ struct SessionStatusCard: View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 12) {
                 if connectivityStore.isOffline { OfflineStatusBanner(compact: true) }
-                if let companionType { companionType.liveBadge }
                 HStack(spacing: 12) {
                     primaryControl(size: 54)
                     if state == .paused { compactFinishControl }
@@ -1331,11 +1330,6 @@ struct SessionStatusCard: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.orange)
                     .accessibilityLabel(String(localized: "session.offline.accessibility", defaultValue: "Offline. Activity saved on this device and will sync later."))
-            }
-
-            if let companionType {
-                companionType.liveBadge
-                    .accessibilityLabel(companionType.displayName)
             }
 
             if let musicPlayback {
@@ -1406,7 +1400,9 @@ struct SessionStatusCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if let companionType {
-                companionType.liveBadge
+                Image(systemName: "dog.fill")
+                    .font(.title3)
+                    .foregroundStyle(.primary)
                     .accessibilityLabel(companionType.displayName)
             }
 
