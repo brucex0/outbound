@@ -1,3 +1,4 @@
+import { assertSessionAvailability } from "./eventConstraints.js";
 import { accountDateLabel } from "../accountCalendar.js";
 import { computeAthleteTrainingState } from "./athleteState.js";
 import { buildRunningWorkout, isShortSourceRepetition, limitRunningQuality, resizeTimedRunningWorkout, synchronizeRunningPrescription } from "./runningPrescription.js";
@@ -298,6 +299,7 @@ function generateRunningCatalogWindow(input: Parameters<typeof generateCatalogWi
     }
   }
   const recipeNeedsReview = qualityNeedsReview || conservativeRecipeNeedsReview;
+  assertSessionAvailability(input.goal, workouts);
   return { phase: cursor.status === "completed" && !input.goal.targetDate ? "maintenance" : phaseForGoal(input.goal, today), summary: input.template.summary, workouts,
     engineDecision: { runningBenchmark: runningBenchmarkDecision(input.goal.constraints, input.now), source: "trainingPlanCatalog", templateID: input.template.id,
       catalogPolicyVersion: CATALOG_POLICY_VERSION, runningDosePolicy: RUNNING_DOSE_POLICY, programme: cursor, programmeOutcome: outcome, runWalkProgramme: programme ?? null,

@@ -1,3 +1,4 @@
+import { eventConstraints, type EventConstraintsInput } from "./eventConstraints.js";
 import { normalizeWorkoutStepTargets } from "./stepTargets.js";
 import { planAvailability } from "./planAvailability.js";
 import { accountTimeZone, accountDateLabel, planningCalendarContext } from "../accountCalendar.js";
@@ -262,7 +263,8 @@ export async function createGoal(
   return assemblePlanningState(userId, "updated");
 }
 
-export interface UpdateRaceGoalInput {
+export interface UpdateRaceGoalInput extends EventConstraintsInput {
+  preferredDays?: string[];
   targetDate: string;
   targetDistanceMeters: number;
   eventIntent: "finish" | "perform" | "targetTime";
@@ -282,8 +284,14 @@ export async function updateRaceGoal(userId: string, goalId: string, input: Upda
     console.info("[planning] goal_feasibility_decision", { result: eligibility.eligible ? "eligible" : "blocked" });
     if (!eligibility.eligible) throw new GoalFeasibilityError();
     const constraints = plan.goal.constraints as Record<string, unknown>;
+    const preferredDays = (input.preferredDays ?? plan.goal.preferredDays).slice(0, input.daysPerWeekTarget);
+    const nextEventConstraints = eventConstraints({ weekdaySessionMinutes: input.weekdaySessionMinutes ?? constraints.weekdaySessionMinutes as Record<string, number> | undefined, enduranceContext: input.enduranceContext ?? constraints.enduranceContext as EventConstraintsInput["enduranceContext"] }, preferredDays);
+    const mode = input.enduranceContext?.mode;
+    const priorMode = (constraints.enduranceContext as EventConstraintsInput["enduranceContext"])?.mode ?? "road";
+    const activities = mode && mode !== priorMode ? [...plan.goal.activities.filter((activity) => activity !== "run" && activity !== "walk"), ...(mode === "hike" ? ["walk"] : mode === "runHike" ? ["run", "walk"] : ["run"])] : plan.goal.activities;
     const targetTime = input.eventIntent === "targetTime" ? input.targetTimeSeconds ?? null : null;
-    const unchanged = plan.goal.targetDate?.getTime() === new Date(input.targetDate).getTime()
+    const unchanged = JSON.stringify(nextEventConstraints) === JSON.stringify(eventConstraints({ weekdaySessionMinutes: constraints.weekdaySessionMinutes as Record<string, number>, enduranceContext: constraints.enduranceContext as EventConstraintsInput["enduranceContext"] }, plan.goal.preferredDays))
+      && JSON.stringify(preferredDays) === JSON.stringify(plan.goal.preferredDays) && plan.goal.targetDate?.getTime() === new Date(input.targetDate).getTime()
       && plan.goal.targetDistanceMeters === input.targetDistanceMeters && plan.goal.eventIntent === input.eventIntent
       && plan.goal.targetTimeSeconds === targetTime && plan.goal.daysPerWeekTarget === input.daysPerWeekTarget
       && plan.goal.maxSessionMinutes === input.maxSessionMinutes
@@ -297,8 +305,8 @@ export async function updateRaceGoal(userId: string, goalId: string, input: Upda
     await tx.trainingGoal.update({ where: { id: goalId }, data: {
       targetDate: new Date(input.targetDate), targetDistanceMeters: input.targetDistanceMeters,
       eventIntent: input.eventIntent, targetTimeSeconds: input.eventIntent === "targetTime" ? input.targetTimeSeconds : null,
-      daysPerWeekTarget: input.daysPerWeekTarget, maxSessionMinutes: input.maxSessionMinutes,
-      constraints: json({ ...constraints, shortRunSessions: String(input.shortRunSessions), optionalMobility: String(input.optionalMobility) }),
+      daysPerWeekTarget: input.daysPerWeekTarget, maxSessionMinutes: input.maxSessionMinutes, preferredDays, activities,
+      constraints: json({ ...constraints, ...nextEventConstraints, preferredLongRunDays: activities.includes("run") ? preferredLongRunDays(constraints).filter((day) => preferredDays.includes(day)) : [], shortRunSessions: String(input.shortRunSessions), optionalMobility: String(input.optionalMobility) }),
     } });
     await refreshGeneratedPlanInTransaction(tx, userId, new Date(), true);
   }, { timeout: 30_000 });
@@ -699,7 +707,7 @@ export async function assemblePlanningState(
     return {
       revision: observation.planningStateRevision,
       calendar,
-      goal: goal ? { ...goal, currentRunningFitness: resolveRunningBenchmark((goal.constraints as Record<string, unknown>).runningBenchmark, new Date()), shortRunSessions: (goal.constraints as Record<string, unknown>).shortRunSessions === "true", optionalMobility: (goal.constraints as Record<string, unknown>).optionalMobility === "true" } : null,
+      goal: goal ? { ...goal, weekdaySessionMinutes: (goal.constraints as Record<string, unknown>).weekdaySessionMinutes ?? {}, enduranceContext: (goal.constraints as Record<string, unknown>).enduranceContext ?? null, currentRunningFitness: resolveRunningBenchmark((goal.constraints as Record<string, unknown>).runningBenchmark, new Date()), shortRunSessions: (goal.constraints as Record<string, unknown>).shortRunSessions === "true", optionalMobility: (goal.constraints as Record<string, unknown>).optionalMobility === "true" } : null,
       plan: plan ? { ...plan, versions: undefined, availability: planAvailability(goal?.constraints) } : null,
       currentVersion: version ? { ...version, engineDecision: runningReviewDecision(version.engineDecision), workouts: undefined } : null,
       runningPlanReview: runningPlanReview(version?.engineDecision),

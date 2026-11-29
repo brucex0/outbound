@@ -1,10 +1,11 @@
+import { eventConstraints, sessionMinutesForDate, assertSessionAvailability } from "./eventConstraints.js";
 import { mondayDateLabel } from "../accountCalendar.js";
 import { retainGeneratedWorkoutDisplay } from "./completedWorkoutDisplay.js";
 import { intakeBaselineSchema, retainedIntakeBaseline } from "./intakeBaseline.js";
 import { preferredLongRunDays, longRunWeekModalities, longRunAllocation, LongRunDaysError } from "./longRunDays.js";
 import { raceTaperDays } from "./raceRoadmap.js";
 import { evaluateRunWalkProgramme, RUN_WALK_LADDER, stampIssuedRunningDose, type RunWalkProgramme } from "./runWalkProgramme.js";
-import { runningDoseBudget, RUNNING_DOSE_POLICY, type RunningDoseBudget } from "./runningDosePolicy.js";
+import { RunningScheduleError, runningDoseBudget, RUNNING_DOSE_POLICY, type RunningDoseBudget } from "./runningDosePolicy.js";
 import { RUN_STRUCTURE_VERSION, resizeTimedRunningWorkout } from "./runningPrescription.js";
 import { applyRunningBenchmark, runningBenchmarkDecision } from "./runningBenchmark.js";
 import { adapterFor } from "./adapters/index.js";
@@ -66,7 +67,7 @@ export function normalizeGoalInput(input: CreateTrainingGoalInput) {
     preferredDays: normalizePreferredDays(input.preferredDays),
     preferredLongSessionDay: input.preferredLongSessionDay ?? null,
     daysPerWeekTarget: clampInt(input.daysPerWeekTarget ?? 3, 1, 6),
-    maxSessionMinutes: clampInt(input.maxSessionMinutes ?? 45, 10, 180),
+    maxSessionMinutes: input.maxSessionMinutes ?? 45,
     riskTolerance: input.riskTolerance ?? "balanced",
     primaryMotivation: input.primaryMotivation ?? "generalFitness",
     preferredRunGoalType: input.preferredRunGoalType ?? "time",
@@ -75,7 +76,7 @@ export function normalizeGoalInput(input: CreateTrainingGoalInput) {
     eventIntent: input.eventIntent ?? null,
     targetTimeSeconds: input.targetTimeSeconds ?? null,
     reviewHorizonWeeks: input.reviewHorizonWeeks ?? null,
-    constraints: { ...input.constraints,
+    constraints: { ...input.constraints, ...eventConstraints(input, normalizePreferredDays(input.preferredDays)), enduranceContext: input.enduranceContext,
       // Only the validated request field may establish baseline provenance.
       intakeBaseline: input.intakeBaseline ? intakeBaselineSchema.parse(input.intakeBaseline) : undefined,
       ...(input.constraints?.preferredLongRunDays !== undefined ? { preferredLongRunDays: longDays } : {}),
@@ -150,6 +151,7 @@ function generateWindow(input: GeneratePlanInput, summaryPrefix: string): PlanGe
 
   const issuedWorkouts = retainGeneratedWorkoutDisplay(withOptionalMobility, input.planStart, input.goal)
     .filter((workout) => workout.scheduledDate >= scheduleStart);
+  assertSessionAvailability(input.goal, issuedWorkouts);
   return {
     summary: `${summaryPrefix}: ${issuedWorkouts.filter((workout) => workout.prescription.optional !== true).length} sessions over the next two weeks.`,
     phase,
@@ -211,7 +213,7 @@ function balanceRunningWeek(workouts: PlannedWorkoutDraft[], input: GeneratePlan
     }
     return longRunAllocation({ sessions: budget.sessionsPerWeek, longSessions: longDays.length,
       weeklySeconds: weeklyMinutes * 60, ordinaryCeiling: budget.perSessionCeilingMinutes * 60,
-      longCeiling: budget.longSessionCeilingMinutes * 60, minimum: budget.minimumMinutes * 60, ordinaryFloor });
+      longCeiling: Math.min(budget.longSessionCeilingMinutes, ...longDays.map((day) => ((input.goal.constraints?.weekdaySessionMinutes ?? {}) as Record<string, number>)[day] ?? input.goal.maxSessionMinutes)) * 60, minimum: budget.minimumMinutes * 60, ordinaryFloor });
   }
   const allocation = explicitAllocation(budget.targetWeeklyMinutes);
   let initialAllocation = allocation;
@@ -243,14 +245,14 @@ function balanceRunningWeek(workouts: PlannedWorkoutDraft[], input: GeneratePlan
         const safetyReduction = row.stimulus === "recovery" || input.athleteState.fatigueRisk === "high";
         const factor = safetyReduction ? .7 : phase === "taper" ? .8 : 1;
         const floor = safetyReduction ? Math.min(900, base) : budget.minimumMinutes * 60;
-        const seconds = Math.min(base, input.goal.maxSessionMinutes * 60, Math.max(floor, Math.floor(base * factor)));
+        const seconds = Math.min(base, sessionMinutesForDate(input.goal, row.scheduledDate) * 60, Math.max(floor, Math.floor(base * factor)));
         result[workouts.indexOf(row)] = regenerate(row, seconds, row.stimulus);
       }
       continue;
     }
     const candidate = week.find((row) => row.stimulus === "longEndurance");
     const ordinaryCeiling = budget.perSessionCeilingMinutes * 60;
-    const longCeiling = budget.longSessionCeilingMinutes * 60;
+    const longCeiling = Math.min(budget.longSessionCeilingMinutes, candidate ? sessionMinutesForDate(input.goal, candidate.scheduledDate) : input.goal.maxSessionMinutes) * 60;
     const minimum = budget.minimumMinutes * 60;
     const mayHaveLong = candidate && programme?.status !== "active" && longCeiling >= ordinaryCeiling * 1.15 && longCeiling - ordinaryCeiling >= 300;
     const target = Math.min(weeklyMinutes * 60 * week.length / budget.sessionsPerWeek,
@@ -278,7 +280,7 @@ function balanceRunningWeek(workouts: PlannedWorkoutDraft[], input: GeneratePlan
       const safetyReduction = stimulus === "recovery" || input.athleteState.fatigueRisk === "high";
       const factor = safetyReduction ? .7 : phase === "taper" ? .8 : 1;
       const floor = safetyReduction ? Math.min(900, base) : minimum;
-      const seconds = Math.min(base, input.goal.maxSessionMinutes * 60, Math.max(floor, Math.floor(base * factor)));
+      const seconds = Math.min(base, sessionMinutesForDate(input.goal, row.scheduledDate) * 60, Math.max(floor, Math.floor(base * factor)));
       result[workouts.indexOf(row)] = regenerate(row, seconds, stimulus);
     }
   }
@@ -368,7 +370,9 @@ function workoutForDate(params: {
         || ["threshold", "speed"].includes(stimulus) && (nearLong || params.goal.daysPerWeekTarget < 3)) stimulus = "easyAerobic";
     if (stimulus === "threshold" && (params.goal.type === "speed" || (params.goal.targetDistanceMeters ?? Infinity) <= 10000) && Math.floor(params.index / params.goal.daysPerWeekTarget) % 2 === 1) stimulus = "speed";
   }
-  const durationMinutes = durationFor(stimulus, params.goal, params.athleteState, params.phase, modality === "run" ? params.budget : undefined);
+  const dayCap = sessionMinutesForDate(params.goal, params.date);
+  if (modality === "run" && !allowsShortRuns(params.goal) && dayCap < 25) throw new (RunningScheduleError)("daily_availability");
+  const durationMinutes = Math.min(dayCap, durationFor(stimulus, params.goal, params.athleteState, params.phase, modality === "run" ? params.budget : undefined));
   const adapter = adapterFor(modality, stimulus);
   const workout = adapter.generateWorkout({
     scheduledDate: params.date,

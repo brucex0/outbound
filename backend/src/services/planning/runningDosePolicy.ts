@@ -5,11 +5,11 @@ import { retainedIntakeBaseline } from "./intakeBaseline.js";
 
 export const RUNNING_DOSE_POLICY = "running-dose-v5";
 export class RunningScheduleError extends Error {
-  readonly code: "running_baseline_required" | "running_schedule_conflict";
-  constructor(readonly category: "session_minimum" | "frequency_capacity" | "session_capacity" | "baseline_required") {
-    super(category === "baseline_required" ? "Enter your recent weekly running time, or choose Starting out or Returning after a break."
+  readonly code: "running_baseline_required" | "running_schedule_conflict" | "daily_availability_conflict";
+  constructor(readonly category: "session_minimum" | "frequency_capacity" | "session_capacity" | "baseline_required" | "daily_availability") {
+    super(category === "daily_availability" ? "A workout does not fit the time available on that weekday. Increase that day’s limit or choose another schedule." : category === "baseline_required" ? "Enter your recent weekly running time, or choose Starting out or Returning after a break."
       : "This schedule exceeds the running time currently supported by the plan. Choose fewer running days or explicitly allow shorter sessions.");
-    this.code = category === "baseline_required" ? "running_baseline_required" : "running_schedule_conflict";
+    this.code = category === "daily_availability" ? "daily_availability_conflict" : category === "baseline_required" ? "running_baseline_required" : "running_schedule_conflict";
   }
 }
 export class ProgrammeTimelineError extends Error {
@@ -72,19 +72,23 @@ export function runningDoseBudget(goal: GeneratePlanInput["goal"], state: Athlet
   if (capacityKnown && minimumMinutes > sessionEvidence * 1.5) throw new RunningScheduleError("session_capacity");
   // Preferences alter supported growth, never a recurring percentage decay.
   const growth = goal.riskTolerance === "conservative" ? 1 : goal.riskTolerance === "stretch" ? 1.15 : 1.10;
-  const targetWeeklyMinutes = Math.min(goal.maxSessionMinutes * sessionsPerWeek,
+  const dayLimits = (goal.constraints?.weekdaySessionMinutes ?? {}) as Record<string, number>;
+  const weeklyAvailability = goal.preferredDays.length === goal.daysPerWeekTarget && goal.activities.length === 1
+    ? goal.preferredDays.reduce((sum, day) => sum + (dayLimits[day] ?? goal.maxSessionMinutes), 0) : goal.maxSessionMinutes * sessionsPerWeek;
+  const targetWeeklyMinutes = Math.min(weeklyAvailability,
     starter ? Math.max(minimumWeekly, 75) : provisional ? baselineWeeklyMinutes : capacityKnown ? Math.max(minimumWeekly, baselineWeeklyMinutes * growth) : baselineWeeklyMinutes);
   const perSessionCeilingMinutes = Math.min(goal.maxSessionMinutes,
     Math.max(minimumMinutes, starter || !capacityKnown || provisional ? sessionEvidence : sessionEvidence * growth));
   const representativeLongMinutes = observed ? run?.representativeLongMinutes ?? sessionEvidence : sessionEvidence;
-  const observedLongSessionCeilingMinutes = Math.min(goal.maxSessionMinutes, Math.max(minimumMinutes, starter || !capacityKnown || provisional ? sessionEvidence : representativeLongMinutes * growth));
+  const longAvailability = Math.max(goal.maxSessionMinutes, ...Object.values((goal.constraints?.weekdaySessionMinutes ?? {}) as Record<string, number>));
+  const observedLongSessionCeilingMinutes = Math.min(longAvailability, Math.max(minimumMinutes, starter || !capacityKnown || provisional ? sessionEvidence : representativeLongMinutes * growth));
   // A single-session capacity answer can widen a long slot, only within the
   // unchanged observed weekly budget. It is not evidence of repeated weekly dose.
   // Mixed-sport answers cannot establish specifically running capacity.
   const reportedCapacity = (observed || provisional) && !starter && !authored && goal.baselineContext === "currentlyActive"
     && goal.activities.length === 1 && baseline?.source === "self_reported"
     && baseline.recentSessionsPerWeek > 0 ? baseline.comfortableDurationMinutes : 0;
-  const longSessionCeilingMinutes = Math.min(goal.maxSessionMinutes, Math.max(observedLongSessionCeilingMinutes, reportedCapacity));
+  const longSessionCeilingMinutes = Math.min(longAvailability, Math.max(observedLongSessionCeilingMinutes, reportedCapacity));
   const reportedCapacityApplied = longSessionCeilingMinutes > observedLongSessionCeilingMinutes;
   return { basis, baselineWeeklyMinutes, targetWeeklyMinutes, perSessionCeilingMinutes, longSessionCeilingMinutes, representativeLongMinutes, minimumMinutes, sessionsPerWeek, capacityKnown,
     observedLongSessionCeilingMinutes, reportedCapacityApplied,

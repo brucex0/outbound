@@ -1,3 +1,4 @@
+import { assertSessionAvailability } from "./eventConstraints.js";
 import { raceTaperDays } from "./raceRoadmap.js";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -147,6 +148,7 @@ export async function previewPlanChange(userId: string, input: Input) {
         }
       }
     } finally { await db.$executeRawUnsafe("ROLLBACK TO SAVEPOINT plan_change_preview"); await db.$executeRawUnsafe("RELEASE SAVEPOINT plan_change_preview"); }
+    assertSessionAvailability({ ...plan.goal, constraints: after!.constraints }, after!.rows.filter((row) => row.status === "planned"));
     const command = await db.planChangeCommand.create({ data: { userId, planId: plan.id, idempotencyKey: input.idempotencyKey, requestHash, operation: change.operation, reason: input.reason ?? null,
       baseRevision, validForDate: key(today), expiresAt: new Date(now.getTime() + 15 * 60_000), before: packed(before), after: packed(after!), } });
     console.info("[planning] plan_change_preview", { operation: change.operation, result: "ready" });

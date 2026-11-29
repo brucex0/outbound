@@ -64,6 +64,8 @@ export interface CreateTrainingGoalInput {
   preferredLongSessionDay?: string | null;
   daysPerWeekTarget?: number;
   maxSessionMinutes?: number;
+  weekdaySessionMinutes?: Record<string, number>;
+  enduranceContext?: import("./eventConstraints.js").EnduranceContext;
   riskTolerance?: "conservative" | "balanced" | "stretch";
   primaryMotivation?: PrimaryMotivation;
   preferredRunGoalType?: RunGoalType;

@@ -1,3 +1,4 @@
+import { assertSessionAvailability } from "./eventConstraints.js";
 import { normalizeStepTarget } from "./stepTargets.js";
 import { raceTaperDays } from "./raceRoadmap.js";
 import { planDateExcluded, applyPlanAvailability } from "./planAvailability.js";
@@ -24,7 +25,7 @@ export async function createPlanVersionWithWorkouts(
   // on a date already completed/skipped in any version of this plan.
   const effectiveFrom = input.effectiveFrom ?? new Date();
   const today = accountDateLabel(effectiveFrom, await accountTimeZone(input.userId, undefined, tx));
-  const activePlan = await tx.trainingPlan.findUniqueOrThrow({ where: { id: input.planId }, select: { goal: { select: { constraints: true, targetDate: true, activities: true, targetDistanceMeters: true } } } });
+  const activePlan = await tx.trainingPlan.findUniqueOrThrow({ where: { id: input.planId }, select: { goal: { select: { constraints: true, maxSessionMinutes: true, targetDate: true, activities: true, targetDistanceMeters: true } } } });
   const protectedWorkouts = await tx.plannedWorkout.findMany({
     where: { userId: input.userId, planVersion: { planId: input.planId }, status: { in: ["completed", "skipped"] } },
     select: { scheduledDate: true, prescription: true },
@@ -32,8 +33,9 @@ export async function createPlanVersionWithWorkouts(
   const edited = await tx.plannedWorkout.findMany({
     where: { userId: input.userId, planVersion: { planId: input.planId }, status: "planned", scheduledDate: { gte: today },
       OR: [{ edits: { some: { operation: { not: "skip" } } } }, { prescription: { path: ["source"], equals: "explicitWorkoutChange" } }, { prescription: { path: ["planAdjustmentPinned"], equals: true } }] },
-    select: { id: true, scheduledDate: true, prescription: true },
+    select: { id: true, scheduledDate: true, durationSeconds: true, prescription: true },
   });
+  assertSessionAvailability(activePlan.goal, edited);
   const protectedDays = new Set([...protectedWorkouts, ...edited].map(workoutSlotKey));
   for (const row of [...protectedWorkouts, ...edited]) {
     const dates = (row.prescription as Record<string, unknown>)?.planAdjustmentReservedDates;
@@ -55,7 +57,9 @@ export async function createPlanVersionWithWorkouts(
     },
   });
 
-  for (const workout of applyPlanAvailability(activePlan.goal.constraints, input.workouts, activePlan.goal.targetDate, raceTaperDays(activePlan.goal))) {
+  const availableWorkouts = applyPlanAvailability(activePlan.goal.constraints, input.workouts, activePlan.goal.targetDate, raceTaperDays(activePlan.goal));
+  assertSessionAvailability(activePlan.goal, availableWorkouts);
+  for (const workout of availableWorkouts) {
     if (protectedDays.has(workoutSlotKey(workout)) || planDateExcluded(activePlan.goal.constraints, workout.scheduledDate)) continue;
     await tx.plannedWorkout.create({
       data: {

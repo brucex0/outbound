@@ -7,7 +7,7 @@ export const intakeBaselineSchema = z.object({
   recentWeeklyRunMinutes: z.number().int().min(1).max(6000).optional(),
   source: z.enum(["self_reported", "recent_activities"]),
 }).strict().refine((value) => value.source !== "self_reported"
-  || value.comfortableDurationMinutes >= 10 && value.comfortableDurationMinutes <= 180);
+  || value.comfortableDurationMinutes >= 10 && value.comfortableDurationMinutes <= 1440);
 
 export type IntakeBaseline = z.infer<typeof intakeBaselineSchema>;
 

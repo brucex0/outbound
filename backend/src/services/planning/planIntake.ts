@@ -30,7 +30,7 @@ export const planIntakeInterpretSchema = z.object({
     targetTimeSeconds: z.number().int().positive().nullable().optional(),
     reviewHorizonWeeks: z.number().int().min(4).max(12).nullable().optional(),
     sessionsPerWeek: z.number().int().min(1).max(6).nullable().optional(),
-    maxSessionMinutes: z.number().int().min(10).max(180).nullable().optional(),
+    maxSessionMinutes: z.number().int().min(10).max(1440).nullable().optional(),
   }).strict(),
 }).strict();
 
@@ -90,7 +90,7 @@ export async function getPlanIntakeContext(
     prisma.trainingPlan.findFirst({
       where: { userId, status: "active" },
       orderBy: { createdAt: "desc" },
-      select: { goal: { select: { preferredDays: true, daysPerWeekTarget: true, maxSessionMinutes: true } } },
+      select: { goal: { select: { constraints: true, preferredDays: true, daysPerWeekTarget: true, maxSessionMinutes: true } } },
     }),
   ]);
   const recent = activityHistory.filter((item) => item.startedAt >= twentyEightDaysAgo && supportedActivity(item.type));
@@ -175,6 +175,7 @@ export async function getPlanIntakeContext(
       preferredDays: activePlan.goal.preferredDays,
       sessionsPerWeek: activePlan.goal.daysPerWeekTarget,
       maxSessionMinutes: activePlan.goal.maxSessionMinutes,
+      weekdaySessionMinutes: (activePlan.goal.constraints as Record<string, unknown>).weekdaySessionMinutes ?? {},
       requiresConfirmation: true,
     } : null,
     requiredBodyFields: ["birthDate", "sexAtBirth", "weightKilograms"],
@@ -372,10 +373,10 @@ function preferredDaysFor(
 }
 
 function suggestedSessionCap(durations: number[], previousCap?: number | null) {
-  if (durations.length === 0) return clamp(previousCap ?? 30, 10, 120);
+  if (durations.length === 0) return clamp(previousCap ?? 30, 10, 1440);
   const sorted = [...durations].sort((a, b) => a - b);
   const upperTypical = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.75))];
-  return clamp(Math.round(upperTypical / 5) * 5, 10, 120);
+  return clamp(Math.round(upperTypical / 5) * 5, 10, 1440);
 }
 
 function safeTimeZoneIdentifier(value?: string | null) {

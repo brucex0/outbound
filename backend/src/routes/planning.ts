@@ -1,3 +1,4 @@
+import { weekdaySessionMinutesSchema, enduranceContextSchema } from "../services/planning/eventConstraints.js";
 import { planChangeContext, previewPlanChange, applyPlanChange, planChangeSchema, planChangeApplySchema, PlanChangeError } from "../services/planning/planChanges.js";
 import { recoveryChangeMessage } from "../services/personalization/workoutAdjustmentPolicy.js";
 import { intakeBaselineSchema } from "../services/planning/intakeBaseline.js";
@@ -40,10 +41,10 @@ import { applyWorkoutEdit, workoutEditApplySchema, WorkoutEditError } from "../s
 const router = new Hono<AppEnv>();
 
 async function planChangeFailure(c: Context<AppEnv>, operation: string, error: unknown) {
-  const status = error instanceof PlanChangeError ? error.status : 500;
-  const code = error instanceof PlanChangeError ? error.code : "plan_change_failed";
+  const status = error instanceof RunningScheduleError ? 422 : error instanceof PlanChangeError ? error.status : 500;
+  const code = error instanceof RunningScheduleError ? error.code : error instanceof PlanChangeError ? error.code : "plan_change_failed";
   console.error("[planning] plan_change_failed", { operation, status, category: code, errorType: error instanceof Error ? error.name : "unknown" });
-  return c.json({ error: "The plan change could not be confirmed. Review the preview and try again.", code }, status);
+  return c.json({ error: error instanceof RunningScheduleError ? error.message : "The plan change could not be confirmed. Review the preview and try again.", code }, status);
 }
 router.get("/plan-changes/context", async (c) => {
   const user = await requirePlanningUser(c); if (user instanceof Response) return user;
@@ -88,10 +89,10 @@ const goalSchema = z.object({
   activities: z.array(activitySchema).min(1).max(3),
   baselineContext: z.enum(["startingOut", "currentlyActive", "returningAfterBreak"]).optional(),
   targetDate: z.string().optional().nullable(),
-  targetDistanceMeters: z.number().positive().optional().nullable(),
+  targetDistanceMeters: z.number().finite().positive().max(2_000_000).optional().nullable(),
   targetEventName: z.string().max(120).optional().nullable(),
   eventIntent: z.enum(["finish", "perform", "targetTime"]).optional().nullable(),
-  targetTimeSeconds: z.number().int().positive().optional().nullable(),
+  targetTimeSeconds: z.number().int().positive().max(2592000).optional().nullable(),
   reviewHorizonWeeks: z.union([z.literal(4), z.literal(8), z.literal(12)]).optional().nullable(),
   successSignal: z.string().trim().max(120).optional().nullable(),
   goalDescription: z.string().trim().max(500).optional().nullable(),
@@ -100,7 +101,9 @@ const goalSchema = z.object({
   preferredDays: z.array(z.string().min(1).max(16)).optional(),
   preferredLongSessionDay: z.string().min(1).max(16).optional().nullable(),
   daysPerWeekTarget: z.number().int().min(1).max(6).optional(),
-  maxSessionMinutes: z.number().int().min(10).max(180).optional(),
+  weekdaySessionMinutes: weekdaySessionMinutesSchema.optional(),
+  enduranceContext: enduranceContextSchema.optional(),
+  maxSessionMinutes: z.number().int().min(10).max(1440).optional(),
   riskTolerance: z.enum(["conservative", "balanced", "stretch"]).optional(),
   primaryMotivation: z.enum(["generalFitness", "consistency", "performance", "weightLoss", "weightMaintenance"]).optional(),
   preferredRunGoalType: z.enum(["time", "distance", "calories"]).optional(),
@@ -210,13 +213,16 @@ router.post("/intake/interpret", zValidator("json", planIntakeInterpretSchema), 
 
 const raceGoalUpdateSchema = z.object({
   targetDate: z.string().date().refine((value) => new Date(value) >= new Date(new Date().toISOString().slice(0, 10)), "Choose today or a future event date."),
-  targetDistanceMeters: z.number().positive().max(500_000),
+  targetDistanceMeters: z.number().finite().positive().max(2_000_000),
   eventIntent: z.enum(["finish", "perform", "targetTime"]),
-  targetTimeSeconds: z.number().int().positive().nullable().optional(),
+  targetTimeSeconds: z.number().int().positive().max(2592000).nullable().optional(),
   daysPerWeekTarget: z.number().int().min(1).max(6),
-  maxSessionMinutes: z.number().int().min(10).max(180),
+  weekdaySessionMinutes: weekdaySessionMinutesSchema.optional(),
+  enduranceContext: enduranceContextSchema.optional(),
+  maxSessionMinutes: z.number().int().min(10).max(1440),
   shortRunSessions: z.boolean(),
   optionalMobility: z.boolean(),
+  preferredDays: z.array(z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])).max(6).optional(),
 }).refine((input) => input.eventIntent !== "targetTime" || Boolean(input.targetTimeSeconds), "A target time is required.")
 ;
 
