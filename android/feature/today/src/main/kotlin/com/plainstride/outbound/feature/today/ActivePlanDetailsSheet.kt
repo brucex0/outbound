@@ -311,7 +311,7 @@ private fun PlanDetailsAction(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = PlainstrideButtonDefaults.MinimumTouchTarget),
+        modifier = modifier.then(PlainstrideButtonDefaults.CompactModifier),
         contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface),
     ) {

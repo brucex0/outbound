@@ -143,7 +143,7 @@ private fun FeedbackCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun FeedbackChoiceButton(label: String, isSelected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = PlainstrideButtonDefaults.MinimumTouchTarget).semantics { selected = isSelected }, shape = RoundedCornerShape(8.dp), contentPadding = PlainstrideButtonDefaults.CompactContentPadding, colors = ButtonDefaults.outlinedButtonColors(
+    OutlinedButton(onClick = onClick, modifier = modifier.then(PlainstrideButtonDefaults.CompactModifier).semantics { selected = isSelected }, shape = RoundedCornerShape(8.dp), contentPadding = PlainstrideButtonDefaults.CompactContentPadding, colors = ButtonDefaults.outlinedButtonColors(
         containerColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else MaterialTheme.colorScheme.surfaceContainer,
         contentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
     )) { Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }

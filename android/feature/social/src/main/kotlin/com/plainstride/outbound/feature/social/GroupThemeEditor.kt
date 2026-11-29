@@ -174,7 +174,7 @@ internal fun GroupThemeEditor(group: GroupSummary, close: () -> Unit, save: (Gro
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     listOf(2, 3, 4, 5).forEach { value ->
                                         val label = stringResource(R.string.group_commitment_count, value)
-                                        OutlinedButton({ target = value }, Modifier.heightIn(min = PlainstrideButtonDefaults.MinimumTouchTarget).semantics { contentDescription = label; selected = target == value }, enabled = !saving, contentPadding = PlainstrideButtonDefaults.CompactContentPadding, colors = ButtonDefaults.outlinedButtonColors(contentColor = if (target == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)) { Text(value.toString()) }
+                                        OutlinedButton({ target = value }, Modifier.then(PlainstrideButtonDefaults.CompactModifier).semantics { contentDescription = label; selected = target == value }, enabled = !saving, contentPadding = PlainstrideButtonDefaults.CompactContentPadding, colors = ButtonDefaults.outlinedButtonColors(contentColor = if (target == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)) { Text(value.toString()) }
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {

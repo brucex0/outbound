@@ -281,7 +281,7 @@ fun ProgressScreen(
 @Composable private fun <T> ChoiceMenu(value: String, options: List<T>, title: @Composable (T) -> String, onSelect: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box {
-        OutlinedButton(onClick = { expanded = true }, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(value, style = MaterialTheme.typography.labelSmall) }
+        OutlinedButton(onClick = { expanded = true }, modifier = PlainstrideButtonDefaults.CompactModifier, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(value, style = MaterialTheme.typography.labelSmall) }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option -> DropdownMenuItem(text = { Text(title(option)) }, onClick = { onSelect(option); expanded = false }) }
         }

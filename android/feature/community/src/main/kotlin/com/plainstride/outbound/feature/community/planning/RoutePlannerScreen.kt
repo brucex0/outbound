@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -36,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -160,7 +158,7 @@ import javax.inject.Inject
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val summaryMaxHeight = maxOf(80.dp, maxHeight * .28f)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
                 IconButton(onClick = ::cancel, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
                 FlowRow(
                     Modifier.weight(1f),
@@ -175,7 +173,7 @@ import javax.inject.Inject
                         OutlinedButton(
                             onClick = { distanceDraft = state.targetDistanceM?.let { String.format(java.util.Locale.US, "%.1f", it / divisor) }.orEmpty(); distanceOriginalText = distanceDraft; distanceSheet = true },
                             enabled = !state.accepting,
-                            modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp),
+                            modifier = Modifier.weight(1f, fill = false).then(PlainstrideButtonDefaults.CompactModifier),
                             contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
                         ) {
                             Text(state.targetDistanceM?.let { routeDistance(it, metric, 1) } ?: stringResource(R.string.planner_distance))
@@ -184,14 +182,24 @@ import javax.inject.Inject
                     }
                 }
             }
-            OutlinedTextField(query, { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).onFocusChanged { searchFocused = it.isFocused }, singleLine = true,
+            SearchBarDefaults.InputField(
+                query = query,
+                onQueryChange = { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) },
+                onSearch = { focusManager.clearFocus(); searchingVia = false; session.search(it) },
+                // Keep the native rounded input filled even if Material's input-only defaults change.
+                colors = SearchBarDefaults.inputFieldColors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+                // Expansion is represented by the existing inline suggestions, never a map overlay.
+                expanded = searchFocused,
+                onExpandedChange = {},
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).onFocusChanged { searchFocused = it.isFocused },
                 placeholder = { Text(state.start?.name ?: stringResource(if (state.start == null) R.string.planner_choose_start else R.string.planner_map_point)) },
-                leadingIcon = { IconButton(onClick = { searchingVia = false; session.search(query) }) { Icon(Icons.Outlined.Search, stringResource(R.string.planner_search)) } },
+                leadingIcon = { IconButton(onClick = { searchingVia = false; session.search(query) }, enabled = !state.accepting) { Icon(Icons.Outlined.Search, stringResource(R.string.planner_search)) } },
                 trailingIcon = { IconButton(onClick = ::myLocation, enabled = !state.accepting) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.planner_current)) } },
                 enabled = !state.accepting,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); searchingVia = false; session.search(query) }),
             )
             if (searchFocused && query.isNotBlank() && searchingVia == null) Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -250,7 +258,7 @@ import javax.inject.Inject
                     if (state.locationUnavailable) Text(stringResource(R.string.planner_location_unavailable), style = MaterialTheme.typography.bodySmall)
                     if (state.generationUnavailable && highlighted == null) Text(stringResource(if (state.rateLimited) R.string.planner_rate_limited else R.string.planner_generation_unavailable), style = MaterialTheme.typography.bodySmall)
                     val moreAction: @Composable () -> Unit = {
-                        OutlinedButton(onClick = { if (state.start == null) { searchingVia = false; query = "" } else session.generate() }, enabled = !state.busy && !state.locating && !state.accepting && !state.choosingStart && state.activity != PlannerActivity.CYCLING && !(state.hybridEnabled && state.completed && state.continuationExhausted), contentPadding = PlainstrideButtonDefaults.CompactContentPadding) {
+                        OutlinedButton(modifier = PlainstrideButtonDefaults.CompactModifier, onClick = { if (state.start == null) { searchingVia = false; query = "" } else session.generate() }, enabled = !state.busy && !state.locating && !state.accepting && !state.choosingStart && state.activity != PlannerActivity.CYCLING && !(state.hybridEnabled && state.completed && state.continuationExhausted), contentPadding = PlainstrideButtonDefaults.CompactContentPadding) {
                             Text(stringResource(if (highlighted == null) R.string.planner_retry else R.string.planner_more))
                         }
                     }
@@ -265,7 +273,7 @@ import javax.inject.Inject
                             }
                         },
                         use = {
-                            Button(modifier = Modifier.semantics { contentDescription = context.getString(R.string.planner_use_route) }, onClick = { session.accept(onAccepted, highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.planner_use)) }
+                            Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(R.string.planner_use_route) }, onClick = { session.accept(onAccepted, highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.planner_use)) }
                         },
                     )
                     if (highlighted != null) HorizontalPager(pagerState, modifier = Modifier.heightIn(max = summaryMaxHeight), userScrollEnabled = !state.accepting) { page ->
