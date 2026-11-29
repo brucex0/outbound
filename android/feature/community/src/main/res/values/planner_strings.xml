@@ -1,5 +1,6 @@
 <resources>
     <string name="planner_title">Find a route</string>
+    <string name="planner_header_title">Find route</string>
     <string name="planner_back">Back</string>
     <string name="planner_start">Start</string>
     <string name="planner_choose_start">Choose a start point</string>

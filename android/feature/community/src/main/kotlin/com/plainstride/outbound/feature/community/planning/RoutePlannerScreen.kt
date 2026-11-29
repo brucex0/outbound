@@ -158,31 +158,39 @@ import javax.inject.Inject
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val summaryMaxHeight = maxOf(80.dp, maxHeight * .28f)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.Top) {
                 IconButton(onClick = ::cancel, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
-                Text(stringResource(R.string.planner_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            }
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                val startControl: @Composable (Modifier) -> Unit = { modifier ->
-                    OutlinedTextField(query, { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) },
-                        modifier = modifier.onFocusChanged { searchFocused = it.isFocused }, singleLine = true,
-                        placeholder = { Text(state.start?.name ?: stringResource(if (state.start == null) R.string.planner_choose_start else R.string.planner_map_point)) },
-                        leadingIcon = { IconButton(onClick = { searchingVia = false; session.search(query) }) { Icon(Icons.Outlined.Search, stringResource(R.string.planner_search)) } },
-                        trailingIcon = { IconButton(onClick = ::myLocation, enabled = !state.accepting) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.planner_current)) } },
-                        enabled = !state.accepting,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); searchingVia = false; session.search(query) }),
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        stringResource(R.string.planner_header_title),
+                        Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically),
+                        style = MaterialTheme.typography.titleLarge,
                     )
-                }
-                val controls: @Composable () -> Unit = {
-                    OutlinedButton(onClick = { distanceDraft = state.targetDistanceM?.let { String.format(java.util.Locale.US, "%.1f", it / divisor) }.orEmpty(); distanceOriginalText = distanceDraft; distanceSheet = true }, enabled = !state.accepting) {
-                        Text(state.targetDistanceM?.let { routeDistance(it, metric, 1) } ?: stringResource(R.string.planner_distance))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = { distanceDraft = state.targetDistanceM?.let { String.format(java.util.Locale.US, "%.1f", it / divisor) }.orEmpty(); distanceOriginalText = distanceDraft; distanceSheet = true },
+                            enabled = !state.accepting,
+                            modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp),
+                            contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
+                        ) {
+                            Text(state.targetDistanceM?.let { routeDistance(it, metric, 1) } ?: stringResource(R.string.planner_distance))
+                        }
+                        IconButton(onClick = { climbingDraft = state.lessClimbing; shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
                     }
-                    IconButton(onClick = { climbingDraft = state.lessClimbing; shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
                 }
-                if (maxWidth < 380.dp || density.fontScale > 1.2f) Column { startControl(Modifier.fillMaxWidth()); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { controls() } }
-                else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { startControl(Modifier.weight(1f)); controls() }
             }
+            OutlinedTextField(query, { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).onFocusChanged { searchFocused = it.isFocused }, singleLine = true,
+                placeholder = { Text(state.start?.name ?: stringResource(if (state.start == null) R.string.planner_choose_start else R.string.planner_map_point)) },
+                leadingIcon = { IconButton(onClick = { searchingVia = false; session.search(query) }) { Icon(Icons.Outlined.Search, stringResource(R.string.planner_search)) } },
+                trailingIcon = { IconButton(onClick = ::myLocation, enabled = !state.accepting) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.planner_current)) } },
+                enabled = !state.accepting,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); searchingVia = false; session.search(query) }),
+            )
             if (searchFocused && query.isNotBlank() && searchingVia == null) Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if (state.searchEmpty) Text(stringResource(R.string.planner_no_places))

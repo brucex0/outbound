@@ -64,6 +64,7 @@ Open when changing loop generation, its provider, or the full-screen iOS planner
 - `StableSheetPresenter` owns the full-screen hosting root. Focused sheets open only from their explicit controls; they remain stable while location, routes and parks load. Parent/store/theme publications do not replace that root or restart GPS. A child `onDisappear` is not cancellation. Explicit Back, actual dismissal and account-boundary changes cancel the session and reject stale callbacks; account observation survives removal of the original scene content until dismissal finishes.
 - Candidate geometry changes fit the comparison camera to the actual route bounds. Summaries and polyline rendering still require visual verification; candidate existence alone does not establish a visible route.
 - Initial implementation checks covered backend TypeScript build, iOS device compile, design-system checker and scoped diff. Provider activation has separate bounded live evidence below. Map interactions, VoiceOver, large text and language/theme rendering still require device verification; no test suite or simulator execution ran.
+- Android keeps Back, the compact “Find route” title, target-distance pill and Route options in the header, with the full-width start search below. Distance/options reflow together below the title when width, font scaling or translated text needs more room; native targets and existing editor/apply analytics remain unchanged.
 
 ## Dependency and ownership map
 
