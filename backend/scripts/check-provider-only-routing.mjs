@@ -42,7 +42,7 @@ try {
   assert.ok(routes.length>0);
   for(const r of routes){assert.equal(r.quality.coverage,'unknown');assert.equal(r.quality.mappedCrossings,undefined);assert.equal(r.quality.trailRouterGreenScore,.9);assert.equal(r.quality.pathFraction,.8);}
   const geometry=loop().points;
-  const via={...request,via:geometry[40]};
+  const via={...request,waypoints:[geometry[40]]};
   tr=0;ors=0;
   await generateLoops(via,new HybridProvider(new RoutingTransport(signal),[{name:'trailrouter',generate:async()=>{tr++;return loop();}},{name:'ors',generate:async()=>{ors++;return loop();}}]),signal);
   assert.equal(tr,0,'required-place shaping remains ORS-owned');assert.ok(ors>0);

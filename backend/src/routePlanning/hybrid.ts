@@ -13,14 +13,14 @@ export class HybridProvider implements RoutingProvider {
   async generate(request:GenerateLoop,attempt:number,signal:AbortSignal):Promise<CanonicalRoute|null>{return(await this.generateBatch(request,attempt,signal))[0]??null;}
   async generateBatch(request:GenerateLoop,_attempt:number,signal:AbortSignal):Promise<CanonicalRoute[]>{
     let canonical:CanonicalRoute[]=[];
-    if(!this.discovered&&enrichmentEnabled()){
+    if(!this.discovered&&enrichmentEnabled()&&!request.waypoints?.length){
       this.discovered=true;
       try{this.trails=await nearbyTrails(request.start,signal,this.transport,2);canonical=this.trails;}
       catch(error){if(this.transport.callerCancelled)throw error;console.error("route_planning discovery_unavailable",{category:error instanceof RoutingProviderError?error.category:"configuration"});}
     }
     if(!this.transport.available)return canonical;
     // Leave fallback calls after the initial two batch searches. Required-place requests use verified ORS shaping.
-    const eligible=this.providers.filter(p=>!this.disabled.has(p.name??"")&&(!request.via||p.name==="ors"));
+    const eligible=this.providers.filter(p=>!this.disabled.has(p.name??"")&&(!request.waypoints?.length||p.name==="ors"));
     if(!eligible.length)return canonical;
     const source=eligible.find(p=>(this.attempts.get(p.name??"")??0)<(p.name==="trailrouter"?2:6))??eligible.at(-1)!;
     const name=source.name??"provider",attempt=this.attempts.get(name)??0;this.attempts.set(name,attempt+1);

@@ -14,13 +14,15 @@ import { osmNetwork } from "../routePlanning/osmNetwork.js";
 import { lineDistance } from "../routePlanning/domain.js";
 import { generateLoops } from "../routePlanning/generateLoops.js";
 const coordinate = z.object({ latitude: z.number().finite().min(-85).max(85), longitude: z.number().finite().min(-180).max(180) }).strict();
-const schema = z.object({ start: coordinate, via: coordinate.optional(), targetDistanceM: z.number().finite().min(1000).max(50000), activityType: z.enum(["running", "walking", "hiking", "cycling"]), variationSeed: z.number().int().min(0).max(1000000).optional(), preference: z.enum(["balanced", "less_climbing"]).optional(), shape: z.enum(["loop", "outback_allowed"]).optional(), pageToken:z.string().uuid().optional() }).strict();
+const schema = z.object({ start: coordinate, via: coordinate.optional(), waypoints: z.array(coordinate).max(5).optional(), targetDistanceM: z.number().finite().min(1000).max(50000), activityType: z.enum(["running", "walking", "hiking", "cycling"]), variationSeed: z.number().int().min(0).max(1000000).optional(), preference: z.enum(["balanced", "less_climbing"]).optional(), shape: z.enum(["loop", "outback_allowed"]).optional(), pageToken:z.string().uuid().optional() }).strict().refine(value => !(value.via && value.waypoints), { message: "Use waypoints or via, not both." });
 const router = new Hono<AppEnv>();
 router.get("/capabilities",async c=>{if(!await getAuthenticatedAppUser(c))return c.json({error:"Authentication is required."},401);return c.json({hybridEnabled:process.env.ROUTE_HYBRID_ENABLED==="true",enrichmentEnabled:enrichmentEnabled(),policyVersion:routePolicy()});});
 router.post("/generate", bodyLimit({ maxSize: 2048 }), rateLimit({ name: "route-generation", limit: 3, windowMs: 60000, key: "identity" }), zValidator("json", schema), async c => {
   const user=await getAuthenticatedAppUser(c);
   if (!user) return c.json({ error: "Authentication is required." }, 401);
-  const request = c.req.valid("json");
+  // Legacy single-via requests from released clients normalize at the boundary.
+  const { via, ...input } = c.req.valid("json");
+  const request = { ...input, waypoints: input.waypoints ?? (via ? [via] : []) };
   if (request.activityType === "cycling") return c.json({ code: "route_planning_unavailable", error: "Route planning is unavailable for this activity." }, 503);
   try {
     const deadline=Date.now()+25000;

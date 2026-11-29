@@ -7,7 +7,7 @@ export class TrailRouter implements RoutingProvider {
   async generate(request: GenerateLoop, attempt: number, signal: AbortSignal): Promise<CanonicalRoute|null> { return (await this.generateBatch(request,attempt,signal))[0]??null; }
   async generateBatch(request: GenerateLoop, attempt: number, _signal: AbortSignal): Promise<CanonicalRoute[]> {
     // Experimental round trips do not honor explicit waypoints. ORS owns via requests.
-    if(request.via) return [];
+    if(request.waypoints?.length) return [];
     const url=new URL(`${this.base.replace(/\/$/,"")}/ors/experimentalroutes`);
     Object.entries({coordinates:`${request.start.longitude},${request.start.latitude}`,roundtrip:"true",target_distance:String(request.targetDistanceM),green_preference:attempt%2===0?"0.8":"1",hills_preference:request.preference==="less_climbing"?"-1":"0",avoid_repetition:String(request.shape!=="outback_allowed"),route_count:"10",instructions:"true",output:"json"}).forEach(([k,v])=>url.searchParams.set(k,v));
     const payload=await providerJSON(await this.transport.fetch(url));

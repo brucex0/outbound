@@ -21,7 +21,7 @@ class FilePageStore implements RoutePageStore {
 }
 let defaultStore:RoutePageStore|undefined;
 function store():RoutePageStore{return defaultStore??=(process.env.ROUTE_PAGE_STORE_DIR?new FilePageStore(process.env.ROUTE_PAGE_STORE_DIR):new FirestorePageStore());}
-function intent(request:GenerateLoop):string{return createHash("sha256").update(JSON.stringify({start:request.start,via:request.via,targetDistanceM:request.targetDistanceM,activityType:request.activityType,preference:request.preference??"balanced",shape:request.shape??"loop",policy:routePolicy()})).digest("hex");}
+function intent(request:GenerateLoop):string{return createHash("sha256").update(JSON.stringify({start:request.start,waypoints:request.waypoints??[],targetDistanceM:request.targetDistanceM,activityType:request.activityType,preference:request.preference??"balanced",shape:request.shape??"loop",policy:routePolicy()})).digest("hex");}
 export async function routePage(owner:string,request:GenerateLoop,candidates?:Candidate[],storage?:RoutePageStore,signal?:AbortSignal,deadline=Date.now()+25000):Promise<{candidates:Candidate[];nextPageToken?:string}|null>{
   const bounded=async<T>(operation:Promise<T>):Promise<T>=>{
     const remaining=Math.min(1000,deadline-Date.now());if(remaining<=0)throw new RoutingProviderError("timeout");if(signal?.aborted)throw new RouteGenerationCancelled();

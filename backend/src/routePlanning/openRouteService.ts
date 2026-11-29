@@ -16,7 +16,11 @@ export class OpenRouteService implements RoutingProvider {
     let options: object = { round_trip: { length: this.proposedLength ?? request.targetDistanceM, points: 3, seed: ((request.variationSeed ?? 0) + this.seedOffset) % 1000000 + 1 } };
     // A required place already beside the start needs a normal loop, not two
     // degenerate out-and-back spokes. Canonical via validation still applies.
-    const via = request.via && distance(request.start, request.via) > 50 ? request.via : undefined;
+    // Collapse consecutive coincident vendor anchors; preserve canonical intent.
+    const waypoints = (request.waypoints ?? []).filter((point,index,all) => index === 0 || distance(point,all[index-1]) > 1);
+    const nearStartOnly = waypoints.every(point => distance(point,request.start) <= 50);
+    const via = waypoints.length === 1 && distance(request.start, waypoints[0]) > 50 ? waypoints[0] : undefined;
+    const multi = waypoints.length > 1 && !nearStartOnly;
     if (via) {
       // Allocate the fixed start↔via baseline before shaping the remaining
       // length. Opposite sides give outbound and return legs distinct corridors.
@@ -38,6 +42,27 @@ export class OpenRouteService implements RoutingProvider {
       const reverse = ((request.variationSeed ?? 0) + this.viaVariant) % 2 === 0 ? 1 : -1;
       coordinates = [pair(request.start), pair(offset(reverse)), pair(via), pair(offset(-reverse)), pair(request.start)]; options = {};
     }
+    if (multi) {
+      // All required anchors stay in user order. Shape only the longest leg;
+      // correction changes the provider proposal, never target or acceptance.
+      const anchors = [request.start, ...waypoints, request.start].filter((point,index,all) => index === 0 || distance(point,all[index-1]) > 1);
+      const lengths = anchors.slice(1).map((p,i) => distance(anchors[i],p));
+      const baseline = lengths.reduce((sum,value) => sum+value,0);
+      const rankedLegs=lengths.map((length,index)=>({length,index})).sort((a,b)=>b.length-a.length);
+      const leg = rankedLegs[this.viaVariant % rankedLegs.length].index;
+      const a=anchors[leg], b=anchors[leg+1], length=lengths[leg];
+      const proposal=this.viaPerimeter??request.targetDistanceM;
+      const extra=Math.max(0,proposal-baseline);
+      const height=Math.sqrt(Math.max(0,((length+extra)/2)**2-(length/2)**2));
+      const bearing=Math.atan2((((b.longitude-a.longitude+540)%360)-180)*Math.cos(a.latitude*Math.PI/180),b.latitude-a.latitude);
+      const side=((request.variationSeed??0)+this.viaVariant)%2===0?1:-1;
+      const north=length/2*Math.cos(bearing)-side*height*Math.sin(bearing);
+      const east=length/2*Math.sin(bearing)+side*height*Math.cos(bearing);
+      const shaping={latitude:Math.max(-85,Math.min(85,a.latitude+north/111320)),longitude:((a.longitude+east/(111320*Math.max(.1,Math.cos(a.latitude*Math.PI/180)))+540)%360)-180};
+      const routed=[...anchors];
+      if(height>25)routed.splice(leg+1,0,shaping);
+      coordinates=routed.map(pair); options={};
+    }
     let response: Response;
     try {
       response = await (this.transport?.fetch.bind(this.transport) ?? fetch)(`${this.base.replace(/\/$/, "")}/v2/directions/${profile}/geojson`, {
@@ -57,7 +82,7 @@ export class OpenRouteService implements RoutingProvider {
       if (response.status === 400 || response.status === 404) {
         const body = await providerJSON(response,true).catch(() => null) as { error?: { code?: number } } | null;
         if (body?.error?.code === 2009 || body?.error?.code === 2010) {
-          if (via) this.advanceVia(); else this.advanceSeed();
+          if (via || multi) this.advanceVia(); else this.advanceSeed();
           return null;
         }
       }
@@ -72,18 +97,19 @@ export class OpenRouteService implements RoutingProvider {
       return { longitude: p[0] as number, latitude: p[1] as number, ...(Number.isFinite(p[2]) ? { altitude: p[2] as number } : {}) };
     });
     const distanceM = points.slice(1).reduce((sum, point, i) => sum + distance(points[i], point), 0);
-    if (via && distanceM > 0) {
+    if ((via || multi) && distanceM > 0) {
       this.viaCalls++;
       if (Math.abs(distanceM / request.targetDistanceM - 1) > 0.1 && this.viaCalls < 2) {
         // Retry this shape immediately, deriving width from corrected perimeter
         // only after allowing for the baseline that cannot shrink.
-        const baseline = 2 * distance(request.start, via);
+        const anchors = [request.start,...waypoints,request.start];
+        const baseline = anchors.slice(1).reduce((sum,p,i)=>sum+distance(anchors[i],p),0);
         const proposed = this.viaPerimeter ?? request.targetDistanceM;
         this.viaPerimeter = Math.max(baseline, Math.min(request.targetDistanceM * 1.5,
           proposed * request.targetDistanceM / distanceM));
       } else this.advanceVia();
     }
-    if (!via) {
+    if (!via && !multi) {
       this.seedCalls++;
       if (distanceM > 0 && Math.abs(distanceM / request.targetDistanceM - 1) > 0.1 && this.seedCalls < 2) {
         // Correct the provider proposal, never the acceptance target or geometry.

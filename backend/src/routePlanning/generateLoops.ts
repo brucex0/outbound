@@ -1,6 +1,6 @@
 import { enrichmentEnabled, providerQuality } from "./enrichment.js";
 import { randomUUID } from "node:crypto";
-import { RouteGenerationCancelled, RoutingProviderError, distance, lineDistance, segmentDistance, validGeometry, type RouteQuality, type CanonicalRoute, type Candidate, type GenerateLoop, type RoutingProvider } from "./domain.js";
+import { RouteGenerationCancelled, RoutingProviderError, distance, lineDistance, visitsWaypointsInOrder, validGeometry, type RouteQuality, type CanonicalRoute, type Candidate, type GenerateLoop, type RoutingProvider } from "./domain.js";
 import { osmNetwork } from "./osmNetwork.js";
 // Resample at metric intervals before corridor comparison so provider vertex
 // density cannot change duplication or backtracking decisions.
@@ -26,7 +26,8 @@ export async function generateLoops(request: GenerateLoop, provider: RoutingProv
   const counts={calls:0,rejected:0,providerFailures:0};
   try {
     if(signal.aborted&&budget.reason===signal.reason)throw new RouteGenerationCancelled();
-    if(request.via&&2*distance(request.start,request.via)>request.targetDistanceM*1.1)return [];
+    const anchors=[request.start,...request.waypoints??[],request.start];
+    if(lineDistance(anchors)-200*(request.waypoints?.length??0)-100>request.targetDistanceM*1.1)return [];
     for(let attempt=0;attempt<6&&!budget.aborted&&accepted.length<limit;attempt++){
       let results;counts.calls++;
       try { results=provider.generateBatch?await provider.generateBatch(request,attempt,budget):[await provider.generate(request,attempt,budget)].filter((x):x is NonNullable<typeof x>=>!!x); }
@@ -34,7 +35,7 @@ export async function generateLoops(request: GenerateLoop, provider: RoutingProv
       for(const result of results){
         if(!validGeometry(result.points)){counts.rejected++;continue;}
         const distanceM=lineDistance(result.points),first=result.points[0],last=result.points.at(-1)!,snapped=result.snappedStart??first;
-        if(Math.abs(distanceM/request.targetDistanceM-1)>.1||distance(first,last)>100||distance(request.start,first)>50||distance(request.start,last)>50||distance(request.start,snapped)>50||request.via&&!result.points.slice(1).some((p,i)=>segmentDistance(request.via!,result.points[i],p)<=100)){counts.rejected++;continue;}
+        if(Math.abs(distanceM/request.targetDistanceM-1)>.1||distance(first,last)>100||distance(request.start,first)>50||distance(request.start,last)>50||distance(request.start,snapped)>50||!visitsWaypointsInOrder(result.points,request.waypoints)){counts.rejected++;continue;}
         const assessed=enrichmentEnabled()?osmNetwork().assess(result.points,budget):providerQuality(result.quality);const quality:RouteQuality=enrichmentEnabled()&&assessed.coverage!=="complete"&&result.quality?{...assessed,pathFraction:result.quality.pathFraction,roadFraction:result.quality.roadFraction,surfaceEvidence:result.quality.surfaceEvidence}:assessed;if(result.quality?.trailRouterGreenScore!==undefined)quality.trailRouterGreenScore=result.quality.trailRouterGreenScore;if(result.quality?.trailRouterRecommendationRank!==undefined)quality.trailRouterRecommendationRank=result.quality.trailRouterRecommendationRank;if(result.quality?.namedRunPathFraction!==undefined)quality.namedRunPathFraction=result.quality.namedRunPathFraction;if(quality.restricted){counts.rejected++;continue;}
         const route:Candidate={...result,distanceM,quality,id:randomUUID(),deviationFraction:distanceM/request.targetDistanceM-1,requestedStart:request.start,snappedStart:snapped};
         const all=corridor(route.points,request.start),cells=new Set(all),backtrack=1-cells.size/Math.max(1,all.length);

@@ -597,3 +597,11 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - iOS custom distance and target time/pace reuse `plan_intake_answer_edited` with `selection_type=event_distance|target_time`; usual/weekday session limits use `schedule`; course and experience changes use `event_intent`. Creation and race edits retain existing submit/result events. No distance, pace, duration, ascent, weekday values, course conditions or free text enter event properties.
 
 - Android uses the same bounded `plan_intake_answer_edited` categories for custom distance, target time/pace, usual/weekday limits and course/experience context. Existing race-goal update events report success/failure only; new input measurements and conditions remain private goal data.
+
+### Ordered waypoint controls
+
+- iOS `feature_exposed(feature=loop_planner_included_place)` adds `result=moved_up|moved_down|applied` alongside selected/removed/viewed. `feature=loop_planner_waypoint_count` uses only bounded `result=count_0` through `count_5` after draft edits/apply.
+- Android `route_planner_result.result` adds `waypoint_moved_up|waypoint_moved_down` and bounded `waypoint_count_0` through `waypoint_count_5`; existing selected/removed/viewed events remain.
+- Never emit waypoint names, queries, coordinates, identifiers, geometry or exact distance. Ordering events contain only action direction and coarse count.
+
+- Waypoint selection/removal/reordering analytics describe draft interactions. Only Route options Done commits intent; its existing options/generation instrumentation records application. Cancellation and picker Close do not generate routes.

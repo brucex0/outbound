@@ -36,7 +36,7 @@ assert.deepEqual(await generateLoops(request, { generate: async () => open }, si
 const shifted = loop(); shifted.points = shifted.points.map(p => ({ latitude: p.latitude + 1, longitude: p.longitude }));
 assert.deepEqual(await generateLoops(request, { generate: async () => shifted }, signal()), [], 'start bound');
 const via = { latitude: 0.01, longitude: -0.01 };
-assert.deepEqual(await generateLoops({ ...request, via }, { generate: async () => loop() }, signal()), [], 'required via bound');
+assert.deepEqual(await generateLoops({ ...request, waypoints: [via] }, { generate: async () => loop() }, signal()), [], 'required via bound');
 const outAndBack = loop(); outAndBack.points = [...outAndBack.points.slice(0, 40), ...outAndBack.points.slice(0, 40).reverse()];
 assert.deepEqual(await generateLoops(request, { generate: async () => outAndBack }, signal()), [], 'backtracking bound');
 // Caller cancellation is normal control flow; service and provider timeouts are failures.

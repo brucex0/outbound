@@ -1,6 +1,6 @@
 export type Coordinate = { latitude: number; longitude: number };
 export type RouteShape = "loop" | "outback_allowed";
-export type GenerateLoop = { start: Coordinate; via?: Coordinate; targetDistanceM: number; activityType: "running" | "walking" | "hiking" | "cycling"; variationSeed?: number; preference?: "balanced" | "less_climbing"; shape?: RouteShape; pageToken?: string };
+export type GenerateLoop = { start: Coordinate; waypoints?: Coordinate[]; targetDistanceM: number; activityType: "running" | "walking" | "hiking" | "cycling"; variationSeed?: number; preference?: "balanced" | "less_climbing"; shape?: RouteShape; pageToken?: string };
 export type RouteProvenance = { provider: "trailrouter" | "waymarked" | "osm" | "ors" | "assessment"; trailId?: string; trailName?: string; trailURL?: string; attribution: string; canonical: boolean };
 export type RouteQuality = { policyVersion: "hybrid-v1"; algorithmVersion: "osm-topology-v1" | "provider-only-v1"; dataVersion?: string; coverage: "complete" | "partial" | "unknown"; coverageFraction: number; confidence: "supported" | "limited" | "unknown"; mappedCrossings?: number; signalCrossings?: number; pathFraction?: number; roadFraction?: number; namedRunPathFraction?:number; trailRouterGreenScore?:number; trailRouterRecommendationRank?:number; surfaceEvidence?: "osm" | "provider" | "unknown"; restricted?: boolean };
 export type CanonicalRoute = { points: (Coordinate & { altitude?: number })[]; distanceM: number; elevationGainM?: number; elevationLossM?:number; attribution: string; name?: string; shape?: "loop" | "out_and_back" | "point_to_point"; provenance?: RouteProvenance; quality?: RouteQuality; snappedStart?: Coordinate };
@@ -22,3 +22,28 @@ export function validGeometry(points: Coordinate[]): boolean { return points.len
 export type ProviderFailureCategory = "authorization" | "quota" | "configuration" | "upstream" | "timeout" | "transport" | "invalid_response";
 export class RoutingProviderError extends Error { constructor(readonly category: ProviderFailureCategory, readonly terminal=false, readonly status?: number) { super(category); this.name="RoutingProviderError"; } }
 export class RouteGenerationCancelled extends Error { constructor() { super("Route generation cancelled"); this.name="RouteGenerationCancelled"; } }
+
+/** Earliest feasible progress through each 100m tolerance disc. Nondecreasing
+ * progress permits repeated/near-start points and multiple points on one edge. */
+export function visitsWaypointsInOrder(points: Coordinate[], waypoints: Coordinate[] = []): boolean {
+  let progress = 0;
+  for (const point of waypoints) {
+    let found = false;
+    for (let i = Math.floor(progress); i < points.length - 1; i++) {
+      const a = points[i], b = points[i+1], scale = 111195 * Math.cos(point.latitude*Math.PI/180);
+      const wrap = (longitude:number) => ((longitude-point.longitude+540)%360)-180;
+      const ax=wrap(a.longitude)*scale, ay=(a.latitude-point.latitude)*111195;
+      const dx=wrap(b.longitude)*scale-ax, dy=(b.latitude-point.latitude)*111195-ay;
+      const length=dx*dx+dy*dy, minimum=Math.max(0,progress-i);
+      if(length===0){if(Math.hypot(ax,ay)<=100){progress=i+minimum;found=true;break;}continue;}
+      const center=-(ax*dx+ay*dy)/length;
+      const perpendicular=ax*ax+ay*ay-(ax*dx+ay*dy)**2/length;
+      if(perpendicular>10000)continue;
+      const radius=Math.sqrt(Math.max(0,(10000-perpendicular)/length));
+      const first=Math.max(minimum,0,center-radius),last=Math.min(1,center+radius);
+      if(first<=last+1e-9){progress=i+Math.min(first,1);found=true;break;}
+    }
+    if(!found)return false;
+  }
+  return true;
+}
