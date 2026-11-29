@@ -112,7 +112,11 @@ data class P0IntegrationState(
         }
         analytics.record(AnalyticsEvent(event.name, properties))
     }
-    fun start(accountId: String, locale: String) {
+    fun prepareLaunchGear(collection: GearCollection) {
+        mutable.update { it.copy(defaultGearId = collection.defaultShoe?.id?.toString(), gearShoes = collection.shoes) }
+    }
+
+    fun start(accountId: String, locale: String, launchGear: GearCollection? = null) {
         if (this.accountId == accountId && this.locale == locale) return
         if (this.accountId != accountId) mutable.update { it.copy(notifications = emptyList(), notificationAccountId = accountId, connections = emptyList(), cheerRecipientRoster = null) }
         this.accountId = accountId
@@ -150,7 +154,7 @@ data class P0IntegrationState(
             }
         }
         viewModelScope.launch { if (!activities.refreshStatistics(accountId)) mutable.update { it.copy(progress = it.progress.copy(isCached = true)) } }
-        mutable.update { it.copy(coachingReferencePace = null, weightKilograms = null, defaultGearId = null, gearShoes = emptyList(), gearMileage = emptyList()) }
+        mutable.update { it.copy(coachingReferencePace = null, weightKilograms = null, defaultGearId = launchGear?.defaultShoe?.id?.toString(), gearShoes = launchGear?.shoes.orEmpty(), gearMileage = emptyList()) }
         observeRoutes()
         reminderCoordinator.observe(viewModelScope, accountId, locale)
         viewModelScope.launch {

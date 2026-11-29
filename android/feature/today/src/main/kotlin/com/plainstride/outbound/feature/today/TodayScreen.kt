@@ -202,6 +202,8 @@ data class TodayLaunchOptions(
     val autoStopAtGoal: Boolean = false,
 )
 
+private val todayLaunchProcess = java.util.UUID.randomUUID().toString()
+
 @Composable
 fun TodayRoute(
     accountId: String,
@@ -274,6 +276,8 @@ fun TodayRoute(
     LaunchedEffect(activeSession, completedToday) { viewModel.updateSessionState(activeSession, completedToday) }
     LaunchedEffect(viewModel) { viewModel.messages.collect(onMessage) }
     val raceHistory by viewModel.raceHistory.collectAsStateWithLifecycle()
+    // Restore navigation drafts in this process; cold launch resolves Planned afresh.
+    androidx.compose.runtime.key(todayLaunchProcess, accountId) {
     TodayScreen(
         onOpenCompletedActivity = { viewModel.trackCompletedPlanActivityOpened(); onOpenCompletedActivity(it) },
         raceHistory = raceHistory,
@@ -381,6 +385,7 @@ fun TodayRoute(
         },
         modifier = modifier,
     )
+    }
     if (showsLocationPermission) LocationPermissionEducationDialog(
         onEnable = {
             showsLocationPermission = false
@@ -518,8 +523,15 @@ fun TodayScreen(
     val context = LocalContext.current
     val displayPreferences = remember(context) { context.getSharedPreferences("today_display", android.content.Context.MODE_PRIVATE) }
     var cardMinimized by rememberSaveable { mutableStateOf(displayPreferences.getBoolean("planned_workout_minimized", true)) }
-    var activityChoice by rememberSaveable { mutableStateOf(TodayActivityChoice.PLANNED) }
-    var goalChoice by rememberSaveable { mutableStateOf(TodayGoalChoice.FREE) }
+    val accountKey = AccountConfigurationStore.accountId
+    val launchPreferences = remember(accountKey) { TodayLaunchPreferences(context, accountKey) }
+    val initialActivity = remember(accountKey) {
+        if (activePlan != null || (state.suggestion as? CachedResource.Available)?.value?.planContext != null)
+            TodayActivityChoice.PLANNED else launchPreferences.lastSport
+    }
+    val initialPreference = remember(accountKey) { launchPreferences.preference(launchPreferences.lastSport) }
+    var activityChoice by rememberSaveable(accountKey) { mutableStateOf(initialActivity) }
+    var goalChoice by rememberSaveable(accountKey) { mutableStateOf(initialPreference.manualMode(launchPreferences.lastSport)) }
     var indoor by rememberSaveable { mutableStateOf(false) }
     val audioPreferences = remember(context) { com.plainstride.outbound.core.model.activity.ActivityAudioPreferences(context) }
     var voiceGuideEnabled by remember { mutableStateOf(audioPreferences.voiceEnabled) }
@@ -539,12 +551,10 @@ fun TodayScreen(
     )
     var curatedWorkout by rememberSaveable(saver = curatedWorkoutSaver) { mutableStateOf<StandaloneWorkout?>(null) }
     var curatedWorkoutCatalogVersion by rememberSaveable { mutableStateOf<Int?>(null) }
-    var distanceMeters by rememberSaveable { mutableStateOf(5_000.0) }
-    var durationSeconds by rememberSaveable { mutableStateOf(1_800L) }
-    var calories by rememberSaveable { mutableStateOf(300) }
+    var distanceMeters by rememberSaveable(accountKey) { mutableStateOf(initialPreference.distanceMeters ?: 5_000.0) }
+    var durationSeconds by rememberSaveable(accountKey) { mutableStateOf(initialPreference.timeSeconds?.toLong() ?: 1_800L) }
+    var calories by rememberSaveable(accountKey) { mutableStateOf(initialPreference.calories ?: 300) }
     var caloriePlan by remember { mutableStateOf<PlannedCalorieEstimate?>(null) }
-    val configurationRevision by AccountConfigurationStore.changes.collectAsState()
-    val accountKey = AccountConfigurationStore.accountId
     val manualDrafts = rememberSaveable(accountKey, saver = androidx.compose.runtime.saveable.listSaver<MutableMap<TodayActivityChoice, Triple<Double, Long, Int>>, Any>(
         save = { drafts -> drafts.entries.flatMap { (activity, values) -> listOf(activity.name, values.first, values.second, values.third) } },
         restore = { values -> mutableMapOf<TodayActivityChoice, Triple<Double, Long, Int>>().apply {
@@ -565,25 +575,24 @@ fun TodayScreen(
         if (activityChoice != TodayActivityChoice.PLANNED) {
             manualDrafts[activityChoice] = Triple(distanceMeters, durationSeconds, calories)
             manualModes[activityChoice] = goalChoice
-            if (markEdited) locallyEdited.add(activityChoice)
+            if (markEdited) {
+                locallyEdited.add(activityChoice)
+                launchPreferences.remember(activityChoice, goalChoice, distanceMeters, durationSeconds, calories)
+            }
         }
     }
-    LaunchedEffect(activityChoice, configurationRevision) {
-        if (activityChoice == TodayActivityChoice.PLANNED) return@LaunchedEffect
-        val sport = activityChoice.name.lowercase()
-        val saved = AccountConfigurationStore.record("launch/$sport")?.value?.launch
+    fun restoreManualDraft() {
+        if (activityChoice == TodayActivityChoice.PLANNED) return
+        val saved = launchPreferences.preference(activityChoice)
         val draft = manualDrafts[activityChoice]
         if (activityChoice in locallyEdited && draft != null) {
             distanceMeters = draft.first; durationSeconds = draft.second; calories = draft.third
             goalChoice = manualModes[activityChoice] ?: TodayGoalChoice.FREE
         } else {
-            distanceMeters = saved?.distanceMeters ?: 5_000.0
-            durationSeconds = saved?.timeSeconds?.toLong() ?: 1_800L
-            calories = saved?.calories ?: 300
-            goalChoice = when (saved?.preferredGoalModeRawValue) {
-                "distance" -> TodayGoalChoice.DISTANCE; "time" -> TodayGoalChoice.TIME
-                "calories" -> TodayGoalChoice.CALORIES; else -> TodayGoalChoice.FREE
-            }
+            distanceMeters = saved.distanceMeters ?: 5_000.0
+            durationSeconds = saved.timeSeconds?.toLong() ?: 1_800L
+            calories = saved.calories ?: 300
+            goalChoice = saved.manualMode(activityChoice)
         }
     }
 
@@ -869,7 +878,8 @@ fun TodayScreen(
                     } else {
                         saveManualDraft(markEdited = false)
                         activityChoice = it
-                        if (it != TodayActivityChoice.RUN && goalChoice == TodayGoalChoice.RACE) goalChoice = TodayGoalChoice.FREE
+                        launchPreferences.rememberSport(it)
+                        restoreManualDraft()
                         onLaunchConfigurationChanged("activity_type", it.name.lowercase())
                     }
                 },
@@ -993,7 +1003,6 @@ fun TodayScreen(
     LaunchedEffect(showsRacePlanner) { if (showsRacePlanner) onRacePlannerOpened() }
     if (showsRacePlanner) RacePlannerDialog(raceHistory, unitSystem, onDismiss = { showsRacePlanner = false }, onUse = {
         racePlan = it
-        distanceMeters = it.distanceMeters
         curatedWorkout = null
         goalChoice = TodayGoalChoice.RACE
         saveManualDraft()

@@ -16,6 +16,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.*
 
@@ -29,19 +32,27 @@ class AccountConfigurationSync @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
+    private val localAccount = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val readyAccount = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     fun start() {
         AccountConfigurationStore.activate(context, null)
         scope.launch {
-            sessions.state.collectLatest { state ->
-                val id = when (state) {
+            sessions.state.map { state ->
+                when (state) {
                     is SessionState.SignedIn -> state.accountId
                     is SessionState.Refreshing -> state.accountId
-                    SessionState.Loading -> return@collectLatest
+                    SessionState.Loading -> null
                     SessionState.SignedOut -> null
                 }
-                if (sessions.state.value != state) return@collectLatest
+            }.distinctUntilChanged().collectLatest { id ->
+                readyAccount.value = null
                 AccountConfigurationStore.activate(context, id)
-                refresh()
+                localAccount.value = id
+                if (id != null) {
+                    withTimeoutOrNull(3_000) { synchronize(id) }
+                    currentCoroutineContext().ensureActive()
+                    if (isCurrent(id)) readyAccount.value = id
+                }
             }
         }
         scope.launch {
@@ -54,7 +65,17 @@ class AccountConfigurationSync @Inject constructor(
             override fun onAvailable(network: Network) { refresh() }
         })
     }
-    fun refresh() { scope.launch { synchronize() } }
+    suspend fun awaitLocal(accountId: String) {
+        localAccount.first { it == accountId }
+    }
+    suspend fun awaitInitial(accountId: String) {
+        readyAccount.first { it == accountId }
+    }
+    fun refresh() {
+        val id = AccountConfigurationStore.accountId ?: return
+        if (readyAccount.value != id) return
+        scope.launch { synchronize(id) }
+    }
     private fun isCurrent(id: String): Boolean {
         val sessionId = when (val state = sessions.state.value) {
             is SessionState.SignedIn -> state.accountId
@@ -69,16 +90,18 @@ class AccountConfigurationSync @Inject constructor(
             AnalyticsProperty.SelectionType to result,
         )))
     }
-    private suspend fun synchronize() {
-        if (!mutex.tryLock()) return
+    private suspend fun synchronize(id: String) {
+        // Initial readiness awaits ownership of the actual read, including when a
+        // superseded account's independent background request still owns the lock.
+        mutex.lock()
         try {
-            val id = AccountConfigurationStore.accountId ?: return
             if (!isCurrent(id)) return
             val token = sessions.validAccessToken() ?: return
             if (!isCurrent(id)) return
             val response = api.configuration("Bearer $token")
             if (!response.isSuccessful) { Log.w("AccountConfiguration", "fetch status=${response.code()}"); trackResult("failed"); return }
             val remote = json.decodeFromJsonElement<AccountConfigurationResponse>(response.body() ?: error("missing configuration body"))
+            currentCoroutineContext().ensureActive()
             if (!isCurrent(id)) return
             AccountConfigurationStore.merge(id, remote.records)
             for (change in AccountConfigurationStore.pending(id)) {

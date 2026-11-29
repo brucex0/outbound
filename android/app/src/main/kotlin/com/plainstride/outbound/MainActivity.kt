@@ -33,8 +33,20 @@ class MainActivity : ComponentActivity() {
     private var connectionCode by mutableStateOf<String?>(null)
     private var groupInviteToken by mutableStateOf<String?>(null)
 
+    private var launchReady = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Retain the existing system/window landing artwork until the first resolved frame.
+        val content = findViewById<android.view.View>(android.R.id.content)
+        content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (launchReady) content.viewTreeObserver.removeOnPreDrawListener(this)
+                return launchReady
+            }
+        })
+        launchReady = BuildConfig.DEBUG && listOf("debug_activity_repository", "debug_session_effort", "debug_running_plan")
+            .any { intent.getBooleanExtra(it, false) }
         transferCode = intent.transferCode()
         if (intent.action == SpotifyOAuthClient.CALLBACK) SpotifyOAuthClient.complete(intent)
         // Navigation restores its own stack. Replaying a consumed launch link would
@@ -64,6 +76,7 @@ class MainActivity : ComponentActivity() {
                 else if (BuildConfig.DEBUG && intent.getBooleanExtra("debug_session_effort", false)) DebugSessionEffortHarness()
                 else if (BuildConfig.DEBUG && intent.getBooleanExtra("debug_running_plan", false)) DebugRunningPlanHarness() else PlainstrideApp(
                     settingsViewModel = settingsViewModel,
+                    onStartupReady = { launchReady = it },
                     transferCode = transferCode,
                     onTransferCodeConsumed = { transferCode = null },
                     navigationUri = navigationUri,

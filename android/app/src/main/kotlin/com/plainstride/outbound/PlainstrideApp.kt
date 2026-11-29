@@ -237,6 +237,7 @@ private enum class TopLevelDestination(
 @Composable
 fun PlainstrideApp(
     settingsViewModel: SettingsViewModel,
+    onStartupReady: (Boolean) -> Unit = {},
     transferCode: String? = null,
     onTransferCodeConsumed: () -> Unit = {},
     navigationUri: android.net.Uri? = null,
@@ -248,6 +249,17 @@ fun PlainstrideApp(
 ) {
     val authViewModel: AuthViewModel = hiltViewModel()
     val authState by authViewModel.state.collectAsStateWithLifecycle()
+    val launchReadiness: LaunchReadinessViewModel = hiltViewModel()
+    val launchState by launchReadiness.state.collectAsStateWithLifecycle()
+    val startupSettings by settingsViewModel.state.collectAsStateWithLifecycle()
+    val startupAccount = when (val session = authState.session) {
+        is SessionState.SignedIn -> session.accountId
+        is SessionState.Refreshing -> session.accountId
+        else -> null
+    }
+    val startupReady = authState.session == SessionState.SignedOut ||
+        (startupAccount != null && launchState?.accountId == startupAccount && startupSettings.readyAccountId == startupAccount)
+    androidx.compose.runtime.SideEffect { onStartupReady(startupReady) }
     val snackbar = remember { SnackbarHostState() }
     val selectionContext = LocalContext.current
     LaunchedEffect(authState.session) {
@@ -258,9 +270,13 @@ fun PlainstrideApp(
         authViewModel.messages.collect { snackbar.showSnackbar(resources.getString(authMessageResource(it))) }
     }
     when (authState.session) {
-        SessionState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        SessionState.Loading -> LaunchLandingArtwork()
         SessionState.SignedOut -> SignInScreen(authState, authViewModel, snackbar, transferCode, onTransferCodeConsumed)
-        is SessionState.SignedIn, is SessionState.Refreshing -> SignedInApp(
+        is SessionState.SignedIn, is SessionState.Refreshing -> if (launchState?.accountId != startupAccount || startupSettings.readyAccountId != startupAccount) {
+            LaunchLandingArtwork()
+        } else SignedInApp(
+            requireNotNull(launchState).today,
+            requireNotNull(launchState).gear,
             authState,
             authViewModel,
             settingsViewModel,
@@ -276,7 +292,17 @@ fun PlainstrideApp(
 }
 
 @Composable
+private fun LaunchLandingArtwork() {
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { context -> android.view.View(context).apply { setBackgroundResource(R.drawable.plainstride_splash_screen) } },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
 private fun SignedInApp(
+    startupToday: com.plainstride.outbound.feature.today.TodayUiState,
+    startupGear: com.plainstride.outbound.feature.progress.GearCollection,
     authState: AuthUiState,
     authViewModel: AuthViewModel,
     settingsViewModel: SettingsViewModel,
@@ -382,6 +408,7 @@ private fun SignedInApp(
     val healthViewModel:HealthIntegrationViewModel=hiltViewModel()
     val healthPermissions by healthViewModel.permissions.collectAsStateWithLifecycle()
     val integrationViewModel: P0IntegrationViewModel = hiltViewModel()
+    remember(accountId) { integrationViewModel.prepareLaunchGear(startupGear); true }
     fun selectTab(route: String) {
         if (selectedTab != route) integrationViewModel.trackPrimaryTabSelected(route)
         selectedTab = route
@@ -651,7 +678,7 @@ private fun SignedInApp(
             todayStartJob?.cancel()
         }
     }
-    LaunchedEffect(accountId) { accountId?.let { integrationViewModel.start(it, resources.configuration.locales[0].toLanguageTag());cycleViewModel.start(it);healthViewModel.start(it) } }
+    LaunchedEffect(accountId) { accountId?.let { integrationViewModel.start(it, resources.configuration.locales[0].toLanguageTag(), startupGear);cycleViewModel.start(it);healthViewModel.start(it) } }
     LaunchedEffect(accountId, pushPermissionGranted, notificationPermissionRequested, reminderEnabled) {
         if (
             accountId != null &&
@@ -916,7 +943,10 @@ private fun SignedInApp(
         ) {
             composable(APP_SHELL_ROUTE) {
                 val todayViewModel: TodayViewModel = hiltViewModel()
-                LaunchedEffect(accountId, groupLocale) { accountId?.let { todayViewModel.configure(it, groupLocale) } }
+                remember(accountId, groupLocale) {
+                    accountId?.let { todayViewModel.configure(it, groupLocale, startupToday) }
+                    true
+                }
                 val todayState by todayViewModel.state.collectAsStateWithLifecycle()
                 val mePlanSummary = todayState.planningSnapshot?.let { planning ->
                     val recommendation = (todayState.suggestion as? com.plainstride.outbound.feature.today.CachedResource.Available)

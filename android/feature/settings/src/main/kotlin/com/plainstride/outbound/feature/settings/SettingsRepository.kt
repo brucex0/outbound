@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -91,6 +92,8 @@ class DefaultSettingsRepository @Inject constructor(
         val token = sessions.validAccessToken() ?: return Result.failure(SettingsException.SignedOut)
         val account = apiCall { accountApi.currentAccount("Bearer $token") }
         val remotePreferences = apiCall { accountApi.preferences("Bearer $token") }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (sessions.state.value.accountId() != accountId) return Result.failure(SettingsException.SignedOut)
         if (remotePreferences is ApiResult.Success) {
             syncMutex.withLock {
                 val localDirty = dataStore.data.first()[DirtyKey] == true

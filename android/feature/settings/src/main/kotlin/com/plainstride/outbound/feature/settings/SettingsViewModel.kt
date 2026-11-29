@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.plainstride.outbound.core.analytics.AnalyticsEvent
@@ -23,6 +24,7 @@ data class SettingsUiState(
     val account: AccountDto? = null,
     val loading: Boolean = true,
     val saving: Boolean = false,
+    val readyAccountId: String? = null,
 )
 
 enum class SettingsMessage { Refreshed, Saved, SaveFailed, RefreshFailed }
@@ -36,11 +38,12 @@ class SettingsViewModel @Inject constructor(
     private val account = MutableStateFlow<AccountDto?>(null)
     private val loading = MutableStateFlow(true)
     private val saving = MutableStateFlow(false)
+    private val readyAccountId = MutableStateFlow<String?>(null)
     private var activeAccountId: String? = null
     val messages = MutableSharedFlow<SettingsMessage>(extraBufferCapacity = 2)
 
-    val state = combine(repository.preferences, account, loading, saving) { preferences, account, loading, saving ->
-        SettingsUiState(preferences, account, loading, saving)
+    val state = combine(repository.preferences, account, loading, saving, readyAccountId) { preferences, account, loading, saving, readyAccountId ->
+        SettingsUiState(preferences, account, loading, saving, readyAccountId)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -56,11 +59,18 @@ class SettingsViewModel @Inject constructor(
                 if (accountId == activeAccountId) return@collect
 
                 activeAccountId = accountId
+                readyAccountId.value = null
                 account.value = null
                 if (accountId == null) {
                     loading.value = false
                 } else {
-                    refresh(accountId, showSuccess = false)
+                    // Local DataStore hydration determines the initial frame. The account
+                    // server refresh updates data after reveal and does not gate startup.
+                    repository.preferences.first()
+                    if (sessions.state.value.accountId() == accountId) {
+                        readyAccountId.value = accountId
+                        refresh(accountId, showSuccess = false)
+                    }
                 }
             }
         }
@@ -73,7 +83,11 @@ class SettingsViewModel @Inject constructor(
     private fun refresh(expectedAccountId: String, showSuccess: Boolean) {
         viewModelScope.launch {
             loading.value = true
-            val result = repository.refresh()
+            val result = kotlinx.coroutines.withTimeoutOrNull(3_000) { repository.refresh() }
+                ?: Result.failure(IllegalStateException("settings_refresh_timeout"))
+            result.exceptionOrNull()?.let { error ->
+                android.util.Log.w("PlainstrideSettings", "settings_refresh_failed type=${error.javaClass.simpleName}")
+            }
             // A request started for the previous session must never repopulate Me
             // after the user has signed out or switched accounts.
             if (activeAccountId != expectedAccountId || sessions.state.value.accountId() != expectedAccountId) {
@@ -87,6 +101,7 @@ class SettingsViewModel @Inject constructor(
                 },
                 onFailure = { messages.emit(SettingsMessage.RefreshFailed) },
             )
+            readyAccountId.value = expectedAccountId
             loading.value = false
         }
     }

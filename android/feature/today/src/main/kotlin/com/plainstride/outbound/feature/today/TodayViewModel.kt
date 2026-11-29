@@ -13,6 +13,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -184,25 +185,31 @@ class TodayViewModel @Inject constructor(
     val raceHistory = accountScope.flatMapLatest { activities.observeAll(it.first) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val state = combine(
-        accountScope.flatMapLatest { repository.observePlanning(it.first, it.second) },
-        accountScope.flatMapLatest { repository.observeSuggestion(it.first, it.second) },
-        accountScope.flatMapLatest { repository.observePersonalization(it.first, it.second) },
-        accountScope.flatMapLatest { repository.observeStandaloneWorkouts(it.first, it.second) },
-        combine(refreshing, mutationInFlight, refreshError, sessionState) { a, b, c, d -> Meta(a, b, c, d) },
-    ) { planning, suggestion, personalization, catalog, meta ->
-        val plannedCompletion = (planning as? CachedResource.Available)?.value?.today?.status == "completed"
-        TodayUiState(planning, suggestion, personalization, catalog, meta.refreshing, meta.mutating, meta.error, meta.session.first, plannedCompletion)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState())
+    private val mutableState = MutableStateFlow(TodayUiState())
+    val state = mutableState.asStateFlow()
+    private var observation: kotlinx.coroutines.Job? = null
 
     init { refreshWeather() }
 
-    fun configure(accountId: String, localeTag: String) {
+    fun configure(accountId: String, localeTag: String, initialState: TodayUiState? = null) {
         if (accountScope.value == accountId to localeTag) return
         closePlanPicker()
         closePlanTabPicker()
+        observation?.cancel()
         accountScope.value = accountId to localeTag
-        refresh()
+        refreshError.value = initialState?.refreshError
+        mutableState.value = initialState ?: TodayUiState()
+        observation = viewModelScope.launch {
+            combine(repository.observePlanning(accountId, localeTag), repository.observeSuggestion(accountId, localeTag),
+                repository.observePersonalization(accountId, localeTag), repository.observeStandaloneWorkouts(accountId, localeTag),
+                combine(refreshing, mutationInFlight, refreshError, sessionState) { a, b, c, d -> Meta(a, b, c, d) }
+            ) { planning, suggestion, personalization, catalog, meta ->
+                val plannedCompletion = (planning as? CachedResource.Available)?.value?.today?.status == "completed"
+                TodayUiState(planning, suggestion, personalization, catalog, meta.refreshing, meta.mutating,
+                    meta.error, meta.session.first, plannedCompletion)
+            }.collect { mutableState.value = it }
+        }
+        if (initialState == null) refresh()
     }
 
     fun refreshWeather() = viewModelScope.launch {
