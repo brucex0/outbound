@@ -1645,30 +1645,27 @@ private fun CompactSessionDashboard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CompactMetric(liveElapsedText(snapshot, configuration.goal), Modifier.weight(1f))
-            FilledIconButton(
-                onClick = if (snapshot.status == RecordingStatus.ACTIVE) onPause else onResume,
-                modifier = Modifier.size(48.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = actionColor, contentColor = Color.White),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    if (snapshot.status == RecordingStatus.ACTIVE) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = stringResource(if (snapshot.status == RecordingStatus.ACTIVE) R.string.recording_pause else R.string.recording_resume),
-                )
+                FilledIconButton(
+                    onClick = if (snapshot.status == RecordingStatus.ACTIVE) onPause else onResume,
+                    modifier = Modifier.size(48.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = actionColor, contentColor = Color.White),
+                ) {
+                    Icon(
+                        if (snapshot.status == RecordingStatus.ACTIVE) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = stringResource(if (snapshot.status == RecordingStatus.ACTIVE) R.string.recording_pause else R.string.recording_resume),
+                    )
+                }
+                if (snapshot.status == RecordingStatus.PAUSED) FilledIconButton(
+                    onClick = onFinish,
+                    enabled = finishEnabled,
+                    modifier = Modifier.size(48.dp).alpha(if (finishEnabled) 1f else 0.55f),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = actionColor, contentColor = Color.White),
+                ) { Icon(Icons.Default.Stop, stringResource(R.string.recording_finish)) }
             }
-            if (configuration.companionType != null) {
-                Icon(
-                    imageVector = PlainstrideIcons.Dog,
-                    contentDescription = stringResource(R.string.recording_companion_accessibility),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 4.dp).size(20.dp),
-                )
-            }
-            if (snapshot.status == RecordingStatus.PAUSED) FilledIconButton(
-                onClick = onFinish,
-                enabled = finishEnabled,
-                modifier = Modifier.size(48.dp).alpha(if (finishEnabled) 1f else 0.55f),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = actionColor, contentColor = Color.White),
-            ) { Icon(Icons.Default.Stop, stringResource(R.string.recording_finish)) }
             CompactMetric(liveDistanceText(snapshot, configuration.goal, unitSystem, energyKilocalories), Modifier.weight(1f))
         }
     }
@@ -1698,14 +1695,6 @@ private fun ExpandedSessionDashboard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.size(8.dp).background(if (paused) finishColor else actionColor, CircleShape))
-            if (configuration.companionType != null) {
-                Icon(
-                    imageVector = PlainstrideIcons.Dog,
-                    contentDescription = stringResource(R.string.recording_companion_accessibility),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
             Column(Modifier.weight(1f)) {
                 Text(
                     configuration.title ?: stringResource(R.string.recording_activity_in_progress),
@@ -1719,6 +1708,14 @@ private fun ExpandedSessionDashboard(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (configuration.companionType != null) {
+                Icon(
+                    imageVector = PlainstrideIcons.Dog,
+                    contentDescription = stringResource(R.string.recording_companion_accessibility),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
