@@ -20,6 +20,13 @@ Open this when deploying or reconfiguring the GCP backend for Outbound.
 - Ably Pub/Sub uses `ABLY_API_KEY` only on the backend. Local `npm run start:local` loads `~/.config/plainstride/ably.env` when present; production must receive it from Secret Manager. Mobile clients receive short-lived, session-scoped tokens and never receive the API key.
 - The Ably key must grant `publish` and `subscribe` on the `plainstride:*` channel namespace. Disable message history/persistence for that namespace because it carries precise, ephemeral location.
 
+## Public Plan Activation Rollout — 2026-11-28
+
+- Production serves 100% `outbound-api-public-plans-cd78e3d9`, build `e091e91e-84bc-4e76-92a8-9cd3560e75af`, immutable image `us-central1-docker.pkg.dev/outbound-494602/cloud-run-source-deploy/outbound-api@sha256:97ff81410b0ffdd3eb7ebe7fe06530e91add5eb5a3d659b48e8ffa9fb8044bcb`. Only the three backend files from `cd78e3d9` were overlaid on the prior serving source archive (build `b8ec9c2a-a78d-45ca-871b-ea9897ca6b59`); parent bytes matched. Integrated commits: backend `33b5fb02`, Android `6161a550`, catalog `2a243ade`.
+- Runtime configuration, identity, secrets, SQL/VPC, scaling/resources and original traffic tags were preserved; the temporary candidate tag was removed. This API-only rollout ran no schema changes, seeds, resets, jobs or user-goal mutations; the maintenance job is unchanged.
+- Candidate and production `/health` returned 200; unauthenticated valid `public_catalog` goal requests returned 401. No error-level entries were observed during the rollout window. Evidence: `/tmp/plainstride-public-plan-activation`.
+- Integrated Android Debug build passed. No tests, device or emulator checks ran. Independent UX review is **Incomplete** only for absent runtime layout, accessibility and activation evidence; no actionable source findings remain. Health/auth probes do not establish authenticated activation.
+
 ## Local Backend Run
 
 Use this when you want the backend plus a local Postgres instance without Docker or Homebrew:
