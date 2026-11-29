@@ -14,6 +14,13 @@ The backend is authoritative. A live-sharing session snapshots voice-cheer acces
 
 The persisted `paywall_enabled` feature control defaults to disabled when no row exists. While disabled, every user is allowed all three Plus capabilities and clients hide purchase entry points. Enabling it restores entitlement-based access checks.
 
+## Rewards Center Visibility
+
+- `FeatureControl.key = rewards_center_enabled` defaults to false when absent and is returned as `featureControls.rewardsCenterEnabled` alongside `paywallEnabled` in `GET /v1/rewards` and the admin feature-controls response.
+- This controls only updated clients’ Rewards Center entry, reward summary, and code-redemption destinations. It does not change Plus access, existing grants, referral claims/qualification, My invite/QR connections, or invitation reward wording. Backend mutation APIs remain available.
+- Both clients start hidden, refresh on signed-in launch/account change, foreground, and surface entry, and reuse a successful snapshot for at most 60 seconds between these triggers. There is no polling. An enabled same-account screen stays mounted during refresh; disabled responses or stale refresh failure hide it and close its destinations. Initial loads, account switches, and missing response fields fail closed. Obsolete account responses are discarded.
+- The flag is not a remote kill switch for older installed clients: they require an app update before honoring it. Backend deployment and client release remain separate rollout steps.
+
 ## Personal Invitation Rewards
 
 - Each `ReferralLink` is a permanent eight-character personal code using lowercase letters and digits. The backend enforces uniqueness and retries collisions. Loading the personal surface once replaces an older-format pre-release code; the resulting eight-character code does not rotate.
@@ -28,7 +35,7 @@ The persisted `paywall_enabled` feature control defaults to disabled when no row
 
 ## Client Surfaces
 
-- Me contains entries for Plainstride Plus, Rewards Center, and My invite on iOS and Android.
+- Me shows Plainstride Plus only when paywall enforcement is enabled, Rewards Center only when its visibility flag is enabled, and My invite independently on iOS and Android. Empty benefits containers are omitted.
 - Rewards Center shows active earned or granted Plus capabilities. RevenueCat-only access remains on the separate Plus subscription screen.
 - Rewards Center links to a dedicated code-redemption screen instead of embedding redemption fields in the reward summary.
 - My invite owns the QR, permanent personal code, copy and share actions, reward explanation, and qualified and pending invitation counts.
@@ -65,8 +72,9 @@ All routes below require a valid Plainstride bearer token whose account email ap
 
 - `GET /v1/admin/rewards/me`: verify the current administrator.
 - `GET /v1/admin/rewards/summary`: dashboard counts.
-- `GET /v1/admin/rewards/feature-controls`: read the current paywall control.
+- `GET /v1/admin/rewards/feature-controls`: read the current paywall and Rewards Center controls.
 - `PUT /v1/admin/rewards/feature-controls/paywall`: enable or disable entitlement enforcement with `{ "enabled": boolean, "reason": string }`.
+- `PUT /v1/admin/rewards/feature-controls/rewards-center`: show or hide Rewards Center with `{ "enabled": boolean, "reason": string }`; the change is atomic with its audit record.
 - `GET /v1/admin/rewards/codes`: list and filter contribution codes without exposing code material.
 - `POST /v1/admin/rewards/codes`: issue a code with label, duration, redemption limit, expiration, and required reason. The plaintext code is returned once.
 - `PATCH /v1/admin/rewards/codes/:id`: update a code label, expiration, or redemption limit without exposing its digest.

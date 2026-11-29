@@ -48,6 +48,7 @@ https://API_SERVICE_HOST/admin
 
 - Overview: inspect active codes, redemptions, entitlements, referral states, and user totals.
 - Feature controls (a top-level administration page): inspect the current Plus paywall state and enable or disable entitlement enforcement. A change requires a reason and exact confirmation, takes effect immediately, and appears in the rewards audit history.
+- Rewards Center control: show or hide Rewards Center and code-redemption screens in updated apps. Defaults off with no persisted row. Requires a reason and exact `ENABLE`/`DISABLE` confirmation, prevents duplicate submission, and records `feature_control_updated` for `rewards_center_enabled` atomically. The card explains the 60-second client refresh lifetime and that older installed apps need an update. It leaves Plus access, grants, referral earning/claims, and My invite unchanged. See `docs/invitation-entitlements.md` for client lifecycle semantics.
 - Codes: filter, issue, edit, revoke, and reactivate contribution codes. A newly issued plaintext code appears once and is never recoverable from the API.
 - Redemptions and referrals: paginate current code usage and referral qualification status.
 - Users: search by username, name, or email; inspect entitlement and grant history; create bounded or permanent Plus grants.

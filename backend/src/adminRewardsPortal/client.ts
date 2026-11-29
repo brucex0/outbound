@@ -4,7 +4,7 @@ type Section = "dashboard" | "codes" | "redemptions" | "referrals" | "users" | "
 type PortalPage = "home" | "controls" | "rewards";
 type SessionResponse = { accessToken: string; refreshToken: string; user: { displayName: string | null; email: string | null } };
 type Admin = { id: string; email: string; displayName: string | null };
-type FeatureControls = { paywallEnabled: boolean };
+type FeatureControls = { paywallEnabled: boolean; rewardsCenterEnabled: boolean };
 type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 type CodeItem = { id: string; label: string; bundle: string; durationDays: number; maxRedemptions: number; redemptionCount: number; status: string; expiresAt: string | null; createdAt: string; updatedAt: string };
 type UserItem = { id: string; username: string; displayName: string | null; normalizedEmail: string | null; createdAt: string; _count: { featureEntitlements: number; entitlementCodeRedemptions: number } };
@@ -264,7 +264,7 @@ async function renderDashboard(page: HTMLElement) {
       ${metric("Pending referrals", summary.pendingReferrals, "Awaiting a qualifying activity")}${metric("Rewarded referrals", summary.rewardedReferrals, "Inviter rewards completed")}${metric("Users", summary.users, "Plainstride accounts")}
     </section>
     <section class="dashboard-grid"><div class="card"><h2>Quick actions</h2><p>Common administrative workflows. Every change requires a reason and is written to the audit history.</p><div class="quick-actions">
-      <button class="quick-action" id="dash-controls"><strong>Manage feature controls</strong><span>Review or change Plus paywall enforcement.</span></button>
+      <button class="quick-action" id="dash-controls"><strong>Manage feature controls</strong><span>Manage Plus access and Rewards Center visibility.</span></button>
       <button class="quick-action" id="dash-code"><strong>Issue contribution access</strong><span>Create a bounded, high-entropy redemption code.</span></button>
       <button class="quick-action" id="dash-user"><strong>Find a user</strong><span>Inspect reward state or grant Plus.</span></button>
       <button class="quick-action" id="dash-audit"><strong>Review audit history</strong><span>Trace administrator mutations and reasons.</span></button>
@@ -280,7 +280,7 @@ async function renderFeatureControls(page: HTMLElement) {
   const controls = await api<FeatureControls>("/v1/admin/rewards/feature-controls");
   if (activePortalPage !== "controls") return;
   const enabled = controls.paywallEnabled;
-  page.innerHTML = `${pageHeader("Feature controls", "Manage server-authoritative rollout controls for paid capabilities.", "", "Plainstride administration")}
+  page.innerHTML = `${pageHeader("Feature controls", "Manage server-authoritative access and visibility controls.", "", "Plainstride administration")}
     <section class="control-grid" aria-label="Feature controls">
       <article class="control-card">
         <div class="control-heading"><div><p class="eyebrow">Access enforcement</p><h2>Plus paywall</h2></div><span class="badge ${enabled ? "active" : "revoked"}">${enabled ? "Enabled" : "Disabled"}</span></div>
@@ -288,9 +288,16 @@ async function renderFeatureControls(page: HTMLElement) {
         <div class="warning ${enabled ? "" : "danger-warning"}">${enabled ? "Disabling enforcement grants Plus capabilities to every user and hides purchase entry points." : "Enabling enforcement immediately applies entitlement checks and reveals purchase entry points to users without access."}</div>
         <button class="button ${enabled ? "" : "danger"}" id="change-paywall">${enabled ? "Disable paywall" : "Enable paywall"}</button>
       </article>
+      <article class="control-card">
+        <div class="control-heading"><div><p class="eyebrow">Client visibility</p><h2>Rewards Center</h2></div><span class="badge ${controls.rewardsCenterEnabled ? "active" : "revoked"}">${controls.rewardsCenterEnabled ? "Enabled" : "Disabled"}</span></div>
+        <p>Show or hide Rewards Center and code-redemption screens in updated apps. Plus access, existing grants, referral claims, and My invite remain unchanged.</p>
+        <div class="warning">Updated apps refresh on launch, foreground, and entry with a 60-second configuration lifetime. Older installed apps require an update before honoring this control.</div>
+        <button class="button" id="change-rewards-center">${controls.rewardsCenterEnabled ? "Hide" : "Show"} Rewards Center</button>
+      </article>
       <article class="card"><h2>Audit requirement</h2><p>Every change requires a reason and is recorded in the immutable rewards audit history with the administrator and resulting state.</p><button class="button" id="controls-audit">Review audit history</button></article>
     </section>`;
   document.getElementById("change-paywall")?.addEventListener("click", () => openPaywallChange(enabled));
+  document.getElementById("change-rewards-center")?.addEventListener("click", () => openRewardsCenterChange(controls.rewardsCenterEnabled));
   document.getElementById("controls-audit")?.addEventListener("click", () => void navigate("audit"));
 }
 
@@ -313,6 +320,32 @@ function openPaywallChange(currentlyEnabled: boolean) {
         await navigatePortal("controls", false);
       } catch (error) {
         void telemetry({ event: "mutation_result", operation: "paywall_control_update", result: "failure" });
+        toast(errorMessage(error), true);
+        setSubmitting(target, false);
+      }
+    });
+  });
+}
+
+function openRewardsCenterChange(currentlyEnabled: boolean) {
+  const enabling = !currentlyEnabled;
+  const verb = enabling ? "Enable" : "Disable";
+  const confirmation = enabling ? "ENABLE" : "DISABLE";
+  openDialog(`<form id="rewards-center-control-form"><div class="dialog-head"><div><h2>${verb} Rewards Center</h2><p>This changes Rewards Center visibility in updated apps.</p></div>${closeButton()}</div><div class="dialog-body"><div class="warning ${enabling ? "danger-warning" : ""}">${enabling ? "Updated apps will show Rewards Center after configuration refresh." : "Updated apps will hide Rewards Center and its code-redemption screens after configuration refresh. Existing grants, Plus access, referral claims, and My invite remain unchanged."}</div>${textAreaField("Reason", "reason", `Why Rewards Center visibility is being ${enabling ? "enabled" : "disabled"}`, true)}${inputField(`Type “${confirmation}” to confirm`, "confirmation", "", "text", true, "wide", confirmation.length)}</div><div class="dialog-actions"><button type="button" class="button" data-close-dialog>Cancel</button><button type="submit" class="button ${enabling ? "danger" : "primary"}">${verb} Rewards Center</button></div></form>`, (dialog) => {
+    form("rewards-center-control-form", dialog)?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const target = event.currentTarget as HTMLFormElement;
+      const values = new FormData(target);
+      if (values.get("confirmation") !== confirmation) { toast(`Type “${confirmation}” exactly to confirm.`, true); return; }
+      setSubmitting(target, true);
+      try {
+        await api<FeatureControls>("/v1/admin/rewards/feature-controls/rewards-center", { method: "PUT", body: JSON.stringify({ enabled: enabling, reason: String(values.get("reason")) }) });
+        void telemetry({ event: "mutation_result", operation: "rewards_center_control_update", result: "success" });
+        dialog.close();
+        toast(`Rewards Center ${enabling ? "enabled" : "disabled"}.`);
+        await navigatePortal("controls", false);
+      } catch (error) {
+        void telemetry({ event: "mutation_result", operation: "rewards_center_control_update", result: "failure" });
         toast(errorMessage(error), true);
         setSubmitting(target, false);
       }
