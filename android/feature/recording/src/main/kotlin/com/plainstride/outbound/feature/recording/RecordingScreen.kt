@@ -603,10 +603,10 @@ fun RecordingRoute(
     ) {
         if (!ui.launch.supportsPauseAtGoal) return@LaunchedEffect
         if ((snapshot.livePauseAtGoalEnabled ?: ui.launch.autoStopAtGoal) != true || snapshot.goalPauseHandled || snapshot.status != RecordingStatus.ACTIVE) return@LaunchedEffect
-        val goal = ui.launch.goal
+        val goal = ui.launch.pauseAtGoalTarget ?: return@LaunchedEffect
         val reached = when (goal.type) {
             RecordingGoalType.DISTANCE -> goal.targetDistanceMeters?.let { snapshot.distanceMeters >= it } == true
-            RecordingGoalType.TIME -> goal.targetDurationSeconds?.let { snapshot.elapsedSeconds >= it } == true
+            RecordingGoalType.TIME, RecordingGoalType.WORKOUT -> goal.targetDurationSeconds?.let { snapshot.elapsedSeconds >= it } == true
             RecordingGoalType.CALORIES -> goal.targetCalories?.let { target ->
                 WorkoutCalorieEstimator.liveEnergyKilocalories(
                     activityType = snapshot.activityKind.toActivityType(),
@@ -616,7 +616,7 @@ fun RecordingRoute(
                     weightKilograms = weightKilograms,
                 )?.let { it >= target } == true
             } == true
-            RecordingGoalType.FREESTYLE, RecordingGoalType.WORKOUT -> false
+            RecordingGoalType.FREESTYLE -> false
         }
         if (reached) {
             val distanceGoal = goal.targetDistanceMeters.takeIf { goal.type == RecordingGoalType.DISTANCE }
@@ -2380,7 +2380,7 @@ internal fun LiveWorkoutOptions(
             }
             if (launch.supportsPauseAtGoal) {
                 val energy = WorkoutCalorieEstimator.liveEnergyKilocalories(snapshot.activityKind.toActivityType(), snapshot.distanceMeters, snapshot.elapsedSeconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), snapshot.elevationGainMeters, weightKilograms)
-                val reached = (goalProgress(snapshot, launch.goal, energy) ?: 0f) >= 1f
+                val reached = (goalProgress(snapshot, launch.pauseAtGoalTarget ?: launch.goal, energy) ?: 0f) >= 1f
                 option(stringResource(R.string.live_pause_at_goal), snapshot.livePauseAtGoalEnabled ?: (launch.autoStopAtGoal == true), "auto_stop_at_goal", reached)
             }
             TextButton(onClick = onCheerMeOn, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

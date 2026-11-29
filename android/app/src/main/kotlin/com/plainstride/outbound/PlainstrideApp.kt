@@ -956,8 +956,8 @@ private fun SignedInApp(
                             },
                             completedToday = integration.completedToday,
                             onStartWorkout = { intent, options, allowLaunch, onAccepted ->
-                                val launch = intent.toRecordingLaunch().copy(gearId = selectedTodayShoeIdForLaunch,privateTrainingSignal=cycleState.currentSignal.takeIf{cycleState.enabled&&it!=CycleTrainingSignal.NO_ADJUSTMENT}?.wireValue,startImmediately=true,indoor=options.indoor,voiceGuideEnabled=options.voiceGuideEnabled,aiCoachEnabled=options.aiCoachEnabled,companionType=options.companionType)
-                                recordingLaunch = if (intent.source == "today_changed_run") launch.copy(startImmediately = false, autoStopAtGoal = false) else launch.withTodayRoute(todaySelectedRoute, todayRouteReversed, todayPlannedRoute)
+                                val launch = intent.toRecordingLaunch().copy(gearId = selectedTodayShoeIdForLaunch,privateTrainingSignal=cycleState.currentSignal.takeIf{cycleState.enabled&&it!=CycleTrainingSignal.NO_ADJUSTMENT}?.wireValue,startImmediately=true,autoStopAtGoal=options.autoStopAtGoal,indoor=options.indoor,voiceGuideEnabled=options.voiceGuideEnabled,aiCoachEnabled=options.aiCoachEnabled,companionType=options.companionType)
+                                recordingLaunch = if (intent.source == "today_changed_run") launch.copy(startImmediately = false) else launch.withTodayRoute(todaySelectedRoute, todayRouteReversed, todayPlannedRoute)
                                 launchTodayRecording(allowLaunch, onAccepted)
                             },
                             onStartFreestyle = { options ->
@@ -1943,7 +1943,7 @@ private fun TodayManualLaunch.toRecordingLaunch(defaultGearId: String?, athleteR
         entrySource = "today_manual",
         standaloneWorkoutId = workout?.id,
         standaloneWorkoutCatalogVersion = curatedWorkoutCatalogVersion,
-        autoStopAtGoal = autoStopAtGoal && goal in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES),
+        autoStopAtGoal = autoStopAtGoal,
         workoutPhase = if (goal == TodayGoalChoice.RACE) "work" else workout?.coachingTarget?.phase,
         workoutTargetPaceSecondsPerKilometer = racePlan.takeIf { goal == TodayGoalChoice.RACE }?.targetPaceSecondsPerKilometer ?: workout?.coachingTarget?.pace?.resolveTarget(athleteReferencePace),
         workoutFasterToleranceSeconds = if (goal == TodayGoalChoice.RACE && racePlan?.targetPaceSecondsPerKilometer != null) 15.0 else workout?.coachingTarget?.pace?.fasterToleranceSeconds,

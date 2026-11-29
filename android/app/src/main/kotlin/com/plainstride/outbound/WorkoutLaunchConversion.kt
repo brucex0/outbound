@@ -24,6 +24,9 @@ internal fun WorkoutLaunchIntent.toRecordingLaunch(): RecordingLaunchConfigurati
         },
         title = title,
         goal = goal,
+        workoutPauseEndpoint = if (targetCalories == null) com.plainstride.outbound.core.model.activity.workoutGoalEndpoint(
+            structuredSteps.map { it.durationSeconds }, guideInstructions, distanceMeters, durationSeconds.toLong(),
+        ) else null,
         workoutSteps = if (targetCalories != null || distanceMeters != null) emptyList() else structuredSteps.map {
             StructuredWorkoutStep(title = it.label, detail = it.detail, durationSeconds = it.durationSeconds,
                 phase = it.coachingTarget?.phase, recognizesTargetLock = it.coachingTarget?.recognizesTargetLock == true,

@@ -70,7 +70,8 @@ internal fun ManualGoalCard(goal: TodayGoalChoice, racePlan: TodayRacePlan?, uni
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (summary.isNotEmpty()) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (autoStopAtGoal && goal in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES)) {
+            if (autoStopAtGoal && (goal in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES) ||
+                goal == TodayGoalChoice.CURATED && curatedWorkout?.hasPauseAtGoalEndpoint() == true)) {
                 val onLabel = stringResource(R.string.today_control_on)
                 Icon(Icons.Default.PauseCircle, stringResource(R.string.today_stop_at_goal), Modifier.size(24.dp).semantics {
                     stateDescription = onLabel

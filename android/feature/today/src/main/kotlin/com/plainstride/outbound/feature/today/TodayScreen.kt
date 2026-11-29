@@ -199,6 +199,7 @@ data class TodayLaunchOptions(
     val voiceGuideEnabled: Boolean,
     val companionType: com.plainstride.outbound.core.model.activity.ActivityCompanionType? = null,
     val aiCoachEnabled: Boolean = true,
+    val autoStopAtGoal: Boolean = false,
 )
 
 @Composable
@@ -668,9 +669,9 @@ fun TodayScreen(
             }
             if (state.restRecommended || state.mutationInFlight) return@launch
             if (suggestion != null) {
-                onStart(suggestion, "today_planned", TodayLaunchOptions(indoor, voiceGuideEnabled, companionType, aiCoachEnabled))
+                onStart(suggestion, "today_planned", TodayLaunchOptions(indoor, voiceGuideEnabled, companionType, aiCoachEnabled, autoStopAtGoal))
             } else if (activePlan == null && confirmedNoPlan) {
-                onStartFreestyle(TodayLaunchOptions(indoor, voiceGuideEnabled, companionType, aiCoachEnabled))
+                onStartFreestyle(TodayLaunchOptions(indoor, voiceGuideEnabled, companionType, aiCoachEnabled, autoStopAtGoal))
             }
         } else {
             val catalogVersion = curatedWorkoutCatalogVersion
@@ -833,7 +834,7 @@ fun TodayScreen(
                         }
                     }
                     confirmedNoPlan && activityChoice == TodayActivityChoice.PLANNED -> NoPlanCard(
-                        onStartFreestyle = { onStartFreestyle(TodayLaunchOptions(indoor, voiceGuideEnabled, companionType, aiCoachEnabled)) },
+                        onStartFreestyle = { onStartFreestyle(TodayLaunchOptions(indoor, voiceGuideEnabled, companionType, aiCoachEnabled, autoStopAtGoal)) },
                         onSetUpPlan = onSetUpPlan,
                     )
                 }
@@ -873,6 +874,7 @@ fun TodayScreen(
                     }
                 },
                 autoStopAtGoal = autoStopAtGoal,
+                pauseAtGoalAvailable = supportsTodayPauseAtGoal(activityChoice, goalChoice, curatedWorkout, suggestion),
                 onAutoStopAtGoalChanged = { enabled ->
                     autoStopAtGoal = enabled
                     displayPreferences.edit().putBoolean("auto_stop_at_goal", enabled).apply()
@@ -1549,6 +1551,7 @@ private fun ActivityLaunchDock(
     companionType: com.plainstride.outbound.core.model.activity.ActivityCompanionType?,
     onActivityChoice: (TodayActivityChoice) -> Unit,
     autoStopAtGoal: Boolean,
+    pauseAtGoalAvailable: Boolean,
     onAutoStopAtGoalChanged: (Boolean) -> Unit,
     onIndoorChanged: (Boolean) -> Unit,
     onVoiceGuideChanged: (Boolean) -> Unit,
@@ -1626,7 +1629,7 @@ private fun ActivityLaunchDock(
                                         } else shoesExpanded = true
                                     },
                                 )
-                                if (activityChoice != TodayActivityChoice.PLANNED && goalChoice in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES)) {
+                                if (pauseAtGoalAvailable) {
                                     TodaySelectionMenuItem(stringResource(R.string.today_stop_at_goal), autoStopAtGoal, toggle = true, onClick = {
                                         settingsExpanded = false
                                         onAutoStopAtGoalChanged(!autoStopAtGoal)

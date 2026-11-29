@@ -45,6 +45,7 @@ enum class RecordingGoalType { FREESTYLE, DISTANCE, TIME, CALORIES, WORKOUT }
     val goal: RecordingGoal = RecordingGoal(),
     val manualGoalMode: RecordingGoalType? = null,
     val workoutSteps: List<StructuredWorkoutStep> = emptyList(),
+    val workoutPauseEndpoint: com.plainstride.outbound.core.model.activity.WorkoutGoalEndpoint? = null,
     val guideInstructions: com.plainstride.outbound.core.model.GuideInstructions? = null,
     val entrySource: String = "quick_start",
     val suggestionId: String? = null,
@@ -75,13 +76,31 @@ enum class RecordingGoalType { FREESTYLE, DISTANCE, TIME, CALORIES, WORKOUT }
 )
 
 internal val RecordingLaunchConfiguration.supportsPauseAtGoal: Boolean
+    get() = pauseAtGoalTarget != null
+
+internal val RecordingLaunchConfiguration.pauseAtGoalTarget: RecordingGoal?
     get() {
-        if (raceIntent != null) return false
+        if (raceIntent != null || manualGoalMode == RecordingGoalType.FREESTYLE) return null
         val explicitGoals = setOf(RecordingGoalType.DISTANCE, RecordingGoalType.TIME, RecordingGoalType.CALORIES)
-        // Today retains its curated selection while switching modes; its ID alone cannot
-        // determine whether the current launch is an explicit manual goal.
-        return manualGoalMode?.let { it in explicitGoals }
-            ?: (plannedWorkoutId == null && standaloneWorkoutId == null && goal.type in explicitGoals)
+        if (manualGoalMode in explicitGoals) return goal.takeIf { it.hasPauseEndpoint }
+        val isWorkout = manualGoalMode == RecordingGoalType.WORKOUT || plannedWorkoutId != null ||
+            standaloneWorkoutId != null || workoutPauseEndpoint != null || goal.type == RecordingGoalType.WORKOUT || workoutSteps.isNotEmpty()
+        if (!isWorkout) return goal.takeIf { it.type in explicitGoals && it.hasPauseEndpoint }
+        if (goal.type == RecordingGoalType.CALORIES) return goal.takeIf { it.hasPauseEndpoint }
+        return (workoutPauseEndpoint ?: com.plainstride.outbound.core.model.activity.workoutGoalEndpoint(
+            workoutSteps.map { it.durationSeconds }, guideInstructions, goal.targetDistanceMeters, goal.targetDurationSeconds,
+        ))?.let { endpoint ->
+            endpoint.distanceMeters?.let { RecordingGoal(RecordingGoalType.DISTANCE, targetDistanceMeters = it) }
+                ?: RecordingGoal(RecordingGoalType.TIME, targetDurationSeconds = endpoint.durationSeconds)
+        }
+    }
+
+private val RecordingGoal.hasPauseEndpoint: Boolean
+    get() = when (type) {
+        RecordingGoalType.DISTANCE -> targetDistanceMeters?.let { it.isFinite() && it > 0 } == true
+        RecordingGoalType.TIME, RecordingGoalType.WORKOUT -> (targetDurationSeconds ?: 0) > 0
+        RecordingGoalType.CALORIES -> (targetCalories ?: 0) > 0
+        RecordingGoalType.FREESTYLE -> false
     }
 
 enum class RecordingSurfaceMode { MAP, CAMERA }
