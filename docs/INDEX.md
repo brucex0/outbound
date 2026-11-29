@@ -25,7 +25,7 @@ Read this after `AGENTS.md`. Open only the route needed for the current task.
 | Localization and translation | `docs/localization.md` |
 | Analytics events and privacy | `docs/product-analytics.md` |
 | Any iOS or Android UI change | `docs/design-system.md` — design contracts, review checklist, automated checks |
-| Android Today goal/route parity source audit and remaining device checks | `docs/android-today-parity.md` |
+| Android Today workout card, goal/route parity audit and remaining device checks | `docs/android-today-parity.md` |
 | Activity launch dock and live recording UX | `docs/activity-launch-live-ux.md` |
 | Onboarding and plan setup | `docs/new-user-onboarding.md` |
 | iOS and Android plan move/swap, temporary weekdays, pause/return and canonical preview/apply | `docs/plan-adjustments.md` |

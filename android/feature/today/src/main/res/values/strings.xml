@@ -245,4 +245,10 @@
     <string name="today_dock_route">Route</string>
     <string name="today_control_on">On</string>
     <string name="today_control_off">Off</string>
+    <string name="today_complete">Complete</string>
+    <string name="today_view_activity">View activity</string>
+    <string name="today_continuous_easy_run">Continuous easy run</string>
+    <string name="today_phase_warmup">Warm-up</string>
+    <string name="today_phase_relaxed">Relaxed</string>
+    <string name="today_phase_cooldown">Cool-down</string>
 </resources>

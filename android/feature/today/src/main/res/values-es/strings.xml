@@ -245,4 +245,10 @@
     <string name="today_dock_route">Ruta</string>
     <string name="today_control_on">Activado</string>
     <string name="today_control_off">Desactivado</string>
+    <string name="today_complete">Completado</string>
+    <string name="today_view_activity">Ver actividad</string>
+    <string name="today_continuous_easy_run">Carrera suave continua</string>
+    <string name="today_phase_warmup">Calentamiento</string>
+    <string name="today_phase_relaxed">Relajado</string>
+    <string name="today_phase_cooldown">Vuelta a la calma</string>
 </resources>

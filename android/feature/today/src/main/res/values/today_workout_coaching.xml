@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_coaching_heading">How to approach it</string>
+    <string name="workout_coaching_success">What matters today</string>
+    <string name="workout_coaching_success_body">Follow the planned effort and recovery. Adjust speed when needed; finishing in control matters more than forcing a number.</string>
+    <string name="workout_coaching_feel">Pacing and breathing</string>
+    <string name="workout_coaching_warmup">Build effort gradually so the opening minutes prepare you for the work ahead.</string>
+    <string name="workout_coaching_easy">Keep the effort comfortable enough to speak in full sentences; ease off if that becomes difficult.</string>
+    <string name="workout_coaching_work">Build toward the prescribed effort without rushing the start. Use each recovery to let your breathing settle.</string>
+    <string name="workout_coaching_recovery">Ease off during recovery and let your breathing settle rather than chasing the previous pace.</string>
+    <string name="workout_coaching_cooldown">Reduce effort gradually to finish calmly instead of stopping straight after a hard effort.</string>
+    <string name="workout_coaching_walk">Walk at the prescribed effort, keeping your steps comfortable and your shoulders relaxed.</string>
+    <string name="workout_coaching_open">Follow the prescribed effort and ease off if it stops feeling manageable.</string>
+    <string name="workout_coaching_form">A simple body check</string>
+    <string name="workout_coaching_form_body">Try relaxing your shoulders and hands. Keep the movement comfortable; this is a reminder to check, not a detected posture problem.</string>
+    <string name="today_calorie_summary">%1$s · about %2$s · %3$d min</string>
+</resources>

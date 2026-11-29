@@ -444,8 +444,22 @@ internal fun CompletedPlanActivity(
     activities: List<com.plainstride.outbound.core.model.activity.SavedActivity>,
     onOpen: (String) -> Unit,
     showsHeading: Boolean = true,
+    todayFooter: Boolean = false,
 ) {
     val activity = activities.firstOrNull { it.deletedAt == null && (it.performedWorkoutReference?.plannedWorkoutId == workout.id || it.linkedPlannedWorkoutId == workout.id) }
+    if (todayFooter) {
+        val viewLabel = stringResource(R.string.plan_view_completed_activity_accessibility)
+        val unavailable = stringResource(R.string.plan_completed_activity_unavailable)
+        androidx.compose.material3.TextButton(
+            onClick = { activity?.let { onOpen(it.id) } }, enabled = activity != null,
+            modifier = Modifier.heightIn(min = 48.dp).semantics {
+                contentDescription = viewLabel
+                if (activity == null) stateDescription = unavailable
+            },
+            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        ) { Text(stringResource(R.string.today_view_activity), fontWeight = FontWeight.SemiBold) }
+        return
+    }
     if (showsHeading) Text(stringResource(R.string.plan_workout_complete), style = MaterialTheme.typography.titleMedium)
     if (activity != null) {
         val viewLabel = stringResource(R.string.plan_view_completed_activity_accessibility)

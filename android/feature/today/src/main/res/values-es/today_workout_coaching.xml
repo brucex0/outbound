@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_coaching_heading">Cómo afrontar la sesión</string>
+    <string name="workout_coaching_success">Lo importante hoy</string>
+    <string name="workout_coaching_success_body">Respeta el esfuerzo y las recuperaciones del plan. Ajusta la velocidad cuando lo necesites; terminar con control importa más que forzar una cifra.</string>
+    <string name="workout_coaching_feel">Esfuerzo y respiración</string>
+    <string name="workout_coaching_warmup">Aumenta el esfuerzo poco a poco para que los primeros minutos te preparen para lo que viene.</string>
+    <string name="workout_coaching_easy">Mantén un esfuerzo que te permita hablar con frases completas; afloja si te cuesta hacerlo.</string>
+    <string name="workout_coaching_work">Acércate al esfuerzo indicado sin acelerar de golpe al inicio. Aprovecha cada recuperación para que la respiración se calme.</string>
+    <string name="workout_coaching_recovery">Afloja durante la recuperación y deja que la respiración se calme, sin intentar mantener la velocidad anterior.</string>
+    <string name="workout_coaching_cooldown">Reduce el esfuerzo poco a poco para terminar con calma, en lugar de parar justo después de un esfuerzo intenso.</string>
+    <string name="workout_coaching_walk">Camina al esfuerzo indicado, con pasos cómodos y los hombros relajados.</string>
+    <string name="workout_coaching_open">Sigue el esfuerzo indicado y afloja si deja de resultarte sostenible.</string>
+    <string name="workout_coaching_form">Una comprobación sencilla</string>
+    <string name="workout_coaching_form_body">Prueba a relajar los hombros y las manos. Muévete con comodidad; es un recordatorio, no un problema de postura detectado.</string>
+    <string name="today_calorie_summary">%1$s · unos %2$s · %3$d min</string>
+</resources>

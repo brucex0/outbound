@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workout_coaching_heading">怎么完成这次训练</string>
+    <string name="workout_coaching_success">今天的重点</string>
+    <string name="workout_coaching_success_body">按计划控制强度，留足恢复时间。需要时调整速度；从容完成比硬追数字更重要。</string>
+    <string name="workout_coaching_feel">配速与呼吸</string>
+    <string name="workout_coaching_warmup">逐步进入状态，让开始的几分钟为接下来的训练做好准备。</string>
+    <string name="workout_coaching_easy">保持能说完整句子的轻松强度；如果说话变得吃力，就放慢一点。</string>
+    <string name="workout_coaching_work">逐步达到规定强度，不要一开始就猛冲。利用每段恢复让呼吸平稳下来。</string>
+    <string name="workout_coaching_recovery">恢复时降低强度，让呼吸平稳下来，不必维持上一段的配速。</string>
+    <string name="workout_coaching_cooldown">逐步降低强度，从容结束，不要在高强度后突然停下。</string>
+    <string name="workout_coaching_walk">按规定强度步行，步伐自然舒适，肩膀放松。</string>
+    <string name="workout_coaching_open">按规定强度进行；如果感到难以持续，就降低强度。</string>
+    <string name="workout_coaching_form">一个简单的身体检查</string>
+    <string name="workout_coaching_form_body">试着放松肩膀和双手，保持动作舒适。这只是自我检查提醒，并不代表检测到了跑姿问题。</string>
+    <string name="today_calorie_summary">%1$s · 约 %2$s · %3$d 分钟</string>
+</resources>

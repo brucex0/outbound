@@ -45,6 +45,7 @@ internal fun PlannedWorkoutCompletionControls(
     units: MeasurementUnitSystem,
     loadCandidates: suspend (PlannedWorkout) -> List<RemoteActivityDto>,
     complete: suspend (String, String, String?) -> Boolean,
+    todayFooter: Boolean = false,
 ) {
     if (!dateEligible || (workout.status !in setOf("planned", "missed") && workout.completionMode?.startsWith("manual_") != true)) return
     val context = LocalContext.current
@@ -66,7 +67,7 @@ internal fun PlannedWorkoutCompletionControls(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = !busy, onClick = {
+            val openCandidates = {
                 scope.launch {
                     busy = true
                     try { candidates = loadCandidates(workout) }
@@ -76,8 +77,14 @@ internal fun PlannedWorkoutCompletionControls(
                         showToast(false)
                     } finally { busy = false }
                 }
-            }) { Text(stringResource(R.string.plan_completion_link)) }
-            OutlinedButton(enabled = !busy, onClick = { confirmation = if (workout.status == "completed") "undo" else "complete" }) {
+                Unit
+            }
+            if (todayFooter) {
+                TextButton(enabled = !busy, onClick = openCandidates, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
+                    Text(stringResource(R.string.plan_completion_link))
+                }
+            } else OutlinedButton(enabled = !busy, onClick = openCandidates) { Text(stringResource(R.string.plan_completion_link)) }
+            if (!todayFooter) OutlinedButton(enabled = !busy, onClick = { confirmation = if (workout.status == "completed") "undo" else "complete" }) {
                 Text(stringResource(if (workout.status == "completed") R.string.plan_completion_undo else R.string.plan_completion_manual))
             }
         }

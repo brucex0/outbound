@@ -245,4 +245,10 @@
     <string name="today_dock_route">路线</string>
     <string name="today_control_on">已开启</string>
     <string name="today_control_off">已关闭</string>
+    <string name="today_complete">已完成</string>
+    <string name="today_view_activity">查看活动</string>
+    <string name="today_continuous_easy_run">持续轻松跑</string>
+    <string name="today_phase_warmup">热身</string>
+    <string name="today_phase_relaxed">轻松</string>
+    <string name="today_phase_cooldown">放松</string>
 </resources>

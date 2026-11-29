@@ -1,5 +1,6 @@
 package com.plainstride.outbound.feature.today
 
+import com.plainstride.outbound.core.model.isCurrent
 import com.plainstride.outbound.core.designsystem.PlainstrideIcons
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
@@ -8,6 +9,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -478,6 +481,7 @@ fun TodayScreen(
     onRequestLocationAccess: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var showsTodayWorkoutDetails by rememberSaveable { mutableStateOf(false) }
     var showsPlanDetails by rememberSaveable { mutableStateOf(false) }
     var resolvesPlanSetup by rememberSaveable { mutableStateOf(false) }
     var detailsActivePlanId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -641,6 +645,16 @@ fun TodayScreen(
         if (photo != null) setupPhoto = photo
     }
     val suggestion = state.primarySuggestion
+    val completionDecision = dailyRecommendation?.takeIf { it.isCurrent(zone = planning?.calendar?.zone() ?: java.time.ZoneOffset.UTC) }
+        ?.decision?.reasons?.contains("planned_workout_completed_today") == true
+    var plannedCalorieEstimate by remember(accountKey, suggestion?.id, suggestion?.targetCalories) { mutableStateOf<PlannedCalorieEstimate?>(null) }
+    LaunchedEffect(accountKey, suggestion?.id, suggestion?.targetCalories, activityChoice) {
+        val target = suggestion?.targetCalories
+        plannedCalorieEstimate = if (activityChoice == TodayActivityChoice.PLANNED && target != null && suggestion.modality in setOf(Modality.run, Modality.walk)) {
+            val type = if (suggestion.modality == Modality.walk) TodayActivityChoice.WALK else TodayActivityChoice.RUN
+            calorieEstimate(type, target)
+        } else null
+    }
     LaunchedEffect(selectedRoute?.id, selectedRoute?.reverse) {
         if ((selectedRoute?.points?.size ?: 0) > 1) onFeatureExposed("route_direction_arrows")
     }
@@ -778,11 +792,16 @@ fun TodayScreen(
                             displayPreferences.edit().putBoolean("planned_workout_minimized", cardMinimized).apply()
                             onCardDisplayChanged(cardMinimized)
                         },
-                        onOpen = { openPlanDetails("today_planned_card") }, onChange = {},
-                        onOpenPlan = { openPlanDetails("today_planned_card_plan") },
+                        onOpen = { onScheduledPlanWorkoutOpened(); showsTodayWorkoutDetails = true }, onChange = {},
                         completedWorkout = state.completedPlannedWorkoutToday,
                         completedUnits = unitSystem,
-                        completedAction = { CompletedPlanActivity(state.completedPlannedWorkoutToday!!, raceHistory, onOpenCompletedActivity, showsHeading = false) },
+                        completedAction = {
+                            val workout = state.completedPlannedWorkoutToday!!
+                            val hasLinkedActivity = raceHistory.any { it.deletedAt == null && (it.performedWorkoutReference?.plannedWorkoutId == workout.id || it.linkedPlannedWorkoutId == workout.id) }
+                            if (!hasLinkedActivity && workout.completionMode == "manual_unrecorded") {
+                                PlannedWorkoutCompletionControls(workout, true, planning?.calendar?.zone() ?: java.time.ZoneOffset.UTC, unitSystem, onCompletionCandidates, onManualCompletion, todayFooter = true)
+                            } else CompletedPlanActivity(workout, raceHistory, onOpenCompletedActivity, showsHeading = false, todayFooter = true)
+                        },
                     )
                     state.pendingWorkoutToday != null && activityChoice == TodayActivityChoice.PLANNED -> Card {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -799,6 +818,8 @@ fun TodayScreen(
                     state.suggestion is CachedResource.Loading && state.refreshError == null && activityChoice == TodayActivityChoice.PLANNED -> TodaySkeleton()
                     suggestion != null && activityChoice == TodayActivityChoice.PLANNED -> WorkoutRecommendationCard(
                         suggestion = suggestion,
+                        plannedCalorieEstimate = plannedCalorieEstimate,
+                        allowsChange = !completionDecision,
                         stale = state.isStale,
                         updatedAtEpochMs = state.suggestionUpdatedAtEpochMs,
                         completedToday = state.currentRecommendationSnapshot?.relationship == "optionalRecovery",
@@ -814,9 +835,10 @@ fun TodayScreen(
                             displayPreferences.edit().putBoolean("planned_workout_minimized", cardMinimized).apply()
                             onCardDisplayChanged(cardMinimized)
                         },
-                        onOpen = { openPlanDetails("today_planned_card") },
+                        onOpen = { onScheduledPlanWorkoutOpened(); showsTodayWorkoutDetails = true },
                         onChange = { onWorkoutChangeOpened(); showsChange = true },
-                        onOpenPlan = if (hasPlanDetails) ({ openPlanDetails("today_planned_card_plan") }) else null,
+                        plannedWorkout = planning?.issuedPlanWorkouts()?.firstOrNull { it.id == suggestion.plannedWorkoutId },
+                        completedUnits = unitSystem,
                     )
                     state.scheduledRestDay && activityChoice == TodayActivityChoice.PLANNED -> WorkoutRecommendationCard(
                         suggestion = null,
@@ -831,7 +853,6 @@ fun TodayScreen(
                         onToggleMinimized = {},
                         onOpen = {},
                         onChange = {},
-                        onOpenPlan = { openPlanDetails("today_planned_card_plan") },
                     )
                     state.restRecommended && activityChoice == TodayActivityChoice.PLANNED -> Card {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -936,6 +957,20 @@ fun TodayScreen(
             onPhaseSummaryShown = onPlanPhaseSummaryShown,
             onRefresh = onRefresh,
             onChangeWorkout = suggestion?.let { { showsPlanDetails = false; onWorkoutChangeOpened(); showsChange = true } },
+        )
+    }
+
+    if (showsTodayWorkoutDetails) {
+        TodayWorkoutDetailsSheet(
+            suggestion = suggestion.takeIf { state.completedPlannedWorkoutToday == null },
+            workout = state.completedPlannedWorkoutToday ?: planning?.issuedPlanWorkouts()?.firstOrNull { it.id == suggestion?.plannedWorkoutId },
+            completed = state.completedPlannedWorkoutToday != null,
+            units = unitSystem,
+            recoveryChangeRecommended = state.recoveryChangeRecommended,
+            calorieEstimate = plannedCalorieEstimate,
+            allowsChange = !completionDecision,
+            onDismiss = { showsTodayWorkoutDetails = false },
+            onChange = { showsTodayWorkoutDetails = false; onWorkoutChangeOpened(); showsChange = true },
         )
     }
 
@@ -1405,7 +1440,9 @@ private fun WorkoutRecommendationCard(
     onToggleMinimized: () -> Unit,
     onOpen: () -> Unit,
     onChange: () -> Unit,
-    onOpenPlan: (() -> Unit)? = null,
+    plannedWorkout: com.plainstride.outbound.core.model.PlannedWorkout? = null,
+    plannedCalorieEstimate: PlannedCalorieEstimate? = null,
+    allowsChange: Boolean = true,
     warmupDuration: String? = null,
     onOpenWarmup: () -> Unit = {},
     scheduledRest: Boolean = false,
@@ -1414,20 +1451,23 @@ private fun WorkoutRecommendationCard(
     completedAction: (@Composable () -> Unit)? = null,
 ) {
     var showsRecoveryAdvice by rememberSaveable(suggestion?.id, recoveryChangeRecommended) { mutableStateOf(false) }
+    val presentation = todayWorkoutPresentation(suggestion, completedWorkout ?: plannedWorkout, completedWorkout != null, completedUnits, plannedCalorieEstimate)
     val toggleDescription = stringResource(if (minimized) R.string.today_expand_card else R.string.today_collapse_card)
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .96f))) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.then(if (scheduledRest) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen)).padding(top = 16.dp, start = 16.dp, end = 16.dp, bottom = if (scheduledRest || minimized) 16.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (completedWorkout != null) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Text(
-                        stringResource(if (completedWorkout != null) R.string.plan_workout_complete else if (completedToday) R.string.today_up_next else R.string.today_workout),
+                        stringResource(if (completedWorkout != null) R.string.today_complete else if (completedToday) R.string.today_up_next else R.string.today_workout).uppercase(java.util.Locale.getDefault()),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                    if (completedWorkout != null) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    }
                     if (recoveryChangeRecommended && !scheduledRest) {
                         IconButton(
                             onClick = {
@@ -1446,25 +1486,31 @@ private fun WorkoutRecommendationCard(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).then(if (scheduledRest) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen))) {
-                        Text(
-                            if (scheduledRest) stringResource(R.string.today_scheduled_rest_body) else completedWorkout?.title ?: suggestion?.title.orEmpty(),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = if (scheduledRest) Int.MAX_VALUE else 2,
+                    Column(Modifier.weight(1f)) {
+                        val titleStyle = if (minimized) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
+                        BasicText(
+                            if (scheduledRest) stringResource(R.string.today_scheduled_rest_body) else presentation.title,
+                            style = titleStyle.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface),
+                            maxLines = if (scheduledRest) Int.MAX_VALUE else 1,
                             overflow = TextOverflow.Ellipsis,
+                            autoSize = if (scheduledRest) null else TextAutoSize.StepBased(
+                                minFontSize = titleStyle.fontSize * .85f,
+                                maxFontSize = titleStyle.fontSize,
+                            ),
                         )
                     }
-                    if (completedWorkout != null) Text(workoutDuration(completedWorkout.durationSeconds), style = MaterialTheme.typography.titleSmall)
-                    else suggestion?.let { Text(stringResource(R.string.today_minutes, it.durationMinutes), style = MaterialTheme.typography.titleSmall) }
                     if (!scheduledRest) {
-                        TextButton(
+                        Spacer(Modifier.width(8.dp))
+                        Text(presentation.target, maxLines = 1, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!scheduledRest) {
+                        IconButton(
                             onClick = onToggleMinimized,
                             modifier = Modifier.size(48.dp).semantics {
                                 contentDescription = toggleDescription
                             },
                         ) {
-                            Icon(if (minimized) Icons.Default.ExpandMore else Icons.Default.ExpandLess, contentDescription = null)
+                            Icon(if (minimized) Icons.Default.ExpandMore else Icons.Default.ExpandLess, contentDescription = null, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .06f), CircleShape).padding(7.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1474,11 +1520,7 @@ private fun WorkoutRecommendationCard(
                     weather?.let {
                         Text("${it.headline} · ${it.detail}", style = MaterialTheme.typography.bodySmall, color = if (it.unsafe) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    suggestion?.let { PhasePreview(it.steps) }
-                    completedWorkout?.let {
-                        Text(workoutTargetLine(it, null, completedUnits), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        PhasePreview(it.blocks.flatMap { block -> block.steps }.map { step -> listOfNotNull(step.durationSeconds?.let { seconds -> workoutDuration(seconds) }, step.label).joinToString(" · ") })
-                    }
+                    TodayPhasePreview(presentation.phases, bottomPadding = if (warmupDuration != null && suggestion != null) 4.dp else 0.dp)
                     if (stale) Text(
                         stringResource(R.string.today_cached_at, updatedAtEpochMs?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) }.orEmpty()),
                         style = MaterialTheme.typography.labelMedium,
@@ -1490,7 +1532,7 @@ private fun WorkoutRecommendationCard(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .clickable(role = Role.Button, onClickLabel = hint, onClick = onOpenWarmup),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.Bottom,
                         ) {
                             Text(
                                 stringResource(R.string.today_planned_warmup_title),
@@ -1504,28 +1546,17 @@ private fun WorkoutRecommendationCard(
                         }
                     }
                 }
-                if (!scheduledRest && completedWorkout == null) HorizontalDivider()
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        onClick = onOpenPlan ?: onOpen,
-                        modifier = Modifier.then(
-                            if (scheduledRest || completedWorkout != null) Modifier.heightIn(min = 48.dp)
-                            else Modifier.weight(1f).heightIn(min = 48.dp),
-                        ),
-                    ) {
-                        Icon(Icons.Default.CalendarMonth, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(if (onOpenPlan != null) R.string.today_plan else R.string.today_details))
-                    }
-                    if (!scheduledRest && completedWorkout == null) {
-                        TextButton(onClick = onChange, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                            Icon(Icons.Default.Edit, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.today_change))
+                if (!scheduledRest) {
+                    // Match the iOS single scrolling footer; independent actions never stack.
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                        if (completedWorkout == null && allowsChange) {
+                            TextButton(onClick = onChange, modifier = Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
+                                Text(stringResource(R.string.today_change), fontWeight = FontWeight.SemiBold)
+                            }
                         }
+                        completedAction?.invoke()
                     }
                 }
-                completedAction?.invoke()
             }
         }
     }
@@ -1540,21 +1571,6 @@ private fun WorkoutRecommendationCard(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun PhasePreview(steps: List<String>) {
-    if (steps.isEmpty()) return
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        steps.forEachIndexed { index, step ->
-            Box(
-                Modifier.width(92.dp).height(38.dp).clip(RoundedCornerShape(9.dp))
-                    .background(if (index % 2 == 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer)
-                    .semantics { contentDescription = step },
-                contentAlignment = Alignment.Center,
-            ) { Text(step, Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        }
     }
 }
 
