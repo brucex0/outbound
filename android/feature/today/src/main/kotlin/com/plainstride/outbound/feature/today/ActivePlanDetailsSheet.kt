@@ -1,5 +1,7 @@
 package com.plainstride.outbound.feature.today
 
+import com.plainstride.outbound.core.designsystem.PlainstrideButtonDefaults
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -290,7 +292,7 @@ private fun PlanDetailsSheet(onDismiss: () -> Unit, embedded: Boolean = false, c
 private fun PlanDetailsHeading(title: String, subtitle: String?, actions: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { actions() }
         subtitle?.takeIf { it.isNotBlank() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -309,8 +311,8 @@ private fun PlanDetailsAction(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        modifier = modifier.heightIn(min = PlainstrideButtonDefaults.MinimumTouchTarget),
+        contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface),
     ) {
         if (trailingContent == null) {

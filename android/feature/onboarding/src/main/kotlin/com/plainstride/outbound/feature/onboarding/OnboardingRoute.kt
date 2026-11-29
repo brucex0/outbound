@@ -321,7 +321,7 @@ private fun ObjectiveStep(
             FilledIconButton(
                 onClick = { interpretGoal(goalMessage.value) },
                 enabled = goalMessage.value.isNotBlank() && !state.interpretingGoal,
-                modifier = Modifier.size(44.dp).semantics { contentDescription = useGoalLabel },
+                modifier = Modifier.size(48.dp).semantics { contentDescription = useGoalLabel },
             ) {
                 if (state.interpretingGoal) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Outlined.ArrowUpward, contentDescription = null)

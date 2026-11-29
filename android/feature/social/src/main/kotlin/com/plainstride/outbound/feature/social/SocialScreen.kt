@@ -621,7 +621,7 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
                 }
                 TextButton(
                     onClick = { selectTab(tab) },
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
                 ) {
                     BadgedBox({ if (count > 0) Badge { Text(if (count > 9) "9+" else count.toString()) } }) {
@@ -1020,7 +1020,7 @@ private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPh
         val commentsLabel = stringResource(R.string.social_comments)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(profile, Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
+                TextButton(profile, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
                     SocialAvatar(post.author, 36.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {

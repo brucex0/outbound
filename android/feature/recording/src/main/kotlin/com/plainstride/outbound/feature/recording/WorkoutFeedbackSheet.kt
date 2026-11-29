@@ -1,5 +1,7 @@
 package com.plainstride.outbound.feature.recording
 
+import com.plainstride.outbound.core.designsystem.PlainstrideButtonDefaults
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -141,7 +143,7 @@ private fun FeedbackCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun FeedbackChoiceButton(label: String, isSelected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedButton(onClick = onClick, modifier = modifier.semantics { selected = isSelected }, shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp), colors = ButtonDefaults.outlinedButtonColors(
+    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = PlainstrideButtonDefaults.MinimumTouchTarget).semantics { selected = isSelected }, shape = RoundedCornerShape(8.dp), contentPadding = PlainstrideButtonDefaults.CompactContentPadding, colors = ButtonDefaults.outlinedButtonColors(
         containerColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else MaterialTheme.colorScheme.surfaceContainer,
         contentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
     )) { Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }

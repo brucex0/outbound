@@ -1,9 +1,13 @@
 package com.plainstride.outbound.feature.progress
 
+import com.plainstride.outbound.core.designsystem.PlainstrideButtonDefaults
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -256,6 +260,7 @@ fun ProgressScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun TrendControls(
     sports: List<String>, sport: String, range: ProgressTrendRange, metric: ProgressMetric,
     onSport: (String) -> Unit, onRange: (ProgressTrendRange) -> Unit, onMetric: (ProgressMetric) -> Unit,
@@ -263,7 +268,7 @@ fun ProgressScreen(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.progress_trend_history), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 ChoiceMenu(sportTitle(sport), sports, { sportTitle(it) }, onSport)
                 ChoiceMenu(stringResource(rangeLabel(range)), ProgressTrendRange.entries, { stringResource(rangeLabel(it)) }, onRange)
                 ChoiceMenu(stringResource(metricLabel(metric)), ProgressMetric.entries, { stringResource(metricLabel(it)) }, onMetric)
@@ -275,7 +280,7 @@ fun ProgressScreen(
 @Composable private fun <T> ChoiceMenu(value: String, options: List<T>, title: @Composable (T) -> String, onSelect: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Box {
-        OutlinedButton(onClick = { expanded = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 4.dp)) { Text(value, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+        OutlinedButton(onClick = { expanded = true }, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(value, style = MaterialTheme.typography.labelSmall) }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option -> DropdownMenuItem(text = { Text(title(option)) }, onClick = { onSelect(option); expanded = false }) }
         }

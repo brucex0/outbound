@@ -146,7 +146,7 @@ private fun SharedCommunityRouteLibrary(
    Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     TextField(query,{value->query=value;if(value.isBlank()&&submittedQuery){submittedQuery=false;if(scope!=RouteScope.MINE)onSearch("")}},Modifier.weight(1f),singleLine=true,shape=RoundedCornerShape(28.dp),placeholder={Text(stringResource(R.string.route_library_search_prompt))},leadingIcon={Icon(Icons.Outlined.Search,null)},keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(imeAction=androidx.compose.ui.text.input.ImeAction.Search),keyboardActions=androidx.compose.foundation.text.KeyboardActions(onSearch={submittedQuery=query.isNotBlank();if(scope!=RouteScope.MINE)onSearch(query);keyboardController?.hide()}),trailingIcon={if(query.isNotEmpty())IconButton({query="";submittedQuery=false;if(scope!=RouteScope.MINE)onSearch("")}){Icon(Icons.Outlined.Close,stringResource(R.string.route_library_action_clear_search))}},colors=TextFieldDefaults.colors(focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
     Box {
-     IconButton(onClick={filterMenuExpanded=true},modifier=Modifier.sizeIn(minWidth=44.dp,minHeight=44.dp)){Icon(Icons.Outlined.FilterList,stringResource(R.string.route_library_filter_title),tint=if(scope==RouteScope.MINE)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}
+     IconButton(onClick={filterMenuExpanded=true},modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)){Icon(Icons.Outlined.FilterList,stringResource(R.string.route_library_filter_title),tint=if(scope==RouteScope.MINE)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}
      DropdownMenu(
       expanded=filterMenuExpanded,
       onDismissRequest={filterMenuExpanded=false},
@@ -207,7 +207,7 @@ private fun SharedCommunityRouteLibrary(
      RouteLibraryGlyph(if(route.source==CommunityRouteSource.GENERATED)PlainstrideIcons.RoutePath else Icons.Outlined.FileDownload)
      Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {Text(route.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(stringResource(if(route.source==CommunityRouteSource.GENERATED)R.string.planner_generated_private else R.string.route_library_imported_device_private),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
      if(selectionMode&&selectedForToday?.id==route.id)Icon(Icons.Outlined.Check,stringResource(R.string.route_library_accessibility_selected),tint=MaterialTheme.colorScheme.primary)
-     else if(!selectionMode)IconButton({confirmDeleteImported=route},modifier=Modifier.sizeIn(minWidth=44.dp,minHeight=44.dp)){Icon(Icons.Outlined.Delete,stringResource(R.string.route_library_action_delete))}
+     else if(!selectionMode)IconButton({confirmDeleteImported=route},modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)){Icon(Icons.Outlined.Delete,stringResource(R.string.route_library_action_delete))}
     }
    }
   }
@@ -323,7 +323,7 @@ private fun RouteFeedback(viewModel: RouteDestinationViewModel) {
  }
 }
 
-@Composable private fun RouteLibraryAction(label:String,icon:androidx.compose.ui.graphics.vector.ImageVector,onClick:()->Unit){TextButton(onClick,Modifier.fillMaxWidth().heightIn(min=44.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=4.dp)){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Icon(icon,null);Text(label,style=MaterialTheme.typography.bodyMedium)}}}
+@Composable private fun RouteLibraryAction(label:String,icon:androidx.compose.ui.graphics.vector.ImageVector,onClick:()->Unit){TextButton(onClick,Modifier.fillMaxWidth().heightIn(min=48.dp),contentPadding=PlainstrideButtonDefaults.CompactContentPadding){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Icon(icon,null);Text(label,style=MaterialTheme.typography.bodyMedium)}}}
 @Composable private fun RouteLibrarySectionLabel(label:String){Text(label.uppercase(),Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,top=18.dp,bottom=7.dp),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurfaceVariant)}
 @Composable private fun RouteLibraryGlyph(icon:androidx.compose.ui.graphics.vector.ImageVector){Surface(Modifier.size(34.dp),shape=CircleShape,color=MaterialTheme.colorScheme.primary.copy(alpha=.12f)){Box(contentAlignment=Alignment.Center){Icon(icon,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(18.dp))}}}
 private fun routeDistanceLabel(meters:Double,unitSystem:com.plainstride.outbound.core.model.activity.MeasurementUnitSystem):String{val distance=com.plainstride.outbound.core.model.activity.SessionFormatting.distance(meters,unitSystem);val unit=if(unitSystem==com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric)"km" else "mi";return "%.1f %s".format(java.util.Locale.getDefault(),distance.value,unit)}

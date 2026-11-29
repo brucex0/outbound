@@ -1731,7 +1731,7 @@ private fun TodayShoePicker(
     val orderedShoes = remember(shoes, selectedShoeId) { shoes.sortedByDescending { it.id == selectedShoeId } }
     Box {
         Surface(
-            modifier = Modifier.semantics { stateDescription = selectedValue },
+            modifier = Modifier.heightIn(min = 48.dp).semantics { stateDescription = selectedValue },
             onClick = { if (orderedShoes.isEmpty()) onAddShoe() else expanded = true },
             shape = CircleShape,
             color = if (selected != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,

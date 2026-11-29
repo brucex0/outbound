@@ -1,5 +1,7 @@
 package com.plainstride.outbound.feature.social
 
+import com.plainstride.outbound.core.designsystem.PlainstrideButtonDefaults
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
@@ -70,6 +72,7 @@ data class GroupThemeDraft(
 )
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun GroupThemeEditor(group: GroupSummary, close: () -> Unit, save: (GroupThemeDraft, (Boolean) -> Unit) -> Unit) {
     // Keep the opening snapshot stable while a successful first mutation refreshes the Group.
     val original = remember(group.id) { group }
@@ -168,10 +171,10 @@ internal fun GroupThemeEditor(group: GroupSummary, close: () -> Unit, save: (Gro
                             }
                             if (hasCommitment) {
                                 Text(stringResource(R.string.group_focus_suggestions), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     listOf(2, 3, 4, 5).forEach { value ->
                                         val label = stringResource(R.string.group_commitment_count, value)
-                                        OutlinedButton({ target = value }, Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = label; selected = target == value }, enabled = !saving, contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = if (target == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)) { Text(value.toString()) }
+                                        OutlinedButton({ target = value }, Modifier.heightIn(min = PlainstrideButtonDefaults.MinimumTouchTarget).semantics { contentDescription = label; selected = target == value }, enabled = !saving, contentPadding = PlainstrideButtonDefaults.CompactContentPadding, colors = ButtonDefaults.outlinedButtonColors(contentColor = if (target == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)) { Text(value.toString()) }
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
