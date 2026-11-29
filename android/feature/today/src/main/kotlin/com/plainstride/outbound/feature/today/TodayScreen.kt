@@ -1571,8 +1571,9 @@ private fun ActivityLaunchDock(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = .98f), tonalElevation = 8.dp) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        // Match the shell navigation backplate without a tonal-elevation seam.
+        Surface(color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             var activityExpanded by remember { mutableStateOf(false) }
             var settingsExpanded by remember { mutableStateOf(false) }
             var shoesExpanded by remember { mutableStateOf(false) }

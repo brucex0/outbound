@@ -809,7 +809,16 @@ private fun SignedInApp(
                     }
                 }
                 BoxWithConstraints(
-                    Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 6.dp).offset(y = 8.dp),
+                    Modifier.fillMaxWidth()
+                        .background(
+                            if (primaryDestination == TopLevelDestination.Today) MaterialTheme.colorScheme.background
+                            else Color.Transparent,
+                        )
+                        .navigationBarsPadding()
+                        .padding(vertical = 6.dp)
+                        // Today joins its launch row directly to this backplate.
+                        // Other tabs retain their existing floating placement.
+                        .offset(y = if (primaryDestination == TopLevelDestination.Today) 0.dp else 8.dp),
                 ) {
                     // iOS positions the second of four 52dp slots at the absolute
                     // screen center. Material NavigationBar's internal padding would
