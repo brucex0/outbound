@@ -6,6 +6,21 @@ Do not run the test suite unless the user explicitly asks. A build-only compile 
 
 When user ask questions or brain storm, always answer in concise bullet points
 
+## Software Engineering Practices
+
+- Apply clean architecture pragmatically: keep business rules independent of UI frameworks, networking, persistence, and vendor SDKs. Dependencies should point toward domain contracts; concrete adapters belong at the edges.
+- Separate concerns with clear ownership: data sources and repositories handle storage, transport, and reconciliation; domain models and services hold business rules; view models or presenters coordinate actions and expose presentation state; views render state and forward user intent. Keep business logic and data access out of view bodies.
+- Keep transport DTOs, persisted records, domain models, and presentation state distinct where their responsibilities differ. Map at boundaries rather than leaking API or database details throughout the app; avoid duplicate types with no meaningful distinction.
+- Build small, cohesive modules with explicit interfaces and minimal public surface. Prefer composition and injected dependencies over inheritance, hidden globals, service locators, and cross-feature reach-through. Avoid circular dependencies.
+- Reuse existing modules, domain rules, and design-system components before adding alternatives. Extract shared behavior when consumers share the same semantics; avoid speculative frameworks and abstractions that couple unrelated features.
+- Establish a single source of truth for each piece of data or policy, with one authoritative owner and a clear mutation path. Derive presentation values and summaries from canonical state instead of maintaining independently writable copies. Give caches explicit invalidation and reconciliation rules.
+- Use unidirectional state flow: user intent invokes an action, the owning layer updates state, and observable state drives the UI. Subscribe to the authoritative owner so successful edits and background updates reach every affected screen without manual refresh chains or polling when observation is available.
+- Keep UI responsive: move blocking I/O and expensive computation off the UI thread, publish UI state on the platform's required executor, and scope asynchronous work to its lifecycle. Cancel obsolete work and prevent stale responses from overwriting newer state.
+- Model loading, empty, content, and failure states explicitly where applicable. Preserve useful content during refresh, prevent duplicate submissions, and give optimistic updates a defined rollback or reconciliation path. Follow the UI Feedback and Error Diagnostics policies below.
+- Make layouts adapt to supported screen sizes, text scaling, safe areas, keyboard changes, and accessibility needs. Prefer platform layout and observation mechanisms over fixed dimensions, timing hacks, and forced view recreation.
+- Keep contracts explicit with meaningful names, strong types, validated boundary inputs, and documented invariants. Favor deterministic domain functions and replaceable external adapters so behavior can be verified independently; follow the existing restriction on running tests.
+- Use the simplest design that meets current requirements. Apply these practices within the requested scope and existing feature contracts; do not use architectural guidance as a reason for unrelated rewrites or behavior changes.
+
 ## Efficient Execution
 
 - Use one editing owner per worktree. Keep each task focused on one coherent outcome.
