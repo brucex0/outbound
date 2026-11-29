@@ -1571,6 +1571,11 @@ private fun ActivityLaunchDock(
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             var activityExpanded by remember { mutableStateOf(false) }
             var settingsExpanded by remember { mutableStateOf(false) }
+            var shoesExpanded by remember { mutableStateOf(false) }
+            val selectedShoe = shoes.firstOrNull { it.id == selectedShoeId }
+            val orderedShoes = remember(shoes, selectedShoeId) {
+                shoes.sortedByDescending { it.id == selectedShoeId }
+            }
             BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                 val availableWidth = maxWidth
                 val sideDiameter = (34f + (availableWidth.value - 308f) * 6f / 110f).coerceIn(34f, 40f).dp
@@ -1578,18 +1583,65 @@ private fun ActivityLaunchDock(
                     (activityChoice == TodayActivityChoice.PLANNED && (suggestion == null || suggestion.modality == Modality.run))
                 val moreControl: @Composable () -> Unit = {
                     Box(Modifier.size(48.dp)) {
-                        IconButton(onClick = { settingsExpanded = true; onFeatureExposed("launch_settings") }, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = { shoesExpanded = false; settingsExpanded = true; onFeatureExposed("launch_settings") }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.MoreVert, stringResource(R.string.today_more), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                         }
-                        DropdownMenu(settingsExpanded, { settingsExpanded = false }) {
-                            TodayShoePicker(shoes, selectedShoeId, onSelectShoe, onAddShoe)
-                            if (activityChoice != TodayActivityChoice.PLANNED && goalChoice in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES)) {
-                                UtilityButton(stringResource(R.string.today_stop_at_goal), { onAutoStopAtGoalChanged(!autoStopAtGoal) }, autoStopAtGoal, true, wrapLabel = true)
+                        // Replace this popup's contents for Shoes so two focusable
+                        // DropdownMenus never overlap or compete for dismissal.
+                        DropdownMenu(settingsExpanded, { settingsExpanded = false; shoesExpanded = false }) {
+                            if (shoesExpanded) {
+                                orderedShoes.forEach { shoe ->
+                                    TodaySelectionMenuItem(shoe.displayName, shoe.id == selectedShoeId, onClick = {
+                                        settingsExpanded = false
+                                        shoesExpanded = false
+                                        onSelectShoe(shoe)
+                                    })
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.today_shoes_new)) },
+                                    leadingIcon = { Icon(Icons.Default.Add, null) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    onClick = { settingsExpanded = false; shoesExpanded = false; onAddShoe() },
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(stringResource(R.string.today_shoes))
+                                            selectedShoe?.let { Text(it.displayName, style = MaterialTheme.typography.bodySmall) }
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp).semantics { selected = selectedShoe != null },
+                                    trailingIcon = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (selectedShoe != null) Icon(Icons.Default.Check, null)
+                                            Icon(Icons.Default.ChevronRight, null)
+                                        }
+                                    },
+                                    onClick = {
+                                        if (orderedShoes.isEmpty()) {
+                                            settingsExpanded = false
+                                            onAddShoe()
+                                        } else shoesExpanded = true
+                                    },
+                                )
+                                if (activityChoice != TodayActivityChoice.PLANNED && goalChoice in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES)) {
+                                    TodaySelectionMenuItem(stringResource(R.string.today_stop_at_goal), autoStopAtGoal, toggle = true, onClick = {
+                                        settingsExpanded = false
+                                        onAutoStopAtGoalChanged(!autoStopAtGoal)
+                                    })
+                                }
+                                if (activityChoice.isCompanionEligible(suggestion)) {
+                                    TodaySelectionMenuItem(stringResource(R.string.today_companion_dog_title), companionType != null, toggle = true, onClick = {
+                                        settingsExpanded = false
+                                        onCompanionChanged(companionType == null)
+                                    })
+                                }
+                                TodaySelectionMenuItem(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor), true, onClick = {
+                                    settingsExpanded = false
+                                    onIndoorChanged(!indoor)
+                                })
                             }
-                            if (activityChoice.isCompanionEligible(suggestion)) {
-                                UtilityButton(stringResource(R.string.today_companion_dog_title), { onCompanionChanged(companionType == null) }, companionType != null)
-                            }
-                            UtilityButton(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor), { onIndoorChanged(!indoor) }, true)
                         }
                     }
                 }
@@ -1611,6 +1663,7 @@ private fun ActivityLaunchDock(
                                 TodayActivityChoice.entries.forEach { choice ->
                                     DropdownMenuItem(text = { Text(stringResource(choice.labelResource())) },
                                         leadingIcon = { Icon(choice.icon(), null) },
+                                        modifier = Modifier.heightIn(min = 48.dp).semantics { selected = choice == activityChoice },
                                         trailingIcon = if (choice == activityChoice) ({ Icon(Icons.Default.Check, null) }) else null,
                                         onClick = { activityExpanded = false; onActivityChoice(choice) })
                                 }
@@ -1697,70 +1750,18 @@ private fun CompactDockIcon(label: String, icon: ImageVector, selected: Boolean,
 }
 
 @Composable
-private fun UtilityButton(label: String, onClick: () -> Unit, selected: Boolean = false, toggle: Boolean = false, wrapLabel: Boolean = false) {
-    Surface(
+private fun TodaySelectionMenuItem(label: String, selected: Boolean, toggle: Boolean = false, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
         onClick = onClick,
+        trailingIcon = if (selected) ({ Icon(Icons.Default.Check, null) }) else null,
         modifier = Modifier.heightIn(min = 48.dp).semantics {
             if (toggle) {
                 role = Role.Switch
                 toggleableState = androidx.compose.ui.state.ToggleableState(selected)
-            }
+            } else this.selected = selected
         },
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Text(
-            label,
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = if (wrapLabel) Int.MAX_VALUE else 1,
-        )
-    }
-}
-
-@Composable
-private fun TodayShoePicker(
-    shoes: List<TodayShoeOption>,
-    selectedShoeId: String?,
-    onSelectShoe: (TodayShoeOption) -> Unit,
-    onAddShoe: () -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selected = shoes.firstOrNull { it.id == selectedShoeId }
-    val selectedValue = selected?.displayName.orEmpty()
-    val orderedShoes = remember(shoes, selectedShoeId) { shoes.sortedByDescending { it.id == selectedShoeId } }
-    Box {
-        Surface(
-            modifier = Modifier.heightIn(min = 48.dp).semantics { stateDescription = selectedValue },
-            onClick = { if (orderedShoes.isEmpty()) onAddShoe() else expanded = true },
-            shape = CircleShape,
-            color = if (selected != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        ) {
-            Text(
-                stringResource(R.string.today_shoes),
-                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                color = if (selected != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            orderedShoes.forEach { shoe ->
-                DropdownMenuItem(
-                    text = { Text(shoe.displayName) },
-                    leadingIcon = if (shoe.id == selectedShoeId) ({ Icon(Icons.Default.Check, null) }) else null,
-                    onClick = { onSelectShoe(shoe); expanded = false },
-                )
-            }
-            if (orderedShoes.isNotEmpty()) HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.today_shoes_new)) },
-                leadingIcon = { Icon(Icons.Default.Add, null) },
-                onClick = { expanded = false; onAddShoe() },
-            )
-        }
-    }
+    )
 }
 
 private fun TodayActivityChoice.isCompanionEligible(suggestion: ActivitySuggestion?): Boolean = when (this) {
@@ -1769,7 +1770,7 @@ private fun TodayActivityChoice.isCompanionEligible(suggestion: ActivitySuggesti
 }
 
 private fun TodayActivityChoice.icon(): ImageVector = when (this) {
-    TodayActivityChoice.PLANNED -> Icons.Default.CalendarMonth
+    TodayActivityChoice.PLANNED -> PlainstrideIcons.Plan
     TodayActivityChoice.RUN -> Icons.Default.DirectionsRun
     TodayActivityChoice.WALK -> Icons.Default.DirectionsWalk
     TodayActivityChoice.HIKE -> Icons.Default.Hiking
