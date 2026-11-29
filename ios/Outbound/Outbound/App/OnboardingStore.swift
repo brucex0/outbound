@@ -83,6 +83,8 @@ struct PlanBuilderDraft: Codable, Equatable {
     var recentRunningSessionsPerWeek: Int?
     var sessionsPerWeek = 3
     var availableMinutes = 30
+    var weekdaySessionMinutes: [String: Int]?
+    var enduranceDetails: EnduranceContextDraft?
     var shortRunSessions: Bool?
     var optionalMobility: Bool?
     var preferredDays: [String] = []
@@ -111,6 +113,13 @@ struct PlanBuilderDraft: Codable, Equatable {
     var heightText = ""
     var weightText = ""
     var sexAtBirth: TrainingProfileSex?
+    mutating func setEnduranceDetails(_ value: EnduranceContextDraft) {
+        let previous = enduranceDetails?.mode ?? "road"
+        enduranceDetails = value
+        guard previous != value.mode else { return }
+        activities = activities.filter { $0 != .run && $0 != .walk } + (value.mode == "hike" ? [.walk] : value.mode == "runHike" ? [.run, .walk] : [.run])
+        if !activities.contains(.run) { preferredLongRunDays = [] }
+    }
 }
 
 enum OnboardingStep: Int, CaseIterable, Identifiable {

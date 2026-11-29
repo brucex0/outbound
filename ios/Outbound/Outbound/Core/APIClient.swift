@@ -1416,6 +1416,7 @@ nonisolated enum APIError: LocalizedError, Sendable {
             default: break
             }
             if code == "planning_context_changed" { return String(localized: "planning.context_changed", defaultValue: "Your training context changed. Refresh and review your answers before creating your plan.") }
+            if code == "daily_availability_conflict" { return eventText("daily_conflict") }
             if code == "running_schedule_conflict" { return String(localized: "planning.running_schedule_conflict") }
             if code == "running_baseline_required" { return String(localized: "planning.running_baseline_required") }
             if code == "programme_timeline_conflict" { return String(localized: "planning.programme_timeline_conflict") }
@@ -1434,7 +1435,7 @@ extension Error {
         guard let apiError = self as? APIError,
               case let .http(_, _, code) = apiError,
               let code,
-              ["running_baseline_required", "running_schedule_conflict", "programme_timeline_conflict", "programme_constraints_conflict", "goal_timeline_unrealistic", "long_run_days_selection", "long_run_days_capacity", "long_run_days_modalities", "long_run_days_programme", "long_run_days_catalog"].contains(code) else { return nil }
+              ["daily_availability_conflict", "running_baseline_required", "running_schedule_conflict", "programme_timeline_conflict", "programme_constraints_conflict", "goal_timeline_unrealistic", "long_run_days_selection", "long_run_days_capacity", "long_run_days_modalities", "long_run_days_programme", "long_run_days_catalog"].contains(code) else { return nil }
         return apiError.errorDescription
     }
 
@@ -1624,7 +1625,7 @@ private extension PlanningAPIStateResponse {
             longSessionMinutes: longSessionMinutes,
             createdAt: createdAt,
             calendar: context,
-            raceGoal: goal.type == "eventPreparation" ? SavedRaceGoal(id: goal.id, targetDate: goal.targetDate, targetDistanceMeters: goal.targetDistanceMeters, eventIntent: goal.eventIntent ?? "finish", targetTimeSeconds: goal.targetTimeSeconds, daysPerWeekTarget: sessionsPerWeek, maxSessionMinutes: longSessionMinutes, shortRunSessions: goal.shortRunSessions ?? false, optionalMobility: goal.optionalMobility ?? false, editable: plan.source == "generated") : nil,
+            raceGoal: goal.type == "eventPreparation" ? SavedRaceGoal(id: goal.id, targetDate: goal.targetDate, targetDistanceMeters: goal.targetDistanceMeters, eventIntent: goal.eventIntent ?? "finish", targetTimeSeconds: goal.targetTimeSeconds, daysPerWeekTarget: sessionsPerWeek, maxSessionMinutes: longSessionMinutes, shortRunSessions: goal.shortRunSessions ?? false, optionalMobility: goal.optionalMobility ?? false, editable: plan.source == "generated", weekdaySessionMinutes: goal.weekdaySessionMinutes, enduranceContext: goal.enduranceContext, preferredDays: goal.preferredDays) : nil,
             runningBenchmark: goal.activities.contains("run") ? RunningBenchmarkContext(goalID: goal.id, fitness: goal.currentRunningFitness) : nil,
             roadmap: roadmap,
             plannedSchedule: planSchedule,
@@ -2506,6 +2507,8 @@ struct PlanningGoalRequest: Encodable {
     let daysPerWeekTarget: Int
     let maxSessionMinutes: Int
     let riskTolerance: String
+    let weekdaySessionMinutes: [String: Int]?
+    let enduranceContext: EnduranceContext?
     let constraints: PlanningGoalConstraints
 
     init(
@@ -2526,6 +2529,8 @@ struct PlanningGoalRequest: Encodable {
         daysPerWeekTarget: Int,
         maxSessionMinutes: Int,
         riskTolerance: String,
+        weekdaySessionMinutes: [String: Int] = [:],
+        enduranceContext: EnduranceContext? = nil,
         preferredLongRunDays: [String] = [],
         constraints: [String: String]
     ) {
@@ -2546,6 +2551,8 @@ struct PlanningGoalRequest: Encodable {
         self.daysPerWeekTarget = daysPerWeekTarget
         self.maxSessionMinutes = maxSessionMinutes
         self.riskTolerance = riskTolerance
+        self.weekdaySessionMinutes = weekdaySessionMinutes
+        self.enduranceContext = enduranceContext
         self.constraints = PlanningGoalConstraints(values: constraints, preferredLongRunDays: preferredLongRunDays)
     }
 
@@ -2569,6 +2576,8 @@ struct PlanningGoalRequest: Encodable {
         daysPerWeekTarget = recommendation.sessionsPerWeek
         maxSessionMinutes = recommendation.longSessionMinutes
         riskTolerance = "balanced"
+        weekdaySessionMinutes = nil
+        enduranceContext = nil
         constraints = PlanningGoalConstraints(values: ["candidateID": recommendation.id, "templateID": recommendation.template.id], preferredLongRunDays: [])
     }
 }
@@ -2619,6 +2628,7 @@ struct PlanIntakePreviousScheduleDTO: Decodable, Sendable {
     let source: String
     let preferredDays: [String]
     let sessionsPerWeek: Int
+    let weekdaySessionMinutes: [String: Int]?
     let maxSessionMinutes: Int
     let requiresConfirmation: Bool
 }
@@ -2744,6 +2754,9 @@ private struct PlanningAPIGoal: Decodable {
     let shortRunSessions: Bool?
     let optionalMobility: Bool?
     let daysPerWeekTarget: Int?
+    let weekdaySessionMinutes: [String: Int]?
+    let enduranceContext: EnduranceContext?
+    let preferredDays: [String]?
     let maxSessionMinutes: Int?
     let createdAt: String?
 }

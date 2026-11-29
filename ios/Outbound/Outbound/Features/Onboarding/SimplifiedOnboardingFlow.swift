@@ -96,9 +96,15 @@ struct SimplifiedOnboardingFlow: View {
         .interactiveDismissDisabled(isFirstUse)
         .sheet(isPresented: $isEventDatePickerPresented) { eventDatePickerSheet }
         .onAppear { configure() }
-        .onChange(of: draft) { _, value in onboardingStore.savePlanBuilderDraft(value) }
+        .onChange(of: draft) { old, value in
+            onboardingStore.savePlanBuilderDraft(value)
+            if old.availableMinutes != value.availableMinutes || old.weekdaySessionMinutes != value.weekdaySessionMinutes { trackAnswerEdit("schedule") }
+            if old.enduranceDetails != value.enduranceDetails { trackAnswerEdit("event_intent") }
+        }
+        .onChange(of: draft.eventDistanceMeters) { old, new in if old != new { draft.targetTimeConfirmed = nil; draft.targetTimeFromGoalText = nil } }
         .onChange(of: draft.preferredDays) { _, days in
             draft.preferredLongRunDays = draft.preferredLongRunDays?.filter(days.contains)
+            draft.weekdaySessionMinutes = draft.weekdaySessionMinutes?.filter { days.contains($0.key) }
         }
         .onChange(of: draft.observedBaselineConfirmed) { _, confirmed in
             if confirmed != true { draft.comfortableMinutes = reportedComfortableMinutes }
@@ -381,7 +387,7 @@ struct SimplifiedOnboardingFlow: View {
                     }), in: 0...6)
                         .planBuilderCard()
                 }
-                Stepper(String(format: String(localized: "plan_builder.baseline.duration", defaultValue: "Comfortable session: %d min"), locale: .autoupdatingCurrent, reportedComfortableMinutes), value: Binding(get: { reportedComfortableMinutes }, set: { draft.comfortableMinutes = $0 }), in: 10...120, step: 5)
+                Stepper(String(format: String(localized: "plan_builder.baseline.duration", defaultValue: "Comfortable session: %d min"), locale: .autoupdatingCurrent, reportedComfortableMinutes), value: Binding(get: { reportedComfortableMinutes }, set: { draft.comfortableMinutes = $0 }), in: 10...1440, step: 5)
                     .planBuilderCard()
                 Text(String(localized: "plan_builder.baseline.capacity_help"))
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -407,8 +413,7 @@ struct SimplifiedOnboardingFlow: View {
                         draft.preferredDays = Array(draft.preferredDays.prefix(count))
                     }
                 }
-            Stepper(String(format: String(localized: "plan_builder.race_cap"), locale: .autoupdatingCurrent, draft.availableMinutes), value: $draft.availableMinutes, in: (draft.shortRunSessions == true ? 10 : 25)...120, step: 5)
-                .planBuilderCard()
+            SessionLimitInput(title: eventText("usual_limit"), minutes: $draft.availableMinutes).planBuilderCard()
             planPreferences
             Text(String(localized: "plan_builder.week.preferred_days", defaultValue: "Preferred days (optional)"))
                 .font(.headline)
@@ -417,6 +422,8 @@ struct SimplifiedOnboardingFlow: View {
                     toggleChip(day.label, selected: draft.preferredDays.contains(day.code)) { togglePreferredDay(day.code) }
                 }
             }
+            WeekdayLimitsInput(days: draft.preferredDays, usualMinutes: draft.availableMinutes, limits: Binding(get: { draft.weekdaySessionMinutes ?? [:] }, set: { draft.weekdaySessionMinutes = $0 }))
+            if draft.availableMinutes < (draft.shortRunSessions == true ? 10 : 25) || draft.availableMinutes > 1440 || (draft.weekdaySessionMinutes ?? [:]).values.contains(where: { $0 < (draft.shortRunSessions == true ? 10 : 25) || $0 > 1440 }) { Text(eventText("invalid_limit")).font(.caption).foregroundStyle(.red) }
             longRunDaysPicker
             TextField(String(localized: "plan_builder.week.constraints", defaultValue: "Injury, illness, travel, or schedule constraints (optional)"), text: $draft.constraints, axis: .vertical)
                 .focused($focusedInput, equals: "draft_constraints")
@@ -577,6 +584,11 @@ struct SimplifiedOnboardingFlow: View {
                     .frame(minHeight: 44)
             }
             planPreferences
+            WeekdayLimitsInput(days: draft.preferredDays, usualMinutes: draft.availableMinutes, limits: Binding(get: { draft.weekdaySessionMinutes ?? [:] }, set: { draft.weekdaySessionMinutes = $0 }))
+            if draft.objective == .eventPreparation {
+                EnduranceContextInput(draft: Binding(get: { draft.enduranceDetails ?? EnduranceContextDraft() }, set: { draft.setEnduranceDetails($0); trackAnswerEdit("event_intent") }), distanceMeters: draft.eventDistanceMeters ?? 0)
+                if draft.eventIntent == "targetTime" { Text(eventClock(draft.targetTimeSeconds ?? 0)).font(.subheadline) }
+            }
             longRunDaysPicker
             if needsContextRefresh {
                 Text(String(localized: "planning.context_changed", defaultValue: "Your training context changed. Refresh and review your answers before creating your plan."))
@@ -662,7 +674,8 @@ struct SimplifiedOnboardingFlow: View {
     }
 
     private var primaryDisabled: Bool {
-        isSavingIdentity
+        ([.week, .review].contains(step) && (draft.availableMinutes < (draft.shortRunSessions == true ? 10 : 25) || draft.availableMinutes > 1440 || (draft.weekdaySessionMinutes ?? [:]).values.contains { $0 < (draft.shortRunSessions == true ? 10 : 25) || $0 > 1440 }))
+            || isSavingIdentity
             || isResolvingSkip
             || isConnectingHealth
             || isSavingTrainingProfile
@@ -850,7 +863,7 @@ struct SimplifiedOnboardingFlow: View {
             && intakeContext?.observedRunningBaseline?.established != true
     }
 
-    private var reportedComfortableMinutes: Int { min(max(draft.comfortableMinutes, 10), 120) }
+    private var reportedComfortableMinutes: Int { min(max(draft.comfortableMinutes, 10), 1440) }
 
     private var usesRunningFrequency: Bool {
         draft.activities == [.run] && (needsReportedRunningTime || draft.recentRunningSessionsPerWeek != nil)
@@ -960,6 +973,8 @@ struct SimplifiedOnboardingFlow: View {
             daysPerWeekTarget: boundedSessionsPerWeek(draft.sessionsPerWeek),
             maxSessionMinutes: draft.availableMinutes,
             riskTolerance: draft.baselineContext == .returningAfterBreak ? "conservative" : "balanced",
+            weekdaySessionMinutes: draft.weekdaySessionMinutes ?? [:],
+            enduranceContext: draft.objective == .eventPreparation ? (draft.enduranceDetails ?? EnduranceContextDraft()).value : nil,
             preferredLongRunDays: draft.activities.contains(.run) ? draft.preferredLongRunDays ?? [] : [],
             constraints: ["notes": draft.constraints, "shortRunSessions": String(draft.shortRunSessions == true), "optionalMobility": String(draft.optionalMobility == true)].filter { !$0.value.isEmpty }
         )
@@ -1375,15 +1390,33 @@ struct SimplifiedOnboardingFlow: View {
 
     @ViewBuilder
     private var eventConversationFields: some View {
+        EnduranceContextInput(draft: Binding(get: { draft.enduranceDetails ?? EnduranceContextDraft() }, set: { value in
+            draft.setEnduranceDetails(value)
+            trackAnswerEdit("event_intent")
+        }), distanceMeters: draft.eventDistanceMeters ?? 0)
         if draft.eventDistanceConfirmed != true {
             coachMessage(String(localized: "plan_builder.conversation.event_distance", defaultValue: "What distance is the event?"))
             LazyVGrid(columns: Self.choiceColumns, spacing: 8) {
-                eventDistanceChoice("5K", meters: 5_000)
-                eventDistanceChoice("10K", meters: 10_000)
-                eventDistanceChoice(String(localized: "plan_builder.event.half", defaultValue: "Half marathon"), meters: 21_097.5)
-                eventDistanceChoice(String(localized: "plan_builder.event.marathon", defaultValue: "Marathon"), meters: 42_195)
+                if (draft.enduranceDetails?.mode ?? "road") == "road" {
+                    eventDistanceChoice("5K", meters: 5_000)
+                    eventDistanceChoice("10K", meters: 10_000)
+                    eventDistanceChoice(String(localized: "plan_builder.event.half", defaultValue: "Half marathon"), meters: 21_097.5)
+                    eventDistanceChoice(String(localized: "plan_builder.event.marathon", defaultValue: "Marathon"), meters: 42_195)
+                } else {
+                    eventDistanceChoice("10K", meters: 10_000)
+                    eventDistanceChoice("25K", meters: 25_000)
+                    eventDistanceChoice("50K", meters: 50_000)
+                    eventDistanceChoice("100K", meters: 100_000)
+                }
             }
             .padding(.leading, 48)
+            DisclosureGroup(eventText("custom_distance")) {
+                EventDistanceInput(meters: $draft.eventDistanceMeters) {
+                    draft.eventDistanceConfirmed = true
+                    draft.targetTimeConfirmed = nil
+                    trackAnswerEdit("event_distance")
+                }
+            }.padding(.leading, 48)
         } else {
             editableRunnerMessage(eventDistanceTitle, field: "event_distance") {
                 editEventDistance()
@@ -1421,20 +1454,13 @@ struct SimplifiedOnboardingFlow: View {
                         if draft.targetTimeConfirmed != true {
                             coachMessage(String(localized: "plan_builder.conversation.target_time", defaultValue: "What time are you aiming for?"))
                             VStack(spacing: 10) {
-                                Stepper(
-                                    targetTimeTitle,
-                                    value: Binding(
-                                        get: { max(15, (draft.targetTimeSeconds ?? defaultTargetTimeSeconds(for: draft.eventDistanceMeters ?? 5_000)) / 60) },
-                                        set: { draft.targetTimeSeconds = $0 * 60 }
-                                    ),
-                                    in: 15...720,
-                                    step: 5
-                                )
-                                .planBuilderCard()
+                                EventTargetInput(seconds: $draft.targetTimeSeconds, meters: draft.eventDistanceMeters ?? 5000)
                                 Button(String(localized: "plan_builder.conversation.confirm_time", defaultValue: "Use this target time")) {
                                     draft.targetTimeConfirmed = true
                                     draft.targetTimeFromGoalText = nil
+                                    trackAnswerEdit("target_time")
                                 }
+                                .disabled(draft.targetTimeSeconds == nil)
                                 .buttonStyle(OutboundButtonStyle(.primary))
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                             }
@@ -1632,12 +1658,8 @@ struct SimplifiedOnboardingFlow: View {
     }
 
     private var eventDistanceTitle: String {
-        switch draft.eventDistanceMeters ?? 5_000 {
-        case ..<7_500: return "5K"
-        case ..<15_000: return "10K"
-        case ..<30_000: return String(localized: "plan_builder.event.half", defaultValue: "Half marathon")
-        default: return String(localized: "plan_builder.event.marathon", defaultValue: "Marathon")
-        }
+        let value = (draft.eventDistanceMeters ?? 0) / (usesMetric ? 1000 : 1609.344)
+        return "\(value.formatted(.number.precision(.fractionLength(0...4)))) \(usesMetric ? "km" : "mi")"
     }
 
     private var eventIntentTitle: String {
@@ -1656,16 +1678,12 @@ struct SimplifiedOnboardingFlow: View {
         )
     }
 
-    private var targetTimeTitle: String {
-        String(
-            format: String(localized: "plan_builder.event.target_minutes", defaultValue: "Target time: %d min"),
-            locale: .autoupdatingCurrent,
-            max(15, (draft.targetTimeSeconds ?? defaultTargetTimeSeconds(for: draft.eventDistanceMeters ?? 5_000)) / 60)
-        )
-    }
+    private var targetTimeTitle: String { eventClock(draft.targetTimeSeconds ?? 0) }
 
     private var eventDetailsComplete: Bool {
-        guard draft.eventDistanceConfirmed == true,
+        guard (draft.enduranceDetails?.isValid ?? true),
+              let distance = draft.eventDistanceMeters, distance.isFinite, distance > 0, distance <= 2_000_000,
+              draft.eventDistanceConfirmed == true,
               draft.eventDistanceMeters != nil,
               draft.eventDateConfirmed == true,
               draft.eventDate != nil,
@@ -1736,6 +1754,7 @@ struct SimplifiedOnboardingFlow: View {
         if !preserveAnswers, context.suggestedSetup == nil, let schedule = context.previousSchedule {
             draft.sessionsPerWeek = boundedSessionsPerWeek(schedule.sessionsPerWeek)
             draft.availableMinutes = max(draft.shortRunSessions == true ? 10 : 25, schedule.maxSessionMinutes)
+            draft.weekdaySessionMinutes = schedule.weekdaySessionMinutes
             draft.preferredDays = Array(schedule.preferredDays.prefix(draft.sessionsPerWeek))
         }
         if savedTrainingProfile == nil {

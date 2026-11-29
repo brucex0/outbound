@@ -591,3 +591,9 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - Android now emits `goal_editor_opened` with bounded activity/goal types and `entry_source=compact_goal_card`, and `activity_configuration_changed(change_type=goal_mode)` on mode selection with the same entry source. Goal target application retains `goal_value` with `selection_type=preset|custom`; canceled draft values emit no application event.
 - Private calorie prerequisite save emits `feature_exposed(feature=calorie_goal_weight,result=saved|failed)` only. Body measurements, profile fields, error text and account identifiers are excluded.
 - Today directed geometry exposes existing `feature_exposed(feature=route_direction_arrows)`. Camera/arrow frames emit no events. Route direction/removal/attachment retain existing analytics; no coordinates, route names/IDs, exact targets or draft text enter analytics.
+
+### Flexible event intake
+
+- iOS custom distance and target time/pace reuse `plan_intake_answer_edited` with `selection_type=event_distance|target_time`; usual/weekday session limits use `schedule`; course and experience changes use `event_intent`. Creation and race edits retain existing submit/result events. No distance, pace, duration, ascent, weekday values, course conditions or free text enter event properties.
+
+- Android uses the same bounded `plan_intake_answer_edited` categories for custom distance, target time/pace, usual/weekday limits and course/experience context. Existing race-goal update events report success/failure only; new input measurements and conditions remain private goal data.

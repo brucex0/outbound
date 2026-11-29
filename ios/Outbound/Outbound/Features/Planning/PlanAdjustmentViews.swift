@@ -382,7 +382,8 @@ struct PlanAdjustmentSheet: View {
         ActivityDiagnosticLog.error(.sync, "Plan adjustment operation=\(operation) error=\(ActivityDiagnosticLog.errorCategory(error))")
         toastTask?.cancel(); toast = planAdjustText(operation == "context" ? "load_failed" : "failed")
         if let api = error as? APIError, case let .http(_, _, code) = api, let code {
-            if ["preview_stale", "preview_expired", "plan_changed", "undo_changed"].contains(code) { toast = planAdjustText("stale") }
+            if code == "daily_availability_conflict" { toast = eventText("daily_conflict") }
+            else if ["preview_stale", "preview_expired", "plan_changed", "undo_changed"].contains(code) { toast = planAdjustText("stale") }
             else if ["invalid_move", "closed_day", "recovery_spacing", "event_boundary"].contains(code) { toast = planAdjustText("move_invalid") }
             else if code == "rebuild_unavailable" { toast = planAdjustText("rebuild_unavailable") }
         }
