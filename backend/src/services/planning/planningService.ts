@@ -25,8 +25,9 @@ import { generateCatalogWindow } from "./catalogProgramme.js";
 import { raceRoadmap } from "./raceRoadmap.js";
 import { getPrismaClient } from "../prisma.js";
 import { loadTrainingPlanCatalog } from "../trainingPlanCatalog.js";
-import { buildTrainingPlanState } from "../trainingPlans.js";
+import { buildTrainingPlanState, makePublicPlanOptions } from "../trainingPlans.js";
 import {
+  type CatalogRecommendationSelection,
   catalogFocusDistanceMeters,
   catalogFocusGoalType,
   readCatalogRecommendationSelection,
@@ -822,19 +823,22 @@ async function trainingPlanRecommendationsForUser(userId: string) {
 async function resolveCatalogRecommendation(
   userId: string,
   activities: ActivityForPlanning[],
-  selection: { candidateID: string; templateID: string }
+  selection: CatalogRecommendationSelection
 ) {
   const [catalog, activePlan] = await Promise.all([
     loadTrainingPlanCatalog(),
     activePlanForUser(userId),
   ]);
-  const recommendations = buildTrainingPlanState({
-    activePlan: null,
-    activities,
-    catalog,
-  }).recommendations.filter((recommendation) => recommendation.template.id !== activeTemplateIdFor(activePlan));
+  // Public browsing is an explicit contract. Its local candidate tuning can
+  // differ from current server history; only allowlisted template identity is
+  // intent. Personalized recommendations retain strict candidate freshness.
+  const publicSelection = selection.selectionSource === "public_catalog";
+  const recommendations = (publicSelection
+    ? makePublicPlanOptions(activities, new Date(), catalog)
+    : buildTrainingPlanState({ activePlan: null, activities, catalog }).recommendations
+  ).filter((recommendation) => recommendation.template.id !== activeTemplateIdFor(activePlan));
   const recommendation = recommendations.find((candidate) =>
-    candidate.id === selection.candidateID && candidate.template.id === selection.templateID
+    candidate.template.id === selection.templateID && (publicSelection || candidate.id === selection.candidateID)
   );
   if (!recommendation) {
     throw new Error("That plan recommendation is no longer current. Refresh recommendations and choose again.");

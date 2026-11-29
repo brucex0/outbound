@@ -10,6 +10,7 @@ import type {
 export interface CatalogRecommendationSelection {
   candidateID: string;
   templateID: string;
+  selectionSource?: "public_catalog";
 }
 
 export function readCatalogRecommendationSelection(
@@ -17,12 +18,16 @@ export function readCatalogRecommendationSelection(
 ): CatalogRecommendationSelection | null {
   const candidateID = constraints?.candidateID;
   const templateID = constraints?.templateID;
-  if (candidateID == null && templateID == null) return null;
+  const selectionSource = constraints?.selectionSource;
+  if (selectionSource != null && selectionSource !== "public_catalog") {
+    throw new Error("Unknown catalog selection source.");
+  }
+  if (candidateID == null && templateID == null && selectionSource == null) return null;
   if (typeof candidateID !== "string" || candidateID.length === 0 ||
       typeof templateID !== "string" || templateID.length === 0) {
     throw new Error("Both recommendation candidateID and templateID are required to select a catalog plan.");
   }
-  return { candidateID, templateID };
+  return { candidateID, templateID, ...(selectionSource === "public_catalog" ? { selectionSource } : {}) };
 }
 
 export function catalogFocusGoalType(focus: TrainingPlanFocus): string {

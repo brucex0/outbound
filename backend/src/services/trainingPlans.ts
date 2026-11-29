@@ -342,6 +342,28 @@ export function makeRecommendations(
   });
 }
 
+/** Public browsing is separate from personalized recommendation ranking.
+ * Membership/order matches TrainingPlanStore.publicPlanTemplateIDs.
+ */
+export const publicPlanTemplateIDs = [
+  "run-base-30-v1", "run-consistency-v1", "run-comeback-v1", "run-5k-v1",
+  "run-10k-v1", "run-10mile-v1", "run-half-v1", "run-marathon-v1",
+] as const;
+
+export function makePublicPlanOptions(
+  activities: ActivityForPlans[],
+  now: Date = new Date(),
+  catalog: TrainingPlanCatalog = fallbackTrainingPlanCatalog
+): TrainingPlanRecommendation[] {
+  const normalized = normalizeActivities(activities);
+  const stats = recentTrainingStats(normalized, now);
+  const phase = determinePhase(normalized, now);
+  return publicPlanTemplateIDs.flatMap((templateID) => {
+    const template = catalog.templateLookup.get(templateID);
+    return template ? [makeRecommendation(template, stats, phase)] : [];
+  });
+}
+
 function activePlanFromRecord(
   record: StoredActiveTrainingPlan,
   catalog: TrainingPlanCatalog

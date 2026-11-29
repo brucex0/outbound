@@ -36,6 +36,9 @@ def export():
     assert 'estimatedPace:' not in LIBRARY.read_text(), 'Export needs the current RunningPhasePace DTO'
     models = models.replace(', Identifiable', '').replace('Identifiable, ', '').replace('RunningPhasePace?', 'String?')  # nil in every built-in recipe
     ids = re.search(r'static let publicPlanTemplateIDs: \[String\] = (\[[\s\S]*?\])', owner)[1]
+    backend = (ROOT / 'backend/src/services/trainingPlans.ts').read_text()
+    backend_ids = re.search(r'export const publicPlanTemplateIDs = (\[[\s\S]*?\]) as const', backend)[1]
+    assert json.loads(re.sub(r',\s*]', ']', backend_ids)) == json.loads(ids), 'Backend public allowlist differs from iOS'
     program = 'import Foundation\n' + models + '\n' + LIBRARY.read_text() + '''
 let ids = ''' + ids + '''
 let lookup = Dictionary(uniqueKeysWithValues: TrainingPlanLibrary.templates.map { ($0.id, $0) })
