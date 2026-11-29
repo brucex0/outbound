@@ -261,10 +261,6 @@ fun PlainstrideApp(
         (startupAccount != null && launchState?.accountId == startupAccount && startupSettings.readyAccountId == startupAccount)
     androidx.compose.runtime.SideEffect { onStartupReady(startupReady) }
     val snackbar = remember { SnackbarHostState() }
-    val selectionContext = LocalContext.current
-    LaunchedEffect(authState.session) {
-        if (authState.session == SessionState.SignedOut) TodayRouteSelectionStore.clear(selectionContext)
-    }
     val resources = LocalResources.current
     LaunchedEffect(authViewModel) {
         authViewModel.messages.collect { snackbar.showSnackbar(resources.getString(authMessageResource(it))) }
@@ -492,13 +488,14 @@ private fun SignedInApp(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val routeSelectionStore = remember(accountId) { TodayRouteSelectionStore(context, accountId) }
-    val restoredRouteSelection = remember(routeSelectionStore) { routeSelectionStore.read() }
-    var todaySelectedRoute by remember(accountId) { mutableStateOf(restoredRouteSelection.route) }
+    val routeSelectionViewModel: TodayRouteSelectionViewModel = hiltViewModel()
+    val routeSelection by routeSelectionViewModel.selection.collectAsStateWithLifecycle()
+    val currentSelection = routeSelection.takeIf { it.accountId == accountId } ?: TodayRouteSelectionSnapshot()
+    val todaySelectedRoute = currentSelection.route
+    val todayPlannedRoute = currentSelection.planned
+    val todayRouteReversed = currentSelection.reverse
     var plannerActivityContext by rememberSaveable(accountId) { mutableStateOf(PlannerActivity.RUNNING.name) }
     var plannerDistanceContext by rememberSaveable(accountId) { mutableStateOf<Double?>(null) }
-    var todayPlannedRoute by remember(accountId) { mutableStateOf(restoredRouteSelection.planned) }
-    var todayRouteReversed by remember(accountId) { mutableStateOf(restoredRouteSelection.reverse) }
     val currentRouteAccount by rememberUpdatedState(accountId)
     fun commitRouteSelection(route: com.plainstride.outbound.feature.community.CommunityRoute?, planned: AcceptedPlannerRoute?, reverse: Boolean): Boolean {
         val liveAccount = when (val session = authViewModel.state.value.session) {
@@ -507,12 +504,7 @@ private fun SignedInApp(
             else -> null
         }
         if (currentRouteAccount != accountId || liveAccount != accountId) return false
-        if (!routeSelectionStore.write(TodayRouteSelectionSnapshot(route, planned, reverse))) {
-            android.widget.Toast.makeText(context, com.plainstride.outbound.feature.community.R.string.planner_save_failed, android.widget.Toast.LENGTH_LONG).show()
-            return false
-        }
-        todaySelectedRoute = route; todayPlannedRoute = planned; todayRouteReversed = reverse
-        return true
+        return routeSelectionViewModel.commit(accountId, currentSelection.generation, route, planned, reverse)
     }
     var selectedTodayShoeId by remember(accountId) { mutableStateOf<String?>(null) }
     LaunchedEffect(integration.defaultGearId) {

@@ -1,63 +1,74 @@
 package com.plainstride.outbound
 
-import android.content.Context
-import android.util.AtomicFile
-import android.util.Log
-import com.plainstride.outbound.core.network.PlainstrideJson
+import com.plainstride.outbound.core.analytics.AnalyticsEvent
+import com.plainstride.outbound.core.analytics.AnalyticsProperty
+import com.plainstride.outbound.core.analytics.ProductAnalytics
+import com.plainstride.outbound.core.auth.SessionCoordinator
+import com.plainstride.outbound.core.auth.SessionState
 import com.plainstride.outbound.feature.community.CommunityRoute
 import com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute
-import java.io.File
-import java.security.MessageDigest
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
-/** Committed launch selection only. Browsing and suggestion caching never write this snapshot. */
-@Serializable internal data class TodayRouteSelectionSnapshot(
+internal data class TodayRouteSelectionSnapshot(
+    val accountId: String? = null,
+    val generation: Long = 0,
     val route: CommunityRoute? = null,
     val planned: AcceptedPlannerRoute? = null,
     val reverse: Boolean = false,
 )
-internal class TodayRouteSelectionStore(context: Context, private val accountId: String?) {
-    private val directory = File(context.noBackupFilesDir, "SelectedRoute-v1")
-    private val file = accountId?.let { owner ->
-        val hash = MessageDigest.getInstance("SHA-256").digest(owner.toByteArray()).joinToString("") { "%02x".format(it) }
-        AtomicFile(File(directory, "$hash.json"))
-    }
+
+/** Process-owned launch attachment. Never serialized; recording recovery owns its own route. */
+@Singleton
+internal class TodayRouteSelectionStore @Inject constructor(
+    private val sessions: SessionCoordinator,
+    private val analytics: ProductAnalytics,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mutableSelection = MutableStateFlow(TodayRouteSelectionSnapshot())
+    val selection = mutableSelection.asStateFlow()
+
     init {
-        // Account switches discard the departing account's attachment, including after a cold launch.
-        directory.listFiles()?.filter { it.name != file?.baseFile?.name && it.name != "${file?.baseFile?.name}.bak" }?.forEach { stale ->
-            if (!stale.delete()) Log.w("PlainstridePlanner", "selected_route_purge failed category=filesystem")
-        }
-    }
-    fun read(): TodayRouteSelectionSnapshot = try {
-        file?.takeIf { it.baseFile.exists() }?.openRead()?.use {
-            PlainstrideJson.decodeFromString<TodayRouteSelectionSnapshot>(it.bufferedReader().readText())
-        }?.takeIf { it.planned == null || it.planned.accountId == accountId } ?: TodayRouteSelectionSnapshot()
-    } catch (error: Exception) {
-        Log.w("PlainstridePlanner", "selected_route_read failed type=${error.javaClass.simpleName}")
-        TodayRouteSelectionSnapshot()
-    }
-    fun write(value: TodayRouteSelectionSnapshot): Boolean {
-        val target = file ?: return false
-        if (value.planned != null && value.planned.accountId != accountId) return false
-        var stream: java.io.FileOutputStream? = null
-        return try {
-            if (!directory.exists() && !directory.mkdirs()) error("directory_unavailable")
-            stream = target.startWrite()
-            stream.write(PlainstrideJson.encodeToString(value).toByteArray())
-            target.finishWrite(stream)
-            true
-        } catch (error: Exception) {
-            target.failWrite(stream)
-            Log.w("PlainstridePlanner", "selected_route_write failed type=${error.javaClass.simpleName}")
-            false
-        }
-    }
-    companion object {
-        fun clear(context: Context) {
-            File(context.noBackupFilesDir, "SelectedRoute-v1").listFiles()?.forEach {
-                if (!it.delete()) Log.w("PlainstridePlanner", "selected_route_purge failed category=filesystem")
+        scope.launch {
+            sessions.state.collect {
+                val empty = emptySelection()
+                val previous = mutableSelection.value
+                if (previous.accountId != empty.accountId || previous.generation != empty.generation) {
+                    mutableSelection.value = empty
+                    if (empty.accountId != null) trackSessionOpened()
+                }
             }
         }
     }
+
+    fun commit(accountId: String?, generation: Long, route: CommunityRoute?, planned: AcceptedPlannerRoute?, reverse: Boolean): Boolean {
+        val current = emptySelection()
+        if (accountId == null || current.accountId != accountId || current.generation != generation ||
+            (planned != null && planned.accountId != accountId)) return false
+        mutableSelection.value = current.copy(route = route, planned = planned, reverse = reverse)
+        return true
+    }
+
+    private fun trackSessionOpened() {
+        analytics.record(AnalyticsEvent("feature_exposed", mapOf(
+            AnalyticsProperty.Feature to "today_route_session",
+            AnalyticsProperty.Result to "started_empty",
+        )))
+    }
+
+    private fun emptySelection() = TodayRouteSelectionSnapshot(
+        accountId = when (val session = sessions.state.value) {
+            is SessionState.SignedIn -> session.accountId
+            is SessionState.Refreshing -> session.accountId
+            else -> null
+        },
+        generation = sessions.generation,
+    )
 }

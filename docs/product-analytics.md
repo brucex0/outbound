@@ -620,3 +620,5 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 - Admin operational telemetry adds only bounded operation `rewards_center_control_update` with success/failure; the transactional audit remains authoritative.
 
 - iOS device-local manual launch restoration reuses `feature_exposed` with fixed `feature=activity_launch_setup`, `result=restored`. Explicit sport, mode and applied-goal changes retain existing configuration events; synced default learning retains live-start preference events. Exact targets, account identifiers, and stored setup contents are excluded.
+
+- Android process-owned Today route setup emits `feature_exposed(feature=today_route_session,result=started_empty)` when its signed-in account/session owner starts, including account changes. Configuration recreation does not emit another owner-start event. Existing explicit attachment, direction, removal, planner location and generation events remain. No route/account identifiers, coordinates, queries, exact targets or saved snapshot data are included.

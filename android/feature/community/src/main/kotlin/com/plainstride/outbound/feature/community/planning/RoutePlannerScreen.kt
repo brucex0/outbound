@@ -62,6 +62,9 @@ import javax.inject.Inject
     override fun onCleared() { session?.close() }
 }
 
+// Saved drafts survive configuration recreation, but cannot revive a previous process’s start/search intent.
+private val routePlannerProcess = java.util.UUID.randomUUID().toString()
+
 /** Map-first contextual planner. Draft sheets never mutate the launch goal or saved routes. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun RoutePlannerScreen(
@@ -69,6 +72,7 @@ import javax.inject.Inject
     onAccepted: (AcceptedPlannerRoute) -> Unit, onCancel: () -> Unit, initialAccepted: AcceptedPlannerRoute? = null,
     onSavedSelection: ((com.plainstride.outbound.feature.community.CommunityRoute?, Boolean) -> Unit)? = null, viewModel: RoutePlannerViewModel = hiltViewModel(),
 ) {
+    androidx.compose.runtime.key(routePlannerProcess, accountId) {
     val metric = unitSystem == MeasurementUnitSystem.metric
     val divisor = if (metric) 1000.0 else 1609.344
     val session = remember(accountId, viewModel) { viewModel.session(accountId, initialActivity, initialDistanceM ?: if (metric) 5000.0 else 4828.032, initialAccepted) }
@@ -357,7 +361,7 @@ import javax.inject.Inject
         }
     }
 
-
+    }
 }
 
 @Composable private fun PlannerSheetBody(content: @Composable ColumnScope.() -> Unit) {
