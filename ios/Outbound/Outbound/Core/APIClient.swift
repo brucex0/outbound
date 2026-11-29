@@ -3061,6 +3061,15 @@ struct RewardsStatusDTO: Decodable {
 
 struct RewardsFeatureControlsDTO: Decodable {
     let paywallEnabled: Bool
+    let rewardsCenterEnabled: Bool
+
+    private enum CodingKeys: String, CodingKey { case paywallEnabled, rewardsCenterEnabled }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        paywallEnabled = try values.decode(Bool.self, forKey: .paywallEnabled)
+        rewardsCenterEnabled = try values.decodeIfPresent(Bool.self, forKey: .rewardsCenterEnabled) ?? false
+    }
 }
 
 struct ReferralProgramDTO: Decodable {

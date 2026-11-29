@@ -157,6 +157,7 @@ private struct CompactNavigationBar: View {
 }
 
 struct SimplifiedAppShell: View {
+    @StateObject private var rewardsControls = RewardsFeatureControlStore()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.outboundTheme) private var theme
@@ -551,8 +552,11 @@ struct SimplifiedAppShell: View {
         .onChange(of: preActivityRoute) { _, route in
             selectedRouteName = route?.name
         }
+        .environmentObject(rewardsControls)
+        .task(id: authStore.user?.id) { await rewardsControls.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                Task { await rewardsControls.refresh() }
                 weatherStore.refreshForToday()
             } else {
                 companionPresence.resetIdleExposure()
@@ -2569,7 +2573,7 @@ private struct SimplifiedMeView: View {
     @EnvironmentObject private var healthImportStore: HealthImportStore
     @EnvironmentObject private var socialStore: TogetherStore
     @State private var profile: AppUserProfileDTO?
-    @State private var paywallEnabled = false
+    @EnvironmentObject private var rewardsControls: RewardsFeatureControlStore
     @State private var trainingProfileSex: TrainingProfileSex?
     @State private var showsCycleAwareCheckIn = false
     @State private var showsManualWorkoutEntry = false
@@ -2652,7 +2656,9 @@ private struct SimplifiedMeView: View {
                             .accessibilityLabel(String(localized: "Open profile"))
                         }
                     }
-                    benefitsNavigationCard
+                    if rewardsControls.paywallEnabled || rewardsControls.rewardsCenterEnabled {
+                        benefitsNavigationCard
+                    }
                     NavigationLink {
                         RunnerProgressView()
                     } label: {
@@ -3043,19 +3049,13 @@ private struct SimplifiedMeView: View {
     }
 
     private func loadFeatureControls() async {
-        guard let status = try? await APIClient.shared.fetchRewardsStatus() else { return }
-        paywallEnabled = status.featureControls.paywallEnabled
-        if paywallEnabled {
-            await analyticsManager?.track(.init(.featureExposed, properties: [
-                .feature: .string("me_plus_paywall_entry"),
-            ]))
-        }
+        await rewardsControls.refresh()
     }
 
     private var benefitsNavigationCard: some View {
         OutboundCard {
             VStack(spacing: 0) {
-                if paywallEnabled {
+                if rewardsControls.paywallEnabled {
                     NavigationLink {
                         PlusView(entrySource: "me")
                             .onAppear { trackMeBenefitDestination("plus") }
@@ -3066,17 +3066,25 @@ private struct SimplifiedMeView: View {
                             systemImage: "sparkles"
                         )
                     }
-                    Divider()
+                    .onAppear {
+                        Task { await analyticsManager?.track(.init(.featureExposed, properties: [.feature: .string("me_plus_paywall_entry")])) }
+                    }
+                    if rewardsControls.rewardsCenterEnabled { Divider() }
                 }
-                NavigationLink {
-                    RewardsCenterView()
-                        .onAppear { trackMeBenefitDestination("rewards_center") }
-                } label: {
-                    benefitNavigationLabel(
-                        title: String(localized: "rewards.settings_title", table: "Rewards"),
-                        detail: String(localized: "rewards.settings_body", table: "Rewards"),
-                        systemImage: "gift"
-                    )
+                if rewardsControls.rewardsCenterEnabled {
+                    NavigationLink {
+                        RewardsCenterView()
+                            .onAppear { trackMeBenefitDestination("rewards_center") }
+                    } label: {
+                        benefitNavigationLabel(
+                            title: String(localized: "rewards.settings_title", table: "Rewards"),
+                            detail: String(localized: "rewards.settings_body", table: "Rewards"),
+                            systemImage: "gift"
+                        )
+                    }
+                    .onAppear {
+                        Task { await analyticsManager?.track(.init(.featureExposed, properties: [.feature: .string("me_rewards_center_entry")])) }
+                    }
                 }
             }
         }

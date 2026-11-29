@@ -7,56 +7,58 @@ struct RewardsCenterView: View {
     @State private var message: String?
 
     var body: some View {
-        Form {
-            Section {
-                if let status {
-                    if rewardEntitlements(in: status).isEmpty && status.bankedRewardDays == 0 {
-                        Text(text("rewards.no_active_rewards"))
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(rewardEntitlements(in: status)) { entitlement in
-                            rewardRow(entitlement)
-                        }
-                        if status.bankedRewardDays > 0 {
-                            HStack(spacing: 12) {
-                                Image(systemName: "calendar.badge.clock")
-                                    .foregroundStyle(.orange)
-                                    .frame(width: 24)
-                                Text(String.localizedStringWithFormat(
-                                    text("rewards.banked_days_format"),
-                                    status.bankedRewardDays
-                                ))
+        RewardsVisibilityGate {
+            Form {
+                Section {
+                    if let status {
+                        if rewardEntitlements(in: status).isEmpty && status.bankedRewardDays == 0 {
+                            Text(text("rewards.no_active_rewards"))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(rewardEntitlements(in: status)) { entitlement in
+                                rewardRow(entitlement)
+                            }
+                            if status.bankedRewardDays > 0 {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "calendar.badge.clock")
+                                        .foregroundStyle(.orange)
+                                        .frame(width: 24)
+                                    Text(String.localizedStringWithFormat(
+                                        text("rewards.banked_days_format"),
+                                        status.bankedRewardDays
+                                    ))
+                                }
                             }
                         }
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
                     }
-                } else {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
+                } header: {
+                    Text(text("rewards.current_rewards"))
+                } footer: {
+                    Text(text("rewards.current_rewards_detail"))
                 }
-            } header: {
-                Text(text("rewards.current_rewards"))
-            } footer: {
-                Text(text("rewards.current_rewards_detail"))
-            }
 
-            Section {
-                NavigationLink {
-                    RewardRedemptionView()
-                } label: {
-                    Label(text("rewards.redeem"), systemImage: "ticket")
+                Section {
+                    NavigationLink {
+                        RewardRedemptionView()
+                    } label: {
+                        Label(text("rewards.redeem"), systemImage: "ticket")
+                    }
+                } footer: {
+                    Text(text("rewards.redeem_detail"))
                 }
-            } footer: {
-                Text(text("rewards.redeem_detail"))
             }
-        }
-        .navigationTitle(text("rewards.title"))
-        .task {
-            await analyticsManager?.track(.init(.rewardsCenterOpened))
-            await refresh()
-        }
-        .overlay(alignment: .bottom) {
-            if let message {
-                ToastMessage(message: message)
+            .navigationTitle(text("rewards.title"))
+            .task {
+                await analyticsManager?.track(.init(.rewardsCenterOpened))
+                await refresh()
+            }
+            .overlay(alignment: .bottom) {
+                if let message {
+                    ToastMessage(message: message)
+                }
             }
         }
     }
@@ -281,6 +283,7 @@ struct InvitationCodeView: View {
 }
 
 private struct RewardRedemptionView: View {
+    @EnvironmentObject private var controls: RewardsFeatureControlStore
     @FocusState private var focusedInput: String?
     @Environment(\.analyticsManager) private var analyticsManager
     @State private var status: RewardsStatusDTO?
@@ -290,37 +293,39 @@ private struct RewardRedemptionView: View {
     @State private var message: String?
 
     var body: some View {
-        Form {
-            Section {
-                if status?.referral.claimStatus == nil {
-                    TextField(text("rewards.invitation_placeholder"), text: $invitationCode)
-                        .focused($focusedInput, equals: "invitationCode")
+        RewardsVisibilityGate {
+            Form {
+                Section {
+                    if status?.referral.claimStatus == nil {
+                        TextField(text("rewards.invitation_placeholder"), text: $invitationCode)
+                            .focused($focusedInput, equals: "invitationCode")
+                            .submitLabel(.go)
+                            .inputSubmissionAnalytics(.rewards)
+                            .onSubmit { Task { await redeem(invitation: true) } }
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                        Button(text("rewards.claim_invitation")) { Task { await redeem(invitation: true) } }
+                            .disabled(isWorking || invitationCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    TextField(text("rewards.entitlement_placeholder"), text: $entitlementCode)
+                        .focused($focusedInput, equals: "entitlementCode")
                         .submitLabel(.go)
                         .inputSubmissionAnalytics(.rewards)
-                        .onSubmit { Task { await redeem(invitation: true) } }
+                        .onSubmit { Task { await redeem(invitation: false) } }
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
-                    Button(text("rewards.claim_invitation")) { Task { await redeem(invitation: true) } }
-                        .disabled(isWorking || invitationCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(text("rewards.redeem_reward")) { Task { await redeem(invitation: false) } }
+                        .disabled(isWorking || entitlementCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } footer: {
+                    Text(text("rewards.redeem_detail"))
                 }
-                TextField(text("rewards.entitlement_placeholder"), text: $entitlementCode)
-                    .focused($focusedInput, equals: "entitlementCode")
-                    .submitLabel(.go)
-                    .inputSubmissionAnalytics(.rewards)
-                    .onSubmit { Task { await redeem(invitation: false) } }
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                Button(text("rewards.redeem_reward")) { Task { await redeem(invitation: false) } }
-                    .disabled(isWorking || entitlementCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } footer: {
-                Text(text("rewards.redeem_detail"))
             }
-        }
-        .navigationTitle(text("rewards.redeem"))
-        .task { await refresh() }
-        .overlay(alignment: .bottom) {
-            if let message {
-                ToastMessage(message: message)
+            .navigationTitle(text("rewards.redeem"))
+            .task { await refresh() }
+            .overlay(alignment: .bottom) {
+                if let message {
+                    ToastMessage(message: message)
+                }
             }
         }
     }
@@ -331,7 +336,7 @@ private struct RewardRedemptionView: View {
     }
 
     private func redeem(invitation: Bool) async {
-        guard !isWorking, !(invitation ? invitationCode : entitlementCode).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard controls.rewardsCenterEnabled, !isWorking, !(invitation ? invitationCode : entitlementCode).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         focusedInput = nil
         isWorking = true
         defer { isWorking = false }
