@@ -1638,10 +1638,14 @@ private fun ActivityLaunchDock(
                                         onCompanionChanged(companionType == null)
                                     })
                                 }
-                                TodaySelectionMenuItem(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor), true, onClick = {
-                                    settingsExpanded = false
-                                    onIndoorChanged(!indoor)
-                                })
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor)) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    onClick = {
+                                        settingsExpanded = false
+                                        onIndoorChanged(!indoor)
+                                    },
+                                )
                             }
                         }
                     }
