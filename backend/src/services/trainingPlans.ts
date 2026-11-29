@@ -1,3 +1,6 @@
+import { publicPlanVocabulary } from "../data/publicPlanVocabulary.js";
+import { createHash } from "node:crypto";
+import { StatisticsCalendar } from "./statistics/calendar.js";
 import { trainingPlanTemplates } from "../data/curatedTrainingPlanTemplates.js";
 
 export type TrainingPlanFocus =
@@ -105,6 +108,8 @@ export interface TrainingPlanRecommendation {
   longSessionMinutes: number;
   rationale: string;
   tradeoff: string;
+  selectionSource?: "public_catalog";
+  catalogVersion?: string;
 }
 
 export interface ActiveTrainingPlan {
@@ -350,17 +355,46 @@ export const publicPlanTemplateIDs = [
   "run-10k-v1", "run-10mile-v1", "run-half-v1", "run-marathon-v1",
 ] as const;
 
+export const PUBLIC_CATALOG_TUNING_POLICY = "public-catalog-account-v1";
+
+/** Recipe and policy identity; activity-derived tuning deliberately does not expire a browse. */
+export function publicPlanCatalogVersion(catalog: TrainingPlanCatalog): string {
+  const recipes = publicPlanTemplateIDs.map((id) => catalog.templateLookup.get(id) ?? null);
+  return createHash("sha256").update(JSON.stringify({ policy: PUBLIC_CATALOG_TUNING_POLICY, vocabulary: publicPlanVocabulary, recipes })).digest("hex");
+}
+
+export class PublicCatalogChangedError extends Error {
+  readonly code = "plan_catalog_refresh_required";
+  constructor() { super("The plan catalog changed. Refresh plans before choosing again."); }
+}
+
 export function makePublicPlanOptions(
   activities: ActivityForPlans[],
   now: Date = new Date(),
-  catalog: TrainingPlanCatalog = fallbackTrainingPlanCatalog
+  catalog: TrainingPlanCatalog = fallbackTrainingPlanCatalog,
+  timeZone = "UTC",
 ): TrainingPlanRecommendation[] {
-  const normalized = normalizeActivities(activities);
-  const stats = recentTrainingStats(normalized, now);
-  const phase = determinePhase(normalized, now);
+  const calendar = new StatisticsCalendar(timeZone, 2);
+  const normalized = normalizeActivities(activities).filter((activity) => activity.startedAt <= now);
+  const recent = normalized.filter((activity) => activity.startedAt >= calendar.add(now, -28, "day"));
+  const stats: RecentTrainingStats = {
+    recentSessionCount: recent.length,
+    recentDistanceKilometers: recent.reduce((sum, activity) => sum + activity.distanceM, 0) / 1000,
+    weeklySessionAverage: recent.length / 4,
+    weeklyMinutesAverage: recent.reduce((sum, activity) => sum + activity.durationSecs, 0) / 60 / 4,
+    longestSessionMinutes: Math.max(0, ...recent.map((activity) => Math.ceil(activity.durationSecs / 60))),
+  };
+  const latest = normalized[0];
+  const weekStart = calendar.start(now, "week");
+  const weekEnd = calendar.add(weekStart, 1, "week");
+  const phase: MotivationPhase = !latest ? "firstSession"
+    : calendar.daysSince(latest.startedAt, now) === 0 ? "completedToday"
+    : now.getTime() - latest.startedAt.getTime() >= 7 * 86400000 ? "comeback"
+    : normalized.filter((activity) => activity.startedAt >= weekStart && activity.startedAt < weekEnd).length >= 3 ? "momentum" : "steady";
+  const catalogVersion = publicPlanCatalogVersion(catalog);
   return publicPlanTemplateIDs.flatMap((templateID) => {
     const template = catalog.templateLookup.get(templateID);
-    return template ? [makeRecommendation(template, stats, phase)] : [];
+    return template ? [{ ...makeRecommendation(template, stats, phase), selectionSource: "public_catalog" as const, catalogVersion }] : [];
   });
 }
 

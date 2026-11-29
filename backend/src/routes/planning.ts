@@ -7,6 +7,7 @@ import { PerformedWorkoutConflictError, performedWorkoutReferenceSchema } from "
 import { RunningScheduleError, ProgrammeTimelineError, ProgrammeConstraintError } from "../services/planning/runningDosePolicy.js";
 import { GoalFeasibilityError } from "../services/planning/goalFeasibility.js";
 import { RunningBenchmarkError, RunningBenchmarkConflictError } from "../services/planning/runningBenchmark.js";
+import { PublicCatalogChangedError } from "../services/trainingPlans.js";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
@@ -21,6 +22,7 @@ import {
   getActivitySuggestion,
   getAdjustments,
   getRecommendations,
+  getPublicPlanCatalog,
   getState,
   getToday,
   rebuildPlan,
@@ -174,6 +176,13 @@ router.get("/activity-suggestion", async (c) => {
   return c.json(await getActivitySuggestion(user.id));
 });
 
+router.get("/catalog", async (c) => {
+  const user = await requirePlanningUser(c);
+  if (user instanceof Response) return user;
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await getPublicPlanCatalog(user.id, c.get("locale")));
+});
+
 router.get("/recommendations", async (c) => {
   const user = await requirePlanningUser(c);
   if (user instanceof Response) return user;
@@ -264,6 +273,10 @@ router.post("/goals", zValidator("json", goalSchema), async (c) => {
     if (error instanceof RunningBenchmarkError) {
       console.info("[planning] running_benchmark_validation", { operation: "create", category: error.category });
       return c.json({ error: error.message, code: error.code }, 422);
+    }
+    if (error instanceof PublicCatalogChangedError) {
+      console.info("[planning] goal_create_rejected", { operation: "create", status: 409, code: error.code });
+      return c.json({ error: error.message, code: error.code }, 409);
     }
     if (error instanceof PlanningContextChangedError) {
       console.info("[planning] goal_create_rejected", { operation: "create", status: 409, code: error.code });

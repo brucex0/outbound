@@ -1,3 +1,4 @@
+import { publicPlanVocabulary } from "../../data/publicPlanVocabulary.js";
 import { eventConstraints, type EventConstraintsInput } from "./eventConstraints.js";
 import { normalizeWorkoutStepTargets } from "./stepTargets.js";
 import { planAvailability } from "./planAvailability.js";
@@ -25,7 +26,7 @@ import { generateCatalogWindow } from "./catalogProgramme.js";
 import { raceRoadmap } from "./raceRoadmap.js";
 import { getPrismaClient } from "../prisma.js";
 import { loadTrainingPlanCatalog } from "../trainingPlanCatalog.js";
-import { buildTrainingPlanState, makePublicPlanOptions } from "../trainingPlans.js";
+import { buildTrainingPlanState, makePublicPlanOptions, publicPlanCatalogVersion, PUBLIC_CATALOG_TUNING_POLICY, PublicCatalogChangedError } from "../trainingPlans.js";
 import {
   type CatalogRecommendationSelection,
   catalogFocusDistanceMeters,
@@ -71,7 +72,7 @@ export async function createGoal(
     prisma.calibrationProgram.findUnique({ where: { userId } }),
   ]);
   let selectedRecommendation: Awaited<ReturnType<typeof resolveCatalogRecommendation>> | null = null;
-  if (selection) selectedRecommendation = await resolveCatalogRecommendation(userId, activities, selection);
+  if (selection) selectedRecommendation = await resolveCatalogRecommendation(userId, activities, selection, creationNow, timeZone);
   const submittedFocus = catalogFocusForGoalType(input.type);
   if (submittedFocus && !selection) {
     throw new Error("A catalog focus can only be used with a selected recommendation.");
@@ -92,8 +93,8 @@ export async function createGoal(
       : input),
     ...(selectedRecommendation
       ? {
-          daysPerWeekTarget: input.daysPerWeekTarget ?? selectedRecommendation.sessionsPerWeek,
-          maxSessionMinutes: input.maxSessionMinutes ?? selectedRecommendation.longSessionMinutes,
+          daysPerWeekTarget: selection?.selectionSource === "public_catalog" ? selectedRecommendation.sessionsPerWeek : input.daysPerWeekTarget ?? selectedRecommendation.sessionsPerWeek,
+          maxSessionMinutes: selection?.selectionSource === "public_catalog" ? selectedRecommendation.longSessionMinutes : input.maxSessionMinutes ?? selectedRecommendation.longSessionMinutes,
           ...(selectedDistance ? { targetDistanceMeters: selectedDistance } : {}),
         }
       : {}),
@@ -823,18 +824,22 @@ async function trainingPlanRecommendationsForUser(userId: string) {
 async function resolveCatalogRecommendation(
   userId: string,
   activities: ActivityForPlanning[],
-  selection: CatalogRecommendationSelection
+  selection: CatalogRecommendationSelection,
+  now: Date,
+  timeZone: string,
 ) {
   const [catalog, activePlan] = await Promise.all([
     loadTrainingPlanCatalog(),
     activePlanForUser(userId),
   ]);
-  // Public browsing is an explicit contract. Its local candidate tuning can
-  // differ from current server history; only allowlisted template identity is
-  // intent. Personalized recommendations retain strict candidate freshness.
+  // Public browsing resolves the current server tuning from the selected recipe.
+  // Personalized recommendations retain strict candidate freshness.
   const publicSelection = selection.selectionSource === "public_catalog";
+  if (publicSelection && selection.catalogVersion && selection.catalogVersion !== publicPlanCatalogVersion(catalog)) {
+    throw new PublicCatalogChangedError();
+  }
   const recommendations = (publicSelection
-    ? makePublicPlanOptions(activities, new Date(), catalog)
+    ? makePublicPlanOptions(activities, now, catalog, timeZone)
     : buildTrainingPlanState({ activePlan: null, activities, catalog }).recommendations
   ).filter((recommendation) => recommendation.template.id !== activeTemplateIdFor(activePlan));
   const recommendation = recommendations.find((candidate) =>
@@ -920,4 +925,32 @@ function addMinutes(date: Date, minutes: number): Date {
 function planningDebounceMinutes(): number {
   const configured = Number(process.env.PLANNING_EVENT_DEBOUNCE_MINUTES);
   return Number.isInteger(configured) && configured >= 0 ? configured : 45;
+}
+
+/** Both mobile libraries consume this exact account-scoped server result. */
+export async function getPublicPlanCatalog(userId: string, locale: string) {
+  const now = new Date();
+  const [activities, catalog, timeZone] = await Promise.all([recentActivities(userId), loadTrainingPlanCatalog(), accountTimeZone(userId)]);
+  const vocabulary = publicPlanVocabulary[locale] ?? publicPlanVocabulary.en;
+  const text = (value: string) => vocabulary[value] ?? value;
+  const recommendations = makePublicPlanOptions(activities, now, catalog, timeZone).map((option) => ({
+    ...option,
+    template: { ...option.template, display: { title: text(option.template.titleKey) }, weeks: option.template.weeks.map((week) => ({
+      ...week, focus: text(week.focus), workouts: week.workouts.map((workout) => ({
+        ...workout, title: text(workout.title), effortLabel: text(workout.effortLabel),
+        display: { durationLabel: workout.durationSeconds % 60 === 0
+          ? text("%lld min").replace(/%(?:1\$)?lld/g, String(workout.durationSeconds / 60))
+          : formatCatalogDuration(text("%lldm %llds"), workout.durationSeconds) },
+      })),
+    })) },
+  }));
+  console.info("[planning] public_catalog_loaded", { result: recommendations.length ? "content" : "empty" });
+  return { contractVersion: 1, catalogVersion: publicPlanCatalogVersion(catalog), tuningPolicy: PUBLIC_CATALOG_TUNING_POLICY,
+    locale, generatedAt: now.toISOString(), recommendations };
+}
+
+function formatCatalogDuration(format: string, seconds: number): string {
+  const values = [Math.floor(seconds / 60), seconds % 60];
+  let position = 0;
+  return format.replace(/%(?:(1|2)\$)?lld/g, (_, index: string | undefined) => String(values[index ? Number(index) - 1 : position++]));
 }

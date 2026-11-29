@@ -11,6 +11,7 @@ export interface CatalogRecommendationSelection {
   candidateID: string;
   templateID: string;
   selectionSource?: "public_catalog";
+  catalogVersion?: string;
 }
 
 export function readCatalogRecommendationSelection(
@@ -27,7 +28,9 @@ export function readCatalogRecommendationSelection(
       typeof templateID !== "string" || templateID.length === 0) {
     throw new Error("Both recommendation candidateID and templateID are required to select a catalog plan.");
   }
-  return { candidateID, templateID, ...(selectionSource === "public_catalog" ? { selectionSource } : {}) };
+  const catalogVersion = constraints?.catalogVersion;
+  if (catalogVersion != null && (typeof catalogVersion !== "string" || catalogVersion.length === 0 || catalogVersion.length > 128)) throw new Error("Invalid catalog version.");
+  return { candidateID, templateID, ...(typeof catalogVersion === "string" ? { catalogVersion } : {}), ...(selectionSource === "public_catalog" ? { selectionSource } : {}) };
 }
 
 export function catalogFocusGoalType(focus: TrainingPlanFocus): string {
