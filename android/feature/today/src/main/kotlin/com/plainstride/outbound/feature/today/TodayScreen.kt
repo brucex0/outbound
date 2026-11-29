@@ -1203,6 +1203,9 @@ internal fun PlanPickerDialog(
             onDismiss = onDismiss,
             dismissEnabled = !picker.replacing,
             contentSpacing = 16.dp,
+            refreshingLabel = if (picker.loading && picker.recommendations.isNotEmpty()) {
+                stringResource(R.string.plan_picker_refreshing)
+            } else null,
         ) {
             Card(
                 onClick = onBuild,
@@ -1221,7 +1224,6 @@ internal fun PlanPickerDialog(
                 }
             }
             if (picker.loading && picker.recommendations.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp)); Text(stringResource(R.string.plan_picker_loading), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (picker.loading && picker.recommendations.isNotEmpty()) Text(stringResource(R.string.plan_picker_refreshing), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (picker.replacing) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp))
                 Text(stringResource(R.string.plan_catalog_activating), color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,5 +1,6 @@
 package com.plainstride.outbound.feature.today
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,6 +27,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,10 +50,11 @@ internal fun PlanPage(
     contentSpacing: Dp = 20.dp,
     onBack: (() -> Unit)? = null,
     bottomActions: (@Composable () -> Unit)? = null,
+    refreshingLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val page: @Composable () -> Unit = {
-        PlanPageContent(title, onDismiss, onDone, dismissEnabled, contentSpacing, onBack, bottomActions, showsDismissButton, doneLabel, content)
+        PlanPageContent(title, onDismiss, onDone, dismissEnabled, contentSpacing, onBack, bottomActions, showsDismissButton, doneLabel, refreshingLabel, content)
     }
     if (!asDialog) { page(); return }
     Dialog(
@@ -75,7 +79,8 @@ internal fun PlanPage(
 private fun PlanPageContent(
     title: String, onDismiss: () -> Unit, onDone: () -> Unit, dismissEnabled: Boolean,
     contentSpacing: Dp, onBack: (() -> Unit)?, bottomActions: (@Composable () -> Unit)?,
-    showsDismissButton: Boolean, doneLabel: String?, content: @Composable ColumnScope.() -> Unit,
+    showsDismissButton: Boolean, doneLabel: String?, refreshingLabel: String?,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
         val scrollState = rememberScrollState()
         val collapsedTitleThreshold = with(LocalDensity.current) { 72.dp.roundToPx() }
@@ -94,12 +99,21 @@ private fun PlanPageContent(
                         Text(doneLabel ?: stringResource(R.string.today_done))
                     }
                 }
-                Column(
-                    Modifier.weight(1f).verticalScroll(scrollState).padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(contentSpacing),
-                ) {
-                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    content()
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(contentSpacing),
+                    ) {
+                        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                        content()
+                    }
+                    // Refresh feedback must not change the cached content's scroll geometry.
+                    refreshingLabel?.let { label ->
+                        LinearProgressIndicator(
+                            Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                                .semantics { contentDescription = label },
+                        )
+                    }
                 }
                 bottomActions?.let { actions ->
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer) { actions() }
