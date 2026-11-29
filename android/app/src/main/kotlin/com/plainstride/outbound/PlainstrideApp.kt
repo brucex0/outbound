@@ -815,10 +815,8 @@ private fun SignedInApp(
                             else Color.Transparent,
                         )
                         .navigationBarsPadding()
-                        .padding(vertical = 6.dp)
-                        // Today joins its launch row directly to this backplate.
-                        // Other tabs retain their existing floating placement.
-                        .offset(y = if (primaryDestination == TopLevelDestination.Today) 0.dp else 8.dp),
+                        // Keep the capsule and fox at the same height on every tab.
+                        .padding(vertical = 6.dp),
                 ) {
                     // iOS positions the second of four 52dp slots at the absolute
                     // screen center. Material NavigationBar's internal padding would
