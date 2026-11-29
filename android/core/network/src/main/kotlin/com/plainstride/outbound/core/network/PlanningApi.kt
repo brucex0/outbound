@@ -1,6 +1,7 @@
 package com.plainstride.outbound.core.network
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
@@ -67,7 +68,10 @@ data class CreateTrainingGoalRequest(
 @Serializable data class PlanIntakeDraftRequest(val objective:String?=null,val activities:List<String> = emptyList(),val eventDate:String?=null,val eventDistanceMeters:Double?=null,val eventIntent:String?=null,val targetTimeSeconds:Int?=null,val reviewHorizonWeeks:Int?=null,val sessionsPerWeek:Int?=null,val maxSessionMinutes:Int?=null)
 @Serializable data class PlanIntakeInterpretRequest(val message:String,val contextVersion:String,val draft:PlanIntakeDraftRequest)
 @Serializable data class PlanIntakeInterpretation(val objective:String?=null,val activities:List<String> = emptyList(),val eventDate:String?=null,val eventDistanceMeters:Double?=null,val eventIntent:String?=null,val targetTimeSeconds:Int?=null,val reviewHorizonWeeks:Int?=null,val goalDescription:String?=null,val recognizedFields:List<String> = emptyList(),val assistantReply:String)
-@Serializable data class PlanRecommendation(val id:String,val template:JsonObject,val durationWeeks:Int,val sessionsPerWeek:Int,val targetWeeklyMinutes:Int,val longSessionMinutes:Int,val rationale:String,val tradeoff:String)
+@Serializable enum class PlanRecommendationSelectionSource(val wireValue: String) {
+    @SerialName("public_catalog") PublicCatalog("public_catalog"),
+}
+@Serializable data class PlanRecommendation(val id:String,val template:JsonObject,val durationWeeks:Int,val sessionsPerWeek:Int,val targetWeeklyMinutes:Int,val longSessionMinutes:Int,val rationale:String,val tradeoff:String,val selectionSource:PlanRecommendationSelectionSource?=null)
 @Serializable data class PlanRecommendationsResponse(val recommendations:List<PlanRecommendation> = emptyList(),val source:String = "server",val generatedAt:String?=null,val activePlanId:String?=null,val catalogVersion:String?=null)
 
 @Serializable data class PlanningReadinessRequest(val date: String? = null, val energy: Int? = null, val soreness: Int? = null, val sleepQuality: Int? = null, val stress: Int? = null, val motivation: Int? = null, val illnessOrPain: Boolean? = null, val notes: String? = null)

@@ -4,6 +4,7 @@ import android.content.Context
 import com.plainstride.outbound.core.model.PlanningState
 import com.plainstride.outbound.core.model.activity.SavedActivity
 import com.plainstride.outbound.core.network.PlanRecommendation
+import com.plainstride.outbound.core.network.PlanRecommendationSelectionSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Duration
 import java.time.Instant
@@ -88,7 +89,7 @@ class BuiltinPlanCatalog @Inject constructor(@ApplicationContext private val con
                         })))
                     }),
                 ))
-                PlanRecommendation("${raw.string("id")}-$sessions-$minutes", template, raw.int("defaultWeeks"), sessions, minutes, longMinutes, rationale, tradeoff)
+                PlanRecommendation("${raw.string("id")}-$sessions-$minutes", template, raw.int("defaultWeeks"), sessions, minutes, longMinutes, rationale, tradeoff, selectionSource = PlanRecommendationSelectionSource.PublicCatalog)
             }
     }
 }

@@ -37,6 +37,10 @@ fun PlanRecommendation.activationGoalRequest(today: LocalDate = LocalDate.now())
         daysPerWeekTarget = this.sessionsPerWeek,
         maxSessionMinutes = this.longSessionMinutes,
         riskTolerance = "balanced",
-        constraints = mapOf("candidateID" to this.id, "templateID" to (template["id"]?.jsonPrimitive?.contentOrNull ?: "")),
+        constraints = buildMap {
+            put("candidateID", id)
+            put("templateID", template["id"]?.jsonPrimitive?.contentOrNull ?: "")
+            selectionSource?.let { put("selectionSource", it.wireValue) }
+        },
     )
 }
