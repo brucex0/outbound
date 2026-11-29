@@ -18,7 +18,8 @@ import kotlin.math.*
     val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null, @kotlinx.serialization.Transient val personalMatch: Boolean = false,
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
 data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList())
-@Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate, val reverse: Boolean = false)
+/** Private attachment target, independent of candidate geometry length and workout goals. */
+@Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate, val reverse: Boolean = false, val plannerTargetDistanceM: Double? = null)
 data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false, val providerAttempted: Boolean = true, val generatedCandidates: List<PlannerCandidate> = candidates.filter { it.source == PlannerSource.GENERATED }, val rateLimited: Boolean = false)
 interface PlannerServices {
     suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> = emptyList()

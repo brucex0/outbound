@@ -26,7 +26,8 @@ class RoutePlannerSession(
 ) {
     private val restoredCanonical = initialAccepted?.takeIf { it.accountId == accountId }?.candidate?.takeIf { it.points.size >= 2 && it.points.all { point -> point.valid } }
     private val restored = restoredCanonical?.let { if (initialAccepted?.reverse == true) it.copy(points = it.points.reversed(), elevationGainM = it.elevationLossM, elevationLossM = it.elevationGainM) else it }
-    private val mutable = MutableStateFlow(PlannerState(activity, initialDistanceM,
+    private val restoredTarget = initialAccepted?.plannerTargetDistanceM?.takeIf { restored != null && it.isFinite() && it in 1000.0..50000.0 }
+    private val mutable = MutableStateFlow(PlannerState(activity, restoredTarget ?: initialDistanceM,
         start = restored?.let { PlannerPlace(it.points.first(), it.name) },
         candidates = listOfNotNull(restored), selected = restored, resultsCurrent = restored != null, completed = restored != null, explicitPreview = restored != null, reverse = initialAccepted?.reverse == true))
     val state: StateFlow<PlannerState> = mutable.asStateFlow()
@@ -41,6 +42,7 @@ class RoutePlannerSession(
     init {
         services.event("opened", activity)
         if (restored != null) services.event("restored", activity, restored.source)
+        if (restoredTarget != null) services.event("distance_restored", activity)
         scope.launch {
             try {
                 val hybrid = services.hybridEnabled(accountId)
@@ -226,7 +228,7 @@ class RoutePlannerSession(
                 check(accountCurrent())
                 val canonical = restoredCanonical?.takeIf { state.value.explicitPreview && it.id == candidate.id } ?: candidate
                 val accepted = services.accept(accountId, canonical)
-                if (valid(token)) { mutable.value = state.value.copy(accepting = false); services.event("accepted", candidate.activity, candidate.source); callback(accepted.copy(reverse = reverse)) }
+                if (valid(token)) { mutable.value = state.value.copy(accepting = false); services.event("accepted", candidate.activity, candidate.source); callback(accepted.copy(reverse = reverse, plannerTargetDistanceM = state.value.targetDistanceM?.takeIf { it.isFinite() && it in 1000.0..50000.0 })) }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { diagnostic("accept", error); if (valid(token)) mutable.value = state.value.copy(accepting = false, message = PlannerMessage.SAVE_FAILED) }
         }
