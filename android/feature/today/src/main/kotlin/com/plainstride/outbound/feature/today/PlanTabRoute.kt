@@ -57,7 +57,7 @@ fun PlanTabRoute(
         }
     } else if (state.hasConfirmedNoPlan) {
         PlanPickerDialog(picker = picker.copy(selected = null), embedded = true, hasActivePlan = false,
-            onDismiss = viewModel::closePlanTabPicker, onRetry = { viewModel.openPlanTabPicker("plan_tab") },
+            onDismiss = viewModel::closePlanTabPicker, onRetry = { viewModel.openPlanTabPicker("plan_tab", refreshRequestedByUser = true) },
             onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
             onBuild = onBuildPlan)
     } else {
@@ -68,11 +68,11 @@ fun PlanTabRoute(
         }
     }
     if (planning?.plan == null && state.hasConfirmedNoPlan && picker.selected != null) PlanPickerDialog(picker, hasActivePlan = false,
-        onDismiss = { viewModel.selectPlanTabRecommendation(null) }, onRetry = { viewModel.openPlanTabPicker("plan_tab") },
+        onDismiss = { viewModel.selectPlanTabRecommendation(null) }, onRetry = { viewModel.openPlanTabPicker("plan_tab", refreshRequestedByUser = true) },
         onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
         onBuild = onBuildPlan)
     if (picker.open && !picker.isEmbeddedBrowse && planning?.plan != null) PlanPickerDialog(picker, hasActivePlan = true,
-        onDismiss = viewModel::closePlanTabPicker, onRetry = { viewModel.openPlanTabPicker("plan_details_change") },
+        onDismiss = viewModel::closePlanTabPicker, onRetry = { viewModel.openPlanTabPicker("plan_details_change", refreshRequestedByUser = true) },
         onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
         onBuild = { viewModel.closePlanTabPicker(); onBuildPlan() })
 }

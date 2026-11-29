@@ -18,6 +18,7 @@ fun DebugPlanPicker(
     var state by remember(mode, recommendations) {
         mutableStateOf(PlanPickerUiState(
             open = true,
+            catalogAvailability = if (mode in setOf("loading", "error")) PlanCatalogAvailability.Unavailable else PlanCatalogAvailability.Available,
             recommendations = if (mode in setOf("loading", "empty", "error")) emptyList() else recommendations,
             selected = recommendations.firstOrNull().takeIf { mode in setOf("detail", "replacing") },
             loading = mode == "loading" || mode == "refreshing",
@@ -30,7 +31,7 @@ fun DebugPlanPicker(
         picker = state,
         hasActivePlan = hasActivePlan,
         onDismiss = onDismiss,
-        onRetry = { state = PlanPickerUiState(open = true, recommendations = recommendations) },
+        onRetry = { state = PlanPickerUiState(open = true, catalogAvailability = PlanCatalogAvailability.Available, recommendations = recommendations) },
         onSelect = { state = state.copy(selected = it) },
         // Simulate a successful selection without writing account or backend data.
         onUse = { _, _ -> onDismiss() },

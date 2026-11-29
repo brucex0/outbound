@@ -129,10 +129,14 @@ data class TodayUiState(
             (suggestion is CachedResource.Available && suggestion.value.primary == null)
 }
 
+enum class PlanCatalogAvailability { ResolvingCache, Unavailable, Available }
+
 data class PlanPickerUiState(
     val open: Boolean = false,
     val loading: Boolean = false,
     val isEmbeddedBrowse: Boolean = false,
+    val catalogAvailability: PlanCatalogAvailability = PlanCatalogAvailability.ResolvingCache,
+    val refreshRequestedByUser: Boolean = false,
     val recommendations: List<PlanRecommendation> = emptyList(),
     val selected: PlanRecommendation? = null,
     val replacing: Boolean = false,
@@ -213,15 +217,17 @@ class TodayViewModel @Inject constructor(
         sessionState.value = active to completedToday
     }
 
-    fun openPlanPicker(entrySource: String = "today_planned_card_change") =
-        loadPlanRecommendations(mutablePlanPicker, entrySource)
+    fun openPlanPicker(entrySource: String = "today_planned_card_change", refreshRequestedByUser: Boolean = false) =
+        loadPlanRecommendations(mutablePlanPicker, entrySource, refreshRequestedByUser)
 
-    fun openPlanTabPicker(entrySource: String = "plan_tab") =
-        loadPlanRecommendations(mutablePlanTabPicker, entrySource)
+    fun openPlanTabPicker(entrySource: String = "plan_tab", refreshRequestedByUser: Boolean = false) =
+        loadPlanRecommendations(mutablePlanTabPicker, entrySource, refreshRequestedByUser)
 
-    private fun loadPlanRecommendations(picker: MutableStateFlow<PlanPickerUiState>, entrySource: String) {
+    private fun loadPlanRecommendations(
+        picker: MutableStateFlow<PlanPickerUiState>, entrySource: String, refreshRequestedByUser: Boolean,
+    ) {
         recommendationLoads.remove(picker)?.cancel()
-        picker.value = picker.value.copy(open = true, loading = true, isEmbeddedBrowse = entrySource == "plan_tab", error = false, loadingError = false, selected = null, constraintError = null)
+        picker.value = picker.value.copy(open = true, loading = true, refreshRequestedByUser = refreshRequestedByUser, isEmbeddedBrowse = entrySource == "plan_tab", error = false, loadingError = false, selected = null, constraintError = null)
         analytics.record(AnalyticsEvent("planning_surface_opened", mapOf(
             AnalyticsProperty.SourceType to "plan_picker",
             AnalyticsProperty.EntrySource to entrySource,
@@ -254,14 +260,20 @@ class TodayViewModel @Inject constructor(
                 }.catch { error ->
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     android.util.Log.e("Planning", "public_catalog_observe_failed category=${error.javaClass.simpleName}")
-                    if (accountScope.value == scope) picker.value = picker.value.copy(loading = false, error = true, loadingError = true)
+                    if (accountScope.value == scope) picker.value = picker.value.copy(loading = false, error = true, loadingError = true,
+                        catalogAvailability = if (picker.value.catalogAvailability == PlanCatalogAvailability.Available) PlanCatalogAvailability.Available else PlanCatalogAvailability.Unavailable)
                 }.collect { (resource, activeTemplateId) ->
                     ensureActive()
                     if (accountScope.value != scope) return@collect
                     when (resource) {
-                        is CachedResource.Available -> picker.value = picker.value.copy(recommendations = resource.value.recommendations.filter { it.template["id"]?.jsonPrimitive?.contentOrNull != activeTemplateId })
-                        is CachedResource.Failed -> picker.value = picker.value.copy(error = true, loadingError = true)
-                        CachedResource.Loading -> Unit
+                        is CachedResource.Available -> picker.value = picker.value.copy(
+                            catalogAvailability = PlanCatalogAvailability.Available,
+                            recommendations = resource.value.recommendations.filter { it.template["id"]?.jsonPrimitive?.contentOrNull != activeTemplateId },
+                        )
+                        is CachedResource.Failed -> picker.value = picker.value.copy(error = true, loadingError = true,
+                            catalogAvailability = if (picker.value.catalogAvailability == PlanCatalogAvailability.Available) PlanCatalogAvailability.Available else PlanCatalogAvailability.Unavailable)
+                        // This emission follows the first Room read; it means no cached catalog exists.
+                        CachedResource.Loading -> picker.value = picker.value.copy(catalogAvailability = PlanCatalogAvailability.Unavailable)
                     }
                 }
             }

@@ -328,7 +328,7 @@ fun TodayRoute(
         onRecoveryAdviceShown = viewModel::trackRecoveryAdviceShown,
         onRecoveryAdviceOpened = viewModel::trackRecoveryAdviceOpened,
         onDismissPlanPicker = viewModel::closePlanPicker,
-        onRetryPlanPicker = { viewModel.openPlanPicker() },
+        onRetryPlanPicker = { viewModel.openPlanPicker(refreshRequestedByUser = true) },
         onChangePlan = { viewModel.openPlanPicker("plan_details_change") },
         onEndPlan = viewModel::endPlan,
         onPlanDetailsOpened = viewModel::trackPlanDetailsOpened,
@@ -1203,7 +1203,9 @@ internal fun PlanPickerDialog(
             onDismiss = onDismiss,
             dismissEnabled = !picker.replacing,
             contentSpacing = 16.dp,
-            refreshingLabel = if (picker.loading && picker.recommendations.isNotEmpty()) {
+            refreshingLabel = if (picker.loading && picker.refreshRequestedByUser &&
+                picker.catalogAvailability == PlanCatalogAvailability.Available
+            ) {
                 stringResource(R.string.plan_picker_refreshing)
             } else null,
         ) {
@@ -1223,7 +1225,7 @@ internal fun PlanPickerDialog(
                     Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (picker.loading && picker.recommendations.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp)); Text(stringResource(R.string.plan_picker_loading), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (picker.loading && picker.catalogAvailability == PlanCatalogAvailability.Unavailable) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp)); Text(stringResource(R.string.plan_picker_loading), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (picker.replacing) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp))
                 Text(stringResource(R.string.plan_catalog_activating), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1254,7 +1256,7 @@ internal fun PlanPickerDialog(
                     }
                 }
             }
-            if (!picker.loading && picker.recommendations.isEmpty() && !picker.error) {
+            if (picker.catalogAvailability == PlanCatalogAvailability.Available && picker.recommendations.isEmpty() && !picker.error) {
                 Text(stringResource(R.string.plan_picker_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
