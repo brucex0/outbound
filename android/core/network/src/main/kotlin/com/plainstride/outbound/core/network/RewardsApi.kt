@@ -40,7 +40,7 @@ import retrofit2.http.POST
     val entitlements: List<CapabilityEntitlementDto>,
     val featureControls: RewardsFeatureControlsDto,
 )
-@Serializable data class RewardsFeatureControlsDto(val paywallEnabled: Boolean)
+@Serializable data class RewardsFeatureControlsDto(val paywallEnabled: Boolean, val rewardsCenterEnabled: Boolean = false)
 @Serializable data class RewardCodeRequestDto(val code: String)
 @Serializable data class RewardRedemptionDto(
     val claimed: Boolean? = null,

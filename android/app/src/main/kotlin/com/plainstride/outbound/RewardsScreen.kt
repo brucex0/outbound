@@ -3,6 +3,9 @@ package com.plainstride.outbound
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -21,7 +24,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.plainstride.outbound.core.analytics.AnalyticsEvent
@@ -44,13 +46,17 @@ import com.revenuecat.purchases.ui.revenuecatui.PaywallListener
 import com.revenuecat.purchases.ui.revenuecatui.customercenter.CustomerCenter
 
 data class RewardsUiState(
+    val accountID: String? = null,
     val status: RewardsStatusDto? = null,
     val loading: Boolean = true,
+    val controlsValidated: Boolean = false,
     val working: Boolean = false,
     val subscriptionAvailable: Boolean = false,
     val subscriptionActive: Boolean = false,
     val message: Int? = null,
-)
+) {
+    val rewardsCenterEnabled: Boolean get() = controlsValidated && status?.featureControls?.rewardsCenterEnabled == true
+}
 
 @HiltViewModel
 class RewardsViewModel @Inject constructor(
@@ -62,6 +68,11 @@ class RewardsViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(RewardsUiState())
     val state: StateFlow<RewardsUiState> = mutableState
 
+    private var accountID: String? = null
+    private var generation = 0
+    private var lastConfigFetch: Long? = null
+    private var refreshing = false
+
     init {
         viewModelScope.launch {
             revenueCat.ready.collect { ready -> mutableState.value = mutableState.value.copy(subscriptionAvailable = ready) }
@@ -69,21 +80,58 @@ class RewardsViewModel @Inject constructor(
         viewModelScope.launch {
             revenueCat.hasProEntitlement.collect { active -> mutableState.value = mutableState.value.copy(subscriptionActive = active) }
         }
-        refresh()
     }
+
+    fun rewardsEntryExposed() = analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "me_rewards_center_entry")))
 
     fun rewardsCenterOpened() = analytics.record(AnalyticsEvent("rewards_center_opened"))
 
+    fun configureAccount(account: String?) {
+        if (accountID == account) return
+        accountID = account
+        generation++
+        lastConfigFetch = null
+        refreshing = false
+        mutableState.value = mutableState.value.copy(accountID = account, status = null, controlsValidated = false, working = false, message = null)
+        if (account != null) refresh()
+    }
+
+    fun refreshIfNeeded() {
+        val fetchedAt = lastConfigFetch
+        if (fetchedAt == null || SystemClock.elapsedRealtime() - fetchedAt >= 60_000) refresh()
+    }
+
     fun refresh() = viewModelScope.launch {
+        if (accountID == null || refreshing) return@launch
+        refreshing = true
+        val requestGeneration = generation
         mutableState.value = mutableState.value.copy(loading = true)
-        val token = tokens.validAccessToken()
-        val result = token?.let { runCatching { api.status("Bearer $it") }.getOrNull() }
-        mutableState.value = if (result?.isSuccessful == true) mutableState.value.copy(status = result.body(), loading = false)
-        else mutableState.value.copy(loading = false, message = R.string.rewards_load_failed)
+        try {
+            val token = tokens.validAccessToken()
+            val response = token?.let { api.status("Bearer $it") }
+            if (requestGeneration != generation) return@launch
+            val status = response?.takeIf { it.isSuccessful }?.body()
+            if (status != null) {
+                lastConfigFetch = SystemClock.elapsedRealtime()
+                mutableState.value = mutableState.value.copy(status = status, loading = false, controlsValidated = true)
+            } else {
+                Log.w("PlainstrideRewards", "Feature controls refresh failed: status=${response?.code() ?: "no_session"}")
+                mutableState.value = mutableState.value.copy(loading = false, controlsValidated = false, message = R.string.rewards_load_failed)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (requestGeneration != generation) return@launch
+            Log.w("PlainstrideRewards", "Feature controls refresh failed: type=${error.javaClass.simpleName}")
+            mutableState.value = mutableState.value.copy(loading = false, controlsValidated = false, message = R.string.rewards_load_failed)
+        } finally {
+            if (requestGeneration == generation) refreshing = false
+        }
     }
 
     fun redeem(code: String, invitation: Boolean) = viewModelScope.launch {
-        if (code.isBlank()) return@launch
+        if (!mutableState.value.rewardsCenterEnabled || code.isBlank()) return@launch
+        val requestGeneration = generation
         mutableState.value = mutableState.value.copy(working = true, message = null)
         val token = tokens.validAccessToken()
         val result = token?.let {
@@ -92,6 +140,7 @@ class RewardsViewModel @Inject constructor(
                 else api.redeemEntitlement("Bearer $it", RewardCodeRequestDto(code.trim()))
             }.getOrNull()
         }
+        if (requestGeneration != generation) return@launch
         val success = result?.isSuccessful == true
         analytics.record(AnalyticsEvent("reward_code_redeemed", mapOf(
             AnalyticsProperty.SourceType to if (invitation) "referral" else "contribution",
@@ -130,9 +179,11 @@ class RewardsViewModel @Inject constructor(
     fun customerCenterOpened(source: String) = analytics.record(AnalyticsEvent("subscription_customer_center_opened", mapOf(AnalyticsProperty.EntrySource to source)))
 
     fun reconcileSubscription(source: String) = viewModelScope.launch {
+        val requestGeneration = generation
         mutableState.value = mutableState.value.copy(working = true, message = null)
         val token = tokens.validAccessToken()
         val response = token?.let { runCatching { api.reconcileSubscription("Bearer $it") }.getOrNull() }
+        if (requestGeneration != generation) return@launch
         val success = response?.isSuccessful == true
         analytics.record(AnalyticsEvent("subscription_reconciled", mapOf(
             AnalyticsProperty.SourceType to source,
@@ -152,9 +203,10 @@ class RewardsViewModel @Inject constructor(
 @Composable fun PlusRoute(
     onBack: () -> Unit,
     entrySource: String = "settings",
-    viewModel: RewardsViewModel = hiltViewModel(),
+    viewModel: RewardsViewModel,
 ) {
     val state by viewModel.state.collectAsState()
+    LaunchedEffect(Unit) { viewModel.refreshIfNeeded() }
     val context = LocalContext.current
     var showPaywall by remember { mutableStateOf(false) }
     var showCustomerCenter by remember { mutableStateOf(false) }
@@ -242,9 +294,14 @@ class RewardsViewModel @Inject constructor(
 @Composable fun RewardsRoute(
     onBack: () -> Unit,
     onRedeem: () -> Unit,
-    viewModel: RewardsViewModel = hiltViewModel(),
+    viewModel: RewardsViewModel,
 ) {
     val state by viewModel.state.collectAsState()
+    LaunchedEffect(Unit) { viewModel.refreshIfNeeded() }
+    if (!state.rewardsCenterEnabled) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.rewardsCenterOpened() }
@@ -291,8 +348,13 @@ class RewardsViewModel @Inject constructor(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun RewardRedemptionRoute(onBack: () -> Unit, viewModel: RewardsViewModel = hiltViewModel()) {
+@Composable fun RewardRedemptionRoute(onBack: () -> Unit, viewModel: RewardsViewModel) {
     val state by viewModel.state.collectAsState()
+    LaunchedEffect(Unit) { viewModel.refreshIfNeeded() }
+    if (!state.rewardsCenterEnabled) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val context = LocalContext.current
     var invitationCode by remember { mutableStateOf("") }
     var entitlementCode by remember { mutableStateOf("") }
@@ -323,9 +385,10 @@ class RewardsViewModel @Inject constructor(
 @Composable fun InvitationCodeRoute(
     onBack: () -> Unit,
     entrySource: String = "me_invitation_code",
-    viewModel: RewardsViewModel = hiltViewModel(),
+    viewModel: RewardsViewModel,
 ) {
     val state by viewModel.state.collectAsState()
+    LaunchedEffect(Unit) { viewModel.refreshIfNeeded() }
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(entrySource) { viewModel.inviteOpened(entrySource) }

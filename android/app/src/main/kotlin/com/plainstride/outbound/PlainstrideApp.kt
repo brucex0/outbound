@@ -393,6 +393,14 @@ private fun SignedInApp(
     val connectivityState by connectivityViewModel.state.collectAsStateWithLifecycle()
     val rewardsViewModel: RewardsViewModel = hiltViewModel()
     val rewardsState by rewardsViewModel.state.collectAsStateWithLifecycle()
+    DisposableEffect(accountId, rewardsViewModel) {
+        rewardsViewModel.configureAccount(accountId)
+        onDispose { rewardsViewModel.configureAccount(null) }
+    }
+    val rewardsCenterEnabled = accountId != null && rewardsState.accountID == accountId && rewardsState.rewardsCenterEnabled
+    LaunchedEffect(accountId, currentRoute) {
+        if (currentRoute == TopLevelDestination.Me.route) rewardsViewModel.refreshIfNeeded()
+    }
     val reminderViewModel: ReminderViewModel = hiltViewModel()
     val integration by integrationViewModel.state.collectAsStateWithLifecycle()
     val reminderEnabled by reminderViewModel.enabled.collectAsStateWithLifecycle()
@@ -447,6 +455,7 @@ private fun SignedInApp(
     DisposableEffect(lifecycleOwner, context, accountId) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                rewardsViewModel.refreshIfNeeded()
                 val accessAvailable = notificationAccessAvailable(context)
                 if (accessAvailable != pushPermissionGranted) integrationViewModel.trackPushPermissionResult(accessAvailable)
                 pushPermissionGranted = accessAvailable
@@ -1101,13 +1110,16 @@ private fun SignedInApp(
                                             navController.navigate(PLUS_ROUTE)
                                         }
                                     }
-                                    MeBenefitDestinationCard(
-                                        title = R.string.rewards_settings_title,
-                                        body = R.string.rewards_settings_body,
-                                        icon = Icons.Filled.EmojiEvents,
-                                    ) {
-                                        settingsViewModel.trackMeDestination("rewards_center")
-                                        navController.navigate(REWARDS_ROUTE)
+                                    if (rewardsCenterEnabled) {
+                                        LaunchedEffect(Unit) { rewardsViewModel.rewardsEntryExposed() }
+                                        MeBenefitDestinationCard(
+                                            title = R.string.rewards_settings_title,
+                                            body = R.string.rewards_settings_body,
+                                            icon = Icons.Filled.EmojiEvents,
+                                        ) {
+                                            settingsViewModel.trackMeDestination("rewards_center")
+                                            navController.navigate(REWARDS_ROUTE)
+                                        }
                                     }
                                     MeBenefitDestinationCard(
                                         title = R.string.rewards_my_invitation_code,
@@ -1402,6 +1414,7 @@ private fun SignedInApp(
                 InvitationCodeRoute(
                     onBack = { navController.popBackStack() },
                     entrySource = "me_profile_card",
+                    viewModel = rewardsViewModel,
                 )
             }
             composable(
@@ -1640,15 +1653,28 @@ private fun SignedInApp(
             composable(AppDetailRoutes.Notification) { entry ->
                 NotificationDestination(requireNotNull(accountId), requireNotNull(entry.arguments?.getString("id")), onBack = { navController.popBackStack() })
             }
-            composable(REWARDS_ROUTE) { RewardsRoute(onBack = { navController.popBackStack() }, onRedeem = { navController.navigate(REWARD_REDEMPTION_ROUTE) }) }
-            composable(REWARD_REDEMPTION_ROUTE) { RewardRedemptionRoute(onBack = { navController.popBackStack() }) }
+            composable(REWARDS_ROUTE) {
+                if (rewardsCenterEnabled) {
+                    RewardsRoute(onBack = { navController.popBackStack() }, onRedeem = { navController.navigate(REWARD_REDEMPTION_ROUTE) }, viewModel = rewardsViewModel)
+                } else {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                }
+            }
+            composable(REWARD_REDEMPTION_ROUTE) {
+                if (rewardsCenterEnabled) {
+                    RewardRedemptionRoute(onBack = { navController.popBackStack() }, viewModel = rewardsViewModel)
+                } else {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                }
+            }
             composable(INVITATION_CODE_ROUTE) {
                 InvitationCodeRoute(
                     onBack = { navController.popBackStack() },
                     entrySource = "me_invitation_code",
+                    viewModel = rewardsViewModel,
                 )
             }
-            composable(PLUS_ROUTE) { PlusRoute(onBack = { navController.popBackStack() }) }
+            composable(PLUS_ROUTE) { PlusRoute(onBack = { navController.popBackStack() }, viewModel = rewardsViewModel) }
         }
         }
         if (cheerPickerVisible) {
