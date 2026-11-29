@@ -61,7 +61,7 @@ import Testing
         try await settle { session.resultsCurrent }
         #expect(repository.requests.last?.targetDistanceM == 3000)
         session.cancel()
-        #expect(session.candidates.isEmpty && session.start == nil && session.via == nil)
+        #expect(session.candidates.isEmpty && session.start == nil && session.waypoints.isEmpty)
     }
 
     @Test func rateLimitNeverMakesOldGeometrySelectable() async throws {

@@ -26,7 +26,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
             && abs(route.distanceM / request.targetDistanceM - 1) <= 0.1
             && ["balanced", "less_climbing"].contains(request.preference)
             && [request.start, route.requestedStart, route.snappedStart].allSatisfy(Self.validCoordinate)
-            && (request.via.map(Self.validCoordinate) ?? true)
+            && request.waypoints.count <= 5 && request.waypoints.allSatisfy(Self.validCoordinate)
             && points.count >= 3 && points.count <= 100000
             && points.allSatisfy { Self.validCoordinate(.init($0)) && ($0.altitude?.isFinite ?? true) }
             && (route.elevationGainM.map { $0.isFinite && $0 >= 0 } ?? true)
@@ -34,7 +34,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
             && Self.distance(.init(points[0]), .init(points[points.count - 1])) <= 100
             && Self.distance(route.snappedStart, .init(points[0])) <= 50
             && Self.distance(request.start, .init(points[0])) <= 50
-            && (request.via.map { via in zip(points,points.dropFirst()).contains { LoopPlanningRanking.segmentDistance(via,.init($0.0),.init($0.1)) <= 100 } } ?? true)
+            && LoopPlanningRanking.visitsWaypointsInOrder(points, waypoints: request.waypoints)
     }
     static func validCoordinate(_ p: LoopPlanningRequest.Coordinate) -> Bool {
         p.latitude.isFinite && p.longitude.isFinite && abs(p.latitude) <= 90 && abs(p.longitude) <= 180
@@ -49,7 +49,7 @@ nonisolated struct LoopPlanningCacheEntry: Codable {
             let route = entry.route
             guard entry.fresh(at: now), entry.valid,
                   entry.request.activityType == request.activityType, entry.request.preference == request.preference,
-                  entry.request.via == request.via, entry.request.shape == request.shape, entry.policyVersion == "hybrid-repetition-utility-v5", // An explicit required place is never approximated.
+                  entry.request.waypoints == request.waypoints, entry.request.shape == request.shape, entry.policyVersion == "hybrid-repetition-utility-v5", // An explicit required place is never approximated.
                   let first = route.points.first, let last = route.points.last,
                   distance(request.start, .init(first)) <= 50,
                   distance(request.start, route.snappedStart) <= 50,

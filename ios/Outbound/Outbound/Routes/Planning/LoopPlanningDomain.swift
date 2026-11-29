@@ -18,7 +18,7 @@ nonisolated struct LoopPlanningRequest: Codable {
         init(_ point: LoopPlanningCoordinate) { latitude = point.latitude; longitude = point.longitude }
     }
     let start: Coordinate
-    let via: Coordinate?
+    let waypoints: [Coordinate]
     let targetDistanceM: Double
     let activityType: LoopPlanningActivity
     let variationSeed: Int
@@ -26,7 +26,7 @@ nonisolated struct LoopPlanningRequest: Codable {
     var shape: String? = nil
     var pageToken: String? = nil
 }
-nonisolated struct LoopPlanningPlace: Identifiable {
+nonisolated struct LoopPlanningPlace: Identifiable, Equatable {
     let id: UUID
     let name: String
     let coordinate: LoopPlanningCoordinate
@@ -155,9 +155,37 @@ nonisolated enum LoopPlanningRanking {
             && distance(request.start, candidate.snappedStart) <= 50
             && distance(request.start, .init(last)) <= 50
             && distance(.init(first), .init(last)) <= 100
-            && (request.via.map { via in
-                LoopPlanningCacheEntry.validCoordinate(via) && zip(points, points.dropFirst()).contains { segmentDistance(via, .init($0.0), .init($0.1)) <= 100 }
-            } ?? true)
+            && request.waypoints.count <= 5
+            && request.waypoints.allSatisfy(LoopPlanningCacheEntry.validCoordinate)
+            && visitsWaypointsInOrder(points, waypoints: request.waypoints)
+    }
+    /// Earliest feasible progress within each tolerance disc; repeated points
+    /// and two points on the same edge may share nondecreasing progress.
+    static func visitsWaypointsInOrder(_ points: [LoopPlanningCoordinate], waypoints: [LoopPlanningRequest.Coordinate]) -> Bool {
+        var progress = 0.0
+        for point in waypoints {
+            var found = false
+            for i in Int(floor(progress))..<max(0, points.count - 1) {
+                let a = points[i], b = points[i + 1]
+                let scale = 111195 * cos(point.latitude * .pi / 180)
+                func wrap(_ longitude: Double) -> Double { (longitude - point.longitude + 540).truncatingRemainder(dividingBy: 360) - 180 }
+                let ax = wrap(a.longitude) * scale, ay = (a.latitude - point.latitude) * 111195
+                let dx = wrap(b.longitude) * scale - ax, dy = (b.latitude - point.latitude) * 111195 - ay
+                let length = dx * dx + dy * dy, minimum = max(0, progress - Double(i))
+                if length == 0 {
+                    if hypot(ax, ay) <= 100 { progress = Double(i) + minimum; found = true; break }
+                    continue
+                }
+                let dot = ax * dx + ay * dy, center = -dot / length
+                let perpendicular = ax * ax + ay * ay - dot * dot / length
+                if perpendicular > 10000 { continue }
+                let radius = sqrt(max(0, (10000 - perpendicular) / length))
+                let first = max(minimum, max(0, center - radius)), last = min(1, center + radius)
+                if first <= last + 1e-9 { progress = Double(i) + min(first, 1); found = true; break }
+            }
+            if !found { return false }
+        }
+        return true
     }
     static func segmentDistance(_ point: LoopPlanningRequest.Coordinate, _ a: LoopPlanningRequest.Coordinate, _ b: LoopPlanningRequest.Coordinate) -> Double {
         let scale = cos(point.latitude * .pi / 180) * 111195

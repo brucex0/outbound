@@ -23,11 +23,10 @@ import Foundation
     @Published private(set) var loadingTrails = false
     private var nearbyTask: Task<Void, Never>?
     private var capabilitiesTask: Task<Void, Never>?
-    @Published private(set) var lessClimbing = false { didSet { invalidate() } }
+    @Published private(set) var lessClimbing = false
     @Published private(set) var startLabel = String(localized: "route.planner.my_location", defaultValue: "My location")
     @Published private(set) var start: LoopPlanningCoordinate?
-    @Published private(set) var includedPlace: LoopPlanningPlace?
-    var via: LoopPlanningCoordinate? { includedPlace?.coordinate }
+    @Published private(set) var waypoints: [LoopPlanningPlace] = []
     @Published private(set) var candidates: [LoopPlanningCandidate] = []
     enum PlaceSearchState: Equatable { case idle, loading, ready, empty, failed }
     @Published private(set) var placeSearchState = PlaceSearchState.idle
@@ -116,7 +115,7 @@ import Foundation
         if restoredRoute?.id == candidate.id { return true }
         guard let start, let distanceM else { return false }
         return LoopPlanningRanking.matchesIntent(candidate, request: .init(
-            start: .init(start), via: via.map(LoopPlanningRequest.Coordinate.init),
+            start: .init(start), waypoints: waypoints.map { .init($0.coordinate) },
             targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running,
             variationSeed: 0, preference: lessClimbing ? "less_climbing" : "balanced", shape: hybridEnabled && routeShape == "outback_allowed" ? routeShape : nil))
     }
@@ -144,13 +143,6 @@ import Foundation
         }
         stopLocation(); choosingStart = false; locationUnavailable = false; start = point
         loadRecommendations(); generate(trigger: trigger, reuseExisting: true)
-    }
-    func setVia(_ point: LoopPlanningCoordinate?, name: String? = nil, lessClimbing: Bool? = nil) {
-        guard current else { return }
-        invalidate(); choosingStart = false
-        includedPlace = point.map { LoopPlanningPlace(id: UUID(), name: name ?? String(localized: "route.planner.via", defaultValue: "Waypoint"), coordinate: $0) }
-        if let lessClimbing { self.lessClimbing = lessClimbing }
-        generate(trigger: .confirmedVia, reuseExisting: true)
     }
     /// The opening captures a valid shared fix synchronously, before its first map render.
     func beginInitialLocation() {
@@ -188,10 +180,15 @@ import Foundation
         committedDistanceM = meters
         distanceText = text; generate(reuseExisting: true)
     }
-    func applyPreference(lessClimbing: Bool, shape: String? = nil) {
-        guard current else { return }
-        if let shape, hybridEnabled { routeShape = shape }
-        self.lessClimbing = lessClimbing; generate(reuseExisting: true)
+    /// Commit the options draft once. Local picker edits never mutate intent.
+    func applyOptions(waypoints: [LoopPlanningPlace], lessClimbing: Bool, shape: String) {
+        guard current, waypoints.count <= 5,
+              waypoints.allSatisfy({ LoopPlanningCacheEntry.validCoordinate(.init($0.coordinate)) }) else { return }
+        let newShape = hybridEnabled ? shape : routeShape
+        guard self.waypoints != waypoints || self.lessClimbing != lessClimbing || routeShape != newShape else { return }
+        invalidate()
+        self.waypoints = waypoints; self.lessClimbing = lessClimbing; routeShape = newShape
+        generate(trigger: .confirmedVia, reuseExisting: true)
     }
     func generate(trigger: GenerationTrigger = .explicit, reuseExisting: Bool = false) {
         guard canGenerate, let start, let distanceM else { return }
@@ -199,7 +196,7 @@ import Foundation
             hybridEvent = .init(result: "exhausted")
             showToast(String(localized: "route.planner.no_more_routes", defaultValue: "No more routes for these options. Change the start, distance or route shape.")); return
         }
-        let request = LoopPlanningRequest(start: .init(start), via: via.map(LoopPlanningRequest.Coordinate.init), targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: Int.random(in: 0...1000000), preference: lessClimbing ? "less_climbing" : "balanced", shape: hybridEnabled && routeShape == "outback_allowed" ? routeShape : nil, pageToken: reuseExisting ? nil : nextPageToken)
+        let request = LoopPlanningRequest(start: .init(start), waypoints: waypoints.map { .init($0.coordinate) }, targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: Int.random(in: 0...1000000), preference: lessClimbing ? "less_climbing" : "balanced", shape: hybridEnabled && routeShape == "outback_allowed" ? routeShape : nil, pageToken: reuseExisting ? nil : nextPageToken)
         // Same-intent More keeps its preview; a changed exact target or restored
         // attachment must not retain geometry outside the current request.
         candidates = candidates.filter { LoopPlanningRanking.matchesIntent($0, request: request) }
@@ -353,7 +350,7 @@ import Foundation
     func adopt(_ trail: LoopPlanningTrail) {
         guard current, enrichmentEnabled, trail.points.count >= 3, trail.points.count <= 100000,
               trail.points.allSatisfy({ LoopPlanningCacheEntry.validCoordinate(.init($0)) }), trail.quality?.restricted != true else { return }
-        invalidate(); includedPlace = nil; stopLocation()
+        invalidate(); waypoints = []; stopLocation()
         committedDistanceM = trail.distanceM
         distanceText = String(format: "%.1f", units.distanceValue(meters: trail.distanceM))
         let name = trail.section == true ? String(format: String(localized: "route.planner.trail_section", defaultValue: "Section of %@"), trail.name ?? "") : (trail.name ?? "")
@@ -386,6 +383,6 @@ import Foundation
             guard !Task.isCancelled else { return }; self?.toast = nil
         }
     }
-    func cancel() { guard active else { return }; active = false; capabilitiesTask?.cancel(); nearbyTask?.cancel(); stopLocation(); invalidate(); candidates = []; recentResults = []; choosingStart = false; start = nil; includedPlace = nil; recommendations = []; clearSearch(); recommendationTask?.cancel(); toastTask?.cancel() }
+    func cancel() { guard active else { return }; active = false; capabilitiesTask?.cancel(); nearbyTask?.cancel(); stopLocation(); invalidate(); candidates = []; recentResults = []; choosingStart = false; start = nil; waypoints = []; recommendations = []; clearSearch(); recommendationTask?.cancel(); toastTask?.cancel() }
     deinit { capabilitiesTask?.cancel(); nearbyTask?.cancel(); locationTask?.cancel(); task?.cancel(); placeTask?.cancel(); recommendationTask?.cancel(); toastTask?.cancel() }
 }

@@ -94,7 +94,7 @@ struct LoopPlanningSavedRoute {
         guard let first = points.first, let last = points.last, distance(first, last) <= 100,
               distance(first, .init(latitude: request.start.latitude, longitude: request.start.longitude)) <= 50,
               distance(last, .init(latitude: request.start.latitude, longitude: request.start.longitude)) <= 50 else { return nil }
-        if let via = request.via, !zip(points, points.dropFirst()).contains(where: { LoopPlanningRanking.segmentDistance(via, .init($0.0), .init($0.1)) <= 100 }) { return nil }
+        if !LoopPlanningRanking.visitsWaypointsInOrder(points.map { .init(latitude: $0.latitude, longitude: $0.longitude) }, waypoints: request.waypoints) { return nil }
         let length = zip(points, points.dropFirst()).reduce(0) { $0 + distance($1.0, $1.1) }
         guard abs(length / request.targetDistanceM - 1) <= 0.1 else { return nil }
         let measuredGain: Double? = points.allSatisfy { $0.altitude != nil }

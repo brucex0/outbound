@@ -7,7 +7,7 @@ import Testing
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private func request(start: LoopPlanningCoordinate? = nil, activity: LoopPlanningActivity = .running,
                          target: Double = 5000, via: LoopPlanningCoordinate? = nil, preference: String = "balanced") -> LoopPlanningRequest {
-        .init(start: .init(start ?? self.start), via: via.map(LoopPlanningRequest.Coordinate.init), targetDistanceM: target,
+        .init(start: .init(start ?? self.start), waypoints: via.map { [.init($0)] } ?? [], targetDistanceM: target,
               activityType: activity, variationSeed: 1, preference: preference)
     }
     private func entry(id: String = "one", age: TimeInterval = 0, routedOffset: Double = 0) -> LoopPlanningCacheEntry {
