@@ -253,7 +253,7 @@ extension ActivitySetupViewModel {
     }
 
     func resolvedManualSetupDraft(for sport: SportType) -> ActivityManualSetupDraft {
-        self.manualSetupDrafts[sport] ?? self.launchPreferenceStore.draft(for: sport)
+        self.launchPreferenceStore.draft(for: sport)
     }
 
     func resolvedGoal(

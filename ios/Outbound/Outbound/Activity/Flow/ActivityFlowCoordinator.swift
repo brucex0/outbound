@@ -231,9 +231,9 @@ final class ActivityFlowCoordinator: ObservableObject {
             observeLaunchPreferences()
             setup.plannedIntent = intent ?? .freestyleRun
             setup.plannedWorkoutIntent = intent
-            let retainsCompletedPlan = host.isEmbeddedInToday && dependencies.trainingPlanStore.completedPlannedWorkoutToday != nil
-            setup.selectedGoalMode = intent == nil && !retainsCompletedPlan ? .freestyle : .planned
-            setup.selectedWorkoutChoice = intent == nil && !retainsCompletedPlan ? .sport(.run) : .planned
+            let retainsPlannedContext = host.isEmbeddedInToday && dependencies.trainingPlanStore.activePlan != nil && dependencies.trainingPlanStore.shouldBlockPlannedLaunch
+            setup.selectedGoalMode = intent == nil && !retainsPlannedContext ? .freestyle : .planned
+            setup.selectedWorkoutChoice = intent == nil && !retainsPlannedContext ? .sport(.run) : .planned
             setup.selectedRouteDistanceMeters = intent?.preparedRoute.map(Self.calculatePreparedRouteDistance)
             activeIntent = nil
             showCamera = false
@@ -258,15 +258,29 @@ final class ActivityFlowCoordinator: ObservableObject {
     /// Passive Today refreshes update prescription data in the existing draft.
     /// Only receiveLaunch may replace setup for an explicit new entry request.
     func refreshPrescribedIntent(_ intent: SessionIntent?, for launchID: UUID) {
+        let retainsPlannedContext = host.isEmbeddedInToday && dependencies.trainingPlanStore.activePlan != nil && dependencies.trainingPlanStore.shouldBlockPlannedLaunch
+        // Bootstrap resolves the initial choice before presentation. A later passive
+        // refresh may update Planned data without replacing an exposed manual fallback.
+        let needsContextRefresh = intent == nil && setup.selectedWorkoutChoice == .planned
+            && !retainsPlannedContext
         guard lastLaunchID == launchID, !hasUnfinishedSession,
-              setup.plannedWorkoutIntent != intent || (host.isEmbeddedInToday && dependencies.trainingPlanStore.completedPlannedWorkoutToday != nil && !setup.hasEditedLaunchConfiguration && setup.selectedWorkoutChoice != .planned) else { return }
+              setup.plannedWorkoutIntent != intent || needsContextRefresh else { return }
         let followsPrescription = setup.selectedWorkoutChoice == .planned
-            || (setup.plannedWorkoutIntent == nil && !setup.hasEditedLaunchConfiguration)
         setup.plannedWorkoutIntent = intent
         guard followsPrescription else { return }
         guard let intent else {
-            let retainsCompletedPlan = host.isEmbeddedInToday && dependencies.trainingPlanStore.completedPlannedWorkoutToday != nil
-            selectWorkoutChoice(retainsCompletedPlan ? .planned : .sport(.run), trackChange: false)
+            // Removing/changing the prescription is data, not a mode-selection action.
+            // Drop stale workout data while retaining Planned and independent route guidance.
+            if let selectedRoute = setup.plannedIntent?.preparedRoute {
+                let fallback = setup.freestyleFallback(for: setup.plannedIntent?.sport ?? .run)
+                setup.intentBeforeSelectedRoute = fallback
+                setup.plannedIntent = setup.routeIntent(selectedRoute, appliedTo: fallback)
+                setup.selectedRouteDistanceMeters = Self.calculatePreparedRouteDistance(selectedRoute)
+            } else {
+                setup.plannedIntent = nil
+                setup.intentBeforeSelectedRoute = nil
+                setup.selectedRouteDistanceMeters = nil
+            }
             return
         }
 
@@ -311,19 +325,10 @@ final class ActivityFlowCoordinator: ObservableObject {
         setup = ActivitySetupViewModel(dependencies: dependencies, preferences: preferences, launchPreferenceStore: launchPreferenceStore)
         setup.plannedIntent = initialIntent ?? .freestyleRun
         setup.plannedWorkoutIntent = initialIntent
-        let retainsCompletedPlan = host.isEmbeddedInToday && dependencies.trainingPlanStore.completedPlannedWorkoutToday != nil
-        setup.selectedGoalMode = initialIntent == nil && !retainsCompletedPlan ? .freestyle : .planned
-        setup.selectedWorkoutChoice = initialIntent == nil && !retainsCompletedPlan ? .sport(.run) : .planned
+        let retainsPlannedContext = host.isEmbeddedInToday && dependencies.trainingPlanStore.activePlan != nil && dependencies.trainingPlanStore.shouldBlockPlannedLaunch
+        setup.selectedGoalMode = initialIntent == nil && !retainsPlannedContext ? .freestyle : .planned
+        setup.selectedWorkoutChoice = initialIntent == nil && !retainsPlannedContext ? .sport(.run) : .planned
         setup.selectedRouteDistanceMeters = initialIntent?.preparedRoute.map(Self.calculatePreparedRouteDistance)
-        NotificationCenter.default.publisher(for: AccountConfigurationStore.changed)
-            .sink { [weak self] _ in
-                guard let self, self.recorder.state == .idle,
-                      self.countdown.countdownStep == nil, !self.isStartingActivity,
-                      !self.setup.hasEditedLaunchConfiguration else { return }
-                self.setup.manualSetupDrafts = [:]
-                self.applyLearnedGoalModeIfNeeded()
-            }
-            .store(in: &observations)
         observeSetup()
         observe(live)
         observe(review)
@@ -357,6 +362,10 @@ final class ActivityFlowCoordinator: ObservableObject {
         observe(dependencies.weatherStore)
         observe(dependencies.tooltipCoordinator)
         observe(dependencies.phoneWorkoutCoordinator)
+        // Resolve the first visible manual selection before SwiftUI renders the dock.
+        applyLearnedGoalModeIfNeeded()
+        applySmartGoalDefaultIfNeeded()
+        setup.applyDefaultSessionShoeIfNeeded()
     }
 
     private func observe<Object: ObservableObject>(_ object: Object) {

@@ -110,6 +110,9 @@ struct ActivityLaunchPreferenceChanges: Equatable {
 @MainActor
 final class ActivityLaunchPreferenceStore: ObservableObject {
     private var snapshot: ActivityLaunchPreferenceSnapshot
+    private var savedSetup: ActivityLaunchPreferenceSnapshot
+    private var setupDrafts: [SportType: ActivityManualSetupDraft] = [:]
+    private let setupStorageKey: String
     private let defaults: UserDefaults
     private let storageKey: String
 
@@ -120,17 +123,54 @@ final class ActivityLaunchPreferenceStore: ObservableObject {
         self.defaults = defaults
         self.storageKey = userID.map { "activity_launch_preferences_v1_account_\($0)" }
             ?? "activity_launch_preferences_v1"
+        self.setupStorageKey = userID.map { "activity_launch_setup_v1_account_\($0)" }
+            ?? "activity_launch_setup_v1_guest"
+        if let data = defaults.data(forKey: setupStorageKey) {
+            do { self.savedSetup = try JSONDecoder().decode(ActivityLaunchPreferenceSnapshot.self, from: data) }
+            catch {
+                ActivityDiagnosticLog.error(.persistence, "launch_setup_read_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                self.savedSetup = .init()
+            }
+        } else {
+            self.savedSetup = .init()
+        }
         self.snapshot = defaults.data(forKey: storageKey)
             .flatMap { try? JSONDecoder().decode(ActivityLaunchPreferenceSnapshot.self, from: $0) }
             ?? ActivityLaunchPreferenceSnapshot()
     }
 
     var lastManualSport: SportType? {
-        AccountConfigurationStore.shared.record("launch/lastSport")?.value?.selection.flatMap(SportType.init(rawValue:))
+        savedSetup.lastManualSportRawValue.flatMap(SportType.init(rawValue:))
+            ?? AccountConfigurationStore.shared.record("launch/lastSport")?.value?.selection.flatMap(SportType.init(rawValue:))
     }
 
     func draft(for sport: SportType) -> ActivityManualSetupDraft {
-        ActivityManualSetupDraft(preference: preference(for: sport))
+        setupDrafts[sport] ?? ActivityManualSetupDraft(preference: savedSetup.sports[sport.rawValue] ?? preference(for: sport))
+    }
+
+    func hasSavedSetup(for sport: SportType) -> Bool {
+        savedSetup.sports[sport.rawValue] != nil
+    }
+
+    /// Applied manual choices are device-local; synced defaults still learn only at live start.
+    func rememberSetup(sport: SportType, goal: ActivityGoal, persistSelection: Bool) {
+        var draft = self.draft(for: sport)
+        draft.remember(goal)
+        setupDrafts[sport] = draft
+        guard persistSelection else { return }
+        var preference = savedSetup.sports[sport.rawValue] ?? self.preference(for: sport)
+        preference.preferredGoalModeRawValue = draft.selectedMode.rawValue
+        preference.rememberTarget(goal)
+        savedSetup.sports[sport.rawValue] = preference
+        savedSetup.lastManualSportRawValue = sport.rawValue
+        do { defaults.set(try JSONEncoder().encode(savedSetup), forKey: setupStorageKey) }
+        catch {
+            ActivityDiagnosticLog.error(.persistence, "launch_setup_write_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+        }
+    }
+
+    func resetTransientSetup() {
+        setupDrafts = [:]
     }
 
     func preferredGoalMode(for sport: SportType) -> SessionGoalMode? {
@@ -145,7 +185,7 @@ final class ActivityLaunchPreferenceStore: ObservableObject {
         guard mode.isLearnableManualMode else { return .init() }
 
         var changes = ActivityLaunchPreferenceChanges()
-        if lastManualSport != sport {
+        if AccountConfigurationStore.shared.record("launch/lastSport")?.value?.selection != sport.rawValue {
             snapshot.lastManualSportRawValue = sport.rawValue
             changes.didChangeSport = true
         }

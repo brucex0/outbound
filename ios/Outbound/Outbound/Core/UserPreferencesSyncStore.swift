@@ -58,14 +58,14 @@ final class UserPreferencesSyncStore: ObservableObject {
         self.defaults = defaults
     }
 
-    func start(
+    func prepareLocalPreferences(
         userID: String,
         measurementPreferences: MeasurementPreferences,
         appearancePreferences: AppearancePreferences,
         guideCatalog: GuideCatalogStore,
         gearStore: GearStore,
         musicStore: MusicStore
-    ) async {
+    ) {
         if currentUserID != userID {
             reset(for: userID)
             self.measurementPreferences = measurementPreferences
@@ -75,15 +75,25 @@ final class UserPreferencesSyncStore: ObservableObject {
             self.musicStore = musicStore
             beginObserving()
         }
+    }
+
+    func start(
+        userID: String, measurementPreferences: MeasurementPreferences,
+        appearancePreferences: AppearancePreferences, guideCatalog: GuideCatalogStore,
+        gearStore: GearStore, musicStore: MusicStore
+    ) async {
+        prepareLocalPreferences(userID: userID, measurementPreferences: measurementPreferences,
+            appearancePreferences: appearancePreferences, guideCatalog: guideCatalog,
+            gearStore: gearStore, musicStore: musicStore)
         await refresh()
     }
 
     func refresh() async {
         await AccountConfigurationStore.shared.refresh()
-        guard currentUserID != nil else { return }
+        guard !Task.isCancelled, let userID = currentUserID, userID == AuthStore.currentUserId else { return }
         do {
             let response = try await api.fetchUserPreferences()
-            guard currentUserID != nil else { return }
+            guard !Task.isCancelled, currentUserID == userID, AuthStore.currentUserId == userID else { return }
             if hasLocalChanges {
                 hasCompletedInitialMerge = true
                 await uploadCurrentPreferences()
@@ -97,6 +107,7 @@ final class UserPreferencesSyncStore: ObservableObject {
                 await uploadCurrentPreferences()
             }
         } catch {
+            guard !Task.isCancelled else { return }
             Self.logger.error("Preference refresh failed; keeping the local snapshot. \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -166,7 +177,8 @@ final class UserPreferencesSyncStore: ObservableObject {
     }
 
     private func uploadCurrentPreferences() async {
-        guard let snapshot = captureSnapshot() else { return }
+        guard !Task.isCancelled, let userID = currentUserID, userID == AuthStore.currentUserId,
+              let snapshot = captureSnapshot() else { return }
         if snapshot == lastUploadedPreferences {
             hasLocalChanges = false
             return
@@ -177,7 +189,7 @@ final class UserPreferencesSyncStore: ObservableObject {
         }
         do {
             let response = try await api.updateUserPreferences(snapshot)
-            guard currentUserID != nil else { return }
+            guard !Task.isCancelled, currentUserID == userID, AuthStore.currentUserId == userID else { return }
             lastUploadedPreferences = response.preferences ?? snapshot
             lastRejectedPreferences = nil
             if captureSnapshot() == snapshot {

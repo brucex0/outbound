@@ -49,7 +49,12 @@ final class AccountConfigurationStore {
         monitor.start(queue: DispatchQueue(label: "plainstride.configuration.connectivity"))
     }
     private var task: Task<Void, Never>?
-    private var syncing = false
+    private struct RefreshOperation {
+        let accountID: String
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+    private var refreshOperation: RefreshOperation?
     var analytics: AnalyticsManager?
     private func storageKey(_ id: String?) -> String { "account_configuration_v1_" + (id ?? "guest") }
     private func load(_ id: String?) -> Cache {
@@ -84,20 +89,40 @@ final class AccountConfigurationStore {
         }
     }
     func refresh() async {
-        guard !syncing, let id = AuthStore.currentUserId else { return }
-        syncing = true
-        defer { syncing = false }
+        guard let accountID = AuthStore.currentUserId else {
+            refreshOperation?.task.cancel()
+            refreshOperation = nil
+            return
+        }
+        if refreshOperation?.accountID != accountID {
+            refreshOperation?.task.cancel()
+            refreshOperation = nil
+        }
+        let operation: RefreshOperation
+        if let existing = refreshOperation {
+            operation = existing
+        } else {
+            operation = RefreshOperation(accountID: accountID, id: UUID(),
+                task: Task { await performRefresh(accountID: accountID) })
+            refreshOperation = operation
+        }
+        await withTaskCancellationHandler { await operation.task.value } onCancel: { operation.task.cancel() }
+        if refreshOperation?.id == operation.id { refreshOperation = nil }
+    }
+
+    private func performRefresh(accountID id: String) async {
+        guard !Task.isCancelled, AuthStore.currentUserId == id else { return }
         do {
             importExistingPreferences(id)
             let response = try await APIClient.shared.fetchAccountConfiguration()
-            guard AuthStore.currentUserId == id else { return }
+            guard !Task.isCancelled, AuthStore.currentUserId == id else { return }
             var cache = load(id)
             cache.records = Dictionary(uniqueKeysWithValues: response.records.map { ($0.key, $0) })
             save(cache, id)
             // Snapshot the outbox. New edits during an upload remain queued.
             let pending = cache.pending
             for (key, change) in pending {
-                guard AuthStore.currentUserId == id else { return }
+                guard !Task.isCancelled, AuthStore.currentUserId == id else { return }
                 let accepted: AccountConfigurationRecord
                 var conflict = false
                 do {
@@ -109,7 +134,7 @@ final class AccountConfigurationStore {
                     conflict = true
                     Self.logger.notice("Configuration conflict resolved using server value status=409")
                 }
-                guard AuthStore.currentUserId == id else { return }
+                guard !Task.isCancelled, AuthStore.currentUserId == id else { return }
                 cache = load(id)
                 cache.records[key] = accepted
                 if cache.pending[key] == change {

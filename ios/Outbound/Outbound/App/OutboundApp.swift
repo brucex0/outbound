@@ -48,6 +48,8 @@ struct OutboundApp: App {
     @StateObject private var phoneWorkoutCoordinator = PhoneWorkoutSessionCoordinator.shared
     @StateObject private var tooltipCoordinator: TooltipCoordinator
     @State private var startupDestination: AppStartupDestination = .launching
+    @State private var startupUsesCachedPlan = false
+    @State private var resolvedStartupKey: String?
     @State private var startupBeganAt = Date()
     @State private var hasTrackedInitialStartup = false
     @State private var isConsumingPendingInvite = false
@@ -92,13 +94,6 @@ struct OutboundApp: App {
                 .task(id: authStore.user?.id) {
                     await analyticsManager.setUserId(userId: authStore.user?.id)
                     subscriptionStore.activate(userID: authStore.user?.id)
-                    if !ProcessInfo.processInfo.arguments.contains("-OutboundDebugActivityRepository") {
-                        activitySyncCoordinator.configure(activities: activityStore, planning: trainingPlanStore,
-                            checkIn: dailyCheckInStore, connectivity: connectivityStore,
-                            preferences: workoutReminderPreferences, scheduler: workoutNotificationScheduler,
-                            goals: goalStore, personalization: personalizationStore)
-                        await activitySyncCoordinator.activateAccount()
-                    }
                 }
                 .onChange(of: authStore.user?.id, initial: true) { _, userID in
                     togetherStore.activate(userID: userID)
@@ -183,7 +178,7 @@ struct OutboundApp: App {
     private var startupRoot: some View {
         ZStack {
             Group {
-                switch startupDestination {
+                switch resolvedStartupKey == authStore.startupResolutionKey ? startupDestination : .launching {
                 case .launching:
                     AppLaunchView()
                 case .authentication:
@@ -290,18 +285,14 @@ struct OutboundApp: App {
                 if let userID = authStore.user?.id {
                     recognitionStore.activate(userID: userID)
                     socialRecognitionStore.activate(userID: userID)
-                    AccountConfigurationStore.shared.analytics = analyticsManager
-                    await userPreferencesSyncStore.start(
-                        userID: userID,
-                        measurementPreferences: measurementPreferences,
-                        appearancePreferences: appearancePreferences,
-                        guideCatalog: guideCatalogStore,
-                        gearStore: gearStore,
-                        musicStore: musicStore
-                    )
+                }
+                if startupUsesCachedPlan {
+                    activitySyncCoordinator.requestSync()
+                    await userPreferencesSyncStore.refresh()
+                } else {
+                    activitySyncCoordinator.synchronizeInitialOutbox()
                 }
                 await guideStore.syncIfNeeded()
-                activitySyncCoordinator.requestSync()
                 if authStore.user != nil {
                     await recognitionStore.refresh()
                     await socialRecognitionStore.refresh()
@@ -382,6 +373,16 @@ struct OutboundApp: App {
     }
 
     private func resolveStartupDestination() async {
+        let resolutionKey = authStore.startupResolutionKey
+        if authStore.resolutionState != .resolving,
+           !ProcessInfo.processInfo.arguments.contains("-OutboundDebugActivityRepository") {
+            activitySyncCoordinator.configure(activities: activityStore, planning: trainingPlanStore,
+                checkIn: dailyCheckInStore, connectivity: connectivityStore,
+                preferences: workoutReminderPreferences, scheduler: workoutNotificationScheduler,
+                goals: goalStore, personalization: personalizationStore)
+            await activitySyncCoordinator.activateAccount()
+            guard !Task.isCancelled, resolutionKey == authStore.startupResolutionKey else { return }
+        }
         let destination: AppStartupDestination
         let source: String
         switch authStore.resolutionState {
@@ -398,7 +399,29 @@ struct OutboundApp: App {
                 break
             }
             let identity = authStore.user?.id ?? authStore.localSessionLabel ?? "local"
+            startupDestination = .launching
+            AccountConfigurationStore.shared.analytics = analyticsManager
+            if let userID = authStore.user?.id {
+                userPreferencesSyncStore.prepareLocalPreferences(userID: userID,
+                    measurementPreferences: measurementPreferences,
+                    appearancePreferences: appearancePreferences, guideCatalog: guideCatalogStore,
+                    gearStore: gearStore, musicStore: musicStore)
+            }
+            startupUsesCachedPlan = trainingPlanStore.hasResolvedPlanStatus
+            if startupUsesCachedPlan {
+                // Known cached no-plan is as authoritative for initial selection as a plan.
+                // Network refresh happens after reveal and cannot reselect the exposed mode.
+                await analyticsManager.track(.init(.featureExposed, properties: [
+                    .feature: .string("activity_launch_bootstrap"), .result: .string("cached_fallback")
+                ]))
+            } else {
+                // Only a cache miss waits for a bounded initial read.
+                await resolveLaunchInputsWithDeadline()
+            }
+            guard !Task.isCancelled, resolutionKey == authStore.startupResolutionKey else { return }
+            activitySyncCoordinator.finishInitialLaunchState()
             let decision = await onboardingStatusDecision(identity: identity)
+            guard !Task.isCancelled, resolutionKey == authStore.startupResolutionKey else { return }
             onboardingStore.prepareForAuthenticatedUser(
                 identity: identity,
                 authoritativeStatus: decision.status,
@@ -408,8 +431,42 @@ struct OutboundApp: App {
             source = decision.source
         }
 
+        guard !Task.isCancelled, resolutionKey == authStore.startupResolutionKey else { return }
+        resolvedStartupKey = resolutionKey
         startupDestination = destination
         trackInitialStartupIfNeeded(destination, source: source)
+    }
+
+    private func resolveLaunchInputsWithDeadline() async {
+        let stream = AsyncStream<Bool> { continuation in
+            let work = Task { @MainActor in
+                async let planning: Void = activitySyncCoordinator.prepareInitialLaunchState()
+                if let userID = authStore.user?.id {
+                    AccountConfigurationStore.shared.analytics = analyticsManager
+                    await userPreferencesSyncStore.start(userID: userID,
+                        measurementPreferences: measurementPreferences,
+                        appearancePreferences: appearancePreferences, guideCatalog: guideCatalogStore,
+                        gearStore: gearStore, musicStore: musicStore)
+                }
+                await planning
+                guard !Task.isCancelled else { return }
+                continuation.yield(true)
+                continuation.finish()
+            }
+            let deadline = Task {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                continuation.yield(false)
+                continuation.finish()
+            }
+            continuation.onTermination = { @Sendable _ in work.cancel(); deadline.cancel() }
+        }
+        for await completed in stream {
+            await analyticsManager.track(.init(.featureExposed, properties: [
+                .feature: .string("activity_launch_bootstrap"),
+                .result: .string(completed ? "resolved" : "cached_fallback")
+            ]))
+            break
+        }
     }
 
     private func onboardingStatusDecision(identity: String) async -> OnboardingStatusDecision {
@@ -568,7 +625,7 @@ private enum TimedOnboardingStatus: Sendable {
     case timedOut
 }
 
-private struct AppLaunchView: View {
+struct AppLaunchView: View {
     var body: some View {
         ZStack {
             Color("LaunchBackground")
@@ -1395,6 +1452,7 @@ final class TrainingPlanStore: ObservableObject {
         }
     }
 
+    var hasResolvedPlanStatus: Bool { authoritativeState != nil || activePlan != nil }
     var hasAuthoritativeNoPlan: Bool { authoritativeState != nil && activePlan == nil }
 
     #if DEBUG
@@ -1449,6 +1507,16 @@ final class TrainingPlanStore: ObservableObject {
                 ActivityDiagnosticLog.error(.sync, "Planning refresh failed error=\(ActivityDiagnosticLog.errorCategory(error))")
                 applyLocalFallback(activities: activities, readiness: readiness, phase: phase, now: now)
             }
+        }
+    }
+
+    func prepareInitialLaunchState(activities: [SavedActivity], readiness: DailyReadiness?, phase: MotivationPhase) async {
+        refresh(activities: activities, readiness: readiness, phase: phase)
+        let initialRefresh = refreshTask
+        await withTaskCancellationHandler {
+            await initialRefresh?.value
+        } onCancel: {
+            initialRefresh?.cancel()
         }
     }
 

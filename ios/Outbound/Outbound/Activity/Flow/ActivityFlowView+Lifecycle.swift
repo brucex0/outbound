@@ -109,8 +109,8 @@ extension ActivityFlowView {
         .onChange(of: initialIntent) { _, intent in
             model.refreshPrescribedIntent(intent, for: launchID)
         }
-        .onChange(of: model.dependencies.trainingPlanStore.completedPlannedWorkoutToday?.id, initial: true) { _, _ in
-            // Completion can hydrate while the launchable intent stays nil.
+        .onChange(of: model.dependencies.trainingPlanStore.activePlan != nil && model.dependencies.trainingPlanStore.shouldBlockPlannedLaunch, initial: true) { _, _ in
+            // Rest, availability advice, or completion can hydrate while the launchable intent stays nil.
             model.refreshPrescribedIntent(initialIntent, for: launchID)
         }
         .onAppear {

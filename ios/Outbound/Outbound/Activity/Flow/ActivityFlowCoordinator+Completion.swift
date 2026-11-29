@@ -236,7 +236,7 @@ extension ActivityFlowCoordinator {
         self.setup.selectedWorkoutChoice = retainsPlannedCard ? .planned : .sport(.run)
         self.setup.manualActivityGoal = .freestyle
         self.didAutoStopAtGoal = false
-        self.setup.manualSetupDrafts = [:]
+        self.launchPreferenceStore.resetTransientSetup()
         self.setup.selectedGoalMode = retainsPlannedCard ? .planned : .freestyle
         self.setup.selectedSessionShoeID = nil
         self.setup.didApplyDefaultSessionShoe = false
@@ -248,6 +248,9 @@ extension ActivityFlowCoordinator {
         self.setup.selectedGuidanceChallenge = .off
         self.dependencies.phoneWorkoutCoordinator.clearCompletedSession()
         self.recorder.clearCompletedSession()
+        if !retainsPlannedCard {
+            self.selectWorkoutChoice(.sport(self.launchPreferenceStore.lastManualSport ?? .run), trackChange: false)
+        }
 #if DEBUG
         self.routeTestMode = false
         self.isRunSimulationEnabled = false

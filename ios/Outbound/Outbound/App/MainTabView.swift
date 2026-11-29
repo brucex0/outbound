@@ -27,6 +27,7 @@ struct MainTabView: View {
     @EnvironmentObject private var phoneWorkoutCoordinator: PhoneWorkoutSessionCoordinator
     @StateObject private var locationManager = LocationManager(foregroundSource: .shared)
     @State private var reviewOpportunity: UUID?
+    @State private var hasPreparedInitialLaunch = false
     @State private var activeLaunch: RecordLaunch?
     @State private var isActivityVisible = false
     @State private var activitySessionState: ActivitySessionPortalState = .idle
@@ -50,8 +51,12 @@ struct MainTabView: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            currentContent
-            NotificationPermissionPrimerHost()
+            if hasPreparedInitialLaunch {
+                currentContent
+                NotificationPermissionPrimerHost()
+            } else {
+                AppLaunchView()
+            }
         }
         .environmentObject(locationManager)
         .background(Color(.systemGroupedBackground))
@@ -116,6 +121,7 @@ struct MainTabView: View {
             restoreInterruptedActivityIfNeeded()
             consumeStoredPreparedActivityIfNeeded()
             prepareTodayLaunchIfNeeded()
+            hasPreparedInitialLaunch = true
 #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-OutboundScreenshotLiveRun") {
                 presentActivity()
@@ -551,6 +557,12 @@ struct MainTabView: View {
         let intent = defaultTodayIntent
         activeLaunch = RecordLaunch(intent: intent)
         preActivityRoute = intent?.preparedRoute
+        if intent != nil || trainingPlanStore.activePlan != nil {
+            launchGoalMode = .planned
+        } else {
+            let preferences = ActivityLaunchPreferenceStore(userID: AuthStore.currentUserId)
+            launchGoalMode = preferences.draft(for: preferences.lastManualSport ?? .run).selectedMode
+        }
         isActivityVisible = true
     }
 

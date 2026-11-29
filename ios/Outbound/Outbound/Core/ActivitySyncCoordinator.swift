@@ -19,8 +19,17 @@ final class ActivitySyncCoordinator: ObservableObject {
   private weak var scheduler: WorkoutNotificationScheduler?
   private var context: ActivityAccountContext?
   private var needsPass = false
+  private var needsPlanningPass = false
+  private struct ActivationOperation {
+    let context: ActivityAccountContext
+    let id: UUID
+    let task: Task<Void, Never>
+  }
+  private var activationOperation: ActivationOperation?
+  private var activatedContext: ActivityAccountContext?
   private var configured = false
   private var isActivating = false
+  private var isLaunchReady = false
   private var retryDelay: UInt64 = 2
 
   func configure(
@@ -99,47 +108,87 @@ final class ActivitySyncCoordinator: ObservableObject {
 
   func activateAccount() async {
     let next = ActivityAccountBoundary.current
-    guard next != context else { return }
+    guard activatedContext != next else { return }
+    if let existing = activationOperation, existing.context == next {
+      // Local hydration belongs to the app, so a canceled route resolver cannot
+      // make a replacement resolver mistake an in-flight context for readiness.
+      await existing.task.value
+      return
+    }
+    activationOperation?.task.cancel()
+    let id = UUID()
+    let operation = ActivationOperation(context: next, id: id,
+      task: Task { await performAccountActivation(next, operationID: id) })
+    activationOperation = operation
+    await operation.task.value
+    if activationOperation?.id == id { activationOperation = nil }
+  }
+
+  private func performAccountActivation(_ next: ActivityAccountContext, operationID: UUID) async {
+    guard !Task.isCancelled, next == ActivityAccountBoundary.current else { return }
     task?.cancel()
     task = nil
     retryTask?.cancel()
     retryTask = nil
     context = next
+    isLaunchReady = false
     isActivating = true
-    defer { isActivating = false }
+    defer {
+      if activationOperation?.id == operationID { isActivating = false }
+    }
     retryDelay = 2
     needsPass = false
+    needsPlanningPass = false
+    activatedContext = nil
     planning?.activateAccount()
     goals?.activateAccount()
     personalization?.activateAccount()
     let userID = next.owner.hasPrefix("account:") ? String(next.owner.dropFirst("account:".count)) : nil
     await scheduler?.configure(analyticsManager: nil, accountID: userID)
-    guard next == ActivityAccountBoundary.current else { return }
+    guard !Task.isCancelled, next == ActivityAccountBoundary.current else { return }
     await ActivityAccountBoundary.$operation.withValue(next) { await activities?.activateAccount() }
-    guard next == ActivityAccountBoundary.current else { return }
+    guard !Task.isCancelled, next == ActivityAccountBoundary.current else { return }
     await planning?.loadDurableAccountState()
-    guard next == ActivityAccountBoundary.current else { return }
+    guard !Task.isCancelled, next == ActivityAccountBoundary.current else { return }
+    activatedContext = next
     isActivating = false
-    refreshPlanningInputs()
-    requestSync()
   }
 
-  private func refreshPlanningInputs() {
+  func prepareInitialLaunchState() async {
     guard context == ActivityAccountBoundary.current, let activities, let planning else { return }
+    let initialContext = ActivityAccountBoundary.current
+    await ActivityAccountBoundary.$operation.withValue(initialContext) {
+      async let upload: Void = activities.syncPendingActivitiesIfNeeded()
+      await planning.prepareInitialLaunchState(activities: activities.activities,
+        readiness: checkIn?.readiness, phase: DailyMotivationEngine.phase(for: activities.activities))
+      await upload
+    }
+  }
+
+  func finishInitialLaunchState() { isLaunchReady = true }
+
+  func synchronizeInitialOutbox() { requestSync(refreshPlanning: false) }
+
+  private func refreshPlanningInputs() {
+    guard isLaunchReady, !isActivating, context == ActivityAccountBoundary.current, let activities, let planning else { return }
     planning.refresh(
       activities: activities.activities, readiness: checkIn?.readiness,
       phase: DailyMotivationEngine.phase(for: activities.activities))
   }
 
-  func requestSync() {
-    guard configured, !isActivating, context == ActivityAccountBoundary.current,
+  func requestSync(refreshPlanning: Bool = true) {
+    guard configured, isLaunchReady, !isActivating, context == ActivityAccountBoundary.current,
       context?.owner.hasPrefix("account:") == true
     else { return }
     needsPass = true
+    needsPlanningPass = needsPlanningPass || refreshPlanning
     guard task == nil, connectivity?.isOffline != true else { return }
     retryTask?.cancel()
     retryTask = nil
     let context = ActivityAccountBoundary.current
+    let shouldRefreshPlanning = needsPlanningPass
+    needsPass = false
+    needsPlanningPass = false
     let id = UUID()
     taskID = id
     task = Task {
@@ -149,12 +198,11 @@ final class ActivitySyncCoordinator: ObservableObject {
       await ActivityAccountBoundary.$operation.withValue(context) {
         // Changes during this pass request at most one additional pass. Failed reads
         // keep their durable cursor and use a bounded backoff instead of a busy loop.
-        needsPass = false
         await activities?.syncPendingActivitiesIfNeeded()
         guard context == ActivityAccountBoundary.current, !Task.isCancelled else { return }
         var planningRevision: Int?
         do {
-          planningRevision = try await planning?.reconcileRepository()
+          if shouldRefreshPlanning { planningRevision = try await planning?.reconcileRepository() }
         } catch is CancellationError { return } catch {
           ActivityDiagnosticLog.error(
             .sync,
@@ -173,7 +221,7 @@ final class ActivitySyncCoordinator: ObservableObject {
           scheduleRetry(context: context)
         } else {
           retryDelay = 2
-          if needsPass { requestSync() }
+          if needsPass { requestSync(refreshPlanning: needsPlanningPass) }
         }
       }
     }

@@ -67,7 +67,7 @@ final class AuthStore: ObservableObject {
         case .signedOut: "signed_out"
         case .authenticated: "authenticated"
         }
-        return "\(state):\(user?.termsAcceptedVersion ?? 0):\(currentTermsVersion)"
+        return "\(state):\(user?.id ?? localSessionLabel ?? "local"):\(user?.termsAcceptedVersion ?? 0):\(currentTermsVersion)"
     }
 
     init(analyticsManager: AnalyticsManager? = nil) {

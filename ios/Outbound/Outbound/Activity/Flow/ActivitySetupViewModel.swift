@@ -13,7 +13,6 @@ final class ActivitySetupViewModel: ObservableObject {
     @Published var selectedWorkoutChoice: LaunchWorkoutChoice = .sport(.run)
     @Published var manualActivityGoal: ActivityGoal = .freestyle
     var hasEditedLaunchConfiguration = false
-    @Published var manualSetupDrafts: [SportType: ActivityManualSetupDraft] = [:]
     @Published var customDistanceText = ""
     @Published var customTimeText = ""
     @Published var customCaloriesText = ""

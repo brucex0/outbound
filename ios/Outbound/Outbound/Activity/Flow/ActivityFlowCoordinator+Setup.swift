@@ -182,7 +182,7 @@ extension ActivityFlowCoordinator {
         guard let sport = self.setup.selectedManualSport else { return }
         self.setup.resetCuratedStructureForManualGoalIfNeeded()
         let draft = self.setup.resolvedManualSetupDraft(for: sport)
-        self.applyGoal(self.setup.resolvedGoal(for: draft, mode: mode), trackChange: false)
+        self.applyGoal(self.setup.resolvedGoal(for: draft, mode: mode), trackChange: false, rememberSelection: true)
     }
 
     func selectWorkoutChoice(_ choice: LaunchWorkoutChoice, trackChange: Bool = true) {
@@ -205,7 +205,7 @@ extension ActivityFlowCoordinator {
         switch choice {
         case .planned:
             guard !self.dependencies.trainingPlanStore.shouldBlockPlannedLaunch else {
-                if self.dependencies.trainingPlanStore.isScheduledRestDay || self.dependencies.trainingPlanStore.completedPlannedWorkoutToday != nil {
+                if (self.host.isEmbeddedInToday && self.dependencies.trainingPlanStore.activePlan != nil) || self.dependencies.trainingPlanStore.isScheduledRestDay || self.dependencies.trainingPlanStore.completedPlannedWorkoutToday != nil {
                     self.setup.selectedWorkoutChoice = .planned
                     self.setup.selectedGoalMode = .planned
                     if trackChange {
@@ -235,7 +235,6 @@ extension ActivityFlowCoordinator {
         case .sport(let sport):
             let draft = self.setup.resolvedManualSetupDraft(for: sport)
             let goal = self.setup.resolvedGoal(for: draft, mode: draft.selectedMode)
-            self.setup.manualSetupDrafts[sport] = draft
             self.setup.selectedWorkoutChoice = choice
             self.setup.selectedGoalMode = draft.selectedMode
             self.setup.manualActivityGoal = goal
@@ -260,7 +259,7 @@ extension ActivityFlowCoordinator {
         }
 
         if let restoredManualGoal,
-           !self.applyGoal(restoredManualGoal, trackChange: false) {
+           !self.applyGoal(restoredManualGoal, trackChange: false, rememberSelection: trackChange) {
             self.setup.selectedGoalMode = .freestyle
             self.setup.manualActivityGoal = .freestyle
         }
@@ -622,7 +621,8 @@ extension ActivityFlowCoordinator {
     func applyGoal(
         _ goal: ActivityGoal,
         trackChange: Bool = true,
-        selectionType: String? = nil
+        selectionType: String? = nil,
+        rememberSelection: Bool = false
     ) -> Bool {
         let currentIntent = self.setup.plannedIntent ?? .freestyleRun
         if currentIntent.workoutReference?.workoutEditId != nil {
@@ -700,9 +700,7 @@ extension ActivityFlowCoordinator {
             )
         }
         if let sport = self.setup.selectedManualSport {
-            var draft = self.setup.resolvedManualSetupDraft(for: sport)
-            draft.remember(goal)
-            self.setup.manualSetupDrafts[sport] = draft
+            self.launchPreferenceStore.rememberSetup(sport: sport, goal: goal, persistSelection: trackChange || rememberSelection)
             self.setup.manualActivityGoal = goal
         }
         self.setup.selectedGoalMode = SessionGoalMode(goal: goal)
@@ -927,6 +925,7 @@ extension ActivityFlowCoordinator {
         guard self.host.shouldApplySmartGoalDefault, !self.setup.didApplySmartGoalDefault else { return }
         self.setup.didApplySmartGoalDefault = true
         guard let sport = self.setup.selectedManualSport,
+              !self.launchPreferenceStore.hasSavedSetup(for: sport),
               self.launchPreferenceStore.preferredGoalMode(for: sport) == nil,
               self.setup.currentActivityGoal.isFreestyle,
               let preferredGoal = SmartGoalPreference.preferredFrequentCustomGoal(from: self.dependencies.activityStore.activities) else {
@@ -936,9 +935,14 @@ extension ActivityFlowCoordinator {
     }
 
     func applyLearnedGoalModeIfNeeded() {
-        guard self.host.shouldApplySmartGoalDefault else { return }
+        guard self.host.shouldApplySmartGoalDefault, !self.setup.didApplySmartGoalDefault,
+              !self.setup.hasEditedLaunchConfiguration, self.setup.selectedWorkoutChoice != .planned else { return }
         let sport = self.launchPreferenceStore.lastManualSport ?? self.setup.selectedManualSport ?? .run
         self.selectWorkoutChoice(.sport(sport), trackChange: false)
+        // Resolve once for this setup; later preference refreshes never reselect its mode.
+        if self.launchPreferenceStore.hasSavedSetup(for: sport) {
+            self.track(.init(.featureExposed, properties: [.feature: .string("activity_launch_setup"), .result: .string("restored")]))
+        }
     }
 
     func recordStartedGoalMode() {

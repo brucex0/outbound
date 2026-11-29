@@ -615,3 +615,5 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 
 - iOS and Android emit `feature_exposed(feature=me_rewards_center_entry)` only when the enabled Me entry is mounted, bounded by its visible visit rather than config refresh. Hidden entries emit no exposure. Existing `rewards_center_opened` and bounded Me destination events occur only for permitted content/navigation. No account IDs, codes, grant data, configuration timestamps, or raw failures are included.
 - Admin operational telemetry adds only bounded operation `rewards_center_control_update` with success/failure; the transactional audit remains authoritative.
+
+- iOS device-local manual launch restoration reuses `feature_exposed` with fixed `feature=activity_launch_setup`, `result=restored`. Explicit sport, mode and applied-goal changes retain existing configuration events; synced default learning retains live-start preference events. Exact targets, account identifiers, and stored setup contents are excluded.
