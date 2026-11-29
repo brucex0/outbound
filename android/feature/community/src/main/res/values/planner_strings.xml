@@ -81,4 +81,9 @@
     <string name="planner_add_waypoint">Add waypoint</string>
     <string name="planner_change_waypoint">Change waypoint</string>
     <string name="planner_waypoint_help">Choose a place for your route to pass through.</string>
+    <string name="planner_waypoint_limit">You can add up to 5 waypoints. Remove one to add another.</string>
+    <string name="planner_move_waypoint_up">Move waypoint %1$d, %2$s, earlier</string>
+    <string name="planner_move_waypoint_down">Move waypoint %1$d, %2$s, later</string>
+    <string name="planner_numbered_waypoint">Waypoint %1$d: %2$s</string>
+    <string name="planner_remove_waypoint">Remove waypoint %1$d, %2$s</string>
 </resources>

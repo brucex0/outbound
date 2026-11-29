@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.*
 
 data class PlannerState(
     val activity: PlannerActivity, val targetDistanceM: Double?, val start: PlannerPlace? = null,
-    val via: PlannerPlace? = null, val lessClimbing: Boolean = false, val shape: String = "loop",
+    val waypoints: List<PlannerPlace> = emptyList(), val lessClimbing: Boolean = false, val shape: String = "loop",
     val hybridEnabled: Boolean = false, val enrichmentEnabled: Boolean = false, val capabilitiesReady: Boolean = false,
     val nearbyTrails: List<PlannerTrail> = emptyList(), val loadingTrails: Boolean = false,
     val nearbyPlaces: List<PlannerPlace> = emptyList(), val loadingPlaces: Boolean = false,
@@ -64,17 +64,23 @@ class RoutePlannerSession(
     fun event(result: String) { services.event(result, state.value.activity) }
     fun edit(
         distance: Double? = state.value.targetDistanceM, start: PlannerPlace? = state.value.start,
-        via: PlannerPlace? = state.value.via, lessClimbing: Boolean = state.value.lessClimbing, shape: String = state.value.shape,
+        waypoints: List<PlannerPlace> = state.value.waypoints, lessClimbing: Boolean = state.value.lessClimbing, shape: String = state.value.shape,
     ) {
         val old = state.value
-        if (distance == old.targetDistanceM && start == old.start && via == old.via && lessClimbing == old.lessClimbing && shape == old.shape) { mutable.value = old.copy(choosingStart = false); return }
+        if (distance == old.targetDistanceM && start == old.start && waypoints == old.waypoints && lessClimbing == old.lessClimbing && shape == old.shape) { mutable.value = old.copy(choosingStart = false); return }
         if (shape != old.shape) event(if (shape == "loop") "shape_loop" else "shape_outback")
         invalidate()
-        mutable.value = old.copy(targetDistanceM = distance, start = start, via = via, lessClimbing = lessClimbing,
+        mutable.value = old.copy(targetDistanceM = distance, start = start, waypoints = waypoints, lessClimbing = lessClimbing,
             shape = shape, nextPageToken = null, continuationExhausted = false, nearbyTrails = emptyList(),
             nearbyPlaces = emptyList(), loadingTrails = false, loadingPlaces = false, candidates = emptyList(),
             selected = null, busy = false, locating = false, accepting = false, message = null,
             resultsCurrent = false, rateLimited = false, generationUnavailable = false, completed = false, explicitPreview = false, reverse = false, locationUnavailable = false, choosingStart = false)
+    }
+    /** One atomic committed mutation; the screen owns disposable options drafts. */
+    fun applyOptions(waypoints:List<PlannerPlace>,lessClimbing:Boolean,shape:String) {
+        if(!current || waypoints.size>5 || waypoints.any { !it.coordinate.valid })return
+        edit(waypoints=waypoints,lessClimbing=lessClimbing,shape=shape)
+        event("options_applied");event("waypoint_count_${waypoints.size}")
     }
     fun search(query: String) {
         searchJob?.cancel(); val token = ++searchRevision
@@ -126,7 +132,7 @@ class RoutePlannerSession(
         val distance = value.targetDistanceM
         if (distance == null || !distance.isFinite() || distance !in 1000.0..50000.0) { mutable.value = value.copy(message = PlannerMessage.INVALID_DISTANCE); return }
         val start = value.start ?: return
-        val request = PlannerRequest(start.coordinate, value.via?.coordinate, distance, value.activity, value.lessClimbing,
+        val request = PlannerRequest(start.coordinate, value.waypoints.map { it.coordinate }, distance, value.activity, value.lessClimbing,
             seed.also { seed = (seed + 1) % 1000001 }, value.shape, value.nextPageToken.takeUnless { reuseExisting }, value.enrichmentEnabled)
         val matching = value.candidates.filter { matchesPlannerIntent(it, request) }
         val token = invalidate()
@@ -195,7 +201,7 @@ class RoutePlannerSession(
         invalidate()
         val candidate = trail.candidate.copy(name = displayName, requestedStart = trail.candidate.points.first(), snappedStart = trail.candidate.points.first())
         mutable.value = state.value.copy(start = PlannerPlace(candidate.points.first(), displayName), targetDistanceM = candidate.distanceM,
-            via = null, candidates = listOf(candidate), selected = candidate, busy = false, locating = false,
+            waypoints = emptyList(), candidates = listOf(candidate), selected = candidate, busy = false, locating = false,
             nearbyTrails = emptyList(), loadingTrails = false, completed = true, resultsCurrent = true, explicitPreview = true, reverse = false, nextPageToken = null, continuationExhausted = true)
         event("trail_adopted")
     }
@@ -207,7 +213,7 @@ class RoutePlannerSession(
         if (value.explicitPreview) return true
         val start = value.start ?: return false
         val distance = value.targetDistanceM ?: return false
-        return matchesPlannerIntent(candidate, PlannerRequest(start.coordinate, value.via?.coordinate, distance, value.activity, value.lessClimbing, 0, value.shape))
+        return matchesPlannerIntent(candidate, PlannerRequest(start.coordinate, value.waypoints.map { it.coordinate }, distance, value.activity, value.lessClimbing, 0, value.shape))
     }
     fun candidateTitle(candidate: PlannerCandidate, number: Int, context: android.content.Context): String {
         if (state.value.explicitPreview && state.value.candidates.size == 1) candidate.name?.let { return it }

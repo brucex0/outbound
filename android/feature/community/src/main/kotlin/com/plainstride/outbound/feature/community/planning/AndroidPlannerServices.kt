@@ -39,7 +39,7 @@ class AndroidPlannerServices @Inject constructor(
             } else value.takeIf {
                 it.candidate.activity == request.activity && it.lessClimbing == request.lessClimbing && it.shape == request.shape &&
                     it.enrichmentEnabled == request.enrichmentEnabled &&
-                    ((it.via == null && request.via == null) || (it.via != null && request.via != null && it.via.latitude == request.via.latitude && it.via.longitude == request.via.longitude)) &&
+                    it.waypoints == request.waypoints &&
                     matchesPlannerIntent(it.candidate, request)
             }?.candidate
         }
@@ -53,7 +53,7 @@ class AndroidPlannerServices @Inject constructor(
         candidates.filter { it.source == PlannerSource.GENERATED && matchesPlannerIntent(it, request) }.forEach { candidate ->
             if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
             val createdAt = now
-            ownedUpsert(owner, AccountCacheEntity(accountId, SUGGESTIONS, candidate.id, "und", PlainstrideJson.encodeToString(PlannerSuggestion(candidate, request.via, request.lessClimbing, request.shape, request.enrichmentEnabled, createdAt)), null, createdAt, createdAt + SEVEN_DAYS))
+            ownedUpsert(owner, AccountCacheEntity(accountId, SUGGESTIONS, candidate.id, "und", PlainstrideJson.encodeToString(PlannerSuggestion(candidate, request.waypoints, request.lessClimbing, request.shape, request.enrichmentEnabled, createdAt)), null, createdAt, createdAt + SEVEN_DAYS))
         }
         if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
         cache.entries(accountId, SUGGESTIONS).sortedByDescending { it.updatedAtEpochMs }.forEachIndexed { index, entry ->
@@ -87,7 +87,7 @@ class AndroidPlannerServices @Inject constructor(
         }
     }
     private companion object {
-        const val SUGGESTIONS = "route_planner.suggestions.v1"
+        const val SUGGESTIONS = "route_planner.suggestions.v2"
         const val SEVEN_DAYS = 7L * 24 * 60 * 60 * 1000
     }
     override suspend fun hybridEnabled(accountId:String):Boolean {
@@ -224,7 +224,7 @@ class AndroidPlannerServices @Inject constructor(
         }
         var rateLimited = false
         val generated=async(start = CoroutineStart.LAZY) {
-            val response=apiCall { api.generate(auth,GenerateRouteRequest(request.start.dto(),request.via?.dto(),request.targetDistanceM,request.activity.name.lowercase(),if(request.lessClimbing) "less_climbing" else "balanced",request.variationSeed,request.shape.takeIf{it!="loop"},request.pageToken)) }
+            val response=apiCall { api.generate(auth,GenerateRouteRequest(request.start.dto(),request.waypoints.map { it.dto() },request.targetDistanceM,request.activity.name.lowercase(),if(request.lessClimbing) "less_climbing" else "balanced",request.variationSeed,request.shape.takeIf{it!="loop"},request.pageToken)) }
             when(response) {
                 is ApiResult.Success -> response.value.candidates.map { candidate -> PlannerCandidate(candidate.id,PlannerSource.GENERATED,candidate.name,request.activity,candidate.points.map{PlannerCoordinate(it.latitude,it.longitude,it.altitude)},candidate.distanceM,candidate.elevationGainM,candidate.attribution,request.start,PlannerCoordinate(candidate.snappedStart.latitude,candidate.snappedStart.longitude),candidate.shape,candidate.quality,candidate.provenance,candidate.elevationLossM) } to Triple(false,response.value.nextPageToken,false)
                 is ApiResult.Failure -> { rateLimited = response.error.httpStatus == 429; Log.w("PlainstridePlanner","generate_routes failed status=${response.error.httpStatus} code=${response.error.code}"); emptyList<PlannerCandidate>() to Triple(true,null,response.error.httpStatus==409) }

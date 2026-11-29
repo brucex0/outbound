@@ -21,6 +21,10 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import com.plainstride.outbound.core.network.PlainstrideJson
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -76,12 +80,16 @@ import javax.inject.Inject
     var distanceSheet by rememberSaveable { mutableStateOf(false) }
     var optionsSheet by rememberSaveable { mutableStateOf(false) }
     var climbingDraft by rememberSaveable { mutableStateOf(false) }
+    var waypointDraft by rememberSaveable(accountId, stateSaver = Saver<List<PlannerPlace>, String>(
+        save = { PlainstrideJson.encodeToString(it) },
+        restore = { PlainstrideJson.decodeFromString<List<PlannerPlace>>(it) },
+    )) { mutableStateOf(emptyList()) }
     var shapeDraft by rememberSaveable { mutableStateOf("loop") }
     var query by rememberSaveable { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
     var searchingVia by remember { mutableStateOf<Boolean?>(null) }
     var pickingVia by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var waypointNameVisible by remember { mutableStateOf(false) }
+    var waypointNameVisible by remember { mutableStateOf<Int?>(null) }
     var showingTrails by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) session.locate()
@@ -93,7 +101,7 @@ import javax.inject.Inject
         else permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
     }
     LaunchedEffect(session) { if (state.start == null) myLocation() }
-    LaunchedEffect(state.start, state.targetDistanceM, state.via, state.lessClimbing, state.shape, state.capabilitiesReady) {
+    LaunchedEffect(state.start, state.targetDistanceM, state.waypoints, state.lessClimbing, state.shape, state.capabilitiesReady) {
         if (state.start != null && state.targetDistanceM != null && state.capabilitiesReady && !state.explicitPreview && !state.locating) session.generate(reuseExisting = true)
     }
     LaunchedEffect(state.message) {
@@ -110,10 +118,29 @@ import javax.inject.Inject
             session.consumeMessage()
         }
     }
+    fun closePlacePicker() {
+        val returnToOptions=searchingVia==true
+        searchingVia=null;session.clearSearch()
+        if(returnToOptions)optionsSheet=true
+    }
+    fun removeDraftWaypoint(index:Int) {
+        waypointDraft=waypointDraft.filterIndexed { i,_ -> i!=index }
+        session.event("included_place_removed");session.event("waypoint_count_${waypointDraft.size}")
+    }
+    fun moveDraftWaypoint(index:Int,offset:Int) {
+        val points=waypointDraft.toMutableList()
+        if(index !in points.indices || index+offset !in points.indices)return
+        val point=points.removeAt(index);points.add(index+offset,point);waypointDraft=points
+        session.event(if(offset<0)"waypoint_moved_up" else "waypoint_moved_down")
+    }
     fun cancel() { if (!state.accepting) { session.cancel(); onCancel() } }
     BackHandler { if (pickingVia != null) { pickingVia = null; session.cancelChoosingStart(); session.event("map_cancelled") } else cancel() }
     fun choose(place: PlannerPlace, via: Boolean) {
-        if (via) { session.edit(via = place, lessClimbing = climbingDraft); optionsSheet = false; session.event("included_place_selected") }
+        if (via) {
+            if(waypointDraft.size>=5)return
+            waypointDraft=waypointDraft+place;optionsSheet=true
+            session.event("included_place_selected");session.event("waypoint_count_${waypointDraft.size}")
+        }
         else { session.edit(start = place); session.event("start_selected") }
         focusManager.clearFocus(); query = ""; searchFocused = false
         searchingVia = null; session.clearSearch()
@@ -123,7 +150,7 @@ import javax.inject.Inject
     val pagerState = rememberPagerState { state.candidates.size }
     LaunchedEffect(index, state.candidates.map { it.id }) { if (state.candidates.isNotEmpty() && pagerState.currentPage != index) pagerState.animateScrollToPage(index) }
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { page -> session.state.value.candidates.getOrNull(page)?.let { if (it.id != session.state.value.selected?.id) session.select(it) } } }
-    LaunchedEffect(state.via) { waypointNameVisible = false }
+    LaunchedEffect(state.waypoints) { waypointNameVisible = null }
     val colors = plannerMapColors()
     val density = LocalDensity.current
     val lineWidth = with(density) { 2.dp.toPx() }
@@ -151,7 +178,7 @@ import javax.inject.Inject
                     OutlinedButton(onClick = { distanceDraft = state.targetDistanceM?.let { String.format(java.util.Locale.US, "%.1f", it / divisor) }.orEmpty(); distanceOriginalText = distanceDraft; distanceSheet = true }, enabled = !state.accepting) {
                         Text(state.targetDistanceM?.let { routeDistance(it, metric, 1) } ?: stringResource(R.string.planner_distance))
                     }
-                    IconButton(onClick = { climbingDraft = state.lessClimbing; shapeDraft = state.shape; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
+                    IconButton(onClick = { climbingDraft = state.lessClimbing; shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
                 }
                 if (maxWidth < 380.dp || density.fontScale > 1.2f) Column { startControl(Modifier.fillMaxWidth()); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { controls() } }
                 else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { startControl(Modifier.weight(1f)); controls() }
@@ -163,7 +190,7 @@ import javax.inject.Inject
                 state.searchResults.forEach { place -> TextButton(onClick = { choose(place, false) }) { Text(place.name ?: stringResource(R.string.planner_map_point)) } }
             }
             val mapPoints = state.candidates.flatMap { it.points }.map { MapCoordinate(it.latitude, it.longitude) }
-            val inputBounds = listOfNotNull(state.start?.coordinate, state.via?.coordinate).map { MapCoordinate(it.latitude, it.longitude) }
+            val inputBounds = (listOfNotNull(state.start?.coordinate) + state.waypoints.map { it.coordinate }).map { MapCoordinate(it.latitude, it.longitude) }
             Box(Modifier.fillMaxWidth().weight(1f)) {
             PlainstrideRouteMap(
                 points = mapPoints, modifier = Modifier.fillMaxSize(), fitBoundsPoints = mapPoints + inputBounds,
@@ -179,14 +206,14 @@ import javax.inject.Inject
                         add(MapRouteMarker("candidate:${candidate.id}", MapCoordinate(point.latitude, point.longitude), session.candidateTitle(candidate, number + 1, context), number = number + 1, pinColor = (if (candidate.id == highlighted?.id) colors.selected else colors.alternative).copy(alpha = 1f), anchor = Offset(.5f, .5f)))
                     } }
                     state.start?.let { add(MapRouteMarker("start", MapCoordinate(it.coordinate.latitude, it.coordinate.longitude), context.getString(R.string.planner_start), draggable = !state.accepting)) }
-                    state.via?.takeIf { !state.choosingStart }?.let { add(MapRouteMarker("via", MapCoordinate(it.coordinate.latitude, it.coordinate.longitude), it.name ?: context.getString(R.string.planner_via), showInfoWindow = waypointNameVisible)) }
+                    if (!state.choosingStart) state.waypoints.forEachIndexed { index, place -> add(MapRouteMarker("via:$index", MapCoordinate(place.coordinate.latitude, place.coordinate.longitude), "${index+1}. ${place.name ?: context.getString(R.string.planner_via)}", number=index+1, showInfoWindow = waypointNameVisible==index)) }
                 },
-                onMarkerClick = { id -> if (id == "via") { session.event("included_place_viewed"); waypointNameVisible = !waypointNameVisible }
+                onMarkerClick = { id -> if (id.startsWith("via:")) { session.event("included_place_viewed"); val index=id.substringAfter(":").toIntOrNull(); waypointNameVisible=if(waypointNameVisible==index)null else index }
                     else if (id.startsWith("candidate:") && state.resultsCurrent) state.candidates.firstOrNull { "candidate:${it.id}" == id }?.let(session::select) },
                 onRouteClick = { id -> state.candidates.firstOrNull { it.id == id }?.let(session::select) },
-                onMarkerDragStarted = { waypointNameVisible = false; session.beginStartDrag() },
+                onMarkerDragStarted = { waypointNameVisible = null; session.beginStartDrag() },
                 onMarkerDragEnd = { id, point -> if (id == "start") { session.event("start_drag_completed"); session.edit(start = PlannerPlace(PlannerCoordinate(point.latitude, point.longitude))) } },
-                followCoordinate = state.start?.coordinate?.takeIf { state.candidates.isEmpty() && state.via == null && !state.choosingStart }?.let { MapCoordinate(it.latitude, it.longitude) },
+                followCoordinate = state.start?.coordinate?.takeIf { state.candidates.isEmpty() && state.waypoints.isEmpty() && !state.choosingStart }?.let { MapCoordinate(it.latitude, it.longitude) },
                 followAnimationDurationMs = 600, followZoom = 14f, resumeFollowAfterGesture = false,
                 initialCameraCoordinate = state.start?.coordinate?.let { MapCoordinate(it.latitude, it.longitude) },
                 onMapClick = { point -> pickingVia?.let { via -> choose(PlannerPlace(PlannerCoordinate(point.latitude, point.longitude)), via); pickingVia = null } },
@@ -247,7 +274,7 @@ import javax.inject.Inject
     }
     if (optionsSheet) ModalBottomSheet(onDismissRequest = { optionsSheet = false }) {
         PlannerDraftEditor(stringResource(R.string.planner_options), onCancel = { optionsSheet = false }, onDone = {
-            session.edit(lessClimbing = climbingDraft, shape = shapeDraft); session.event("options_applied"); optionsSheet = false
+            session.applyOptions(waypointDraft,climbingDraft,shapeDraft); optionsSheet = false
         }) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = climbingDraft, onClick = { climbingDraft = !climbingDraft }, label = { Text(stringResource(R.string.planner_less_climbing)) })
@@ -256,23 +283,24 @@ import javax.inject.Inject
                     FilterChip(selected = shapeDraft == "outback_allowed", onClick = { shapeDraft = "outback_allowed" }, label = { Text(stringResource(R.string.planner_shape_outback)) })
                 }
             }
-            IncludedPlace(state.via) { session.edit(via = null); session.event("included_place_removed") }
+            IncludedPlaces(waypointDraft, ::removeDraftWaypoint, ::moveDraftWaypoint)
+            if(waypointDraft.size>=5) Text(stringResource(R.string.planner_waypoint_limit),style=MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { query = ""; optionsSheet = false; searchingVia = true; session.clearSearch(); session.loadPlaces() }) { Text(stringResource(if (state.via == null) R.string.planner_add_waypoint else R.string.planner_change_waypoint)) }
+                OutlinedButton(enabled=waypointDraft.size<5, onClick = { query = ""; optionsSheet = false; searchingVia = true; session.clearSearch(); session.loadPlaces() }) { Text(stringResource(R.string.planner_add_waypoint)) }
                 if (state.enrichmentEnabled) OutlinedButton(onClick = { optionsSheet = false; session.loadNearbyTrails(); showingTrails = true }) { Text(stringResource(R.string.planner_nearby_trails)) }
             }
 
         }
     }
-    if (searchingVia != null) ModalBottomSheet(onDismissRequest = { searchingVia = null; session.clearSearch() }) {
-        PlannerInputHeader(stringResource(if (searchingVia == true) R.string.planner_via else R.string.planner_start)) { searchingVia = null; session.clearSearch() }
+    if (searchingVia != null) ModalBottomSheet(onDismissRequest = ::closePlacePicker) {
+        PlannerInputHeader(stringResource(if (searchingVia == true) R.string.planner_via else R.string.planner_start)) { closePlacePicker() }
         PlannerSheetBody {
             if (searchingVia == true) OutlinedTextField(query, { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) }, label = { Text(stringResource(R.string.planner_search)) }, singleLine = true,
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; session.clearSearch() }) { Icon(Icons.Outlined.Close, stringResource(R.string.planner_clear_search)) } })
             if (searchingVia == true) {
                 Text(stringResource(R.string.planner_waypoint_help), style = MaterialTheme.typography.bodyMedium)
-                IncludedPlace(state.via) { session.edit(via = null); session.event("included_place_removed") }
+                IncludedPlaces(waypointDraft, ::removeDraftWaypoint, ::moveDraftWaypoint)
             }
             if (searchingVia == false) OutlinedButton(onClick = ::myLocation) { Text(stringResource(R.string.planner_current)) }
             if (searchingVia == false) OutlinedButton(onClick = { session.beginChoosingStart(); session.event("map_opened"); pickingVia = searchingVia; searchingVia = null; optionsSheet = false; session.clearSearch() }) { Text(stringResource(R.string.planner_map)) }
@@ -335,11 +363,15 @@ private fun routeDistance(meters: Double, metric: Boolean, decimals: Int = 2): S
     }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-@Composable private fun IncludedPlace(place: PlannerPlace?, onRemove: () -> Unit) {
-    place?.let {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.planner_included_place, it.name ?: stringResource(R.string.planner_map_point)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            IconButton(onClick = onRemove) { Icon(Icons.Outlined.Close, stringResource(R.string.planner_remove_via)) }
+@Composable private fun IncludedPlaces(places:List<PlannerPlace>,onRemove:(Int)->Unit,onMove:(Int,Int)->Unit) {
+    places.forEachIndexed { index,place ->
+        Column {
+            Text("${index+1}. ${place.name ?: stringResource(R.string.planner_map_point)}", style=MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                IconButton(enabled=index>0,onClick={onMove(index,-1)}) { Icon(Icons.Outlined.ArrowUpward,stringResource(R.string.planner_move_waypoint_up,index+1,place.name ?: stringResource(R.string.planner_map_point))) }
+                IconButton(enabled=index<places.lastIndex,onClick={onMove(index,1)}) { Icon(Icons.Outlined.ArrowDownward,stringResource(R.string.planner_move_waypoint_down,index+1,place.name ?: stringResource(R.string.planner_map_point))) }
+                IconButton(onClick={onRemove(index)}) { Icon(Icons.Outlined.Close,stringResource(R.string.planner_remove_waypoint,index+1,place.name ?: stringResource(R.string.planner_map_point)),tint=MaterialTheme.colorScheme.error) }
+            }
         }
     }
 }

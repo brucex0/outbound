@@ -81,4 +81,9 @@
     <string name="planner_add_waypoint">添加途经点</string>
     <string name="planner_change_waypoint">更改途经点</string>
     <string name="planner_waypoint_help">选择你希望路线经过的地点。</string>
+    <string name="planner_waypoint_limit">最多可添加 5 个途经点。如需添加其他地点，请先移除一个。</string>
+    <string name="planner_move_waypoint_up">将第 %1$d 个途经点（%2$s）前移</string>
+    <string name="planner_move_waypoint_down">将第 %1$d 个途经点（%2$s）后移</string>
+    <string name="planner_numbered_waypoint">第 %1$d 个途经点：%2$s</string>
+    <string name="planner_remove_waypoint">移除第 %1$d 个途经点（%2$s）</string>
 </resources>

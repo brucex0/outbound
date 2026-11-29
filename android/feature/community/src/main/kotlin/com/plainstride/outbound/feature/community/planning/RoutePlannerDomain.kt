@@ -17,7 +17,7 @@ import kotlin.math.*
     val attribution: String?, val requestedStart: PlannerCoordinate,
     val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null, @kotlinx.serialization.Transient val personalMatch: Boolean = false,
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
-data class PlannerRequest(val start: PlannerCoordinate, val via: PlannerCoordinate?, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList())
+data class PlannerRequest(val start: PlannerCoordinate, val waypoints: List<PlannerCoordinate>, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList())
 /** Private attachment target, independent of candidate geometry length and workout goals. */
 @Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate, val reverse: Boolean = false, val plannerTargetDistanceM: Double? = null)
 data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false, val providerAttempted: Boolean = true, val generatedCandidates: List<PlannerCandidate> = candidates.filter { it.source == PlannerSource.GENERATED }, val rateLimited: Boolean = false)
@@ -80,10 +80,32 @@ fun plannerBacktrack(points:List<PlannerCoordinate>,origin:PlannerCoordinate):Pa
     for((a,b) in points.zipWithNext()){val length=distanceBetween(a,b);var at=25-carried;while(at<=length){val t=at/length;add(PlannerCoordinate(a.latitude+t*(b.latitude-a.latitude),a.longitude+t*(b.longitude-a.longitude)));at+=25};carried=(carried+length)%25}
     val unique=cells.toSet();return unique to 1-unique.size.toDouble()/maxOf(1,cells.size)
 }
+/** Earliest nondecreasing progress within 100m, including coincident points. */
+fun visitsWaypointsInOrder(points:List<PlannerCoordinate>,waypoints:List<PlannerCoordinate>):Boolean {
+    var progress=0.0
+    for(point in waypoints){
+        var found=false
+        for(i in floor(progress).toInt() until points.size-1){
+            val a=points[i];val b=points[i+1];val scale=111195*cos(Math.toRadians(point.latitude))
+            fun wrap(longitude:Double)=((longitude-point.longitude+540)%360)-180
+            val ax=wrap(a.longitude)*scale;val ay=(a.latitude-point.latitude)*111195
+            val dx=wrap(b.longitude)*scale-ax;val dy=(b.latitude-point.latitude)*111195-ay
+            val length=dx*dx+dy*dy;val minimum=max(0.0,progress-i)
+            if(length==0.0){if(hypot(ax,ay)<=100){progress=i+minimum;found=true;break};continue}
+            val dot=ax*dx+ay*dy;val center=-dot/length;val perpendicular=ax*ax+ay*ay-dot*dot/length
+            if(perpendicular>10000)continue
+            val radius=sqrt(max(0.0,(10000-perpendicular)/length))
+            val first=max(minimum,max(0.0,center-radius));val last=min(1.0,center+radius)
+            if(first<=last+1e-9){progress=i+min(first,1.0);found=true;break}
+        }
+        if(!found)return false
+    }
+    return true
+}
 fun matchesPlannerIntent(c:PlannerCandidate,r:PlannerRequest):Boolean {
     if(c.points.size !in 3..100000 || c.points.any{!it.valid} || c.quality?.restricted==true)return false
     val length=canonicalDistance(c.points)
-    return length in r.targetDistanceM*.9..r.targetDistanceM*1.1 && distanceBetween(c.points.first(),c.points.last())<=100 && distanceBetween(r.start,c.points.first())<=50 && distanceBetween(r.start,c.points.last())<=50 && distanceBetween(r.start,c.snappedStart ?: c.points.first())<=50 && (r.via==null||distanceToRouteMeters(r.via,c.points)<=100) && (r.shape=="outback_allowed"||plannerBacktrack(c.points,r.start).second<.45)
+    return length in r.targetDistanceM*.9..r.targetDistanceM*1.1 && distanceBetween(c.points.first(),c.points.last())<=100 && distanceBetween(r.start,c.points.first())<=50 && distanceBetween(r.start,c.points.last())<=50 && distanceBetween(r.start,c.snappedStart ?: c.points.first())<=50 && (r.waypoints.size<=5 && r.waypoints.all { it.valid } && visitsWaypointsInOrder(c.points,r.waypoints)) && (r.shape=="outback_allowed"||plannerBacktrack(c.points,r.start).second<.45)
 }
 fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerRequest):List<PlannerCandidate>{
     val current = if (request.enrichmentEnabled) candidates else candidates
@@ -131,7 +153,7 @@ fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerReque
 
 /** Only generated strict-loop suggestions enter this private, expiring cache. */
 @Serializable data class PlannerSuggestion(
-    val candidate: PlannerCandidate, val via: PlannerCoordinate?, val lessClimbing: Boolean,
+    val candidate: PlannerCandidate, val waypoints: List<PlannerCoordinate>, val lessClimbing: Boolean,
     val shape: String, val enrichmentEnabled: Boolean, val createdAt: Long,
     val policy: String = "hybrid-repetition-utility-v5",
 )

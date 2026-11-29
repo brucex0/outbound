@@ -81,4 +81,9 @@
     <string name="planner_add_waypoint">Añadir punto de paso</string>
     <string name="planner_change_waypoint">Cambiar punto de paso</string>
     <string name="planner_waypoint_help">Elige un lugar por el que quieras que pase la ruta.</string>
+    <string name="planner_waypoint_limit">Puedes añadir hasta 5 puntos de paso. Elimina uno para añadir otro.</string>
+    <string name="planner_move_waypoint_up">Adelantar el punto de paso %1$d, %2$s</string>
+    <string name="planner_move_waypoint_down">Retrasar el punto de paso %1$d, %2$s</string>
+    <string name="planner_numbered_waypoint">Punto de paso %1$d: %2$s</string>
+    <string name="planner_remove_waypoint">Eliminar el punto de paso %1$d, %2$s</string>
 </resources>
