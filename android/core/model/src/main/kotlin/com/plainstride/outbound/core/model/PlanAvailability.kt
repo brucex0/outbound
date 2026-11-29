@@ -17,7 +17,7 @@ import java.time.ZoneOffset
         } } == true
     }
 }
-@Serializable data class PlanGoalConstraints(val planAvailability: PlanAvailability? = null)
+@Serializable data class PlanGoalConstraints(val planAvailability: PlanAvailability? = null, val templateID: String? = null)
 val PlanningState.planAvailability: PlanAvailability? get() = goal?.constraints?.planAvailability
 fun PlanningState.planUnavailableToday(): Boolean = planAvailability?.blocks(LocalDate.now(calendar?.zone() ?: ZoneOffset.UTC)) == true
 

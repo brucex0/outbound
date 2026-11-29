@@ -1136,7 +1136,7 @@ internal fun PlanPickerDialog(
             },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(planRecommendationTitle(template["focus"]?.jsonPrimitive?.contentOrNull), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(template["displayTitle"]?.jsonPrimitive?.contentOrNull ?: planRecommendationTitle(template["focus"]?.jsonPrimitive?.contentOrNull), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(template["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1205,10 +1205,10 @@ internal fun PlanPickerDialog(
                 enabled = !picker.replacing,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
             ) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Default.AutoAwesome, null, tint = MaterialTheme.colorScheme.onSurface)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(stringResource(R.string.plan_picker_build), style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.plan_picker_build_detail), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1223,7 +1223,7 @@ internal fun PlanPickerDialog(
             picker.recommendations.forEach { item ->
                 Card(Modifier.fillMaxWidth().clickable(enabled = !picker.replacing) { onSelect(item) }, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(planRecommendationTitle(item.template["focus"]?.jsonPrimitive?.contentOrNull), style = MaterialTheme.typography.titleMedium)
+                        Text(item.template["displayTitle"]?.jsonPrimitive?.contentOrNull ?: planRecommendationTitle(item.template["focus"]?.jsonPrimitive?.contentOrNull), style = MaterialTheme.typography.titleMedium)
                         Text(item.template["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty(), style = MaterialTheme.typography.bodyLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(stringResource(R.string.plan_picker_weeks, item.durationWeeks), stringResource(R.string.plan_picker_sessions, item.sessionsPerWeek), stringResource(R.string.plan_picker_minutes, item.targetWeeklyMinutes)).forEach { stat ->
@@ -1232,8 +1232,8 @@ internal fun PlanPickerDialog(
                         }
                         val isCurated = item.template["source"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull == "Plainstride plan standards"
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Verified, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text(stringResource(if (isCurated) R.string.plan_picker_curated else R.string.plan_picker_reviewed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.Verified, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
+                            Text(stringResource(if (isCurated) R.string.plan_picker_curated else R.string.plan_picker_reviewed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                         }
                         (item.template["weeks"] as? JsonArray)?.firstOrNull()?.jsonObject?.get("summary")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Text(item.rationale, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1305,7 +1305,8 @@ private fun RecommendationWorkoutSummary(workout: JsonObject) {
     val minutes = ((workout["durationSeconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0) + 59) / 60
     val effort = workout["intervalEffortLabel"]?.jsonPrimitive?.contentOrNull ?: workout["effortLabel"]?.jsonPrimitive?.contentOrNull.orEmpty()
     Text(
-        if (effort.isBlank()) stringResource(R.string.plan_picker_preview_duration, minutes)
+        if (workout["durationLabel"] != null) listOfNotNull(workout["durationLabel"]?.jsonPrimitive?.contentOrNull, effort.takeIf { it.isNotBlank() }).joinToString(" • ")
+        else if (effort.isBlank()) stringResource(R.string.plan_picker_preview_duration, minutes)
         else stringResource(R.string.plan_picker_preview_duration_effort, minutes, effort),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

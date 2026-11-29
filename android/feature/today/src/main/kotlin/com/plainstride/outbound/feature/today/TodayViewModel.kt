@@ -10,6 +10,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
@@ -152,6 +153,7 @@ class TodayViewModel @Inject constructor(
     private val analytics: ProductAnalytics,
     private val weatherPolicy: TodayWeatherPolicy,
     private val activities: ActivityRepository,
+    private val builtinPlans: BuiltinPlanCatalog,
     private val musicProvider: com.plainstride.outbound.core.music.MusicProvider,
 ) : ViewModel() {
     // A single encrypted session is active at a time; account bootstrap can later provide the
@@ -216,18 +218,26 @@ class TodayViewModel @Inject constructor(
 
     private fun loadPlanRecommendations(picker: MutableStateFlow<PlanPickerUiState>, entrySource: String) {
         recommendationLoads.remove(picker)?.cancel()
-        picker.value = PlanPickerUiState(open = true, loading = true)
+        picker.value = picker.value.copy(open = true, loading = true, error = false, loadingError = false)
         analytics.record(AnalyticsEvent("planning_surface_opened", mapOf(
             AnalyticsProperty.SourceType to "plan_picker",
             AnalyticsProperty.EntrySource to entrySource,
         )))
         recommendationLoads[picker] = viewModelScope.launch {
-            val result = repository.planRecommendations()
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            result.fold(
-                onSuccess = { response -> picker.value = picker.value.copy(loading = false, recommendations = response.recommendations) },
-                onFailure = { picker.value = picker.value.copy(loading = false, error = true, loadingError = true) },
-            )
+            val scope = accountScope.value
+            combine(activities.observeAll(scope.first), repository.observePlanning(scope.first, scope.second)) { history, resource ->
+                val planning = when (resource) {
+                    is CachedResource.Available -> resource.value
+                    is CachedResource.Failed -> resource.cachedValue
+                    CachedResource.Loading -> null
+                }
+                builtinPlans.options(history, planning, scope.second)
+            }.catch { error ->
+                android.util.Log.e("Planning", "builtin_catalog_load_failed category=${error.javaClass.simpleName}")
+                picker.value = picker.value.copy(loading = false, error = true, loadingError = true)
+            }.collect { options ->
+                picker.value = picker.value.copy(loading = false, recommendations = options)
+            }
         }
     }
 
