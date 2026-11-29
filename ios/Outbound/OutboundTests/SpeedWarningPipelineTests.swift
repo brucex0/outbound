@@ -139,7 +139,8 @@ struct SpeedWarningPipelineTests {
         #expect(fixture.player.played == [Data("coach.speed_increase".utf8)])
     }
 
-    @Test(arguments: ["en", "es", "zh-Hans"], ["plainstride_warm_1", "plainstride_clear_1"])
+    // Spanish validation is paused until Bruce explicitly re-enables it.
+    @Test(arguments: ["en", "zh-Hans"], ["plainstride_warm_1", "plainstride_clear_1"])
     func bundledScriptsPlayWithOldCachedManifestAndNoDownloadedAudio(locale: String, voice: String) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -224,7 +225,7 @@ struct SpeedWarningPipelineTests {
         #expect(moments.contains { $0.speedChangeDirection == 1 })
     }
 
-    @Test(arguments: AppLanguage.allCases, ["plainstride_warm_1", "plainstride_clear_1"])
+    @Test(arguments: AppLanguage.allCases.filter { $0 != .spanish }, ["plainstride_warm_1", "plainstride_clear_1"])
     func everyFixedFallbackHasMatchingPlayableRecording(language: AppLanguage, voice: String) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

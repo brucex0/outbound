@@ -444,6 +444,7 @@ extension ActivityFlowCoordinator {
         if ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupJoinUITest") { return }
 #if targetEnvironment(simulator)
         if self.singleFixGroupRecoveryUITestRequested {
+            self.setup.isIndoorSession = false
             // Anchor the freshness roster after countdown, rather than letting
             // first-start UI work consume its 15-second freshness window.
             self.setup.plannedIntent = self.groupRecoveryUITestIntent

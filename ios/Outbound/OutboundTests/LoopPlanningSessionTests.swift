@@ -38,6 +38,37 @@ import Testing
         session.cancel()
     }
 
+    @Test func partialCacheRetainsGeometryWhileRequestingMissingChoices() async throws {
+        let repository = Repository(), location = Location()
+        repository.candidateCount = 1
+        let session = makeSession(repository, location)
+        session.setStart(origin)
+        try await settle { session.resultsCurrent && !session.busy }
+        let geometry = session.candidates[0].points
+        session.setStart(origin)
+        try await settle { session.resultsCurrent && !session.busy }
+        #expect(repository.requests.count == 2, "One cached choice still needs a provider refill")
+        #expect(session.candidates[0].points == geometry)
+        session.cancel()
+    }
+
+    @Test func cancellingUnchangedMapDraftKeepsResultsWithoutGeneration() async throws {
+        let repository = Repository(), location = Location()
+        let session = makeSession(repository, location)
+        session.setStart(origin)
+        try await settle { session.resultsCurrent && !session.busy }
+        let geometry = session.candidates.map(\.points)
+        session.beginChoosingPoint()
+        session.cancelChoosingPoint()
+        #expect(session.resultsCurrent && session.candidates.map(\.points) == geometry)
+        #expect(repository.requests.count == 1)
+        session.beginChoosingPoint()
+        session.setStart(.init(latitude: origin.latitude + 0.01, longitude: origin.longitude))
+        try await settle { session.resultsCurrent && !session.busy }
+        #expect(repository.requests.count == 2, "Committing a new pin generates exactly once")
+        session.cancel()
+    }
+
     @Test func pendingLocationAndOptionalPinWaitForTheAcceptedStart() async throws {
         let repository = Repository(), location = Location()
         location.point = origin
@@ -111,10 +142,14 @@ import Testing
         session.search("second submitted draft")
         try await settle { search.pending != nil }
         session.queryChanged("different draft")
-        #expect(session.places.isEmpty && session.placeSearchState == .idle)
+        #expect(session.places.isEmpty && session.placeSearchState == .loading)
         search.finish([.init(id: UUID(), name: "Stale", coordinate: origin)])
         await Task.yield()
-        #expect(session.places.isEmpty && session.placeSearchState == .idle)
+        #expect(session.places.isEmpty && session.placeSearchState == .loading)
+        try await settle { search.pending != nil }
+        search.finish([.init(id: UUID(), name: "Current draft", coordinate: origin)])
+        try await settle { session.placeSearchState == .ready }
+        #expect(session.places.map(\.name) == ["Current draft"])
         session.cancel()
     }
 
@@ -140,12 +175,13 @@ import Testing
         let session = makeSession(repository, location)
         session.setStart(origin)
         try await settle { session.resultsCurrent }
-        let original = session.candidates[0].points
+        let original = Dictionary(uniqueKeysWithValues: session.candidates.map { ($0.id, $0.points) })
         repository.fail = true
         session.generate() // New routes explicitly attempts the provider.
         try await settle { session.generationUnavailable }
         #expect(repository.requests.count == 2)
-        #expect(session.resultsCurrent && session.candidates[0].points == original)
+        #expect(session.resultsCurrent)
+        #expect(Dictionary(uniqueKeysWithValues: session.candidates.map { ($0.id, $0.points) }) == original)
         #expect(session.toast != nil)
         session.setStart(origin)
         try await settle { session.resultsCurrent }
@@ -165,7 +201,8 @@ import Testing
             placeSearch: Places(), location: location, cache: cache, isCurrentAccount: { true })
         reopened.setStart(origin)
         try await settle { reopened.resultsCurrent }
-        #expect(repository.requests.count == 1 && repository.existingCount == 1)
+        #expect(repository.requests.count == 1 && repository.existingCount == 2,
+                "Reopening still refreshes saved/community lookup while cached geometry avoids generation")
         #expect(reopened.cacheEvent?.result == "hit")
         reopened.applyDistance("5.2")
         try await settle { reopened.resultsCurrent }
@@ -227,6 +264,7 @@ import Testing
 
     private final class Repository: LoopPlanningRepository {
         var requests: [LoopPlanningRequest] = []
+        var candidateCount = 3
         var longitudeOffset = 0.0
         var fail = false
         var existingCount = 0
@@ -235,14 +273,20 @@ import Testing
             requests.append(request)
             if fail { throw APIError.http(statusCode: 429, message: "fixture", code: nil) }
             let radius = request.targetDistanceM / (2 * Double.pi)
-            let points = (0...180).map { step in
-                let angle = Double(step) * 2 * Double.pi / 180
-                return LoopPlanningCoordinate(latitude: request.start.latitude + radius * (cos(angle) - 1) / 111320,
-                    longitude: request.start.longitude + longitudeOffset + radius * sin(angle) / (111320 * cos(request.start.latitude * Double.pi / 180)))
+            // Automatic generation fills to three diverse choices. Supply a
+            // complete cache so these tests isolate reuse rather than refill.
+            return (0..<candidateCount).map { index in
+                let rotation = Double(index) * 2 * Double.pi / 3
+                let points = (0...180).map { step in
+                    let angle = Double(step) * 2 * Double.pi / 180
+                    let x = radius * (cos(angle) - 1), y = radius * sin(angle)
+                    return LoopPlanningCoordinate(latitude: request.start.latitude + (x * cos(rotation) - y * sin(rotation)) / 111320,
+                        longitude: request.start.longitude + longitudeOffset + (x * sin(rotation) + y * cos(rotation)) / (111320 * cos(request.start.latitude * Double.pi / 180)))
+                }
+                return .init(id: "fixture-\(index)", name: nil, points: points, distanceM: request.targetDistanceM,
+                    elevationGainM: 10, deviationFraction: 0, requestedStart: request.start,
+                    snappedStart: .init(points[0]), attribution: "Fixture", source: .generated)
             }
-            return [.init(id: "fixture", name: nil, points: points, distanceM: request.targetDistanceM,
-                elevationGainM: 10, deviationFraction: 0, requestedStart: request.start,
-                snappedStart: .init(points[0]), attribution: "Fixture", source: .generated)]
         }
     }
     private final class Location: LoopPlanningLocationProvider {

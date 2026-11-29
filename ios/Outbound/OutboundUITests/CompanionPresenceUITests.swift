@@ -55,10 +55,10 @@ final class CompanionPresenceUITests: XCTestCase {
             XCTAssertFalse(envelope.frame.intersects(control.frame),
                            "Envelope overlaps the \(identifier) navigation control")
         }
-        envelope.tap()
+        envelope.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
 
-        XCTAssertTrue(app.navigationBars["Notification Center"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Leo Martinez wants to connect."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Notification Center"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Leo Martinez wants to connect.")).firstMatch.waitForExistence(timeout: 10))
         capture(app, name: "Envelope opens Notification Center")
 
         app.buttons["NotificationCenterCloseButton"].tap()
@@ -137,9 +137,9 @@ final class CompanionPresenceUITests: XCTestCase {
         let envelope = relaunched.buttons["fox.companion.envelope"]
         XCTAssertTrue(envelope.waitForExistence(timeout: 10),
                       "Dismissing the preview must not change read state or hide the inbox")
-        envelope.tap()
+        envelope.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(relaunched.navigationBars["Notification Center"].waitForExistence(timeout: 10))
-        XCTAssertTrue(relaunched.staticTexts["Leo Martinez wants to connect."].waitForExistence(timeout: 10),
+        XCTAssertTrue(relaunched.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Leo Martinez wants to connect.")).firstMatch.waitForExistence(timeout: 10),
                       "The durable inbox item must survive preview dismissal")
         capture(relaunched, name: "Dismissed preview still present in inbox")
     }
@@ -197,9 +197,9 @@ final class CompanionPresenceUITests: XCTestCase {
         let app = launchCompanionFixture(extraArguments: liveRunArguments)
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 15))
 
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Finish activity"].waitForExistence(timeout: 5))
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["Save activity"].waitForExistence(timeout: 8))
 
         XCTAssertFalse(celebrationMark(app).exists,
@@ -226,9 +226,9 @@ final class CompanionPresenceUITests: XCTestCase {
         let app = launchCompanionFixture(extraArguments: liveRunArguments)
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 15))
 
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Finish activity"].waitForExistence(timeout: 5))
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["Save activity"].waitForExistence(timeout: 8))
         XCTAssertFalse(celebrationMark(app).exists)
 
@@ -297,9 +297,9 @@ final class CompanionPresenceUITests: XCTestCase {
 
     @MainActor
     private func finishAndDiscardLiveRun(_ app: XCUIApplication) {
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Finish activity"].waitForExistence(timeout: 8))
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["Save activity"].waitForExistence(timeout: 10))
         discardReview(app)
     }

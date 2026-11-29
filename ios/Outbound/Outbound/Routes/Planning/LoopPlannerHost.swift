@@ -65,6 +65,7 @@ private extension LoopPlanningSession {
 private struct LoopPlannerScreen: View {
     @Environment(\.outboundTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.analyticsManager) private var analytics
     @ObservedObject var presentation: LoopPlanningPresentation
     @ObservedObject var session: LoopPlanningSession
@@ -191,9 +192,7 @@ private struct LoopPlannerScreen: View {
                 }
 #if DEBUG && targetEnvironment(simulator)
                 .onReceive(NotificationCenter.default.publisher(for: TodayPrescriptionRefreshProbe.notification)) { _ in
-                    if ProcessInfo.processInfo.arguments.contains("-OutboundUITestDeferredPlannerLocation"), session.start == nil, !session.locating {
-                        session.requestLocation(trigger: .initialLocation)
-                    }
+                    requestDeferredFixtureLocationIfNeeded()
                 }
 #endif
                 .task {
@@ -217,6 +216,13 @@ private struct LoopPlannerScreen: View {
         }
 #endif
     }
+#if DEBUG && targetEnvironment(simulator)
+    private func requestDeferredFixtureLocationIfNeeded() {
+        guard ProcessInfo.processInfo.arguments.contains("-OutboundUITestDeferredPlannerLocation") else { return }
+        guard session.start == nil, !session.locating else { return }
+        session.requestLocation(trigger: .initialLocation)
+    }
+#endif
     private var distanceButton: some View {
         Button { startSearchFocused = false; distanceDraft = session.distanceText; presentation.sheet = .distance } label: {
             compactControlLabel {
@@ -256,19 +262,13 @@ private struct LoopPlannerScreen: View {
             .accessibilityLabel(String(localized: "route.planner.options", defaultValue: "Route options")).accessibilityIdentifier("loop.options")
     }
     private var mapControls: some View {
-        // Fit only lightweight controls; the session and presentation stay above
-        // both layouts. The compact fill sits inside each label's 44 pt hit target.
+        // A single set of controls keeps TextField focus and its draft when the
+        // available width changes. The label fill stays inside its 44 pt target.
         VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: OutboundSpacing.compact) {
-                    startSearch.frame(minWidth: 140)
-                    distanceButton.fixedSize(horizontal: true, vertical: false)
-                    optionsButton
-                }
-                VStack(spacing: 0) {
-                    startSearch
-                    HStack(spacing: OutboundSpacing.compact) { distanceButton; Spacer(minLength: 0); optionsButton }
-                }
+            LoopPlannerControlsLayout(spacing: OutboundSpacing.compact, layoutDirection: layoutDirection) {
+                startSearch
+                distanceButton.fixedSize(horizontal: true, vertical: false)
+                optionsButton
             }
             .disabled(startDragActive)
             if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -910,6 +910,50 @@ private struct LoopPlannerScreen: View {
     private func routeColor(_ index: Int) -> Color {
         // Semantic map selection stays blue/cyan across app themes; numbers also identify routes.
         index == selectedIndex ? OutboundPalette.selectedRoute : OutboundPalette.alternativeRoute
+    }
+}
+
+/// One row when search retains at least 140 pt; otherwise search owns the first
+/// row and distance/options occupy the leading/trailing edges of the second.
+private struct LoopPlannerControlsLayout: Layout {
+    let spacing: CGFloat
+    let layoutDirection: LayoutDirection
+
+    private func sizes(width: CGFloat, subviews: Subviews) -> (search: CGSize, distance: CGSize, options: CGSize, oneRow: Bool) {
+        let distance = subviews[1].sizeThatFits(.unspecified)
+        let options = subviews[2].sizeThatFits(.unspecified)
+        let searchWidth = width - distance.width - options.width - 2 * spacing
+        let oneRow = searchWidth >= 140
+        let search = subviews[0].sizeThatFits(.init(width: oneRow ? searchWidth : width, height: nil))
+        return (search, distance, options, oneRow)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 3 else { return .zero }
+        let naturalWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +) + 2 * spacing
+        let proposedWidth = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let width = max(0, proposedWidth ?? naturalWidth)
+        let measured = sizes(width: width, subviews: subviews)
+        let actionsHeight = max(measured.distance.height, measured.options.height)
+        return .init(width: width, height: measured.oneRow ? max(measured.search.height, actionsHeight) : measured.search.height + actionsHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let measured = sizes(width: bounds.width, subviews: subviews)
+        let actionsHeight = max(measured.distance.height, measured.options.height)
+        let rowHeight = max(measured.search.height, actionsHeight)
+        func place(_ index: Int, leading: CGFloat, y: CGFloat, size: CGSize) {
+            let x = layoutDirection == .rightToLeft ? bounds.maxX - leading - size.width : bounds.minX + leading
+            subviews[index].place(at: .init(x: x, y: bounds.minY + y), anchor: .topLeading, proposal: .init(size))
+        }
+        place(0, leading: 0, y: measured.oneRow ? (rowHeight - measured.search.height) / 2 : 0, size: measured.search)
+        let actionsY = measured.oneRow ? 0 : measured.search.height
+        let actionRowHeight = measured.oneRow ? rowHeight : actionsHeight
+        place(1, leading: measured.oneRow ? measured.search.width + spacing : 0,
+              y: actionsY + (actionRowHeight - measured.distance.height) / 2, size: measured.distance)
+        place(2, leading: bounds.width - measured.options.width,
+              y: actionsY + (actionRowHeight - measured.options.height) / 2, size: measured.options)
     }
 }
 

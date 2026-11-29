@@ -10,7 +10,7 @@ import XCTest
 final class OutboundUITestsLaunchTests: XCTestCase {
 
     override class var runsForEachTargetApplicationUIConfiguration: Bool {
-        true
+        false
     }
 
     override func setUpWithError() throws {
@@ -19,13 +19,28 @@ final class OutboundUITestsLaunchTests: XCTestCase {
 
     @MainActor
     func testLaunch() throws {
-        let app = launchFixtureApp()
-
-        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 5))
-
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "Launch Screen"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        // Spanish validation is paused until Bruce explicitly re-enables it.
+        var verified: [String] = []
+        for language in ["en", "zh-Hans"] {
+            for appearance in ["light", "dark"] {
+                let app = launchFixtureApp(extraArguments: [
+                    "-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "zh_CN",
+                    "-appearance_mode_v1", appearance,
+                ])
+                XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 5))
+                let state = "\(language) \(appearance)"
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = "Launch \(state)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                verified.append(state)
+                app.terminate()
+            }
+        }
+        XCTAssertEqual(verified, ["en light", "en dark", "zh-Hans light", "zh-Hans dark"])
+        let proof = XCTAttachment(string: verified.joined(separator: "\n"))
+        proof.name = "Verified non-Spanish launch states"
+        proof.lifetime = .keepAlways
+        add(proof)
     }
 }

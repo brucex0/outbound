@@ -127,7 +127,9 @@ import Foundation
     }
     func cancelChoosingPoint() {
         guard current else { return }
+        let needsGeneration = choosingStart && !resultsCurrent
         choosingStart = false
+        if needsGeneration { generate(trigger: .confirmedStart, reuseExisting: true) }
     }
     private func stopLocation() {
         requestingLocation = false; locating = false; locationRevision = UUID()
@@ -178,7 +180,9 @@ import Foundation
         guard current, let meters = text == distanceText ? distanceM : parsedDistance(text) else { return }
         // Rounded display units must never change an untouched workout target.
         committedDistanceM = meters
-        distanceText = text; generate(reuseExisting: true)
+        distanceText = text
+        if choosingStart { invalidate() }
+        else { generate(reuseExisting: true) }
     }
     /// Commit the options draft once. Local picker edits never mutate intent.
     func applyOptions(waypoints: [LoopPlanningPlace], lessClimbing: Bool, shape: String) {

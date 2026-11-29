@@ -26,7 +26,7 @@ final class OutboundUITests: XCTestCase {
 
     @MainActor
     func testPrimaryNavigationAndSettings() throws {
-        let app = launchApp()
+        let app = launchApp(extraArguments: ["-OutboundUITestPhotoEditing"])
 
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 5))
         app.buttons["tab.social"].tap()
@@ -36,7 +36,12 @@ final class OutboundUITests: XCTestCase {
 
         app.buttons["tab.me"].tap()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Golden Gate Easy Run"].waitForExistence(timeout: 5))
+        openAllActivityHistory(in: app)
+        reveal(app.staticTexts["Golden Gate Easy Run"], in: app)
+        let history = app.navigationBars["My Activities"]
+        let back = history.buttons.matching(NSPredicate(format: "label != %@", "Select"))
+        XCTAssertEqual(back.count, 1, "History has one native Back action")
+        tapStableElement(back.element(boundBy: 0), in: app)
         let settingsButton = app.buttons["Settings"]
         XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
         settingsButton.tap()
@@ -158,7 +163,7 @@ final class OutboundUITests: XCTestCase {
         app.buttons["group.invite.members"].tap()
         XCTAssertTrue(app.navigationBars["Invite connections"].waitForExistence(timeout: 5))
 
-        let maya = app.buttons["group.invite.connection.ui-maya"]
+        let maya = app.buttons.matching(identifier: "group.invite.connection.ui-maya").matching(NSPredicate(format: "label == %@", "Maya Chen")).element(boundBy: 0)
         XCTAssertTrue(maya.waitForExistence(timeout: 5))
         XCTAssertEqual(maya.value as? String, "Not selected")
         maya.tap()
@@ -214,21 +219,18 @@ final class OutboundUITests: XCTestCase {
     func testTodayFreestyleStartOpensRecordingFlowAndCanFinish() throws {
         let app = launchApp()
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 5))
-        let outdoor = app.buttons["Outdoor"].firstMatch
-        // Setup options are a horizontal row; bring Outdoor into view without
-        // replacing real start/countdown behavior with a seeded recording.
-        for _ in 0..<6 {
-            if outdoor.exists && outdoor.frame.intersects(app.frame) && outdoor.isHittable { break }
-            app.scrollViews["activity.launch.options"].swipeLeft()
-        }
-        XCTAssertTrue(outdoor.isHittable)
+        openLaunchSettings(in: app)
+        let outdoor = app.buttons["Outdoor"]
+        XCTAssertTrue(outdoor.waitForExistence(timeout: 5))
         outdoor.tap()
-        XCTAssertTrue(app.buttons["Indoor"].exists)
+        openLaunchSettings(in: app)
+        XCTAssertTrue(app.buttons["Indoor"].waitForExistence(timeout: 5))
+        app.tap()
         app.buttons["tab.start"].tap()
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 12))
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Finish activity"].waitForExistence(timeout: 5))
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["PostRunSaveEligibilityExplanation"].waitForExistence(timeout: 5)
                       || app.staticTexts["Record at least 5 minutes or 500 meters to save this activity."].exists)
         discardReview(app)
@@ -242,7 +244,7 @@ final class OutboundUITests: XCTestCase {
         app.buttons["Expand workout dashboard"].tap()
 
         let voice = app.switches["LiveVoiceGuide"]
-        let autoPause = app.switches["LiveAutoPause"]
+        XCTAssertFalse(app.switches["LiveAutoPause"].exists, "Motion auto-pause follows sport defaults without a live control")
         let goal = app.switches["LivePauseAtGoal"]
         revealInWorkoutPanel(voice, in: app)
         XCTAssertTrue(app.staticTexts["Workout options"].waitForExistence(timeout: 5), app.debugDescription)
@@ -251,39 +253,47 @@ final class OutboundUITests: XCTestCase {
         revealInWorkoutPanel(goal, in: app)
         XCTAssertTrue(goal.exists, app.debugDescription)
 
-        func toggle(_ control: XCUIElement, _ name: String) -> String {
+        func toggle(_ control: XCUIElement, _ name: String) throws -> String {
             revealInWorkoutPanel(control, in: app)
             let before = control.value as? String ?? ""
-            control.tap()
+            let candidates = nativeSwitches(for: control, in: app)
+            XCTAssertEqual(candidates.count, 1, "The labelled row must own exactly one actionable native switch")
+            let native = try XCTUnwrap(candidates.count == 1 ? candidates.first : nil)
+            // SwiftUI's composite switch can report a false native hit-test result.
+            // One enabled, owned switch inside the viewport plus the real value
+            // mutation below proves this physical tap reaches the live control.
+            native.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before), object: control)
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed,
                            "\(name) kept the value \(before)")
             return control.value as? String ?? ""
         }
-        let voiceValue = toggle(voice, "Voice Guide")
-        let pauseValue = toggle(autoPause, "Auto-pause when stopped")
-        let goalValue = toggle(goal, "Pause at goal")
+        let voiceValue = try toggle(voice, "Voice Guide")
+
+        let goalValue = try toggle(goal, "Pause at goal")
 
         let cheer = app.buttons["LiveCheerMeOn"]
         revealInWorkoutPanel(cheer, in: app)
-        cheer.tap()
+        let cheerBeforeCancel = cheer.label
+        cheer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.navigationBars["Cheer me on"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["They’ll see your precise location, pace, distance, and heart rate for this activity, and can send short voice cheers in the app."].exists)
         app.navigationBars["Cheer me on"].buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Cheer me on"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(cheer.label, cheerBeforeCancel, "Cancel must preserve the existing sharing state")
 
         app.buttons["Collapse workout dashboard"].tap()
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 5))
         app.buttons["Expand workout dashboard"].tap()
         revealInWorkoutPanel(voice, in: app)
         XCTAssertEqual(voice.value as? String, voiceValue)
-        XCTAssertEqual(autoPause.value as? String, pauseValue)
+
         XCTAssertEqual(goal.value as? String, goalValue)
         // Leave no synthetic active-session journal for another UI scenario.
         app.buttons["Collapse workout dashboard"].tap()
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Finish activity"].waitForExistence(timeout: 5))
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["Save activity"].waitForExistence(timeout: 5))
         discardReview(app)
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 5))
@@ -306,16 +316,16 @@ final class OutboundUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Show Camera"].exists)
         XCTAssertTrue(app.buttons["Recenter Map"].exists)
 
-        app.buttons["Pause activity"].tap()
+        app.activeRecordingControl("Pause activity").tap()
         XCTAssertTrue(app.buttons["Pause activity"].exists, "A brief touch must not pause the run")
         XCTAssertFalse(app.buttons["Resume activity"].exists)
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 5))
-        app.buttons["Resume activity"].tap()
+        app.activeRecordingControl("Resume activity").tap()
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 5))
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Finish activity"].waitForExistence(timeout: 5))
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
 
         XCTAssertTrue(app.buttons["Save activity"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["7.82"].exists)
@@ -355,21 +365,25 @@ final class OutboundUITests: XCTestCase {
         XCTAssertFalse(delete.exists)
         reveal(app.buttons["Save activity"], in: app)
         app.buttons["Save activity"].tap()
-        XCTAssertTrue(app.staticTexts["Saved 2"].waitForExistence(timeout: 5), "Only the remaining photos must reach onSave")
+        XCTAssertTrue(app.staticTexts["Saved 2 · effort persisted true"].waitForExistence(timeout: 5), "Only the remaining photos must reach onSave")
     }
 
     @MainActor
     func testDemoCaptureHarvestHalfMarathon() throws {
-        let app = launchDemoCaptureApp()
+        let fixture = try LoopPlannerFixture()
+        defer { fixture.stop() }
+        let app = launchDemoCaptureApp(baseURL: try fixture.start())
 
         let todayTab = app.buttons["tab.start"]
         XCTAssertTrue(todayTab.waitForExistence(timeout: 8))
+        selectLaunchSport("run", in: app)
+        selectLaunchMode("freestyle", in: app)
         XCTAssertTrue(app.staticTexts["Redmond Harvest Half Marathon"].waitForExistence(timeout: 8))
         pacedPause(6)
 
         todayTab.tap()
 
-        let pauseButton = app.buttons["Pause activity"]
+        let pauseButton = app.activeRecordingControl("Pause activity")
         XCTAssertTrue(pauseButton.waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Run Simulation"].waitForExistence(timeout: 5))
         pacedPause(3)
@@ -381,16 +395,18 @@ final class OutboundUITests: XCTestCase {
         advanceButton.tap()
         pacedPause(4)
 
-        pauseButton.press(forDuration: 1.1)
-        let resumeButton = app.buttons["Resume activity"]
+        let firstPause = app.activeRecordingControl("Pause activity")
+        firstPause.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.1)
+        let resumeButton = app.activeRecordingControl("Resume activity")
         XCTAssertTrue(resumeButton.waitForExistence(timeout: 5))
         pacedPause(2)
         resumeButton.tap()
         XCTAssertTrue(pauseButton.waitForExistence(timeout: 5))
         pacedPause(3)
 
-        pauseButton.press(forDuration: 1.1)
-        let finishButton = app.buttons["Finish activity"]
+        let secondPause = app.activeRecordingControl("Pause activity")
+        secondPause.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.1)
+        let finishButton = app.activeRecordingControl("Finish activity")
         XCTAssertTrue(finishButton.waitForExistence(timeout: 5))
         pacedPause(1)
         finishButton.tap()
@@ -410,14 +426,45 @@ final class OutboundUITests: XCTestCase {
     /// The expanded live dashboard scrolls its own content; a plain app swipe can land on the map.
     @MainActor
     private func revealInWorkoutPanel(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 8) {
-        for _ in 0..<maxSwipes {
-            if element.exists && element.isHittable { return }
-            let panel = app.scrollViews.firstMatch
-            if panel.exists && panel.isHittable {
-                panel.swipeUp(velocity: .slow)
-            } else {
-                app.swipeUp()
+        let panels = app.scrollViews.containing(element.elementType, identifier: element.identifier)
+        XCTAssertEqual(panels.count, 1, "The expanded dashboard owns one scroll view containing this control")
+        let panel = panels.element(boundBy: 0)
+        func ready() -> Bool {
+            guard element.exists else { return false }
+            if element.elementType == .button {
+                let frame = element.frame
+                return element.isEnabled && !frame.isEmpty
+                    && app.buttons.matching(identifier: element.identifier).count == 1
+                    && panel.frame.contains(frame) && app.frame.contains(frame)
             }
+            return element.isHittable || nativeSwitches(for: element, in: app).count == 1
+        }
+        for _ in 0..<maxSwipes {
+            if ready() { return }
+            if element.exists && element.frame.midY < panel.frame.minY {
+                panel.swipeDown(velocity: .slow)
+            } else {
+                panel.swipeUp(velocity: .slow)
+            }
+        }
+        XCTAssertTrue(ready(), app.debugDescription)
+    }
+
+    /// iOS versions expose the native switch as a child or peer of its labelled row.
+    @MainActor
+    private func nativeSwitches(for row: XCUIElement, in app: XCUIApplication) -> [XCUIElement] {
+        guard row.exists, row.elementType == .switch else { return [] }
+        let bounds = row.frame
+        let panels = app.scrollViews.containing(.switch, identifier: row.identifier)
+        guard panels.count == 1 else { return [] }
+        let viewport = panels.element(boundBy: 0).frame
+        return app.switches.allElementsBoundByIndex.filter { candidate in
+            let frame = candidate.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            return candidate.identifier != row.identifier && frame.width < bounds.width
+                && abs(frame.midY - bounds.midY) < 1
+                && bounds.contains(center) && viewport.contains(center) && app.frame.contains(center)
+                && candidate.isEnabled
         }
     }
 
@@ -427,9 +474,11 @@ final class OutboundUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchDemoCaptureApp() -> XCUIApplication {
+    private func launchDemoCaptureApp(baseURL: String) -> XCUIApplication {
         launchFixtureApp(extraArguments: [
             "-OutboundDemoCapture", "-OutboundSimulatedHarvestRun",
+            "-OutboundUITestPlannerCacheAccount", "demo-ui-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", baseURL,
             "-measurement_unit_system_v1", "metric", "-workout_reminders_enabled_v1", "NO",
         ])
     }

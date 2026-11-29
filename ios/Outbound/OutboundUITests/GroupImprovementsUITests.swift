@@ -74,7 +74,7 @@ final class GroupImprovementsUITests: XCTestCase {
         openGroup(app)
         XCTAssertFalse(app.buttons["Group settings"].exists)
         app.buttons["group.invite.members"].firstMatch.tap()
-        let connection = app.buttons["group.invite.connection.fixture-target"]
+        let connection = app.buttons.matching(identifier: "group.invite.connection.fixture-target").matching(NSPredicate(format: "label == %@", "Fixture Connection")).element(boundBy: 0)
         XCTAssertTrue(connection.waitForExistence(timeout: 10), app.debugDescription)
         connection.tap()
         app.buttons["group.invite.send"].tap()

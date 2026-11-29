@@ -1023,13 +1023,20 @@ final class ActivityStore: ObservableObject {
         }
     }
 
+#if DEBUG && targetEnvironment(simulator)
+    private var didSeedPhotoEditingFixtures = false
+#endif
+
     private func loadActivities() async {
         return await ActivityAccountBoundary.withAccount {
             defer { hasLoadedActivities = true }
 #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-OutboundUITestPhotoEditing") {
                 do {
-                    if !ProcessInfo.processInfo.arguments.contains("-OutboundUITestRestorePhotoEditing") {
+                    if !didSeedPhotoEditingFixtures, !ProcessInfo.processInfo.arguments.contains("-OutboundUITestRestorePhotoEditing") {
+                        // Bootstrap and account activation may load concurrently;
+                        // seed once before the first suspension, never after edits.
+                        didSeedPhotoEditingFixtures = true
                         for fixture in Self.uiTestActivityFixtures {
                             try await persistence.replaceOrInsert(fixture)
                         }

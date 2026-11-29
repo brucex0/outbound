@@ -103,6 +103,7 @@ Outbound has shipped publicly but with very few users. Do not spend implementati
 
 ## iOS Localization
 
+- Spanish-specific translation, localization, and validation are paused until Bruce explicitly re-enables them. Keep existing Spanish content and product support unchanged; exclude Spanish checks from default verification.
 - Whenever adding or changing iOS user-facing strings, make them localizable. Do not introduce hard-coded display text that bypasses the app's localization system.
 - Translate localized strings yourself; do not use word-for-word output from Google Translate or similar machine-translation tools. Translations must reflect the product context and be culturally appropriate, natural, and faithful to the intended meaning.
 

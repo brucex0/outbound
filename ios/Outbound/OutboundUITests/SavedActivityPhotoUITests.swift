@@ -172,9 +172,12 @@ final class SavedActivityPhotoUITests: XCTestCase {
             if app.buttons["Settings"].waitForExistence(timeout: 3) { break }
         }
         XCTAssertTrue(app.buttons["Settings"].exists, app.debugDescription)
-        let activity = app.staticTexts[title].firstMatch
+        openAllActivityHistory(in: app)
+        let activities = app.staticTexts.matching(identifier: title)
+        let activity = activities.element(boundBy: 0)
         reveal(activity, in: app)
-        activity.tap()
+        XCTAssertEqual(activities.count, 1, "The fixture activity has one history entry")
+        tapStableElement(activity, in: app)
         XCTAssertTrue(app.buttons["Edit activity"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
@@ -272,7 +275,7 @@ final class SavedActivityPhotoUITests: XCTestCase {
     @MainActor
     private func openPlainstrideAlbum(_ app: XCUIApplication) {
         let collections = app.buttons["Collections"]
-        XCTAssertTrue(collections.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(collections.waitForExistence(timeout: 20), app.debugDescription)
         collections.tap()
         let album = app.staticTexts["Plainstride"].firstMatch
         XCTAssertTrue(album.waitForExistence(timeout: 5), "Export must create the real Plainstride album.\n\(app.debugDescription)")

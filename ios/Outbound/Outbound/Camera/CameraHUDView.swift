@@ -781,6 +781,7 @@ struct SessionStatusCard: View {
                 // Camera and map share the detent, but keep local drag geometry.
                 panelDragHeight = nil
             }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("CameraDataOverlay")
     }
 
@@ -809,6 +810,7 @@ struct SessionStatusCard: View {
                         - (locationPermissionUnavailable ? permissionContentHeight + 8 : 0)))
                     .opacity(dashboardOpacity)
                     .allowsHitTesting(isExpanded && panelDragHeight == nil)
+                    .accessibilityElement(children: .contain)
                     .accessibilityHidden(!isExpanded || panelDragHeight != nil)
 
                 compactRow
@@ -824,6 +826,7 @@ struct SessionStatusCard: View {
                         setExpanded(true)
                     }
                     .allowsHitTesting(!isExpanded && panelDragHeight == nil)
+                    .accessibilityElement(children: .contain)
                     .accessibilityHidden(isExpanded || panelDragHeight != nil)
             }
         }

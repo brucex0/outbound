@@ -33,8 +33,14 @@ import Foundation
         attachedRoute = initialSelection
         savedDraft = CommunityRouteSelectionDraft(initialSelection: initialSelection)
         let account = ActivityAccountBoundary.current
+        var plannerLocation: any LoopPlanningLocationProvider = location ?? CoreLocationLoopProvider()
+#if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-OutboundUITestDeferredPlannerLocation") {
+            plannerLocation = DeferredFixtureLoopLocation(base: plannerLocation)
+        }
+#endif
         session = LoopPlanningSession(activity: activity, distanceM: distanceM, units: units,
-            repository: HTTPLoopPlanningRepository(personalRoutes: personalRoutes), placeSearch: MapKitLoopPlaceSearch(), location: location ?? CoreLocationLoopProvider(),
+            repository: HTTPLoopPlanningRepository(personalRoutes: personalRoutes), placeSearch: MapKitLoopPlaceSearch(), location: plannerLocation,
             cache: account.owner.hasPrefix("account:") ? DiskLoopPlanningCache.shared : nil, account: account,
             isCurrentAccount: { account == ActivityAccountBoundary.current })
         if let initialSelection { session.restoreSelection(initialSelection) }
@@ -57,3 +63,14 @@ import Foundation
     }
     func cancel() { session.cancel(); savedDraft.cancel(); sheet = nil }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+/// Keep the opening genuinely location-free until the fixture notification.
+/// The notification still uses the normal provider and setStart path.
+@MainActor private struct DeferredFixtureLoopLocation: LoopPlanningLocationProvider {
+    let base: any LoopPlanningLocationProvider
+    func cachedLocation() -> LoopPlanningCoordinate? { nil }
+    func locate() async throws -> LoopPlanningCoordinate { try await base.locate() }
+    func cancel() { base.cancel() }
+}
+#endif

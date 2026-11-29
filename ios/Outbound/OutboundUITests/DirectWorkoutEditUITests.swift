@@ -3,18 +3,25 @@ import XCTest
 /// Explicitly selected, isolated local-API UI verification. Never calls production.
 final class DirectWorkoutEditUITests: XCTestCase {
     override func setUp() { super.setUp(); continueAfterFailure = false }
-    private let base = "http://127.0.0.1:28481"
+    private let base: String = {
+        let value = ProcessInfo.processInfo.environment["OUTBOUND_DIRECT_EDIT_BASE_URL"] ?? "http://127.0.0.1:28481"
+        precondition(["http://127.0.0.1:28480", "http://127.0.0.1:28481"].contains(value), "Workout UI fixtures must stay on their isolated loopback ports")
+        return value
+    }()
+    private let fixtureAccount = "workout-ui-" + UUID().uuidString
 
     @MainActor
     func testDirectEditActualTodayFlow() async throws {
         try await control("reset")
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-measurement_unit_system_v1", "metric", "-outbound_theme_v1", "victoryGold", "-appearance_mode_v1", "light"])
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-measurement_unit_system_v1", "metric", "-outbound_theme_v1", "victoryGold", "-appearance_mode_v1", "light"])
         let change = app.buttons["todayDirectEdit"]
         XCTAssertTrue(change.waitForExistence(timeout: 30), app.debugDescription)
         change.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let target = app.textFields["todayEditTarget"]
         XCTAssertTrue(target.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(target.value as? String, "28:30")
+        XCTAssertTrue(app.staticTexts["todayEditGoal"].exists, "A protected multiphase goal remains static")
+        XCTAssertFalse(app.buttons["todayEditGoal"].exists, "Goal conversion must preserve the workout phases")
         capture("01-real-today-initial")
         target.tap()
         target.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "25:30")
@@ -43,6 +50,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
         capture("06-applied-today")
         app.terminate()
         app.launch()
+        selectLaunchSport("planned", in: app)
         XCTAssertTrue(change.waitForExistence(timeout: 30))
         change.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
@@ -75,24 +83,74 @@ final class DirectWorkoutEditUITests: XCTestCase {
         capture("08-use-closes-entire-flow")
         change.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
-        app.buttons["todayEditSkip"].tap()
-        app.buttons.matching(identifier: "Cancel").allElementsBoundByIndex.last!.tap()
-        XCTAssertTrue(target.exists)
-        app.buttons["todayEditSkip"].tap()
-        app.buttons.matching(identifier: "Skip today").allElementsBoundByIndex.last!.tap()
+        let targetBeforeCancel = target.value as? String
+        let evidenceBeforeCancel = try await fixtureJSON("/__fixture/evidence")
+        let editsBeforeCancel = try XCTUnwrap(evidenceBeforeCancel["edits"] as? [[String: Any]])
+        let requestsBeforeCancel = try XCTUnwrap(evidenceBeforeCancel["trace"] as? [[String: Any]])
+        let skipCountBefore = editsBeforeCancel.filter { $0["operation"] as? String == "skip" }.count
+        let skipRequestsBefore = requestsBeforeCancel.filter { $0["operation"] as? String == "skip" }.count
+        let editorSkip = app.buttons["todayEditSkip"]
+        let skipDialog = app.sheets["Skip today’s workout?"]
+        let skipActions = skipDialog.buttons.matching(identifier: "Skip today")
+        XCTContext.runActivity(named: "Cancel skip in the owned native confirmation") { _ in
+            tapStableElement(editorSkip, in: app)
+            XCTAssertTrue(skipDialog.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertEqual(skipActions.count, 1, skipDialog.debugDescription)
+            capture("08b-owned-skip-confirmation")
+            let cancels = skipDialog.buttons.matching(identifier: "Cancel")
+            XCTAssertLessThanOrEqual(cancels.count, 1)
+            if cancels.count == 1 {
+                cancels.element(boundBy: 0).tap()
+            } else {
+                // Native popovers omit the cancel-role action; tapping outside
+                // is their cancellation interaction. Never tap the editor's Cancel.
+                XCTAssertEqual(skipDialog.buttons.count, 1, skipDialog.debugDescription)
+                let point = CGPoint(x: editorSkip.frame.midX, y: editorSkip.frame.midY)
+                XCTAssertTrue(app.frame.contains(point))
+                XCTAssertFalse(skipDialog.frame.contains(point))
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+            }
+            let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (!skipDialog.exists || !skipActions.element(boundBy: 0).isHittable) && editorSkip.isHittable
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed, app.debugDescription)
+            XCTAssertTrue(target.exists)
+            XCTAssertEqual(target.value as? String, targetBeforeCancel)
+        }
+        let evidenceAfterCancel = try await fixtureJSON("/__fixture/evidence")
+        let editsAfterCancel = try XCTUnwrap(evidenceAfterCancel["edits"] as? [[String: Any]])
+        let requestsAfterCancel = try XCTUnwrap(evidenceAfterCancel["trace"] as? [[String: Any]])
+        XCTAssertEqual(editsAfterCancel.filter { $0["operation"] as? String == "skip" }.count, skipCountBefore)
+        XCTAssertEqual(requestsAfterCancel.filter { $0["operation"] as? String == "skip" }.count, skipRequestsBefore)
+        XCTContext.runActivity(named: "Confirm skip once in the owned native confirmation") { _ in
+            tapStableElement(editorSkip, in: app)
+            XCTAssertTrue(skipDialog.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertEqual(skipActions.count, 1, skipDialog.debugDescription)
+            skipActions.element(boundBy: 0).tap()
+        }
         XCTAssertTrue(change.waitForNonExistence(timeout: 15))
+        let confirmedEvidence = try await fixtureJSON("/__fixture/evidence")
+        let confirmedEdits = try XCTUnwrap(confirmedEvidence["edits"] as? [[String: Any]])
+        XCTAssertEqual(confirmedEdits.filter { $0["operation"] as? String == "skip" }.count, skipCountBefore + 1)
         capture("09-skip-confirmed")
     }
 
     @MainActor
     func testMissingCapabilitiesKeepLocalDraftEditable() async throws {
-        try await control("reset")
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-OutboundWorkoutEditMissingContextUITest", "-measurement_unit_system_v1", "metric"])
+        let proofURL = URL(fileURLWithPath: "/tmp/outbound-direct-edit-ui/missing-capabilities-proof.json")
+        if FileManager.default.fileExists(atPath: proofURL.path) { try FileManager.default.removeItem(at: proofURL) }
+        _ = try await fixtureJSON("/__fixture/reset", body: ["continuous": true])
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-OutboundWorkoutEditMissingContextUITest", "-measurement_unit_system_v1", "metric"])
         let change = app.buttons["todayDirectEdit"]
         XCTAssertTrue(change.waitForExistence(timeout: 30))
         change.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let target = app.textFields["todayEditTarget"]
         XCTAssertTrue(target.waitForExistence(timeout: 5))
+        let proof = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: proofURL)) as? [String: Any])
+        XCTAssertEqual(proof["fixtureAccount"] as? String, fixtureAccount)
+        for key in ["originalContextPresent", "presentedContextMissing", "frozenPayloadPreserved"] {
+            XCTAssertEqual(proof[key] as? Bool, true, key)
+        }
         XCTAssertTrue(target.isEnabled)
         XCTAssertTrue(app.buttons["todayEditGoal"].isEnabled)
         XCTAssertTrue(app.buttons["todayEditEffort"].isEnabled)
@@ -105,7 +163,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
         app.buttons["todayEditReason"].tap(); app.buttons["Other"].tap()
         XCTAssertEqual(target.value as? String, "4")
         capture("25-local-draft-without-capabilities")
-        // Goal drafting is local; the existing multi-phase fixture only authorizes time saves.
+        // Keep the original time goal for the following ambiguous-save retry exercise.
         app.buttons["todayEditGoal"].tap(); app.buttons["Time"].tap()
         target.tap(); target.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "25:30")
         app.buttons["Done"].firstMatch.tap()
@@ -149,8 +207,9 @@ final class DirectWorkoutEditUITests: XCTestCase {
 
     @MainActor
     func testNarrowLargestSpanishDark() async throws {
+        try XCTSkipIf(true, "Spanish validation is paused until Bruce explicitly re-enables it")
         try await control("reset")
-        let app = launchFixtureApp(extraArguments: [
+        let app = launchDirectEditApp(extraArguments: [
             "-OutboundAPIBaseURL", base + "/v1", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
             "-outbound_theme_v1", "neonPulse", "-appearance_mode_v1", "dark",
@@ -192,8 +251,9 @@ final class DirectWorkoutEditUITests: XCTestCase {
 
     @MainActor
     func testNarrowLargestCatalogDetailsUse() async throws {
+        try XCTSkipIf(true, "Spanish validation is paused until Bruce explicitly re-enables it")
         try await control("reset")
-        let app = launchFixtureApp(extraArguments: [
+        let app = launchDirectEditApp(extraArguments: [
             "-OutboundAPIBaseURL", base + "/v1", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
             "-outbound_theme_v1", "neonPulse", "-appearance_mode_v1", "dark",
@@ -217,7 +277,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
     @MainActor
     func testStaleEditorKeepsOriginalDraft() async throws {
         try await control("reset")
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1"])
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1"])
         let change = app.buttons["todayDirectEdit"]
         XCTAssertTrue(change.waitForExistence(timeout: 30))
         change.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -237,7 +297,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
     @MainActor
     func testExtremeInputAndReactiveThemes() async throws {
         try await control("reset")
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1"], overrideLaunchPreferences: false)
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1"], overrideLaunchPreferences: false)
         let change = app.buttons["todayDirectEdit"]
         XCTAssertTrue(change.waitForExistence(timeout: 30))
         change.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -280,7 +340,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
     @MainActor
     func testEditedWorkoutRecoveryKeepsPerformedRevision() async throws {
         try await control("reset")
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-OutboundWorkoutEditRecoveryUITest"])
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-OutboundWorkoutEditRecoveryUITest"])
         let change = app.buttons["todayDirectEdit"]
         XCTAssertTrue(change.waitForExistence(timeout: 30))
         change.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -296,17 +356,13 @@ final class DirectWorkoutEditUITests: XCTestCase {
         let performedID = try XCTUnwrap(primary["workoutEditId"] as? String)
         let performedRevision = try XCTUnwrap(primary["workoutRevision"] as? String)
         let plannedID = try XCTUnwrap(primary["plannedWorkoutId"] as? String)
-        let outdoor = app.buttons["Outdoor"]
-        if outdoor.exists {
-            let options = app.scrollViews["activity.launch.options"]
-            for _ in 0..<8 where !app.frame.contains(outdoor.frame) { options.swipeLeft() }
-            XCTAssertTrue(app.frame.contains(outdoor.frame))
-            outdoor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
+        openLaunchSettings(in: app)
+        if app.buttons["Outdoor"].exists { app.buttons["Outdoor"].tap() }
+        else { app.tap() }
         let start = app.buttons["tab.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let pause = app.buttons["Pause activity"]
+        let pause = app.activeRecordingControl("Pause activity")
         XCTAssertTrue(pause.waitForExistence(timeout: 25), app.debugDescription)
         pause.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 8))
@@ -324,7 +380,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
         app.launch(); dismissFixturePermissionAlerts(app)
         XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 20), app.debugDescription)
         capture("19-edited-recording-recovered")
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         let save = app.buttons["Save activity"]
         XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(save.isEnabled, "Synthetic canonical start supplies six minutes; production thresholds remain active")
@@ -373,7 +429,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
         let receipt = try XCTUnwrap(applied["receipt"] as? [String: Any])
         let path = "/tmp/outbound-direct-edit-ui/23-reminder-resolution.json"
         try? FileManager.default.removeItem(atPath: path)
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-OutboundWorkoutReminderUITest", plannedID])
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-OutboundWorkoutReminderUITest", plannedID, "-OutboundUITestDirectWorkoutAccount", fixtureAccount])
         for _ in 0..<60 where !FileManager.default.fileExists(atPath: path) { try await Task.sleep(for: .milliseconds(500)) }
         let proof = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
         let reference = try XCTUnwrap(proof["workoutReference"] as? [String: Any])
@@ -386,6 +442,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
         XCTAssertNotEqual(proof["title"] as? String, "Stale cached title")
         capture("23-canonical-reminder-launch")
         app.terminate()
+        try? FileManager.default.removeItem(atPath: "/tmp/outbound-direct-edit-ui/23-canonical-reminder-proof.json")
         try FileManager.default.copyItem(atPath: path, toPath: "/tmp/outbound-direct-edit-ui/23-canonical-reminder-proof.json")
         try FileManager.default.removeItem(atPath: path)
         app.launchArguments += ["-OutboundWorkoutReminderStaleUITest"]
@@ -393,6 +450,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
         for _ in 0..<60 where !FileManager.default.fileExists(atPath: path) { try await Task.sleep(for: .milliseconds(500)) }
         let stale = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
         XCTAssertEqual(stale["unavailable"] as? Bool, true)
+        selectLaunchSport("planned", in: app)
         XCTAssertTrue(app.buttons["todayDirectEdit"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Pause activity"].exists)
         capture("24-stale-reminder-returns-today")
@@ -401,7 +459,7 @@ final class DirectWorkoutEditUITests: XCTestCase {
     @MainActor
     func testFocusedKeyboardViewport() async throws {
         try await control("reset")
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-outbound_theme_v1", "victoryGold", "-appearance_mode_v1", "light"])
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-outbound_theme_v1", "victoryGold", "-appearance_mode_v1", "light"])
         let change = app.buttons["todayDirectEdit"]
         XCTAssertTrue(change.waitForExistence(timeout: 30))
         change.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -426,6 +484,16 @@ final class DirectWorkoutEditUITests: XCTestCase {
         XCTAssertLessThanOrEqual(apply.frame.maxY, limit + 1)
         done.tap()
         XCTAssertEqual(target.value as? String, "25:30")
+    }
+
+    @MainActor
+    private func launchDirectEditApp(extraArguments: [String], overrideLaunchPreferences: Bool = true) -> XCUIApplication {
+        let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+        let app = launchFixtureApp(extraArguments: extraArguments
+            + ["-OutboundUITestDirectWorkoutAccount", fixtureAccount, "-today_planned_workout_card_minimized_v1", "NO"]
+            + tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }, overrideLaunchPreferences: overrideLaunchPreferences)
+        selectLaunchSport("planned", in: app)
+        return app
     }
 
     private func control(_ action: String) async throws {

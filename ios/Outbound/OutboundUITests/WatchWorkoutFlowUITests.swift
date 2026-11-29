@@ -79,17 +79,13 @@ final class WatchWorkoutFlowUITests: XCTestCase {
 
     @MainActor
     private func launch(_ scenario: String) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-            "-OutboundUseMockMusic", "-OutboundDisableFirebase", "-OutboundSkipOnboarding",
-            "-OutboundUITestSeedData", "-OutboundUITestLive10K",
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundUITestLive10K",
             "-OutboundUITestWatchScenario", scenario,
-            "-new_user_onboarding_completed_v2.UI test session", "YES",
             "-measurement_unit_system_v1", "metric",
-        ]
-        app.launch()
+        ], resetRecording: false, overrideLaunchPreferences: false)
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 12))
+        _ = app.activeRecordingControl("Pause activity")
         XCTAssertTrue(app.staticTexts["WatchFlowProbe"].exists)
         return app
     }
@@ -105,13 +101,13 @@ final class WatchWorkoutFlowUITests: XCTestCase {
 
     @MainActor
     private func pauseResumeFinish(_ app: XCUIApplication) throws {
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 5))
-        app.buttons["Resume activity"].tap()
+        app.activeRecordingControl("Resume activity").tap()
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 5))
-        app.buttons["Pause activity"].press(forDuration: 1.1)
+        app.activeRecordingControl("Pause activity").press(forDuration: 1.1)
         XCTAssertTrue(app.buttons["Finish activity"].waitForExistence(timeout: 5))
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["Save activity"].waitForExistence(timeout: 8))
     }
 

@@ -74,8 +74,19 @@ final class AuthStore: ObservableObject {
         self.analyticsManager = analyticsManager
         if ProcessInfo.processInfo.arguments.contains("-OutboundDisableAuthentication") || ProcessInfo.processInfo.arguments.contains("-OutboundDisableFirebase") {
             #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("-OutboundUITestPlannerCacheAccount") {
-                Self.cachedUserID = "loop-cache-ui-fixture"
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("-OutboundUITestSeedData"),
+               let flag = ["-OutboundUITestPlannerCacheAccount", "-OutboundUITestDirectWorkoutAccount"].first(where: arguments.contains),
+               let index = arguments.firstIndex(of: flag) {
+                let requested = arguments.dropFirst(index + 1).first
+                let fallback = flag == "-OutboundUITestPlannerCacheAccount" ? "loop-cache-ui-fixture" : "fixture-edit-ui"
+                let fixtureID = requested.flatMap { $0.isEmpty || $0.hasPrefix("-") ? nil : $0 } ?? fallback
+                // Use one coherent synthetic identity for repository ownership,
+                // onboarding and account-scoped services such as reminders.
+                Self.cachedUserID = fixtureID
+                user = AuthenticatedUser(id: fixtureID, username: "ui_fixture", displayName: "UI test session",
+                    avatarUrl: nil, email: nil, onboardingCompleted: true, onboardingStatus: .completed,
+                    termsAcceptedVersion: PlainstrideLegal.currentTermsVersion)
             }
             #endif
             isAuthenticated = true

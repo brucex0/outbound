@@ -119,8 +119,8 @@ For a non-destructive compile-only backend check, use `npm run db:generate && np
 Run tests only when the user asks.
 
 ```sh
-xcodebuild -quiet -project ios/Outbound/Outbound.xcodeproj -scheme Outbound -destination 'platform=iOS Simulator,id=SIMULATOR_UUID' -parallel-testing-enabled NO OUTBOUND_APP_TEST_MODE=NO test
-xcodebuild -quiet -project ios/Outbound/Outbound.xcodeproj -scheme Outbound -destination 'id=90D55095-943A-416B-B91F-01EA17807713' -parallel-testing-enabled NO -only-testing:OutboundUITests test
+xcodebuild -quiet -project ios/Outbound/Outbound.xcodeproj -scheme Outbound -destination 'platform=iOS Simulator,id=SIMULATOR_UUID' -parallel-testing-enabled NO -only-testing:OutboundTests OUTBOUND_APP_TEST_MODE=NO test
+./scripts/run-app-tests.sh 'id=SIMULATOR_UUID'
 swift test
 ```
 
@@ -162,7 +162,7 @@ xcodebuild -quiet -jobs 2 \
 
 Unit mocks conform to the current service contracts; do not exclude test source files. `-only-testing` filters execution but still compiles the entire target. Use `OUTBOUND_APP_TEST_MODE=NO` for unit tests, including onboarding.
 
-The tests advance sensor/session timestamps synchronously and capture audio requests. They cover detector gates, 4→19/6→24/7→24/24→7 km/h recorder ramps at 1×/10×, recent target coaching, busy/stale queues, unavailable/failed playback, and both directions through the actual generated WAV files. Across EN/ES/ZH and both voices, every iOS fallback must have a matching recording; countdown lookup and rejection of unrelated sentences remain intact. An older cached manifest must not hide bundled warnings. Positive checks use the approved app bundle directly and prepare every cue with AVAudioPlayer. A separate unreviewed fixture verifies approval rejection. These checks do not establish physical audibility or listening QA. The simulation creates and clears a recovery journal inside its dedicated simulator and never saves/syncs an activity.
+The tests advance sensor/session timestamps synchronously and capture audio requests. They cover detector gates, 4→19/6→24/7→24/24→7 km/h recorder ramps at 1×/10×, recent target coaching, busy/stale queues, unavailable/failed playback, and both directions through the actual generated WAV files. Across English/Simplified Chinese and both voices, every iOS fallback must have a matching recording; countdown lookup and rejection of unrelated sentences remain intact. An older cached manifest must not hide bundled warnings. Positive checks use the approved app bundle directly and prepare every cue with AVAudioPlayer. A separate unreviewed fixture verifies approval rejection. These checks do not establish physical audibility or listening QA. The simulation creates and clears a recovery journal inside its dedicated simulator and never saves/syncs an activity.
 
 Check backend cue/locale/display mappings and fallback-plan integrity without network or AI calls:
 
@@ -175,14 +175,22 @@ node scripts/verify-live-coach-cues.mjs
 
 ### Complete App UI Regression Suite
 
-Run the complete deterministic app UI regression suite. It creates and removes a dedicated iPhone simulator unless an explicit simulator destination is supplied:
+Run the current non-Spanish app UI regression suite. It creates and removes a dedicated iPhone simulator unless an explicit simulator destination is supplied:
 
 ```sh
 ./scripts/run-app-tests.sh
 ./scripts/run-app-tests.sh 'id=SIMULATOR_UUID'
+./scripts/run-app-tests.sh 'platform=iOS Simulator,name=iPhone 17 Pro,OS=27.0'
+./scripts/run-app-tests.sh --prepare-only
 ```
 
-This suite covers the primary shell and navigation, seeded Social connections, requests, groups, notifications, group-run RSVP, Cheers, comments and activity sharing, activity history, Settings, recording and post-run lifecycle, a deterministic live 10K run with route and health metrics, and launch performance. It uses local UI-test authentication, deterministic in-memory fixtures, and skips onboarding; use `run-local-e2e.sh` separately for Firebase and server persona coverage. The runner executes the complete `OutboundUITests` target, including deterministic DEBUG harness and Watch transport scenarios. Seeded launches reset recording journals explicitly; recovery relaunches retain them. Live recording fixtures seed once per process so rebuilding the flow after save/discard cannot restart a synthetic session.
+The runner prepares the generated Prisma client and current backend build, then starts the isolated synthetic PostgreSQL/API fixture on loopback ports 28479–28481. It fails before setup if any port is occupied. It enables Social compilation, boots the selected simulator, maintains a fresh synthetic Bellevue GPS fix, uses a unique result/DerivedData directory, and cleans up its own fixture/GPS processes and created simulator. An explicitly supplied simulator is retained and its initial boot state is restored; the runner clears its injected GPS fix on exit. `--prepare-only` validates prerequisite startup and cleanup without building the app or running tests. Backend preparation compiles code; it does not run a backend suite or contact production data.
+
+Before actual testing, the runner removes only the project's installed UITestRunner so reused destinations load the new test binary; it preserves the Outbound app container. This reset is bounded and a failed installed-runner removal stops the run. `--prepare-only` leaves installed runners alone. Tests default to a three-minute allowance, capped at six minutes; the comprehensive three-mode goal-editor test explicitly gets five minutes without dropping its preset, draft, normalization or shared-toggle checks.
+
+The current scope is 59 UI methods, including four explicit English/Simplified-Chinese light/dark launch states. At Bruce's request, Spanish validation is paused: the two Spanish DirectWorkoutEdit methods are excluded, the launch test does not generate Spanish configurations, and the two unit audio datasets retain only English and Simplified Chinese. Existing Spanish product resources remain unchanged.
+
+Coverage includes the primary shell and navigation, seeded Social connections, requests, groups, notifications, group-run RSVP, Cheers, comments and activity sharing, complete activity history, Settings, recording and post-run lifecycle, a seeded live 10K run, planner presentation/cancellation, and launch performance. Fixtures use local authentication, loopback HTTP and real local persistence; planner location and park/address checks use CoreLocation and MapKit. The suite skips initial onboarding and checks opening/dismissing the reusable plan builder only; use `run-local-e2e.sh` separately for Firebase and server persona coverage. Seeded launches reset recording journals explicitly; recovery relaunches retain them. Live recording fixtures seed once per process so rebuilding the flow after save/discard cannot restart a synthetic session.
 
 Verified 2026-11-01 on a fresh iPhone 17 Pro / iOS 27.0 Simulator: all 31 maintained UI tests passed (36 executions including launch configurations), with zero failures or skips. This includes group recovery, photo editing/export/import/persistence, launch controls, and all six Watch transport fixtures. Physical shake-to-report, camera hardware, and paired-Watch behavior were not exercised.
 

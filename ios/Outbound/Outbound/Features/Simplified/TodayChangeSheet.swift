@@ -5,6 +5,36 @@ struct TodayWorkoutEditPresentation: Identifiable {
     let id = UUID()
     let baseline: ActivitySuggestionResponse?
     let displayedOverride: SessionIntent?
+
+    init(baseline: ActivitySuggestionResponse?, displayedOverride: SessionIntent?) {
+        var presented = baseline
+#if DEBUG && targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-OutboundUITestSeedData"),
+           arguments.contains("-OutboundUITestDirectWorkoutAccount"),
+           arguments.contains("-OutboundWorkoutEditMissingContextUITest") {
+            presented?.editContext = nil
+            var restored = presented
+            restored?.editContext = baseline?.editContext
+            let proof: [String: Any] = [
+                "fixtureAccount": UserDefaults.standard.string(forKey: "OutboundUITestDirectWorkoutAccount") ?? "",
+                "originalContextPresent": baseline?.editContext != nil,
+                "presentedContextMissing": presented?.editContext == nil,
+                "frozenPayloadPreserved": restored == baseline,
+            ]
+            do {
+                let directory = URL(fileURLWithPath: "/tmp/outbound-direct-edit-ui", isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try JSONSerialization.data(withJSONObject: proof, options: [.sortedKeys])
+                    .write(to: directory.appendingPathComponent("missing-capabilities-proof.json"), options: .atomic)
+            } catch {
+                ActivityDiagnosticLog.error(.sync, "operation=write_missing_capabilities_fixture_proof error=\(ActivityDiagnosticLog.errorCategory(error))")
+            }
+        }
+#endif
+        self.baseline = presented
+        self.displayedOverride = displayedOverride
+    }
 }
 
 struct TodayWorkoutChangeSelection {

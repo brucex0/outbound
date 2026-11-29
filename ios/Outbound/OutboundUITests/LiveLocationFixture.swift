@@ -177,7 +177,8 @@ final class LiveLocationFixture: @unchecked Sendable {
             "id": Self.sessionID, "activityEventId": Self.eventID, "status": status,
             "title": "Live location fixture", "sport": "run", "creatorUserId": "person-1",
             "currentUserId": "person-1", "startedAt": timestamp(-60, from: anchor), "expiresAt": timestamp(3_600, from: anchor),
-            "endedAt": NSNull(), "inviteToken": NSNull(), "inviteURL": NSNull(),
+            "endedAt": NSNull(), "activityEventKind": "scheduled",
+            "capabilities": ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": false], "inviteToken": NSNull(), "inviteURL": NSNull(),
             "participants": participants,
         ]
     }

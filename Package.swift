@@ -28,6 +28,7 @@ let package = Package(
                 "Core/ElevationGainCalculator.swift",
                 "Core/SessionFormatting.swift",
                 "Core/AppLanguage.swift",
+                "Core/PlanningCalendarContext.swift",
                 "Progress/ProgressStatsEngine.swift",
                 "Integrations/Import/ActivityFileParser.swift",
                 "Integrations/Import/ImportArchiveReader.swift",

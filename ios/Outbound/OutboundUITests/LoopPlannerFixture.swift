@@ -86,11 +86,12 @@ final class LoopPlannerFixture: @unchecked Sendable {
         if path == "/routes/generate", let start = body["start"] as? [String: Double],
            let latitude = start["latitude"], let longitude = start["longitude"], let distance = body["targetDistanceM"] as? Double {
             let radius = distance / (2 * Double.pi)
-            let candidates: [[String: Any]] = [1.0, -1.0].enumerated().map { index, direction in
+            let candidates: [[String: Any]] = [0.0, Double.pi, Double.pi / 2].enumerated().map { index, bearing in
                 let points: [[String: Double]] = (0...180).map { step in
                     let angle = Double(step) * 2 * Double.pi / 180
-                    return ["latitude": latitude + direction * radius * (cos(angle) - 1) / 111320,
-                            "longitude": longitude + radius * sin(angle) / (111320 * cos(latitude * Double.pi / 180))]
+                    let north = radius * (cos(angle) - 1), east = radius * sin(angle)
+                    return ["latitude": latitude + (north * cos(bearing) - east * sin(bearing)) / 111320,
+                            "longitude": longitude + (east * cos(bearing) + north * sin(bearing)) / (111320 * cos(latitude * Double.pi / 180))]
                 }
                 return ["id": "synthetic-loop-\(index)", "points": points, "distanceM": distance,
                         "deviationFraction": 0, "requestedStart": start, "snappedStart": start,

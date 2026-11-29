@@ -1,5 +1,9 @@
 # Localization
 
+## Current work policy
+
+Spanish-specific translation, localization and validation are paused at Bruce's request until he explicitly re-enables them. Keep existing Spanish assets and product support unchanged. Default regression commands exclude Spanish-specific UI methods and unit datasets; launch validation covers English and Simplified Chinese in light and dark appearance. Earlier Spanish evidence is historical and must not be described as a new check.
+
 Open this when adding or reviewing languages, user-facing copy, locale-aware formatting, translated backend content, speech, or App Intents.
 
 ## Scope

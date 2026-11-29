@@ -83,7 +83,8 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private static func group() -> [String: Any] {
         ["id": "ui-recovery-live", "activityEventId": "ui-recovery-event", "status": "active",
          "title": "Recovery group run", "sport": "run", "creatorUserId": "person-1", "currentUserId": "person-1",
-         "startedAt": timestamp(-60), "expiresAt": timestamp(3_600), "endedAt": NSNull(),
+         "startedAt": timestamp(-60), "expiresAt": timestamp(3_600), "endedAt": NSNull(), "activityEventKind": "scheduled",
+            "capabilities": ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": false],
          "inviteToken": NSNull(), "inviteURL": NSNull(),
          "participants": people.enumerated().map { index, person -> [String: Any] in
              ["id": "member-\(index + 1)", "userId": person["id"]!, "displayName": person["displayName"]!,

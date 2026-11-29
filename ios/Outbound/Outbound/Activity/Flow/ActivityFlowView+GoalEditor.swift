@@ -74,6 +74,7 @@ extension ActivityFlowView {
                     .submitLabel(.done)
                     .onSubmit { focusedCustomGoalKind = nil }
                     .accessibilityIdentifier("activity.goal.custom")
+                    .accessibilityLabel(model.setup.customGoalAlertTitle(for: kind))
                     .keyboardType(kind == .distance ? .decimalPad : .numberPad)
                     .font(.body.monospacedDigit().weight(.semibold))
                     .focused($focusedCustomGoalKind, equals: kind)

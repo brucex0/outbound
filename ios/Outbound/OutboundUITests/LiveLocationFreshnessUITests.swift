@@ -83,11 +83,11 @@ final class LiveLocationFreshnessUITests: XCTestCase {
         add(agedCapture)
 
         // The map page only exposes Finish once the session is paused.
-        let pause = app.buttons["Pause activity"]
+        let pause = app.activeRecordingControl("Pause activity")
         XCTAssertTrue(pause.waitForExistence(timeout: 10), app.debugDescription)
         pause.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 10), app.debugDescription)
-        let finish = app.buttons["Finish activity"].firstMatch
+        let finish = app.activeRecordingControl("Finish activity")
         XCTAssertTrue(finish.waitForExistence(timeout: 10), app.debugDescription)
         finish.tap()
         XCTAssertTrue(app.buttons["ClosePostRunSummaryButton"].waitForExistence(timeout: 15), app.debugDescription)

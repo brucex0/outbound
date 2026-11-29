@@ -27,7 +27,7 @@ final class GroupRecoveryUITests: XCTestCase {
         // Tap its visible bounds, then require the real recording controls.
         XCTAssertTrue(app.frame.contains(start.frame))
         start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let pause = app.buttons["Pause activity"]
+        let pause = app.activeRecordingControl("Pause activity")
         XCTAssertTrue(pause.waitForExistence(timeout: 20), app.debugDescription)
         pause.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 10))
@@ -40,7 +40,7 @@ final class GroupRecoveryUITests: XCTestCase {
             XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 10),
                           "Activation \(entry) must retain the paused recording: \(app.debugDescription)")
             XCTAssertFalse(app.buttons["Pause activity"].exists)
-            XCTAssertEqual(app.buttons.matching(identifier: "Finish activity").count, 1)
+            _ = app.activeRecordingControl("Finish activity")
             verifyGroupUI(in: app)
         }
 
@@ -60,7 +60,7 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 1,
                        "Recovery must reuse the original live group session")
         XCTAssertGreaterThanOrEqual(fixture.requestCount("GET /live/group-runs/ui-recovery-live"), 2)
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["ClosePostRunSummaryButton"].waitForExistence(timeout: 5))
         discardReview(app)
         // A second coordinator must not leave a recoverable copy after finishing.
@@ -91,11 +91,12 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertEqual(join.value as? String, "1")
         let share = app.switches["today.group.shareLocation"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches.matching(identifier: "today.group.shareLocation").count, 1)
         waitForSharing(true, switch: share)
         XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 1)
 
         // Explicit opt-out must survive reselecting Join and relaunching.
-        share.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        tapStableElement(share, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
         waitForSharing(false, switch: share)
         XCTAssertEqual(join.value as? String, "1")
         join.tap()
@@ -115,13 +116,15 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 1,
                        "Reselecting or relaunching must not reapply sharing after an explicit opt-out")
 
-        share.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        tapStableElement(share, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
         waitForSharing(true, switch: share)
         XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 2)
+        // This scenario verifies social sharing, independently of a blocked rest-day plan.
+        selectLaunchSport("run", in: app)
         let start = app.buttons["tab.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let pause = app.buttons["Pause activity"]
+        let pause = app.activeRecordingControl("Pause activity")
         XCTAssertTrue(pause.waitForExistence(timeout: 20), app.debugDescription)
         pause.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 10))
@@ -131,14 +134,14 @@ final class GroupRecoveryUITests: XCTestCase {
         panel.tap()
         let liveSwitch = app.switches["live.group.shareLocation"]
         XCTAssertTrue(liveSwitch.waitForExistence(timeout: 5))
-        liveSwitch.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        tapStableElement(liveSwitch, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
         let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: liveSwitch)
         XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed)
         XCTAssertEqual(app.buttons["live.group.participant.person-1"].value as? String, "Not sharing location")
         XCTAssertTrue((app.buttons["live.group.participant.person-2"].value as? String)?.hasPrefix("Sharing location") == true,
                       "Stopping my sharing must preserve the other attendee's status")
         panel.tap()
-        app.buttons["Finish activity"].tap()
+        app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["ClosePostRunSummaryButton"].waitForExistence(timeout: 10))
         discardReview(app)
         app.terminate()

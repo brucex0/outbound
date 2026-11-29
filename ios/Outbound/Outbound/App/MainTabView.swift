@@ -327,7 +327,9 @@ struct MainTabView: View {
               ProcessInfo.processInfo.arguments.contains("-OutboundWorkoutReminderUITest") else { return }
         do {
             let data = try intent.map { try JSONEncoder().encode(SessionWorkoutRecoverySnapshot($0)) } ?? Data("{\"unavailable\":true}".utf8)
-            try data.write(to: URL(fileURLWithPath: "/tmp/outbound-direct-edit-ui/23-reminder-resolution.json"))
+            let directory = URL(fileURLWithPath: "/tmp/outbound-direct-edit-ui", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appendingPathComponent("23-reminder-resolution.json"), options: .atomic)
         } catch {
             ActivityDiagnosticLog.error(.sync, "operation=write_synthetic_reminder_proof error=\(ActivityDiagnosticLog.errorCategory(error))")
         }
@@ -377,6 +379,14 @@ struct MainTabView: View {
         Binding(
             get: {
                 let isAppTestMode = (Bundle.main.object(forInfoDictionaryKey: "OutboundAppTestMode") as? String) == "YES"
+#if DEBUG && targetEnvironment(simulator)
+                let arguments = ProcessInfo.processInfo.arguments
+                if arguments.contains("-OutboundUITestSeedData"), arguments.contains("-OutboundUITestLaunchControls") {
+                    // Skip initial onboarding while allowing the real, explicitly
+                    // requested reusable plan builder in launch-control fixtures.
+                    return onboardingStore.isPresented
+                }
+#endif
                 return onboardingStore.isPresented && !isAppTestMode
             },
             set: { onboardingStore.isPresented = $0 }
