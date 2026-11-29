@@ -1,5 +1,13 @@
 package com.plainstride.outbound.feature.onboarding
 
+import com.plainstride.outbound.core.designsystem.EventDistanceInput
+import com.plainstride.outbound.core.designsystem.EventTargetInput
+import com.plainstride.outbound.core.designsystem.EnduranceContextInput
+import com.plainstride.outbound.core.designsystem.SessionLimitInput
+import com.plainstride.outbound.core.designsystem.WeekdayLimitsInput
+import com.plainstride.outbound.core.designsystem.R as FlexR
+import com.plainstride.outbound.core.model.eventClock
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +109,7 @@ fun OnboardingRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val unrealisticGoal = stringResource(R.string.planning_goal_timeline_unrealistic)
+    val dailyConflict = stringResource(FlexR.string.event_flex_daily_conflict)
     val running_schedule_conflict = stringResource(R.string.planning_running_schedule_conflict)
     val programme_timeline_conflict = stringResource(R.string.planning_programme_timeline_conflict)
     val programme_constraints_conflict = stringResource(R.string.planning_programme_constraints_conflict)
@@ -110,6 +119,7 @@ fun OnboardingRoute(
         viewModel.effects.collect {
             when (it) {
                 OnboardingEffect.Completed, OnboardingEffect.FailedOpen -> onComplete()
+                OnboardingEffect.DailyAvailabilityConflict -> { launch { snackbar.showSnackbar(dailyConflict, duration = SnackbarDuration.Long) } }
                 OnboardingEffect.RunningScheduleConflict -> { launch { snackbar.showSnackbar(running_schedule_conflict, duration = SnackbarDuration.Long) } }
                 OnboardingEffect.ProgrammeTimelineConflict -> { launch { snackbar.showSnackbar(programme_timeline_conflict, duration = SnackbarDuration.Long) } }
                 OnboardingEffect.ProgrammeConstraintsConflict -> { launch { snackbar.showSnackbar(programme_constraints_conflict, duration = SnackbarDuration.Long) } }
@@ -334,7 +344,7 @@ private fun ObjectiveStep(
         RunnerAnswer(draft.goalInputText ?: stringResource(draft.objective.label)) { reviseObjective() }
         val understood = if (draft.objective == PlanObjective.EventPreparation) {
             buildList {
-                add(if (draft.eventDistanceConfirmed) eventDistanceLabel(draft.eventDistanceMeters ?: 5_000.0) else stringResource(draft.objective.label))
+                add(if (draft.eventDistanceConfirmed) eventDistanceLabel(draft.eventDistanceMeters ?: 5_000.0, draft.measurementSystem == MeasurementSystem.Metric) else stringResource(draft.objective.label))
                 if (draft.eventDateConfirmed) draft.eventDate?.let { date ->
                     runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }.getOrNull()?.let(::add)
                 }
@@ -419,7 +429,7 @@ private fun BaselineStep(draft: OnboardingDraft, context: com.plainstride.outbou
     NumberControl(R.string.plan_builder_baseline_frequency, draft.recentSessionsPerWeek, 0, 6, 1) { value ->
         update { it.copy(recentSessionsPerWeek = value) }
     }
-    NumberControl(R.string.plan_builder_baseline_duration, draft.comfortableMinutes, 10, 120, 5) { value ->
+    NumberControl(R.string.plan_builder_baseline_duration, draft.comfortableMinutes, 10, 1440, 5) { value ->
         update { it.copy(comfortableMinutes = value) }
     }
     }
@@ -431,7 +441,7 @@ private fun WeekStep(draft: OnboardingDraft, update: ((OnboardingDraft) -> Onboa
     NumberControl(R.string.plan_builder_week_sessions, draft.sessionsPerWeek, 1, 6, 1) { value ->
         update { it.copy(sessionsPerWeek = value, preferredDays = it.preferredDays.take(value)) }
     }
-    NumberControl(R.string.plan_builder_race_cap, draft.availableMinutes, if (draft.shortRunSessions) 10 else 25, 120, 5) { value ->
+    SessionLimitInput(stringResource(FlexR.string.event_flex_usual_limit), draft.availableMinutes) { value ->
         update { it.copy(availableMinutes = value) }
     }
     PlanPreferences(draft, update)
@@ -456,6 +466,8 @@ private fun WeekStep(draft: OnboardingDraft, update: ((OnboardingDraft) -> Onboa
             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
+    WeekdayLimitsInput(draft.preferredDays, draft.availableMinutes, draft.weekdaySessionMinutes) { value -> update { it.copy(weekdaySessionMinutes = value) } }
+    if (!draft.validLimits()) Text(stringResource(FlexR.string.event_flex_invalid_limit), color = MaterialTheme.colorScheme.error)
     OutlinedTextField(
         draft.constraints, { value -> update { it.copy(constraints = value) } }, Modifier.fillMaxWidth(),
         label = { Text(stringResource(R.string.plan_builder_week_constraints)) }, minLines = 2,
@@ -522,7 +534,9 @@ private fun ReviewStep(draft: OnboardingDraft, update: ((OnboardingDraft) -> Onb
             "targetTime" -> R.string.plan_builder_event_intent_time
             else -> R.string.plan_builder_event_intent_finish
         }
-        SummaryCard(R.string.plan_builder_review_event, listOfNotNull(eventDistanceLabel(draft.eventDistanceMeters ?: 5_000.0), eventDate, resources.getString(eventIntent)).joinToString(" · "))
+        SummaryCard(R.string.plan_builder_review_event, listOfNotNull(eventDistanceLabel(draft.eventDistanceMeters ?: 5_000.0, draft.measurementSystem == MeasurementSystem.Metric), eventDate, resources.getString(eventIntent)).joinToString(" · "))
+        if (draft.eventIntent == "targetTime") Text(eventClock(draft.targetTimeSeconds ?: 0))
+        EnduranceContextInput(draft.enduranceDetails, draft.eventDistanceMeters ?: 0.0) { value -> update { it.withEnduranceDetails(value) } }
     } else {
         SummaryCard(R.string.plan_builder_review_horizon, stringResource(R.string.plan_builder_conversation_weeks, draft.reviewHorizonWeeks))
         draft.successSignal.trim().takeIf(String::isNotEmpty)?.let { SummaryCard(R.string.plan_builder_review_success, it) }
@@ -532,6 +546,7 @@ private fun ReviewStep(draft: OnboardingDraft, update: ((OnboardingDraft) -> Onb
         R.string.plan_builder_review_week,
         stringResource(R.string.plan_builder_review_week_value, draft.sessionsPerWeek, draft.availableMinutes),
     )
+    WeekdayLimitsInput(draft.preferredDays, draft.availableMinutes, draft.weekdaySessionMinutes) { value -> update { it.copy(weekdaySessionMinutes = value) } }
     PlanPreferences(draft, update)
 }
 
@@ -620,19 +635,24 @@ private fun WorkoutRow(workout: PlannedWorkout) {
 
 @Composable
 private fun EventFields(draft: OnboardingDraft, update: ((OnboardingDraft) -> OnboardingDraft) -> Unit, trackAnswerEdited: (String) -> Unit) {
+    EnduranceContextInput(draft.enduranceDetails, draft.eventDistanceMeters ?: 0.0) { value ->
+        trackAnswerEdited("event_intent")
+        update { it.withEnduranceDetails(value) }
+    }
     if (!draft.eventDistanceConfirmed) {
         CoachMessage(R.string.plan_builder_conversation_event_distance)
         Column(Modifier.padding(start = 48.dp)) {
             ChoiceGrid(
-                listOf(5_000.0, 10_000.0, 21_097.5, 42_195.0),
-                { eventDistanceLabel(it) },
+                if (draft.enduranceDetails.mode == "road") listOf(5_000.0, 10_000.0, 21_097.5, 42_195.0) else listOf(10_000.0, 25_000.0, 50_000.0, 100_000.0),
+                { distance -> if (draft.enduranceDetails.mode == "road" && distance == 21_097.5) stringResource(R.string.plan_builder_event_half) else if (draft.enduranceDetails.mode == "road" && distance == 42_195.0) stringResource(R.string.plan_builder_event_marathon) else eventDistanceLabel(distance) },
                 { false },
                 { Icons.Outlined.Flag },
-            ) { distance -> update { it.copy(eventDistanceMeters = distance, eventDistanceConfirmed = true) } }
+            ) { distance -> update { it.copy(eventDistanceMeters = distance, eventDistanceConfirmed = true, targetTimeConfirmed = false) } }
+            EventDistanceInput(draft.eventDistanceMeters, onChange = { value -> update { it.copy(eventDistanceMeters = value, eventDistanceConfirmed = false, targetTimeConfirmed = false) } }, onConfirm = { trackAnswerEdited("event_distance"); update { it.copy(eventDistanceConfirmed = true) } })
         }
         return
     }
-    RunnerAnswer(eventDistanceLabel(draft.eventDistanceMeters ?: 5_000.0)) {
+    RunnerAnswer(eventDistanceLabel(draft.eventDistanceMeters ?: 5_000.0, draft.measurementSystem == MeasurementSystem.Metric)) {
         trackAnswerEdited("event_distance")
         update { it.copy(eventDistanceConfirmed = false, targetTimeConfirmed = false) }
     }
@@ -678,15 +698,14 @@ private fun EventFields(draft: OnboardingDraft, update: ((OnboardingDraft) -> On
     if (draft.eventIntent == "targetTime") {
         if (!draft.targetTimeConfirmed) {
             CoachMessage(R.string.plan_builder_conversation_target_time)
-            NumberControl(R.string.plan_builder_event_target_minutes, (draft.targetTimeSeconds ?: defaultTargetTimeSeconds(draft.eventDistanceMeters)) / 60, 15, 720, 5) { value ->
-                update { it.copy(targetTimeSeconds = value * 60) }
-            }
+            EventTargetInput(draft.targetTimeSeconds, draft.eventDistanceMeters ?: 5000.0) { value -> update { it.copy(targetTimeSeconds = value, targetTimeConfirmed = false) } }
             Button(
-                onClick = { update { it.copy(targetTimeConfirmed = true) } },
+                onClick = { trackAnswerEdited("target_time"); update { it.copy(targetTimeConfirmed = true) } },
+                enabled = draft.targetTimeSeconds != null,
                 modifier = Modifier.fillMaxWidth().padding(start = 48.dp),
             ) { Text(stringResource(R.string.plan_builder_conversation_confirm_time)) }
         } else {
-            RunnerAnswer(stringResource(R.string.plan_builder_event_target_minutes, (draft.targetTimeSeconds ?: 3_600) / 60)) {
+            RunnerAnswer(eventClock(draft.targetTimeSeconds ?: 0)) {
                 trackAnswerEdited("target_time")
                 update { it.copy(targetTimeConfirmed = false) }
             }
@@ -722,12 +741,10 @@ private fun GenericGoalFields(draft: OnboardingDraft, update: ((OnboardingDraft)
     )
 }
 
-@Composable
-private fun eventDistanceLabel(distance: Double): String = when {
-    distance < 7_500 -> "5K"
-    distance < 15_000 -> "10K"
-    distance < 30_000 -> stringResource(R.string.plan_builder_event_half)
-    else -> stringResource(R.string.plan_builder_event_marathon)
+private fun eventDistanceLabel(distance: Double, metric: Boolean = true): String {
+    val value = distance / if (metric) 1000.0 else 1609.344
+    val formatted = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 4 }.format(value)
+    return "$formatted ${if (metric) "km" else "mi"}"
 }
 
 private fun defaultTargetTimeSeconds(distance: Double?): Int {
@@ -941,7 +958,9 @@ private fun primaryActionLabel(step: OnboardingStep) = when (step) {
     else -> R.string.onboarding_continue
 }
 
-private fun OnboardingDraft.canContinue(needsEmail: Boolean, context: com.plainstride.outbound.core.network.PlanIntakeContext?): Boolean = when (step) {
+private fun OnboardingDraft.validLimits() = availableMinutes in (if (shortRunSessions) 10 else 25)..1440 && weekdaySessionMinutes.values.all { it in (if (shortRunSessions) 10 else 25)..1440 }
+private fun OnboardingDraft.validEvent() = enduranceDetails.valid && eventDistanceMeters?.let { it.isFinite() && it > 0 && it <= 2000000 } == true && eventDistanceConfirmed && eventDateConfirmed && eventIntentConfirmed && (eventIntent != "targetTime" || targetTimeConfirmed && targetTimeSeconds != null)
+private fun OnboardingDraft.canContinue(needsEmail: Boolean, context: com.plainstride.outbound.core.network.PlanIntakeContext?): Boolean = (step !in listOf(OnboardingStep.Week, OnboardingStep.Review) || validLimits()) && (objective != PlanObjective.EventPreparation || step !in listOf(OnboardingStep.Objective, OnboardingStep.Review) || validEvent()) && when (step) {
     OnboardingStep.Identity -> displayName.isNotBlank() && username.trim().matches(Regex("[A-Za-z0-9_-]{3,30}")) &&
         (!needsEmail || email.matches(Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")))
     OnboardingStep.Objective -> objectiveConfirmed && if (objective == PlanObjective.EventPreparation) {

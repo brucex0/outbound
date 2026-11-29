@@ -323,6 +323,7 @@ private fun SignedInApp(
                     OnboardingEffect.IdentityUnavailable -> R.string.onboarding_identity_unavailable
                     OnboardingEffect.HealthUnavailable -> R.string.onboarding_health_unavailable
                     OnboardingEffect.ProfileUnavailable -> R.string.onboarding_save_unavailable
+                    OnboardingEffect.DailyAvailabilityConflict -> com.plainstride.outbound.core.designsystem.R.string.event_flex_daily_conflict
                     OnboardingEffect.RunningScheduleConflict -> OnboardingR.string.planning_running_schedule_conflict
                     OnboardingEffect.ProgrammeTimelineConflict -> OnboardingR.string.planning_programme_timeline_conflict
                     OnboardingEffect.ProgrammeConstraintsConflict -> OnboardingR.string.planning_programme_constraints_conflict
@@ -1689,6 +1690,7 @@ private fun SignedInApp(
                             OnboardingEffect.IdentityUnavailable -> R.string.onboarding_identity_unavailable
                             OnboardingEffect.HealthUnavailable -> R.string.onboarding_health_unavailable
                             OnboardingEffect.ProfileUnavailable -> R.string.onboarding_save_unavailable
+                            OnboardingEffect.DailyAvailabilityConflict -> com.plainstride.outbound.core.designsystem.R.string.event_flex_daily_conflict
                             OnboardingEffect.RunningScheduleConflict -> OnboardingR.string.planning_running_schedule_conflict
                             OnboardingEffect.ProgrammeTimelineConflict -> OnboardingR.string.planning_programme_timeline_conflict
                             OnboardingEffect.ProgrammeConstraintsConflict -> OnboardingR.string.planning_programme_constraints_conflict

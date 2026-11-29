@@ -93,6 +93,8 @@ data class OnboardingDraft(
     val comfortableMinutes: Int = 30,
     val sessionsPerWeek: Int = 3,
     val availableMinutes: Int = 30,
+    val weekdaySessionMinutes: Map<String, Int> = emptyMap(),
+    val enduranceDetails: com.plainstride.outbound.core.model.EnduranceContextDraft = com.plainstride.outbound.core.model.EnduranceContextDraft(),
     val shortRunSessions: Boolean = false,
     val optionalMobility: Boolean = false,
     val preferredDays: List<String> = emptyList(),
@@ -143,6 +145,8 @@ data class PlanBuilderInput(
     val constraints: String,
     val shortRunSessions: Boolean = false,
     val optionalMobility: Boolean = false,
+    val weekdaySessionMinutes: Map<String, Int> = emptyMap(),
+    val enduranceContext: com.plainstride.outbound.core.model.EnduranceContext? = null,
 )
 
 data class ImportedHealthProfile(
@@ -160,4 +164,13 @@ internal fun OnboardingDraft.requiredBodyProfileComplete(): Boolean {
     val rawWeight = weight.trim().replace(',', '.').toDoubleOrNull() ?: return false
     val kilograms = if (measurementSystem == MeasurementSystem.Metric) rawWeight else rawWeight * 0.45359237
     return age in 13..100 && kilograms in 25.0..350.0 && sexAtBirth != SexAtBirth.NotProvided
+}
+
+internal fun OnboardingDraft.withEnduranceDetails(value: com.plainstride.outbound.core.model.EnduranceContextDraft): OnboardingDraft {
+    val nextActivities = if (value.mode == enduranceDetails.mode) activities else activities.filter { it != PlanActivity.Run && it != PlanActivity.Walk } + when (value.mode) {
+        "hike" -> listOf(PlanActivity.Walk)
+        "runHike" -> listOf(PlanActivity.Run, PlanActivity.Walk)
+        else -> listOf(PlanActivity.Run)
+    }
+    return copy(enduranceDetails = value, activities = nextActivities)
 }

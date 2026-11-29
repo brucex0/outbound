@@ -25,6 +25,7 @@ sealed interface CachedResource<out T> {
 sealed interface TodayDataError {
     data object SignedOut : TodayDataError
     data object Offline : TodayDataError
+    data object DailyAvailabilityConflict : TodayDataError
     data object RunningScheduleConflict : TodayDataError
     data object ProgrammeTimelineConflict : TodayDataError
     data object ProgrammeConstraintsConflict : TodayDataError

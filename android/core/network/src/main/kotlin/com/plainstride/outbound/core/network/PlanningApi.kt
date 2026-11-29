@@ -49,16 +49,18 @@ data class CreateTrainingGoalRequest(
     // The goal API accepts these as absent, but rejects explicit null values.
     @EncodeDefault(EncodeDefault.Mode.NEVER) val primaryMotivation: PrimaryMotivation? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val preferredRunGoalType: RunGoalType? = null,
+    val weekdaySessionMinutes: Map<String, Int> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val enduranceContext: com.plainstride.outbound.core.model.EnduranceContext? = null,
     val constraints: Map<String, String>? = null,
 )
 
 @Serializable data class RunningBenchmarkUpdateRequest(val runningBenchmark: com.plainstride.outbound.core.model.RunningBenchmarkReport?)
 
-@Serializable data class RaceGoalUpdateRequest(val targetDate: String, val targetDistanceMeters: Double, val eventIntent: String, val targetTimeSeconds: Int? = null, val daysPerWeekTarget: Int, val maxSessionMinutes: Int, val shortRunSessions: Boolean, val optionalMobility: Boolean)
+@Serializable data class RaceGoalUpdateRequest(val targetDate: String, val targetDistanceMeters: Double, val eventIntent: String, val targetTimeSeconds: Int? = null, val daysPerWeekTarget: Int, val maxSessionMinutes: Int, val shortRunSessions: Boolean, val optionalMobility: Boolean, @EncodeDefault(EncodeDefault.Mode.NEVER) val weekdaySessionMinutes: Map<String, Int>? = null, @EncodeDefault(EncodeDefault.Mode.NEVER) val enduranceContext: com.plainstride.outbound.core.model.EnduranceContext? = null, @EncodeDefault(EncodeDefault.Mode.NEVER) val preferredDays: List<String>? = null)
 
 @Serializable data class PlanIntakeBodyProfile(val sexAtBirth:String?=null,val birthDate:String?=null,val heightCentimeters:Double?=null,val weightKilograms:Double?=null,val completeForPlanning:Boolean=false,val source:String="unknown")
 @Serializable data class PlanIntakeObservedBaseline(val source:String,val confidence:String,val windowDays:Int,val sessionCount:Int,val activeWeekCount:Int,val sessionsPerWeek:Int,val comfortableMinutes:Int?=null,val longestSessionMinutes:Int?=null,val latestActivityAt:String?=null,val activityMix:List<String> = emptyList())
-@Serializable data class PlanIntakePreviousSchedule(val source:String,val preferredDays:List<String>,val sessionsPerWeek:Int,val maxSessionMinutes:Int,val requiresConfirmation:Boolean)
+@Serializable data class PlanIntakePreviousSchedule(val source:String,val preferredDays:List<String>,val sessionsPerWeek:Int,val maxSessionMinutes:Int,val requiresConfirmation:Boolean,val weekdaySessionMinutes:Map<String,Int> = emptyMap())
 @Serializable data class PlanIntakeSuggestedSetup(val confidence:String,val activities:List<String> = emptyList(),val baselineContext:String="currentlyActive",val sessionsPerWeek:Int=3,val maxSessionMinutes:Int=30,val preferredDays:List<String> = emptyList(),val evidence:PlanIntakeSetupEvidence=PlanIntakeSetupEvidence())
 @Serializable data class PlanIntakeSetupEvidence(val sessionCount:Int=0,val activeWeekCount:Int=0)
 @Serializable data class PlanIntakeContext(val contractVersion:Int,val policyVersion:String,val contextVersion:String,val dataTier:String,val evidenceState:String,val questions:List<String>,val bodyProfile:PlanIntakeBodyProfile,val observedBaseline:PlanIntakeObservedBaseline?=null,val suggestedSetup:PlanIntakeSuggestedSetup?=null,val previousSchedule:PlanIntakePreviousSchedule?=null,val requiredBodyFields:List<String>)

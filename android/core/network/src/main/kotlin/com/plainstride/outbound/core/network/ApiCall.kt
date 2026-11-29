@@ -24,6 +24,7 @@ private fun Response<*>.toFailure(): ApiFailure {
         errorBody()?.string()?.let { PlainstrideJson.decodeFromString<ErrorEnvelope>(it).code }
     }.getOrNull()
     val code = when (wireCode) {
+        "daily_availability_conflict" -> ApiErrorCode.DailyAvailabilityConflict
         "running_schedule_conflict" -> ApiErrorCode.RunningScheduleConflict
         "programme_timeline_conflict" -> ApiErrorCode.ProgrammeTimelineConflict
         "programme_constraints_conflict" -> ApiErrorCode.ProgrammeConstraintsConflict

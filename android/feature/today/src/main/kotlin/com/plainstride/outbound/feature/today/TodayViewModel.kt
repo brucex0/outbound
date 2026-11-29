@@ -304,7 +304,7 @@ class TodayViewModel @Inject constructor(
                 },
                 onFailure = { error ->
                     val category = (error as? TodayRepositoryException)?.dataError
-                    if (category in setOf(TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict)) {
+                    if (category in setOf(TodayDataError.DailyAvailabilityConflict, TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict)) {
                         android.util.Log.i("Planning", "catalogue_activation_validation category=${category?.javaClass?.simpleName}")
                     } else android.util.Log.e("Planning", "catalogue_activation_failed category=${category?.javaClass?.simpleName ?: error.javaClass.simpleName}")
                     mutablePlanPicker.value = mutablePlanPicker.value.copy(replacing = false, error = true, constraintError = (error as? TodayRepositoryException)?.dataError)
@@ -449,7 +449,7 @@ class TodayViewModel @Inject constructor(
         val result = repository.updateRaceGoal(accountId, localeTag, goalId, request)
         mutationInFlight.value = false
         analytics.record(AnalyticsEvent("race_goal_updated", mapOf(AnalyticsProperty.Result to if (result.isSuccess) "success" else "failure", AnalyticsProperty.SelectionType to if (request.shortRunSessions) "short" else "standard")))
-        if ((result.exceptionOrNull() as? TodayRepositoryException)?.dataError in setOf(TodayDataError.GoalTimelineUnrealistic, TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict)) {
+        if ((result.exceptionOrNull() as? TodayRepositoryException)?.dataError in setOf(TodayDataError.DailyAvailabilityConflict, TodayDataError.GoalTimelineUnrealistic, TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict)) {
             android.util.Log.i("Planning", "race_goal_update_validation category=${(result.exceptionOrNull() as? TodayRepositoryException)?.dataError?.javaClass?.simpleName}")
             throw result.exceptionOrNull()!!
         }
@@ -467,7 +467,7 @@ class TodayViewModel @Inject constructor(
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to if (report == null) "running_benchmark_removed" else "running_benchmark_saved", AnalyticsProperty.Result to if (result.isSuccess) "success" else "failure")))
             val validationError = (result.exceptionOrNull() as? TodayRepositoryException)?.dataError
-            if (validationError in setOf(TodayDataError.RunningBenchmarkInvalid, TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict, TodayDataError.GoalTimelineUnrealistic)) {
+            if (validationError in setOf(TodayDataError.DailyAvailabilityConflict, TodayDataError.RunningBenchmarkInvalid, TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict, TodayDataError.GoalTimelineUnrealistic)) {
                 android.util.Log.i("Planning", "running_benchmark_validation category=${validationError?.javaClass?.simpleName}")
                 throw result.exceptionOrNull()!!
             }

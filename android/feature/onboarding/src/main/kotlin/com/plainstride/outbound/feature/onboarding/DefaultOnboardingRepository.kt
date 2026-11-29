@@ -97,6 +97,8 @@ class DefaultOnboardingRepository @Inject constructor(
                     preferredDays = input.preferredDays,
                     daysPerWeekTarget = input.sessionsPerWeek,
                     maxSessionMinutes = input.availableMinutes,
+                    weekdaySessionMinutes = input.weekdaySessionMinutes,
+                    enduranceContext = input.enduranceContext,
                     riskTolerance = if (input.baselineContext == PlanBaselineContext.ReturningAfterBreak) "conservative" else "balanced",
                     constraints = buildMap {
                         put("shortRunSessions", input.shortRunSessions.toString())

@@ -54,6 +54,7 @@ import java.util.UUID
         val apiError = error as? TodayRepositoryException
         Log.w("PlainstridePlanning", "plan_change operation=$operation category=$category status=${apiError?.httpStatus}")
         val message = when(apiError?.wireCode) {
+            "daily_availability_conflict" -> com.plainstride.outbound.core.designsystem.R.string.event_flex_daily_conflict
             "preview_stale", "preview_expired", "plan_changed", "undo_changed" -> R.string.plan_adjust_stale
             "invalid_move", "closed_day", "recovery_spacing", "event_boundary" -> R.string.plan_adjust_move_invalid
             "rebuild_unavailable" -> R.string.plan_adjust_rebuild_unavailable

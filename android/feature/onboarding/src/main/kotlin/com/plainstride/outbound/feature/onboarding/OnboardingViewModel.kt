@@ -45,6 +45,7 @@ sealed interface OnboardingEffect {
     data object IdentityUnavailable : OnboardingEffect
     data object HealthUnavailable : OnboardingEffect
     data object ProfileUnavailable : OnboardingEffect
+    data object DailyAvailabilityConflict : OnboardingEffect
     data object RunningScheduleConflict : OnboardingEffect
     data object ProgrammeTimelineConflict : OnboardingEffect
     data object ProgrammeConstraintsConflict : OnboardingEffect
@@ -71,6 +72,8 @@ class OnboardingViewModel @Inject constructor(
     fun update(transform: (OnboardingDraft) -> OnboardingDraft) {
         val draft = mutableState.value.draft ?: return
         val updated = transform(draft).normalized()
+        if (updated.availableMinutes != draft.availableMinutes || updated.weekdaySessionMinutes != draft.weekdaySessionMinutes) trackAnswerEdited("schedule")
+        if (updated.enduranceDetails != draft.enduranceDetails) trackAnswerEdited("event_intent")
         if (updated.shortRunSessions != draft.shortRunSessions) analytics.record(AnalyticsEvent("plan_intake_answer_edited", mapOf(AnalyticsProperty.SelectionType to "short_sessions", AnalyticsProperty.SourceType to "conversation")))
         if (updated.optionalMobility != draft.optionalMobility) analytics.record(AnalyticsEvent("plan_intake_answer_edited", mapOf(AnalyticsProperty.SelectionType to "optional_mobility", AnalyticsProperty.SourceType to "conversation")))
         mutableState.value = mutableState.value.copy(draft = updated)
@@ -297,7 +300,7 @@ class OnboardingViewModel @Inject constructor(
                         weight = profile.weightKilograms?.let { if (metric) it else it / 0.45359237 }?.displayValue().orEmpty(),
                         sexAtBirth = profile.sexAtBirth ?: SexAtBirth.NotProvided,
                         recentSessionsPerWeek = imported.recentSessionsPerWeek?.coerceIn(0, 6) ?: old.recentSessionsPerWeek,
-                        comfortableMinutes = imported.comfortableMinutes?.coerceIn(10, 120) ?: old.comfortableMinutes,
+                        comfortableMinutes = imported.comfortableMinutes?.coerceIn(10, 1440) ?: old.comfortableMinutes,
                     )
                     drafts.save(updated)
                     mutableState.value = mutableState.value.copy(
@@ -455,6 +458,7 @@ class OnboardingViewModel @Inject constructor(
                 trackCreation(draft, "failure", startedAt, it)
                 mutableEffects.emit(when ((it as? OnboardingDataException.Api)?.failure?.code) {
                     com.plainstride.outbound.core.network.ApiErrorCode.GoalTimelineUnrealistic -> OnboardingEffect.GoalTimelineUnrealistic
+                    com.plainstride.outbound.core.network.ApiErrorCode.DailyAvailabilityConflict -> OnboardingEffect.DailyAvailabilityConflict
                     com.plainstride.outbound.core.network.ApiErrorCode.RunningScheduleConflict -> OnboardingEffect.RunningScheduleConflict
                     com.plainstride.outbound.core.network.ApiErrorCode.ProgrammeTimelineConflict -> OnboardingEffect.ProgrammeTimelineConflict
                     com.plainstride.outbound.core.network.ApiErrorCode.ProgrammeConstraintsConflict -> OnboardingEffect.ProgrammeConstraintsConflict
@@ -519,7 +523,7 @@ class OnboardingViewModel @Inject constructor(
         objective, activities, eventDistanceMeters,
         eventDate ?: defaultEventDate(), eventIntent, targetTimeSeconds, reviewHorizonWeeks,
         successSignal, goalDescription, intakeContextVersion, baselineContext, recentSessionsPerWeek,
-        comfortableMinutes, sessionsPerWeek, availableMinutes, preferredDays, constraints, shortRunSessions, optionalMobility,
+        comfortableMinutes, sessionsPerWeek, availableMinutes, preferredDays, constraints, shortRunSessions, optionalMobility, weekdaySessionMinutes, enduranceDetails.value().takeIf { objective == PlanObjective.EventPreparation },
     )
 
     private fun OnboardingDraft.identityValid(needsEmail: Boolean): Boolean = displayName.isNotBlank() &&
@@ -529,9 +533,9 @@ class OnboardingViewModel @Inject constructor(
     private fun OnboardingDraft.normalized() = copy(
         activities = activities.distinct().ifEmpty { listOf(PlanActivity.Run) },
         recentSessionsPerWeek = recentSessionsPerWeek.coerceIn(0, 6),
-        comfortableMinutes = comfortableMinutes.coerceIn(10, 120),
+        comfortableMinutes = comfortableMinutes.coerceIn(10, 1440),
         sessionsPerWeek = sessionsPerWeek.coerceIn(1, 6),
-        availableMinutes = availableMinutes.coerceIn(if (shortRunSessions) 10 else 25, 120),
+        weekdaySessionMinutes = weekdaySessionMinutes.filterKeys { it in preferredDays.take(sessionsPerWeek.coerceIn(1, 6)) },
         preferredDays = preferredDays.distinct().take(sessionsPerWeek.coerceIn(1, 6)),
     )
 
@@ -589,12 +593,13 @@ private fun OnboardingDraft.withIntakeContext(context: PlanIntakeContext): Onboa
         weight = body.weightKilograms?.let { if (metric) it else it / 0.45359237 }?.formatInputValue() ?: weight,
         sexAtBirth = body.sexAtBirth?.let { runCatching { SexAtBirth.valueOf(it.replaceFirstChar(Char::uppercase)) }.getOrNull() } ?: sexAtBirth,
         recentSessionsPerWeek = if (observedBaselineConfirmed != false && baseline?.confidence == "high") baseline.sessionsPerWeek.coerceIn(0, 6) else recentSessionsPerWeek,
-        comfortableMinutes = if (observedBaselineConfirmed != false && baseline?.confidence == "high") baseline.comfortableMinutes?.coerceIn(10, 120) ?: comfortableMinutes else comfortableMinutes,
+        comfortableMinutes = if (observedBaselineConfirmed != false && baseline?.confidence == "high") baseline.comfortableMinutes?.coerceIn(10, 1440) ?: comfortableMinutes else comfortableMinutes,
         activities = suggestedActivities.ifEmpty { inferredActivities.ifEmpty { activities } },
         baselineContext = suggested?.baselineContext?.toPlanBaselineContext() ?: baselineContext,
         sessionsPerWeek = suggested?.sessionsPerWeek?.coerceIn(1, 6) ?: context.previousSchedule?.sessionsPerWeek ?: sessionsPerWeek,
-        availableMinutes = (suggested?.maxSessionMinutes ?: context.previousSchedule?.maxSessionMinutes ?: availableMinutes).coerceIn(if (shortRunSessions) 10 else 25, 120),
+        availableMinutes = (suggested?.maxSessionMinutes ?: context.previousSchedule?.maxSessionMinutes ?: availableMinutes).coerceIn(if (shortRunSessions) 10 else 25, 1440),
         preferredDays = suggested?.preferredDays ?: context.previousSchedule?.preferredDays ?: preferredDays,
+        weekdaySessionMinutes = if (suggested == null) context.previousSchedule?.weekdaySessionMinutes ?: weekdaySessionMinutes else emptyMap(),
     )
 }
 

@@ -303,6 +303,7 @@ class OfflineFirstTodayRepository @Inject constructor(
 }
 
 private fun ApiFailure.toTodayError(): TodayDataError = when (code) {
+    ApiErrorCode.DailyAvailabilityConflict -> TodayDataError.DailyAvailabilityConflict
     ApiErrorCode.RunningScheduleConflict -> TodayDataError.RunningScheduleConflict
     ApiErrorCode.ProgrammeTimelineConflict -> TodayDataError.ProgrammeTimelineConflict
     ApiErrorCode.ProgrammeConstraintsConflict -> TodayDataError.ProgrammeConstraintsConflict

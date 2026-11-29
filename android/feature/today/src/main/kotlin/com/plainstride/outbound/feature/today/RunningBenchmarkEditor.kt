@@ -92,7 +92,8 @@ internal fun RunningBenchmarkEditor(goal: TrainingGoal, onDismiss: () -> Unit, o
             catch (error: TodayRepositoryException) {
                 val message = when (error.dataError) {
                     TodayDataError.RunningBenchmarkInvalid -> R.string.benchmark_validation
-                    TodayDataError.RunningScheduleConflict -> R.string.planning_running_schedule_conflict
+                    TodayDataError.DailyAvailabilityConflict -> com.plainstride.outbound.core.designsystem.R.string.event_flex_daily_conflict
+                        TodayDataError.RunningScheduleConflict -> R.string.planning_running_schedule_conflict
                     TodayDataError.ProgrammeTimelineConflict -> R.string.planning_programme_timeline_conflict
                     TodayDataError.ProgrammeConstraintsConflict -> R.string.planning_programme_constraints_conflict
                     TodayDataError.GoalTimelineUnrealistic -> R.string.planning_goal_timeline_unrealistic

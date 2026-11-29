@@ -99,6 +99,8 @@ data class TrainingGoal(
     val preferredRunGoalType: RunGoalType? = null,
     val createdAt: String? = null,
     val currentRunningFitness: RunningBenchmarkFitness? = null,
+    val weekdaySessionMinutes: Map<String, Int> = emptyMap(),
+    val enduranceContext: EnduranceContext? = null,
     val constraints: PlanGoalConstraints? = null,
 )
 

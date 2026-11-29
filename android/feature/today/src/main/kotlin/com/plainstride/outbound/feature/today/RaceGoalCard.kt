@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.today
 
+import com.plainstride.outbound.core.designsystem.*
+import com.plainstride.outbound.core.designsystem.R as FlexR
+import com.plainstride.outbound.core.model.EnduranceContextDraft
 import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
@@ -9,6 +12,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import com.plainstride.outbound.core.network.PlainstrideJson
+import kotlinx.serialization.encodeToString
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -48,6 +54,7 @@ internal fun RaceGoalCard(state: PlanningState, units: MeasurementUnitSystem, on
                 Text(displayDate(date))
                 Text(stringResource(R.string.today_race_goal_countdown, ChronoUnit.DAYS.between(LocalDate.now(state.calendar?.zone() ?: java.time.ZoneId.systemDefault()), date).coerceAtLeast(0).toInt()))
             }
+            goal.enduranceContext?.mode?.let { mode -> Text(stringResource(when(mode) { "trail" -> FlexR.string.event_flex_trail; "hike" -> FlexR.string.event_flex_hike; "runHike" -> FlexR.string.event_flex_run_hike; else -> FlexR.string.event_flex_road })) }
             Text(if (goal.eventIntent == "targetTime") "${stringResource(R.string.today_race_goal_finish_time)}: ${clock(goal.targetTimeSeconds ?: 0)}" else stringResource(if (goal.eventIntent == "perform") R.string.today_race_goal_perform else R.string.today_race_goal_finish))
             goal.daysPerWeekTarget?.let { Text(stringResource(R.string.today_race_goal_days, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             val adjustmentKey = state.latestAdjustment?.message
@@ -69,26 +76,34 @@ internal fun RaceGoalCard(state: PlanningState, units: MeasurementUnitSystem, on
 private fun RaceGoalEditor(goal: TrainingGoal, onDismiss: () -> Unit, onSave: suspend (String, RaceGoalUpdateRequest) -> Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var distance by rememberSaveable(goal.id) { mutableStateOf(((goal.targetDistanceMeters ?: 10000.0) / 1000).toString()) }
+    var distance by rememberSaveable(goal.id) { mutableStateOf(goal.targetDistanceMeters ?: 10000.0 as Double?) }
     var dateText by rememberSaveable(goal.id) { mutableStateOf(goal.targetDate?.take(10) ?: LocalDate.now().toString()) }
     var intent by rememberSaveable(goal.id) { mutableStateOf(goal.eventIntent ?: "finish") }
-    var timeInput by rememberSaveable(goal.id) { mutableStateOf(clock(goal.targetTimeSeconds ?: 3600)) }
+    var targetTime by rememberSaveable(goal.id) { mutableStateOf(goal.targetTimeSeconds ?: 3600 as Int?) }
+    var contextDraft by rememberSaveable(goal.id, stateSaver = Saver<EnduranceContextDraft, String>(
+        save = { PlainstrideJson.encodeToString(it) }, restore = { PlainstrideJson.decodeFromString(it) },
+    )) { mutableStateOf(EnduranceContextDraft.from(goal.enduranceContext)) }
+    var limits by rememberSaveable(goal.id, stateSaver = Saver<Map<String, Int>, String>(
+        save = { PlainstrideJson.encodeToString(it) }, restore = { PlainstrideJson.decodeFromString(it) },
+    )) { mutableStateOf(goal.weekdaySessionMinutes) }
+    var selectedDays by rememberSaveable(goal.id, stateSaver = Saver<List<String>, String>(
+        save = { PlainstrideJson.encodeToString(it) }, restore = { PlainstrideJson.decodeFromString(it) },
+    )) { mutableStateOf(goal.preferredDays) }
     var days by rememberSaveable(goal.id) { mutableIntStateOf(goal.daysPerWeekTarget ?: 3) }
     var cap by rememberSaveable(goal.id) { mutableIntStateOf((goal.maxSessionMinutes ?: 30).coerceAtLeast(if (goal.shortRunSessions) 10 else 25)) }
     var short by rememberSaveable(goal.id) { mutableStateOf(goal.shortRunSessions) }
     var mobility by rememberSaveable(goal.id) { mutableStateOf(goal.optionalMobility) }
     var saving by remember { mutableStateOf(false) }
-    val distanceValue = distance.replace(',', '.').toDoubleOrNull()
+    val distanceValue = distance
     val date = goalDate(dateText)
-    val timeParts = timeInput.split(':').map { it.toIntOrNull() }
-    val targetTime = if (timeParts.size == 3 && timeParts.all { it != null } && timeParts[0]!! in 0..48 && timeParts[1]!! in 0..59 && timeParts[2]!! in 0..59) timeParts[0]!! * 3600 + timeParts[1]!! * 60 + timeParts[2]!! else null
-    val valid = (intent != "targetTime" || (targetTime != null && targetTime in 1..172800)) && distanceValue != null && distanceValue.isFinite() && distanceValue > 0 && distanceValue <= 500 && date != null && !date.isBefore(LocalDate.now())
+    val valid = contextDraft.valid && cap in (if (short) 10 else 25)..1440 && limits.values.all { it in (if (short) 10 else 25)..1440 } && (intent != "targetTime" || (targetTime != null && targetTime in 1..2592000)) && distanceValue != null && distanceValue.isFinite() && distanceValue > 0 && distanceValue <= 2000000 && date != null && !date.isBefore(LocalDate.now())
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(stringResource(R.string.today_race_goal_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = distance, onValueChange = { distance = it }, label = { Text(stringResource(R.string.today_race_goal_km)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), enabled = !saving)
+                EventDistanceInput(distance, onChange = { if (!saving) distance = it }, enabled = !saving)
+                EnduranceContextInput(contextDraft, distance ?: 0.0, enabled = !saving) { if (!saving) contextDraft = it }
                 OutlinedButton(onClick = {
                     val initial = date ?: LocalDate.now()
                     DatePickerDialog(context, { _, year, month, day -> dateText = LocalDate.of(year, month + 1, day).toString() }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply { datePicker.minDate = System.currentTimeMillis() - 86400000; show() }
@@ -97,9 +112,12 @@ private fun RaceGoalEditor(goal: TrainingGoal, onDismiss: () -> Unit, onSave: su
                 listOf("finish" to R.string.today_race_goal_finish, "perform" to R.string.today_race_goal_perform, "targetTime" to R.string.today_race_goal_target_time).forEach { (value, label) ->
                     FilterChip(selected = intent == value, onClick = { intent = value }, label = { Text(stringResource(label)) }, enabled = !saving)
                 }
-                if (intent == "targetTime") OutlinedTextField(value = timeInput, onValueChange = { timeInput = it }, label = { Text(stringResource(R.string.today_race_goal_finish_time_input)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), enabled = !saving)
-                GoalNumberControl(stringResource(R.string.today_race_goal_days, days), days, 1, 6, 1, !saving) { days = it }
-                GoalNumberControl(stringResource(R.string.today_race_goal_cap, cap), cap, if (short) 10 else 25, 180, 5, !saving) { cap = it }
+                if (intent == "targetTime") EventTargetInput(targetTime, distance ?: 0.0, enabled = !saving) { if (!saving) targetTime = it }
+                GoalNumberControl(stringResource(R.string.today_race_goal_days, days), days, 1, 6, 1, !saving) { days = it; selectedDays = selectedDays.take(it); limits = limits.filterKeys { day -> day in selectedDays } }
+                SessionLimitInput(stringResource(FlexR.string.event_flex_usual_limit), cap, enabled = !saving) { if (!saving) cap = it }
+                EventWeekdaysInput(days, selectedDays, enabled = !saving) { if (!saving) { selectedDays = it; limits = limits.filterKeys { day -> day in selectedDays } } }
+                WeekdayLimitsInput(selectedDays, cap, limits, enabled = !saving) { if (!saving) limits = it }
+                if (cap !in (if (short) 10 else 25)..1440 || limits.values.any { it !in (if (short) 10 else 25)..1440 }) Text(stringResource(FlexR.string.event_flex_invalid_limit), color = MaterialTheme.colorScheme.error)
                 Text(stringResource(R.string.today_race_goal_duration_detail), style = MaterialTheme.typography.bodySmall)
                 GoalToggle(stringResource(R.string.today_race_goal_short), short, !saving) { short = it; if (!it) cap = cap.coerceAtLeast(25) }
                 Text(stringResource(R.string.today_race_goal_short_detail), style = MaterialTheme.typography.bodySmall)
@@ -108,7 +126,8 @@ private fun RaceGoalEditor(goal: TrainingGoal, onDismiss: () -> Unit, onSave: su
             }
         },
         confirmButton = { TextButton(enabled = valid && !saving, onClick = {
-            val request = RaceGoalUpdateRequest(dateText, distanceValue!! * 1000, intent, targetTime?.takeIf { intent == "targetTime" }, days, cap, short, mobility)
+            if (saving) return@TextButton
+            val request = RaceGoalUpdateRequest(dateText, distanceValue!!, intent, targetTime?.takeIf { intent == "targetTime" }, days, cap, short, mobility, limits, contextDraft.value(), selectedDays)
             saving = true
             scope.launch {
                 try {
@@ -118,6 +137,7 @@ private fun RaceGoalEditor(goal: TrainingGoal, onDismiss: () -> Unit, onSave: su
                 } catch (error: TodayRepositoryException) {
                     val resource = when (error.dataError) {
                         TodayDataError.GoalTimelineUnrealistic -> R.string.planning_goal_timeline_unrealistic
+                        TodayDataError.DailyAvailabilityConflict -> com.plainstride.outbound.core.designsystem.R.string.event_flex_daily_conflict
                         TodayDataError.RunningScheduleConflict -> R.string.planning_running_schedule_conflict
                         TodayDataError.ProgrammeTimelineConflict -> R.string.planning_programme_timeline_conflict
                         TodayDataError.ProgrammeConstraintsConflict -> R.string.planning_programme_constraints_conflict
