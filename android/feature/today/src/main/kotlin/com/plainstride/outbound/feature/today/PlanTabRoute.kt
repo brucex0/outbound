@@ -18,14 +18,14 @@ fun PlanTabRoute(
     onOpenCompletedActivity: (String) -> Unit, onMessage: suspend (TodayMessage) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val picker by viewModel.planPicker.collectAsStateWithLifecycle()
+    val picker by viewModel.planTabPicker.collectAsStateWithLifecycle()
     val activities by viewModel.raceHistory.collectAsStateWithLifecycle()
     var adjusting by rememberSaveable(accountId) { mutableStateOf(false) }
     var eventEditor by rememberSaveable(accountId) { mutableStateOf(false) }
     LaunchedEffect(accountId, localeTag) { viewModel.configure(accountId, localeTag); viewModel.refresh() }
     LaunchedEffect(viewModel) { viewModel.messages.collect(onMessage) }
     LaunchedEffect(state.hasConfirmedNoPlan) {
-        if (state.hasConfirmedNoPlan && !picker.open) viewModel.openPlanPicker("plan_tab")
+        if (state.hasConfirmedNoPlan && !picker.open) viewModel.openPlanTabPicker("plan_tab")
     }
     LaunchedEffect(state.planningSnapshot?.plan?.id) {
         state.planningSnapshot?.plan?.let { viewModel.trackPlanDetailsOpened(state.planningSnapshot?.workouts?.size ?: 0, "plan_tab") }
@@ -37,7 +37,7 @@ fun PlanTabRoute(
             suggestion = (state.suggestion as? CachedResource.Available)?.value,
             suggestionStale = state.isStale, units = unitSystem,
             busy = state.mutationInFlight, stale = (state.planning as? CachedResource.Available)?.isStale == true,
-            onDismiss = {}, onChangePlan = { viewModel.openPlanPicker("plan_details_change") },
+            onDismiss = {}, onChangePlan = { viewModel.openPlanTabPicker("plan_details_change") },
             onEndPlan = viewModel::endPlan, onEndConfirmation = viewModel::trackEndPlanConfirmation,
             onRefresh = viewModel::refresh, onManualCompletion = viewModel::setManualCompletion,
             onCompletionCandidates = viewModel::completionCandidates,
@@ -56,8 +56,8 @@ fun PlanTabRoute(
         }
     } else if (state.hasConfirmedNoPlan) {
         PlanPickerDialog(picker = picker.copy(selected = null), embedded = true, hasActivePlan = false,
-            onDismiss = viewModel::closePlanPicker, onRetry = { viewModel.openPlanPicker("plan_tab") },
-            onSelect = viewModel::selectPlanRecommendation, onUse = viewModel::confirmPlanRecommendation,
+            onDismiss = viewModel::closePlanTabPicker, onRetry = { viewModel.openPlanTabPicker("plan_tab") },
+            onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
             onBuild = onBuildPlan)
     } else {
         PlanPage(title = stringResource(R.string.plan_details_title), asDialog = false, showsDismissButton = false, onDismiss = {}) {
@@ -67,11 +67,11 @@ fun PlanTabRoute(
         }
     }
     if (planning?.plan == null && state.hasConfirmedNoPlan && picker.selected != null) PlanPickerDialog(picker, hasActivePlan = false,
-        onDismiss = { viewModel.selectPlanRecommendation(null) }, onRetry = { viewModel.openPlanPicker("plan_tab") },
-        onSelect = viewModel::selectPlanRecommendation, onUse = viewModel::confirmPlanRecommendation,
+        onDismiss = { viewModel.selectPlanTabRecommendation(null) }, onRetry = { viewModel.openPlanTabPicker("plan_tab") },
+        onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
         onBuild = onBuildPlan)
     if (picker.open && planning?.plan != null) PlanPickerDialog(picker, hasActivePlan = true,
-        onDismiss = viewModel::closePlanPicker, onRetry = { viewModel.openPlanPicker("plan_details_change") },
-        onSelect = viewModel::selectPlanRecommendation, onUse = viewModel::confirmPlanRecommendation,
-        onBuild = { viewModel.closePlanPicker(); onBuildPlan() })
+        onDismiss = viewModel::closePlanTabPicker, onRetry = { viewModel.openPlanTabPicker("plan_details_change") },
+        onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
+        onBuild = { viewModel.closePlanTabPicker(); onBuildPlan() })
 }

@@ -875,7 +875,11 @@ private fun SignedInApp(
             start = contentPadding.calculateStartPadding(layoutDirection),
             top = contentPadding.calculateTopPadding(),
             end = contentPadding.calculateEndPadding(layoutDirection),
-            bottom = if (TopLevelDestination.entries.any { it.route == currentRoute }) {
+            // Plan is a bounded, scrolling page. Reserve the measured dock height;
+            // map-led tabs retain their intentional edge-to-edge floating overlay.
+            bottom = if (TopLevelDestination.entries.any { it.route == currentRoute } &&
+                currentRoute != TopLevelDestination.Plan.route
+            ) {
                 WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
             } else {
                 contentPadding.calculateBottomPadding()

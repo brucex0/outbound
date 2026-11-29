@@ -28,6 +28,12 @@ Open when adding a destination, changing a link/notification entry point, or inv
 - Route library screens only browse/select; they navigate to the shared detail page. Today retains its explicit selection mode. Successful bookmark/removal refreshes the source library; deletion returns to the real caller.
 - Safety/live and informational notification details resolve their route ID independently. Informational inbox snapshots use `inbox.detail/<id>/und`; live follower and Group-run snapshots remain bounded in memory, without adding persistent location storage. Viewing a Group-run does not replace another active participation, and its leave action addresses the viewed session. Group-run links render the session alone, without Safety settings as a host. These details carry their kind/ID in the back stack rather than shell selection variables. Warm/cold `group_run` links use the same live-group destination as inbox taps.
 
+## Plan Tab
+
+- The shell reserves Scaffold’s measured bottom-bar padding for Plan, including system-bar clearance. Embedded plan and recommendation pages scroll within this viewport; they never need a duplicated dock-height constant. Map-led tab overlays retain their existing layout.
+- The shell-scoped TodayViewModel shares canonical planning data, but owns separate recommendation presentation state for the embedded Plan tab and Today’s explicit More Plans dialog. Opening the Plan browser cannot set Today’s modal-open flag. Per-tab saveable scroll state and recommendation selection survive tab switches; explicit change-plan dialogs still return to their actual caller.
+- Manual checks: with no active plan, scroll the final Plan recommendation clear of the dock, switch to Today and back, and confirm Today has no unsolicited More Plans page. Repeat with an active plan; explicit Change plan, recommendation details, Done and system Back must retain their existing return behavior. Include gesture/three-button navigation, large fonts and a narrow screen.
+
 ## Stretch Entry
 
 - Today’s Stretch action opens `stretch?source=today` over the shell; standalone callers use the same route with `source=standalone`. No activity ID or saved recording is required. Back/close returns to its caller, and active playback uses the shared end confirmation.

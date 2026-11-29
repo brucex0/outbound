@@ -167,6 +167,10 @@ class TodayViewModel @Inject constructor(
     val weather = mutableWeather
     private val mutablePlanPicker = MutableStateFlow(PlanPickerUiState())
     val planPicker = mutablePlanPicker
+    // Embedded Plan browsing never opens Today’s contextual More Plans dialog.
+    private val mutablePlanTabPicker = MutableStateFlow(PlanPickerUiState())
+    val planTabPicker = mutablePlanTabPicker
+    private val recommendationLoads = mutableMapOf<MutableStateFlow<PlanPickerUiState>, kotlinx.coroutines.Job>()
 
     val raceHistory = accountScope.flatMapLatest { activities.observeAll(it.first) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -186,6 +190,8 @@ class TodayViewModel @Inject constructor(
 
     fun configure(accountId: String, localeTag: String) {
         if (accountScope.value == accountId to localeTag) return
+        closePlanPicker()
+        closePlanTabPicker()
         accountScope.value = accountId to localeTag
         refresh()
     }
@@ -202,16 +208,25 @@ class TodayViewModel @Inject constructor(
         sessionState.value = active to completedToday
     }
 
-    fun openPlanPicker(entrySource: String = "today_planned_card_change") {
-        mutablePlanPicker.value = PlanPickerUiState(open = true, loading = true)
+    fun openPlanPicker(entrySource: String = "today_planned_card_change") =
+        loadPlanRecommendations(mutablePlanPicker, entrySource)
+
+    fun openPlanTabPicker(entrySource: String = "plan_tab") =
+        loadPlanRecommendations(mutablePlanTabPicker, entrySource)
+
+    private fun loadPlanRecommendations(picker: MutableStateFlow<PlanPickerUiState>, entrySource: String) {
+        recommendationLoads.remove(picker)?.cancel()
+        picker.value = PlanPickerUiState(open = true, loading = true)
         analytics.record(AnalyticsEvent("planning_surface_opened", mapOf(
             AnalyticsProperty.SourceType to "plan_picker",
             AnalyticsProperty.EntrySource to entrySource,
         )))
-        viewModelScope.launch {
-            repository.planRecommendations().fold(
-                onSuccess = { response -> mutablePlanPicker.value = mutablePlanPicker.value.copy(loading = false, recommendations = response.recommendations) },
-                onFailure = { mutablePlanPicker.value = mutablePlanPicker.value.copy(loading = false, error = true, loadingError = true) },
+        recommendationLoads[picker] = viewModelScope.launch {
+            val result = repository.planRecommendations()
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            result.fold(
+                onSuccess = { response -> picker.value = picker.value.copy(loading = false, recommendations = response.recommendations) },
+                onFailure = { picker.value = picker.value.copy(loading = false, error = true, loadingError = true) },
             )
         }
     }
@@ -287,15 +302,27 @@ class TodayViewModel @Inject constructor(
         mutablePlanPicker.value = mutablePlanPicker.value.copy(selected = recommendation)
     }
 
-    fun confirmPlanRecommendation(recommendation: PlanRecommendation, replacing: Boolean) {
-        if (mutablePlanPicker.value.replacing) return
-        mutablePlanPicker.value = mutablePlanPicker.value.copy(replacing = true, error = false, loadingError = false, constraintError = null)
+    fun selectPlanTabRecommendation(recommendation: PlanRecommendation?) {
+        mutablePlanTabPicker.value = mutablePlanTabPicker.value.copy(selected = recommendation)
+    }
+
+    fun confirmPlanRecommendation(recommendation: PlanRecommendation, replacing: Boolean) =
+        activatePlanRecommendation(mutablePlanPicker, recommendation, replacing)
+
+    fun confirmPlanTabRecommendation(recommendation: PlanRecommendation, replacing: Boolean) =
+        activatePlanRecommendation(mutablePlanTabPicker, recommendation, replacing)
+
+    private fun activatePlanRecommendation(
+        picker: MutableStateFlow<PlanPickerUiState>, recommendation: PlanRecommendation, replacing: Boolean,
+    ) {
+        if (picker.value.replacing) return
+        picker.value = picker.value.copy(replacing = true, error = false, loadingError = false, constraintError = null)
         viewModelScope.launch {
             val result = repository.activatePlanRecommendation(accountScope.value.first, accountScope.value.second, recommendation)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             result.fold(
                 onSuccess = {
-                    mutablePlanPicker.value = PlanPickerUiState()
+                    picker.value = PlanPickerUiState()
                     refresh()
                     analytics.record(AnalyticsEvent("training_plan_recommendation_selected", mapOf(
                         AnalyticsProperty.Result to "success",
@@ -307,7 +334,7 @@ class TodayViewModel @Inject constructor(
                     if (category in setOf(TodayDataError.DailyAvailabilityConflict, TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict)) {
                         android.util.Log.i("Planning", "catalogue_activation_validation category=${category?.javaClass?.simpleName}")
                     } else android.util.Log.e("Planning", "catalogue_activation_failed category=${category?.javaClass?.simpleName ?: error.javaClass.simpleName}")
-                    mutablePlanPicker.value = mutablePlanPicker.value.copy(replacing = false, error = true, constraintError = (error as? TodayRepositoryException)?.dataError)
+                    picker.value = picker.value.copy(replacing = false, error = true, constraintError = (error as? TodayRepositoryException)?.dataError)
                     analytics.record(AnalyticsEvent("training_plan_recommendation_selected", mapOf(
                         AnalyticsProperty.Result to "failure",
                         AnalyticsProperty.SelectionType to if (replacing) "replace" else "new",
@@ -327,7 +354,13 @@ class TodayViewModel @Inject constructor(
     }
     fun trackPlanAdjustment(operation: String, result: String) = analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "plan_adjustment_$operation", AnalyticsProperty.Result to result)))
 
-    fun closePlanPicker() { mutablePlanPicker.value = PlanPickerUiState() }
+    fun closePlanPicker() = closePlanRecommendations(mutablePlanPicker)
+    fun closePlanTabPicker() = closePlanRecommendations(mutablePlanTabPicker)
+
+    private fun closePlanRecommendations(picker: MutableStateFlow<PlanPickerUiState>) {
+        recommendationLoads.remove(picker)?.cancel()
+        picker.value = PlanPickerUiState()
+    }
 
     fun refresh() {
         if (refreshing.value) return
