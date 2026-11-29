@@ -1636,7 +1636,7 @@ private fun CompactSessionDashboard(
     finishEnabled: Boolean,
     actionColor: Color,
 ) {
-    Column {
+    Column(Modifier.padding(bottom = 12.dp)) {
         DashboardGrabber(false) { onExpand() }
         CompactWorkoutPhase(snapshot, configuration, unitSystem)
         Row(
@@ -1656,11 +1656,11 @@ private fun CompactSessionDashboard(
                 )
             }
             if (configuration.companionType != null) {
-                Text(
-                    stringResource(R.string.recording_companion_accessibility),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                Icon(
+                    imageVector = PlainstrideIcons.Dog,
+                    contentDescription = stringResource(R.string.recording_companion_accessibility),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp).size(20.dp),
                 )
             }
             if (snapshot.status == RecordingStatus.PAUSED) FilledIconButton(
@@ -1699,10 +1699,11 @@ private fun ExpandedSessionDashboard(
         ) {
             Box(Modifier.size(8.dp).background(if (paused) finishColor else actionColor, CircleShape))
             if (configuration.companionType != null) {
-                Text(
-                    stringResource(R.string.recording_companion_accessibility),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                Icon(
+                    imageVector = PlainstrideIcons.Dog,
+                    contentDescription = stringResource(R.string.recording_companion_accessibility),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
                 )
             }
             Column(Modifier.weight(1f)) {

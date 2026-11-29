@@ -18,6 +18,34 @@ object PlainstrideIcons {
     val Routes: ImageVector get() = Icons.Outlined.Map
     val RoutePath: ImageVector get() = Icons.Outlined.Route
 
+    // Authored side-profile dog silhouette; callers supply the companion's localized name.
+    val Dog: ImageVector by lazy {
+        ImageVector.Builder("Dog", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(4f, 11f)
+                curveTo(2f, 10f, 1f, 8f, 1f, 6f)
+                lineTo(3f, 6f)
+                curveTo(3f, 8f, 4f, 9f, 6f, 9f)
+                lineTo(13f, 9f)
+                lineTo(16f, 5f)
+                lineTo(16f, 2f)
+                lineTo(19f, 4f)
+                lineTo(20f, 7f)
+                lineTo(23f, 8f)
+                lineTo(23f, 11f)
+                lineTo(19f, 12f)
+                lineTo(19f, 21f)
+                lineTo(16f, 21f)
+                lineTo(15f, 15f)
+                lineTo(9f, 15f)
+                lineTo(7f, 21f)
+                lineTo(4f, 21f)
+                lineTo(4f, 11f)
+                close()
+            }
+        }.build()
+    }
+
     // Authored Android vector: two overlapping palms with impact rays. This is an
     // invitation to receive encouragement; heart reactions and microphone recording
     // deliberately retain their own symbols. No SF Symbols artwork is embedded.
