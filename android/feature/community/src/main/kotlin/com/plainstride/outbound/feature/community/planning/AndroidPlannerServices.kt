@@ -47,6 +47,32 @@ class AndroidPlannerServices @Inject constructor(
         event(if (candidates.isNotEmpty()) "cache_hit" else if (expired) "cache_expired" else "cache_miss", request.activity)
         return rankPlannerCandidates(candidates, request)
     }
+    override suspend fun restoredSuggestions(
+        accountId: String, selected: PlannerCandidate, targetDistanceM: Double,
+        hybridEnabled: Boolean, enrichmentEnabled: Boolean,
+    ): RestoredPlannerSuggestions? = withContext(Dispatchers.Default) {
+        if (selected.source != PlannerSource.GENERATED) return@withContext null
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        // Adoption prefixes generated IDs; the suggestion retains the provider's original ID.
+        val entry = cache.entries(accountId, SUGGESTIONS).firstOrNull {
+            it.cacheKey.removePrefix("generated:") == selected.id.removePrefix("generated:")
+        } ?: return@withContext null
+        val value = try { PlainstrideJson.decodeFromString<PlannerSuggestion>(entry.payloadJson) }
+        catch (error: Exception) { Log.w("PlainstridePlanner", "suggestion_cache operation=restore category=invalid_payload"); return@withContext null }
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        if (value.policy != "hybrid-repetition-utility-v5" || System.currentTimeMillis() - value.createdAt !in 0 until SEVEN_DAYS ||
+            value.candidate.source != PlannerSource.GENERATED || value.candidate.activity != selected.activity ||
+            value.candidate.id.removePrefix("generated:") != selected.id.removePrefix("generated:") ||
+            value.candidate.points != selected.points || !value.candidate.requestedStart.valid ||
+            value.enrichmentEnabled != enrichmentEnabled || value.shape !in setOf("loop", "outback_allowed") ||
+            (!hybridEnabled && value.shape != "loop")) return@withContext null
+        val request = PlannerRequest(value.candidate.requestedStart, value.waypoints, targetDistanceM,
+            selected.activity, value.lessClimbing, 0, value.shape, enrichmentEnabled = enrichmentEnabled)
+        if (!matchesPlannerIntent(value.candidate, request)) return@withContext null
+        val candidates = cachedSuggestions(accountId, request)
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        RestoredPlannerSuggestions(request, candidates)
+    }
     override suspend fun saveSuggestions(accountId: String, request: PlannerRequest, candidates: List<PlannerCandidate>) {
         val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
         val now = System.currentTimeMillis()

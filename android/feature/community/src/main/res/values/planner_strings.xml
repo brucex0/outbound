@@ -57,7 +57,7 @@
     <string name="planner_my_routes">My routes</string>
     <string name="planner_no_saved">No saved routes for this activity yet.</string>
     <string name="planner_cancel">Cancel</string>
-    <string name="planner_more">More</string>
+    <string name="planner_more">More routes</string>
     <string name="planner_previous">Previous route</string>
     <string name="planner_next">Next route</string>
     <string name="planner_position">%1$d of %2$d</string>

@@ -21,7 +21,9 @@ data class PlannerRequest(val start: PlannerCoordinate, val waypoints: List<Plan
 /** Private attachment target, independent of candidate geometry length and workout goals. */
 @Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate, val reverse: Boolean = false, val plannerTargetDistanceM: Double? = null)
 data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false, val providerAttempted: Boolean = true, val generatedCandidates: List<PlannerCandidate> = candidates.filter { it.source == PlannerSource.GENERATED }, val rateLimited: Boolean = false)
+data class RestoredPlannerSuggestions(val request: PlannerRequest, val candidates: List<PlannerCandidate>)
 interface PlannerServices {
+    suspend fun restoredSuggestions(accountId: String, selected: PlannerCandidate, targetDistanceM: Double, hybridEnabled: Boolean, enrichmentEnabled: Boolean): RestoredPlannerSuggestions? = null
     suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> = emptyList()
     suspend fun saveSuggestions(accountId: String, request: PlannerRequest, candidates: List<PlannerCandidate>) {}
     suspend fun nearbyPlaces(start: PlannerCoordinate): List<PlannerPlace> = emptyList()

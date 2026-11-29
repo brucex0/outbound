@@ -57,7 +57,7 @@
     <string name="planner_my_routes">我的路线</string>
     <string name="planner_no_saved">此运动暂无已保存的路线。</string>
     <string name="planner_cancel">取消</string>
-    <string name="planner_more">更多</string>
+    <string name="planner_more">更多路线</string>
     <string name="planner_previous">上一条路线</string>
     <string name="planner_next">下一条路线</string>
     <string name="planner_position">第 %1$d 条，共 %2$d 条</string>

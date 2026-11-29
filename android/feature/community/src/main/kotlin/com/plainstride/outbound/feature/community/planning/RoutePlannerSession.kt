@@ -24,6 +24,7 @@ class RoutePlannerSession(
     private val accountId: String, activity: PlannerActivity, initialDistanceM: Double?,
     private val services: PlannerServices, private val scope: CoroutineScope, initialAccepted: AcceptedPlannerRoute? = null,
 ) {
+    private val initialReverse = initialAccepted?.reverse == true
     private val restoredCanonical = initialAccepted?.takeIf { it.accountId == accountId }?.candidate?.takeIf { it.points.size >= 2 && it.points.all { point -> point.valid } }
     private val restored = restoredCanonical?.let { if (initialAccepted?.reverse == true) it.copy(points = it.points.reversed(), elevationGainM = it.elevationLossM, elevationLossM = it.elevationGainM) else it }
     private val restoredTarget = initialAccepted?.plannerTargetDistanceM?.takeIf { restored != null && it.isFinite() && it in 1000.0..50000.0 }
@@ -43,11 +44,16 @@ class RoutePlannerSession(
         services.event("opened", activity)
         if (restored != null) services.event("restored", activity, restored.source)
         if (restoredTarget != null) services.event("distance_restored", activity)
+        val restoreRevision = revision
         scope.launch {
             try {
                 val hybrid = services.hybridEnabled(accountId)
                 val enriched = services.enrichmentEnabled(accountId)
                 if (current) {
+                    if (restoredCanonical?.source == PlannerSource.GENERATED && valid(restoreRevision)) {
+                        restoreSuggestions(restoreRevision, hybrid, enriched)
+                    }
+                    if (!current) return@launch
                     mutable.value = state.value.copy(hybridEnabled = hybrid, enrichmentEnabled = enriched, capabilitiesReady = true)
                     services.event(if (enriched) "enrichment_enabled" else "provider_only", activity)
                 }
@@ -56,6 +62,34 @@ class RoutePlannerSession(
                 diagnostic("capabilities", error)
                 if (current) mutable.value = state.value.copy(capabilitiesReady = true)
             }
+        }
+    }
+    /** Restore only a fresh cache context; never generate or re-adopt on reopen. */
+    private suspend fun restoreSuggestions(token: Long, hybrid: Boolean, enriched: Boolean) {
+        val selected = restoredCanonical ?: return
+        val target = state.value.targetDistanceM ?: run { event("selected_only"); return }
+        try {
+            val context = services.restoredSuggestions(accountId, selected, target, hybrid, enriched)
+            if (!valid(token)) return
+            if (context == null) { event("selected_only"); return }
+            val request = context.request
+            val alternatives = withContext(Dispatchers.Default) {
+                rankPlannerCandidates(context.candidates.filter {
+                    it.id.removePrefix("generated:") != selected.id.removePrefix("generated:") &&
+                        !sameCorridor(it.points, selected.points)
+                }, request).take(2)
+            }
+            if (!valid(token)) return
+            mutable.value = state.value.copy(
+                start = PlannerPlace(request.start), waypoints = request.waypoints.map { PlannerPlace(it) },
+                lessClimbing = request.lessClimbing, shape = request.shape,
+                candidates = listOfNotNull(restored) + alternatives,
+            )
+            event(if (alternatives.isEmpty()) "selected_only" else "alternatives_restored")
+        } catch (error: CancellationException) { throw error }
+        catch (error: Exception) {
+            diagnostic("cache_restore", error)
+            if (valid(token)) { event("cache_error"); event("selected_only") }
         }
     }
     private fun invalidate(): Long { job?.cancel(); return ++revision }
@@ -205,7 +239,7 @@ class RoutePlannerSession(
             nearbyTrails = emptyList(), loadingTrails = false, completed = true, resultsCurrent = true, explicitPreview = true, reverse = false, nextPageToken = null, continuationExhausted = true)
         event("trail_adopted")
     }
-    fun select(candidate: PlannerCandidate?) { if (!state.value.accepting) { mutable.value = state.value.copy(selected = candidate); event("browsed") } }
+    fun select(candidate: PlannerCandidate?) { if (!state.value.accepting) { mutable.value = state.value.copy(selected = candidate, reverse = state.value.explicitPreview && candidate?.id == restored?.id && initialReverse); event("browsed") } }
     fun consumeMessage() { mutable.value = state.value.copy(message = null) }
     fun canUse(candidate: PlannerCandidate): Boolean {
         val value = state.value
