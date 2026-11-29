@@ -1,5 +1,12 @@
 package com.plainstride.outbound.feature.today
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import com.plainstride.outbound.core.network.PublicPlanCatalogResponse
+import com.plainstride.outbound.core.network.canonicalPlanCatalogLocale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -109,6 +116,42 @@ class OfflineFirstTodayRepository @Inject constructor(
     }
 
     override suspend fun createGoal(accountId: String, localeTag: String, request: CreateTrainingGoalRequest) = planningMutation(accountId, localeTag) { apiCall { api.createGoal(it, request) } }
+    override fun observePublicPlanCatalog(accountId: String, localeTag: String): Flow<CachedResource<PublicPlanCatalogResponse>> {
+        val locale = canonicalPlanCatalogLocale(localeTag)
+        return cache.observe(accountId, PUBLIC_PLAN_CATALOG, DEFAULT_KEY, locale).map { entity ->
+            if (entity == null) return@map CachedResource.Loading
+            try {
+                val value = PlainstrideJson.decodeFromString(PublicPlanCatalogResponse.serializer(), entity.payloadJson)
+                require(value.validCatalog(locale))
+                CachedResource.Available(value, entity.expiresAtEpochMs?.let { it <= System.currentTimeMillis() } == true, entity.updatedAtEpochMs)
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                android.util.Log.w("PlainstridePlanning", "public_catalog_cache_decode_failed category=${error.javaClass.simpleName}")
+                CachedResource.Failed(TodayDataError.InvalidServerResponse)
+            }
+        }.flowOn(Dispatchers.IO)
+    }
+
+    override suspend fun refreshPublicPlanCatalog(accountId: String, localeTag: String): TodayDataError? = withContext(Dispatchers.IO) {
+        val owner = reads.context(accountId) ?: return@withContext TodayDataError.SignedOut
+        val locale = canonicalPlanCatalogLocale(localeTag)
+        val result = authenticatedOwned(owner) { apiCall { api.publicPlanCatalog(it, locale) } }
+        coroutineContext.ensureActive()
+        result.fold(onSuccess = { response ->
+            if (!response.validCatalog(locale)) {
+                android.util.Log.w("PlainstridePlanning", "public_catalog_refresh_failed category=invalid_contract")
+                TodayDataError.InvalidServerResponse
+            } else {
+                persist(accountId, locale, PUBLIC_PLAN_CATALOG, response, PublicPlanCatalogResponse.serializer(), ONE_DAY, owner)
+                null
+            }
+        }, onFailure = { error ->
+            val failure = error as? TodayRepositoryException
+            android.util.Log.w("PlainstridePlanning", "public_catalog_refresh_failed status=${failure?.httpStatus ?: 0} category=${failure?.dataError?.javaClass?.simpleName ?: error.javaClass.simpleName}")
+            failure?.dataError ?: TodayDataError.InvalidServerResponse
+        })
+    }
+
     override suspend fun planRecommendations(): Result<PlanRecommendationsResponse> = authenticated { apiCall { api.recommendations(it) } }
     override suspend fun activatePlanRecommendation(accountId: String, localeTag: String, recommendation: PlanRecommendation): Result<PlanningState> {
         val request = runCatching { recommendation.activationGoalRequest() }.getOrElse { return Result.failure(it) }
@@ -295,6 +338,7 @@ class OfflineFirstTodayRepository @Inject constructor(
         const val SUGGESTION = "planning.suggestion"
         const val PERSONALIZATION = "personalization.snapshot"
         const val READINESS_QUEUE = "personalization.readiness_queue"
+        const val PUBLIC_PLAN_CATALOG = "planning.public_catalog.v1"
         const val CATALOG = "planning.standalone_catalog"
         const val TRAINING_PROFILE = "training.profile.current"
         const val FIVE_MINUTES = 5 * 60 * 1_000L
@@ -302,7 +346,7 @@ class OfflineFirstTodayRepository @Inject constructor(
     }
 }
 
-private fun ApiFailure.toTodayError(): TodayDataError = when (code) {
+private fun ApiFailure.toTodayError(): TodayDataError = if (wireCode == "plan_catalog_refresh_required") TodayDataError.CatalogRefreshRequired else when (code) {
     ApiErrorCode.DailyAvailabilityConflict -> TodayDataError.DailyAvailabilityConflict
     ApiErrorCode.RunningScheduleConflict -> TodayDataError.RunningScheduleConflict
     ApiErrorCode.ProgrammeTimelineConflict -> TodayDataError.ProgrammeTimelineConflict
@@ -319,3 +363,8 @@ private fun ApiFailure.toTodayError(): TodayDataError = when (code) {
     ApiErrorCode.ServerUnavailable -> TodayDataError.ServerUnavailable
     ApiErrorCode.Cancelled, ApiErrorCode.Unknown -> TodayDataError.Unexpected(requestId)
 }
+
+private fun PublicPlanCatalogResponse.validCatalog(expectedLocale: String): Boolean =
+    contractVersion == 1 && locale == expectedLocale && catalogVersion.isNotEmpty() && tuningPolicy.isNotEmpty() &&
+        recommendations.map { it.template["id"]?.jsonPrimitive?.contentOrNull }.let { ids -> ids.none { it.isNullOrEmpty() } && ids.distinct().size == ids.size } &&
+        recommendations.all { it.id.isNotEmpty() && it.selectionSource == com.plainstride.outbound.core.network.PlanRecommendationSelectionSource.PublicCatalog && it.catalogVersion == catalogVersion && it.sessionsPerWeek > 0 && it.durationWeeks > 0 }

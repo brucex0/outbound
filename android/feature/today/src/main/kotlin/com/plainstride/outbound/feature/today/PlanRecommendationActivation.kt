@@ -41,6 +41,7 @@ fun PlanRecommendation.activationGoalRequest(today: LocalDate = LocalDate.now())
             put("candidateID", id)
             put("templateID", template["id"]?.jsonPrimitive?.contentOrNull ?: "")
             selectionSource?.let { put("selectionSource", it.wireValue) }
+            catalogVersion?.let { put("catalogVersion", it) }
         },
     )
 }

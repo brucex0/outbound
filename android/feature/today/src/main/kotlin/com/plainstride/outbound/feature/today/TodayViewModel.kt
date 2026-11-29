@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.today
 
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -129,6 +132,7 @@ data class TodayUiState(
 data class PlanPickerUiState(
     val open: Boolean = false,
     val loading: Boolean = false,
+    val isEmbeddedBrowse: Boolean = false,
     val recommendations: List<PlanRecommendation> = emptyList(),
     val selected: PlanRecommendation? = null,
     val replacing: Boolean = false,
@@ -153,7 +157,6 @@ class TodayViewModel @Inject constructor(
     private val analytics: ProductAnalytics,
     private val weatherPolicy: TodayWeatherPolicy,
     private val activities: ActivityRepository,
-    private val builtinPlans: BuiltinPlanCatalog,
     private val musicProvider: com.plainstride.outbound.core.music.MusicProvider,
 ) : ViewModel() {
     // A single encrypted session is active at a time; account bootstrap can later provide the
@@ -218,25 +221,49 @@ class TodayViewModel @Inject constructor(
 
     private fun loadPlanRecommendations(picker: MutableStateFlow<PlanPickerUiState>, entrySource: String) {
         recommendationLoads.remove(picker)?.cancel()
-        picker.value = picker.value.copy(open = true, loading = true, error = false, loadingError = false)
+        picker.value = picker.value.copy(open = true, loading = true, isEmbeddedBrowse = entrySource == "plan_tab", error = false, loadingError = false, selected = null, constraintError = null)
         analytics.record(AnalyticsEvent("planning_surface_opened", mapOf(
             AnalyticsProperty.SourceType to "plan_picker",
             AnalyticsProperty.EntrySource to entrySource,
         )))
         recommendationLoads[picker] = viewModelScope.launch {
             val scope = accountScope.value
-            combine(activities.observeAll(scope.first), repository.observePlanning(scope.first, scope.second)) { history, resource ->
-                val planning = when (resource) {
-                    is CachedResource.Available -> resource.value
-                    is CachedResource.Failed -> resource.cachedValue
-                    CachedResource.Loading -> null
+            kotlinx.coroutines.coroutineScope {
+                launch {
+                    val failure = try { repository.refreshPublicPlanCatalog(scope.first, scope.second) }
+                    catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        android.util.Log.e("Planning", "public_catalog_load_failed category=${error.javaClass.simpleName}")
+                        TodayDataError.InvalidServerResponse
+                    }
+                    ensureActive()
+                    if (accountScope.value != scope) return@launch
+                    picker.value = picker.value.copy(loading = false, error = failure != null, loadingError = failure != null)
+                    analytics.record(AnalyticsEvent("feature_exposed", mapOf(
+                        AnalyticsProperty.Feature to "public_plan_catalog",
+                        AnalyticsProperty.Result to if (failure == null) "refreshed" else "failed",
+                    )))
                 }
-                builtinPlans.options(history, planning, scope.second)
-            }.catch { error ->
-                android.util.Log.e("Planning", "builtin_catalog_load_failed category=${error.javaClass.simpleName}")
-                picker.value = picker.value.copy(loading = false, error = true, loadingError = true)
-            }.collect { options ->
-                picker.value = picker.value.copy(loading = false, recommendations = options)
+                combine(repository.observePublicPlanCatalog(scope.first, scope.second), repository.observePlanning(scope.first, scope.second)) { resource, planningResource ->
+                    val planning = when (planningResource) {
+                        is CachedResource.Available -> planningResource.value
+                        is CachedResource.Failed -> planningResource.cachedValue
+                        CachedResource.Loading -> null
+                    }
+                    resource to planning?.takeIf { it.plan != null }?.goal?.constraints?.templateID
+                }.catch { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    android.util.Log.e("Planning", "public_catalog_observe_failed category=${error.javaClass.simpleName}")
+                    if (accountScope.value == scope) picker.value = picker.value.copy(loading = false, error = true, loadingError = true)
+                }.collect { (resource, activeTemplateId) ->
+                    ensureActive()
+                    if (accountScope.value != scope) return@collect
+                    when (resource) {
+                        is CachedResource.Available -> picker.value = picker.value.copy(recommendations = resource.value.recommendations.filter { it.template["id"]?.jsonPrimitive?.contentOrNull != activeTemplateId })
+                        is CachedResource.Failed -> picker.value = picker.value.copy(error = true, loadingError = true)
+                        CachedResource.Loading -> Unit
+                    }
+                }
             }
         }
     }
@@ -325,32 +352,45 @@ class TodayViewModel @Inject constructor(
     private fun activatePlanRecommendation(
         picker: MutableStateFlow<PlanPickerUiState>, recommendation: PlanRecommendation, replacing: Boolean,
     ) {
-        if (picker.value.replacing) return
+        if (picker.value.replacing || !mutationInFlight.compareAndSet(false, true)) return
         picker.value = picker.value.copy(replacing = true, error = false, loadingError = false, constraintError = null)
+        val scope = accountScope.value
         viewModelScope.launch {
-            val result = repository.activatePlanRecommendation(accountScope.value.first, accountScope.value.second, recommendation)
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            result.fold(
-                onSuccess = {
-                    picker.value = PlanPickerUiState()
-                    refresh()
-                    analytics.record(AnalyticsEvent("training_plan_recommendation_selected", mapOf(
-                        AnalyticsProperty.Result to "success",
-                        AnalyticsProperty.SelectionType to if (replacing) "replace" else "new",
-                    )))
-                },
-                onFailure = { error ->
-                    val category = (error as? TodayRepositoryException)?.dataError
-                    if (category in setOf(TodayDataError.DailyAvailabilityConflict, TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict)) {
-                        android.util.Log.i("Planning", "catalogue_activation_validation category=${category?.javaClass?.simpleName}")
-                    } else android.util.Log.e("Planning", "catalogue_activation_failed category=${category?.javaClass?.simpleName ?: error.javaClass.simpleName}")
-                    picker.value = picker.value.copy(replacing = false, error = true, constraintError = (error as? TodayRepositoryException)?.dataError)
-                    analytics.record(AnalyticsEvent("training_plan_recommendation_selected", mapOf(
-                        AnalyticsProperty.Result to "failure",
-                        AnalyticsProperty.SelectionType to if (replacing) "replace" else "new",
-                    )))
-                },
-            )
+            try {
+                val result = try { repository.activatePlanRecommendation(scope.first, scope.second, recommendation) }
+                catch (error: Exception) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    Result.failure(error)
+                }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (accountScope.value != scope) return@launch
+                result.fold(
+                    onSuccess = {
+                        recommendationLoads.remove(picker)?.cancel()
+                        picker.value = PlanPickerUiState()
+                        refresh()
+                        analytics.record(AnalyticsEvent("training_plan_recommendation_selected", mapOf(
+                            AnalyticsProperty.Result to "success",
+                            AnalyticsProperty.SelectionType to if (replacing) "replace" else "new",
+                        )))
+                    },
+                    onFailure = { error ->
+                        val category = (error as? TodayRepositoryException)?.dataError
+                        if (category in setOf(TodayDataError.DailyAvailabilityConflict, TodayDataError.RunningScheduleConflict, TodayDataError.ProgrammeTimelineConflict, TodayDataError.ProgrammeConstraintsConflict)) {
+                            android.util.Log.i("Planning", "catalogue_activation_validation category=${category?.javaClass?.simpleName}")
+                        } else android.util.Log.e("Planning", "catalogue_activation_failed category=${category?.javaClass?.simpleName ?: error.javaClass.simpleName}")
+                        picker.value = picker.value.copy(replacing = false, error = true, constraintError = (error as? TodayRepositoryException)?.dataError)
+                        if (category == TodayDataError.CatalogRefreshRequired) {
+                            // Preserve the stale detail for inspection; Retry refreshes the list for a new choice.
+                            picker.value = picker.value.copy(loadingError = true)
+                        }
+                        analytics.record(AnalyticsEvent("training_plan_recommendation_selected", mapOf(
+                            AnalyticsProperty.Result to "failure",
+                            AnalyticsProperty.SelectionType to if (replacing) "replace" else "new",
+                        )))
+                    },
+                )
+            } finally { mutationInFlight.value = false }
         }
     }
 

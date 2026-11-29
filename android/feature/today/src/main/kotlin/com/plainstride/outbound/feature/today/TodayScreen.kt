@@ -1102,6 +1102,7 @@ internal fun PlanPickerDialog(
     val context = LocalContext.current
     LaunchedEffect(picker.error, picker.constraintError) {
         if (picker.error) Toast.makeText(context, context.getString(when (picker.constraintError) {
+            TodayDataError.CatalogRefreshRequired -> R.string.plan_catalog_refresh_required
             TodayDataError.DailyAvailabilityConflict -> com.plainstride.outbound.core.designsystem.R.string.event_flex_daily_conflict
                         TodayDataError.RunningScheduleConflict -> R.string.planning_running_schedule_conflict
             TodayDataError.ProgrammeTimelineConflict -> R.string.planning_programme_timeline_conflict
@@ -1126,19 +1127,20 @@ internal fun PlanPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (picker.loadingError) OutlinedButton(onClick = onRetry, enabled = !picker.replacing) { Text(stringResource(R.string.today_retry)) }
                     OutlinedButton(onClick = { onSelect(null) }, enabled = !picker.replacing) { Text(stringResource(R.string.plan_picker_more)) }
                     Button(onClick = { if (hasActivePlan) confirmingReplacement = true else onUse(recommendation, false) }, enabled = !picker.replacing) {
                         if (picker.replacing) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                         }
-                        Text(stringResource(R.string.plan_picker_use_this))
+                        Text(stringResource(if (picker.replacing) R.string.plan_catalog_activating else R.string.plan_picker_use_this))
                     }
                 }
             },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(template["displayTitle"]?.jsonPrimitive?.contentOrNull ?: planRecommendationTitle(template["focus"]?.jsonPrimitive?.contentOrNull), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(template["display"]?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull ?: planRecommendationTitle(template["focus"]?.jsonPrimitive?.contentOrNull), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(template["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1220,12 +1222,16 @@ internal fun PlanPickerDialog(
             }
             if (picker.loading && picker.recommendations.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp)); Text(stringResource(R.string.plan_picker_loading), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (picker.loading && picker.recommendations.isNotEmpty()) Text(stringResource(R.string.plan_picker_refreshing), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (picker.error) Text(stringResource(R.string.plan_picker_load_error), color = MaterialTheme.colorScheme.error)
+            if (picker.replacing) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp))
+                Text(stringResource(R.string.plan_catalog_activating), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (picker.loadingError) Text(stringResource(if (picker.constraintError == TodayDataError.CatalogRefreshRequired) R.string.plan_catalog_refresh_required else R.string.plan_catalog_load_failed), color = MaterialTheme.colorScheme.error)
             if (picker.loadingError) TextButton(onClick = onRetry) { Text(stringResource(R.string.today_retry)) }
             picker.recommendations.forEach { item ->
                 Card(Modifier.fillMaxWidth().clickable(enabled = !picker.replacing) { onSelect(item) }, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(item.template["displayTitle"]?.jsonPrimitive?.contentOrNull ?: planRecommendationTitle(item.template["focus"]?.jsonPrimitive?.contentOrNull), style = MaterialTheme.typography.titleMedium)
+                        Text(item.template["display"]?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull ?: planRecommendationTitle(item.template["focus"]?.jsonPrimitive?.contentOrNull), style = MaterialTheme.typography.titleMedium)
                         Text(item.template["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty(), style = MaterialTheme.typography.bodyLarge)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(stringResource(R.string.plan_picker_weeks, item.durationWeeks), stringResource(R.string.plan_picker_sessions, item.sessionsPerWeek), stringResource(R.string.plan_picker_minutes, item.targetWeeklyMinutes)).forEach { stat ->
@@ -1305,9 +1311,10 @@ private fun RecommendationWorkoutPreview(workout: JsonObject) {
 private fun RecommendationWorkoutSummary(workout: JsonObject) {
     Text(workout["title"]?.jsonPrimitive?.contentOrNull.orEmpty(), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
     val minutes = ((workout["durationSeconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0) + 59) / 60
-    val effort = workout["intervalEffortLabel"]?.jsonPrimitive?.contentOrNull ?: workout["effortLabel"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val display = workout["display"]?.jsonObject
+    val effort = display?.get("intervalEffortLabel")?.jsonPrimitive?.contentOrNull ?: workout["effortLabel"]?.jsonPrimitive?.contentOrNull.orEmpty()
     Text(
-        if (workout["durationLabel"] != null) listOfNotNull(workout["durationLabel"]?.jsonPrimitive?.contentOrNull, effort.takeIf { it.isNotBlank() }).joinToString(" • ")
+        if (display?.get("durationLabel") != null) listOfNotNull(display["durationLabel"]?.jsonPrimitive?.contentOrNull, effort.takeIf { it.isNotBlank() }).joinToString(" • ")
         else if (effort.isBlank()) stringResource(R.string.plan_picker_preview_duration, minutes)
         else stringResource(R.string.plan_picker_preview_duration_effort, minutes, effort),
         style = MaterialTheme.typography.bodySmall,

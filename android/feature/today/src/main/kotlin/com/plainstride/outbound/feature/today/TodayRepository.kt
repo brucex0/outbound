@@ -34,6 +34,7 @@ sealed interface TodayDataError {
     data object InvalidServerResponse : TodayDataError
     data object PermissionDenied : TodayDataError
     data object NotFound : TodayDataError
+    data object CatalogRefreshRequired : TodayDataError
     data object Conflict : TodayDataError
     data object RateLimited : TodayDataError
     data object ServerUnavailable : TodayDataError
@@ -52,6 +53,8 @@ interface TodayRepository {
     suspend fun createGoal(accountId: String, localeTag: String, request: CreateTrainingGoalRequest): Result<PlanningState>
     suspend fun updateRunningBenchmark(accountId: String, localeTag: String, goalId: String, request: com.plainstride.outbound.core.network.RunningBenchmarkUpdateRequest): Result<PlanningState>
     suspend fun updateRaceGoal(accountId: String, localeTag: String, goalId: String, request: com.plainstride.outbound.core.network.RaceGoalUpdateRequest): Result<PlanningState>
+    fun observePublicPlanCatalog(accountId: String, localeTag: String): Flow<CachedResource<com.plainstride.outbound.core.network.PublicPlanCatalogResponse>>
+    suspend fun refreshPublicPlanCatalog(accountId: String, localeTag: String): TodayDataError?
     suspend fun planRecommendations(): Result<PlanRecommendationsResponse>
     suspend fun activatePlanRecommendation(accountId: String, localeTag: String, recommendation: PlanRecommendation): Result<PlanningState>
     suspend fun submitPlanningReadiness(accountId: String, localeTag: String, request: PlanningReadinessRequest): Result<PlanningState>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
+<resources>
+    <string name="plan_catalog_activating">正在确认训练计划…</string>
+    <string name="plan_catalog_activation_failed">无法确认训练计划，请检查网络连接后重试。</string>
+    <string name="plan_catalog_load_failed">无法刷新训练计划。已保存的计划仍可离线浏览，请联网后重试以获取最新计划。</string>
+    <string name="plan_catalog_refresh_required">训练计划目录已更新，请刷新后重新选择。</string>
+</resources>

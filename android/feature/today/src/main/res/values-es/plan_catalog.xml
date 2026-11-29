@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
+<resources>
+    <string name="plan_catalog_activating">Confirmando el plan…</string>
+    <string name="plan_catalog_activation_failed">No se pudo confirmar el plan. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="plan_catalog_load_failed">No se pudieron actualizar los planes. Los planes guardados siguen disponibles sin conexión. Conéctate y vuelve a intentarlo para ver los más recientes.</string>
+    <string name="plan_catalog_refresh_required">El catálogo de planes ha cambiado. Actualiza los planes y vuelve a elegir.</string>
+</resources>

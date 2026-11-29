@@ -71,7 +71,14 @@ data class CreateTrainingGoalRequest(
 @Serializable enum class PlanRecommendationSelectionSource(val wireValue: String) {
     @SerialName("public_catalog") PublicCatalog("public_catalog"),
 }
-@Serializable data class PlanRecommendation(val id:String,val template:JsonObject,val durationWeeks:Int,val sessionsPerWeek:Int,val targetWeeklyMinutes:Int,val longSessionMinutes:Int,val rationale:String,val tradeoff:String,val selectionSource:PlanRecommendationSelectionSource?=null)
+@Serializable data class PlanRecommendation(val id:String,val template:JsonObject,val durationWeeks:Int,val sessionsPerWeek:Int,val targetWeeklyMinutes:Int,val longSessionMinutes:Int,val rationale:String,val tradeoff:String,val selectionSource:PlanRecommendationSelectionSource?=null,val catalogVersion:String?=null)
+@Serializable data class PublicPlanCatalogResponse(val contractVersion:Int,val catalogVersion:String,val tuningPolicy:String,val locale:String,val generatedAt:String,val recommendations:List<PlanRecommendation>)
+fun canonicalPlanCatalogLocale(locale: String): String = when {
+    locale.startsWith("zh", ignoreCase = true) -> "zh-Hans"
+    locale.startsWith("es", ignoreCase = true) -> "es"
+    else -> "en"
+}
+
 @Serializable data class PlanRecommendationsResponse(val recommendations:List<PlanRecommendation> = emptyList(),val source:String = "server",val generatedAt:String?=null,val activePlanId:String?=null,val catalogVersion:String?=null)
 
 @Serializable data class PlanningReadinessRequest(val date: String? = null, val energy: Int? = null, val soreness: Int? = null, val sleepQuality: Int? = null, val stress: Int? = null, val motivation: Int? = null, val illnessOrPain: Boolean? = null, val notes: String? = null)
@@ -105,6 +112,7 @@ interface PlanningApiService {
     suspend fun stretchAudio(@Header("Authorization") authorization: String, @Body request: StretchAudioRequest): Response<okhttp3.ResponseBody>
 
     @GET("v1/planning/state") suspend fun state(@Header("Authorization") authorization: String): Response<PlanningState>
+    @GET("v1/planning/catalog") suspend fun publicPlanCatalog(@Header("Authorization") authorization: String, @Header("X-Plainstride-Locale") locale: String): Response<PublicPlanCatalogResponse>
     @GET("v1/planning/recommendations") suspend fun recommendations(@Header("Authorization") authorization: String): Response<PlanRecommendationsResponse>
     @GET("v1/planning/activity-suggestion") suspend fun activitySuggestion(@Header("Authorization") authorization: String): Response<ActivitySuggestionEnvelope>
     @GET("v1/planning/standalone-workouts") suspend fun standaloneWorkouts(@Header("Authorization") authorization: String): Response<StandaloneWorkoutCatalog>

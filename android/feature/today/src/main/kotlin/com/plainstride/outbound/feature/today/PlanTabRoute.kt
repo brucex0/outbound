@@ -24,10 +24,11 @@ fun PlanTabRoute(
     var eventEditor by rememberSaveable(accountId) { mutableStateOf(false) }
     LaunchedEffect(accountId, localeTag) { viewModel.configure(accountId, localeTag); viewModel.refresh() }
     LaunchedEffect(viewModel) { viewModel.messages.collect(onMessage) }
-    LaunchedEffect(state.hasConfirmedNoPlan) {
+    LaunchedEffect(accountId, localeTag, state.hasConfirmedNoPlan) {
         if (state.hasConfirmedNoPlan && !picker.open) viewModel.openPlanTabPicker("plan_tab")
     }
     LaunchedEffect(state.planningSnapshot?.plan?.id) {
+        if (state.planningSnapshot?.plan != null && picker.isEmbeddedBrowse) viewModel.closePlanTabPicker()
         state.planningSnapshot?.plan?.let { viewModel.trackPlanDetailsOpened(state.planningSnapshot?.workouts?.size ?: 0, "plan_tab") }
     }
     val planning = state.planningSnapshot
@@ -70,7 +71,7 @@ fun PlanTabRoute(
         onDismiss = { viewModel.selectPlanTabRecommendation(null) }, onRetry = { viewModel.openPlanTabPicker("plan_tab") },
         onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
         onBuild = onBuildPlan)
-    if (picker.open && planning?.plan != null) PlanPickerDialog(picker, hasActivePlan = true,
+    if (picker.open && !picker.isEmbeddedBrowse && planning?.plan != null) PlanPickerDialog(picker, hasActivePlan = true,
         onDismiss = viewModel::closePlanTabPicker, onRetry = { viewModel.openPlanTabPicker("plan_details_change") },
         onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
         onBuild = { viewModel.closePlanTabPicker(); onBuildPlan() })

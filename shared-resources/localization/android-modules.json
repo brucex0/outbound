@@ -6,6 +6,7 @@
     "zh-Hans": "values-zh-rCN"
   },
   "modules": [
+    { "keyPrefix": "plan_catalog", "androidPrefix": "plan_catalog_", "resourceRoot": "android/feature/today/src/main/res", "file": "plan_catalog.xml" },
     {
       "keyPrefix": "curated.phase",
       "editorialCatalog": "../../ios/Outbound/Outbound/CuratedWorkouts.xcstrings",
