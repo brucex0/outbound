@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -213,15 +215,17 @@ import javax.inject.Inject
                     state.candidates.forEachIndexed { number, candidate -> candidate.points.getOrNull(candidate.points.size / 2)?.let { point ->
                         add(MapRouteMarker("candidate:${candidate.id}", MapCoordinate(point.latitude, point.longitude), session.candidateTitle(candidate, number + 1, context), number = number + 1, pinColor = (if (candidate.id == highlighted?.id) colors.selected else colors.alternative).copy(alpha = 1f), anchor = Offset(.5f, .5f)))
                     } }
-                    state.start?.let { add(MapRouteMarker("start", MapCoordinate(it.coordinate.latitude, it.coordinate.longitude), context.getString(R.string.planner_start), draggable = !state.accepting)) }
+                    state.start?.let { add(MapRouteMarker("start", MapCoordinate(it.coordinate.latitude, it.coordinate.longitude), context.getString(R.string.planner_start), draggable = !state.accepting, directDrag = true, dragHint = context.getString(R.string.planner_start_drag_hint))) }
                     if (!state.choosingStart) state.waypoints.forEachIndexed { index, place -> add(MapRouteMarker("via:$index", MapCoordinate(place.coordinate.latitude, place.coordinate.longitude), "${index+1}. ${place.name ?: context.getString(R.string.planner_via)}", number=index+1, showInfoWindow = waypointNameVisible==index)) }
                 },
-                onMarkerClick = { id -> if (id.startsWith("via:")) { session.event("included_place_viewed"); val index=id.substringAfter(":").toIntOrNull(); waypointNameVisible=if(waypointNameVisible==index)null else index }
+                onMarkerClick = { id -> if (id == "start") { session.cancelChoosingStart(); pickingVia = null; searchingVia = false }
+                    else if (id.startsWith("via:")) { session.event("included_place_viewed"); val index=id.substringAfter(":").toIntOrNull(); waypointNameVisible=if(waypointNameVisible==index)null else index }
                     else if (id.startsWith("candidate:") && state.resultsCurrent) state.candidates.firstOrNull { "candidate:${it.id}" == id }?.let(session::select) },
                 onRouteClick = { id -> state.candidates.firstOrNull { it.id == id }?.let(session::select) },
-                onMarkerDragStarted = { waypointNameVisible = null; session.beginStartDrag() },
-                onMarkerDragEnd = { id, point -> if (id == "start") { session.event("start_drag_completed"); session.edit(start = PlannerPlace(PlannerCoordinate(point.latitude, point.longitude))) } },
-                followCoordinate = state.start?.coordinate?.takeIf { state.candidates.isEmpty() && state.waypoints.isEmpty() && !state.choosingStart }?.let { MapCoordinate(it.latitude, it.longitude) },
+                onMarkerDragStarted = { id -> if (id == "start") { focusManager.clearFocus(); searchFocused = false; waypointNameVisible = null; session.beginStartDrag() } },
+                onMarkerDragEnd = { id, point -> if (id == "start") { pickingVia = null; session.finishStartDrag(PlannerCoordinate(point.latitude, point.longitude)) } },
+                onMarkerDragCancelled = { id -> if (id == "start") { pickingVia = null; session.cancelChoosingStart() } },
+                followCoordinate = state.start?.coordinate?.takeIf { state.candidates.isEmpty() && state.waypoints.isEmpty() }?.let { MapCoordinate(it.latitude, it.longitude) },
                 followAnimationDurationMs = 600, followZoom = 14f, resumeFollowAfterGesture = false,
                 initialCameraCoordinate = state.start?.coordinate?.let { MapCoordinate(it.latitude, it.longitude) },
                 onMapClick = { point -> pickingVia?.let { via -> choose(PlannerPlace(PlannerCoordinate(point.latitude, point.longitude)), via); pickingVia = null } },
@@ -245,19 +249,25 @@ import javax.inject.Inject
                     if (state.locationUnavailable || (state.completed && highlighted == null)) OutlinedButton(onClick = { searchingVia = false; query = "" }) { Text(stringResource(R.string.planner_choose_start)) }
                     if (state.locationUnavailable) Text(stringResource(R.string.planner_location_unavailable), style = MaterialTheme.typography.bodySmall)
                     if (state.generationUnavailable && highlighted == null) Text(stringResource(if (state.rateLimited) R.string.planner_rate_limited else R.string.planner_generation_unavailable), style = MaterialTheme.typography.bodySmall)
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                        OutlinedButton(onClick = { if (state.start == null) { searchingVia = false; query = "" } else session.generate() }, enabled = !state.busy && !state.locating && !state.accepting && state.activity != PlannerActivity.CYCLING && !(state.hybridEnabled && state.completed && state.continuationExhausted)) {
+                    val moreAction: @Composable () -> Unit = {
+                        OutlinedButton(onClick = { if (state.start == null) { searchingVia = false; query = "" } else session.generate() }, enabled = !state.busy && !state.locating && !state.accepting && !state.choosingStart && state.activity != PlannerActivity.CYCLING && !(state.hybridEnabled && state.completed && state.continuationExhausted), contentPadding = PlainstrideButtonDefaults.CompactContentPadding) {
                             Text(stringResource(if (highlighted == null) R.string.planner_retry else R.string.planner_more))
                         }
-                        if (highlighted != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                    }
+                    if (highlighted == null) moreAction()
+                    else PlannerComparisonActions(
+                        more = moreAction,
+                        pager = { constrained ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                                 IconButton(onClick = { session.select(state.candidates[(index - 1).coerceAtLeast(0)]) }, enabled = !state.accepting && index > 0) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.planner_previous)) }
-                                Text(stringResource(R.string.planner_position, index + 1, state.candidates.size), style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.planner_position, index + 1, state.candidates.size), if (constrained) Modifier.weight(1f, fill = false) else Modifier, style = MaterialTheme.typography.labelLarge)
                                 IconButton(onClick = { session.select(state.candidates[(index + 1).coerceAtMost(state.candidates.lastIndex)]) }, enabled = !state.accepting && index < state.candidates.lastIndex) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.planner_next)) }
                             }
-                            Button(modifier = Modifier.semantics { contentDescription = context.getString(R.string.planner_use_route) }, onClick = { session.accept(onAccepted, highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null) { Text(stringResource(R.string.planner_use)) }
-                        }
-                    }
+                        },
+                        use = {
+                            Button(modifier = Modifier.semantics { contentDescription = context.getString(R.string.planner_use_route) }, onClick = { session.accept(onAccepted, highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.planner_use)) }
+                        },
+                    )
                     if (highlighted != null) HorizontalPager(pagerState, modifier = Modifier.heightIn(max = summaryMaxHeight), userScrollEnabled = !state.accepting) { page ->
                         state.candidates.getOrNull(page)?.let { candidate -> Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled)
@@ -398,5 +408,38 @@ private fun routeDistance(meters: Double, metric: Boolean, decimals: Int = 2): S
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onClose) { Text(stringResource(R.string.planner_close)) }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** Match iOS: one action row when it fits; otherwise keep More and Use together below the pager. */
+@Composable private fun PlannerComparisonActions(
+    more: @Composable () -> Unit, pager: @Composable (Boolean) -> Unit, use: @Composable () -> Unit,
+) {
+    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+        val gap = 8.dp.roundToPx()
+        val contents = listOf<@Composable () -> Unit>(more, { pager(false) }, use)
+        val probes = contents.mapIndexed { index, content ->
+            subcompose("probe:$index", content).single().measure(Constraints())
+        }
+        if (probes.sumOf { it.width } + gap * 2 <= constraints.maxWidth) {
+            val height = probes.maxOf { it.height }
+            layout(constraints.maxWidth, height) {
+                probes[0].placeRelative(0, (height-probes[0].height)/2)
+                val middle = probes[0].width + gap + (constraints.maxWidth-probes.sumOf { it.width }-gap*2)/2
+                probes[1].placeRelative(middle, (height-probes[1].height)/2)
+                probes[2].placeRelative(constraints.maxWidth-probes[2].width, (height-probes[2].height)/2)
+            }
+        } else {
+            val navigation = subcompose("stacked:pager") { pager(true) }.single().measure(Constraints(maxWidth = constraints.maxWidth))
+            val buttonWidth = ((constraints.maxWidth-gap)/2).coerceAtLeast(0)
+            val moreButton = subcompose("stacked:more", more).single().measure(Constraints(maxWidth = buttonWidth))
+            val useButton = subcompose("stacked:use", use).single().measure(Constraints(maxWidth = buttonWidth))
+            val actionHeight = maxOf(moreButton.height, useButton.height)
+            layout(constraints.maxWidth, navigation.height + actionHeight) {
+                navigation.placeRelative((constraints.maxWidth-navigation.width)/2, 0)
+                moreButton.placeRelative(0, navigation.height+(actionHeight-moreButton.height)/2)
+                useButton.placeRelative(constraints.maxWidth-useButton.width, navigation.height+(actionHeight-useButton.height)/2)
+            }
+        }
     }
 }

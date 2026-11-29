@@ -11,6 +11,19 @@ import android.provider.Settings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -85,6 +99,9 @@ data class MapRouteMarker(
     val participantInitials: String? = null,
     val pinColor: Color? = null,
     val draggable: Boolean = false,
+    /** Opt-in Compose pin: drag immediately instead of the SDK long-press gesture. */
+    val directDrag: Boolean = false,
+    val dragHint: String? = null,
     val showInfoWindow: Boolean = false,
     val number: Int? = null,
 )
@@ -141,6 +158,7 @@ fun PlainstrideRouteMap(
     onRouteClick: ((String) -> Unit)? = null,
     onMarkerDragStarted: ((String) -> Unit)? = null,
     onMarkerDragEnd: ((String, MapCoordinate) -> Unit)? = null,
+    onMarkerDragCancelled: ((String) -> Unit)? = null,
     topContentPadding: Dp = 0.dp,
     fitBoundsPoints: List<MapCoordinate>? = null,
 ) {
@@ -227,9 +245,12 @@ fun PlainstrideRouteMap(
         }
     }
     val boundsPoints = fitBoundsPoints ?: points
+    val directDragMap = markers.any { it.directDrag }
+    val fitKey = listOf(boundsPoints, topContentPadding, bottomContentPadding, fitRoutePadding)
+    var lastDirectDragFitKey by remember { mutableStateOf<List<Any>?>(null) }
     LaunchedEffect(boundsPoints, fitRouteOnChange, topContentPadding, bottomContentPadding, fitRoutePadding, mapLoaded) {
         if (!mapLoaded) return@LaunchedEffect
-        if (fitRouteOnChange && boundsPoints.isNotEmpty()) {
+        if (fitRouteOnChange && boundsPoints.isNotEmpty() && (!directDragMap || fitKey != lastDirectDragFitKey)) {
             val isInitialRouteFocus = !didFocusRoute
             if (!isInitialRouteFocus) delay(250)
             val bounds = LatLngBounds.builder().also { builder -> boundsPoints.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }.build()
@@ -237,6 +258,7 @@ fun PlainstrideRouteMap(
             runCatching {
                 if (isInitialRouteFocus) camera.move(update) else camera.animate(update)
                 didFocusRoute = true
+                lastDirectDragFitKey = fitKey
             }
         }
     }
@@ -321,8 +343,9 @@ fun PlainstrideRouteMap(
             }
         }
     }
+    Box(modifier.clipToBounds()) {
     GoogleMap(
-        modifier = modifier.onSizeChanged { launchMapSize = it }.semantics { contentDescription = description },
+        modifier = Modifier.fillMaxSize().onSizeChanged { launchMapSize = it }.semantics { contentDescription = description },
         cameraPositionState = camera,
         locationSource = suppliedSource.takeIf { useSuppliedUserLocation },
         properties = MapProperties(
@@ -396,7 +419,7 @@ fun PlainstrideRouteMap(
             points.firstOrNull()?.let { Marker(state = rememberUpdatedMarkerState(LatLng(it.latitude, it.longitude)), title = stringResource(R.string.route_start)) }
             points.lastOrNull()?.takeIf { points.size > 1 }?.let { Marker(state = rememberUpdatedMarkerState(LatLng(it.latitude, it.longitude)), title = stringResource(R.string.route_finish)) }
         }
-        markers.forEach { marker ->
+        markers.filterNot { it.directDrag }.forEach { marker ->
             key(marker.id) {
                 val markerPosition = remember(marker.id) {
                     MarkerState(LatLng(marker.coordinate.latitude, marker.coordinate.longitude))
@@ -493,6 +516,72 @@ fun PlainstrideRouteMap(
             }
         }
     }
+    markers.filter { it.directDrag }.forEach { marker ->
+        key(marker.id) {
+            DirectDragMapPin(marker, camera, mapLoaded, interactive,
+                onMarkerClick, onMarkerDragStarted, onMarkerDragEnd, onMarkerDragCancelled)
+        }
+    }
+    }
+}
+
+/** A screen-space draft owns drag frames; only release reaches the feature's intent owner. */
+@Composable private fun DirectDragMapPin(
+    marker: MapRouteMarker, camera: CameraPositionState, loaded: Boolean, interactive: Boolean,
+    onClick: ((String) -> Unit)?, onStarted: ((String) -> Unit)?,
+    onEnded: ((String, MapCoordinate) -> Unit)?, onCancelled: ((String) -> Unit)?,
+) {
+    var dragOrigin by remember { mutableStateOf<Offset?>(null) }
+    var dragCoordinate by remember { mutableStateOf(marker.coordinate) }
+    var translation by remember { mutableStateOf(Offset.Zero) }
+    val currentMarker by rememberUpdatedState(marker)
+    val started by rememberUpdatedState(onStarted)
+    val ended by rememberUpdatedState(onEnded)
+    val cancelled by rememberUpdatedState(onCancelled)
+    DisposableEffect(marker.id) {
+        onDispose { if (dragOrigin != null) cancelled?.invoke(marker.id) }
+    }
+    val position = run {
+        camera.position // Refresh projection when the map moves, without moving the camera.
+        if (!loaded) null else dragOrigin?.plus(translation) ?: camera.projection
+            ?.toScreenLocation(LatLng(marker.coordinate.latitude, marker.coordinate.longitude))
+            ?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
+    } ?: return
+    val halfSize = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
+    Surface(
+        modifier = Modifier.offset { IntOffset((position.x-halfSize).roundToInt(), (position.y-halfSize).roundToInt()) }
+            .size(48.dp)
+            .semantics { contentDescription = listOfNotNull(marker.title, marker.dragHint).joinToString(". ") }
+            .pointerInput(marker.id, marker.draggable, interactive) {
+                if (marker.draggable && interactive) detectDragGestures(
+                    orientationLock = null,
+                    onDragStart = { down, change, overSlop ->
+                        camera.projection?.toScreenLocation(LatLng(currentMarker.coordinate.latitude, currentMarker.coordinate.longitude))?.let {
+                            dragOrigin = Offset(it.x.toFloat(), it.y.toFloat()); dragCoordinate = currentMarker.coordinate
+                            // Include movement up to touch slop; the first onDrag adds overSlop.
+                            translation = change.position - down.position - overSlop
+                            started?.invoke(marker.id)
+                        }
+                    },
+                    onDrag = { change, amount ->
+                        if (dragOrigin != null) { change.consume(); translation += amount }
+                    },
+                    onDragEnd = { change ->
+                        translation += change.positionChange()
+                        val unchanged = translation.getDistance() <= 1f
+                        val target = dragOrigin?.plus(translation)?.let { camera.projection?.fromScreenLocation(android.graphics.Point(it.x.roundToInt(), it.y.roundToInt())) }
+                        dragOrigin = null; translation = Offset.Zero
+                        if (unchanged) ended?.invoke(marker.id, dragCoordinate)
+                        else if (target != null) ended?.invoke(marker.id, MapCoordinate(target.latitude, target.longitude))
+                        else cancelled?.invoke(marker.id)
+                    },
+                    onDragCancel = { dragOrigin = null; translation = Offset.Zero; cancelled?.invoke(marker.id) },
+                )
+            }
+            .clickable(enabled = interactive && marker.draggable) { onClick?.invoke(marker.id) },
+        shape = CircleShape, color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 3.dp,
+    ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.LocationOn, null, Modifier.size(32.dp)) } }
 }
 
 /** Shared live-route map configuration for local recording and remote follower location sources. */

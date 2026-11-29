@@ -87,4 +87,5 @@
     <string name="planner_move_waypoint_down">将第 %1$d 个途经点（%2$s）后移</string>
     <string name="planner_numbered_waypoint">第 %1$d 个途经点：%2$s</string>
     <string name="planner_remove_waypoint">移除第 %1$d 个途经点（%2$s）</string>
+    <string name="planner_start_drag_hint">拖动以更改起点。点按可搜索起点。</string>
 </resources>

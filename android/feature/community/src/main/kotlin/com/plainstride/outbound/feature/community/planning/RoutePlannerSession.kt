@@ -138,11 +138,27 @@ class RoutePlannerSession(
         clearSearch()
         mutable.value = state.value.copy(locating = false, choosingStart = true)
     }
-    fun cancelChoosingStart() { mutable.value = state.value.copy(choosingStart = false) }
+    private var startDragActive = false
+    fun cancelChoosingStart() {
+        if (startDragActive) event("start_drag_cancelled")
+        startDragActive = false
+        mutable.value = state.value.copy(choosingStart = false)
+    }
     fun locationDenied() { mutable.value = state.value.copy(locationUnavailable = true); event("location_unavailable") }
     fun beginStartDrag() {
+        if (!current || state.value.accepting || startDragActive) return
         beginChoosingStart()
+        startDragActive = true
         event("start_drag_started")
+    }
+    fun finishStartDrag(coordinate: PlannerCoordinate) {
+        if (!startDragActive || !current || state.value.accepting) return
+        startDragActive = false
+        if (!coordinate.valid) { cancelChoosingStart(); return }
+        event("start_drag_completed")
+        // Keep a named start and its current results when the pin returns unchanged.
+        if (coordinate == state.value.start?.coordinate) cancelChoosingStart()
+        else edit(start = PlannerPlace(coordinate))
     }
     fun locate() {
         val token = invalidate()
