@@ -9,6 +9,7 @@ Open this when changing period comparisons, trend ranges, training-load logic, i
 - Tabs are `Now`, `Trends`, `Insights`, and `Records`.
 - Shoe mileage is not part of Progress. Gear remains available in Settings and activity metadata.
 - Insights describe supported patterns, not diagnoses or causal claims.
+- Android's shared Progress list namespaces dynamic row keys by section. Personal records and race predictions use their target distance within separate namespaces, so overlapping display titles such as `5K` retain both rows without duplicate lazy-list keys. Keys do not change displayed content or analytics.
 
 ## Delivered Scope
 

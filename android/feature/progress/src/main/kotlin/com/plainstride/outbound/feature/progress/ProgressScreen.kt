@@ -164,7 +164,7 @@ fun ProgressScreen(
                     state.stats.insights.firstOrNull()?.let { item { InsightCard(it, state.unitSystem, compact = true) } }
                     if (state.activities.isNotEmpty()) {
                         item { SectionTitle(stringResource(R.string.progress_recent_activity_stats)) }
-                        items(state.activities.filter { it.durationSeconds > 60 }.take(6), key = { it.id }) { activity -> RecentActivityCard(activity, state.unitSystem) }
+                        items(state.activities.filter { it.durationSeconds > 60 }.take(6), key = { "activity:${it.id}" }) { activity -> RecentActivityCard(activity, state.unitSystem) }
                     }
                 }
                 ProgressTab.TRENDS -> {
@@ -178,22 +178,23 @@ fun ProgressScreen(
                     }
                     val series = trendStats.trendSeries.firstOrNull { it.range == selectedRange }
                     if (series == null || series.buckets.isEmpty()) item { Text(stringResource(R.string.progress_no_trend_data), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    else items(series.buckets, key = { it.start }) { bucket -> TrendRow(bucket, selectedRange, selectedMetric, series.buckets, state.unitSystem) }
+                    else items(series.buckets, key = { "trend:${it.start}" }) { bucket -> TrendRow(bucket, selectedRange, selectedMetric, series.buckets, state.unitSystem) }
                 }
                 ProgressTab.INSIGHTS -> {
                     item { Text(stringResource(R.string.progress_insights_intro), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (state.stats.insights.isEmpty()) item { Text(stringResource(R.string.progress_insights_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    else items(state.stats.insights, key = { it.id }) { InsightCard(it, state.unitSystem) }
+                    else items(state.stats.insights, key = { "insight:${it.id}" }) { InsightCard(it, state.unitSystem) }
                 }
                 ProgressTab.RECORDS -> {
                     item { SectionTitle(stringResource(R.string.progress_best_efforts)) }
-                    items(state.stats.bestEfforts, key = { it.kind.name }) { BestEffortCard(it, state.unitSystem) }
+                    items(state.stats.bestEfforts, key = { "best-effort:${it.kind.name}" }) { BestEffortCard(it, state.unitSystem) }
                     item { SectionTitle(stringResource(R.string.progress_personal_records)) }
+                    // All sections share one LazyColumn key space; display titles overlap with predictions.
                     if (state.stats.personalRecords.isEmpty()) item { Text(stringResource(R.string.progress_pr_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    else items(state.stats.personalRecords.take(8), key = { it.title }) { PersonalRecordRow(it, state.unitSystem) }
+                    else items(state.stats.personalRecords.take(8), key = { "personal-record:${it.targetMeters}" }) { PersonalRecordRow(it, state.unitSystem) }
                     if (state.stats.racePredictions.isNotEmpty()) {
                         item { SectionTitle(stringResource(R.string.progress_race_predictions)) }
-                        items(state.stats.racePredictions, key = { it.title }) { PredictionRow(it) }
+                        items(state.stats.racePredictions, key = { "race-prediction:${it.targetMeters}" }) { PredictionRow(it) }
                     }
                 }
             }
