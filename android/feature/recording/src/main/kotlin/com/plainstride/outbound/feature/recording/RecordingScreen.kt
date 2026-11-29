@@ -1,5 +1,6 @@
 package com.plainstride.outbound.feature.recording
 
+import com.plainstride.outbound.core.designsystem.PlainstrideIcons
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -60,7 +61,6 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -984,7 +984,7 @@ private fun ActivitySetupScreen(
                         contentColor = if (hasCheerRecipients) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
                     ),
                 ) {
-                    Icon(if (hasCheerRecipients) Icons.Default.Check else Icons.Default.Mic, null)
+                    Icon(if (hasCheerRecipients) Icons.Default.Check else PlainstrideIcons.Cheer, null)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
                         Text(stringResource(R.string.recording_cheer_on), fontWeight = FontWeight.SemiBold)

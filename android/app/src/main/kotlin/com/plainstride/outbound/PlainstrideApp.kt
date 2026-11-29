@@ -1,5 +1,7 @@
 package com.plainstride.outbound
 
+import com.plainstride.outbound.core.designsystem.PlainstrideIcons
+import androidx.compose.material.icons.outlined.AccountCircle
 import com.plainstride.outbound.feature.social.isRoomOpen
 
 import androidx.compose.foundation.selection.selectable
@@ -99,7 +101,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -852,8 +853,8 @@ private fun SignedInApp(
                                             imageVector = if (isStart) Icons.Default.PlayArrow else when(destination) {
                                                 TopLevelDestination.Social -> Icons.Outlined.PeopleAlt
                                                 TopLevelDestination.Today -> Icons.Default.AutoAwesome
-                                                TopLevelDestination.Plan -> Icons.Default.MenuBook
-                                                TopLevelDestination.Me -> Icons.Default.Person
+                                                TopLevelDestination.Plan -> PlainstrideIcons.Plan
+                                                TopLevelDestination.Me -> Icons.Outlined.AccountCircle
                                             },
                                             contentDescription = stringResource(if (isStart) TodayR.string.today_start else destination.label),
                                             tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

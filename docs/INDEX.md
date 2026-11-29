@@ -14,6 +14,7 @@ Read this after `AGENTS.md`. Open only the route needed for the current task.
 | iOS publishing, upload retry or stalled delivery | `docs/app-store-release.md` — read before every release/recovery |
 | Android architecture, parity, release gates | `docs/android-port.md` |
 | Android build, toolchain, variants | `docs/android-build.md` |
+| Android icon semantics, iOS parity inventory and retained platform exceptions | `docs/android-icon-parity.md` |
 | Android navigation and Back behavior | `docs/android-navigation.md` |
 | Garmin priority, cloud API access prerequisites, import/export phases and deferred Connect IQ options | `docs/garmin-integration.md` |
 | Backend architecture and boundaries | `docs/backend-architecture.md` |

@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.today
 
+import com.plainstride.outbound.core.designsystem.PlainstrideIcons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
 import com.plainstride.outbound.core.data.AccountConfigurationStore
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,7 +61,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import com.plainstride.outbound.core.designsystem.plainstrideWarningColor
@@ -83,7 +85,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.Route
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1439,7 +1440,7 @@ private fun WorkoutRecommendationCard(
                                 contentDescription = toggleDescription
                             },
                         ) {
-                            Text(if (minimized) "⌄" else "⌃", style = MaterialTheme.typography.titleLarge)
+                            Icon(if (minimized) Icons.Default.ExpandMore else Icons.Default.ExpandLess, contentDescription = null)
                         }
                     }
                 }
@@ -1615,9 +1616,9 @@ private fun ActivityLaunchDock(
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        CompactDockIcon(stringResource(R.string.today_dock_route), Icons.Default.Route, routeSelected, onFindRoute, iconDiameter = sideDiameter)
+                        CompactDockIcon(stringResource(R.string.today_dock_route), PlainstrideIcons.Routes, routeSelected, onFindRoute, iconDiameter = sideDiameter)
                         Spacer(Modifier.weight(1f))
-                        CompactDockIcon(stringResource(R.string.today_cheer), Icons.Default.Favorite, cheerRecipientsSelected, onOpenLiveTrack, iconDiameter = sideDiameter)
+                        CompactDockIcon(stringResource(R.string.today_cheer), PlainstrideIcons.Cheer, cheerRecipientsSelected, onOpenLiveTrack, iconDiameter = sideDiameter)
                     }
                 }
                 // Five 48dp targets remain centered. More reflows below on narrow

@@ -176,13 +176,13 @@ private fun SharedCommunityRouteLibrary(
    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp)) {
     RouteLibraryAction(stringResource(R.string.route_library_action_find_nearby),Icons.Outlined.MyLocation){if(context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED)pendingNearby=true else{query="";submittedQuery=false;onScope(RouteScope.NEARBY)}}
     if(scope==RouteScope.NEARBY)RouteLibraryAction(stringResource(R.string.route_library_action_show_all),Icons.Outlined.Map){query="";submittedQuery=false;onScope(RouteScope.DISCOVERY)}
-    onFindLoop?.let { findLoop -> RouteLibraryAction(stringResource(R.string.planner_title),Icons.Outlined.Route,findLoop) }
-    RouteLibraryAction(stringResource(R.string.route_library_action_import),Icons.Outlined.FileOpen){importFile.launch(arrayOf("application/gpx+xml","application/geo+json","application/json","text/xml","text/plain"))}
+    onFindLoop?.let { findLoop -> RouteLibraryAction(stringResource(R.string.planner_title),PlainstrideIcons.RoutePath,findLoop) }
+    RouteLibraryAction(stringResource(R.string.route_library_action_import),Icons.Outlined.FileDownload){importFile.launch(arrayOf("application/gpx+xml","application/geo+json","application/json","text/xml","text/plain"))}
    }
   }
   if(scope==RouteScope.MINE) item {
    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp)) {
-    RouteLibraryAction(stringResource(R.string.route_library_action_import),Icons.Outlined.FileOpen){importFile.launch(arrayOf("application/gpx+xml","application/geo+json","application/json","text/xml","text/plain"))}
+    RouteLibraryAction(stringResource(R.string.route_library_action_import),Icons.Outlined.FileDownload){importFile.launch(arrayOf("application/gpx+xml","application/geo+json","application/json","text/xml","text/plain"))}
    }
   }
   if(selectionMode && selectedForToday != null) item {
@@ -204,7 +204,7 @@ private fun SharedCommunityRouteLibrary(
      if(selectionMode){if(selectedForToday?.id==route.id){selectedForToday=null;pendingSelectionId=null}else{selectedForToday=route;pendingSelectionId=null;reverseForToday=false}}
      else openRoute(route)
     }.padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-     RouteLibraryGlyph(Icons.Outlined.FileOpen)
+     RouteLibraryGlyph(if(route.source==CommunityRouteSource.GENERATED)PlainstrideIcons.RoutePath else Icons.Outlined.FileDownload)
      Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {Text(route.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);Text(stringResource(if(route.source==CommunityRouteSource.GENERATED)R.string.planner_generated_private else R.string.route_library_imported_device_private),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
      if(selectionMode&&selectedForToday?.id==route.id)Icon(Icons.Outlined.Check,stringResource(R.string.route_library_accessibility_selected),tint=MaterialTheme.colorScheme.primary)
      else if(!selectionMode)IconButton({confirmDeleteImported=route},modifier=Modifier.sizeIn(minWidth=44.dp,minHeight=44.dp)){Icon(Icons.Outlined.Delete,stringResource(R.string.route_library_action_delete))}
@@ -226,7 +226,7 @@ private fun SharedCommunityRouteLibrary(
      else{selectedForToday=null;pendingSelectionId=route.id;reverseForToday=false;onLoadDetail(route.id)}
     }else openRoute(route)
    }.padding(horizontal=16.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-    RouteLibraryGlyph(if(route.routeShape=="loop")Icons.Outlined.Cached else Icons.Outlined.Timeline)
+    RouteLibraryGlyph(if(route.routeShape=="loop")Icons.Outlined.Cached else PlainstrideIcons.RoutePath)
     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
      Text(route.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
      Text(stringResource(R.string.route_library_row_summary_format,routeDistanceLabel(route.distanceM,unitSystem),route.owner.displayName),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)

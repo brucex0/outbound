@@ -386,7 +386,7 @@ private fun ActivityHistoryScreen(
 
 @Composable private fun EmptyHistory(modifier: Modifier) = Box(modifier.padding(32.dp), contentAlignment = Alignment.Center) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Outlined.Route, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
         Text(stringResource(R.string.activity_empty_title), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.activity_empty_body), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

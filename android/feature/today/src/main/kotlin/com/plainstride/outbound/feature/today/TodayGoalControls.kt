@@ -92,10 +92,10 @@ internal fun GoalModeSheet(activity: TodayActivityChoice, goal: TodayGoalChoice,
                     TextButton(onClick = { onSelect(choice) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = choice == goal }) {
                         Icon(when(choice) {
                             TodayGoalChoice.FREE -> Icons.Default.AllInclusive
-                            TodayGoalChoice.DISTANCE -> Icons.Default.Route
+                            TodayGoalChoice.DISTANCE -> Icons.Default.Straighten
                             TodayGoalChoice.TIME -> Icons.Default.Timer
                             TodayGoalChoice.CALORIES -> Icons.Default.LocalFireDepartment
-                            TodayGoalChoice.CURATED -> Icons.Default.Checklist
+                            TodayGoalChoice.CURATED -> Icons.Default.Assignment
                             TodayGoalChoice.RACE -> Icons.Default.Flag
                         }, null, Modifier.size(24.dp))
                         Spacer(Modifier.width(12.dp))

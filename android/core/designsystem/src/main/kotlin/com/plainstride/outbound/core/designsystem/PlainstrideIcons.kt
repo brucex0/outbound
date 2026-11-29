@@ -1,0 +1,72 @@
+package com.plainstride.outbound.core.designsystem
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+/** Product concepts shared across entry points; callers own labels, state and tint. */
+object PlainstrideIcons {
+    val Plan: ImageVector get() = Icons.Filled.Book
+    val Routes: ImageVector get() = Icons.Outlined.Map
+    val RoutePath: ImageVector get() = Icons.Outlined.Route
+
+    // Authored Android vector: two overlapping palms with impact rays. This is an
+    // invitation to receive encouragement; heart reactions and microphone recording
+    // deliberately retain their own symbols. No SF Symbols artwork is embedded.
+    val Cheer: ImageVector by lazy {
+        ImageVector.Builder("ClappingHands", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black), strokeLineWidth = 1.6f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            ) {
+                // Rear palm and fingers remain separated from the foreground hand.
+                moveTo(15.5f, 20.5f)
+                lineTo(18.5f, 17.5f)
+                curveTo(20f, 16f, 20.5f, 14f, 20f, 12f)
+                lineTo(18.6f, 7.3f)
+                curveTo(18.2f, 6f, 16.4f, 6.5f, 16.7f, 7.8f)
+                lineTo(17.1f, 10f)
+                moveTo(18.6f, 7.3f)
+                lineTo(15.6f, 3.7f)
+                curveTo(14.7f, 2.6f, 13.3f, 3.8f, 14.1f, 4.9f)
+                lineTo(16.7f, 8.5f)
+            }
+            path(
+                stroke = SolidColor(Color.Black), strokeLineWidth = 1.6f,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(9f, 21f)
+                lineTo(5.5f, 17.5f)
+                curveTo(4f, 16f, 3.5f, 14f, 4f, 12f)
+                lineTo(4.6f, 9.7f)
+                curveTo(5f, 8.3f, 6.8f, 8.8f, 6.5f, 10.1f)
+                lineTo(6.2f, 11.7f)
+                lineTo(9.2f, 14.7f)
+                lineTo(4.4f, 7.7f)
+                curveTo(3.6f, 6.5f, 5.2f, 5.4f, 6f, 6.6f)
+                lineTo(10.1f, 12.2f)
+                lineTo(5.9f, 5.1f)
+                curveTo(5.2f, 3.8f, 6.9f, 2.9f, 7.6f, 4.2f)
+                lineTo(11.7f, 11.2f)
+                lineTo(8.7f, 5.2f)
+                curveTo(8f, 3.9f, 9.8f, 3.1f, 10.4f, 4.4f)
+                lineTo(13.9f, 11.2f)
+                curveTo(15.3f, 13.8f, 15.6f, 16f, 14f, 18f)
+                lineTo(12f, 21f)
+                close()
+                // Applause rays distinguish this from a wave or prayer.
+                moveTo(18.5f, 2f); lineTo(19.3f, 3.4f)
+                moveTo(21.6f, 4.4f); lineTo(20.5f, 5.2f)
+                moveTo(21.7f, 8f); lineTo(23f, 8f)
+            }
+        }.build()
+    }
+}
