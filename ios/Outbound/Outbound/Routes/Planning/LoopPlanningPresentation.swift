@@ -53,6 +53,7 @@ import Foundation
         if ProcessInfo.processInfo.arguments.contains("-OutboundUITestDeferredPlannerLocation") { return }
 #endif
         if session.restoredRoute == nil { session.beginInitialLocation() }
+        else { session.restoreAlternatives() }
     }
     func cancel() { session.cancel(); savedDraft.cancel(); sheet = nil }
 }

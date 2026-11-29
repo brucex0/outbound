@@ -330,6 +330,58 @@ import Foundation
                             attribution: route.attribution ?? "", source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM, quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: true)]
         resultsCurrent = true
     }
+    /// Restore the comparison from the selected route's original private intent.
+    /// This reads only: reopening never generates, adopts, or extends cache expiry.
+    func restoreAlternatives() {
+        guard current, let cache, let selected = restoredRoute, selected.source == .generated else { return }
+        let token = revision
+        busy = true
+        task = Task { [weak self] in
+            guard let self else { return }
+            // Capability discovery owns whether cached shape/enrichment is applicable.
+            await capabilitiesTask?.value
+            guard current, revision == token, !Task.isCancelled else { return }
+            do {
+                let saved = try await cache.load(account: account)
+                guard current, revision == token, !Task.isCancelled else { return }
+                defer { busy = false }
+                guard let entry = saved.entries.reversed().first(where: {
+                    $0.route.id == selected.id && $0.fresh(at: Date()) && $0.valid
+                        && $0.policyVersion == "hybrid-repetition-utility-v5"
+                        && $0.request.activityType.rawValue == activity.rawValue
+                        && ($0.request.shape == nil || hybridEnabled)
+                }), let distanceM else {
+                    cacheEvent = .init(result: saved.discardedExpired ? "expired" : "miss")
+                    return
+                }
+                let original = entry.request
+                let request = LoopPlanningRequest(start: original.start, waypoints: original.waypoints,
+                    targetDistanceM: distanceM, activityType: original.activityType, variationSeed: 0,
+                    preference: original.preference, shape: original.shape)
+                let matches = LoopPlanningCacheEntry.matching(saved.entries, request: request, enrichmentEnabled: enrichmentEnabled)
+                // Restore the exact ordered coordinates, never nearby substitutes.
+                // Cache intent stores coordinates only, so use the existing generic label.
+                start = .init(latitude: original.start.latitude, longitude: original.start.longitude)
+                waypoints = original.waypoints.map { point in
+                    .init(id: UUID(), name: String(localized: "route.planner.via", defaultValue: "Waypoint"),
+                          coordinate: .init(latitude: point.latitude, longitude: point.longitude))
+                }
+                lessClimbing = original.preference == "less_climbing"
+                routeShape = original.shape ?? "loop"
+                // The selected canonical direction stays first and remains explicitly usable,
+                // even when a changed host target excludes it from automatic matching.
+                candidates = Array(candidates.prefix(1)) + matches.filter { $0.id != selected.id }
+                resultsCurrent = true
+                cacheEvent = .init(result: matches.isEmpty ? "miss" : "hit")
+                comparisonRestoreEvent = .init(result: candidates.count > 1 ? "alternatives_restored" : "selected_only")
+            } catch {
+                guard current, revision == token, !Task.isCancelled, !(error is CancellationError) else { return }
+                busy = false; cacheEvent = .init(result: "error")
+                ActivityDiagnosticLog.error(.sync, "route_cache_restore_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+            }
+        }
+    }
+    @Published private(set) var comparisonRestoreEvent: CacheEvent?
     func loadNearbyTrails() {
         guard current, enrichmentEnabled, let start else { return }
         nearbyTask?.cancel(); let token = revision; loadingTrails = true; nearbyTrails = []

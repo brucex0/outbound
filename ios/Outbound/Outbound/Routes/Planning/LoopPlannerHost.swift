@@ -164,6 +164,11 @@ private struct LoopPlannerScreen: View {
                     Task { await analytics?.track(.init(.featureExposed, properties: [
                         .feature: .string("loop_planner_cache"), .result: .string(event.result)])) }
                 }
+                .onChange(of: session.comparisonRestoreEvent) { _, event in
+                    guard let event else { return }
+                    Task { await analytics?.track(.init(.featureExposed, properties: [
+                        .feature: .string("loop_planner_selection"), .result: .string(event.result)])) }
+                }
                 .onChange(of: session.hybridEvent) { _, event in
                     guard let event else { return }
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_hybrid"), .result: .string(event.result)])) }
@@ -374,7 +379,7 @@ private struct LoopPlannerScreen: View {
         Button { session.generate() } label: {
             compactControlLabel {
                 Text((session.resultsCurrent || session.busy || session.locating) && !session.candidates.isEmpty
-                     ? String(localized: "route.planner.more_short", defaultValue: "More")
+                     ? String(localized: "route.planner.new_routes", defaultValue: "More routes")
                      : String(localized: "route.planner.retry", defaultValue: "Try again"))
             }
         }.buttonStyle(.plain).disabled(!session.canGenerate)
@@ -641,13 +646,25 @@ private struct LoopPlannerScreen: View {
                         waypointMarker(place, number: index + 1)
                     }.annotationTitles(.hidden)
                 }
-                // Draw the selection last so overlapping alternatives cannot cover it.
-                ForEach(routeDrawingOrder, id: \.self) { index in
+                // Native overlay levels remain ordered when SwiftUI reconciles an
+                // existing selection; reordering stable ForEach IDs alone does not.
+                ForEach(session.candidates.indices.filter { $0 != selectedIndex }, id: \.self) { index in
                     let coordinates = displayPoints(session.candidates[index])
                     MapPolyline(coordinates: coordinates)
-                        .stroke(OutboundPalette.routeCasing, style: StrokeStyle(lineWidth: index == selectedIndex ? 10 : 5, lineCap: .round, lineJoin: .round))
+                        .stroke(OutboundPalette.routeCasing, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                        .mapOverlayLevel(level: .aboveRoads)
                     MapPolyline(coordinates: coordinates)
-                        .stroke(routeColor(index).opacity(index == selectedIndex ? 1 : 0.85), style: StrokeStyle(lineWidth: index == selectedIndex ? 7 : 2, lineCap: .round, lineJoin: .round))
+                        .stroke(routeColor(index).opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        .mapOverlayLevel(level: .aboveRoads)
+                }
+                if session.candidates.indices.contains(selectedIndex) {
+                    let coordinates = displayPoints(session.candidates[selectedIndex])
+                    MapPolyline(coordinates: coordinates)
+                        .stroke(OutboundPalette.routeCasing, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                        .mapOverlayLevel(level: .aboveLabels)
+                    MapPolyline(coordinates: coordinates)
+                        .stroke(routeColor(selectedIndex), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                        .mapOverlayLevel(level: .aboveLabels)
                 }
                 ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
                     if let midpoint = candidate.points.dropFirst(candidate.points.count / 2).first {
@@ -889,10 +906,7 @@ private struct LoopPlannerScreen: View {
     private func selectCandidate(_ offset: Int) {
         selectedIndex = min(max(0, selectedIndex + offset), session.candidates.count - 1)
     }
-    private var routeDrawingOrder: [Int] {
-        let alternatives = session.candidates.indices.filter { $0 != selectedIndex }
-        return session.candidates.indices.contains(selectedIndex) ? alternatives + [selectedIndex] : alternatives
-    }
+
     private func routeColor(_ index: Int) -> Color {
         // Semantic map selection stays blue/cyan across app themes; numbers also identify routes.
         index == selectedIndex ? OutboundPalette.selectedRoute : OutboundPalette.alternativeRoute
