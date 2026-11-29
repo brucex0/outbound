@@ -33,13 +33,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import com.plainstride.outbound.core.model.TrainingStimulus
 import com.plainstride.outbound.core.model.Modality
 import com.plainstride.outbound.core.model.activity.PlannedCalorieEstimate
 import com.plainstride.outbound.core.model.ActivitySuggestion
 import com.plainstride.outbound.core.model.PlannedWorkout
 import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.JsonPrimitive
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -76,10 +75,11 @@ internal fun todayWorkoutPresentation(
         else -> workoutDuration(seconds)
     }
     val phases = when {
+        completed && workout != null -> mappedTodayWorkoutSteps(workout).map { phase(it.label, it.seconds) }
         !completed && calories != null -> listOf(TodayWorkoutPhase(stringResource(R.string.plan_workout_calories, calories), stringResource(R.string.today_continuous_easy_run)))
         !completed && effective?.targetDistanceMeters != null -> listOf(TodayWorkoutPhase(target, title))
         !completed && effective != null -> effective.steps.map { phase(it.label, it.durationSeconds) }
-        workout != null && workout.blocks.any { it.steps.isNotEmpty() } -> workout.blocks.flatMap { it.steps }.map { phase(it.label, it.durationSeconds ?: 0) }
+        workout != null && workout.blocks.any { it.steps.isNotEmpty() } -> mappedTodayWorkoutSteps(workout).map { phase(it.label, it.seconds) }
         suggestion != null && suggestion.steps.isNotEmpty() -> suggestion.steps.map { phase(it, null) }
         !completed -> listOf(
             TodayWorkoutPhase(workoutDuration(5 * 60), stringResource(R.string.today_phase_warmup)),
@@ -135,11 +135,14 @@ internal fun TodayWorkoutDetailsSheet(
                 Text(presentation.target, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TodayPhasePreview(presentation.phases)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.today_purpose), style = MaterialTheme.typography.titleMedium)
-                if (!completed && recoveryChangeRecommended) Text(stringResource(R.string.today_recovery_caution), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                val purpose = if (completed) ((workout?.prescription?.get("purpose") as? JsonPrimitive)?.contentOrNull ?: if (workout != null) workoutDescription(workout) else null).orEmpty() else suggestion?.why.orEmpty()
-                if (purpose.isNotBlank()) Text(purpose, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val purpose = todayWorkoutPurpose(suggestion, workout, completed)
+            val showsRecoveryCaution = !completed && recoveryChangeRecommended
+            if (!purpose.isNullOrBlank() || showsRecoveryCaution) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.today_purpose), style = MaterialTheme.typography.titleMedium)
+                    if (showsRecoveryCaution) Text(stringResource(R.string.today_recovery_caution), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    if (!purpose.isNullOrBlank()) Text(purpose, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             TodayWorkoutExecutionNotes(suggestion, workout, completed)
             if (!completed && allowsChange) OutlinedButton(onClick = onChange, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_change_workout)) }
@@ -152,14 +155,7 @@ internal fun TodayWorkoutDetailsSheet(
 private fun TodayWorkoutExecutionNotes(suggestion: ActivitySuggestion?, workout: PlannedWorkout?, completed: Boolean) {
     val effective = suggestion?.effectiveWorkout.takeUnless { completed }
     val phases = effective?.steps?.mapNotNull { it.coachingTarget?.phase }?.takeIf { it.isNotEmpty() }
-        ?: workout?.takeIf { it.targetCalories == null }?.blocks?.flatMap { it.steps }?.map { step ->
-            when (step.kind) {
-                "run", "steady" -> "easy"
-                "tempo", "interval", "race" -> "work"
-                "warmup", "walk", "recovery", "cooldown" -> step.kind
-                else -> "open"
-            }
-        }?.takeIf { it.isNotEmpty() }
+        ?: workout?.let { mappedTodayWorkoutSteps(it).map { step -> step.coachingPhase } }?.takeIf { it.isNotEmpty() }
         ?: listOf(effective?.coachingTarget?.phase ?: "open")
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(stringResource(R.string.workout_coaching_heading), style = MaterialTheme.typography.titleMedium)
@@ -191,4 +187,57 @@ private fun CoachingNote(title: Int, body: Int) {
         Text(stringResource(title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+
+/** Match APIClient.swift's PlanningAPIWorkout -> TrainingPlanWorkout purpose mapping.
+ * Completed iOS cards use the stimulus policy, not the original authoredContext,
+ * whose dose/purpose may precede an adaptation. Missing active explanation stays absent.
+ */
+@Composable
+private fun todayWorkoutPurpose(suggestion: ActivitySuggestion?, workout: PlannedWorkout?, completed: Boolean): String? {
+    if (!completed) return suggestion?.why?.takeIf { it.isNotBlank() }
+    val stimulus = workout?.stimulus ?: return null
+    return stringResource(when (stimulus) {
+        TrainingStimulus.longEndurance -> R.string.today_purpose_endurance
+        TrainingStimulus.threshold -> R.string.today_purpose_threshold
+        TrainingStimulus.speed -> R.string.today_purpose_speed
+        TrainingStimulus.recovery, TrainingStimulus.mobility -> R.string.today_purpose_recovery
+        TrainingStimulus.strength, TrainingStimulus.hypertrophy -> R.string.today_purpose_strength
+        else -> R.string.today_purpose_aerobic
+    })
+}
+
+
+private data class TodayMappedWorkoutStep(val label: String, val seconds: Int, val coachingPhase: String)
+
+/** Today-only equivalent of iOS PlanningAPIWorkout/Block.trainingPlanSteps. */
+@Composable
+private fun mappedTodayWorkoutSteps(workout: PlannedWorkout): List<TodayMappedWorkoutStep> {
+    // iOS applies this filter after mapping; raw blocks never restore calorie phases.
+    if (workout.targetCalories != null) return emptyList()
+    val mapped = workout.blocks.flatMap { block ->
+        val blockSeconds = block.durationSeconds
+        if (block.steps.isEmpty() && blockSeconds != null) {
+            val label = when (block.blockType.lowercase(Locale.ROOT)) {
+                "warmup" -> stringResource(R.string.today_block_warmup)
+                "main" -> stringResource(R.string.today_block_main)
+                "cooldown" -> stringResource(R.string.today_block_cooldown)
+                "recovery" -> stringResource(R.string.today_block_recovery)
+                else -> block.blockType.lowercase(Locale.getDefault()).split(" ").joinToString(" ") { displayCopy(it) }
+            }
+            listOf(TodayMappedWorkoutStep(label, blockSeconds, todayCoachingPhase(block.stimulus.name)))
+        } else block.steps.map { step ->
+            TodayMappedWorkoutStep(step.label, step.durationSeconds ?: blockSeconds ?: 0, todayCoachingPhase(step.kind))
+        }
+    }
+    return mapped.ifEmpty { listOf(TodayMappedWorkoutStep(workout.title, workout.durationSeconds, todayCoachingPhase(workout.stimulus.name))) }
+}
+
+/** Exact iOS String.stepKind followed by sessionCoachingTarget; no label inference. */
+private fun todayCoachingPhase(kind: String): String = when (kind) {
+    "threshold", "speed", "race" -> "work"
+    "warmup", "cooldown", "walk", "recovery" -> kind
+    "mobility", "strength", "hypertrophy", "crossTrain" -> "open"
+    else -> "easy"
 }

@@ -14,4 +14,14 @@
     <string name="workout_coaching_form">A simple body check</string>
     <string name="workout_coaching_form_body">Try relaxing your shoulders and hands. Keep the movement comfortable; this is a reminder to check, not a detected posture problem.</string>
     <string name="today_calorie_summary">%1$s · about %2$s · %3$d min</string>
+    <string name="today_purpose_endurance">Build durable aerobic capacity.</string>
+    <string name="today_purpose_threshold">Raise sustainable effort without overreaching.</string>
+    <string name="today_purpose_speed">Touch faster mechanics while keeping the dose small.</string>
+    <string name="today_purpose_recovery">Protect consistency while lowering strain.</string>
+    <string name="today_purpose_strength">Support resilience for future sessions.</string>
+    <string name="today_purpose_aerobic">Keep the plan moving with manageable aerobic work.</string>
+    <string name="today_block_warmup">Warmup</string>
+    <string name="today_block_main">Main</string>
+    <string name="today_block_cooldown">Cooldown</string>
+    <string name="today_block_recovery">Recovery</string>
 </resources>

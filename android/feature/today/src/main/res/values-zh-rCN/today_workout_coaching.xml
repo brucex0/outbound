@@ -14,4 +14,14 @@
     <string name="workout_coaching_form">一个简单的身体检查</string>
     <string name="workout_coaching_form_body">试着放松肩膀和双手，保持动作舒适。这只是自我检查提醒，并不代表检测到了跑姿问题。</string>
     <string name="today_calorie_summary">%1$s · 约 %2$s · %3$d 分钟</string>
+    <string name="today_purpose_endurance">建立扎实、持久的有氧能力。</string>
+    <string name="today_purpose_threshold">循序提升可持续强度，避免过度训练。</string>
+    <string name="today_purpose_speed">用少量快速跑练习跑姿。</string>
+    <string name="today_purpose_recovery">降低负担，同时保持训练连续性。</string>
+    <string name="today_purpose_strength">为今后的训练打好身体基础。</string>
+    <string name="today_purpose_aerobic">用可承受的有氧训练稳步推进计划。</string>
+    <string name="today_block_warmup">热身</string>
+    <string name="today_block_main">主训练</string>
+    <string name="today_block_cooldown">放松</string>
+    <string name="today_block_recovery">恢复期</string>
 </resources>

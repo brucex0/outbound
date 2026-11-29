@@ -14,4 +14,14 @@
     <string name="workout_coaching_form">Una comprobación sencilla</string>
     <string name="workout_coaching_form_body">Prueba a relajar los hombros y las manos. Muévete con comodidad; es un recordatorio, no un problema de postura detectado.</string>
     <string name="today_calorie_summary">%1$s · unos %2$s · %3$d min</string>
+    <string name="today_purpose_endurance">Desarrolla una capacidad aeróbica duradera.</string>
+    <string name="today_purpose_threshold">Mejora el esfuerzo sostenible sin excederte.</string>
+    <string name="today_purpose_speed">Practica la técnica a mayor velocidad con una dosis pequeña.</string>
+    <string name="today_purpose_recovery">Mantén la constancia reduciendo la carga.</string>
+    <string name="today_purpose_strength">Refuerza tu resistencia para futuras sesiones.</string>
+    <string name="today_purpose_aerobic">Avanza en el plan con trabajo aeróbico manejable.</string>
+    <string name="today_block_warmup">Calentamiento</string>
+    <string name="today_block_main">Bloque principal</string>
+    <string name="today_block_cooldown">Vuelta a la calma</string>
+    <string name="today_block_recovery">Recuperación</string>
 </resources>
