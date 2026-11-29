@@ -317,6 +317,11 @@ import Foundation
     private(set) var restoredRoute: PreparedRoute?
     func restoreSelection(_ route: PreparedRoute) {
         guard current, route.isUsableForGuidance, let first = route.directedPoints.first else { return }
+        if let target = route.plannerTargetDistanceM, target.isFinite, (1000...50000).contains(target) {
+            committedDistanceM = target
+            distanceText = String(format: "%.1f", units.distanceValue(meters: target))
+        }
+        // distanceText invalidates prior previews; install this attachment afterward.
         restoredRoute = route
         let points = route.directedPoints.map { LoopPlanningCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
         let distance = zip(points, points.dropFirst()).reduce(0.0) { $0 + LoopPlanningCacheEntry.distance(.init($1.0), .init($1.1)) }

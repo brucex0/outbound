@@ -33,6 +33,8 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
     let direction: RouteDirection
     let attribution: String?
     let preservesWorkoutContext: Bool
+    // Private attachment intent; independent of geometry length and workout goals.
+    var plannerTargetDistanceM: Double?
     let elevationGainM: Double?
     let elevationLossM: Double?
     let quality: RoutePlanningQuality?
@@ -51,7 +53,7 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         attribution: String? = nil,
         preservesWorkoutContext: Bool = false,
         quality: RoutePlanningQuality? = nil, provenance: RoutePlanningProvenance? = nil,
-        elevationGainM: Double? = nil, elevationLossM: Double? = nil
+        elevationGainM: Double? = nil, elevationLossM: Double? = nil, plannerTargetDistanceM: Double? = nil
     ) {
         self.id = id
         self.name = name
@@ -64,6 +66,7 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         self.preservesWorkoutContext = preservesWorkoutContext
         self.quality = quality; self.provenance = provenance
         self.elevationGainM = elevationGainM; self.elevationLossM = elevationLossM
+        self.plannerTargetDistanceM = plannerTargetDistanceM.flatMap { $0.isFinite && (1000...50000).contains($0) ? $0 : nil }
     }
 
     var directedPoints: [RouteCoordinate] {
@@ -106,24 +109,24 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
             routeShape: routeShape,
             direction: direction,
             attribution: attribution,
-            preservesWorkoutContext: preservesWorkoutContext, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM
+            preservesWorkoutContext: preservesWorkoutContext, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM, plannerTargetDistanceM: plannerTargetDistanceM
         )
     }
 
     func preservingWorkoutContext() -> PreparedRoute {
         PreparedRoute(id: id, name: name, points: points, source: source, activityType: activityType,
-                      routeShape: routeShape, direction: direction, attribution: attribution, preservesWorkoutContext: true, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM)
+                      routeShape: routeShape, direction: direction, attribution: attribution, preservesWorkoutContext: true, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM, plannerTargetDistanceM: plannerTargetDistanceM)
     }
 
-    /// Canonical route caches own geometry/provenance, never a host's attachment policy.
-    func withoutWorkoutAttachmentPolicy() -> PreparedRoute {
+    /// Canonical route caches own geometry/provenance, never attachment policy or search target.
+    func withoutWorkoutAttachmentPolicy(preservingPlannerTarget: Bool = false) -> PreparedRoute {
         PreparedRoute(id: id, name: name, points: points, source: source,
                       activityType: activityType, routeShape: routeShape, direction: direction,
-                      attribution: attribution, preservesWorkoutContext: false, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM)
+                      attribution: attribution, preservesWorkoutContext: false, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM, plannerTargetDistanceM: preservingPlannerTarget ? plannerTargetDistanceM : nil)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, points, source, activityType, routeShape, direction, attribution, preservesWorkoutContext, quality, provenance, elevationGainM, elevationLossM
+        case id, name, points, source, activityType, routeShape, direction, attribution, preservesWorkoutContext, quality, provenance, elevationGainM, elevationLossM, plannerTargetDistanceM
     }
 
     init(from decoder: Decoder) throws {
@@ -140,6 +143,7 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         elevationLossM = try container.decodeIfPresent(Double.self, forKey: .elevationLossM)
         quality = try container.decodeIfPresent(RoutePlanningQuality.self, forKey: .quality)
         provenance = try container.decodeIfPresent(RoutePlanningProvenance.self, forKey: .provenance)
+        plannerTargetDistanceM = try container.decodeIfPresent(Double.self, forKey: .plannerTargetDistanceM).flatMap { $0.isFinite && (1000...50000).contains($0) ? $0 : nil }
         preservesWorkoutContext = try container.decodeIfPresent(Bool.self, forKey: .preservesWorkoutContext) ?? false
     }
 }
@@ -589,7 +593,11 @@ final class CommunityRouteStore: ObservableObject {
     /// Selection succeeds only after an atomic canonical snapshot is durable.
     func persistPlannerSelection(_ route: PreparedRoute) -> Bool {
         guard route.isUsableForGuidance else { return false }
-        if route.source != .community { return saveImported(route) }
+        if route.source != .community {
+            var canonical = route
+            canonical.plannerTargetDistanceM = nil
+            return saveImported(canonical)
+        }
         cacheCommunityRoute(route)
         do {
             try JSONEncoder().encode(cachedCommunityRouteOrder.compactMap { cachedCommunityRoutes[$0] })

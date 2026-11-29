@@ -218,14 +218,14 @@ extension ActivityLaunchPreferenceStore {
         guard account.owner.hasPrefix("account:"), route?.isUsableForGuidance ?? true else { return false }
         let url = selectedRouteURL(owner: account.owner)
         // Hosts may confirm the already-durable planner commit after dismissal.
-        if route?.withoutWorkoutAttachmentPolicy() == selectedRoute { return true }
+        if route?.withoutWorkoutAttachmentPolicy(preservingPlannerTarget: true) == selectedRoute { return true }
         do {
             if let route {
                 var directory = url.deletingLastPathComponent()
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 var values = URLResourceValues(); values.isExcludedFromBackup = true
                 try directory.setResourceValues(values)
-                let data = try JSONEncoder().encode(route.withoutWorkoutAttachmentPolicy())
+                let data = try JSONEncoder().encode(route.withoutWorkoutAttachmentPolicy(preservingPlannerTarget: true))
                 guard account == ActivityAccountBoundary.current else { return false }
                 try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             } else if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }

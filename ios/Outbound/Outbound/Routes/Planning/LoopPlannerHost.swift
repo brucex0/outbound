@@ -15,10 +15,11 @@ struct LoopPlannerHost: View {
         LoopPlannerScreen(presentation: presentation, session: session, onUse: { candidate, number in
             guard session.canUse(candidate) else { return false }
             let name = session.candidateTitle(candidate, number: number)
-            let route = session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil } ?? PreparedRoute(id: candidate.id, name: name,
+            var route = session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil } ?? PreparedRoute(id: candidate.id, name: name,
                 points: candidate.points.map { RouteCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) },
                 source: PreparedRoute.Source(rawValue: candidate.source.rawValue) ?? .imported,
                 activityType: session.activity, routeShape: candidate.shape ?? "loop", attribution: candidate.attribution, preservesWorkoutContext: true, quality: candidate.quality, provenance: candidate.provenance, elevationGainM: candidate.elevationGainM, elevationLossM: candidate.elevationLossM)
+            route.plannerTargetDistanceM = session.distanceM
             guard route.isUsableForGuidance, routeStore.persistPlannerSelection(route), ActivityLaunchPreferenceStore.selectRoute(route) else { return false }
             onSelect(route); return true
         }, onSavedSelection: { route in
@@ -29,7 +30,7 @@ struct LoopPlannerHost: View {
             onSavedSelection(route.map {
                 PreparedRoute(id: $0.id, name: $0.name, points: $0.points, source: $0.source,
                               activityType: $0.activityType, routeShape: $0.routeShape, direction: $0.direction,
-                              attribution: $0.attribution, preservesWorkoutContext: true, quality: $0.quality, provenance: $0.provenance, elevationGainM: $0.elevationGainM, elevationLossM: $0.elevationLossM)
+                              attribution: $0.attribution, preservesWorkoutContext: true, quality: $0.quality, provenance: $0.provenance, elevationGainM: $0.elevationGainM, elevationLossM: $0.elevationLossM, plannerTargetDistanceM: $0.plannerTargetDistanceM)
             })
         }, onCancel: onCancel)
     }
@@ -194,6 +195,9 @@ private struct LoopPlannerScreen: View {
                     if !session.candidates.isEmpty {
                         fitCandidates()
                         await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_selection"), .result: .string("restored")]))
+                        if session.restoredRoute?.plannerTargetDistanceM != nil {
+                            await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_selection"), .result: .string("distance_restored")]))
+                        }
                     }
                     await analytics?.track(.init(.featureExposed, properties: [
                         .feature: .string("loop_planner"), .result: .string("compact_comparison")]))
