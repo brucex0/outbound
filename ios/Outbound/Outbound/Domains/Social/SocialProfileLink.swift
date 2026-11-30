@@ -137,11 +137,12 @@ struct SocialProfileDestination: View {
     let username: String?
     let connection: SocialConnectionDTO?
     private var resolvedConnection: SocialConnectionDTO? {
-        socialStore.connections.first { $0.person.id == person.id } ?? connection
+        socialStore.profileConnection(personID: person.id)
     }
     let entrySource: String
     @State private var hasTrackedOpen = false
     @State private var isRemovingConnection = false
+    @State private var toastMessage: String?
 
     var body: some View {
         SocialPersonProfileView(person: person, username: username)
@@ -168,10 +169,46 @@ struct SocialProfileDestination: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
+                if let profile = socialStore.profilesByID[person.id], !socialStore.isOwnProfile(personID: person.id) {
+                    if resolvedConnection == nil {
+                        Button("Connect") {
+                            Task { await requestConnection(profile.person) }
+                        }
+                        .buttonStyle(OutboundButtonStyle(.primary))
+                        .disabled(isRemovingConnection)
+                        .padding(.horizontal, OutboundSpacing.screen)
+                        .padding(.vertical, OutboundSpacing.compact)
+                        .frame(maxWidth: .infinity)
+                        .background(.bar)
+                    } else if resolvedConnection?.status == "pending", resolvedConnection?.direction == "outgoing" {
+                        Text("Sent")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, OutboundSpacing.compact)
+                            .frame(maxWidth: .infinity)
+                            .background(.bar)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
                 if let connection = resolvedConnection, ["accepted", "connected"].contains(connection.status) {
                     ConnectedProfileActions(personID: person.id, connection: connection) { dismiss() }
                 }
             }
+        .overlay(alignment: .top) {
+            if let toastMessage {
+                Text(toastMessage)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(12)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, 8)
+            }
+        }
+        .task(id: toastMessage) {
+            guard toastMessage != nil else { return }
+            do { try await Task.sleep(for: .seconds(2.2)) } catch { return }
+            toastMessage = nil
+        }
         .onAppear {
             guard !hasTrackedOpen else { return }
             hasTrackedOpen = true
@@ -183,12 +220,30 @@ struct SocialProfileDestination: View {
         }
     }
 
+    private func requestConnection(_ person: SocialPersonDTO) async {
+        guard !isRemovingConnection else { return }
+        isRemovingConnection = true
+        defer { isRemovingConnection = false }
+        let result = await socialStore.requestConnection(to: SocialPersonSearchResultDTO(
+            id: person.id, username: person.username, displayName: person.displayName,
+            avatarUrl: person.avatarUrl, relationship: person.relationship))
+        toastMessage = result
+            ? String(localized: "Connection request sent")
+            : String(localized: "Could not send the connection request. Try again.")
+        await analyticsManager?.track(.init(.featureExposed, properties: [
+            .feature: .string("profile_connection_request"),
+            .result: .string(result ? "success" : "failure"),
+        ]))
+    }
+
     private func removeConnection() async {
         guard let connection = resolvedConnection, !isRemovingConnection else { return }
         isRemovingConnection = true
         defer { isRemovingConnection = false }
         if await socialStore.removeConnection(connection) {
             dismiss()
+        } else {
+            toastMessage = String(localized: "social.profile.action.failed", defaultValue: "Could not complete the action. Try again.")
         }
     }
 
@@ -196,8 +251,8 @@ struct SocialProfileDestination: View {
         guard let connection = resolvedConnection, !isRemovingConnection else { return }
         isRemovingConnection = true
         defer { isRemovingConnection = false }
-        if await socialStore.acceptConnection(connection) {
-            dismiss()
+        if !(await socialStore.acceptConnection(connection)) {
+            toastMessage = String(localized: "social.profile.action.failed", defaultValue: "Could not complete the action. Try again.")
         }
     }
 }

@@ -21,8 +21,11 @@
 - `GET /v1/social/posts?userId=<id>&cursor=<opaque cursor>` returns `posts` and `nextFeedCursor`; omit `userId` for the connection feed.
 - The endpoint and Social home share one query and Social activity payload, ordered by activity start time and post ID descending, 12 posts per page.
 - A target must be the viewer or an accepted, unblocked connection. Each page rechecks access and includes only nondeleted activities/posts visible to connections.
+- iOS resolves the discoverable profile relationship before requesting restricted activity history. Unconnected and pending profiles show “Connect to see shared activities.” with the existing Connect, Sent, or incoming-request actions; they do not request history or show a load-error toast. Accepting a request updates the open profile, enables history and refreshes newly visible milestones without making mutation success depend on that refresh.
+- The account-scoped Social store owns loaded profile relationships. Connection mutations and complete directory refreshes reconcile them; a loaded missing relationship overrides old navigation previews. Known accepted cached connections keep the existing offline feed fallback. Successful blocks immediately revoke profile access, cached profile posts and connection/feed previews without depending on refresh. Profile 404 responses revoke cached profile access; account changes clear profile snapshots and reject in-flight results.
 - iOS profiles fetch their own first page, automatically load older pages, and support pull-to-refresh. The existing feed cache remains an immediate/offline fallback; successful profile loads replace it with the authoritative page. Failures use temporary feedback; pull-to-refresh retries.
 - Profile-loaded posts retain independent interaction state so cheers and comments work outside the main feed; this in-memory state clears on account changes.
+- Restricted-history exposure and profile connection-request outcomes use `feature_exposed` with bounded `feature=profile_activities_restricted` or `profile_connection_request` (plus success/failure for the request), without person identifiers.
 - Profile page loads use `paginated_list_page_loaded` and detail opens use `activity_detail_opened`, with bounded `source_type=friend_profile` and no person identifiers.
 
 ## Current Social implementation

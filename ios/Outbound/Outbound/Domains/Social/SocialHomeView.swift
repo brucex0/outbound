@@ -3884,7 +3884,11 @@ struct SocialPersonProfileView: View {
     @Environment(\.socialDestinationAction) private var destinationAction
     let person: TogetherPersonDTO
     var username: String? = nil
-    @State private var sharedRecognitions: [RecognitionAwardDTO] = []
+    private var canReadActivities: Bool { socialStore.canReadProfileActivities(personID: person.id) }
+    private var sharedRecognitions: [RecognitionAwardDTO] {
+        canReadActivities ? socialStore.profilesByID[person.id]?.recognitions ?? [] : []
+    }
+    @State private var profileLoadFailed = false
 
     @Environment(\.analyticsManager) private var analyticsManager
     @State private var posts: [TogetherPostDTO] = []
@@ -3934,7 +3938,26 @@ struct SocialPersonProfileView: View {
                 }
 
                 Text("RECENT ACTIVITIES").socialSectionLabel()
-                if isLoadingPosts && posts.isEmpty {
+                if socialStore.profilesByID[person.id] == nil && !canReadActivities {
+                    if profileLoadFailed || socialStore.unavailableProfileIDs.contains(person.id) {
+                        OutboundCard {
+                            Text(String(localized: "social.profile.load_failed", defaultValue: "Could not load this profile. Pull to refresh and try again."))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                } else if !canReadActivities {
+                    OutboundCard {
+                        Text(String(localized: "social.profile.connection_required", defaultValue: "Connect to see shared activities."))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .task {
+                        await analyticsManager?.track(.init(.featureExposed, properties: [
+                            .feature: .string("profile_activities_restricted"),
+                        ]))
+                    }
+                } else if isLoadingPosts && posts.isEmpty {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if hasLoadedPosts && posts.isEmpty {
                     OutboundCard {
@@ -3971,7 +3994,7 @@ struct SocialPersonProfileView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                if let cursor = nextCursor {
+                if canReadActivities, let cursor = nextCursor {
                     AutomaticPaginationRow(pageID: cursor) {
                         await loadPosts(cursor: cursor)
                     }
@@ -3983,7 +4006,10 @@ struct SocialPersonProfileView: View {
         .background(OutboundPalette.background)
         .navigationTitle("Profile")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await loadPosts() }
+        .refreshable {
+            await refreshProfile()
+            if canReadActivities { await loadPosts() }
+        }
         .overlay(alignment: .top) {
             if let toastMessage {
                 Text(toastMessage)
@@ -3999,28 +4025,43 @@ struct SocialPersonProfileView: View {
             guard !Task.isCancelled else { return }
             toastMessage = nil
         }
-        .task(id: person.id) {
-            // Preserve the existing feed cache as an immediate/offline fallback;
-            // a successful profile request replaces it with the authoritative page.
-            if posts.isEmpty && !hasLoadedPosts {
-                posts = socialStore.state.posts.filter { $0.user.id == person.id }
-            }
+        .task(id: "\(person.id):\(socialStore.profileSessionRevision)") {
+            await refreshProfile()
+        }
+        .task(id: "\(person.id):\(socialStore.profileSessionRevision):\(canReadActivities)") {
+            posts = []
+            nextCursor = nil
+            hasLoadedPosts = false
+            toastMessage = nil
+            guard canReadActivities else { return }
+            // Only authorized profiles may use the feed as an immediate/offline fallback.
+            posts = socialStore.state.posts.filter { $0.user.id == person.id }
             await loadPosts()
-            do {
-                sharedRecognitions = try await APIClient.shared.fetchSocialProfile(userID: person.id).recognitions
-            } catch {
-                logFailure(error, operation: "milestones")
-            }
+        }
+    }
+
+    private func refreshProfile() async {
+        profileLoadFailed = false
+        do {
+            try await socialStore.refreshProfile(personID: person.id)
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError),
+                  (error as? URLError)?.code != .cancelled else { return }
+            logFailure(error, operation: "identity")
+            profileLoadFailed = true
+            toastMessage = String(localized: "social.profile.load_failed", defaultValue: "Could not load this profile. Pull to refresh and try again.")
         }
     }
 
     private func loadPosts(cursor: String? = nil) async {
-        guard !isLoadingPosts else { return }
+        guard canReadActivities, !isLoadingPosts else { return }
+        let sessionRevision = socialStore.profileSessionRevision
         isLoadingPosts = true
         defer { isLoadingPosts = false }
         do {
             let page = try await APIClient.shared.fetchSocialPosts(userID: person.id, cursor: cursor)
             try Task.checkCancellation()
+            guard sessionRevision == socialStore.profileSessionRevision, canReadActivities else { return }
             socialStore.cacheProfilePosts(page.posts)
             if cursor == nil { posts = [] }
             let existingIDs = Set(posts.map(\.id))
@@ -4036,10 +4077,14 @@ struct SocialPersonProfileView: View {
         } catch {
             guard !Task.isCancelled, !(error is CancellationError),
                   (error as? URLError)?.code != .cancelled else { return }
+            guard sessionRevision == socialStore.profileSessionRevision, canReadActivities else { return }
             logFailure(error, operation: "activities")
             if case APIError.http(let status, _, _) = error, status == 404 {
                 posts = []
                 nextCursor = nil
+                // A connection may have changed since the profile was opened.
+                await refreshProfile()
+                guard canReadActivities else { return }
             }
             toastMessage = String(localized: "social.feed.load_more_failed")
         }

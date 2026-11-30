@@ -41,6 +41,8 @@ final class TogetherStore: ObservableObject {
     @Published private(set) var isConnectionsLoading = false
     @Published private(set) var isLoadingMoreConnections = false
     @Published private(set) var pendingConnectionIDs: Set<String> = []
+    @Published private(set) var profilesByID: [String: SocialProfileResponseDTO] = [:]
+    @Published private(set) var profileSessionRevision = 0
     @Published private(set) var profilePostsByID: [String: TogetherPostDTO] = [:]
     @Published private(set) var commentsByPostID: [String: [TogetherCommentDTO]] = [:]
     @Published private(set) var isSocialMutationPending = false
@@ -64,6 +66,8 @@ final class TogetherStore: ObservableObject {
     private var activeUserID: String?
     private var authGeneration = 0
     private var feedRevision = 0
+    private var profileRelationshipRevisions: [String: Int] = [:]
+    @Published private(set) var unavailableProfileIDs: Set<String> = []
     @Published private(set) var nextConnectionsCursor: String?
     private var latestPeopleSearchQuery = ""
 
@@ -516,6 +520,60 @@ final class TogetherStore: ObservableObject {
         connectionLinkFeedback = nil
     }
 
+    func canReadProfileActivities(personID: String) -> Bool {
+        guard !unavailableProfileIDs.contains(personID) else { return false }
+        if let profile = profilesByID[personID] {
+            return personID == activeUserID || profile.person.relationship?.status == "accepted"
+        }
+        // The account-scoped connection cache remains useful when opening offline.
+        return personID == activeUserID || connections.contains { $0.person.id == personID && $0.status == "accepted" }
+    }
+
+    func isOwnProfile(personID: String) -> Bool { personID == activeUserID }
+
+    func profileConnection(personID: String) -> SocialConnectionDTO? {
+        guard !unavailableProfileIDs.contains(personID) else { return nil }
+        guard let profile = profilesByID[personID] else {
+            return connections.first { $0.person.id == personID }
+        }
+        guard let relationship = profile.person.relationship else { return nil }
+        return SocialConnectionDTO(id: relationship.id, status: relationship.status,
+                                   direction: relationship.direction, person: profile.person)
+    }
+
+    func refreshProfile(personID: String) async throws {
+        let generation = authGeneration
+        let relationshipRevision = profileRelationshipRevisions[personID, default: 0]
+        do {
+            let profile = try await api.fetchSocialProfile(userID: personID)
+            try Task.checkCancellation()
+            guard generation == authGeneration, activeUserID != nil,
+                  relationshipRevision == profileRelationshipRevisions[personID, default: 0] else { throw CancellationError() }
+            unavailableProfileIDs.remove(personID)
+            profilesByID[personID] = profile
+        } catch {
+            guard generation == authGeneration,
+                  relationshipRevision == profileRelationshipRevisions[personID, default: 0] else { throw CancellationError() }
+            if case APIError.http(let status, _, _) = error, status == 404 {
+                unavailableProfileIDs.insert(personID)
+                profilesByID[personID] = nil
+                profilePostsByID = profilePostsByID.filter { $0.value.user.id != personID }
+            }
+            throw error
+        }
+    }
+
+    private func updateProfileRelationship(personID: String, relationship: SocialRelationshipDTO?) {
+        profileRelationshipRevisions[personID, default: 0] += 1
+        guard let profile = profilesByID[personID] else { return }
+        var person = profile.person
+        person.relationship = relationship
+        profilesByID[personID] = SocialProfileResponseDTO(person: person, recognitions: profile.recognitions)
+        if relationship?.status != "accepted", personID != activeUserID {
+            profilePostsByID = profilePostsByID.filter { $0.value.user.id != personID }
+        }
+    }
+
     func cacheProfilePosts(_ posts: [TogetherPostDTO]) {
         for post in posts { profilePostsByID[post.id] = post }
     }
@@ -654,6 +712,15 @@ final class TogetherStore: ObservableObject {
             try Task.checkCancellation()
             guard generation == authGeneration, activeUserID != nil else { return }
             connections = refreshedConnections
+            // A partial directory cannot prove an absent relationship was removed.
+            for personID in Array(profilesByID.keys) where personID != activeUserID {
+                if let connection = refreshedConnections.first(where: { $0.person.id == personID }) {
+                    updateProfileRelationship(personID: personID, relationship: SocialRelationshipDTO(
+                        id: connection.id, status: connection.status, direction: connection.direction))
+                } else if page.nextCursor == nil {
+                    updateProfileRelationship(personID: personID, relationship: nil)
+                }
+            }
             hasLoadedConnections = true
             nextConnectionsCursor = page.nextCursor
             persistConnections()
@@ -757,12 +824,20 @@ final class TogetherStore: ObservableObject {
 
     @discardableResult
     func requestConnection(to person: SocialPersonSearchResultDTO) async -> Bool {
+        let generation = authGeneration
         do {
-            _ = try await api.requestSocialConnection(userID: person.id)
+            let response = try await api.requestSocialConnection(userID: person.id)
+            guard generation == authGeneration else { return false }
+            if let id = response.id, let status = response.status {
+                updateProfileRelationship(personID: person.id, relationship: SocialRelationshipDTO(
+                    id: id, status: status, direction: person.relationship?.direction ?? "outgoing"))
+            }
             await refreshConnections()
             await searchPeople(person.username)
             return true
         } catch {
+            guard !Self.isCancellation(error), generation == authGeneration else { return false }
+            Self.logger.error("Social connection mutation failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
             return false
         }
@@ -770,6 +845,7 @@ final class TogetherStore: ObservableObject {
 
     @discardableResult
     func acceptConnection(_ connection: SocialConnectionDTO) async -> Bool {
+        let generation = authGeneration
         guard pendingConnectionIDs.insert(connection.id).inserted else { return false }
         defer { pendingConnectionIDs.remove(connection.id) }
         if isUITestSeedData {
@@ -778,14 +854,26 @@ final class TogetherStore: ObservableObject {
         }
         do {
             _ = try await api.acceptSocialConnection(id: connection.id)
+            guard generation == authGeneration else { return false }
             replaceConnection(connection, status: "accepted", direction: "incoming")
             persistConnections()
             notifications.removeAll { $0.type == "connectionRequest" && $0.objectId == connection.id }
             errorMessage = nil
+            // Acceptance already succeeded; refreshing newly visible milestones is best effort.
+            do {
+                try await refreshProfile(personID: connection.person.id)
+            } catch {
+                if !Self.isCancellation(error), generation == authGeneration {
+                    Self.logger.error("Accepted profile refresh failed (\(Self.networkErrorCode(error), privacy: .public))")
+                }
+            }
+            guard generation == authGeneration else { return true }
             await refreshConnections()
             await refresh()
             return true
         } catch {
+            guard !Self.isCancellation(error), generation == authGeneration else { return false }
+            Self.logger.error("Social connection mutation failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
             return false
         }
@@ -793,15 +881,19 @@ final class TogetherStore: ObservableObject {
 
     @discardableResult
     func removeConnection(_ connection: SocialConnectionDTO) async -> Bool {
+        let generation = authGeneration
         guard pendingConnectionIDs.insert(connection.id).inserted else { return false }
         defer { pendingConnectionIDs.remove(connection.id) }
         if isUITestSeedData {
             connections.removeAll { $0.id == connection.id }
+            updateProfileRelationship(personID: connection.person.id, relationship: nil)
             return true
         }
         do {
             _ = try await api.removeSocialConnection(id: connection.id)
+            guard generation == authGeneration else { return false }
             connections.removeAll { $0.id == connection.id }
+            updateProfileRelationship(personID: connection.person.id, relationship: nil)
             persistConnections()
             notifications.removeAll { $0.type == "connectionRequest" && $0.objectId == connection.id }
             errorMessage = nil
@@ -809,7 +901,7 @@ final class TogetherStore: ObservableObject {
             await refresh()
             return true
         } catch {
-            if error is CancellationError || (error as? URLError)?.code == .cancelled { return false }
+            guard !Self.isCancellation(error), generation == authGeneration else { return false }
             Self.logger.error("Social connection removal failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
             return false
@@ -856,6 +948,10 @@ final class TogetherStore: ObservableObject {
         pendingConnectionIDs = []
         commentsByPostID = [:]
         profilePostsByID = [:]
+        profilesByID = [:]
+        unavailableProfileIDs = []
+        profileRelationshipRevisions = [:]
+        profileSessionRevision += 1
         isSocialMutationPending = false
         notifications = []
         discoverableGroups = []
@@ -1046,11 +1142,25 @@ final class TogetherStore: ObservableObject {
     }
 
     func blockAuthor(of post: TogetherPostDTO) async {
+        let generation = authGeneration
         do {
             _ = try await api.blockSocialUser(id: post.user.id)
+            guard generation == authGeneration else { return }
+            // Revoke access immediately, even when the directory is partial or refresh fails.
+            updateProfileRelationship(personID: post.user.id, relationship: nil)
+            unavailableProfileIDs.insert(post.user.id)
+            profilesByID[post.user.id] = nil
+            profilePostsByID = profilePostsByID.filter { $0.value.user.id != post.user.id }
+            connections.removeAll { $0.person.id == post.user.id }
+            persistConnections()
+            state = TogetherResponseDTO(upcomingRuns: state.upcomingRuns, pastEvents: state.pastEvents,
+                groups: state.groups, posts: state.posts.filter { $0.user.id != post.user.id }, nextFeedCursor: state.nextFeedCursor)
+            persist()
             await refreshConnections()
             await refresh()
         } catch {
+            guard !Self.isCancellation(error), generation == authGeneration else { return }
+            Self.logger.error("Social block failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
         }
     }
@@ -1327,6 +1437,8 @@ final class TogetherStore: ObservableObject {
     }
 
     private func replaceConnection(_ connection: SocialConnectionDTO, status: String, direction: String) {
+        updateProfileRelationship(personID: connection.person.id, relationship: SocialRelationshipDTO(
+            id: connection.id, status: status, direction: direction))
         connections = connections.map {
             $0.id == connection.id
                 ? SocialConnectionDTO(

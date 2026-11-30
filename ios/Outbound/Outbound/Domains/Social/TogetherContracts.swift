@@ -30,6 +30,7 @@ struct SocialPersonDTO: Codable, Identifiable, Sendable, Equatable {
     let username: String
     let displayName: String
     let avatarUrl: String?
+    var relationship: SocialRelationshipDTO? = nil
 }
 
 struct SocialProfileResponseDTO: Codable, Sendable {
@@ -42,7 +43,7 @@ struct SocialProfileResponseDTO: Codable, Sendable {
     }
 }
 
-struct SocialRelationshipDTO: Codable, Sendable {
+struct SocialRelationshipDTO: Codable, Sendable, Equatable {
     let id: String
     let status: String
     let direction: String
