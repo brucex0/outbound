@@ -7,6 +7,12 @@ struct SocialPeopleSearchOutcome: Sendable {
     let matchMode: String
 }
 
+enum SocialPeopleSearchResult: Sendable {
+    case completed(SocialPeopleSearchOutcome)
+    case failed
+    case superseded
+}
+
 struct ConnectionLinkPreviewOutcome: Sendable {
     let shouldClearPendingURL: Bool
 }
@@ -69,7 +75,7 @@ final class TogetherStore: ObservableObject {
     private var profileRelationshipRevisions: [String: Int] = [:]
     @Published private(set) var unavailableProfileIDs: Set<String> = []
     @Published private(set) var nextConnectionsCursor: String?
-    private var latestPeopleSearchQuery = ""
+    private var peopleSearchRevision = 0
 
     var hasMoreConnections: Bool {
         nextConnectionsCursor != nil
@@ -770,42 +776,49 @@ final class TogetherStore: ObservableObject {
     }
 
     @discardableResult
-    func searchPeople(_ query: String) async -> SocialPeopleSearchOutcome? {
-        guard activeUserID != nil else { return nil }
+    func searchPeople(_ query: String) async -> SocialPeopleSearchResult {
+        guard activeUserID != nil, !Task.isCancelled else { return .superseded }
         let generation = authGeneration
+        peopleSearchRevision += 1
+        let revision = peopleSearchRevision
         let cleaned = Self.normalizedPeopleSearchQuery(query)
-        latestPeopleSearchQuery = cleaned
         guard !cleaned.isEmpty else {
             peopleResults = []
-            return SocialPeopleSearchOutcome(count: 0, matchMode: "none")
+            return .completed(SocialPeopleSearchOutcome(count: 0, matchMode: "none"))
         }
         if isUITestSeedData {
             peopleResults = Self.uiTestPeople.filter {
                 $0.displayName.localizedCaseInsensitiveContains(cleaned)
                     || $0.username.localizedCaseInsensitiveContains(cleaned)
             }
-            return SocialPeopleSearchOutcome(
+            return .completed(SocialPeopleSearchOutcome(
                 count: peopleResults.count,
                 matchMode: peopleResults.isEmpty ? "none" : "literal"
-            )
+            ))
         }
         do {
             let response = try await api.searchSocialPeople(query: cleaned)
+            try Task.checkCancellation()
             guard generation == authGeneration,
                   activeUserID != nil,
-                  latestPeopleSearchQuery == cleaned else { return nil }
+                  peopleSearchRevision == revision else { return .superseded }
             peopleResults = response.people
             errorMessage = nil
-            return SocialPeopleSearchOutcome(
+            return .completed(SocialPeopleSearchOutcome(
                 count: peopleResults.count,
                 matchMode: Self.analyticsSearchMatchMode(response.matchMode)
-            )
+            ))
         } catch {
-            guard generation == authGeneration,
+            // A query edit cancels the old task before the next debounced search
+            // reaches this store. Cancellation is expected, even while its query
+            // is still the latest one. Revisions also reject A → B → A responses.
+            guard !Task.isCancelled, !Self.isCancellation(error),
+                  generation == authGeneration,
                   activeUserID != nil,
-                  latestPeopleSearchQuery == cleaned else { return nil }
+                  peopleSearchRevision == revision else { return .superseded }
+            Self.logger.error("Social people search failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
-            return nil
+            return .failed
         }
     }
 
@@ -964,7 +977,7 @@ final class TogetherStore: ObservableObject {
         homeRefreshRevision = 0
         latestViewedFeedPostID = nil
         nextConnectionsCursor = nil
-        latestPeopleSearchQuery = ""
+        peopleSearchRevision += 1
     }
 
     nonisolated private static func analyticsConnectionLinkResult(_ result: String) -> String {

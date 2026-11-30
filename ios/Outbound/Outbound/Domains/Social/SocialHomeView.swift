@@ -3492,13 +3492,21 @@ struct SocialConnectionsView: View {
             await socialStore.searchPeople("")
             return
         }
-        guard force || normalizedQuery != lastRequestedSearchQuery else { return }
+        // A task cancelled by a raw-text edit may have the same normalized query.
+        guard force || isAutocompleteLoading || normalizedQuery != lastRequestedSearchQuery else { return }
         lastRequestedSearchQuery = normalizedQuery
         isAutocompleteLoading = true
         autocompleteFailed = false
 
-        let outcome = await socialStore.searchPeople(normalizedQuery)
-        guard lastRequestedSearchQuery == normalizedQuery,
+        let result = await socialStore.searchPeople(normalizedQuery)
+        let outcome: SocialPeopleSearchOutcome?
+        switch result {
+        case .completed(let completed): outcome = completed
+        case .failed: outcome = nil
+        case .superseded: return
+        }
+        guard !Task.isCancelled,
+              lastRequestedSearchQuery == normalizedQuery,
               TogetherStore.normalizedPeopleSearchQuery(searchQuery) == normalizedQuery else { return }
 
         isAutocompleteLoading = false
@@ -3735,13 +3743,21 @@ private struct SocialPeopleSearchResultsView: View {
             searchFailed = false
             return
         }
-        guard force || normalizedQuery != lastRequestedQuery else { return }
+        // Reissue an in-flight query when a raw-text edit cancels its task.
+        guard force || isLoading || normalizedQuery != lastRequestedQuery else { return }
         lastRequestedQuery = normalizedQuery
         isLoading = true
         searchFailed = false
 
-        let outcome = await socialStore.searchPeople(normalizedQuery)
-        guard lastRequestedQuery == normalizedQuery,
+        let result = await socialStore.searchPeople(normalizedQuery)
+        let outcome: SocialPeopleSearchOutcome?
+        switch result {
+        case .completed(let completed): outcome = completed
+        case .failed: outcome = nil
+        case .superseded: return
+        }
+        guard !Task.isCancelled,
+              lastRequestedQuery == normalizedQuery,
               TogetherStore.normalizedPeopleSearchQuery(query) == normalizedQuery else { return }
         isLoading = false
         searchFailed = outcome == nil
