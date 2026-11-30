@@ -64,6 +64,11 @@ sealed interface ConnectionEffect {
     val state = mutableState.asStateFlow()
     val messages = MutableSharedFlow<SocialMessage>(extraBufferCapacity = 4)
     val connectionEffects = MutableSharedFlow<ConnectionEffect>(extraBufferCapacity = 4)
+    private var homeJob: Job? = null
+    private var profileJob: Job? = null
+    private var profileRefreshJob: Job? = null
+    private var profileObservationJob: Job? = null
+    private var profileRevision = 0L
     private var accountId: String? = null
     private var localeTag = "en"
     private var searchJob: Job? = null
@@ -88,6 +93,12 @@ sealed interface ConnectionEffect {
             return
         }
         trackHomeExposure = trackOpen
+        homeJob?.cancel()
+        profileJob?.cancel()
+        profileRefreshJob?.cancel()
+        profileObservationJob?.cancel()
+        profileRevision++
+        mutableState.value = SocialUiState()
         this.accountId = accountId; this.localeTag = localeTag
         groupLoadJob?.cancel()
         groupCacheJob?.cancel()
@@ -97,7 +108,7 @@ sealed interface ConnectionEffect {
         activityFeedLoadTracked = false
         feedPagesLoaded = 1
         connectionPagesLoaded = 1
-        viewModelScope.launch { repository.observeHome(accountId, localeTag).collect { cached ->
+        homeJob = viewModelScope.launch { repository.observeHome(accountId, localeTag).collect { cached ->
             when (cached) {
                 CachedSocialHome.Empty -> Unit
                 is CachedSocialHome.Available -> {
@@ -497,29 +508,49 @@ sealed interface ConnectionEffect {
         (repository.observeHome(account, localeTag).first() as? CachedSocialHome.Available)?.value
     }
 
-    fun loadProfile(id: String, entrySource: String) = viewModelScope.launch {
-        if (mutableState.value.selectedProfile?.id == id) return@launch
-        mutableState.update { it.copy(destinationLoading = true, destinationFailed = false) }
-        val home = cachedHome() ?: mutableState.value.home
-        val cached = home.connections.firstOrNull { it.id == id }
-            ?: accountId?.let { repository.cachedProfilePreview(it, id) }
-            ?: home.posts.firstOrNull { it.author.id == id }?.author
-        if (cached != null) mutableState.update { it.copy(selectedProfile = cached) }
-        val result = repository.profile(id)
-        result.onSuccess { person ->
-            try { accountId?.let { repository.cacheProfilePreview(it, person) } }
-            catch (error: Exception) {
-                if (error is CancellationException) throw error
-                logGroupFailure("profile_preview_store", error)
+    private fun observeProfile(account: String, id: String) {
+        profileObservationJob?.cancel()
+        profileObservationJob = viewModelScope.launch {
+            repository.observeProfile(account, id).collect { person ->
+                if (accountId != account || person == null) return@collect
+                mutableState.update { state ->
+                    if (person.relationship == "blocked") state.copy(selectedProfile = null, destinationFailed = true, destinationLoading = false)
+                    else state.copy(selectedProfile = person)
+                }
             }
-            mutableState.update { it.copy(selectedProfile = person, destinationLoading = false) }
-        }.onFailure {
-            if ((it as? SocialException)?.reason in setOf(SocialError.FORBIDDEN, SocialError.NOT_FOUND)) mutableState.update { state -> state.copy(selectedProfile = null) }
-            destinationFailure("profile_load", it)
         }
-        if (result.isSuccess || cached != null) analytics.record(AnalyticsEvent("social_profile_opened", mapOf(
-            AnalyticsProperty.Source to "social", AnalyticsProperty.EntrySource to entrySource,
-        )))
+    }
+
+    fun loadProfile(id: String, entrySource: String) {
+        profileJob?.cancel()
+        profileRefreshJob?.cancel()
+        val account = accountId ?: return
+        val revision = ++profileRevision
+        observeProfile(account, id)
+        profileJob = viewModelScope.launch {
+            mutableState.update { it.copy(destinationLoading = true, destinationFailed = false, selectedProfile = null, connectionProfileIsSelf = id == account) }
+            val home = cachedHome() ?: mutableState.value.home
+            val cached = repository.observeProfile(account, id).first()
+                ?: home.connections.firstOrNull { it.id == id }
+                ?: repository.cachedProfilePreview(account, id)
+                ?: home.posts.firstOrNull { it.author.id == id }?.author
+            if (accountId != account || revision != profileRevision) return@launch
+            if (cached != null && cached.relationship != "blocked") mutableState.update { it.copy(selectedProfile = cached) }
+            val result = repository.profile(account, id)
+            if (accountId != account || revision != profileRevision) return@launch
+            result.onSuccess { person ->
+                mutableState.update { it.copy(selectedProfile = person, destinationLoading = false) }
+                if (person.id != account && person.relationship !in setOf("accepted", "connected")) {
+                    analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "profile_activities_restricted")))
+                }
+            }.onFailure {
+                if ((it as? SocialException)?.reason in setOf(SocialError.FORBIDDEN, SocialError.NOT_FOUND)) mutableState.update { state -> state.copy(selectedProfile = null) }
+                destinationFailure("profile_load", it)
+            }
+            if (result.isSuccess || cached != null) analytics.record(AnalyticsEvent("social_profile_opened", mapOf(
+                AnalyticsProperty.Source to "social", AnalyticsProperty.EntrySource to entrySource,
+            )))
+        }
     }
 
     fun loadEvent(id: String, entrySource: String) = viewModelScope.launch {
@@ -701,7 +732,21 @@ sealed interface ConnectionEffect {
     fun reportPerson(person: SocialPerson, reason: ReportReason, feedback: (Boolean) -> Unit) = mutate("social_content_reported", SocialMessage.REPORTED, feedback) { repository.reportPerson(person.id, reason).getOrThrow() }
     fun report(post: SocialPost, reason: String) = mutate("social_content_reported", SocialMessage.REPORTED) { repository.reportPost(post.id, ReportReason.entries.firstOrNull { it.wireValue == reason } ?: ReportReason.OTHER).getOrThrow() }
     fun deletePost(post: SocialPost) = mutate("social_post_deleted") { repository.deletePost(post.id).getOrThrow(); refresh() }
-    fun block(post: SocialPost) = mutate("social_person_blocked", SocialMessage.BLOCKED) { repository.block(post.author.id).getOrThrow(); refresh() }
+    fun block(post: SocialPost) = mutate("social_person_blocked", SocialMessage.BLOCKED) {
+        val account = accountId ?: return@mutate
+        repository.block(post.author.id).getOrThrow()
+        repository.revokeProfile(account, post.author.id, blocked = true)
+        if (accountId == account) {
+            profileRevision++
+            profileJob?.cancel()
+        profileRefreshJob?.cancel()
+            mutableState.update { state -> state.copy(
+                selectedProfile = state.selectedProfile?.takeUnless { it.id == post.author.id },
+                home = state.home.copy(posts = state.home.posts.filterNot { it.author.id == post.author.id }, connections = state.home.connections.filterNot { it.id == post.author.id }),
+            ) }
+            refresh()
+        }
+    }
     fun openComments(post: SocialPost) {
         commentsLoadJob?.cancel()
         mutableState.update { it.copy(selectedPost = post, comments = emptyList(), commentsLoading = true) }
@@ -758,17 +803,78 @@ sealed interface ConnectionEffect {
     fun setEventRsvp(event:SocialEvent,going:Boolean,mode:String="in_person")=mutate("social_event_rsvp_changed", success = if(going) SocialMessage.EVENT_JOINED else SocialMessage.EVENT_LEFT, failure = SocialMessage.EVENT_RSVP_FAILED){val result = repository.setEventRsvp(event.id,going,mode); analytics.record(AnalyticsEvent("activity_event_rsvp_result", mapOf(AnalyticsProperty.EntrySource to eventEntrySource, AnalyticsProperty.SelectionType to if(going) "join" else "leave", AnalyticsProperty.Result to if(result.isSuccess) "success" else "failure"))); result.getOrThrow();repository.event(event.id).onSuccess{updated->mutableState.update{it.copy(selectedEvent=updated)}};refresh()}
     fun refreshEvent(eventId:String)=viewModelScope.launch{repository.event(eventId).onSuccess{updated->mutableState.update{state->if(state.selectedEvent?.id==eventId)state.copy(selectedEvent=updated)else state}}}
     fun inviteToEvent(event:SocialEvent,person:SocialPerson?)=mutate("social_event_invitation_sent"){repository.inviteToEvent(event.id,person?.id).getOrThrow()}
-    fun connect(person:SocialPerson)=mutate("social_connection_requested"){repository.connect(person.id).getOrThrow();refresh()}
-    fun acceptConnection(connectionId:String)=mutate("social_connection_accepted"){repository.accept(connectionId).getOrThrow();refresh()}
+    fun connect(person: SocialPerson) = profileMutation("social_connection_requested", "profile_connection_request") { account ->
+        val response = repository.connect(person.id).getOrThrow()
+        if (accountId != account) return@profileMutation
+        val direction = if (response.requesterId == account) "outgoing" else "incoming"
+        val updated = person.copy(relationshipDetails = SocialRelationship(response.id, response.status, direction), relationship = response.status,
+            connectionId = response.id, connectionDirection = direction, recognitions = emptyList())
+        repository.reconcileProfile(account, updated)
+        mutableState.update { if (it.selectedProfile?.id == person.id) it.copy(selectedProfile = updated) else it }
+        refreshProfileAfterMutation(account, person.id)
+        refresh()
+    }
+    fun acceptConnection(connectionId: String) = profileMutation("social_connection_accepted") { account ->
+        val person = mutableState.value.selectedProfile?.takeIf { it.connectionId == connectionId }
+            ?: mutableState.value.home.connections.firstOrNull { it.connectionId == connectionId }
+        repository.accept(connectionId).getOrThrow()
+        if (accountId != account) return@profileMutation
+        person?.let {
+            repository.reconcileProfile(account, it.copy(relationshipDetails = SocialRelationship(connectionId, "accepted", it.connectionDirection ?: "incoming"), relationship = "accepted"))
+            refreshProfileAfterMutation(account, it.id)
+        }
+        refresh()
+    }
+    private fun profileMutation(event: String, feature: String? = null, operation: suspend (String) -> Unit): Job? {
+        val account = accountId ?: return null
+        if (mutableState.value.connectionRequestLoading) return null
+        profileRevision++
+        profileJob?.cancel()
+        profileRefreshJob?.cancel()
+        mutableState.update { it.copy(connectionRequestLoading = true) }
+        return viewModelScope.launch {
+            try {
+                operation(account)
+                if (accountId != account) return@launch
+                messages.emit(SocialMessage.ACTION_COMPLETE)
+                analytics.record(AnalyticsEvent(event, mapOf(AnalyticsProperty.Result to "success")))
+                feature?.let { analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to it, AnalyticsProperty.Result to "success"))) }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                logGroupFailure("profile_connection_mutation", error)
+                if (accountId == account) messages.emit(SocialMessage.ACTION_FAILED)
+                analytics.record(AnalyticsEvent(event, mapOf(AnalyticsProperty.Result to "failure")))
+                feature?.let { analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to it, AnalyticsProperty.Result to "failure"))) }
+            } finally {
+                if (accountId == account) mutableState.update { it.copy(connectionRequestLoading = false) }
+            }
+        }
+    }
+    private fun refreshProfileAfterMutation(account: String, id: String) {
+        profileRefreshJob?.cancel()
+        profileRefreshJob = viewModelScope.launch {
+            if (accountId != account) return@launch
+            // Refresh is best effort: it never changes a successful mutation into a failed action.
+            repository.profile(account, id).onFailure { logGroupFailure("profile_refresh_after_connection", it) }
+        }
+    }
     fun removeConnection(connectionId: String) = mutate("social_connection_removed") {
         removeConnectionAndRefresh(connectionId)
     }
-    fun disconnectProfile(connectionId: String, onRemoved: () -> Unit, feedback: (Boolean) -> Unit) = mutate("social_connection_removed", feedback = feedback) {
+    fun disconnectProfile(connectionId: String, onRemoved: () -> Unit, feedback: (Boolean) -> Unit) = profileMutation("social_connection_removed") { account ->
         removeConnectionAndRefresh(connectionId)
-        onRemoved()
+        if (accountId == account) { feedback(true); onRemoved() }
     }
     private suspend fun removeConnectionAndRefresh(connectionId: String) {
+        val account = accountId ?: return
+        val person = mutableState.value.selectedProfile?.takeIf { it.connectionId == connectionId }
+            ?: mutableState.value.home.connections.firstOrNull { it.connectionId == connectionId }
         repository.removeConnection(connectionId).getOrThrow()
+        person?.let { repository.revokeProfile(account, it.id) }
+        if (accountId != account) return
+        profileRevision++
+        profileJob?.cancel()
+        profileRefreshJob?.cancel()
         mutableState.update { state -> state.copy(
             home = state.home.copy(connections = state.home.connections.filterNot { it.connectionId == connectionId }),
         ) }
@@ -785,23 +891,40 @@ sealed interface ConnectionEffect {
         if (mutableState.value.connectionProfileLoading ||
             (mutableState.value.connectionProfileCode == code && mutableState.value.selectedProfile != null)) return
         mutableState.update { it.copy(connectionProfileLoading = true, destinationLoading = true, destinationFailed = false, selectedProfile = null, connectionProfileCode = null, connectionProfileIsSelf = false) }
-        viewModelScope.launch {
+        profileJob?.cancel()
+        profileRefreshJob?.cancel()
+        val revision = ++profileRevision
+        profileJob = viewModelScope.launch {
             val account = accountId ?: return@launch
             destinations.connection(account, code)?.let { preview ->
+                if (accountId != account || revision != profileRevision) return@launch
+                observeProfile(account, preview.person.id)
                 mutableState.update { it.copy(selectedProfile = preview.person, connectionProfileCode = code, connectionProfileIsSelf = preview.isSelf) }
             }
             repository.connectionLinkPreview(code).fold(
                 onSuccess = { preview ->
-                    destinations.saveConnection(account, code, preview)
+                    if (accountId != account || revision != profileRevision) return@fold
+                    val current = repository.profile(account, preview.person.id).getOrElse { error ->
+                        logGroupFailure("connection_profile_identity_refresh", error)
+                        repository.observeProfile(account, preview.person.id).first() ?: preview.person
+                    }
+                    if (accountId != account || revision != profileRevision) return@fold
+                    if (current.relationship == "blocked") {
+                        mutableState.update { it.copy(selectedProfile = null, destinationFailed = true, destinationLoading = false, connectionProfileLoading = false) }
+                        return@fold
+                    }
+                    observeProfile(account, preview.person.id)
+                    destinations.saveConnection(account, code, preview.copy(person = current))
                     mutableState.update { it.copy(
                         connectionProfileLoading = false, destinationLoading = false,
-                        selectedProfile = preview.person,
+                        selectedProfile = current,
                         connectionProfileCode = code,
                         connectionProfileIsSelf = preview.isSelf,
                     ) }
                     analytics.record(AnalyticsEvent("social_profile_opened", mapOf(AnalyticsProperty.EntrySource to "connection_qr_code")))
                 },
                 onFailure = { error ->
+                    if (accountId != account || revision != profileRevision) return@fold
                     if ((error as? SocialException)?.reason in setOf(SocialError.FORBIDDEN, SocialError.NOT_FOUND)) {
                         destinations.remove(account, "connection", code)
                         mutableState.update { it.copy(selectedProfile = null, connectionProfileCode = null) }
@@ -821,10 +944,16 @@ sealed interface ConnectionEffect {
     fun connectFromConnectionCode() {
         val code = mutableState.value.connectionProfileCode ?: return
         if (mutableState.value.connectionRequestLoading) return
+        val revision = ++profileRevision
+        profileJob?.cancel()
+        profileRefreshJob?.cancel()
         mutableState.update { it.copy(connectionRequestLoading = true) }
         viewModelScope.launch {
+            val account = accountId ?: return@launch
             repository.consumeConnectionLink(code).fold(
                 onSuccess = { response ->
+                    if (accountId != account || revision != profileRevision) return@fold
+                    repository.reconcileProfile(account, response.person)
                     mutableState.update { it.copy(connectionRequestLoading = false, selectedProfile = response.person) }
                     analytics.record(AnalyticsEvent("connection_qr_code_request_result", mapOf(
                         AnalyticsProperty.Result to (response.result.takeIf { it in CONNECTION_RESULTS } ?: "unknown"),
@@ -833,6 +962,8 @@ sealed interface ConnectionEffect {
                     if (response.result != "self") refresh()
                 },
                 onFailure = {
+                    if (accountId != account || revision != profileRevision) return@fold
+                    logGroupFailure("profile_code_connection_request", it)
                     mutableState.update { it.copy(connectionRequestLoading = false) }
                     analytics.record(AnalyticsEvent("connection_qr_code_request_result", mapOf(AnalyticsProperty.Result to "failure")))
                     connectionEffects.emit(ConnectionEffect.Feedback(ConnectionFeedback.REQUEST_FAILED, closeScanner = false))

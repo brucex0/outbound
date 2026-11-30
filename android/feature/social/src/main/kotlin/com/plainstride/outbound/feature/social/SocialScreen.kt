@@ -438,7 +438,7 @@ fun SocialProfileDestination(
         SocialDestinationStatus(state.destinationFailed, onBack, load)
         return
     }
-    val resolvedPerson = person.withConnection(state.home.connections)
+    val resolvedPerson = person
     val feedback = profileActionFeedback()
     ProfileScreen(
         person = resolvedPerson, report = { viewModel.reportPerson(resolvedPerson, it, feedback) },
@@ -446,7 +446,7 @@ fun SocialProfileDestination(
         connect = { if (connectionCode != null) viewModel.connectFromConnectionCode() else viewModel.connect(person) },
         accept = { resolvedPerson.connectionId?.let(viewModel::acceptConnection) },
         remove = { resolvedPerson.connectionId?.let { viewModel.disconnectProfile(it, onBack, feedback) } },
-        isCurrentUser = state.connectionProfileIsSelf, isProcessing = state.connectionRequestLoading,
+        isCurrentUser = person.id == accountId || state.connectionProfileIsSelf, isProcessing = state.connectionRequestLoading,
         useDialog = false, openActivity = onOpenSharedActivity,
     )
 }
@@ -1862,6 +1862,7 @@ internal fun ProfileScreen(
     useDialog: Boolean = true,
     openActivity: (SocialPost) -> Unit,
 ) {
+    val canSeeActivities = isCurrentUser || person.relationship in setOf("accepted", "connected")
     var confirmsRemoval by remember(person.id) { mutableStateOf(false) }
     var showsReport by remember(person.id) { mutableStateOf(false) }
     var reportReason by remember(person.id) { mutableStateOf(ReportReason.OTHER) }
@@ -1914,7 +1915,7 @@ internal fun ProfileScreen(
                         person.username?.let { Text("@$it", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
-                if (person.recognitions.isNotEmpty()) {
+                if (canSeeActivities && person.recognitions.isNotEmpty()) {
                     item { SectionHeader(stringResource(R.string.social_profile_milestones)) }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1931,7 +1932,9 @@ internal fun ProfileScreen(
                     }
                 }
                 item { SectionHeader(stringResource(R.string.social_recent_activities)) }
-                if (posts.isEmpty()) {
+                if (!canSeeActivities) {
+                    item { SocialCard { Text(stringResource(R.string.social_profile_activities_restricted), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                } else if (posts.isEmpty()) {
                     item { SocialCard { Text(stringResource(R.string.social_no_shared_activities), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                 } else {
                     items(posts, key = SocialPost::id) { post ->
@@ -2255,17 +2258,6 @@ private fun durationText(start: java.time.Instant?, end: java.time.Instant, reso
     }
 }
 @Composable private fun PersonPickerDialog(title:String,people:List<SocialPerson>,close:()->Unit,confirm:(SocialPerson)->Unit){var selected by remember{mutableStateOf<SocialPerson?>(null)};AlertDialog(onDismissRequest=close,title={Text(title)},text={if(people.isEmpty())Text(stringResource(R.string.social_connections_empty))else LazyColumn{items(people,key=SocialPerson::id){person->Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){RadioButton(selected?.id==person.id,{selected=person});Text(person.displayName)}}}},confirmButton={TextButton({selected?.let(confirm)},enabled=selected!=null){Text(stringResource(R.string.social_invite))}},dismissButton={TextButton(close){Text(stringResource(R.string.social_done))}})}
-
-// Feed/group authors may omit relationship metadata; the connections list owns it.
-private fun SocialPerson.withConnection(connections: List<SocialPerson>): SocialPerson {
-    val connection = connections.firstOrNull { it.id == id } ?: this
-    return copy(
-        relationshipDetails = connection.relationshipDetails,
-        relationship = connection.relationshipDetails?.status ?: connection.relationship,
-        connectionId = connection.relationshipDetails?.id ?: connection.connectionId,
-        connectionDirection = connection.relationshipDetails?.direction ?: connection.connectionDirection,
-    )
-}
 
 @Composable
 private fun profileActionFeedback(): (Boolean) -> Unit {

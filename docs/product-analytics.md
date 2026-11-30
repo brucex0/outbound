@@ -20,7 +20,7 @@ Measure decisions and outcomes, not every tap. An event must support a product d
 
 ## Current State
 
-- iOS profile activity restrictions emit `feature_exposed(feature=profile_activities_restricted)`; profile Connect outcomes emit `feature_exposed(feature=profile_connection_request, result=success|failure)`. Existing profile-open and page-load events remain unchanged. Names, account/person identifiers, relationship IDs, and errors are excluded.
+- iOS and Android profile activity restrictions emit `feature_exposed(feature=profile_activities_restricted)`; profile Connect outcomes emit `feature_exposed(feature=profile_connection_request, result=success|failure)`. Existing profile-open and page-load events remain unchanged. Names, account/person identifiers, relationship IDs, and errors are excluded.
 
 The app already has a provider-neutral foundation in `Core/Analytics`:
 

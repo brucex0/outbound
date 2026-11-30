@@ -18,6 +18,7 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class ConnectionDto(val id: String, val status: String, val direction: String, val person: SocialPerson, val isInActiveWorkout: Boolean = false)
 @Serializable data class ConnectionsResponse(val connections: List<ConnectionDto> = emptyList(), val nextCursor: String? = null)
 @Serializable data class PeopleResponse(val people: List<SocialPerson> = emptyList(), val matchMode: String = "unknown")
+@Serializable data class ConnectionRequestResponse(val id: String, val status: String, val requesterId: String)
 @Serializable data class ProfileResponse(val person: SocialPerson, val recognitions: List<RecognitionAward> = emptyList())
 @Serializable data class GroupsResponse(val groups: List<GroupSummary> = emptyList(), val nextCursor: String? = null)
 @Serializable data class AwardsResponse(val awards: List<RecognitionAward> = emptyList())
@@ -65,7 +66,7 @@ interface SocialApiService {
     @GET("v1/social/connections") suspend fun connections(@Header("Authorization") auth: String, @Query("cursor") cursor: String? = null): Response<ConnectionsResponse>
     @GET("v1/social/people/search") suspend fun search(@Header("Authorization") auth: String, @Query("q") query: String): Response<PeopleResponse>
     @GET("v1/social/users/{id}/profile") suspend fun profile(@Header("Authorization") auth: String, @Path("id") id: String): Response<ProfileResponse>
-    @POST("v1/social/connections") suspend fun connect(@Header("Authorization") auth: String, @Body body: IdBody): Response<Unit>
+    @POST("v1/social/connections") suspend fun connect(@Header("Authorization") auth: String, @Body body: IdBody): Response<ConnectionRequestResponse>
     @POST("v1/social/connections/{id}/accept") suspend fun accept(@Header("Authorization") auth: String, @Path("id") id: String): Response<Unit>
     @DELETE("v1/social/connections/{id}") suspend fun removeConnection(@Header("Authorization") auth: String, @Path("id") id: String): Response<Unit>
     @PATCH("v1/social/groups/{id}") suspend fun groupMembershipPolicy(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:GroupMembershipPolicyBody):Response<GroupSummary>

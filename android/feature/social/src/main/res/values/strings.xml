@@ -173,4 +173,5 @@
     <string name="social_active_now_profile_hint">Opens this person’s profile</string>
     <string name="social_profile_request_sent">Sent</string>
     <string name="social_profile_view_person">View %1$s’s profile</string>
+    <string name="social_profile_activities_restricted">Connect to see shared activities.</string>
 </resources>

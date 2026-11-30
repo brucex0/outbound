@@ -1,6 +1,9 @@
 package com.plainstride.outbound.feature.social
 
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -28,14 +31,17 @@ interface SocialRepository {
     suspend fun loadFeed(cursor: String?): Result<SocialPage<SocialPost>>
     suspend fun loadConnections(accountId: String, localeTag: String, cursor: String?): Result<SocialPage<SocialPerson>>
     suspend fun searchPeople(query: String): Result<List<SocialPerson>>
-    suspend fun profile(id: String): Result<SocialPerson>
+    suspend fun profile(accountId: String, id: String): Result<SocialPerson>
+    fun observeProfile(accountId: String, id: String): Flow<SocialPerson?>
+    suspend fun reconcileProfile(accountId: String, person: SocialPerson)
+    suspend fun revokeProfile(accountId: String, personId: String, blocked: Boolean = false)
     suspend fun cacheProfilePreview(accountId: String, person: SocialPerson)
     suspend fun cachedProfilePreview(accountId: String, personId: String): SocialPerson?
     suspend fun cachePost(accountId: String, localeTag: String, post: SocialPost)
     suspend fun setCheer(postId: String, cheered: Boolean): Result<Unit>
     suspend fun loadPostPhotos(postId: String): Result<List<ActivityPhoto>>
     suspend fun downloadPostPhoto(photoId: String, thumbnail: Boolean = true): Result<ByteArray>
-    suspend fun connect(personId: String): Result<Unit>
+    suspend fun connect(personId: String): Result<ConnectionRequestResponse>
     suspend fun accept(connectionId: String): Result<Unit>
     suspend fun removeConnection(connectionId: String): Result<Unit>
     suspend fun setGroupMembership(groupId: String, joined: Boolean): Result<Unit>
@@ -97,6 +103,7 @@ class OfflineFirstSocialRepository @Inject constructor(
     private val photos: com.plainstride.outbound.core.data.ActivityPhotoRepository,
 ) : SocialRepository {
     private val mutex = Mutex()
+    private val profileSnapshots = MutableStateFlow<Map<Pair<String, String>, SocialPerson>>(emptyMap())
 
     override fun observeHome(accountId: String, localeTag: String) = cache.observe(accountId, NAMESPACE, HOME, localeTag).map { entity ->
         val value = entity?.payloadJson?.let { runCatching { PlainstrideJson.decodeFromString<SocialHome>(it) }.getOrNull() }
@@ -139,6 +146,7 @@ class OfflineFirstSocialRepository @Inject constructor(
                                     retained
                                 }
                             }
+                            if (connectionResult is ApiResult.Success) reconcileProfileConnections(accountId, connectionPage.items, connectionPage.nextCursor == null)
                             ApiResult.Success(core.value.copy(
                                 connections = connectionPage.items,
                                 connectionNextCursor = connectionPage.nextCursor,
@@ -177,6 +185,8 @@ class OfflineFirstSocialRepository @Inject constructor(
         val now = System.currentTimeMillis()
         // A roster-only refresh must not mark unrelated feed/group data fresh.
         cache.upsert(AccountCacheEntity(accountId, NAMESPACE, HOME, localeTag, PlainstrideJson.encodeToString(home), row?.etag, now, if (row == null) now else row.expiresAtEpochMs))
+        // Revoke after publishing the roster, so its older feed snapshot cannot restore removed posts.
+        reconcileProfileConnections(accountId, home.connections, home.connectionNextCursor == null)
     }
 
     private suspend fun fetchConnections(auth: String, retainedCount: Int): ApiResult<ConnectionsResponse> {
@@ -208,7 +218,94 @@ class OfflineFirstSocialRepository @Inject constructor(
             .onFailure { if (it is CancellationException) throw it }
     }
     override suspend fun searchPeople(query: String) = authenticated { apiCall { api.search(it, query.trim()) } }.map { it.people }
-    override suspend fun profile(id: String) = authenticated { apiCall { api.profile(it, id) } }.map { it.person.copy(recognitions = it.recognitions) }
+    override suspend fun profile(accountId: String, id: String) = mutex.withLock {
+        authenticated { apiCall { api.profile(it, id) } }
+            .map { it.person.copy(recognitions = it.recognitions).withRelationship() }
+            .onSuccess { person ->
+                storeProfile(accountId, person)
+                if (person.id != accountId && person.relationship !in setOf("accepted", "connected")) {
+                    clearProfileContentLocked(accountId, person.id, removeConnection = person.relationship == "none")
+                }
+            }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                if ((error as? SocialException)?.reason in setOf(SocialError.NOT_FOUND, SocialError.FORBIDDEN)) {
+                    revokeProfileLocked(accountId, id, blocked = true)
+                }
+            }
+    }
+    override fun observeProfile(accountId: String, id: String) = combine(cache.observe(accountId, PROFILE, id, "und"), profileSnapshots) { row, snapshots ->
+        snapshots[accountId to id] ?: row?.let { PlainstrideJson.decodeFromString<SocialPerson>(it.payloadJson) }
+    }
+    private suspend fun reconcileProfileConnections(accountId: String, connections: List<SocialPerson>, complete: Boolean) {
+        cache.entries(accountId, PROFILE).forEach { row ->
+            val person = PlainstrideJson.decodeFromString<SocialPerson>(row.payloadJson)
+            if (person.id == accountId || person.relationship == "blocked") return@forEach
+            val connection = connections.firstOrNull { it.id == person.id }
+            if (connection != null) {
+                val updated = person.withRelationship(connection.relationshipDetails)
+                storeProfile(accountId, updated.copy(recognitions = if (updated.relationship in setOf("accepted", "connected")) person.recognitions else emptyList()))
+            } else if (complete && person.relationship != "none") {
+                revokeProfileLocked(accountId, person.id, blocked = false)
+            }
+        }
+    }
+    private suspend fun storeProfile(accountId: String, person: SocialPerson) {
+        profileSnapshots.update { it + ((accountId to person.id) to person) }
+        try {
+            cache.upsert(AccountCacheEntity(accountId, PROFILE, person.id, "und", PlainstrideJson.encodeToString(person), null, System.currentTimeMillis(), null))
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            android.util.Log.w("PlainstrideSocial", "profile_store failed type=${error.javaClass.simpleName}")
+        }
+    }
+    override suspend fun reconcileProfile(accountId: String, person: SocialPerson) = mutex.withLock { storeProfile(accountId, person) }
+    override suspend fun revokeProfile(accountId: String, personId: String, blocked: Boolean) = mutex.withLock {
+        revokeProfileLocked(accountId, personId, blocked)
+    }
+    private suspend fun revokeProfileLocked(accountId: String, personId: String, blocked: Boolean) {
+        // Persist a tombstone for blocked/missing identities so retained profile flows close immediately.
+        val person = profileSnapshots.value[accountId to personId] ?: try {
+            cache.get(accountId, PROFILE, personId, "und")?.let { PlainstrideJson.decodeFromString<SocialPerson>(it.payloadJson) }
+                ?: cache.get(accountId, "social.profile-preview", personId, "und")?.let { PlainstrideJson.decodeFromString<SocialPerson>(it.payloadJson) }
+                ?: cache.entries(accountId, NAMESPACE).firstNotNullOfOrNull { row ->
+                    val home = PlainstrideJson.decodeFromString<SocialHome>(row.payloadJson)
+                    home.connections.firstOrNull { it.id == personId } ?: home.posts.firstOrNull { it.author.id == personId }?.author
+                }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            android.util.Log.w("PlainstrideSocial", "profile_revoke_identity_read failed type=${error.javaClass.simpleName}")
+            null
+        }
+        storeProfile(accountId, (person ?: SocialPerson(personId, "")).withRelationship().copy(
+            relationship = if (blocked) "blocked" else "none", recognitions = emptyList(),
+            relationshipDetails = if (blocked) SocialRelationship("", "blocked", "") else null,
+            connectionId = null, connectionDirection = null,
+        ))
+        clearProfileContentLocked(accountId, personId)
+    }
+    private suspend fun clearProfileContentLocked(accountId: String, personId: String, removeConnection: Boolean = true) {
+        try {
+            cache.delete(accountId, "social.profile-preview", personId, "und")
+            cache.entries(accountId, NAMESPACE).forEach { row ->
+                val home = PlainstrideJson.decodeFromString<SocialHome>(row.payloadJson)
+                cache.upsert(row.copy(payloadJson = PlainstrideJson.encodeToString(home.copy(
+                    connections = if (removeConnection) home.connections.filterNot { it.id == personId } else home.connections,
+                    posts = home.posts.filterNot { it.author.id == personId },
+                ))))
+            }
+            listOf("social.detail.post", "social.detail.connection").forEach { namespace ->
+                cache.entries(accountId, namespace).forEach { row ->
+                    val matches = if (namespace == "social.detail.post") PlainstrideJson.decodeFromString<SocialPost>(row.payloadJson).author.id == personId
+                        else PlainstrideJson.decodeFromString<ConnectionLinkPreview>(row.payloadJson).person.id == personId
+                    if (matches) cache.delete(accountId, namespace, row.cacheKey, row.localeTag)
+                }
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            android.util.Log.w("PlainstrideSocial", "profile_revoke_cache failed type=${error.javaClass.simpleName}")
+        }
+    }
     override suspend fun cacheProfilePreview(accountId: String, person: SocialPerson) {
         cache.upsert(AccountCacheEntity(accountId, "social.profile-preview", person.id, "und",
             PlainstrideJson.encodeToString(person), null, System.currentTimeMillis(), null))
@@ -313,7 +410,7 @@ class OfflineFirstSocialRepository @Inject constructor(
         connectionDirection = value?.direction,
     )
 
-    private companion object { const val NAMESPACE = "social.home.groups_v2"; const val HOME = "current"; const val CACHE_TTL = 5 * 60_000L }
+    private companion object { const val PROFILE = "social.profile"; const val NAMESPACE = "social.home.groups_v2"; const val HOME = "current"; const val CACHE_TTL = 5 * 60_000L }
 }
 
 private fun ApiFailure.toSocialError() = when (code) {
