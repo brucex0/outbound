@@ -112,6 +112,10 @@ extension ActivityFlowCoordinator {
         guard !self.rejectBlockedPlannedStartIfNeeded() else { return }
         guard self.canStartRecording, !self.isCountingDown else { return }
 #if DEBUG
+        ActivityDiagnosticLog.notice(
+            .lifecycle,
+            "Recording start requested test_mode=\(self.routeTestMode) route_selected=\(self.setup.plannedIntent?.preparedRoute != nil) indoor=\(self.setup.isIndoorSession) simulation=\(self.isRunSimulationEnabled)"
+        )
         if self.isRunSimulationEnabled {
             self.startRecording()
             return
@@ -478,7 +482,6 @@ extension ActivityFlowCoordinator {
     ) {
         guard self.recorder.state == .idle else { return }
         self.routeTestMode = enabled
-        self.isRunSimulationEnabled = enabled
 
         if enabled {
             // The simulation supplies movement and a route, not a replacement
@@ -494,7 +497,6 @@ extension ActivityFlowCoordinator {
             }
             self.setup.isIndoorSession = false
             self.applyRoute(HarvestHalfMarathonSimulation.route)
-            self.isRunSimulationEnabled = true
         } else if self.setup.plannedIntent?.preparedRoute?.id == HarvestHalfMarathonSimulation.routeID {
             self.applyRoute(nil)
         }
@@ -685,6 +687,7 @@ extension ActivityFlowCoordinator {
                 workoutSnapshot: self.activeIntent.map(SessionWorkoutRecoverySnapshot.init),
                 liveGroupSessionID: self.dependencies.liveGroupStore.isSharing ? self.dependencies.liveGroupStore.activeSession?.id : nil
             )
+            ActivityDiagnosticLog.notice(.lifecycle, "Recording simulation started active=\(self.recorder.isSimulatingRun)")
             self.track(.init(.activitySimulationStarted, properties: [
                 .sourceType: .string("selected_route"),
                 .distanceBucket: .string(ProductAnalyticsBucket.distance(

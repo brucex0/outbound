@@ -28,26 +28,18 @@ struct MainTabView: View {
     @StateObject private var locationManager = LocationManager(foregroundSource: .shared)
     @State private var reviewOpportunity: UUID?
     @State private var hasPreparedInitialLaunch = false
-    @State private var activeLaunch: RecordLaunch?
     @State private var isActivityVisible = false
-    @State private var activitySessionState: ActivitySessionPortalState = .idle
-    @State private var activityElapsedSeconds = 0
     @State private var feedbackPage = "Today"
     @State private var selectedAppTab: SimplifiedAppTab = .today
-    @State private var activityStartRequest = 0
-    @State private var preActivityPhotoRequest = 0
-    @State private var routeSelectionRequest = 0
-    @State private var routeRemovalRequest = 0
-    @State private var groupRunRequest = 0
-    @State private var preActivityPhoto: UIImage?
-    @State private var preActivityRoute: PreparedRoute?
-    @State private var launchGoalMode: SessionGoalMode = .freestyle
     @State private var customizedTodayIntent: SessionIntent?
-    @State private var isActivityFullscreenVisible = false
     @State private var isLocationSettingsPromptPresented = false
     @State private var didPresentLocationSettingsPromptThisSession = false
     @State private var isResolvingWorkoutReminder = false
     @State private var showsWorkoutReminderFailure = false
+
+    private var activeLaunch: ActivityFlowLaunch? { activityFlowStore.launch }
+    private var activitySessionState: ActivitySessionPortalState { activityFlowStore.sessionState }
+    private var isActivityFullscreenVisible: Bool { activityFlowStore.isFullscreenVisible }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -118,6 +110,7 @@ struct MainTabView: View {
         .task(id: reviewOpportunity) { await requestReviewAfterPostSaveIfEligible() }
         .onAppear {
             phoneWorkoutCoordinator.bind(activityStore: activityStore)
+            activityFlowStore.activateAccountIfNeeded()
             restoreInterruptedActivityIfNeeded()
             consumeStoredPreparedActivityIfNeeded()
             prepareTodayLaunchIfNeeded()
@@ -153,6 +146,9 @@ struct MainTabView: View {
                 defaultValue: "Outdoor activities need location to map your route and record pace. Grant access to start, or turn it on in Settings if it was denied before."
             ))
         }
+        .onChange(of: activityFlowStore.hasUnfinishedSession) { _, hasUnfinishedSession in
+            if hasUnfinishedSession { reviewOpportunity = nil }
+        }
         .onChange(of: activitySessionState) { _, state in
             if state == .idle { checkForHealthWorkouts(presentWhenFound: false) }
         }
@@ -172,7 +168,7 @@ struct MainTabView: View {
             guard activeIntent != intent else { return }
             // A refreshed prescription is data for the retained setup, not a
             // new entry request. Keep its launch and presentation identity.
-            activeLaunch = RecordLaunch(id: activeLaunch?.id ?? UUID(), intent: intent)
+            activityFlowStore.refreshLaunch(intent: intent)
             isActivityVisible = true
         }
 #if DEBUG && targetEnvironment(simulator)
@@ -257,7 +253,7 @@ struct MainTabView: View {
         do { try await Task.sleep(for: .seconds(1)) }
         catch { return } // Cancellation is expected when the host disappears.
         guard !Task.isCancelled, scenePhase == .active,
-              activitySessionState == .idle, !isActivityFullscreenVisible,
+              activitySessionState == .idle, !activityFlowStore.hasUnfinishedSession, !isActivityFullscreenVisible,
               !onboardingStore.isPresented,
               let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
@@ -403,33 +399,10 @@ struct MainTabView: View {
     private var currentContent: some View {
         SimplifiedAppShell(
             selection: $selectedAppTab,
-            activitySessionState: activitySessionState,
-            isActivityFullscreenVisible: isActivityFullscreenVisible,
-            activityElapsedSeconds: activityElapsedSeconds,
-            activeSport: activeLaunch?.intent?.sport,
             feedbackPage: $feedbackPage,
             customizedTodayIntent: $customizedTodayIntent,
             activityLaunchSurface: activityLaunchSurface,
-            launchGoalMode: launchGoalMode,
-            showsActivityOverflowMenu: isActivityVisible,
-            preActivityPhoto: preActivityPhoto,
-            preActivityRoute: preActivityRoute,
-            onContextualStart: {
-                reviewOpportunity = nil
-                activityStartRequest += 1
-            },
-            onPreActivityPhotoAction: {
-                preActivityPhotoRequest += 1
-            },
-            onRouteSelectionAction: {
-                routeSelectionRequest += 1
-            },
-            onRouteRemovalAction: {
-                routeRemovalRequest += 1
-            },
-            onGroupRunAction: {
-                groupRunRequest += 1
-            }
+            showsActivityOverflowMenu: isActivityVisible
         ) { intent in
             presentActivity(intent: intent)
         }
@@ -442,24 +415,13 @@ struct MainTabView: View {
                 initialIntent: launch.intent,
                 isVisible: isActivityVisible && selectedAppTab == .today,
                 isEmbeddedInToday: true,
-                startRequest: activityStartRequest,
-                preActivityPhotoRequest: preActivityPhotoRequest,
-                routeSelectionRequest: routeSelectionRequest,
-                routeRemovalRequest: routeRemovalRequest,
-                groupRunRequest: groupRunRequest,
                 startImmediately: launch.startImmediately,
-                onGoalModeChange: { launchGoalMode = $0 },
                 onPlanBuilderRequested: {
                     onboardingStore.beginPlanBuilder(source: .plannedButton)
                 },
-                onPreActivityPhotoChange: { preActivityPhoto = $0 },
-                onPreActivityRouteChange: { preActivityRoute = $0 },
                 onPostSaveCompleted: { reviewOpportunity = UUID() },
                 onCloseRequest: handleActivityClose,
-                onSessionStateChange: { activitySessionState = $0 },
-                onElapsedTimeChange: { activityElapsedSeconds = $0 },
                 onLiveSurfaceVisibilityChange: { isVisible in
-                    isActivityFullscreenVisible = isVisible
                     if isVisible {
                         selectedAppTab = .today
                         isActivityVisible = true
@@ -473,39 +435,18 @@ struct MainTabView: View {
     private func presentActivity(intent: SessionIntent? = nil, startImmediately: Bool = false) {
         reviewOpportunity = nil
         selectedAppTab = .today
-        if activityFlowStore.hasUnfinishedSession {
-            activityFlowStore.coordinator?.attachActivityEventIfRecording(intent?.activityEvent)
-            if activeLaunch == nil {
-                activeLaunch = RecordLaunch(intent: activityFlowStore.coordinator?.activeIntent ?? activityFlowStore.coordinator?.setup.plannedIntent)
-            }
-            isActivityVisible = true
-            activityFlowStore.coordinator?.track(.init(.activityRecordingEntry, properties: [
-                .entrySource: .string(startImmediately ? "group_activity" : "app"),
-                .result: .string("reused_existing")
-            ]))
-            return
-        }
-
-        activeLaunch = RecordLaunch(intent: intent, startImmediately: startImmediately)
-        preActivityRoute = intent?.preparedRoute
-        activitySessionState = .idle
-        activityElapsedSeconds = 0
+        activityFlowStore.beginLaunch(intent: intent, startImmediately: startImmediately)
         isActivityVisible = true
     }
 
     private func handleActivityClose(shouldKeepAlive: Bool) {
         guard !shouldKeepAlive else { return }
-        isActivityFullscreenVisible = false
-        activitySessionState = .idle
-        activityElapsedSeconds = 0
         if selectedAppTab == .today {
             let intent = defaultTodayIntent
-            activeLaunch = RecordLaunch(intent: intent)
-            preActivityRoute = intent?.preparedRoute
+            activityFlowStore.beginLaunch(intent: intent)
             isActivityVisible = true
         } else {
-            activeLaunch = nil
-            preActivityRoute = nil
+            activityFlowStore.clearLaunch()
             isActivityVisible = false
         }
     }
@@ -553,16 +494,15 @@ struct MainTabView: View {
     }
 
     private func prepareTodayLaunchIfNeeded() {
-        guard selectedAppTab == .today, activeLaunch == nil else { return }
-        let intent = defaultTodayIntent
-        activeLaunch = RecordLaunch(intent: intent)
-        preActivityRoute = intent?.preparedRoute
-        if intent != nil || trainingPlanStore.activePlan != nil {
-            launchGoalMode = .planned
-        } else {
-            let preferences = ActivityLaunchPreferenceStore(userID: AuthStore.currentUserId)
-            launchGoalMode = preferences.draft(for: preferences.lastManualSport ?? .run).selectedMode
+        guard selectedAppTab == .today else { return }
+        // MainTab can be recreated independently of the app-owned session. Attach
+        // its new presentation to that launch instead of leaving the host hidden.
+        if activeLaunch != nil {
+            isActivityVisible = true
+            return
         }
+        let intent = defaultTodayIntent
+        activityFlowStore.beginLaunch(intent: intent, initialGoalMode: intent != nil || trainingPlanStore.activePlan != nil ? .planned : nil)
         isActivityVisible = true
     }
 
@@ -571,9 +511,7 @@ struct MainTabView: View {
         selectedAppTab = .today
         customizedTodayIntent = nil
         let intent = defaultTodayIntent
-        activeLaunch = RecordLaunch(intent: intent)
-        preActivityRoute = intent?.preparedRoute
-        launchGoalMode = trainingPlanStore.activePlan == nil ? .freestyle : .planned
+        activityFlowStore.beginLaunch(intent: intent, initialGoalMode: trainingPlanStore.activePlan == nil ? .freestyle : .planned)
         isActivityVisible = true
     }
 
@@ -585,8 +523,7 @@ struct MainTabView: View {
     private func restoreInterruptedActivityIfNeeded() {
         guard activeLaunch == nil, let journal = ActiveSessionJournal.load() else { return }
         let intent = recoveredIntent(from: journal)
-        activeLaunch = RecordLaunch(intent: intent)
-        preActivityRoute = intent?.preparedRoute
+        activityFlowStore.beginLaunch(intent: intent)
         isActivityVisible = true
     }
 
@@ -717,18 +654,6 @@ private struct NotificationPermissionPrimerHost: View {
                 .selectionType: .string(selection),
             ]))
         }
-    }
-}
-
-private struct RecordLaunch: Identifiable {
-    let id: UUID
-    let intent: SessionIntent?
-    let startImmediately: Bool
-
-    init(id: UUID = UUID(), intent: SessionIntent?, startImmediately: Bool = false) {
-        self.id = id
-        self.intent = intent
-        self.startImmediately = startImmediately
     }
 }
 

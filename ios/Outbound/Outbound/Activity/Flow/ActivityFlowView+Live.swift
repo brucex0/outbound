@@ -93,12 +93,7 @@ extension ActivityFlowView {
                 .font(.headline)
             Toggle(String(localized: "record.setup.voice_guide", defaultValue: "Voice"), isOn: Binding(
                 get: { model.voiceGuideSpeechEnabled },
-                set: { enabled in
-                    guard !enabled || !model.isVoiceGuideExplicitlyUnavailable else { return }
-                    model.recorder.updateLiveWorkoutOptions(voice: enabled)
-                    model.guide.setSpeechEnabled(model.voiceGuideSpeechEnabled)
-                    model.trackLiveOption("voice_guide", enabled: enabled)
-                }
+                set: model.setLiveVoiceEnabled
             ))
             .frame(minHeight: 44)
             .accessibilityIdentifier("LiveVoiceGuide")
@@ -117,11 +112,7 @@ extension ActivityFlowView {
             if model.livePauseAtGoalTarget != nil {
                 Toggle(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), isOn: Binding(
                     get: { model.recorder.liveWorkoutOptions?.pauseAtGoalEnabled ?? model.autoStopAtGoalEnabled },
-                    set: { enabled in
-                        let reached = (model.pauseAtGoalCompletionRatio(distanceMeters: model.recorder.distanceMeters, durationSeconds: model.recorder.elapsedSeconds) ?? 0) >= 1
-                        model.recorder.updateLiveWorkoutOptions(pauseAtGoal: enabled, goalHandled: enabled && reached ? true : nil)
-                        model.trackLiveOption("auto_stop_at_goal", enabled: enabled)
-                    }
+                    set: model.setLivePauseAtGoalEnabled
                 ))
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("LivePauseAtGoal")

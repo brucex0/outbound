@@ -12,7 +12,7 @@ Open when changing activity setup, countdown, live recording, finish/review, or 
 
 ## Boundaries
 
-- `ActivityFlowStore.shared`: app-owned lifetime for the sole `ActivityFlowCoordinator`; only this store can construct the coordinator. `ActivityRecorder.shared` owns the sole production recorder and restores its recovery journal once.
+- `ActivityFlowStore.shared`: app-owned observable facade for the sole `ActivityFlowCoordinator`; only this store constructs the coordinator. It owns immutable launch-entry requests and Debug Test Mode child state, forwards child changes, exposes derived current route/goal/sport/photo/phase/elapsed/fullscreen values, and accepts explicit UI actions. `ActivityRecorder.shared` owns the sole production recorder and restores its recovery journal once.
 - `RecordView`: the single recording host in `MainTabView`; resolves environment dependencies and persisted preferences. Group, Today, reminders, and Watch entry points route to this host instead of presenting another recorder.
 - `ActivityFlowView`: retained flow presentation and lifecycle subscription host. Keep modifier ordering and subscriptions together; split setup, live, and completion presentation into focused files.
 - `ActivityFlowCoordinator`: activity operations and cross-screen transitions through the existing session controller; receives explicit dependency and host-context values. Operations are grouped into launch/recovery, recording, completion/save, setup, lifecycle-event, and analytics files.
@@ -25,6 +25,18 @@ Open when changing activity setup, countdown, live recording, finish/review, or 
 - Existing domain services remain direct dependencies. Do not add forwarding service wrappers that merely rename `ActivityRecorder` or `ActivityStore`.
 
 The singleton coordinator owns the screen models for the app’s retained flow. Screen changes and existing observable domain services invalidate the flow through explicit observation; SwiftUI focus and environment values remain in views.
+
+## Current Activity Data Flow
+
+- Today and the app shell observe `ActivityFlowStore` directly. Start, Photo, Route, Remove, and Group actions call its methods; these invoke the existing guarded coordinator operations. There are no integer command tokens, shell-owned copies of route/options/phase/elapsed, or reverse data callbacks through `RecordView`.
+- The coordinator's setup model owns the editable attached route, goal, sport, indoor/companion/gear choices and underlying workout. Applying, removing, or reversing a route still uses its existing persistence/reconciliation path. Planner candidates and unapplied option/waypoint drafts remain local transactions; their commit callbacks invoke the canonical owner action.
+- Once started, recorder-backed options and immutable active intent own the committed session. Journals remain recovery persistence, and durable preferences remain defaults rather than another current-session copy. Debug Test Mode is session-only child state owned by `ActivityFlowStore`, consumed by the coordinator and edited by planner/library actions; there is no independent singleton policy owner.
+- Before first dependency composition, projections use only the immutable entry intent and its initial planned/persisted-manual goal mode. After composition, begin/refresh actions update canonical coordinator state synchronously; projections read its child models exclusively. Passive prescription refresh keeps the same launch UUID. Immediate starts retain a one-shot pending entry ID until the matching host is visible; bootstrap/visibility callbacks activate it without reapplying setup. Explicit entries retain existing unfinished-session/recovery guards.
+- Idle setup belongs to an authentication epoch. Account changes drop its launch, dismiss pending pickers and clear its photo/Test Mode; a new entry restores the current account defaults. Unfinished recording, recovery and review remain protected. A recreated MainTab reveals the retained launch rather than leaving its host hidden. Async photo/curated selections reject replaced setups and account epochs.
+- Manual-default restoration belongs to the new setup (derived from its entry intent), so synchronous entry preparation never consults a previous RecordView host policy.
+- Setup intent changes reconcile music/prepared-session state synchronously after the new value commits, before an action can start countdown. Equal assignments do not repeat reconciliation, and callbacks from replaced setup models are rejected. This replaces the deferred SwiftUI intent-change handler; recording still copies its event-attributed intent without changing setup during countdown.
+- Child invalidations are delivered on the main run loop after mutation. Initial composition schedules an invalidation rather than publishing from a SwiftUI body; this does not delay or copy activity state. The coordinator observes its children, never its owning facade, avoiding an observation cycle.
+- Navigation-only callbacks retain plan-builder, close/post-save and reveal-Today effects. Main clears pending app-review presentation when canonical unfinished-session state begins, including motion-permission preflight; review eligibility rechecks that state after its delay.
 
 ## Preference Tap Pipeline
 

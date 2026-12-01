@@ -54,10 +54,8 @@ extension ActivityFlowView {
             model.showSetupToast(message)
         }
         .onReceive(model.dependencies.socialStore.$connections) { _ in model.applyTrustedContactDefault() }
-        .onReceive(model.recorder.$elapsedSeconds) { elapsedSeconds in
-            host.onElapsedTimeChange?(elapsedSeconds)
-        }
         .onChange(of: host.isVisible, initial: true) { wasVisible, isNowVisible in
+            model.owner.activateLaunchIfVisible()
             model.seedLiveRunForUITestIfRequested()
 #if DEBUG
             model.configureRequestedRunSimulationIfNeeded()
@@ -68,46 +66,15 @@ extension ActivityFlowView {
             }
             guard !wasVisible, isNowVisible else { return }
         }
-        .onChange(of: host.startRequest) { _, _ in
-            guard host.isEmbeddedInToday, host.isVisible, !model.showCamera else { return }
-            model.ensureLocationReadyThenStart()
-        }
-        .onChange(of: host.preActivityPhotoRequest) { _, _ in
-            model.handlePreActivityPhotoRequest()
-        }
-        .onChange(of: host.routeSelectionRequest) { _, _ in
-            model.handleRouteSelectionRequest()
-        }
-        .onChange(of: host.routeRemovalRequest) { _, _ in
-            model.handleRouteRemovalRequest()
-        }
-        .onChange(of: host.groupRunRequest) { _, _ in
-            model.handleGroupRunRequest()
-        }
-        .onChange(of: model.setup.selectedGoalMode, initial: true) { _, mode in
-            host.onGoalModeChange?(mode)
-        }
-        .onChange(of: model.setup.plannedIntent?.preparedRoute, initial: true) { _, route in
-            host.onPreActivityRouteChange?(route)
-        }
-#if DEBUG
-        .onChange(of: model.routeTestMode) { _, enabled in
-            guard model.recorder.state == .idle else { return }
-            model.isRunSimulationEnabled = enabled && model.setup.plannedIntent?.preparedRoute != nil
-        }
-        .onChange(of: model.setup.plannedIntent?.preparedRoute?.id, initial: true) { _, routeID in
-            model.isRunSimulationEnabled = routeID != nil && model.routeTestMode
-                && model.recorder.state == .idle
-        }
-#endif
         .onChange(of: model.showsEmbeddedLiveSurface, initial: true) { _, liveSurfaceVisible in
+            model.owner.presentationDidChange()
             host.onLiveSurfaceVisibilityChange?(liveSurfaceVisible)
         }
         .onChange(of: launchID, initial: true) { _, id in
-            model.receiveLaunch(id: id, intent: initialIntent, startImmediately: host.startImmediately)
+            model.owner.receiveHostedLaunch(id: id, intent: initialIntent, startImmediately: host.startImmediately)
         }
         .onChange(of: initialIntent) { _, intent in
-            model.refreshPrescribedIntent(intent, for: launchID)
+            model.owner.refreshHostedPrescription(intent, for: launchID)
         }
         .onChange(of: model.dependencies.trainingPlanStore.activePlan != nil && model.dependencies.trainingPlanStore.shouldBlockPlannedLaunch, initial: true) { _, _ in
             // Rest, availability advice, or completion can hydrate while the launchable intent stays nil.
@@ -135,9 +102,6 @@ extension ActivityFlowView {
         }
         .onChange(of: model.dependencies.liveGroupStore.isSharing ? model.dependencies.liveGroupStore.activeSession?.id : nil) { _, sessionID in
             model.recorder.updateLiveGroupRecoveryContext(sessionID: sessionID)
-        }
-        .onChange(of: model.setup.plannedIntent) { _, intent in
-            model.handlePlannedIntentChange(intent)
         }
         .onChange(of: model.setup.setupSheet) { _, sheet in
             if sheet == .music {

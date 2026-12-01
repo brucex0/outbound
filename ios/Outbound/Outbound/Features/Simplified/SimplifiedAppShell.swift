@@ -157,6 +157,10 @@ private struct CompactNavigationBar: View {
 }
 
 struct SimplifiedAppShell: View {
+    @EnvironmentObject private var activityFlowStore: ActivityFlowStore
+    private var activitySessionState: ActivitySessionPortalState { activityFlowStore.sessionState }
+    private var isActivityFullscreenVisible: Bool { activityFlowStore.isFullscreenVisible }
+
     @StateObject private var rewardsControls = RewardsFeatureControlStore()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -174,27 +178,14 @@ struct SimplifiedAppShell: View {
     @EnvironmentObject private var communityRouteStore: CommunityRouteStore
     @EnvironmentObject private var socialStore: TogetherStore
     @Binding var selection: SimplifiedAppTab
-    let activitySessionState: ActivitySessionPortalState
-    let isActivityFullscreenVisible: Bool
-    let activityElapsedSeconds: Int
-    let activeSport: SportType?
     @Binding var feedbackPage: String
     @Binding var customizedTodayIntent: SessionIntent?
     let activityLaunchSurface: AnyView
-    let launchGoalMode: SessionGoalMode
     let showsActivityOverflowMenu: Bool
-    let preActivityPhoto: UIImage?
-    let preActivityRoute: PreparedRoute?
-    let onContextualStart: () -> Void
-    let onPreActivityPhotoAction: () -> Void
-    let onRouteSelectionAction: () -> Void
-    let onRouteRemovalAction: () -> Void
-    let onGroupRunAction: () -> Void
     let onStartRun: (SessionIntent?) -> Void
     @State private var showsAssistant = false
     @StateObject private var companionPresence = CompanionPresenceStore()
     @State private var hasPresentedSurface = false
-    @State private var selectedRouteName: String?
     @State private var showsPlanPicker = false
     @State private var selectedPlanRecommendation: TrainingPlanRecommendation?
     @State private var replacementPlanRecommendation: TrainingPlanRecommendation?
@@ -243,21 +234,9 @@ struct SimplifiedAppShell: View {
             tabRoot {
                 SimplifiedTodayView(
                     isSelected: selection == .today,
-                    activitySessionState: activitySessionState,
-                    isActivityFullscreenVisible: isActivityFullscreenVisible,
-                    activityElapsedSeconds: activityElapsedSeconds,
-                    activeSport: activeSport,
                     customizedRunIntent: $customizedTodayIntent,
-                    selectedRouteName: $selectedRouteName,
                     activityLaunchSurface: activityLaunchSurface,
-                    launchGoalMode: launchGoalMode,
                     showsActivityOverflowMenu: showsActivityOverflowMenu,
-                    preActivityPhoto: preActivityPhoto,
-                    preActivityRoute: preActivityRoute,
-                    onPreActivityPhotoAction: onPreActivityPhotoAction,
-                    onRouteSelectionAction: onRouteSelectionAction,
-                    onRouteRemovalAction: onRouteRemovalAction,
-                    onGroupRunAction: onGroupRunAction,
                     onStartRun: onStartRun
                 )
                 .assistantHighlightAnchor("today.primary-action")
@@ -500,7 +479,6 @@ struct SimplifiedAppShell: View {
         }
         .onChange(of: communityRouteStore.pendingLaunch) { _, route in
             guard let route else { return }
-            selectedRouteName = route.name
             let sport = SportType(activityType: route.activityType)
             onStartRun(SessionIntent(
                 id: "route-\(route.id)", sport: sport, title: route.name,
@@ -533,9 +511,6 @@ struct SimplifiedAppShell: View {
             }
             selection = .social
             connectionProfilePresentation = .loading
-        }
-        .onChange(of: preActivityRoute) { _, route in
-            selectedRouteName = route?.name
         }
         .environmentObject(rewardsControls)
         .task(id: authStore.user?.id) { await rewardsControls.refresh() }
@@ -714,7 +689,7 @@ struct SimplifiedAppShell: View {
                     showsStart: selection == .today && activitySessionState == .idle,
                     accentColor: guideCatalog.selectedTheme.accentColor,
                     onSelect: selectTabWithoutAnimation,
-                    onStart: onContextualStart,
+                    onStart: activityFlowStore.startActivity,
                     onPlan: { openPlanManagement(from: "bottom_navigation") }
                 )
                 .offset(x: pillLeading)
@@ -992,6 +967,14 @@ struct SharedActivityEventButton<Label: View>: View {
 
 private struct SimplifiedTodayView: View {
     @EnvironmentObject private var activityFlowStore: ActivityFlowStore
+    private var activitySessionState: ActivitySessionPortalState { activityFlowStore.sessionState }
+    private var isActivityFullscreenVisible: Bool { activityFlowStore.isFullscreenVisible }
+    private var activityElapsedSeconds: Int { activityFlowStore.elapsedSeconds }
+    private var activeSport: SportType? { activityFlowStore.sport }
+    private var launchGoalMode: SessionGoalMode { activityFlowStore.goalMode }
+    private var preActivityPhoto: UIImage? { activityFlowStore.preActivityPhoto }
+    private var preActivityRoute: PreparedRoute? { activityFlowStore.route }
+
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.outboundTheme) private var theme
     @Environment(\.analyticsManager) private var analyticsManager
@@ -1009,21 +992,9 @@ private struct SimplifiedTodayView: View {
     @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
     @AppStorage("today_planned_workout_card_minimized_v1") private var isPlannedWorkoutCardMinimized = false
     let isSelected: Bool
-    let activitySessionState: ActivitySessionPortalState
-    let isActivityFullscreenVisible: Bool
-    let activityElapsedSeconds: Int
-    let activeSport: SportType?
     @Binding var customizedRunIntent: SessionIntent?
-    @Binding var selectedRouteName: String?
     let activityLaunchSurface: AnyView
-    let launchGoalMode: SessionGoalMode
     let showsActivityOverflowMenu: Bool
-    let preActivityPhoto: UIImage?
-    let preActivityRoute: PreparedRoute?
-    let onPreActivityPhotoAction: () -> Void
-    let onRouteSelectionAction: () -> Void
-    let onRouteRemovalAction: () -> Void
-    let onGroupRunAction: () -> Void
     let onStartRun: (SessionIntent?) -> Void
     @EnvironmentObject private var launchLocationManager: LocationManager
     @State private var showsStretch = false
@@ -1350,13 +1321,13 @@ private struct SimplifiedTodayView: View {
     private func executeActivityOverflowAction(_ action: ActivityOverflowAction) {
         switch action {
         case .photo:
-            onPreActivityPhotoAction()
+            activityFlowStore.openPhoto()
         case .route:
-            onRouteSelectionAction()
+            activityFlowStore.openRoutePlanner()
         case .groupRun:
-            onGroupRunAction()
+            activityFlowStore.openGroupRun()
         case .removeRoute:
-            onRouteRemovalAction()
+            activityFlowStore.removeRoute()
         }
     }
 
@@ -4586,24 +4557,13 @@ private extension RunnerConfidence {
 #Preview {
     SimplifiedAppShell(
         selection: .constant(.today),
-        activitySessionState: .idle,
-        isActivityFullscreenVisible: false,
-        activityElapsedSeconds: 0,
-        activeSport: nil,
         feedbackPage: .constant("Today"),
         customizedTodayIntent: .constant(nil),
         activityLaunchSurface: AnyView(EmptyView()),
-        launchGoalMode: .planned,
         showsActivityOverflowMenu: true,
-        preActivityPhoto: nil,
-        preActivityRoute: nil,
-        onContextualStart: {},
-        onPreActivityPhotoAction: {},
-        onRouteSelectionAction: {},
-        onRouteRemovalAction: {},
-        onGroupRunAction: {},
         onStartRun: { _ in }
     )
+        .environmentObject(ActivityFlowStore.shared)
         .nutritionPresentationRoot()
         .environmentObject(ActivityStore())
         .environmentObject(AuthStore())

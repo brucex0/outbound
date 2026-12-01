@@ -238,7 +238,6 @@ extension ActivityFlowCoordinator {
         self.live.capturedPhotos = []
         self.live.isCapturingSessionPhoto = false
         self.clearSessionRecoveryArtifacts(reason: recoveryReason)
-        self.host.onPreActivityPhotoChange?(nil)
         self.activeIntent = nil
         self.sessionController.reset()
         self.setup.plannedIntent = nil
@@ -263,7 +262,6 @@ extension ActivityFlowCoordinator {
         }
 #if DEBUG
         self.routeTestMode = false
-        self.isRunSimulationEnabled = false
 #endif
     }
 

@@ -5,12 +5,162 @@ import MapKit
 
 import Combine
 
+/// Immutable entry request. After composition, child models own editable state.
+struct ActivityFlowLaunch: Identifiable {
+    let id: UUID
+    let intent: SessionIntent?
+    let startImmediately: Bool
+    let initialGoalMode: SessionGoalMode
+}
+
 /// The app owns one flow for its entire lifetime; views only observe it.
 @MainActor
 final class ActivityFlowStore: ObservableObject {
     static let shared = ActivityFlowStore()
     private(set) var coordinator: ActivityFlowCoordinator?
-    private init() {}
+    @Published private(set) var launch: ActivityFlowLaunch?
+    private var coordinatorObservation: AnyCancellable?
+    private var pendingImmediateStartID: UUID?
+    private var launchAccountContext = ActivityAccountBoundary.current
+#if DEBUG
+    let routeTestMode = RouteTestModeStore()
+    private var testModeObservation: AnyCancellable?
+#endif
+
+    private init() {
+#if DEBUG
+        testModeObservation = routeTestMode.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+#endif
+    }
+
+    /// Idle drafts belong to one authentication lifetime. Keep any real in-flight
+    /// recording/recovery/review intact; its existing owner must finish it first.
+    func activateAccountIfNeeded() {
+        let context = ActivityAccountBoundary.current
+        guard launchAccountContext != context, !hasUnfinishedSession else { return }
+        launchAccountContext = context
+        clearLaunch()
+        coordinator?.invalidateIdleSetupForAccountChange()
+#if DEBUG
+        setRouteTestMode(false)
+#endif
+    }
+
+    func beginLaunch(intent: SessionIntent?, startImmediately: Bool = false, initialGoalMode: SessionGoalMode? = nil) {
+        activateAccountIfNeeded()
+        prepareCurrentLaunchIfNeeded()
+        if hasUnfinishedSession {
+            coordinator?.attachActivityEventIfRecording(intent?.activityEvent)
+            if launch == nil {
+                launch = ActivityFlowLaunch(id: UUID(), intent: currentIntent, startImmediately: false, initialGoalMode: goalMode)
+            }
+            coordinator?.track(.init(.activityRecordingEntry, properties: [
+                .entrySource: .string(startImmediately ? "group_activity" : "app"),
+                .result: .string("reused_existing")
+            ]))
+            return
+        }
+        let mode: SessionGoalMode
+        if let initialGoalMode { mode = initialGoalMode }
+        else if intent != nil { mode = .planned }
+        else {
+            let preferences = ActivityLaunchPreferenceStore(userID: AuthStore.currentUserId)
+            mode = preferences.draft(for: preferences.lastManualSport ?? .run).selectedMode
+        }
+        launch = ActivityFlowLaunch(id: UUID(), intent: intent, startImmediately: startImmediately, initialGoalMode: mode)
+        pendingImmediateStartID = startImmediately ? launch?.id : nil
+        prepareCurrentLaunchIfNeeded()
+        activateLaunchIfVisible()
+    }
+
+    func refreshLaunch(intent: SessionIntent?) {
+        guard let launch else { beginLaunch(intent: intent); return }
+        prepareCurrentLaunchIfNeeded()
+        guard !hasUnfinishedSession else { return }
+        self.launch = ActivityFlowLaunch(id: launch.id, intent: intent, startImmediately: launch.startImmediately, initialGoalMode: launch.initialGoalMode)
+        coordinator?.refreshPrescribedIntent(intent, for: launch.id)
+    }
+
+    func clearLaunch() {
+        pendingImmediateStartID = nil
+        launch = nil
+    }
+
+    private func prepareCurrentLaunchIfNeeded() {
+        guard let coordinator, let launch else { return }
+        coordinator.receiveLaunch(id: launch.id, intent: launch.intent, startImmediately: launch.startImmediately, activateImmediately: false)
+    }
+
+    /// Initial/standalone dependency composition only; resolved UI actions have
+    /// already prepared canonical state without round-tripping through a view.
+    func receiveHostedLaunch(id: UUID, intent: SessionIntent?, startImmediately: Bool) {
+        if launch == nil {
+            launch = ActivityFlowLaunch(id: id, intent: intent, startImmediately: startImmediately, initialGoalMode: coordinator?.setup.selectedGoalMode ?? .freestyle)
+            pendingImmediateStartID = startImmediately ? id : nil
+        }
+        guard launch?.id == id else { return } // Ignore an obsolete host callback.
+        prepareCurrentLaunchIfNeeded()
+        activateLaunchIfVisible()
+    }
+
+    func refreshHostedPrescription(_ intent: SessionIntent?, for id: UUID) {
+        guard let launch, launch.id == id, launch.intent != intent else { return }
+        refreshLaunch(intent: intent)
+    }
+
+    func activateLaunchIfVisible() {
+        guard let coordinator, let launch, pendingImmediateStartID == launch.id,
+              coordinator.lastLaunchID == launch.id, coordinator.host.isVisible else { return }
+        pendingImmediateStartID = nil
+        guard !coordinator.hasUnfinishedSession else { return }
+        coordinator.ensureLocationReadyThenStart()
+    }
+
+    // Projections only: setup owns edits; the recorder owns a committed session.
+    var sessionState: ActivitySessionPortalState { coordinator?.sessionController.phase.portalState ?? .idle }
+    var elapsedSeconds: Int { coordinator?.recorder.elapsedSeconds ?? 0 }
+    var isFullscreenVisible: Bool { coordinator?.showsEmbeddedLiveSurface ?? false }
+
+    /// Host visibility is external navigation context, updated during rendering.
+    /// Invalidate projections after that update without storing a second value.
+    func presentationDidChange() { objectWillChange.send() }
+    var currentIntent: SessionIntent? {
+        guard let coordinator else { return launch?.intent }
+        return coordinator.hasUnfinishedSession
+            ? coordinator.activeIntent ?? coordinator.setup.plannedIntent
+            : coordinator.setup.plannedIntent
+    }
+    var route: PreparedRoute? { currentIntent?.preparedRoute }
+    var sport: SportType? { currentIntent?.sport }
+    var goalMode: SessionGoalMode { coordinator?.liveGoalMode ?? launch?.initialGoalMode ?? .freestyle }
+    var preActivityPhoto: UIImage? { coordinator?.preActivityPhoto }
+    var liveOptions: LiveWorkoutSessionOptions? { coordinator?.recorder.liveWorkoutOptions }
+
+    func startActivity() {
+        guard let coordinator, coordinator.host.isEmbeddedInToday,
+              coordinator.host.isVisible, !coordinator.showCamera else { return }
+        pendingImmediateStartID = nil
+        coordinator.ensureLocationReadyThenStart()
+    }
+    func openPhoto() { coordinator?.openPhotoFromToday() }
+    func openRoutePlanner() { coordinator?.openRoutePlannerFromToday() }
+    func removeRoute() { coordinator?.removeRouteFromToday() }
+    func openGroupRun() { coordinator?.openGroupRunFromToday() }
+#if DEBUG
+    func setRouteTestMode(_ enabled: Bool, tracksChange: Bool = false, analyticsManager: AnalyticsManager? = nil) {
+        guard routeTestMode.isEnabled != enabled else { return }
+        routeTestMode.setEnabled(enabled)
+        guard tracksChange else { return } // Save/discard/remove are resets, not explicit toggles.
+        let event = ProductAnalyticsEvent(.activityConfigurationChanged, properties: [
+            .changeType: .string("route_test_mode"),
+            .selectionType: .string(enabled ? "enabled" : "disabled")
+        ])
+        let manager = analyticsManager ?? coordinator?.analyticsManager
+        Task { await manager?.track(event) }
+    }
+#endif
 
     var hasUnfinishedSession: Bool { coordinator?.hasUnfinishedSession == true }
 
@@ -110,14 +260,21 @@ final class ActivityFlowStore: ObservableObject {
 
     func resolve(initialIntent: SessionIntent?, dependencies: ActivityFlowDependencies, preferences: ActivityFlowPreferences, host: ActivityFlowHost, reduceMotion: Bool, analyticsManager: AnalyticsManager?) -> ActivityFlowCoordinator {
         if let coordinator { return coordinator }
-        let coordinator = ActivityFlowCoordinator(initialIntent: initialIntent, dependencies: dependencies, preferences: preferences, host: host, reduceMotion: reduceMotion, analyticsManager: analyticsManager)
+        let coordinator = ActivityFlowCoordinator(owner: self, initialIntent: initialIntent, dependencies: dependencies, preferences: preferences, host: host, reduceMotion: reduceMotion, analyticsManager: analyticsManager)
         self.coordinator = coordinator
+        // The adapter may resolve during view evaluation. Deliver invalidations
+        // after the mutation, without publishing changes from a SwiftUI body.
+        coordinatorObservation = coordinator.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+        Task { @MainActor [weak self] in self?.objectWillChange.send() }
         return coordinator
     }
 }
 
 @MainActor
 final class ActivityFlowCoordinator: ObservableObject {
+    unowned let owner: ActivityFlowStore
     let dependencies: ActivityFlowDependencies
     let routePlannerPresenter = StableSheetPresenter()
     let curatedWorkoutPresenter = StandaloneWorkoutPresenter()
@@ -158,9 +315,6 @@ final class ActivityFlowCoordinator: ObservableObject {
     @Published var isLocationPermissionGranted = false
     @Published var isLocationPermissionModalPresented = false
 #if DEBUG
-    @Published var isRunSimulationEnabled = false
-#endif
-#if DEBUG
     @Published var didConfigureRequestedGroupRecoveryTest = false
 #endif
 #if DEBUG
@@ -170,7 +324,8 @@ final class ActivityFlowCoordinator: ObservableObject {
     private var observations = Set<AnyCancellable>()
     private var setupObservation: AnyCancellable?
     private var launchPreferenceObservation: AnyCancellable?
-    private var lastLaunchID: UUID?
+    fileprivate var lastLaunchID: UUID?
+    private var needsAccountSetupReset = false
 
     var hasUnfinishedSession: Bool {
         sessionController.phase != .setup || recorder.state != .idle
@@ -201,7 +356,23 @@ final class ActivityFlowCoordinator: ObservableObject {
             && review.postSaveCelebrationActivity == nil && review.postSaveStretchContext == nil
     }
 
-    func receiveLaunch(id: UUID, intent: SessionIntent?, startImmediately: Bool) {
+    fileprivate func invalidateIdleSetupForAccountChange() {
+        guard !hasUnfinishedSession else { return }
+        dismissRouteLibrary()
+        curatedWorkoutPresenter.sheet.dismiss()
+        setup.setupSheet = nil
+        setup.isPreActivityCameraPresented = false
+        setup.isPreActivityPhotoPreviewPresented = false
+        removePreActivityPhoto()
+        setupToastTask?.cancel()
+        setupToastTask = nil
+        setupToastMessage = nil
+        showCamera = false
+        live.capturedPhotos = []
+        needsAccountSetupReset = true
+    }
+
+    func receiveLaunch(id: UUID, intent: SessionIntent?, startImmediately: Bool, activateImmediately: Bool = true) {
         guard lastLaunchID != id else { return }
         let isFirstLaunch = lastLaunchID == nil
 #if DEBUG
@@ -219,15 +390,16 @@ final class ActivityFlowCoordinator: ObservableObject {
             ActivityDiagnosticLog.notice(.lifecycle, "Recording entry reused existing app session")
             return
         }
-        if !isFirstLaunch {
+        if !isFirstLaunch || needsAccountSetupReset {
 #if DEBUG
             StartupUIStabilityDiagnostics.emit("ui_stability component=activity_flow event=setup_replaced")
 #endif
             dismissRouteLibrary()
             cancelStartCountdown(returnToSetup: true)
             cancelLocationWait()
+            needsAccountSetupReset = false
             launchPreferenceStore = ActivityLaunchPreferenceStore(userID: AuthStore.currentUserId)
-            setup = ActivitySetupViewModel(dependencies: dependencies, preferences: preferences, launchPreferenceStore: launchPreferenceStore)
+            setup = ActivitySetupViewModel(dependencies: dependencies, preferences: preferences, launchPreferenceStore: launchPreferenceStore, shouldRestoreLaunchDefaults: intent == nil)
             observeSetup()
             observeLaunchPreferences()
             setup.plannedIntent = intent ?? .freestyleRun
@@ -247,13 +419,12 @@ final class ActivityFlowCoordinator: ObservableObject {
             didAutoStopAtGoal = false
             sessionController.prepare(intent: setup.plannedIntent)
             launchCoordinator.prepare(intent: setup.plannedIntent)
-            host.onPreActivityPhotoChange?(nil)
         }
         track(.init(.activityRecordingEntry, properties: [
             .entrySource: .string(entrySource), .result: .string("prepared")
         ]))
         prepareSetupSurface()
-        if startImmediately { ensureLocationReadyThenStart() }
+        if startImmediately && activateImmediately { ensureLocationReadyThenStart() }
     }
 
     /// Passive Today refreshes update prescription data in the existing draft.
@@ -310,12 +481,17 @@ final class ActivityFlowCoordinator: ObservableObject {
     }
 
     private func observeSetup() {
+        setup.onIntentChange = { [weak self, weak observedSetup = setup] intent in
+            guard let self, self.setup === observedSetup else { return }
+            self.handlePlannedIntentChange(intent)
+        }
         setupObservation = setup.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
     }
 
-    fileprivate init(initialIntent: SessionIntent?, dependencies: ActivityFlowDependencies, preferences: ActivityFlowPreferences, host: ActivityFlowHost, reduceMotion: Bool, analyticsManager: AnalyticsManager?) {
+    fileprivate init(owner: ActivityFlowStore, initialIntent: SessionIntent?, dependencies: ActivityFlowDependencies, preferences: ActivityFlowPreferences, host: ActivityFlowHost, reduceMotion: Bool, analyticsManager: AnalyticsManager?) {
+        self.owner = owner
         self.dependencies = dependencies
         self.preferences = preferences
         self.host = host
@@ -323,7 +499,7 @@ final class ActivityFlowCoordinator: ObservableObject {
         self.analyticsManager = analyticsManager
         recorder = ActivityRecorder.shared
         launchPreferenceStore = ActivityLaunchPreferenceStore(userID: AuthStore.currentUserId)
-        setup = ActivitySetupViewModel(dependencies: dependencies, preferences: preferences, launchPreferenceStore: launchPreferenceStore)
+        setup = ActivitySetupViewModel(dependencies: dependencies, preferences: preferences, launchPreferenceStore: launchPreferenceStore, shouldRestoreLaunchDefaults: initialIntent == nil)
         setup.plannedIntent = initialIntent ?? .freestyleRun
         setup.plannedWorkoutIntent = initialIntent
         let retainsPlannedContext = host.isEmbeddedInToday && dependencies.trainingPlanStore.activePlan != nil && dependencies.trainingPlanStore.shouldBlockPlannedLaunch
@@ -336,6 +512,9 @@ final class ActivityFlowCoordinator: ObservableObject {
         observe(countdown)
         observeLaunchPreferences()
         observe(recorder)
+#if DEBUG
+        observe(owner.routeTestMode)
+#endif
         observe(guide)
         observe(liveVoiceMessages)
         observe(launchCoordinator)
@@ -415,12 +594,17 @@ final class ActivityFlowCoordinator: ObservableObject {
     }
 #if DEBUG
 
+    /// Launch policy reads the session opt-in directly, including starts that
+    /// occur before a SwiftUI change callback or from a retained hosting root.
+    /// Once recording starts, the recorder/journal owns simulation state.
+    var isRunSimulationEnabled: Bool {
+        let intent = sessionController.phase == .countdown ? activeIntent : setup.plannedIntent
+        return routeTestMode && !setup.isIndoorSession && intent?.preparedRoute != nil
+    }
+
     var routeTestMode: Bool {
-        get { RouteTestModeStore.shared.isEnabled }
-        set {
-            objectWillChange.send()
-            RouteTestModeStore.shared.isEnabled = newValue
-        }
+        get { owner.routeTestMode.isEnabled }
+        set { owner.setRouteTestMode(newValue) }
     }
 #endif
 

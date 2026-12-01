@@ -4,6 +4,19 @@ import CoreLocation
 import MapKit
 
 extension ActivityFlowCoordinator {
+    func setLiveVoiceEnabled(_ enabled: Bool) {
+        guard !enabled || !isVoiceGuideExplicitlyUnavailable else { return }
+        recorder.updateLiveWorkoutOptions(voice: enabled)
+        guide.setSpeechEnabled(voiceGuideSpeechEnabled)
+        trackLiveOption("voice_guide", enabled: enabled)
+    }
+
+    func setLivePauseAtGoalEnabled(_ enabled: Bool) {
+        let reached = (pauseAtGoalCompletionRatio(distanceMeters: recorder.distanceMeters, durationSeconds: recorder.elapsedSeconds) ?? 0) >= 1
+        recorder.updateLiveWorkoutOptions(pauseAtGoal: enabled, goalHandled: enabled && reached ? true : nil)
+        trackLiveOption("auto_stop_at_goal", enabled: enabled)
+    }
+
     func trackLiveOption(_ option: String, enabled: Bool) {
         track(.init(.activityConfigurationChanged, properties: [
             .changeType: .string(option), .selectionType: .string(enabled ? "enabled" : "disabled"),

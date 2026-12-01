@@ -2,12 +2,13 @@
 import Combine
 
 /// Explicit debug opt-in for this app session; never restored from preferences.
-/// Route selection can honor an active opt-in, but cannot revive an old workout.
+/// Owned by ActivityFlowStore; route selection cannot revive an old workout.
 @MainActor
 final class RouteTestModeStore: ObservableObject {
-    static let shared = RouteTestModeStore()
-    @Published var isEnabled = false
+    @Published private(set) var isEnabled = false
 
-    private init() {}
+    init() {}
+
+    func setEnabled(_ enabled: Bool) { isEnabled = enabled }
 }
 #endif

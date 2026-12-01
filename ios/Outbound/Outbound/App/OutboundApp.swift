@@ -96,6 +96,7 @@ struct OutboundApp: App {
                     subscriptionStore.activate(userID: authStore.user?.id)
                 }
                 .onChange(of: authStore.user?.id, initial: true) { _, userID in
+                    activityFlowStore.activateAccountIfNeeded()
                     togetherStore.activate(userID: userID)
                     safetyContactStore.activate(userID: userID)
                     groupStore.activate(userID: authStore.isAuthenticated ? (userID ?? authStore.localSessionLabel) : nil)

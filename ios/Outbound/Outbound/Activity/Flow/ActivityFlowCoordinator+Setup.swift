@@ -278,8 +278,10 @@ extension ActivityFlowCoordinator {
             .sourceType: .string("curated_workouts"),
             .entrySource: .string("manual_mode_row"),
         ]))
-        curatedWorkoutPresenter.present(sport: sport) { [weak self] workout in
-            self?.selectCuratedWorkout(workout)
+        let account = ActivityAccountBoundary.current
+        curatedWorkoutPresenter.present(sport: sport) { [weak self, weak presentedSetup = setup] workout in
+            guard let self, self.setup === presentedSetup, account == ActivityAccountBoundary.current else { return }
+            self.selectCuratedWorkout(workout)
         }
     }
 
@@ -329,7 +331,7 @@ extension ActivityFlowCoordinator {
         }
     }
 
-    func handlePreActivityPhotoRequest() {
+    func openPhotoFromToday() {
         guard self.host.isEmbeddedInToday,
               self.host.isVisible,
               self.review.pendingActivity == nil,
@@ -339,7 +341,7 @@ extension ActivityFlowCoordinator {
         self.handlePreActivityPhotoAction()
     }
 
-    func handleRouteSelectionRequest() {
+    func openRoutePlannerFromToday() {
         guard self.host.isEmbeddedInToday,
               self.host.isVisible,
               self.review.pendingActivity == nil,
@@ -349,7 +351,7 @@ extension ActivityFlowCoordinator {
         self.openRouteLibrary()
     }
 
-    func handleGroupRunRequest() {
+    func openGroupRunFromToday() {
         guard self.host.isEmbeddedInToday,
               self.host.isVisible,
               self.review.pendingActivity == nil,
@@ -360,7 +362,7 @@ extension ActivityFlowCoordinator {
         self.setup.setupSheet = .groupRun
     }
 
-    func handleRouteRemovalRequest() {
+    func removeRouteFromToday() {
         guard self.host.isEmbeddedInToday,
               self.host.isVisible,
               self.review.pendingActivity == nil,
@@ -471,13 +473,11 @@ extension ActivityFlowCoordinator {
             .sourceType: .string("pre_activity"),
             .locationAttached: .boolean(photo.1.coordinate != nil)
         ]))
-        self.host.onPreActivityPhotoChange?(image)
     }
 
     func removePreActivityPhoto() {
         self.live.capturedPhotos.removeAll { $0.1.captureContext == .preActivity }
         ActiveSessionPhotoJournal.removePreActivityPhotos()
-        self.host.onPreActivityPhotoChange?(nil)
     }
 
     func openAddShoe() {
@@ -824,7 +824,6 @@ extension ActivityFlowCoordinator {
         }
 #if DEBUG
         if route == nil { self.routeTestMode = false }
-        self.isRunSimulationEnabled = route != nil && self.routeTestMode
 #endif
         let currentIntent = self.setup.plannedIntent ?? .freestyleRun
         if let route {
@@ -922,7 +921,7 @@ extension ActivityFlowCoordinator {
     }
 
     func applySmartGoalDefaultIfNeeded() {
-        guard self.host.shouldApplySmartGoalDefault, !self.setup.didApplySmartGoalDefault else { return }
+        guard self.setup.shouldRestoreLaunchDefaults, !self.setup.didApplySmartGoalDefault else { return }
         self.setup.didApplySmartGoalDefault = true
         guard let sport = self.setup.selectedManualSport,
               !self.launchPreferenceStore.hasSavedSetup(for: sport),
@@ -935,7 +934,7 @@ extension ActivityFlowCoordinator {
     }
 
     func applyLearnedGoalModeIfNeeded() {
-        guard self.host.shouldApplySmartGoalDefault, !self.setup.didApplySmartGoalDefault,
+        guard self.setup.shouldRestoreLaunchDefaults, !self.setup.didApplySmartGoalDefault,
               !self.setup.hasEditedLaunchConfiguration, self.setup.selectedWorkoutChoice != .planned else { return }
         let sport = self.launchPreferenceStore.lastManualSport ?? self.setup.selectedManualSport ?? .run
         self.selectWorkoutChoice(.sport(sport), trackChange: false)

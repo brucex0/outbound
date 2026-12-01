@@ -6,13 +6,14 @@ import SwiftUI
 /// No workout ownership or workout mutations live inside this host.
 struct LoopPlannerHost: View {
     @EnvironmentObject private var routeStore: CommunityRouteStore
+    @ObservedObject var activityFlow: ActivityFlowStore = .shared
     @ObservedObject var presentation: LoopPlanningPresentation
     private var session: LoopPlanningSession { presentation.session }
     let onSelect: (PreparedRoute) -> Void
     let onSavedSelection: (PreparedRoute?) -> Void
     let onCancel: () -> Void
     var body: some View {
-        LoopPlannerScreen(presentation: presentation, session: session, onUse: { candidate, number in
+        LoopPlannerScreen(activityFlow: activityFlow, presentation: presentation, session: session, onUse: { candidate, number in
             guard session.canUse(candidate) else { return false }
             let name = session.candidateTitle(candidate, number: number)
             var route = session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil } ?? PreparedRoute(id: candidate.id, name: name,
@@ -63,6 +64,7 @@ private extension LoopPlanningSession {
 }
 
 private struct LoopPlannerScreen: View {
+    @ObservedObject var activityFlow: ActivityFlowStore
     @Environment(\.outboundTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
@@ -94,9 +96,10 @@ private struct LoopPlannerScreen: View {
     let onUse: (LoopPlanningCandidate, Int) -> Bool
     let onSavedSelection: (PreparedRoute?) -> Void
     let onCancel: () -> Void
-    init(presentation: LoopPlanningPresentation, session: LoopPlanningSession,
+    init(activityFlow: ActivityFlowStore, presentation: LoopPlanningPresentation, session: LoopPlanningSession,
          onUse: @escaping (LoopPlanningCandidate, Int) -> Bool,
          onSavedSelection: @escaping (PreparedRoute?) -> Void, onCancel: @escaping () -> Void) {
+        self.activityFlow = activityFlow
         self.presentation = presentation; self.session = session
         self.onUse = onUse; self.onSavedSelection = onSavedSelection; self.onCancel = onCancel
         if let start = session.start {
@@ -262,7 +265,7 @@ private struct LoopPlannerScreen: View {
         Button {
             startSearchFocused = false; climbingDraft = session.lessClimbing; shapeDraft = session.routeShape; waypointDraft = session.waypoints
 #if DEBUG
-            testModeDraft = RouteTestModeStore.shared.isEnabled
+            testModeDraft = activityFlow.routeTestMode.isEnabled
 #endif
             presentation.sheet = .options
         } label: {
@@ -531,12 +534,8 @@ private struct LoopPlannerScreen: View {
 #if DEBUG
             // Like the route options, this opt-in stays local until Done. The
             // shared session owner still controls simulation when a route is used.
-            if session.current, RouteTestModeStore.shared.isEnabled != testModeDraft {
-                RouteTestModeStore.shared.isEnabled = testModeDraft
-                let enabled = testModeDraft
-                Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [
-                    .changeType: .string("route_test_mode"),
-                    .selectionType: .string(enabled ? "enabled" : "disabled")])) }
+            if session.current, activityFlow.routeTestMode.isEnabled != testModeDraft {
+                activityFlow.setRouteTestMode(testModeDraft, tracksChange: true, analyticsManager: analytics)
             }
 #endif
             let result = shapeDraft == "outback_allowed" ? "outback_allowed" : "loop"

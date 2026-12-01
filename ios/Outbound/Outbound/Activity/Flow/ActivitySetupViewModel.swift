@@ -8,7 +8,13 @@ final class ActivitySetupViewModel: ObservableObject {
     @Published var isPreActivityCameraPresented = false
     @Published var isPreActivityPhotoPreviewPresented = false
     @Published var selectedPreActivityPhotoItem: PhotosPickerItem? = nil
-    @Published var plannedIntent: SessionIntent? = nil
+    @Published var plannedIntent: SessionIntent? = nil {
+        didSet {
+            guard plannedIntent != oldValue else { return }
+            onIntentChange?(plannedIntent)
+        }
+    }
+    var onIntentChange: ((SessionIntent?) -> Void)?
     @Published var selectedGoalMode: SessionGoalMode = .freestyle
     @Published var selectedWorkoutChoice: LaunchWorkoutChoice = .sport(.run)
     @Published var manualActivityGoal: ActivityGoal = .freestyle
@@ -47,10 +53,12 @@ final class ActivitySetupViewModel: ObservableObject {
     let dependencies: ActivityFlowDependencies
     let preferences: ActivityFlowPreferences
     let launchPreferenceStore: ActivityLaunchPreferenceStore
+    let shouldRestoreLaunchDefaults: Bool
 
-    init(dependencies: ActivityFlowDependencies, preferences: ActivityFlowPreferences, launchPreferenceStore: ActivityLaunchPreferenceStore) {
+    init(dependencies: ActivityFlowDependencies, preferences: ActivityFlowPreferences, launchPreferenceStore: ActivityLaunchPreferenceStore, shouldRestoreLaunchDefaults: Bool) {
         self.dependencies = dependencies
         self.preferences = preferences
         self.launchPreferenceStore = launchPreferenceStore
+        self.shouldRestoreLaunchDefaults = shouldRestoreLaunchDefaults
     }
 }

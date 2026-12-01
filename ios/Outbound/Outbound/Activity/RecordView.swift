@@ -35,29 +35,15 @@ struct RecordView: View {
     @AppStorage("ai_coach_enabled_v1") private var isAICoachEnabled = true
     @AppStorage("auto_stop_at_goal_enabled_v1") private var autoStopAtGoalEnabled = false
     @AppStorage("watch.startWatchApp") private var startWatchApp = true
-#if DEBUG
-    @ObservedObject private var routeTestMode = RouteTestModeStore.shared
-#endif
     private let launchID: UUID
     private let initialIntent: SessionIntent?
     let isVisible: Bool
     private let isEmbeddedInToday: Bool
-    private let startRequest: Int
-    private let preActivityPhotoRequest: Int
-    private let routeSelectionRequest: Int
-    private let routeRemovalRequest: Int
-    private let groupRunRequest: Int
     private let startImmediately: Bool
     private let onLocationPermissionRequired: (() -> Void)?
-    private let shouldApplySmartGoalDefault: Bool
-    private let onGoalModeChange: ((SessionGoalMode) -> Void)?
     private let onPlanBuilderRequested: (() -> Void)?
-    private let onPreActivityPhotoChange: ((UIImage?) -> Void)?
-    private let onPreActivityRouteChange: ((PreparedRoute?) -> Void)?
     private let onPostSaveCompleted: (() -> Void)?
     private let onCloseRequest: ((Bool) -> Void)?
-    private let onSessionStateChange: ((ActivitySessionPortalState) -> Void)?
-    private let onElapsedTimeChange: ((Int) -> Void)?
     private let onLiveSurfaceVisibilityChange: ((Bool) -> Void)?
 
     init(
@@ -65,43 +51,22 @@ struct RecordView: View {
         initialIntent: SessionIntent? = nil,
         isVisible: Bool = true,
         isEmbeddedInToday: Bool = false,
-        startRequest: Int = 0,
-        preActivityPhotoRequest: Int = 0,
-        routeSelectionRequest: Int = 0,
-        routeRemovalRequest: Int = 0,
-        groupRunRequest: Int = 0,
         startImmediately: Bool = false,
         onLocationPermissionRequired: (() -> Void)? = nil,
-        onGoalModeChange: ((SessionGoalMode) -> Void)? = nil,
         onPlanBuilderRequested: (() -> Void)? = nil,
-        onPreActivityPhotoChange: ((UIImage?) -> Void)? = nil,
-        onPreActivityRouteChange: ((PreparedRoute?) -> Void)? = nil,
         onPostSaveCompleted: (() -> Void)? = nil,
         onCloseRequest: ((Bool) -> Void)? = nil,
-        onSessionStateChange: ((ActivitySessionPortalState) -> Void)? = nil,
-        onElapsedTimeChange: ((Int) -> Void)? = nil,
         onLiveSurfaceVisibilityChange: ((Bool) -> Void)? = nil
     ) {
         self.launchID = launchID
         self.initialIntent = initialIntent
-        self.shouldApplySmartGoalDefault = initialIntent == nil
         self.isVisible = isVisible
         self.isEmbeddedInToday = isEmbeddedInToday
-        self.startRequest = startRequest
-        self.preActivityPhotoRequest = preActivityPhotoRequest
-        self.routeSelectionRequest = routeSelectionRequest
-        self.routeRemovalRequest = routeRemovalRequest
-        self.groupRunRequest = groupRunRequest
         self.startImmediately = startImmediately
         self.onLocationPermissionRequired = onLocationPermissionRequired
-        self.onGoalModeChange = onGoalModeChange
         self.onPlanBuilderRequested = onPlanBuilderRequested
-        self.onPreActivityPhotoChange = onPreActivityPhotoChange
-        self.onPreActivityRouteChange = onPreActivityRouteChange
         self.onPostSaveCompleted = onPostSaveCompleted
         self.onCloseRequest = onCloseRequest
-        self.onSessionStateChange = onSessionStateChange
-        self.onElapsedTimeChange = onElapsedTimeChange
         self.onLiveSurfaceVisibilityChange = onLiveSurfaceVisibilityChange
     }
 
@@ -109,9 +74,6 @@ struct RecordView: View {
         // Register the view's AppStorage dependencies for edits from settings/sync.
         let _ = (preferredSessionPageRawValue, isVoiceGuideEnabled, isAICoachEnabled,
                  autoStopAtGoalEnabled, startWatchApp)
-#if DEBUG
-        let _ = routeTestMode.isEnabled
-#endif
         ActivityFlowView(
             owner: activityFlowStore,
             launchID: launchID,
@@ -145,22 +107,11 @@ struct RecordView: View {
             host: ActivityFlowHost(
                 isVisible: isVisible,
                 isEmbeddedInToday: isEmbeddedInToday,
-                startRequest: startRequest,
-                preActivityPhotoRequest: preActivityPhotoRequest,
-                routeSelectionRequest: routeSelectionRequest,
-                routeRemovalRequest: routeRemovalRequest,
-                groupRunRequest: groupRunRequest,
                 startImmediately: startImmediately,
                 onLocationPermissionRequired: onLocationPermissionRequired,
-                shouldApplySmartGoalDefault: shouldApplySmartGoalDefault,
-                onGoalModeChange: onGoalModeChange,
                 onPlanBuilderRequested: onPlanBuilderRequested,
-                onPreActivityPhotoChange: onPreActivityPhotoChange,
-                onPreActivityRouteChange: onPreActivityRouteChange,
                 onPostSaveCompleted: onPostSaveCompleted,
                 onCloseRequest: onCloseRequest,
-                onSessionStateChange: onSessionStateChange,
-                onElapsedTimeChange: onElapsedTimeChange,
                 onLiveSurfaceVisibilityChange: onLiveSurfaceVisibilityChange
             ),
             reduceMotion: reduceMotion,

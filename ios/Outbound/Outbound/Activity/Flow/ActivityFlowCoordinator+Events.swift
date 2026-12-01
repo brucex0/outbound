@@ -43,7 +43,6 @@ extension ActivityFlowCoordinator {
                 }
             }
         }
-        self.host.onSessionStateChange?(self.sessionController.phase.portalState)
         if self.dependencies.phoneWorkoutCoordinator.watchOwnsHealthKitPersistence {
             if self.previousRecorderState == .active, state == .paused {
                 self.dependencies.phoneWorkoutCoordinator.requestPause(autoTriggered: self.recorder.autoPaused)
@@ -83,7 +82,6 @@ extension ActivityFlowCoordinator {
     func handleAppearance() {
         self.dependencies.phoneWorkoutCoordinator.bind(recorder: self.recorder)
         self.restoreInterruptedPhotosIfNeeded()
-        self.host.onPreActivityPhotoChange?(self.preActivityPhoto)
         self.restoreInterruptedSessionIfNeeded()
 #if DEBUG
         self.configureRequestedGroupRecoveryTestIfNeeded()
@@ -194,12 +192,20 @@ extension ActivityFlowCoordinator {
 
     func importPreActivityPhoto(_ item: PhotosPickerItem?) {
         guard let item else { return }
+        let account = ActivityAccountBoundary.current
+        let importingSetup = setup
         Task {
-            guard let photo = await ActivityPhotoImporter.importItem(item, downsample: false) else {
+            let photo = await ActivityPhotoImporter.importItem(item, downsample: false)
+            // An old picker/import must never add its photo to a new account or launch.
+            guard account == ActivityAccountBoundary.current, self.setup === importingSetup,
+                  importingSetup.selectedPreActivityPhotoItem == item else { return }
+            guard let photo else {
                 ActivityDiagnosticLog.error(.persistence, "Pre-activity photo import failed: unavailable image")
                 return
             }
             await MainActor.run {
+                guard account == ActivityAccountBoundary.current, self.setup === importingSetup,
+                      importingSetup.selectedPreActivityPhotoItem == item else { return }
                 let metadata = PhotoMetadata(
                     takenAt: photo.takenAt ?? Date(),
                     paceAtShot: nil,

@@ -28,9 +28,6 @@ struct ActivityFlowView: View {
         values.append(String(describing: preferences.isAICoachEnabled.wrappedValue))
         values.append(String(describing: preferences.autoStopAtGoalEnabled.wrappedValue))
         values.append(String(describing: preferences.startWatchApp.wrappedValue))
-#if DEBUG
-        values.append(String(describing: RouteTestModeStore.shared.isEnabled))
-#endif
         preferenceValues = values
         _model = ObservedObject(wrappedValue: owner.resolve(initialIntent: initialIntent, dependencies: dependencies, preferences: preferences, host: host, reduceMotion: reduceMotion, analyticsManager: analyticsManager))
     }
