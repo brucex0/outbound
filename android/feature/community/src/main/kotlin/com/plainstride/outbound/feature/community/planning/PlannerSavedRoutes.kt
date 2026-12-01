@@ -81,7 +81,8 @@ import javax.inject.Inject
                 CommunityRouteDetailDestination(accountId, selectedId, units,
                     onFollow = { route, reverse -> if (!accepting) onUse(route, reverse) },
                     onBack = { if (!accepting) detailId = null }, onChanged = { viewModel.refresh() },
-                    onImportedDelete = { viewModel.refresh() }, viewModel = detailViewModel)
+                    onImportedDelete = { viewModel.refresh() }, selectionMode = true,
+                    initialReverse = initialReverse && initialSelection?.id == selectedId, viewModel = detailViewModel)
             } else Column(Modifier.fillMaxSize()) {
                 CommunityRouteScreen(accountId = accountId, onOpenRoute = { detailId = it.id },
                     library = library, scope = scope, onScope = viewModel::scope,

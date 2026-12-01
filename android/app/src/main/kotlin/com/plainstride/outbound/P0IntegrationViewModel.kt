@@ -46,7 +46,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 data class P0IntegrationState(
-    val routes: RouteLibrary = RouteLibrary(), val routeScope: RouteScope = RouteScope.DISCOVERY, val routeQuery: String = "",
+    val routes: RouteLibrary = RouteLibrary(), val routeScope: RouteScope = RouteScope.DISCOVERY, val routeQuery: String = "", val routeLibraryLoading: Boolean = false, val routeLibraryLoadFailed: Boolean = false,
     val selectedCommunityRoute: CommunityRoute? = null, val communityRouteLoading: Boolean = false,
     val notifications: List<InboxNotification> = emptyList(),
     val notificationAccountId: String? = null,
@@ -263,6 +263,12 @@ data class P0IntegrationState(
         analytics.record(AnalyticsEvent("route_library_opened"))
     }
 
+    fun trackRouteEntryChoice(choice: String) {
+        analytics.record(AnalyticsEvent("activity_configuration_changed", mapOf(
+            AnalyticsProperty.ChangeType to "route_entry", AnalyticsProperty.SelectionType to choice,
+        )))
+    }
+
     fun trackTodayRouteSelected(route: CommunityRoute) {
         analytics.record(AnalyticsEvent("route_selected", mapOf(
             AnalyticsProperty.SourceType to if (route.source == com.plainstride.outbound.feature.community.CommunityRouteSource.GENERATED) "generated" else if (route.id.startsWith("import:")) "imported" else "community",
@@ -310,7 +316,7 @@ data class P0IntegrationState(
         }
     }
     private var routeRefreshJob: kotlinx.coroutines.Job? = null
-    fun scope(value:RouteScope){mutable.update{it.copy(routeScope=value,routeQuery="")};observeRoutes();refreshRoutes()}
+    fun scope(value:RouteScope){mutable.update{it.copy(routeScope=value,routeQuery="",routes=RouteLibrary())};observeRoutes();refreshRoutes()}
     fun search(value:String){
         val oldScope=mutable.value.routeScope
         mutable.update{it.copy(routeScope=RouteScope.DISCOVERY,routeQuery=value.trim())}
@@ -327,13 +333,14 @@ data class P0IntegrationState(
     }
     fun clearCommunityRoute(){mutable.update{it.copy(selectedCommunityRoute=null,communityRouteLoading=false)}}
     fun removePublishedRoute(id:String)=viewModelScope.launch{routes.remove(id).onSuccess{clearCommunityRoute();refreshRoutes()}}
-    fun refreshRoutes():Job?{val id=accountId?:return null;val requestedScope=mutable.value.routeScope;val query=mutable.value.routeQuery;routeRefreshJob?.cancel();routeRefreshJob=viewModelScope.launch(Dispatchers.IO){
+    fun refreshRoutes():Job?{val id=accountId?:return null;val requestedScope=mutable.value.routeScope;val query=mutable.value.routeQuery;routeRefreshJob?.cancel();mutable.update { it.copy(routeLibraryLoading=true,routeLibraryLoadFailed=false) };routeRefreshJob=viewModelScope.launch(Dispatchers.IO){
         val location=if(requestedScope==RouteScope.NEARBY&&(
             context.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED ||
             context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED
         ))runCatching{Tasks.await(LocationServices.getFusedLocationProviderClient(context).lastLocation)}.getOrNull() else null
         fun coarse(value:Double?)=value?.let{kotlin.math.round(it*100.0)/100.0}
-        routes.refresh(id,locale,requestedScope,query,coarse(location?.latitude),coarse(location?.longitude))
+        val result=routes.refresh(id,locale,requestedScope,query,coarse(location?.latitude),coarse(location?.longitude))
+        if(mutable.value.routeScope==requestedScope && mutable.value.routeQuery==query) mutable.update { it.copy(routeLibraryLoading=false,routeLibraryLoadFailed=result.isFailure) }
     };return routeRefreshJob}
     fun bookmark(route:CommunityRoute)=viewModelScope.launch{routes.bookmark(route.id,!route.isBookmarked);refreshRoutes()}
     suspend fun publishSavedActivityRoute(activityId:String,name:String,entrySource:String = "me_activity_detail"):Boolean {

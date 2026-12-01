@@ -46,6 +46,11 @@ class CommunityRouteRepository @Inject constructor(
    val now = System.currentTimeMillis()
    cache.upsert(AccountCacheEntity(accountId, "routes", scope.name, locale, PlainstrideJson.encodeToString(result), null, now, now + 300_000))
   }.map { Unit }.also { result ->
+   result.exceptionOrNull()?.let { error ->
+    if(error is kotlinx.coroutines.CancellationException) throw error
+    val request=error as? RouteRequestException
+    android.util.Log.w("PlainstrideRoutes", "route_library_refresh failed scope=${scope.name} type=${error.javaClass.simpleName} status=${request?.status}")
+   }
    analytics.record(AnalyticsEvent("route_library_refreshed", mapOf(
     AnalyticsProperty.Source to if (scope == RouteScope.DISCOVERY && trimmed.isNotEmpty()) "search" else scope.name.lowercase(),
     AnalyticsProperty.Result to if (result.isSuccess) "success" else "failure",

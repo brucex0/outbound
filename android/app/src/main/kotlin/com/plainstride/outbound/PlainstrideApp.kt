@@ -368,6 +368,7 @@ private fun SignedInApp(
 
     var recordingLaunch by remember { mutableStateOf(RecordingLaunchConfiguration()) }
     var selectingRouteForToday by rememberSaveable { mutableStateOf(false) }
+    var routeEntryVisible by rememberSaveable { mutableStateOf(false) }
     var reminderWorkoutId by remember { mutableStateOf<String?>(null) }
     var todayStartRequest by remember { mutableStateOf(0) }
     var todayRefreshRequest by remember { mutableStateOf(0) }
@@ -1039,11 +1040,8 @@ private fun SignedInApp(
                                 }
                                 plannerActivityContext=plannerActivity.name
                                 plannerDistanceContext=explicitDistance
-                                selectingRouteForToday=true
-                                if(integration.routeScope != RouteScope.DISCOVERY)integrationViewModel.scope(RouteScope.DISCOVERY)
+                                routeEntryVisible=true
                                 integrationViewModel.trackTodayRouteLibraryOpened()
-                                todaySelectedRoute?.id?.let(integrationViewModel::loadCommunityRoute)
-                                navController.navigate("route_loop_planner/${plannerActivity.name}?distance=${explicitDistance ?: 0.0}")
                             },
                             selectedRoute = todayPlannedRoute?.candidate?.let { route ->
                                 val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(route.distanceM, measurementUnitSystem)
@@ -1282,6 +1280,7 @@ private fun SignedInApp(
                                     onLoadDetail = integrationViewModel::loadCommunityRoute,
                                     unitSystem = measurementUnitSystem, onImportedDelete = integrationViewModel::trackImportedRouteDeleted,
                                     importRequest = routeImportRequest, searchQuery = integration.routeQuery,
+                                    loading = integration.routeLibraryLoading, loadFailed = integration.routeLibraryLoadFailed,
                                     onFindLoop = {
                                         selectingRouteForToday=false
                                         plannerActivityContext=PlannerActivity.RUNNING.name
@@ -1625,7 +1624,7 @@ private fun SignedInApp(
                         }
                         Box(Modifier.weight(1f)) {
                             key(selectingRouteForToday) {
-                                CommunityRouteScreen(requireNotNull(accountId),{navController.navigate(AppDetailRoutes.route(it.id))},integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes, integrationViewModel::search,integrationViewModel::trackRouteImport,routeDetail=integration.selectedCommunityRoute,routeDetailLoading=integration.communityRouteLoading,onLoadDetail=integrationViewModel::loadCommunityRoute,unitSystem=measurementUnitSystem,searchQuery=integration.routeQuery,selectionMode=selectingRouteForToday,initialSelection=todaySelectedRoute,initialSelectionReverse=todayRouteReversed,onSelectRoute={route,reverse->val removedRoute=todaySelectedRoute.takeIf{route==null};if (!commitRouteSelection(route, null, reverse)) return@CommunityRouteScreen;selectingRouteForToday=false;integrationViewModel.clearCommunityRoute();navController.popBackStack();if(removedRoute!=null)integrationViewModel.trackTodayRouteRemoved(removedRoute) else route?.let{integrationViewModel.trackTodayRouteSelected(it)}},onDismissSelection={selectingRouteForToday=false;integrationViewModel.clearCommunityRoute();navController.popBackStack()},onFindLoop={
+                                CommunityRouteScreen(requireNotNull(accountId),{navController.navigate(AppDetailRoutes.route(it.id))},integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes, integrationViewModel::search,integrationViewModel::trackRouteImport,routeDetail=integration.selectedCommunityRoute,routeDetailLoading=integration.communityRouteLoading,onLoadDetail=integrationViewModel::loadCommunityRoute,unitSystem=measurementUnitSystem,searchQuery=integration.routeQuery,loading=integration.routeLibraryLoading,loadFailed=integration.routeLibraryLoadFailed,selectionMode=selectingRouteForToday,initialSelection=todaySelectedRoute,initialSelectionReverse=todayRouteReversed,onSelectRoute={route,reverse->val removedRoute=todaySelectedRoute.takeIf{route==null};if (!commitRouteSelection(route, null, reverse)) return@CommunityRouteScreen;selectingRouteForToday=false;integrationViewModel.clearCommunityRoute();navController.popBackStack();if(removedRoute!=null)integrationViewModel.trackTodayRouteRemoved(removedRoute) else route?.let{integrationViewModel.trackTodayRouteSelected(it)}},onDismissSelection={selectingRouteForToday=false;integrationViewModel.clearCommunityRoute();navController.popBackStack()},onFindLoop={
                                     val activity=if(selectingRouteForToday)plannerActivityContext else PlannerActivity.RUNNING.name
                                     val distance=if(selectingRouteForToday)plannerDistanceContext else null
                                     navController.navigate("route_loop_planner/$activity?distance=${distance ?: 0.0}")
@@ -1639,6 +1638,8 @@ private fun SignedInApp(
                 CommunityRouteDetailDestination(
                     accountId = requireNotNull(accountId), routeId = entry.arguments?.getString("routeId").orEmpty(),
                     unitSystem = measurementUnitSystem,
+                    selectionMode = selectingRouteForToday,
+                    initialReverse = todayRouteReversed && (todaySelectedRoute?.id == entry.arguments?.getString("routeId") || todayPlannedRoute?.candidate?.id == entry.arguments?.getString("routeId")),
                     onFollow = { route, reverse ->
                         if (!commitRouteSelection(route, null, reverse)) return@CommunityRouteDetailDestination
                         selectingRouteForToday = false
@@ -1800,6 +1801,22 @@ private fun SignedInApp(
             }){Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_decline))}},
         )
     }
+    if (routeEntryVisible) com.plainstride.outbound.feature.community.RouteEntryChooserSheet(
+        onDismiss = { routeEntryVisible=false },
+        onBrowse = {
+            routeEntryVisible=false
+            selectingRouteForToday=true
+            integrationViewModel.trackRouteEntryChoice("browse")
+            integrationViewModel.scope(RouteScope.NEARBY)
+            navController.navigate(COMMUNITY_ROUTES_ROUTE)
+        },
+        onGenerate = {
+            routeEntryVisible=false
+            selectingRouteForToday=true
+            integrationViewModel.trackRouteEntryChoice("generate")
+            navController.navigate("route_loop_planner/$plannerActivityContext?distance=${plannerDistanceContext ?: 0.0}")
+        },
+    )
     if (showNotificationPermissionPrimer) AlertDialog(
         onDismissRequest = {
             integrationViewModel.trackPushPermissionPromptAction("authenticated_entry", "not_now")

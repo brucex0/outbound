@@ -26,6 +26,12 @@ class RouteDestinationViewModel @Inject constructor(
     private var importsJob: Job? = null
     private var accountId: String? = null
 
+    fun trackLibraryTab(tab: String) {
+        analytics.record(AnalyticsEvent("activity_configuration_changed", mapOf(
+            AnalyticsProperty.ChangeType to "route_library_tab", AnalyticsProperty.SelectionType to tab,
+        )))
+    }
+
     fun startLibrary(account: String, initialSelection: CommunityRoute?) {
         if (accountId == account) return
         accountId = account
