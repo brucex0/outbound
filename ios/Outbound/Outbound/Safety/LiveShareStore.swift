@@ -16,13 +16,6 @@ struct LiveShareSession: Identifiable, Hashable {
     }
 }
 
-struct HeardVoiceCheer: Identifiable, Equatable {
-    let id: String
-    let shareID: String
-    let senderDisplayName: String
-    let senderID: String
-}
-
 @MainActor
 final class LiveShareStore: ObservableObject {
     @Published private(set) var activeSession: LiveShareSession?
@@ -32,7 +25,6 @@ final class LiveShareStore: ObservableObject {
     @Published private(set) var isStarting = false
     @Published private(set) var isUpdating = false
     @Published var selectedConnections: [SocialConnectionDTO] = []
-    @Published private(set) var mostRecentlyHeardCheer: HeardVoiceCheer?
     @Published private(set) var cheerSignalCount = 0
 
     private let api: APIClient
@@ -199,7 +191,6 @@ final class LiveShareStore: ObservableObject {
         lastSentAt = nil
         lastSentMeasurementAt = nil
         lastCheerFetchAt = nil
-        mostRecentlyHeardCheer = nil
 
         guard !remoteAlreadyEnded else { return }
         Task { [api] in
@@ -217,54 +208,7 @@ final class LiveShareStore: ObservableObject {
         }
     }
 
-    func takePendingVoiceCheer(now: Date = Date()) async -> VoiceCheerDTO? {
-        guard let session = activeSession, session.isActive else { return nil }
-        if let lastCheerFetchAt, now.timeIntervalSince(lastCheerFetchAt) < 4 { return nil }
-        lastCheerFetchAt = now
-        do {
-            let cheer = try await api.fetchVoiceCheers(shareID: session.id).cheers.first
-            guard activeSession?.id == session.id, activeSession?.isActive == true else { return nil }
-            return cheer
-        } catch {
-            return nil
-        }
-    }
 
-    @discardableResult
-    func markVoiceCheerPlayed(_ cheer: VoiceCheerDTO) async -> Bool {
-        guard let session = activeSession, session.isActive else { return false }
-        do {
-            _ = try await api.markVoiceCheerPlayed(shareID: session.id, cheerID: cheer.id)
-            guard activeSession?.id == session.id, activeSession?.isActive == true else { return false }
-            mostRecentlyHeardCheer = HeardVoiceCheer(
-                id: cheer.id,
-                shareID: session.id,
-                senderDisplayName: cheer.sender.displayName,
-                senderID: cheer.sender.id
-            )
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    @discardableResult
-    func acknowledgeMostRecentlyHeardCheer() async -> Bool {
-        guard let cheer = mostRecentlyHeardCheer else { return false }
-        do {
-            _ = try await api.acknowledgeVoiceCheer(shareID: cheer.shareID, cheerID: cheer.id)
-            if mostRecentlyHeardCheer?.id == cheer.id {
-                mostRecentlyHeardCheer = nil
-            }
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    func dismissMostRecentlyHeardCheer() {
-        mostRecentlyHeardCheer = nil
-    }
 
     private func shouldSend(snapshot: ActiveSessionSnapshot) -> Bool {
         guard let location = snapshot.location,

@@ -3321,13 +3321,14 @@ private struct PlanChangeApplyResponseDTO: Decodable {
     let activitySuggestion: ActivitySuggestionResponse
 }
 
-struct LiveVoicePersonDTO: Decodable, Identifiable { let id: String; let displayName: String; let isLeader: Bool? }
+struct LiveVoicePersonDTO: Decodable, Identifiable { let id: String; let displayName: String; let isLeader: Bool?; let avatarUrl: URL? }
 struct LiveVoiceRoomDTO: Decodable { let id: String; let kind: String; let expiresAt: Date; let isHost: Bool; let canBroadcast: Bool; let participants: [LiveVoicePersonDTO] }
-struct LiveVoiceMessageDTO: Decodable, Identifiable { let id: String; let sender: LiveVoicePersonDTO; let audience: String; let replyToCheerId: String?; let audioBase64: String; let durationMs: Int; let expiresAt: Date }
+struct LiveVoiceMessageDTO: Decodable, Identifiable { let id: String; let sender: LiveVoicePersonDTO; let audience: String; let audioBase64: String; let durationMs: Int; let createdAt: Date; let expiresAt: Date }
 struct LiveVoiceReceiptDTO: Decodable { let deliveredAt: Date?; let playedAt: Date? }
 struct LiveVoiceSentDTO: Decodable, Identifiable { let id: String; let audience: String; let recipients: [LiveVoiceReceiptDTO] }
-struct LiveVoiceFeedDTO: Decodable { let messages: [LiveVoiceMessageDTO]; let sent: [LiveVoiceSentDTO] }
-struct LiveVoiceUploadDTO: Encodable { let clientId: String; let audience: String; let recipientId: String?; let replyToCheerId: String?; let audioBase64: String; let durationMs: Int }
-struct LiveVoiceIDDTO: Decodable { let id: String }
+struct LiveVoiceCompletionDTO: Decodable { let messageIds: [String]; let cheerIds: [String] }
+struct LiveVoiceFeedDTO: Decodable { let completed: LiveVoiceCompletionDTO; let messages: [LiveVoiceMessageDTO]; let sent: [LiveVoiceSentDTO] }
+struct LiveVoiceUploadDTO: Encodable { let clientId: String; let audience: String; let recipientId: String?; let audioBase64: String; let durationMs: Int }
+struct LiveVoiceIDDTO: Decodable { let id: String; let completed: LiveVoiceCompletionDTO; let peerId: String? }
 struct LiveVoiceOKDTO: Decodable { let ok: Bool }
 struct LiveVoiceLeaderDTO: Encodable { let enabled: Bool }

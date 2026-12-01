@@ -7,21 +7,6 @@ extension ActivityFlowCoordinator {
     func handleLiveSnapshot(_ snapshot: ActiveSessionSnapshot) {
         self.guide.ingest(snapshot)
         self.dependencies.liveShareStore.ingest(snapshot)
-        if self.dependencies.liveShareStore.isSharing, self.guide.canPlayVoiceCheers, self.liveVoiceMessages.automatic, !self.liveVoiceMessages.muted {
-            Task { @MainActor in
-                guard let cheer = await self.dependencies.liveShareStore.takePendingVoiceCheer(),
-                      let audio = cheer.audioData
-                else { return }
-                self.guide.playVoiceCheer(audio) {
-                    Task { @MainActor in
-                        guard await self.dependencies.liveShareStore.markVoiceCheerPlayed(cheer) else { return }
-                        self.track(.init(.liveVoiceCheerPlayed, properties: [
-                            .countBucket: .string(ProductAnalyticsBucket.count(1))
-                        ]))
-                    }
-                }
-            }
-        }
         if self.dependencies.liveGroupStore.ingest(snapshot) {
             self.track(.init(.liveLocationStreamStarted, properties: [
                 .sourceType: .string("group_run"), .selectionType: .string(snapshot.isSimulated ? "one_second_simulated" : "one_second_gps")
@@ -44,7 +29,6 @@ extension ActivityFlowCoordinator {
             self.sessionController.pause()
         case .idle:
             self.liveVoiceMessages.stop()
-            self.liveVoiceMessages.resetPlaybackPolicy()
             if self.previousRecorderState != .idle, let eventID = (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent?.id {
                 Task { do { _ = try await APIClient.shared.endLiveVoiceParticipation(eventID: eventID) } catch { ActivityDiagnosticLog.error(.sync, "Live voice end failed error=\(ActivityDiagnosticLog.errorCategory(error))") } }
             }

@@ -629,10 +629,12 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 
 ### Active-run voice messages
 
-- iOS `live_voice_message` uses categorical `result` (`sent|failed|played|leader_changed|automatic|manual|muted|unmuted`), `selection_type` (`private|broadcast|settings`) and `source_type` (`group|cheer`). Android emits the same event/categories through its typed analytics boundary.
+- iOS `live_voice_message` uses categorical `result` (`sent|failed|played|acknowledged|leader_changed`), `selection_type` (`private|broadcast`) and `source_type` (`inline`). Android emits the same event/categories through its typed analytics boundary.
 - Original cheers retain their existing send/play/acknowledge events. Private replies and participant messages use the new message event; broadcast receipts remain per recipient in authenticated product state.
 - No audio, transcript, name, message/room/event/account identifiers, recipient lists, location, or free-form errors enter analytics.
 ### Indoor equipment totals (iOS)
 
 - Reuses `feature_exposed` with fixed `feature=indoor_equipment_scan|indoor_totals_manual` and bounded `result=opened|camera_opened|library_selected|submitted|auto_submitted|retried|reviewed|applied|cancelled|failed|manual_opened|manual_fallback|cloud_result|on_device_result|network_unknown|network_healthy|network_poor|network_offline`. These network categories describe the global OS path status only, never measured bandwidth or signal strength. New-photo extraction emits `auto_submitted`, explicit Retry emits `retried`, and one temporary-editor confirmation emits `applied`. Totals confirmation is explicit and separate from Activity Save; existing save and Health write-back instrumentation remains.
 - No photo, OCR text, measurements, units, request/activity identifiers, location, filenames or raw errors enter analytics. Private correction provenance and optional workout location are canonical activity data only.
+
+- Inline voice replies use peer-only authorization and explicit completed item IDs. Completion is separate from played/heard and emits no message/peer IDs or content; the categorical sent/failed result remains the application signal. Playback settings are removed; the master Voice configuration event is unchanged.

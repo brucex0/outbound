@@ -114,43 +114,18 @@ extension ActivityFlowView {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                     .padding(.horizontal, 16)
                     .padding(.top, 62)
-                    .opacity(model.live.isLiveWorkoutPanelExpanded || model.dependencies.liveShareStore.mostRecentlyHeardCheer != nil ? 0 : 1)
-                    .allowsHitTesting(!model.live.isLiveWorkoutPanelExpanded && model.dependencies.liveShareStore.mostRecentlyHeardCheer == nil)
-                    .accessibilityHidden(model.live.isLiveWorkoutPanelExpanded || model.dependencies.liveShareStore.mostRecentlyHeardCheer != nil)
+                    .opacity(model.live.isLiveWorkoutPanelExpanded || model.liveVoiceMessages.current != nil ? 0 : 1)
+                    .allowsHitTesting(!model.live.isLiveWorkoutPanelExpanded && model.liveVoiceMessages.current == nil)
+                    .accessibilityHidden(model.live.isLiveWorkoutPanelExpanded || model.liveVoiceMessages.current != nil)
             }
         }
         .overlay(alignment: .topLeading) {
             if model.countdown.countdownStep == nil, !liveVoiceContexts.isEmpty {
-                LiveVoiceControls(store: model.liveVoiceMessages, contexts: liveVoiceContexts, guide: model.guide, voiceEnabled: model.voiceGuideSpeechEnabled, manualCheer: {
-                    Task { @MainActor in
-                        guard !model.liveVoiceMessages.muted, model.guide.canPlayVoiceCheers,
-                              let cheer = await model.dependencies.liveShareStore.takePendingVoiceCheer(), let audio = cheer.audioData else { return }
-                        model.guide.playVoiceCheer(audio) { Task { @MainActor in _ = await model.dependencies.liveShareStore.markVoiceCheerPlayed(cheer) } }
-                    }
-                })
-                .padding(.leading, 12).padding(.top, 10)
+                LiveVoiceControls(store: model.liveVoiceMessages, contexts: liveVoiceContexts, guide: model.guide, voiceEnabled: model.voiceGuideSpeechEnabled)
+                .padding(.horizontal, 16).padding(.top, 54)
             }
         }
-        .overlay(alignment: .top) {
-            if model.countdown.countdownStep == nil, let cheer = model.dependencies.liveShareStore.mostRecentlyHeardCheer {
-                HeardVoiceCheerBanner(
-                    senderDisplayName: cheer.senderDisplayName,
-                    onAcknowledge: {
-                        Task { @MainActor in
-                            let acknowledged = await model.dependencies.liveShareStore.acknowledgeMostRecentlyHeardCheer()
-                            model.track(.init(.liveVoiceCheerAcknowledged, properties: [
-                                .result: .string(acknowledged ? "success" : "failure")
-                            ]))
-                        }
-                    },
-                    onReply: { model.liveVoiceMessages.openReply(shareID: cheer.shareID, cheerID: cheer.id, senderName: cheer.senderDisplayName, senderID: cheer.senderID) },
-                    onDismiss: model.dependencies.liveShareStore.dismissMostRecentlyHeardCheer
-                )
-                .padding(.horizontal, 16)
-                .padding(.top, 54)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
+
     }
 
     private var liveVoiceContexts: [LiveVoiceContext] {

@@ -124,6 +124,7 @@ struct OutboundApp: App {
     private var effectiveColorScheme: ColorScheme? {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
+        if DebugInlineVoiceFixture.isEnabled { return arguments.contains("-InlineVoiceDark") ? .dark : .light }
         if arguments.contains("-OutboundDebugLiveCheerFollower")
             || arguments.contains("-OutboundDebugCommunityRoutes") {
             return .light
@@ -135,7 +136,9 @@ struct OutboundApp: App {
     @ViewBuilder
     private var rootView: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugIndoorTotals") {
+        if DebugInlineVoiceFixture.isEnabled {
+            DebugInlineVoiceFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugIndoorTotals") {
             DebugIndoorTotalsHarness()
                 .environmentObject(authStore)
                 .environmentObject(connectivityStore)

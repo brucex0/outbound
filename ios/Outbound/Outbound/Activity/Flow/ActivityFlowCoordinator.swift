@@ -337,6 +337,7 @@ final class ActivityFlowCoordinator: ObservableObject {
         observeLaunchPreferences()
         observe(recorder)
         observe(guide)
+        observe(liveVoiceMessages)
         observe(launchCoordinator)
         observe(workoutPresence)
         observe(sessionController)

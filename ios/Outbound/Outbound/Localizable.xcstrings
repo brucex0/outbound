@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "voice.permission_pending" : {"comment": "Inline live voice controls. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Waiting for microphone permission"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在等待麦克风权限"}}}},
+    "voice.sending" : {"comment": "Inline live voice controls. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sending voice message"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在发送语音消息"}}}},
+    "voice.heart" : {"comment": "Inline live voice controls. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send a heart"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "发送爱心"}}}},
+    "voice.leaders" : {"comment": "Inline live voice controls. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Leaders"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "领跑员"}}}},
     "indoor.totals.use" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use totals"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "使用这些数据"}}}},
     "indoor.editor.title" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Workout totals"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "运动总数据"}}}},
     "indoor.duration.input" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Minutes:seconds or hours:minutes:seconds"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "分:秒 或 时:分:秒"}}}},

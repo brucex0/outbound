@@ -4,248 +4,281 @@ import Combine
 import SwiftUI
 
 struct LiveVoiceContext: Equatable { let kind: String; let id: String }
-struct PendingLiveVoice: Identifiable { let roomID: String; let message: LiveVoiceMessageDTO; var id: String { message.id } }
+struct InlineVoiceItem: Identifiable {
+    let id: String; let roomID: String; let contextID: String; let kind: String
+    let senderID: String; let name: String; let avatarURL: URL?; let audience: String
+    let createdAt: Date; let expiresAt: Date; let audio: Data; let durationMs: Int; let original: Bool
+}
+struct InlineVoiceTarget {
+    let roomID: String; let kind: String; let contextID: String; let recipientID: String?; let name: String
+    let audience: String; let cardID: String?; let expiresAt: Date; let originalSend: Bool
+}
 
-/// Session-owned coordination audio. It never joins a map or persists an inbox.
+/// Sole owner of both original Cheers and room audio, queue, current card and pinned capture.
 @MainActor
 final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency AVAudioRecorderDelegate {
-    @Published var showsPanel = false
-    @Published var selectedKind = "group" { didSet { if oldValue != selectedKind { clearReplyTarget() } } }
-    @Published var selectedRecipientID: String? { didSet { if oldValue != selectedRecipientID { clearReplyTarget() } } }
-    @Published var broadcast = false { didSet { if broadcast { clearReplyTarget() } } }
-    @Published var automatic = true { didSet { track(automatic ? "automatic" : "manual", audience: "settings") } }
-    @Published var muted = false { didSet { track(muted ? "muted" : "unmuted", audience: "settings"); if muted { cancelPlayback(); guide?.stopSocialAudio() } } }
     @Published private(set) var rooms: [String: LiveVoiceRoomDTO] = [:]
-    @Published private(set) var pending: [PendingLiveVoice] = []
-    @Published private(set) var sent: [LiveVoiceSentDTO] = []
+    @Published private(set) var current: InlineVoiceItem?
+    @Published private(set) var outgoing: InlineVoiceTarget?
     @Published private(set) var isRecording = false
+    @Published private(set) var isPermissionPending = false
     @Published private(set) var isSending = false
+    @Published private(set) var acknowledgedID: String?
+    @Published private(set) var receipted: Set<String> = []
     @Published var feedback: String?
     private var contexts: [LiveVoiceContext] = []
-    private var isRefreshing = false
+    private var queue: [InlineVoiceItem] = []
+    private var suppressed: [String: Date] = [:]
+    private var completedIDs: [String: Date] = [:]
+    private var receiptRetries: [String: InlineVoiceItem] = [:]
+    private var frozen: InlineVoiceTarget?
+    private var refreshing = false
+    private var authorizing = false
+    private var retryingReceipts = false
     private var foreground = true
     private var transports: [String: AblySessionTransport] = [:]
     private var accountID: String?
     private var revision = UUID()
-    private var recorder: AVAudioRecorder?
-    private var recordingRoomID: String?
-    private var recordingRecipient: String?
-    private var recordingBroadcast = false
-    private var recordingReplyID: String?
-    private var replyToCheerID: String?
-    @Published private(set) var replyDisplayName: String?
     private var permissionRevision = UUID()
+    private var recorder: AVAudioRecorder?
     private var recordingLimit: Task<Void, Never>?
     private var playingID: String?
-    private var playingRoomID: String?
     private var playbackDeadline: Task<Void, Never>?
     private var priorAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private let standalonePlayer = GuideAudioPlayer()
     weak var guide: VirtualGuide?
     var analyticsManager: AnalyticsManager?
     var voiceEnabled = true { didSet { if !voiceEnabled { cancelPlayback(); cancelRecording() } } }
-    var selectedRoom: LiveVoiceRoomDTO? { rooms[selectedKind] }
+    var pinnedTarget: InlineVoiceTarget? { frozen }
+    var busy: Bool { frozen != nil || isSending }
+    var hasGroup: Bool { rooms["group"] != nil }
 
-    func configure(_ contexts: [LiveVoiceContext], guide: VirtualGuide?, enabled: Bool) {
+    func configure(_ values: [LiveVoiceContext], guide: VirtualGuide?, enabled: Bool) {
         let account = AuthStore.currentUserId
-        if self.contexts != contexts || accountID != account {
-            stop(); self.contexts = contexts; accountID = account
-            if !contexts.contains(where: { $0.kind == selectedKind }) { selectedKind = contexts.first?.kind ?? "group" }
-        }
+        if contexts != values || accountID != account { stop(); contexts = values; accountID = account }
         self.guide = guide; voiceEnabled = enabled
     }
+    func expire() { sweep(); pump() }
+    func tick() async {
+        sweep()
+        await refresh()
+    }
+    private func sweep() {
+        let now = Date()
+        suppressed = suppressed.filter { $0.value > now }
+        completedIDs = completedIDs.filter { $0.value > now }
+        receiptRetries = receiptRetries.filter { $0.value.expiresAt > now }
+        receipted = receipted.intersection(suppressed.keys)
+        queue.removeAll { $0.expiresAt <= now || suppressed[$0.id] != nil || completedIDs[$0.id] != nil }
+        if (current?.expiresAt ?? .distantFuture) <= now { current = nil }
+        if (outgoing?.expiresAt ?? .distantFuture) <= now { outgoing = nil }
+        if let frozen, frozen.expiresAt <= now, !isSending { cancelRecording() }
+    }
     func refresh() async {
-        guard foreground || guide != nil else { return }
-        guard !isRefreshing else { return }; isRefreshing = true
-        defer { isRefreshing = false }
+        guard foreground || guide != nil, !refreshing, !authorizing, accountID != nil, accountID == AuthStore.currentUserId else { return }
+        refreshing = true; defer { refreshing = false }
         let token = revision
-        guard accountID == AuthStore.currentUserId, accountID != nil else { stop(); return }
         for context in contexts {
             do {
                 let room = try await APIClient.shared.liveVoiceContext(kind: context.kind, id: context.id)
                 guard token == revision, !Task.isCancelled else { return }
                 rooms[context.kind] = room
-                if isRecording, recordingRoomID == room.id,
-                   (recordingBroadcast && !room.canBroadcast || (room.kind == "group" || room.kind == "cheer" && room.isHost) && !recordingBroadcast && !room.participants.contains(where: { $0.id == recordingRecipient })) { cancelRecording() }
+                if let outgoing, outgoing.roomID == room.id, !valid(outgoing), !busy { self.outgoing = nil }
+                if let frozen, frozen.roomID == room.id, !valid(frozen), !isSending { cancelRecording() }
+                if let current, current.roomID == room.id, !room.participants.contains(where: { $0.id == current.senderID }) { dismissCurrent() }
                 if transports[room.id] == nil {
                     transports[room.id] = AblySessionTransport(kind: "voice_room", sessionID: room.id, api: APIClient.shared) { [weak self] message in
-                        guard message.name == "voice.available" else { return }
-                        Task { @MainActor [weak self] in await self?.refresh() }
+                        guard message.name == "voice.available" else { return }; Task { @MainActor [weak self] in await self?.refresh() }
                     }
                 }
-                if room.participants.count == 1, selectedRecipientID == nil, replyToCheerID == nil { selectedRecipientID = room.participants[0].id }
+                if context.kind == "cheer", room.isHost, transports["original:" + context.id] == nil {
+                    transports["original:" + context.id] = AblySessionTransport(kind: "live_share", sessionID: context.id, api: APIClient.shared) { [weak self] message in
+                        guard message.name == "cheer.available" else { return }; Task { @MainActor [weak self] in await self?.refresh() }
+                    }
+                }
                 let feed = try await APIClient.shared.liveVoiceMessages(roomID: room.id)
+                guard token == revision, accountID == AuthStore.currentUserId, !Task.isCancelled else { return }
+                complete(feed.completed)
+                var incoming = feed.messages.compactMap { m -> InlineVoiceItem? in
+                    guard let data = Data(base64Encoded: m.audioBase64) else { return nil }
+                    return .init(id: m.id, roomID: room.id, contextID: context.id, kind: context.kind, senderID: m.sender.id, name: m.sender.displayName, avatarURL: m.sender.avatarUrl, audience: m.audience, createdAt: m.createdAt, expiresAt: m.expiresAt, audio: data, durationMs: m.durationMs, original: false)
+                }
+                if context.kind == "cheer", room.isHost {
+                    let cheers = try await APIClient.shared.fetchVoiceCheers(shareID: context.id).cheers
+                    guard token == revision, accountID == AuthStore.currentUserId, !Task.isCancelled else { return }
+                    incoming += cheers.compactMap { m in
+                        guard let data = m.audioData else { return nil }
+                        return .init(id: m.id, roomID: room.id, contextID: context.id, kind: "cheer", senderID: m.sender.id, name: m.sender.displayName, avatarURL: m.sender.avatarUrl, audience: "private", createdAt: m.createdAt, expiresAt: min(room.expiresAt, m.createdAt.addingTimeInterval(120)), audio: data, durationMs: m.durationMs, original: true)
+                    }
+                }
                 guard token == revision, !Task.isCancelled else { return }
-                if playingRoomID == room.id, let playingID, !feed.messages.contains(where: { $0.id == playingID }) { cancelPlayback() }
-                pending.removeAll { $0.roomID == room.id }
-                pending += feed.messages.map { PendingLiveVoice(roomID: room.id, message: $0) }
-                if context.kind == selectedKind { sent = feed.sent }
+                if let playingID, queue.contains(where: { $0.id == playingID && $0.roomID == room.id }), !incoming.contains(where: { $0.id == playingID }) { cancelPlayback() }
+                queue.removeAll { $0.roomID == room.id }; queue += incoming
             } catch is CancellationError { return }
             catch {
-                ActivityDiagnosticLog.error(.sync, "Live voice refresh failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                log("refresh", error)
                 guard token == revision else { return }
-                if let failedRoom = rooms[context.kind]?.id {
-                    transports.removeValue(forKey: failedRoom)?.close()
-                    if playingRoomID == failedRoom { cancelPlayback() }
+                if let room = rooms.removeValue(forKey: context.kind) {
+                    transports.removeValue(forKey: room.id)?.close(); queue.removeAll { $0.roomID == room.id }
+                    if current?.roomID == room.id { current = nil }; if frozen?.roomID == room.id, !isSending { cancelRecording() }
+                    cancelPlayback()
                 }
-                rooms.removeValue(forKey: context.kind)
-                pending.removeAll { message in !rooms.values.contains { $0.id == message.roomID } }
-                cancelRecording()
             }
         }
-        pending.removeAll { $0.message.expiresAt <= Date() }
-        if automatic, !muted, voiceEnabled, let next = pending.first { play(next) }
+        retryReceipts()
+        sweep(); refreshing = false; pump()
     }
-    func openReply(shareID: String, cheerID: String, senderName: String, senderID: String) {
-        selectedKind = "cheer"; selectedRecipientID = senderID; broadcast = false; replyToCheerID = cheerID; replyDisplayName = senderName; showsPanel = true
-    }
-    func play(_ value: PendingLiveVoice) {
-        guard (foreground || guide != nil), voiceEnabled, !muted, !isRecording, playingID == nil, value.message.expiresAt > Date(), let data = Data(base64Encoded: value.message.audioBase64) else { return }
-        if let guide, !guide.canPlayVoiceCheers { return }
-        playingRoomID = value.roomID
-        playingID = value.id
-        let token = revision
+    private func retryReceipts() {
+        guard !retryingReceipts else { return }; retryingReceipts = true
+        let token = revision; let items = Array(receiptRetries.values)
         Task { @MainActor [weak self] in
-            do {
-                let feed = try await APIClient.shared.liveVoiceMessages(roomID: value.roomID)
-                guard let self, self.revision == token, self.playingID == value.id,
-                      self.accountID == AuthStore.currentUserId, self.voiceEnabled, !self.muted,
-                      let fresh = feed.messages.first(where: { $0.id == value.id }), fresh.expiresAt > Date() else { self?.playingID = nil; return }
-                self.playingID = nil
-                self.playAuthorized(.init(roomID: value.roomID, message: fresh))
-            } catch {
-                ActivityDiagnosticLog.error(.sync, "Live voice playback authorization failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-                if self?.revision == token { self?.playingID = nil }
-            }
-        }
-    }
-    private func playAuthorized(_ value: PendingLiveVoice) {
-        guard (foreground || guide != nil), voiceEnabled, !muted, !isRecording, playingID == nil, value.message.expiresAt > Date(), let data = Data(base64Encoded: value.message.audioBase64) else { return }
-        if let guide, !guide.canPlayVoiceCheers { return }
-        playingRoomID = value.roomID
-        playingID = value.id
-        let token = revision
-        let completion: () -> Void = { [weak self] in
-            guard let self, self.revision == token, self.playingID == value.id, self.voiceEnabled, !self.muted else { return }
-            self.playingID = nil; self.playbackDeadline?.cancel()
-            Task { @MainActor [weak self] in
+            guard let self else { return }; defer { self.retryingReceipts = false }
+            for item in items where item.expiresAt > Date() {
                 do {
-                    _ = try await APIClient.shared.markLiveVoicePlayed(roomID: value.roomID, messageID: value.id)
-                    guard let self, self.revision == token else { return }
-                    self.pending.removeAll { $0.id == value.id }
-                    self.track("played", audience: value.message.audience)
-                } catch { ActivityDiagnosticLog.error(.sync, "Live voice played receipt failed error=\(ActivityDiagnosticLog.errorCategory(error))") }
+                    if item.original { _ = try await APIClient.shared.markVoiceCheerPlayed(shareID: item.contextID, cheerID: item.id) }
+                    else { _ = try await APIClient.shared.markLiveVoicePlayed(roomID: item.roomID, messageID: item.id) }
+                    guard token == self.revision else { return }; self.receiptRetries.removeValue(forKey: item.id); self.receipted.insert(item.id)
+                } catch { self.log("played_receipt", error) }
             }
         }
-        let started = guide.map { $0.playVoiceCheer(data, completion: completion) } ?? standalonePlayer.playSequence([data], completion: completion)
-        if !started { playingID = nil; return }
-        playbackDeadline = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .milliseconds(min(value.message.durationMs + 1500, max(1, Int(value.message.expiresAt.timeIntervalSinceNow * 1000))))) } catch { return }
-            // Guide interruption/failure never invokes success, and never produces Heard.
-            guard let self, self.playingID == value.id else { return }; self.cancelPlayback()
+    }
+    private func pump() {
+        guard !refreshing, !authorizing, !busy, voiceEnabled, (foreground || guide != nil), playingID == nil else { return }
+        if let guide, !guide.canPlayVoiceCheers { return }
+        guard let item = queue.filter({ $0.expiresAt > Date() && suppressed[$0.id] == nil && completedIDs[$0.id] == nil }).min(by: { $0.createdAt < $1.createdAt }) else { return }
+        playingID = item.id; authorizing = true; let token = revision
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.authorizing = false }
+            do {
+                let room = try await APIClient.shared.liveVoiceContext(kind: item.kind, id: item.contextID)
+                guard token == self.revision, self.accountID == AuthStore.currentUserId, self.playingID == item.id, !self.busy else { return }
+                let authorized: Bool
+                if item.original { authorized = try await APIClient.shared.fetchVoiceCheers(shareID: item.contextID).cheers.contains { $0.id == item.id } }
+                else { authorized = try await APIClient.shared.liveVoiceMessages(roomID: item.roomID).messages.contains { $0.id == item.id } }
+                guard token == self.revision, self.accountID == AuthStore.currentUserId, self.playingID == item.id, !self.busy, self.voiceEnabled else { return }
+                guard authorized, room.id == item.roomID, room.participants.contains(where: { $0.id == item.senderID }), item.expiresAt > Date() else { self.playingID = nil; self.queue.removeAll { $0.id == item.id }; return }
+                self.startAuthorized(item, token: token)
+            } catch { self.log("play_authorization", error); if token == self.revision { self.playingID = nil; if self.current?.roomID == item.roomID { self.current = nil } } }
         }
     }
-    func beginRecording() {
-        guard foreground, !isRecording, !isSending, let room = selectedRoom, room.expiresAt > Date(), voiceEnabled else { return }
-        if broadcast && !room.canBroadcast { return }
-        if (room.kind == "group" || room.kind == "cheer" && room.isHost) && !broadcast && !room.participants.contains(where: { $0.id == selectedRecipientID }) { return }
-        if room.kind == "cheer" && room.isHost && replyToCheerID == nil { return }
+    private func startAuthorized(_ item: InlineVoiceItem, token: UUID) {
+        guard !busy, (foreground || guide != nil), voiceEnabled else { playingID = nil; return }
+        if let guide, !guide.canPlayVoiceCheers { playingID = nil; return }
+        let completion: () -> Void = { [weak self] in
+            guard let self, self.revision == token, self.playingID == item.id, self.voiceEnabled else { return }
+            self.playingID = nil; self.playbackDeadline?.cancel()
+            self.suppressed[item.id] = item.expiresAt; self.receiptRetries[item.id] = item
+            self.track("played", audience: item.audience); self.retryReceipts(); self.pump()
+            Task { @MainActor [weak self] in await self?.refresh() }
+        }
+        let started = guide.map { $0.playVoiceCheer(item.audio, completion: completion) } ?? standalonePlayer.playSequence([item.audio], completion: completion)
+        guard started else { playingID = nil; return }
+        // Only actual audio start replaces the visible card. Receipt remains completion-only.
+        if let previous = current, previous.id != item.id { suppressed[previous.id] = previous.expiresAt }
+        current = item; acknowledgedID = nil
+        playbackDeadline = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(min(item.durationMs + 1000, max(1, Int(item.expiresAt.timeIntervalSinceNow * 1000))))) } catch { return }
+            guard let self, self.playingID == item.id else { return }; self.cancelPlayback(); self.pump()
+        }
+    }
+    func replyTarget() -> InlineVoiceTarget? {
+        guard let item = current else { return nil }
+        return .init(roomID: item.roomID, kind: item.kind, contextID: item.contextID, recipientID: item.senderID, name: item.name, audience: "private", cardID: item.id, expiresAt: rooms[item.kind]?.expiresAt ?? item.expiresAt, originalSend: false)
+    }
+    var defaultTarget: InlineVoiceTarget? {
+        guard let room = rooms["cheer"], !room.isHost, let person = room.participants.first, let context = contexts.first(where: { $0.kind == "cheer" }) else { return nil }
+        return .init(roomID: room.id, kind: "cheer", contextID: context.id, recipientID: person.id, name: person.displayName, audience: "private", cardID: nil, expiresAt: room.expiresAt, originalSend: true)
+    }
+    func choose(_ person: LiveVoicePersonDTO, room: LiveVoiceRoomDTO, broadcast: Bool = false) {
+        guard !busy, let context = contexts.first(where: { $0.kind == room.kind }) else { return }
+        outgoing = .init(roomID: room.id, kind: room.kind, contextID: context.id, recipientID: broadcast ? nil : person.id, name: broadcast ? String(localized: "voice.audience_all") : person.displayName, audience: broadcast ? "broadcast" : "private", cardID: nil, expiresAt: room.expiresAt, originalSend: false)
+    }
+    private func valid(_ target: InlineVoiceTarget) -> Bool {
+        guard target.expiresAt > Date(), let room = rooms[target.kind], room.id == target.roomID, room.expiresAt > Date() else { return false }
+        return target.audience == "broadcast" ? room.canBroadcast : room.participants.contains { $0.id == target.recipientID }
+    }
+    func beginRecording(_ target: InlineVoiceTarget?) {
+        guard let target, !busy, foreground, voiceEnabled, valid(target) else { return }
+        if let guide, !guide.canPlayVoiceCheers, playingID == nil { return }
+        cancelPlayback(); frozen = target; isPermissionPending = true
         let request = UUID(); permissionRevision = request
+        guide?.setSocialRecording(true, onInterruption: { [weak self] in self?.cancelRecording() })
         AVAudioApplication.requestRecordPermission { [weak self] granted in
             Task { @MainActor [weak self] in
-                guard let self, self.permissionRevision == request, self.accountID == AuthStore.currentUserId else { return }
-                guard self.voiceEnabled, self.foreground, let currentRoom = self.selectedRoom, currentRoom.id == room.id, currentRoom.expiresAt > Date(),
-                      self.broadcast ? currentRoom.canBroadcast : (currentRoom.kind == "cheer" && !currentRoom.isHost || currentRoom.participants.contains(where: { $0.id == self.selectedRecipientID })) else { return }
-                guard granted else { self.feedback = String(localized: "voice.microphone"); return }
+                guard let self, self.permissionRevision == request, self.accountID == AuthStore.currentUserId, self.frozen?.roomID == target.roomID else { return }
+                guard granted, self.foreground, self.voiceEnabled, self.valid(target) else { self.feedback = String(localized: "voice.microphone"); self.cancelRecording(); return }
                 do {
-                    self.cancelPlayback()
-                    self.guide?.setSocialRecording(true, onInterruption: { [weak self] in self?.cancelRecording() })
-                    let audio = AVAudioSession.sharedInstance()
-                    self.priorAudio = (audio.category, audio.mode, audio.categoryOptions)
-                    // Do not force the speaker: preserve the user's headphone route.
-                    try audio.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP])
-                    try audio.setActive(true)
+                    let audio = AVAudioSession.sharedInstance(); self.priorAudio = (audio.category, audio.mode, audio.categoryOptions)
+                    try audio.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP]); try audio.setActive(true)
                     let url = FileManager.default.temporaryDirectory.appendingPathComponent("voice-\(UUID().uuidString).m4a")
                     let recorder = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 22_050, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48_000])
-                    recorder.delegate = self
-                    guard recorder.record(forDuration: 14.5) else { throw CocoaError(.fileWriteUnknown) }
-                    self.recorder = recorder; self.recordingRoomID = room.id; self.recordingRecipient = self.selectedRecipientID
-                    self.recordingBroadcast = self.broadcast; self.recordingReplyID = self.replyToCheerID; self.isRecording = true
-                    self.recordingLimit = Task { @MainActor [weak self] in
-                        do { try await Task.sleep(for: .milliseconds(14_500)) } catch { return }
-                        self?.finishRecording(send: true)
-                    }
-                } catch {
-                    self.restoreAudio(); self.feedback = String(localized: "voice.record_failed")
-                    ActivityDiagnosticLog.error(.lifecycle, "Live voice recording failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-                }
+                    recorder.delegate = self; guard recorder.record(forDuration: 14.5) else { throw CocoaError(.fileWriteUnknown) }
+                    self.recorder = recorder; self.isPermissionPending = false; self.isRecording = true
+                    self.recordingLimit = Task { @MainActor [weak self] in do { try await Task.sleep(for: .milliseconds(14_500)) } catch { return }; self?.finishRecording(send: true) }
+                } catch { self.log("record", error); self.feedback = String(localized: "voice.record_failed"); self.cancelRecording() }
             }
         }
     }
-    func cancelRecording() { permissionRevision = UUID(); finishRecording(send: false) }
     func finishRecording(send: Bool) {
         permissionRevision = UUID(); recordingLimit?.cancel(); recordingLimit = nil
-        guard let recorder else { return }
-        let duration = Int(recorder.currentTime * 1000)
-        recorder.stop(); self.recorder = nil; isRecording = false; restoreAudio()
-        defer { do { try FileManager.default.removeItem(at: recorder.url) } catch { ActivityDiagnosticLog.error(.persistence, "Live voice temporary file cleanup failed") } }
-        guard send, duration >= 250, let roomID = recordingRoomID, accountID == AuthStore.currentUserId else { return }
+        guard let recorder, let target = frozen else { if !isSending { releaseCapture() }; return }
+        let duration = Int(recorder.currentTime * 1000); recorder.stop(); self.recorder = nil; isRecording = false; restoreAudio()
+        defer { do { try FileManager.default.removeItem(at: recorder.url) } catch { log("temporary_cleanup", error) } }
+        guard send, duration >= 250, valid(target), accountID == AuthStore.currentUserId else { releaseCapture(); return }
         do {
-            let audio = try Data(contentsOf: recorder.url)
-            let upload = LiveVoiceUploadDTO(clientId: UUID().uuidString, audience: recordingBroadcast ? "broadcast" : "private", recipientId: recordingRecipient, replyToCheerId: recordingReplyID, audioBase64: audio.base64EncodedString(), durationMs: min(duration, 14_500))
-            isSending = true; let token = revision
+            let data = try Data(contentsOf: recorder.url); isSending = true; let token = revision
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                defer { if self.revision == token { self.isSending = false } }
                 do {
-                    _ = try await APIClient.shared.sendLiveVoice(roomID: roomID, request: upload)
+                    var completion: LiveVoiceCompletionDTO?
+                    if target.originalSend { _ = try await APIClient.shared.sendVoiceCheer(shareID: target.contextID, audio: data, durationMs: min(duration, 14_500)) }
+                    else { completion = try await APIClient.shared.sendLiveVoice(roomID: target.roomID, request: .init(clientId: UUID().uuidString, audience: target.audience, recipientId: target.recipientID, audioBase64: data.base64EncodedString(), durationMs: min(duration, 14_500))).completed }
                     guard self.revision == token else { return }
-                    self.feedback = String(localized: "voice.sent"); self.track("sent", audience: upload.audience); await self.refresh()
-                } catch {
-                    ActivityDiagnosticLog.error(.sync, "Live voice send failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-                    if self.revision == token { self.feedback = String(localized: "voice.send_failed"); self.track("failed", audience: upload.audience) }
-                }
+                    if let completion { self.complete(completion) }
+                    self.feedback = String(localized: "voice.sent"); self.track("sent", audience: target.audience)
+                } catch { self.log("send", error); if self.revision == token { self.feedback = String(localized: "voice.send_failed"); self.track("failed", audience: target.audience) } }
+                guard self.revision == token else { return }; self.isSending = false; self.releaseCapture(); await self.refresh()
             }
-        } catch { feedback = String(localized: "voice.record_failed"); ActivityDiagnosticLog.error(.persistence, "Live voice read failed error=\(ActivityDiagnosticLog.errorCategory(error))") }
+        } catch { log("read_recording", error); feedback = String(localized: "voice.record_failed"); releaseCapture() }
+    }
+    func cancelRecording() {
+        guard !isSending else { return }; permissionRevision = UUID(); recordingLimit?.cancel(); recordingLimit = nil
+        if let recorder { recorder.stop(); do { try FileManager.default.removeItem(at: recorder.url) } catch { log("temporary_cleanup", error) } }
+        recorder = nil; isRecording = false; restoreAudio(); releaseCapture()
+    }
+    private func releaseCapture() { frozen = nil; isPermissionPending = false; guide?.setSocialRecording(false); pump() }
+    private func complete(_ completion: LiveVoiceCompletionDTO) {
+        let ids = Set(completion.messageIds + completion.cheerIds); for id in ids where completedIDs[id] == nil { completedIDs[id] = queue.first(where: { $0.id == id })?.expiresAt ?? (current?.id == id ? current?.expiresAt : nil) ?? Date().addingTimeInterval(120) }
+        for item in queue where ids.contains(item.id) { suppressed[item.id] = item.expiresAt }
+        queue.removeAll { ids.contains($0.id) }
+        if let current, ids.contains(current.id) { suppressed[current.id] = current.expiresAt; self.current = nil }
+    }
+    func clearOutgoing() { if !busy { outgoing = nil } }
+    func dismissCurrent() { if let current { suppressed[current.id] = current.expiresAt }; current = nil }
+    func acknowledge() async {
+        guard let item = current, item.original, receipted.contains(item.id) else { return }
+        do { _ = try await APIClient.shared.acknowledgeVoiceCheer(shareID: item.contextID, cheerID: item.id); if current?.id == item.id { acknowledgedID = item.id }; track("acknowledged", audience: "private") }
+        catch { log("acknowledge", error); feedback = String(localized: "voice.action_failed") }
     }
     func setLeader(_ person: LiveVoicePersonDTO) async {
-        guard let room = selectedRoom, room.isHost else { return }
-        do {
-            _ = try await APIClient.shared.setLiveVoiceLeader(roomID: room.id, userID: person.id, enabled: person.isLeader != true)
-            track("leader_changed", audience: "broadcast"); await refresh()
-        } catch { feedback = String(localized: "voice.action_failed"); ActivityDiagnosticLog.error(.sync, "Live voice leader update failed error=\(ActivityDiagnosticLog.errorCategory(error))") }
+        guard let room = rooms["group"], room.isHost, !busy else { return }; let token = revision
+        do { _ = try await APIClient.shared.setLiveVoiceLeader(roomID: room.id, userID: person.id, enabled: person.isLeader != true); guard token == revision else { return }; track("leader_changed", audience: "broadcast"); await refresh() }
+        catch { log("leader", error); if token == revision { feedback = String(localized: "voice.action_failed") } }
     }
-    func setForeground(_ visible: Bool) {
-        foreground = visible
-        if !visible { cancelRecording(); if guide == nil { cancelPlayback() } }
-        else { Task { @MainActor [weak self] in await self?.refresh() } }
-    }
-    func resetPlaybackPolicy() { automatic = true; muted = false }
-    func interrupt() { cancelRecording(); cancelPlayback() }
-    func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
-        ActivityDiagnosticLog.error(.lifecycle, "Live voice encoding failed")
-        cancelRecording(); feedback = String(localized: "voice.record_failed")
-    }
+    func setForeground(_ visible: Bool) { foreground = visible; if !visible { if !isPermissionPending { cancelRecording() }; if guide == nil { cancelPlayback() } } }
+    func interrupt() { cancelPlayback(); cancelRecording() }
+    func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) { guard self.recorder === recorder else { return }; feedback = String(localized: "voice.record_failed"); cancelRecording() }
     func stop() {
-        revision = UUID(); transports.values.forEach { $0.close() }; transports = [:]; cancelRecording(); cancelPlayback(); contexts = []; rooms = [:]; pending = []; sent = []; isSending = false; replyToCheerID = nil; replyDisplayName = nil; selectedRecipientID = nil
+        revision = UUID(); contexts = []; queue = []; rooms = [:]; transports.values.forEach { $0.close() }; transports = [:]; isSending = false; cancelPlayback(); cancelRecording()
+        contexts = []; rooms = [:]; queue = []; current = nil; outgoing = nil; suppressed = [:]; receiptRetries = [:]; completedIDs = [:]; receipted = []; acknowledgedID = nil
     }
-    private func clearReplyTarget() { cancelRecording(); replyToCheerID = nil; replyDisplayName = nil }
-    private func cancelPlayback() {
-        if playingID != nil { guide?.stopSocialAudio(); standalonePlayer.stopSpeaking(at: .immediate) }
-        playingID = nil; playingRoomID = nil; playbackDeadline?.cancel(); playbackDeadline = nil
+    private func cancelPlayback() { playingID = nil; guide?.stopSocialAudio(); standalonePlayer.stopSpeaking(at: .immediate); playbackDeadline?.cancel(); playbackDeadline = nil }
+    private func restoreAudio() { guide?.setSocialRecording(false); guard let priorAudio else { return }; self.priorAudio = nil
+        do { let audio = AVAudioSession.sharedInstance(); try audio.setActive(false, options: .notifyOthersOnDeactivation); try audio.setCategory(priorAudio.0, mode: priorAudio.1, options: priorAudio.2) } catch { log("restore_audio", error) }
     }
-    private func restoreAudio() {
-        guide?.setSocialRecording(false)
-        guard let priorAudio else { return }; self.priorAudio = nil
-        do {
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setActive(false, options: .notifyOthersOnDeactivation)
-            try audio.setCategory(priorAudio.0, mode: priorAudio.1, options: priorAudio.2)
-        } catch { ActivityDiagnosticLog.error(.lifecycle, "Live voice audio restore failed error=\(ActivityDiagnosticLog.errorCategory(error))") }
-    }
-    private func track(_ result: String, audience: String) {
-        Task { await analyticsManager?.track(.init(.liveVoiceMessage, properties: [.result: .string(result), .selectionType: .string(audience), .sourceType: .string(selectedKind)])) }
-    }
+    private func log(_ operation: String, _ error: Error) { if !(error is CancellationError) { ActivityDiagnosticLog.error(.sync, "Inline voice operation=\(operation) error=\(ActivityDiagnosticLog.errorCategory(error))") } }
+    private func track(_ result: String, audience: String) { Task { await analyticsManager?.track(.init(.liveVoiceMessage, properties: [.result: .string(result), .selectionType: .string(audience), .sourceType: .string("inline")])) } }
 }
 
 struct LiveVoiceControls: View {
@@ -253,116 +286,98 @@ struct LiveVoiceControls: View {
     let contexts: [LiveVoiceContext]
     var guide: VirtualGuide? = nil
     var voiceEnabled = true
-    var manualCheer: (() -> Void)? = nil
     @Environment(\.analyticsManager) private var analyticsManager
     var body: some View {
-        Button { store.showsPanel = true } label: {
-            Label(String(localized: "voice.title"), systemImage: store.muted ? "speaker.slash" : "waveform")
-                .font(.subheadline).padding(.horizontal, 10).outboundTapTarget()
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            if let item = store.current {
+                InlineVoiceCard(item: item, recording: store.isRecording, pending: store.isPermissionPending, sending: store.isSending, heartEnabled: store.receipted.contains(item.id), heartSelected: store.acknowledgedID == item.id, allowsReply: store.outgoing == nil, canRecord: voiceEnabled, canDismiss: !store.busy,
+                    begin: { store.beginRecording(store.replyTarget()) }, send: { store.finishRecording(send: true) }, cancel: store.cancelRecording, heart: { Task { await store.acknowledge() } }, dismiss: store.dismissCurrent)
+            }
+            HStack(alignment: .center, spacing: OutboundSpacing.compact) {
+                if !store.rooms.isEmpty {
+                    Menu {
+                        ForEach(Array(store.rooms.values).sorted(by: { $0.kind < $1.kind }), id: \.id) { room in
+                            if !room.participants.isEmpty {
+                                ForEach(room.participants) { person in Button(person.displayName) { store.choose(person, room: room) } }
+                                if room.canBroadcast { Button(String(localized: "voice.audience_all")) { store.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true) } }
+                                if room.kind == "group", room.isHost {
+                                    Menu(String(localized: "voice.leaders")) { ForEach(room.participants) { person in Button(person.displayName + (person.isLeader == true ? " ✓" : "")) { Task { await store.setLeader(person) } } } }
+                                }
+                            }
+                        }
+                    } label: { Image(systemName: "person.2.wave.2").outboundTapTarget() }.disabled(store.busy)
+                    .accessibilityLabel(String(localized: "voice.choose_runner"))
+                }
+                if let target = store.outgoing ?? (store.current == nil ? (store.pinnedTarget ?? store.defaultTarget) : nil) {
+                    VStack(alignment: .leading) { Text(target.name).font(.subheadline).fixedSize(horizontal: false, vertical: true); if store.busy { Text(String(localized: store.isSending ? "voice.sending" : store.isPermissionPending ? "voice.permission_pending" : "voice.recording")).font(.caption) } }
+                    InlineVoiceMic(recording: store.isRecording, pending: store.isPermissionPending, sending: store.isSending, begin: { store.beginRecording(target) }, send: { store.finishRecording(send: true) }, cancel: store.cancelRecording).disabled(!voiceEnabled)
+                    Button { store.clearOutgoing() } label: { Image(systemName: "xmark").outboundTapTarget() }.disabled(store.busy).accessibilityLabel(String(localized: "voice.cancel"))
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .background(.regularMaterial, in: Capsule())
-        .sheet(isPresented: $store.showsPanel) { LiveVoicePanel(store: store, manualCheer: manualCheer) }
         .task(id: contexts.map { $0.kind + $0.id }.joined() + (AuthStore.currentUserId ?? "")) {
-            store.analyticsManager = analyticsManager
-            store.configure(contexts, guide: guide, enabled: voiceEnabled)
-            while !Task.isCancelled { await store.refresh(); do { try await Task.sleep(for: .seconds(4)) } catch { break } }
+            store.analyticsManager = analyticsManager; store.configure(contexts, guide: guide, enabled: voiceEnabled)
+            var beat = 0
+            while !Task.isCancelled { store.expire(); if beat % 4 == 0 { await store.tick() }; beat += 1; do { try await Task.sleep(for: .seconds(1)) } catch { break } }
         }
         .onChange(of: voiceEnabled) { _, enabled in store.voiceEnabled = enabled }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in store.interrupt() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in store.setForeground(false) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in store.cancelRecording() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in store.setForeground(true) }
+        .overlay(alignment: .bottom) { if let feedback = store.feedback { Text(feedback).font(.subheadline).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control)) } }
+        .task(id: store.feedback) { guard store.feedback != nil else { return }; do { try await Task.sleep(for: .seconds(3)) } catch { return }; store.feedback = nil }
         .onDisappear { store.stop() }
     }
 }
 
-private struct LiveVoicePanel: View {
-    @ObservedObject var store: LiveVoiceMessageStore
-    var manualCheer: (() -> Void)?
-    @Environment(\.dismiss) private var dismiss
+struct InlineVoiceCard: View {
+    let item: InlineVoiceItem
+    var recording = false; var pending = false; var sending = false; var heartEnabled = false; var heartSelected = false
+    var allowsReply = true; var canRecord = true; var canDismiss = true
+    let begin: () -> Void; let send: () -> Void; let cancel: () -> Void; let heart: () -> Void; let dismiss: () -> Void
+    private var avatar: some View { SocialAvatar(name: item.name, avatarURL: item.avatarURL?.absoluteString, size: 36).dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityHidden(true) }
+    private var name: some View { Text(item.name).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
+    private var close: some View { Button(action: dismiss) { Image(systemName: "xmark").outboundTapTarget() }.buttonStyle(.plain).disabled(!canDismiss).accessibilityLabel(String(localized: "cheer.runner.dismiss")) }
+    @ViewBuilder private var actions: some View {
+        Image(systemName: "waveform").foregroundStyle(.secondary).accessibilityLabel(String(localized: "voice.title"))
+        if allowsReply { InlineVoiceMic(recording: recording, pending: pending, sending: sending, begin: begin, send: send, cancel: cancel).disabled(!canRecord) }
+        if item.original { Button(action: heart) { Image(systemName: heartSelected ? "heart.fill" : "heart").outboundTapTarget() }.buttonStyle(.plain).disabled(!heartEnabled).accessibilityLabel(String(localized: "voice.heart")) }
+    }
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: OutboundSpacing.section) {
-                    Toggle(String(localized: "voice.automatic"), isOn: $store.automatic)
-                    Toggle(String(localized: "voice.mute"), isOn: $store.muted)
-                    Text(String(localized: "voice.freshness")).font(.caption).foregroundStyle(.secondary)
-                    if store.rooms.count > 1 {
-                        Picker(String(localized: "voice.context"), selection: $store.selectedKind) {
-                            Text(String(localized: "voice.group")).tag("group")
-                            Text(String(localized: "voice.cheer")).tag("cheer")
-                        }.pickerStyle(.segmented)
-                    }
-                    if let room = store.selectedRoom {
-                        if room.kind == "group" {
-                            ForEach(room.participants) { person in
-                                HStack {
-                                    Button { store.selectedRecipientID = person.id; store.broadcast = false } label: {
-                                        HStack { Text(person.displayName); Spacer(); if store.selectedRecipientID == person.id && !store.broadcast { Image(systemName: "checkmark") } }.outboundTapTarget()
-                                    }.buttonStyle(.plain)
-                                    if room.isHost {
-                                        Button { Task { await store.setLeader(person) } } label: { Text(String(localized: person.isLeader == true ? "voice.revoke_leader" : "voice.make_leader")).font(.caption).outboundTapTarget() }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
-                                    }
-                                }
-                            }
-                            if room.canBroadcast { Toggle(String(localized: "voice.broadcast"), isOn: $store.broadcast) }
-                        }
-                        if room.kind == "cheer" && room.isHost {
-                            Text(String(localized: "voice.reply_help")).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text(store.broadcast ? String(localized: "voice.audience_all") : String(format: String(localized: "voice.to"), store.replyDisplayName ?? room.participants.first(where: { $0.id == store.selectedRecipientID })?.displayName ?? String(localized: room.kind == "cheer" ? "voice.cheer_counterpart" : "voice.choose_runner"))).font(.subheadline.weight(.semibold))
-                        LiveVoiceRecordButton(store: store)
-                        if store.isSending { ProgressView() }
-                    } else {
-                        Text(String(localized: "voice.unavailable")).foregroundStyle(.secondary)
-                        Button(String(localized: "voice.retry")) { Task { await store.refresh() } }.frame(minHeight: 44)
-                    }
-                    if let manualCheer, !store.automatic { Button(String(localized: "voice.listen_cheer"), action: manualCheer).frame(minHeight: 44).disabled(store.muted || !store.voiceEnabled) }
-                    ForEach(store.pending) { value in
-                        VStack(alignment: .leading) {
-                            Text(value.message.sender.displayName).font(.headline)
-                            Text(String(localized: value.message.audience == "broadcast" ? "voice.audience_all" : "voice.audience_private")).font(.caption)
-                            Button(String(localized: "voice.listen")) { store.play(value) }.frame(minHeight: 44).disabled(store.muted || !store.voiceEnabled)
-                        }
-                    }
-                    ForEach(store.sent) { value in
-                        Text(String(format: String(localized: "voice.receipt"), value.recipients.count, value.recipients.filter { $0.deliveredAt != nil }.count, value.recipients.filter { $0.playedAt != nil }.count)).font(.caption).foregroundStyle(.secondary)
-                    }
-                }.padding()
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: OutboundSpacing.compact) { avatar; name; actions; close }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                HStack(spacing: OutboundSpacing.compact) { avatar; name; Spacer(minLength: 0); close }
+                HStack(spacing: OutboundSpacing.compact) { actions }
             }
-            .navigationTitle(String(localized: "voice.title"))
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(String(localized: "voice.done")) { dismiss() } } }
-            .overlay(alignment: .bottom) {
-                if let feedback = store.feedback { Text(feedback).font(.subheadline).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control)).padding() }
-            }
-            .task(id: store.feedback) { guard store.feedback != nil else { return }; do { try await Task.sleep(for: .seconds(3)) } catch { return }; store.feedback = nil }
-            .onDisappear { store.cancelRecording() }
         }
+        if recording || pending || sending { Text(String(localized: sending ? "voice.sending" : pending ? "voice.permission_pending" : "voice.recording")).font(.caption).foregroundStyle(.secondary) }
+        }
+        .padding(OutboundSpacing.standard).background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.card)).accessibilityElement(children: .contain)
     }
 }
 
-private struct LiveVoiceRecordButton: View {
-    @ObservedObject var store: LiveVoiceMessageStore
+struct InlineVoiceMic: View {
+    var recording: Bool; var pending: Bool; var sending: Bool
+    let begin: () -> Void; let send: () -> Void; let cancel: () -> Void
+    @GestureState private var pressing = false
     @State private var dragging = false
     @State private var cancelled = false
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(String(localized: store.isRecording ? "voice.release" : "voice.hold"))
-                .padding(.horizontal, 14).frame(minHeight: 48)
-                .background(.quaternary, in: Capsule())
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                    if !dragging { dragging = true; cancelled = false; store.beginRecording() }
-                    if abs(value.translation.width) > 70 || abs(value.translation.height) > 70 { cancelled = true; store.cancelRecording() }
-                }.onEnded { _ in dragging = false; store.finishRecording(send: !cancelled) })
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { if store.isRecording { store.finishRecording(send: true) } else { store.beginRecording() } }
-            // An explicit start/send alternative works with VoiceOver and switch control.
-            HStack {
-                Button(String(localized: store.isRecording ? "voice.send" : "voice.record")) { if store.isRecording { store.finishRecording(send: true) } else { store.beginRecording() } }.frame(minHeight: 44)
-                if store.isRecording { Button(String(localized: "voice.cancel")) { store.cancelRecording() }.frame(minHeight: 44) }
-            }
-        }
-        .disabled(store.isSending || !store.voiceEnabled)
+        Image(systemName: recording ? "waveform.circle.fill" : "mic.fill")
+            .font(.title3).outboundTapTarget().background(.quaternary, in: Capsule()).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).updating($pressing) { _, state, _ in state = true }.onChanged { value in
+                if !dragging { dragging = true; cancelled = false; begin() }
+                if abs(value.translation.width) > 70 || abs(value.translation.height) > 70 { cancelled = true; cancel() }
+            }.onEnded { _ in dragging = false; if cancelled { cancel() } else { send() } })
+            .accessibilityLabel(String(localized: sending ? "voice.sending" : pending ? "voice.permission_pending" : recording ? "voice.release" : "voice.hold"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if recording { send() } else { begin() } }
+            .accessibilityAction(named: Text(String(localized: "voice.cancel")), cancel)
+            .disabled(sending)
+            .onChange(of: pressing) { _, held in if !held { dragging = false; cancelled = false } }
+            .onChange(of: sending) { _, _ in dragging = false; cancelled = false }
     }
 }
