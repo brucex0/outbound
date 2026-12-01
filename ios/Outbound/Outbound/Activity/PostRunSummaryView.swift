@@ -392,17 +392,17 @@ struct PostRunSummaryView: View {
 
     @ViewBuilder private var indoorReadOnlyMetrics: some View {
         IndoorReviewMetric(label: String(localized: "activity.metric.elapsed_time", defaultValue: "Elapsed Time"),
-                          value: max(recordedSummary.durationSecs, Int(recordedSummary.endedAt.timeIntervalSince(recordedSummary.startedAt))).formatted(), unit: "")
+                          value: max(recordedSummary.durationSecs, Int(recordedSummary.endedAt.timeIntervalSince(recordedSummary.startedAt))).formatted(), unit: "", alignsWithInput: isIndoorTotalsEditing)
         IndoorReviewMetric(label: String(localized: "summary.stats.elev_gain", defaultValue: "Elev Gain"),
-                          value: measurementPreferences.unitSystem.elevationValueString(meters: summary.elevationGainM), unit: measurementPreferences.unitSystem.elevationUnit)
+                          value: measurementPreferences.unitSystem.elevationValueString(meters: summary.elevationGainM), unit: measurementPreferences.unitSystem.elevationUnit, alignsWithInput: isIndoorTotalsEditing)
         if activityType == .running, let average = summary.cadence?.averageStepsPerMinute {
-            IndoorReviewMetric(label: String(localized: "running_cadence.average_label", defaultValue: "Avg. steps / min"), value: average.formatted(.number), unit: "")
+            IndoorReviewMetric(label: String(localized: "running_cadence.average_label", defaultValue: "Avg. steps / min"), value: average.formatted(.number), unit: "", alignsWithInput: isIndoorTotalsEditing)
         }
         if activityType == .walking, let steps = summary.walkingStepCount {
-            IndoorReviewMetric(label: String(localized: "activity.metric.steps", defaultValue: "Steps"), value: steps.formatted(.number), unit: "")
+            IndoorReviewMetric(label: String(localized: "activity.metric.steps", defaultValue: "Steps"), value: steps.formatted(.number), unit: "", alignsWithInput: isIndoorTotalsEditing)
         }
         if let heartRate = summary.healthMetrics?.averageHeartRateBPM {
-            IndoorReviewMetric(label: String(localized: "summary.stats.avg_hr", defaultValue: "Avg HR"), value: heartRate.formatted(), unit: "bpm")
+            IndoorReviewMetric(label: String(localized: "summary.stats.avg_hr", defaultValue: "Avg HR"), value: heartRate.formatted(), unit: "bpm", alignsWithInput: isIndoorTotalsEditing)
         }
     }
     private var showsMotivationalHighlight: Bool {

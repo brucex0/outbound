@@ -457,15 +457,33 @@ struct OutboundCard<Content: View>: View {
     }
 }
 
-/// Keep native layout, controlSize, roles, pressed/disabled behavior, and activation.
+/// Compact controls use the label's 44 pt target without native padding inflation.
+private struct OutboundCompactButtonStyle: ButtonStyle {
+    @Environment(\.outboundTheme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
+    let kind: OutboundButtonKind
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(kind.foreground(in: theme))
+            .outboundTapTarget()
+            .background(kind.surface(in: theme), in: RoundedRectangle(cornerRadius: OutboundRadius.control, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .accessibilityAddTraits(kind.isSelected ? .isSelected : [])
+    }
+}
+
+/// By default keep native layout, controlSize, roles, pressed/disabled behavior, and activation.
 /// Theme accent is decorative: secondary buttons use a neutral tint and filled
 /// buttons use the explicit action/foreground pair, never inferred white text.
 struct OutboundButtonStyle: PrimitiveButtonStyle {
     @Environment(\.outboundTheme) private var theme
     let kind: OutboundButtonKind
+    let compact: Bool
 
-    init(_ kind: OutboundButtonKind = .secondary) {
+    init(_ kind: OutboundButtonKind = .secondary, compact: Bool = false) {
         self.kind = kind
+        self.compact = compact
     }
 
     @ViewBuilder
@@ -478,6 +496,8 @@ struct OutboundButtonStyle: PrimitiveButtonStyle {
             } else {
                 Button(configuration).buttonStyle(.bordered)
             }
+        } else if compact {
+            Button(configuration).buttonStyle(OutboundCompactButtonStyle(kind: kind))
         } else {
             Button(role: configuration.role, action: configuration.trigger) {
                 configuration.label.foregroundStyle(kind.foreground(in: theme))

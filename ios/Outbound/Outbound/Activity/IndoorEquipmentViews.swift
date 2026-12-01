@@ -67,26 +67,26 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 HStack { title; Spacer(); editActions }
-                VStack(alignment: .leading) { title; editActions }
+                VStack(alignment: .leading, spacing: OutboundSpacing.compact / 2) { title; editActions }
             }
             if type != nil {
-                HStack(spacing: OutboundSpacing.compact) {
-                    Text(String(localized: "indoor.scan.read_photo", defaultValue: "Read from photo")).outboundTextStyle(.supporting)
+                HStack(spacing: OutboundSpacing.compact / 2) {
+                    Text(String(localized: "indoor.scan.read_photo", defaultValue: "Read from photo")).outboundTextStyle(.body)
                     Spacer(minLength: 0)
                     Button { beginEditing(scan: true); retake() } label: {
                         Image(systemName: "camera").outboundTapTarget()
-                    }.buttonStyle(OutboundButtonStyle(.secondary))
+                    }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
                         .accessibilityLabel(String(localized: "indoor.scan.take_photo", defaultValue: "Take equipment photo"))
                     Button { beginEditing(scan: true); showsLibraryPicker = true; track("library_opened") } label: {
                         Image(systemName: "photo").outboundTapTarget()
-                    }.buttonStyle(OutboundButtonStyle(.secondary))
+                    }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
                         .accessibilityLabel(String(localized: "indoor.scan.library", defaultValue: "Choose photo"))
                 }
             }
-            totalsCard.padding(.top, OutboundSpacing.standard)
-            if let image = scan.image { photoPreview(image).padding(.top, OutboundSpacing.standard) }
+            totalsCard.padding(.top, OutboundSpacing.standard / 2)
+            if let image = scan.image { photoPreview(image).padding(.top, OutboundSpacing.standard / 2) }
         }
-        .padding(OutboundSpacing.standard)
+        .padding(OutboundSpacing.standard / 2)
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: OutboundRadius.card))
         .padding(.horizontal, OutboundSpacing.screen)
         .padding(.top, OutboundSpacing.screen)
@@ -160,40 +160,42 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         Text(String(localized: "summary.workout_details", defaultValue: "Workout details")).outboundTextStyle(.sectionHeading)
     }
     private var editActions: some View {
-        HStack(spacing: OutboundSpacing.compact) {
+        HStack(spacing: OutboundSpacing.compact / 2) {
             if isEditing {
                 Button { track("cancelled"); endEditing() } label: {
                     Text(String(localized: "common.cancel", defaultValue: "Cancel")).outboundTapTarget()
-                }.buttonStyle(OutboundButtonStyle(.secondary))
+                }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
                 Button { focusedField = nil; editor.apply(to: draft); track("applied"); endEditing() } label: {
                     Text(String(localized: "common.done", defaultValue: "Done")).outboundTapTarget()
-                }.buttonStyle(OutboundButtonStyle(.primary))
+                }.buttonStyle(OutboundButtonStyle(.primary, compact: true))
                     .disabled(!editor.valid || scan.isLoading || showsLibraryPicker || showsCamera || isImporting)
                     .accessibilityIdentifier("indoorTotalsDone")
             } else {
                 Button { beginEditing(scan: false) } label: {
                     Text(String(localized: "common.edit", defaultValue: "Edit")).outboundTapTarget()
-                }.buttonStyle(OutboundButtonStyle(.secondary))
+                }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
             }
         }.outboundTextStyle(.compactButton)
     }
     private var totalsCard: some View {
-        LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible(), alignment: .leading)] : [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: OutboundSpacing.standard) {
+        LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize || (isEditing && editor.unit.isEmpty) ? [GridItem(.flexible(), alignment: .topLeading)] : [GridItem(.adaptive(minimum: isEditing ? 160 : 110), spacing: OutboundSpacing.compact / 2, alignment: .topLeading)], alignment: .leading, spacing: OutboundSpacing.standard / 2) {
             metric(String(localized: "indoor.metric.distance", defaultValue: "Distance")) {
                 if isEditing {
-                    TextField(String(localized: "indoor.metric.distance", defaultValue: "Distance"), text: Binding(get: { editor.distance }, set: editor.editDistance))
-                        .keyboardType(.decimalPad).focused($focusedField, equals: .distance).outboundTextStyle(.metric)
-                        .textFieldStyle(.roundedBorder).frame(minHeight: 44)
-                        .accessibilityLabel(String(localized: "indoor.metric.distance", defaultValue: "Distance"))
-                    Picker(String(localized: "indoor.distance.unit", defaultValue: "Distance unit"), selection: Binding(get: { editor.unit }, set: editor.editUnit)) {
-                        if editor.unit.isEmpty { Text(String(localized: "indoor.unit.confirm", defaultValue: "Confirm unit")).tag("") }
-                        Text("km").tag("km"); Text("mi").tag("mi"); Text("m").tag("m")
-                    }.pickerStyle(.menu)
+                    distanceInputLayout {
+                        TextField(String(localized: "indoor.metric.distance", defaultValue: "Distance"), text: Binding(get: { editor.distance }, set: editor.editDistance))
+                            .keyboardType(.decimalPad).focused($focusedField, equals: .distance).font(.title2.weight(.semibold).monospacedDigit())
+                            .textFieldStyle(.roundedBorder).frame(minWidth: 80, minHeight: 44).layoutPriority(1)
+                            .accessibilityLabel(String(localized: "indoor.metric.distance", defaultValue: "Distance"))
+                        Picker(String(localized: "indoor.distance.unit", defaultValue: "Distance unit"), selection: Binding(get: { editor.unit }, set: editor.editUnit)) {
+                            if editor.unit.isEmpty { Text(String(localized: "indoor.unit.confirm", defaultValue: "Confirm unit")).tag("") }
+                            Text("km").tag("km"); Text("mi").tag("mi"); Text("m").tag("m")
+                        }.pickerStyle(.menu).outboundTapTarget().fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
+                    }
                     if editor.distanceNeedsReview { reviewHint }
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
-                        Text(unitSystem.distanceValueString(meters: summary.distanceM)).outboundTextStyle(.metric)
-                        Text(unitSystem.distanceUnit).outboundTextStyle(.caption).foregroundStyle(.secondary)
+                        Text(unitSystem.distanceValueString(meters: summary.distanceM)).font(.title2.weight(.semibold).monospacedDigit())
+                        Text(unitSystem.distanceUnit).font(.footnote).foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -201,35 +203,51 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             metric(String(localized: "indoor.metric.duration", defaultValue: "Workout time")) {
                 if isEditing {
                     TextField(String(localized: "indoor.duration.input", defaultValue: "Minutes:seconds or hours:minutes:seconds"), text: Binding(get: { editor.duration }, set: editor.editDuration))
-                        .keyboardType(.numbersAndPunctuation).focused($focusedField, equals: .duration).outboundTextStyle(.metric)
+                        .keyboardType(.numbersAndPunctuation).focused($focusedField, equals: .duration).font(.title2.weight(.semibold).monospacedDigit())
                         .textFieldStyle(.roundedBorder).frame(minHeight: 44)
                         .accessibilityLabel(String(localized: "indoor.metric.duration", defaultValue: "Workout time"))
                         .accessibilityHint(String(localized: "indoor.duration.input", defaultValue: "Minutes:seconds or hours:minutes:seconds"))
                     if editor.durationNeedsReview { reviewHint }
-                } else { Text(summary.durationSecs.formatted()).outboundTextStyle(.metric) }
+                } else { Text(summary.durationSecs.formatted()).font(.title2.weight(.semibold).monospacedDigit()) }
             }
             metric(String(localized: "indoor.calories.label", defaultValue: "Calories")) {
                 if isEditing {
-                    TextField(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"), text: Binding(get: { editor.calories }, set: editor.editCalories))
-                        .keyboardType(.numberPad).focused($focusedField, equals: .calories).outboundTextStyle(.metric)
-                        .textFieldStyle(.roundedBorder).frame(minHeight: 44)
-                        .accessibilityLabel(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"))
+                    HStack(spacing: OutboundSpacing.compact / 2) {
+                        TextField(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"), text: Binding(get: { editor.calories }, set: editor.editCalories))
+                            .keyboardType(.numberPad).focused($focusedField, equals: .calories).font(.title2.weight(.semibold).monospacedDigit())
+                            .textFieldStyle(.roundedBorder).frame(minHeight: 44)
+                            .accessibilityLabel(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"))
+                        calorieUnit
+                    }
                     if editor.caloriesNeedsReview { reviewHint }
-                } else if let energy { Text(WorkoutCalorieEstimator.calorieValue(energy)).outboundTextStyle(.metric) }
-                else if let onAddWeight {
-                    Button(action: onAddWeight) { Text("—").outboundTextStyle(.metric).outboundTapTarget() }.buttonStyle(.plain)
-                        .accessibilityLabel(String(localized: "activity.calories.add_weight.hint", defaultValue: "Add your weight to calculate calories"))
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
+                        if let energy { Text(WorkoutCalorieEstimator.calorieValue(energy)).font(.title2.weight(.semibold).monospacedDigit()) }
+                        else if let onAddWeight {
+                            Button(action: onAddWeight) { Text("—").font(.title2.weight(.semibold).monospacedDigit()).outboundTapTarget() }.buttonStyle(.plain)
+                                .accessibilityLabel(String(localized: "activity.calories.add_weight.hint", defaultValue: "Add your weight to calculate calories"))
+                        }
+                        else { Text("—").font(.title2.weight(.semibold).monospacedDigit()) }
+                        calorieUnit
+                    }
                 }
-                else { Text("—").outboundTextStyle(.metric) }
-                Text(String(localized: "indoor.calories.unit", defaultValue: "kcal")).outboundTextStyle(.caption).foregroundStyle(.secondary)
             }
             if summary.avgPace != nil || (isEditing && editor.previewDistanceMeters > 0) {
                 metric(type == .stationaryBike ? String(localized: "activity.metric.avg_speed", defaultValue: "Avg Speed") : String(localized: "summary.stats.avg_pace", defaultValue: "Avg Pace")) {
-                    Text(previewPaceOrSpeed).outboundTextStyle(.metric)
+                    Text(previewPaceOrSpeed).font(.title2.weight(.semibold).monospacedDigit())
+                        .frame(minHeight: isEditing ? 44 : nil)
                 }
             }
             additionalMetrics
         }
+    }
+    private var distanceInputLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: OutboundSpacing.compact / 2))
+            : AnyLayout(HStackLayout(spacing: OutboundSpacing.compact / 2))
+    }
+    private var calorieUnit: some View {
+        Text(String(localized: "indoor.calories.unit", defaultValue: "kcal")).font(.footnote).foregroundStyle(.secondary)
     }
     private var previewPaceOrSpeed: String {
         let meters = isEditing ? editor.previewDistanceMeters : summary.distanceM
@@ -238,8 +256,8 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         return (meters > 0 ? seconds / (meters / 1000) : 0).paceString(for: unitSystem)
     }
     private func metric<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            Text(label).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact / 2) {
+            Text(label).outboundTextStyle(.body).foregroundStyle(.secondary)
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -251,7 +269,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         focusedField = nil; selectionGeneration = UUID(); photo = nil; scan.clear(); isImporting = false; showsCamera = false; showsLibraryPicker = false; pendingLibrary = false; isEditing = false
     }
     private var reviewHint: some View {
-        Text(String(localized: "indoor.scan.check", defaultValue: "Needs your review")).outboundTextStyle(.caption).foregroundStyle(.secondary)
+        Text(String(localized: "indoor.scan.check", defaultValue: "Needs your review")).font(.footnote).foregroundStyle(.secondary)
     }
     private func photoPreview(_ image: UIImage) -> some View {
         Image(uiImage: image).resizable().scaledToFit()
@@ -312,13 +330,15 @@ struct IndoorReviewMetric: View {
     let label: String
     let value: String
     let unit: String
+    var alignsWithInput = false
     var body: some View {
-        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            Text(label).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact / 2) {
+            Text(label).outboundTextStyle(.body).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
-                Text(value).outboundTextStyle(.metric)
-                if !unit.isEmpty { Text(unit).outboundTextStyle(.caption).foregroundStyle(.secondary) }
+                Text(value).font(.title2.weight(.semibold).monospacedDigit())
+                if !unit.isEmpty { Text(unit).font(.footnote).foregroundStyle(.secondary) }
             }
+            .frame(minHeight: alignsWithInput ? 44 : nil)
             .accessibilityElement(children: .combine)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
