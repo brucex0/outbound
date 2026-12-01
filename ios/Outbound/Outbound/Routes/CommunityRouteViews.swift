@@ -1,6 +1,7 @@
 import CoreLocation
 import Combine
 import MapKit
+import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -26,6 +27,9 @@ struct CommunityRouteLibraryView: View {
     @State private var query = ""
     @State private var myRoutesOnly = false
     @State private var nearbyActive = false
+    @State private var discoveryReady = false
+    @State private var committedDiscoveryQuery = ""
+    @State private var hasLoadedInitialRoutes = false
     @State private var discoveryTask: Task<Void, Never>?
     @State private var importsFile = false
     @State private var importedRoute: PreparedRoute?
@@ -53,11 +57,11 @@ struct CommunityRouteLibraryView: View {
         onClose = nil
     }
 
-    init(selection: PreparedRoute?, onSelect: @escaping (PreparedRoute?) -> Void) {
+    init(selection: PreparedRoute?, onClose: (() -> Void)? = nil, onSelect: @escaping (PreparedRoute?) -> Void) {
         mode = .discover
         _selectionDraft = StateObject(wrappedValue: CommunityRouteSelectionDraft(initialSelection: selection))
         self.onSelect = onSelect
-        onClose = nil
+        self.onClose = onClose
         embedded = false
         importRequestID = 0
     }
@@ -75,7 +79,7 @@ struct CommunityRouteLibraryView: View {
         var copy = self; copy.plannerActivity = activity; copy.plannerDistanceM = distanceM; return copy
     }
 
-    func savedRoutesOnly() -> Self { var copy = self; copy.allowsPlanner = false; return copy }
+    func savedRoutesOnly() -> Self { var copy = self; copy.allowsPlanner = false; copy._myRoutesOnly = State(initialValue: true); return copy }
 
     private var routes: [CommunityRoute] {
         let storedRoutes = myRoutesOnly ? store.mine : store.discovered
@@ -86,7 +90,12 @@ struct CommunityRouteLibraryView: View {
                     || $0.owner.displayName.localizedCaseInsensitiveContains(term)
             }
         }
-        return storedRoutes
+        return discoveryReady ? storedRoutes : []
+    }
+
+    private var importedRoutes: [PreparedRoute] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty ? store.imported : store.imported.filter { $0.name.localizedCaseInsensitiveContains(term) }
     }
 
     var body: some View {
@@ -105,6 +114,13 @@ struct CommunityRouteLibraryView: View {
             }
 #endif
             Section {
+                Picker(String(localized: "route.library.title.explore", defaultValue: "Explore Routes"), selection: Binding(
+                    get: { myRoutesOnly }, set: { setMyRoutesOnly($0) }
+                )) {
+                    Text(String(localized: "route.discovery.nearby", defaultValue: "Nearby")).tag(false)
+                    Text(String(localized: "route.discovery.saved", defaultValue: "Saved")).tag(true)
+                }
+                .pickerStyle(.segmented)
                     HStack(spacing: 6) {
                         TextField(
                             String(localized: "route.library.search.prompt", defaultValue: "Route or location"),
@@ -141,46 +157,13 @@ struct CommunityRouteLibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(String(localized: "Search"))
-                        Menu {
-                            Button {
-                                setMyRoutesOnly(true)
-                            } label: {
-                                if myRoutesOnly {
-                                    Label(String(localized: "library.my_routes", defaultValue: "My Routes"), systemImage: "checkmark")
-                                } else {
-                                    Text(String(localized: "library.my_routes", defaultValue: "My Routes"))
-                                }
-                            }
-                            Button {
-                                if myRoutesOnly { setMyRoutesOnly(false) }
-                                else { resetDiscovery() }
-                            } label: {
-                                Label(String(localized: "route.library.filter.clear", defaultValue: "Clear"), systemImage: "xmark")
-                            }
-                        } label: {
-                            Image(systemName: myRoutesOnly
-                                  ? "line.3.horizontal.decrease.circle.fill"
-                                  : "line.3.horizontal.decrease.circle")
-                                .foregroundStyle(myRoutesOnly ? Color.accentColor : Color.secondary)
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel(String(localized: "route.library.filter.title", defaultValue: "Filter routes"))
-                        .accessibilityValue(myRoutesOnly
-                            ? String(localized: "common.on", defaultValue: "On")
-                            : String(localized: "common.off", defaultValue: "Off"))
                     }
                     .frame(minHeight: 44)
             }
             if !myRoutesOnly {
                 Section {
                     Button {
-                        nearbyActive = true
-                        query = ""
-                        discoveryTask?.cancel()
-                        locator.requestLocation()
-                        if let location = locator.location {
-                            refreshNearby(location)
-                        }
+                        resetDiscovery()
                     } label: {
                         Label(
                             String(localized: "route.library.action.find_nearby", defaultValue: "Find routes near me"),
@@ -188,22 +171,13 @@ struct CommunityRouteLibraryView: View {
                         )
                     }
                     .buttonStyle(RouteLibraryActionButtonStyle())
-                    if nearbyActive {
-                        Button { resetDiscovery() } label: {
-                            Label(
-                                String(localized: "route.library.action.show_all", defaultValue: "Show all routes"),
-                                systemImage: "map"
-                            )
-                        }
-                        .buttonStyle(RouteLibraryActionButtonStyle())
-                    }
                     if allowsPlanner { Button {
                         selectionDraft.openPlanner(activity: plannerActivity, distanceM: plannerDistanceM, preferences: measurementPreferences, store: store, authStore: authStore, analytics: analyticsManager) { route in
                             if let onSelect { if let route { selectionDraft.chooseImportedRoute(route) }; onSelect(route) }
                             else if let route { store.launch(route) }
                         }
                     } label: {
-                        Label(String(localized: "route.planner.title", defaultValue: "Find a route"), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                        Label(String(localized: "route.entry.generate", defaultValue: "Generate a route"), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     }.buttonStyle(RouteLibraryActionButtonStyle()) }
                     Button { importsFile = true } label: {
                         Label(
@@ -225,9 +199,9 @@ struct CommunityRouteLibraryView: View {
                     .buttonStyle(RouteLibraryActionButtonStyle())
                 }
             }
-            if !store.imported.isEmpty {
+            if myRoutesOnly && !importedRoutes.isEmpty {
                 Section(String(localized: "route.planner.local_routes", defaultValue: "Routes on this device")) {
-                    ForEach(store.imported) { route in
+                    ForEach(importedRoutes) { route in
                         importedRouteDestination(route: route) { ImportedRouteRow(route: route) }
                         .swipeActions {
                             Button(role: .destructive) {
@@ -247,7 +221,7 @@ struct CommunityRouteLibraryView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .accessibilityLabel(String(localized: "route.library.loading", defaultValue: "Loading routes"))
-                } else if routes.isEmpty {
+                } else if routes.isEmpty && (!myRoutesOnly || importedRoutes.isEmpty) {
                     ContentUnavailableView(
                         myRoutesOnly
                             ? String(localized: "route.library.empty.saved.title", defaultValue: "No saved routes")
@@ -256,7 +230,7 @@ struct CommunityRouteLibraryView: View {
                         description: Text(
                             myRoutesOnly
                                 ? String(localized: "route.library.empty.saved.description", defaultValue: "Publish a route from one of your activities or save a community route.")
-                                : String(localized: "route.library.empty.community.description", defaultValue: "Try another search or import a route to follow.")
+                                : String(localized: "route.discovery.empty", defaultValue: "Search for a location, enable location access, import a route, or generate one.")
                         )
                     )
                 } else {
@@ -281,18 +255,6 @@ struct CommunityRouteLibraryView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "route.library.action.close", defaultValue: "Close")) { closeSelection() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(
-                        preparingRouteID != nil
-                            ? String(localized: "route.library.accessibility.preparing", defaultValue: "Preparing route")
-                            : (selectedRoute == nil
-                                ? String(localized: "route.library.action.remove_selection", defaultValue: "Remove Route")
-                                : String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"))
-                    ) {
-                        applySelection()
-                    }
-                    .disabled(!selectionDraft.canConfirm)
-                }
             }
         }
         .onChange(of: importRequestID) { _, _ in
@@ -302,12 +264,13 @@ struct CommunityRouteLibraryView: View {
 #if DEBUG
             stabilityDiagnostics.record("appeared selected=\(selectedRoute != nil) preparing=\(preparingRouteID != nil)")
 #endif
+            guard !hasLoadedInitialRoutes else { return }
+            hasLoadedInitialRoutes = true
             if myRoutesOnly {
                 guard store.beginAutomaticMineLoadIfNeeded() else { return }
                 Task { await store.refreshMine() }
             } else {
-                guard store.beginAutomaticDiscoveryLoadIfNeeded() else { return }
-                Task { await store.refreshDiscovery() }
+                resetDiscovery()
             }
         }
 #if DEBUG
@@ -356,8 +319,8 @@ struct CommunityRouteLibraryView: View {
             if onSelect == nil {
                 PreparedRoutePreview(route: route, onUse: nil)
             } else {
-                PreparedRoutePreview(route: route) {
-                    selectionDraft.chooseImportedRoute(route)
+                PreparedRoutePreview(route: routeForSelectionPreview(route)) { directed in
+                    selectionDraft.chooseImportedRoute(directed.preservingWorkoutContext())
                     importedRoute = nil
                     applySelection()
                 }
@@ -392,28 +355,39 @@ struct CommunityRouteLibraryView: View {
     }
 
     private func refreshVisibleRoutes() async {
-        let source: String
-        let succeeded: Bool
-        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Refresh belongs to the same cancellable request owner as search and
+        // location changes. An obsolete response must not replace a new intent.
+        discoveryTask?.cancel()
+        let refresh = Task {
+            let source: String
+            let succeeded: Bool
 
-        if myRoutesOnly {
-            source = "mine"
-            succeeded = await store.refreshMine()
-        } else if !trimmedQuery.isEmpty {
-            source = "search"
-            succeeded = await store.search(trimmedQuery)
-        } else if nearbyActive, let location = locator.location {
-            source = "nearby"
-            succeeded = await store.refreshNearby(location: location)
-        } else {
-            source = "discovery"
-            succeeded = await store.refreshDiscovery()
+            if myRoutesOnly {
+                source = "mine"
+                succeeded = await store.refreshMine()
+            } else if !committedDiscoveryQuery.isEmpty {
+                source = "search"
+                succeeded = await store.search(committedDiscoveryQuery)
+            } else if nearbyActive, let location = locator.location {
+                source = "nearby"
+                succeeded = await store.refreshNearby(location: location)
+            } else {
+                resetDiscovery()
+                return
+            }
+            guard !Task.isCancelled else { return }
+            // Failed refreshes retain useful content for the current intent.
+            // New search/location intents clear readiness before requesting, so
+            // this never exposes retained rows from a different origin.
+            if !myRoutesOnly && succeeded { discoveryReady = true }
+
+            await analyticsManager?.track(.init(.routeLibraryRefreshed, properties: [
+                .sourceType: .string(source),
+                .result: .string(succeeded ? "success" : "failed"),
+            ]))
         }
-
-        await analyticsManager?.track(.init(.routeLibraryRefreshed, properties: [
-            .sourceType: .string(source),
-            .result: .string(succeeded ? "success" : "failed"),
-        ]))
+        discoveryTask = refresh
+        await refresh.value
     }
 
     private func submitSearch() {
@@ -422,9 +396,13 @@ struct CommunityRouteLibraryView: View {
         guard !myRoutesOnly else { return }
         guard !trimmed.isEmpty else { resetDiscovery(); return }
         nearbyActive = false
+        committedDiscoveryQuery = trimmed
+        discoveryReady = false
         discoveryTask?.cancel()
         discoveryTask = Task {
             let succeeded = await store.search(trimmed)
+            guard !Task.isCancelled else { return }
+            discoveryReady = succeeded
             await analyticsManager?.track(.init(.routeLibraryRefreshed, properties: [
                 .sourceType: .string("search"),
                 .result: .string(succeeded ? "success" : "failed"),
@@ -433,9 +411,12 @@ struct CommunityRouteLibraryView: View {
     }
 
     private func refreshNearby(_ location: CLLocation) {
+        discoveryReady = false
         discoveryTask?.cancel()
         discoveryTask = Task {
             let succeeded = await store.refreshNearby(location: location)
+            guard !Task.isCancelled else { return }
+            discoveryReady = succeeded
             await analyticsManager?.track(.init(.routeLibraryRefreshed, properties: [
                 .sourceType: .string("nearby"),
                 .result: .string(succeeded ? "success" : "failed"),
@@ -444,16 +425,13 @@ struct CommunityRouteLibraryView: View {
     }
 
     private func resetDiscovery() {
-        nearbyActive = false
+        nearbyActive = true
+        committedDiscoveryQuery = ""
+        discoveryReady = false
         query = ""
         discoveryTask?.cancel()
-        discoveryTask = Task {
-            let succeeded = await store.refreshDiscovery()
-            await analyticsManager?.track(.init(.routeLibraryRefreshed, properties: [
-                .sourceType: .string("discovery"),
-                .result: .string(succeeded ? "success" : "failed"),
-            ]))
-        }
+        locator.requestLocation()
+        if let location = locator.location { refreshNearby(location) }
     }
 
     private func clearSearch() {
@@ -467,39 +445,32 @@ struct CommunityRouteLibraryView: View {
     private func setMyRoutesOnly(_ enabled: Bool) {
         guard myRoutesOnly != enabled else { return }
         myRoutesOnly = enabled
-        nearbyActive = false
         query = ""
         discoveryTask?.cancel()
-        discoveryTask = Task {
-            let succeeded = enabled ? await store.refreshMine() : await store.refreshDiscovery()
-            await analyticsManager?.track(.init(.routeLibraryRefreshed, properties: [
-                .sourceType: .string(enabled ? "mine" : "discovery"),
-                .result: .string(succeeded ? "success" : "failed"),
-            ]))
-        }
+        Task { await analyticsManager?.track(.init(.activityConfigurationChanged, properties: [
+            .changeType: .string("route_library_tab"), .selectionType: .string(enabled ? "saved" : "nearby")
+        ])) }
+        if enabled {
+            nearbyActive = false
+            discoveryTask = Task { _ = await store.refreshMine() }
+        } else { resetDiscovery() }
+    }
+
+    private func routeForSelectionPreview(_ route: PreparedRoute) -> PreparedRoute {
+        guard let selectedRoute, selectedRoute.id == route.id else { return route }
+        // Keep cached canonical geometry and metadata; the attachment owns direction.
+        return route.withDirection(selectedRoute.direction)
     }
 
     @ViewBuilder
     private func importedRouteDestination<Row: View>(route: PreparedRoute, @ViewBuilder row: () -> Row) -> some View {
         if onSelect != nil {
-            Button {
-#if DEBUG
-                stabilityDiagnostics.record("imported_row_action toggling_off=\(selectedRoute?.id == route.id)")
-#endif
-                selectionDraft.toggleImportedRoute(route)
-            } label: {
-                HStack {
-                    row()
-                    Spacer()
-                    if selectedRoute?.id == route.id {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel(String(localized: "route.library.accessibility.selected", defaultValue: "Selected route"))
-                    }
+            NavigationLink {
+                PreparedRoutePreview(route: routeForSelectionPreview(route)) { directed in
+                    selectionDraft.chooseImportedRoute(directed.preservingWorkoutContext())
+                    applySelection()
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            } label: { row() }
         } else if route.source != .community {
             NavigationLink { PreparedRoutePreview(route: route, onUse: nil) } label: { row() }
         }
@@ -508,27 +479,12 @@ struct CommunityRouteLibraryView: View {
     @ViewBuilder
     private func communityRouteDestination<Row: View>(route: CommunityRoute, @ViewBuilder row: () -> Row) -> some View {
         if onSelect != nil {
-            Button {
-#if DEBUG
-                stabilityDiagnostics.record("community_row_action toggling_off=\(selectedRoute?.id == route.id) already_preparing=\(preparingRouteID == route.id)")
-#endif
-                selectionDraft.toggleCommunityRoute(route, store: store)
-            } label: {
-                HStack {
-                    row()
-                    Spacer()
-                    if preparingRouteID == route.id {
-                        ProgressView()
-                            .accessibilityLabel(String(localized: "route.library.accessibility.preparing", defaultValue: "Preparing route"))
-                    } else if selectedRoute?.id == route.id {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel(String(localized: "route.library.accessibility.selected", defaultValue: "Selected route"))
-                    }
+            NavigationLink {
+                CommunityRouteDetailView(route: route, initialDirection: selectedRoute?.id == route.id ? selectedRoute?.direction ?? .forward : .forward) { prepared in
+                    selectionDraft.chooseImportedRoute(prepared.preservingWorkoutContext())
+                    applySelection()
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            } label: { row() }
         } else {
             NavigationLink { CommunityRouteDetailView(route: route) } label: { row() }
         }
@@ -588,6 +544,8 @@ private struct CommunityRouteRow: View {
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                Text(String(format: String(localized: "route.library.detail.stats_format", defaultValue: "Saves: %1$lld · Completions: %2$lld"), locale: .autoupdatingCurrent, route.bookmarkCount, route.completionCount))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if route.isBookmarked && !route.isOwnedByCurrentUser {
@@ -605,6 +563,8 @@ struct CommunityRouteDetailView: View {
     @EnvironmentObject private var store: CommunityRouteStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     let route: CommunityRoute
+    private let onUse: ((PreparedRoute) -> Void)?
+    @State private var direction: RouteDirection
     @State private var preparedRoute: PreparedRoute?
     @State private var isPreparingRoute = true
     @State private var isBookmarked: Bool
@@ -612,8 +572,10 @@ struct CommunityRouteDetailView: View {
     @State private var showsRemovePublishedConfirmation = false
     @State private var feedbackMessage: String?
 
-    init(route: CommunityRoute) {
+    init(route: CommunityRoute, initialDirection: RouteDirection = .forward, onUse: ((PreparedRoute) -> Void)? = nil) {
         self.route = route
+        self.onUse = onUse
+        _direction = State(initialValue: initialDirection)
         _isBookmarked = State(initialValue: route.isBookmarked)
     }
 
@@ -622,7 +584,7 @@ struct CommunityRouteDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Group {
                     if let preparedRoute {
-                        RoutePreviewMap(points: preparedRoute.points)
+                        RoutePreviewMap(points: preparedRoute.withDirection(direction).directedPoints).id(direction)
                     } else if isPreparingRoute {
                         ZStack {
                             Color(.secondarySystemBackground)
@@ -684,15 +646,20 @@ struct CommunityRouteDetailView: View {
                     .foregroundStyle(.secondary)
                     if let description = route.description { Text(description).padding(.top, 4) }
                 }
+                if onUse != nil {
+                    Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: Binding(get: { direction == .reverse }, set: { direction = $0 ? .reverse : .forward }))
+                }
                 Button {
                     guard let preparedRoute else { return }
-                    if !store.launch(preparedRoute) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
+                    let directed = preparedRoute.withDirection(direction)
+                    if let onUse { onUse(directed) }
+                    else if !store.launch(directed) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
                 } label: {
                     Label(
-                        String(localized: "route.library.action.start", defaultValue: "Start Route Guidance"),
+                        onUse == nil ? String(localized: "route.library.action.start", defaultValue: "Start Route Guidance") : String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"),
                         systemImage: routeActivitySystemImage(ActivityType(rawValue: route.activityType))
                     )
-                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .outboundTapTarget()
                 }
                 .buttonStyle(OutboundButtonStyle(.primary))
                 .disabled(preparedRoute == nil)
@@ -854,14 +821,24 @@ private struct PreparedRoutePreview: View {
     @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var store: CommunityRouteStore
     let route: PreparedRoute
-    let onUse: (() -> Void)?
+    let onUse: ((PreparedRoute) -> Void)?
+    @EnvironmentObject private var measurementPreferences: MeasurementPreferences
+    @State private var reversed = false
+    @State private var distanceM: Double?
     @State private var showsDeleteConfirmation = false
     @State private var isDeleting = false
     @State private var feedbackMessage: String?
 
+    init(route: PreparedRoute, onUse: ((PreparedRoute) -> Void)?) {
+        self.route = route
+        self.onUse = onUse
+        _reversed = State(initialValue: route.direction == .reverse)
+    }
+
     var body: some View {
+        ScrollView {
         VStack(spacing: 20) {
-            RoutePreviewMap(points: route.points).clipShape(RoundedRectangle(cornerRadius: 18))
+            RoutePreviewMap(points: route.withDirection(reversed ? .reverse : .forward).directedPoints).id(reversed).frame(height: 280).clipShape(RoundedRectangle(cornerRadius: 18))
             VStack(spacing: 5) {
                 Text(route.name).font(.title2.bold())
                 Text(
@@ -873,16 +850,22 @@ private struct PreparedRoutePreview: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             }
+            if let distanceM {
+                Text(measurementPreferences.unitSystem.distanceString(meters: distanceM, fractionDigits: 1))
+                    .font(.subheadline.weight(.semibold))
+            }
+            Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: $reversed)
             if let attribution = route.attribution { Text(attribution).font(.caption).foregroundStyle(.secondary) }
             Button {
-                if let onUse { onUse() }
-                else if !store.launch(route) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
+                let directed = route.withDirection(reversed ? .reverse : .forward)
+                if let onUse { onUse(directed) }
+                else if !store.launch(directed) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
             } label: {
                 Label(
-                    String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance"),
+                    onUse == nil ? String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance") : String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"),
                     systemImage: routeActivitySystemImage(route.activityType)
                 )
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .outboundTapTarget()
             }
             .buttonStyle(OutboundButtonStyle(.primary))
             Button(role: .destructive) { showsDeleteConfirmation = true } label: {
@@ -904,6 +887,13 @@ private struct PreparedRoutePreview: View {
             .disabled(isDeleting)
         }
         .padding()
+        }
+        .task(id: route.id) {
+            let points = route.points
+            distanceM = await Task.detached(priority: .userInitiated) {
+                zip(points, points.dropFirst()).reduce(0.0) { $0 + MKMapPoint($1.0.locationCoordinate).distance(to: MKMapPoint($1.1.locationCoordinate)) }
+            }.value
+        }
         .navigationTitle(String(localized: "route.import.preview.title", defaultValue: "Preview Route"))
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(isDeleting)
@@ -1055,7 +1045,19 @@ final class RouteDiscoveryLocator: NSObject, ObservableObject, CLLocationManager
     @Published var location: CLLocation?
     private let manager = CLLocationManager()
     override init() { super.init(); manager.delegate = self; manager.desiredAccuracy = kCLLocationAccuracyKilometer }
-    func requestLocation() { if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }; manager.requestLocation() }
+    func requestLocation() {
+        switch manager.authorizationStatus {
+        case .notDetermined: manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways: manager.requestLocation()
+        default: break // Search and Saved remain usable without location access.
+        }
+    }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways { manager.requestLocation() }
+    }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) { location = locations.last }
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard (error as? CLError)?.code != .denied else { return }
+        Logger(subsystem: "com.plainstride.outbound", category: "Routes").warning("route_discovery_location failed code=\((error as NSError).code)")
+    }
 }

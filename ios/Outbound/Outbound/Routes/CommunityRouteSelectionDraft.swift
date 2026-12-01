@@ -11,6 +11,36 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
     private(set) var planner: LoopPlanningPresentation?
     private var accountObservation: AnyCancellable?
 
+    /// Today opens a choice before any location request or route generation.
+    func openRouteChooser(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, onCancel: @escaping () -> Void, onSelect: @escaping (PreparedRoute?) -> Void) {
+        guard belongsToCurrentPresentation else { return }
+        var openingGenerator = false
+        let presented = plannerPresenter.present(diagnosticName: "route_entry", onDismiss: {
+            if !openingGenerator { self.accountObservation = nil; onCancel() }
+        }) { dismiss in
+            RouteEntryChooser(selection: selectedRoute, activity: activity, distanceM: distanceM, onClose: { dismiss() }, onGenerate: {
+                openingGenerator = true
+                dismiss(completion: {
+                    guard self.belongsToCurrentPresentation else { return }
+                    self.openPlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store, authStore: authStore, analytics: analytics, onCancel: onCancel, onSelect: onSelect)
+                })
+            }, onSelect: { route in
+                guard self.belongsToCurrentPresentation else { return }
+                onSelect(route.map { $0.preservingWorkoutContext() })
+            })
+            .environmentObject(store).environmentObject(authStore).environmentObject(preferences)
+            .environment(\.analyticsManager, analytics)
+        }
+        guard presented else { onCancel(); return }
+        accountObservation = authStore.objectWillChange.sink { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.account != ActivityAccountBoundary.current else { return }
+                self.selectedRoute = nil
+                self.cancel()
+            }
+        }
+    }
+
     func openPlanner(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, onCancel: @escaping () -> Void = {}, onSelect: @escaping (PreparedRoute?) -> Void) {
         guard belongsToCurrentPresentation, planner == nil else { return }
         let sharedSelection = ActivityLaunchPreferenceStore.selectedRoute.flatMap {
@@ -135,4 +165,52 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
     }
 
     deinit { preparationTask?.cancel() }
+}
+
+/// Browsing and generation are distinct intents; entering the browser is read-only.
+private struct RouteEntryChooser: View {
+    @Environment(\.analyticsManager) private var analytics
+    @State private var browsing = false
+    let selection: PreparedRoute?
+    let activity: ActivityType
+    let distanceM: Double?
+    let onClose: () -> Void
+    let onGenerate: () -> Void
+    let onSelect: (PreparedRoute?) -> Void
+
+    var body: some View {
+        NavigationStack {
+            if browsing {
+                CommunityRouteLibraryView(selection: selection, onClose: onClose, onSelect: onSelect)
+                    .planningContext(activity: activity, distanceM: distanceM)
+            } else {
+                ScrollView {
+                VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                    Button(String(localized: "route.entry.browse", defaultValue: "Browse routes")) {
+                        track("browse"); browsing = true
+                    }.buttonStyle(OutboundButtonStyle(.primary))
+                    Text(String(localized: "route.entry.browse_description", defaultValue: "Explore nearby routes or choose from Saved."))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button(String(localized: "route.entry.generate", defaultValue: "Generate a route")) {
+                        track("generate"); onGenerate()
+                    }.buttonStyle(OutboundButtonStyle(.secondary))
+                    Text(String(localized: "route.entry.generate_description", defaultValue: "Create a route for your start and distance."))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(OutboundSpacing.screen)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .navigationTitle(String(localized: "record.setup.route", defaultValue: "Route"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel"), action: onClose) } }
+            }
+        }
+        .presentationDetents(browsing ? [.large] : [.medium, .large])
+    }
+
+    private func track(_ choice: String) {
+        Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [
+            .changeType: .string("route_entry"), .selectionType: .string(choice)
+        ])) }
+    }
 }
