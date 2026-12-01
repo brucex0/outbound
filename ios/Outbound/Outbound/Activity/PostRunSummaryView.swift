@@ -194,7 +194,7 @@ struct PostRunSummaryView: View {
                 indoorWorkoutDetails
             } else {
                 Text(String(localized: "summary.workout_details", defaultValue: "Workout details"))
-                    .outboundTextStyle(.sectionHeading).frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, OutboundSpacing.screen).padding(.top, OutboundSpacing.screen)
                 statsSection
             }
@@ -361,12 +361,18 @@ struct PostRunSummaryView: View {
 
     private var reflectionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let completedWorkoutContext {
-                CompletedWorkoutTitleView(title: BuiltinWorkoutText.localized(completedWorkoutContext.workoutTitle),
-                                          context: completedWorkoutContext, titleFont: .subheadline.weight(.semibold))
-            } else {
-                Text(reflection.title)
-                    .font(.subheadline.weight(.semibold))
+            HStack(alignment: .top, spacing: OutboundSpacing.compact) {
+                Image(systemName: "figure.run.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                if let completedWorkoutContext {
+                    CompletedWorkoutTitleView(title: BuiltinWorkoutText.localized(completedWorkoutContext.workoutTitle),
+                                              context: completedWorkoutContext, titleFont: .subheadline.weight(.semibold))
+                } else {
+                    Text(reflection.title)
+                        .font(.subheadline.weight(.semibold))
+                }
             }
             Text(reflection.body)
                 .font(.subheadline)

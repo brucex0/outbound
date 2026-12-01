@@ -69,20 +69,6 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                 HStack { title; Spacer(); editActions }
                 VStack(alignment: .leading, spacing: OutboundSpacing.compact / 2) { title; editActions }
             }
-            if type != nil {
-                HStack(spacing: OutboundSpacing.compact / 2) {
-                    Text(String(localized: "indoor.scan.read_photo", defaultValue: "Read from photo")).outboundTextStyle(.body)
-                    Spacer(minLength: 0)
-                    Button { beginEditing(scan: true); retake() } label: {
-                        Image(systemName: "camera").outboundTapTarget()
-                    }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-                        .accessibilityLabel(String(localized: "indoor.scan.take_photo", defaultValue: "Take equipment photo"))
-                    Button { beginEditing(scan: true); showsLibraryPicker = true; track("library_opened") } label: {
-                        Image(systemName: "photo").outboundTapTarget()
-                    }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-                        .accessibilityLabel(String(localized: "indoor.scan.library", defaultValue: "Choose photo"))
-                }
-            }
             totalsCard.padding(.top, OutboundSpacing.standard / 2)
             if let image = scan.image { photoPreview(image).padding(.top, OutboundSpacing.standard / 2) }
         }
@@ -155,11 +141,17 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         }
     }
     private var title: some View {
-        Text(String(localized: "summary.workout_details", defaultValue: "Workout details")).outboundTextStyle(.sectionHeading)
+        Text(String(localized: "summary.workout_details", defaultValue: "Workout details")).font(.title3.weight(.semibold))
     }
     private var editActions: some View {
         HStack(spacing: OutboundSpacing.compact / 2) {
             if isEditing {
+                if type != nil {
+                    Menu { photoSourceActions } label: {
+                        Image(systemName: "camera").outboundTapTarget()
+                    }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
+                        .accessibilityLabel(String(localized: "indoor.scan.photo_actions", defaultValue: "Photo options"))
+                }
                 Button { track("cancelled"); endEditing() } label: {
                     Image(systemName: "xmark").outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
@@ -171,11 +163,29 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                     .accessibilityLabel(String(localized: "indoor.edits.done", defaultValue: "Apply workout detail edits"))
                     .accessibilityIdentifier("indoorTotalsDone")
             } else {
-                Button { beginEditing(scan: false) } label: {
+                Menu {
+                    Button(String(localized: "indoor.edits.manual", defaultValue: "Edit manually"), systemImage: "pencil") {
+                        beginEditing(scan: false)
+                    }
+                    if type != nil { photoSourceActions }
+                } label: {
                     Text(String(localized: "common.edit", defaultValue: "Edit")).outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
+                    .accessibilityLabel(String(localized: "indoor.edits.options", defaultValue: "Edit workout details"))
             }
         }.outboundTextStyle(.compactButton)
+    }
+    @ViewBuilder private var photoSourceActions: some View {
+        Button(String(localized: "indoor.scan.take_photo", defaultValue: "Take photo"), systemImage: "camera") {
+            beginEditing(scan: true); retake()
+        }
+        Button(String(localized: "indoor.scan.library", defaultValue: "Choose photo"), systemImage: "photo") {
+            chooseLibrary()
+        }
+    }
+    private func chooseLibrary() {
+        beginEditing(scan: true)
+        focusedField = nil; showsLibraryPicker = true; track("library_opened")
     }
     private var totalsCard: some View {
         LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize || (isEditing && editor.unit.isEmpty) ? [GridItem(.flexible(), alignment: .topLeading)] : [GridItem(.adaptive(minimum: isEditing ? 160 : 110), spacing: OutboundSpacing.compact / 2, alignment: .topLeading)], alignment: .leading, spacing: OutboundSpacing.standard / 2) {
@@ -317,7 +327,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             .overlay(alignment: .topTrailing) {
                 Menu {
                     Button(String(localized: "indoor.scan.retake", defaultValue: "Retake photo"), systemImage: "camera") { retake() }
-                    Button(String(localized: "indoor.scan.library", defaultValue: "Choose photo"), systemImage: "photo") { showsLibraryPicker = true }
+                    Button(String(localized: "indoor.scan.library", defaultValue: "Choose photo"), systemImage: "photo") { chooseLibrary() }
                 } label: {
                     Image(systemName: "camera.rotate").padding(OutboundSpacing.compact)
                         .background(.regularMaterial, in: Circle()).outboundTapTarget()
