@@ -18,6 +18,8 @@ Open when changing active-run private replies, participant messages, leader broa
 
 ## Backend setup and cleanup
 
+Production rollout is complete; see [backend-deploy.md](backend-deploy.md#live-voice-rollout--2026-11-30) for the exact image, preserved configuration, atomic schema/initializer proof and verification limits. The production initializer has already run once; do not rerun it. The commands below are for a new environment. Production used targeted additive DDL rather than a general schema push.
+
 Apply the current schema before deploying clients:
 
 ```sh
