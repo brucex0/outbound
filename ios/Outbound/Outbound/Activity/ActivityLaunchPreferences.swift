@@ -235,6 +235,19 @@ extension SessionGoalMode {
 // Committed route selection belongs to launch preferences, independently of any
 // workout attachment or planner's highlighted candidate. Geometry stays private.
 extension ActivityLaunchPreferenceStore {
+    static var routeSelectionMode: RouteSelectionMode {
+        get {
+            let owner = ActivityAccountBoundary.current.owner
+            guard owner.hasPrefix("account:") else { return .nearby }
+            return UserDefaults.standard.string(forKey: "route_selection_mode_v1_\(owner)").flatMap(RouteSelectionMode.init(rawValue:)) ?? .nearby
+        }
+        set {
+            let owner = ActivityAccountBoundary.current.owner
+            guard owner.hasPrefix("account:") else { return }
+            UserDefaults.standard.set(newValue.rawValue, forKey: "route_selection_mode_v1_\(owner)")
+        }
+    }
+
     private static func selectedRouteURL(owner: String) -> URL {
         let key = SHA256.hash(data: Data(owner.utf8)).map { String(format: "%02x", $0) }.joined()
         return URL.applicationSupportDirectory.appending(path: "SelectedRoute-v1", directoryHint: .isDirectory).appending(path: key + ".json")

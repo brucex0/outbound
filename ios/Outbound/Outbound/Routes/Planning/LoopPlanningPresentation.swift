@@ -27,7 +27,10 @@ import Foundation
             }
         }
     }
+    @Published var selectedIndex = 0
     private var started = false
+    private var requestsVisible = true
+    private var suspended = false
     init(activity: ActivityType, distanceM: Double?, units: MeasurementUnitSystem, initialSelection: PreparedRoute? = nil,
          location: (any LoopPlanningLocationProvider)? = nil, personalRoutes: @escaping (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] }) {
         attachedRoute = initialSelection
@@ -53,7 +56,11 @@ import Foundation
         sheet = .savedRoutes
     }
     func startIfNeeded() {
-        guard !started else { return }
+        guard requestsVisible, !Task.isCancelled else { return }
+        guard !started else {
+            if suspended { suspended = false; session.resumeRequests() }
+            return
+        }
         started = true
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-OutboundUITestDeferredPlannerLocation") { return }
@@ -61,6 +68,8 @@ import Foundation
         if session.restoredRoute == nil { session.beginInitialLocation() }
         else { session.restoreAlternatives() }
     }
+    func activateRequests() { requestsVisible = true }
+    func suspendRequests() { requestsVisible = false; suspended = true; sheet = nil; session.suspendRequests() }
     func cancel() { session.cancel(); savedDraft.cancel(); sheet = nil }
 }
 

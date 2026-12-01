@@ -12,6 +12,7 @@ struct LoopPlannerHost: View {
     let onSelect: (PreparedRoute) -> Void
     let onSavedSelection: (PreparedRoute?) -> Void
     let onCancel: () -> Void
+    var embedded = false
     var body: some View {
         LoopPlannerScreen(activityFlow: activityFlow, presentation: presentation, session: session, onUse: { candidate, number in
             guard session.canUse(candidate) else { return false }
@@ -33,7 +34,7 @@ struct LoopPlannerHost: View {
                               activityType: $0.activityType, routeShape: $0.routeShape, direction: $0.direction,
                               attribution: $0.attribution, preservesWorkoutContext: true, quality: $0.quality, provenance: $0.provenance, elevationGainM: $0.elevationGainM, elevationLossM: $0.elevationLossM, plannerTargetDistanceM: $0.plannerTargetDistanceM)
             })
-        }, onCancel: onCancel)
+        }, onCancel: onCancel, embedded: embedded)
     }
 }
 
@@ -73,7 +74,10 @@ private struct LoopPlannerScreen: View {
     @ObservedObject var session: LoopPlanningSession
     @State private var summaryHeights: [String: CGFloat] = [:]
     @State private var shapeDraft = "loop"
-    @State private var selectedIndex = 0
+    private var selectedIndex: Int {
+        get { presentation.selectedIndex }
+        nonmutating set { presentation.selectedIndex = newValue }
+    }
     @State private var viewportHeight = 600.0
     @State private var camera: MapCameraPosition = .automatic
     @GestureState private var startDragActive = false
@@ -96,9 +100,11 @@ private struct LoopPlannerScreen: View {
     let onUse: (LoopPlanningCandidate, Int) -> Bool
     let onSavedSelection: (PreparedRoute?) -> Void
     let onCancel: () -> Void
+    let embedded: Bool
     init(activityFlow: ActivityFlowStore, presentation: LoopPlanningPresentation, session: LoopPlanningSession,
          onUse: @escaping (LoopPlanningCandidate, Int) -> Bool,
-         onSavedSelection: @escaping (PreparedRoute?) -> Void, onCancel: @escaping () -> Void) {
+         onSavedSelection: @escaping (PreparedRoute?) -> Void, onCancel: @escaping () -> Void, embedded: Bool) {
+        self.embedded = embedded
         self.activityFlow = activityFlow
         self.presentation = presentation; self.session = session
         self.onUse = onUse; self.onSavedSelection = onSavedSelection; self.onCancel = onCancel
@@ -107,7 +113,12 @@ private struct LoopPlannerScreen: View {
         }
     }
     var body: some View {
-        NavigationStack {
+        Group {
+            if embedded { plannerContent }
+            else { NavigationStack { plannerContent } }
+        }
+    }
+    private var plannerMapContent: some View {
             map
                 .safeAreaInset(edge: .top) { mapControls }
                 .safeAreaInset(edge: .bottom) { comparison }
@@ -124,12 +135,12 @@ private struct LoopPlannerScreen: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .navigationTitle(String(localized: "route.planner.title", defaultValue: "Find a route"))
+                .navigationTitle(embedded ? String(localized: "record.setup.route", defaultValue: "Route") : String(localized: "route.planner.title", defaultValue: "Find a route"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    if !embedded { ToolbarItem(placement: .topBarLeading) {
                         Button(String(localized: "Back")) { presentation.cancel(); onCancel() }
-                    }
+                    } }
                 }
                 .overlay(alignment: .top) { if let toast = session.toast { RouteToast(message: toast) } }
                 .sheet(item: $presentation.sheet) { sheet in
@@ -145,6 +156,9 @@ private struct LoopPlannerScreen: View {
                 }
                 .onChange(of: session.start) { _, _ in needsInputFit = true; fitCandidates() }
                 .onChange(of: session.distanceM) { _, _ in needsInputFit = true }
+    }
+    private var instrumentedPlannerContent: some View {
+        plannerMapContent
                 .onChange(of: session.generation) { _, generation in
                     guard let generation else { return }
                     Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [
@@ -180,6 +194,9 @@ private struct LoopPlannerScreen: View {
                     guard let event else { return }
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_hybrid"), .result: .string(event.result)])) }
                 }
+    }
+    private var plannerContent: some View {
+        instrumentedPlannerContent
                 .onChange(of: session.candidates.map(\.points)) { _, _ in
                     selectedIndex = 0
                     if needsInputFit && !session.busy { fitCandidates() }
@@ -201,19 +218,7 @@ private struct LoopPlannerScreen: View {
                     requestDeferredFixtureLocationIfNeeded()
                 }
 #endif
-                .task {
-                    presentation.startIfNeeded()
-                    if !session.candidates.isEmpty {
-                        fitCandidates()
-                        await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_selection"), .result: .string("restored")]))
-                        if session.restoredRoute?.plannerTargetDistanceM != nil {
-                            await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_selection"), .result: .string("distance_restored")]))
-                        }
-                    }
-                    await analytics?.track(.init(.featureExposed, properties: [
-                        .feature: .string("loop_planner"), .result: .string("compact_comparison")]))
-                }
-        }
+                .task { await startPresentation() }
 #if DEBUG
         .background {
             if ProcessInfo.processInfo.arguments.contains("-OutboundDebugPlannerFrameProbe") {
@@ -221,6 +226,18 @@ private struct LoopPlannerScreen: View {
             }
         }
 #endif
+    }
+    private func startPresentation() async {
+        presentation.startIfNeeded()
+        if !session.candidates.isEmpty {
+            fitCandidates()
+            await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_selection"), .result: .string("restored")]))
+            if session.restoredRoute?.plannerTargetDistanceM != nil {
+                await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_selection"), .result: .string("distance_restored")]))
+            }
+        }
+        await analytics?.track(.init(.featureExposed, properties: [
+            .feature: .string("loop_planner"), .result: .string("compact_comparison")]))
     }
 #if DEBUG && targetEnvironment(simulator)
     private func requestDeferredFixtureLocationIfNeeded() {
@@ -334,7 +351,7 @@ private struct LoopPlannerScreen: View {
                         HStack { moreRoutesButton; Spacer(minLength: 0); highlightedUseButton }
                     }
                 }
-                TabView(selection: $selectedIndex) {
+                TabView(selection: $presentation.selectedIndex) {
                     ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
                         ScrollView(.vertical) {
                             candidateSummary(candidate, number: index + 1)

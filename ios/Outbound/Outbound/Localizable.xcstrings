@@ -8,10 +8,25 @@
     "indoor.metric.elevation": {"comment": "Indoor workout detail editing. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Elevation gain"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "累计爬升"}}}},
     "summary.workout_details": {"comment": "Activity review workout details. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Workout details"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "运动详情"}}}},
     "indoor.scan.take_photo": {"comment": "Activity review workout details. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Take photo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "拍照"}}}},
+    "route.mode.generate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Generate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "生成"
+          }
+        }
+      }
+    },
     "route.entry.browse" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Browse routes"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "浏览路线"}}}},
-    "route.entry.browse_description" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Explore nearby routes or choose from Saved."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "探索附近路线，或从已保存中选择。"}}}},
     "route.entry.generate" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Generate a route"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "生成路线"}}}},
-    "route.entry.generate_description" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Create a route for your start and distance."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "根据起点和距离创建路线。"}}}},
     "route.discovery.nearby" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Nearby"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "附近"}}}},
     "route.discovery.saved" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Saved"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已保存"}}}},
     "route.discovery.empty" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Search for a location, enable location access, import a route, or generate one."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "搜索地点、开启定位、导入路线，或生成一条新路线。"}}}},

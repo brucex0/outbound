@@ -728,7 +728,7 @@ extension ActivityFlowCoordinator {
         self.trackFeatureExposure("routes")
         let draft = CommunityRouteSelectionDraft(initialSelection: setup.plannedIntent?.preparedRoute, presenter: routePlannerPresenter)
         setup.routeSelectionDraft = draft
-        draft.openRouteChooser(activity: setup.plannedIntent?.resolvedActivityType ?? .running,
+        draft.openRouteSelection(activity: setup.plannedIntent?.resolvedActivityType ?? .running,
                           distanceM: setup.currentActivityGoal.targetDistanceMeters,
                           preferences: dependencies.measurementPreferences, store: dependencies.communityRouteStore,
                           authStore: dependencies.authStore, analytics: analyticsManager,

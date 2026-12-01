@@ -5,7 +5,7 @@ import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum CommunityRouteLibraryMode { case discover, mine }
+enum CommunityRouteLibraryMode: Equatable { case discover, mine }
 
 struct CommunityRouteLibraryView: View {
 #if DEBUG
@@ -40,7 +40,9 @@ struct CommunityRouteLibraryView: View {
     let mode: CommunityRouteLibraryMode
     private let onSelect: ((PreparedRoute?) -> Void)?
     private let onClose: (() -> Void)?
-    private let embedded: Bool
+    private var embedded: Bool
+    private var unifiedLibraryMode: CommunityRouteLibraryMode?
+    private var onGenerate: (() -> Void)?
     private let importRequestID: Int
 
     init(
@@ -81,6 +83,13 @@ struct CommunityRouteLibraryView: View {
 
     func savedRoutesOnly() -> Self { var copy = self; copy.allowsPlanner = false; copy._myRoutesOnly = State(initialValue: true); return copy }
 
+    func unifiedMode(_ mode: CommunityRouteLibraryMode, onGenerate: @escaping () -> Void) -> Self {
+        var copy = self
+        copy.embedded = true; copy.unifiedLibraryMode = mode; copy.onGenerate = onGenerate
+        copy._myRoutesOnly = State(initialValue: mode == .mine)
+        return copy
+    }
+
     private var routes: [CommunityRoute] {
         let storedRoutes = myRoutesOnly ? store.mine : store.discovered
         if myRoutesOnly {
@@ -109,13 +118,13 @@ struct CommunityRouteLibraryView: View {
             }
 #endif
             Section {
-                Picker(String(localized: "route.library.title.explore", defaultValue: "Explore Routes"), selection: Binding(
+                if unifiedLibraryMode == nil { Picker(String(localized: "route.library.title.explore", defaultValue: "Explore Routes"), selection: Binding(
                     get: { myRoutesOnly }, set: { setMyRoutesOnly($0) }
                 )) {
                     Text(String(localized: "route.discovery.nearby", defaultValue: "Nearby")).tag(false)
                     Text(String(localized: "route.discovery.saved", defaultValue: "Saved")).tag(true)
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.segmented) }
                     HStack(spacing: 6) {
                         TextField(
                             String(localized: "route.library.search.prompt", defaultValue: "Route or location"),
@@ -167,6 +176,7 @@ struct CommunityRouteLibraryView: View {
                     }
                     .buttonStyle(RouteLibraryActionButtonStyle())
                     if allowsPlanner { Button {
+                        if let onGenerate { onGenerate(); return }
                         selectionDraft.openPlanner(activity: plannerActivity, distanceM: plannerDistanceM, preferences: measurementPreferences, store: store, authStore: authStore, analytics: analyticsManager) { route in
                             if let onSelect { if let route { selectionDraft.chooseImportedRoute(route) }; onSelect(route) }
                             else if let route { store.launch(route) }
@@ -237,7 +247,7 @@ struct CommunityRouteLibraryView: View {
         }
         .navigationTitle(
             embedded
-                ? ""
+                ? (unifiedLibraryMode == nil ? "" : String(localized: "record.setup.route", defaultValue: "Route"))
                 : (onSelect == nil
                 ? (myRoutesOnly
                     ? String(localized: "library.my_routes", defaultValue: "My Routes")
@@ -246,11 +256,19 @@ struct CommunityRouteLibraryView: View {
         )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if onSelect != nil {
+            if onSelect != nil && !embedded {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "route.library.action.close", defaultValue: "Close")) { closeSelection() }
                 }
             }
+        }
+        .onChange(of: unifiedLibraryMode) { _, mode in
+            guard let mode else { return }
+            setMyRoutesOnly(mode == .mine, track: false)
+        }
+        .onDisappear {
+            // A preview may cover this view, but it must not keep finding location.
+            discoveryTask?.cancel(); locator.cancel()
         }
         .onChange(of: importRequestID) { _, _ in
             importsFile = true
@@ -259,11 +277,19 @@ struct CommunityRouteLibraryView: View {
 #if DEBUG
             stabilityDiagnostics.record("appeared selected=\(selectedRoute != nil) preparing=\(preparingRouteID != nil)")
 #endif
-            guard !hasLoadedInitialRoutes else { return }
+            if hasLoadedInitialRoutes {
+                // A preview may have interrupted an initial request. Resume that
+                // same intent on Back without resetting a submitted search.
+                if !myRoutesOnly && !discoveryReady {
+                    if !committedDiscoveryQuery.isEmpty { submitSearch() }
+                    else if nearbyActive { locator.requestLocation(); if let location = locator.location { refreshNearby(location) } }
+                }
+                return
+            }
             hasLoadedInitialRoutes = true
             if myRoutesOnly {
                 guard store.beginAutomaticMineLoadIfNeeded() else { return }
-                Task { await store.refreshMine() }
+                discoveryTask = Task { _ = await store.refreshMine() }
             } else {
                 resetDiscovery()
             }
@@ -437,16 +463,16 @@ struct CommunityRouteLibraryView: View {
         }
     }
 
-    private func setMyRoutesOnly(_ enabled: Bool) {
+    private func setMyRoutesOnly(_ enabled: Bool, track: Bool = true) {
         guard myRoutesOnly != enabled else { return }
         myRoutesOnly = enabled
         query = ""
         discoveryTask?.cancel()
-        Task { await analyticsManager?.track(.init(.activityConfigurationChanged, properties: [
+        if track { Task { await analyticsManager?.track(.init(.activityConfigurationChanged, properties: [
             .changeType: .string("route_library_tab"), .selectionType: .string(enabled ? "saved" : "nearby")
-        ])) }
+        ])) } }
         if enabled {
-            nearbyActive = false
+            nearbyActive = false; locator.cancel()
             discoveryTask = Task { _ = await store.refreshMine() }
         } else { resetDiscovery() }
     }
@@ -1039,8 +1065,11 @@ struct RouteToast: View { let message: String; var body: some View { Label(messa
 final class RouteDiscoveryLocator: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var location: CLLocation?
     private let manager = CLLocationManager()
+    private var requesting = false
+    func cancel() { requesting = false; manager.stopUpdatingLocation() }
     override init() { super.init(); manager.delegate = self; manager.desiredAccuracy = kCLLocationAccuracyKilometer }
     func requestLocation() {
+        requesting = true
         switch manager.authorizationStatus {
         case .notDetermined: manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways: manager.requestLocation()
@@ -1048,9 +1077,9 @@ final class RouteDiscoveryLocator: NSObject, ObservableObject, CLLocationManager
         }
     }
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways { manager.requestLocation() }
+        if requesting && (manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways) { manager.requestLocation() }
     }
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) { location = locations.last }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) { guard requesting else { return }; requesting = false; location = locations.last }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard (error as? CLError)?.code != .denied else { return }
         Logger(subsystem: "com.plainstride.outbound", category: "Routes").warning("route_discovery_location failed code=\((error as NSError).code)")

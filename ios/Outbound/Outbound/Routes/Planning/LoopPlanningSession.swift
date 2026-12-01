@@ -54,6 +54,7 @@ import Foundation
     private var submittedQuery: String?
     private var recommendationRevision = UUID()
     private var task: Task<Void, Never>?
+    private var retainedCandidatesUsable = false
     private var placeTask: Task<Void, Never>?
     private var recommendationTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
@@ -81,13 +82,37 @@ import Foundation
         self.placeSearch = placeSearch; self.location = location; self.isCurrentAccount = isCurrentAccount
         start = location.cachedLocation()
         distanceText = distanceM.map { String(format: "%.1f", units.distanceValue(meters: $0)) } ?? (units == .metric ? "5" : "3")
+        loadCapabilities()
+    }
+    private var capabilitiesLoaded = false
+    private func loadCapabilities() {
         capabilitiesTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, current, !Task.isCancelled else { return }
             let enabled = await repository.hybridEnabled()
+            guard current, !Task.isCancelled else { return }
             let enriched = await repository.enrichmentEnabled()
-            guard current, !Task.isCancelled else { return }; hybridEnabled = enabled; enrichmentEnabled = enriched
+            guard current, !Task.isCancelled else { return }; hybridEnabled = enabled; enrichmentEnabled = enriched; capabilitiesLoaded = true
             hybridEvent = .init(result: enriched ? "enrichment_enabled" : "provider_only")
         }
+    }
+    /// Suspend visible work without invalidating the intent or usable previews.
+    func suspendRequests() {
+        // Cancellation restores the valid comparison retained by More. Its
+        // normal busy/Use behavior stays unchanged while the request is active.
+        if retainedCandidatesUsable && !candidates.isEmpty { resultsCurrent = true }
+        retainedCandidatesUsable = false
+        revision = UUID(); task?.cancel(); task = nil
+        capabilitiesTask?.cancel(); nearbyTask?.cancel(); recommendationTask?.cancel()
+        recommendationRevision = UUID(); stopLocation(); clearSearch()
+        busy = false; loadingTrails = false; choosingStart = false
+    }
+    func resumeRequests() {
+        guard current else { return }
+        if !capabilitiesLoaded { loadCapabilities() }
+        if comparisonRestorationPending { restoreAlternatives(); return }
+        if restoredRoute != nil || resultsCurrent { return }
+        if start != nil { generate(reuseExisting: true) }
+        else if !locationUnavailable { beginInitialLocation() }
     }
     var current: Bool { active && isCurrentAccount() }
     var supported: Bool { [.running, .walking, .hiking].contains(activity) }
@@ -101,11 +126,12 @@ import Foundation
         guard let value = Double(text.replacingOccurrences(of: ",", with: ".")), value.isFinite, (1000...50000).contains(units.distanceMeters(from: value)) else { return nil }
         return units.distanceMeters(from: value)
     }
-    var canGenerate: Bool { current && supported && start != nil && distanceM != nil && !busy && !locating && !choosingStart && !locationUnavailable }
+    var canGenerate: Bool { current && supported && start != nil && distanceM != nil && !busy && !locating && !choosingStart && !locationUnavailable && !comparisonRestorationPending }
     func invalidate(clearCandidates: Bool = true) {
+        retainedCandidatesUsable = false
         if clearCandidates { candidates = []; nextPageToken = nil; continuationExhausted = false }
         nearbyTask?.cancel(); nearbyTrails = []; loadingTrails = false
-        restoredRoute = nil; revision = UUID(); task?.cancel(); task = nil
+        restoredRoute = nil; comparisonRestorationPending = false; revision = UUID(); task?.cancel(); task = nil
         resultsCurrent = false; busy = false; searched = false; generationUnavailable = false; rateLimited = false
     }
     func canUse(_ candidate: LoopPlanningCandidate) -> Bool {
@@ -204,7 +230,11 @@ import Foundation
         // Same-intent More keeps its preview; a changed exact target or restored
         // attachment must not retain geometry outside the current request.
         candidates = candidates.filter { LoopPlanningRanking.matchesIntent($0, request: request) }
+        // A same-intent refresh may be interrupted by a mode change. Retain
+        // readiness only for previously usable geometry that still matches it.
+        let retainsUsableCandidates = resultsCurrent && !candidates.isEmpty
         invalidate(clearCandidates: false); let token = revision; busy = true
+        retainedCandidatesUsable = retainsUsableCandidates
         task = Task { [weak self] in
             guard let self else { return }
             var entries = recentResults
@@ -316,6 +346,7 @@ import Foundation
         }
     }
     private(set) var restoredRoute: PreparedRoute?
+    private var comparisonRestorationPending = false
     func restoreSelection(_ route: PreparedRoute) {
         guard current, route.isUsableForGuidance, let first = route.directedPoints.first else { return }
         if let target = route.plannerTargetDistanceM, target.isFinite, (1000...50000).contains(target) {
@@ -333,11 +364,12 @@ import Foundation
                             deviationFraction: 0, requestedStart: origin, snappedStart: origin,
                             attribution: route.attribution ?? "", source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM, quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: true)]
         resultsCurrent = true
+        comparisonRestorationPending = cache != nil && route.source == .generated
     }
     /// Restore the comparison from the selected route's original private intent.
     /// This reads only: reopening never generates, adopts, or extends cache expiry.
     func restoreAlternatives() {
-        guard current, let cache, let selected = restoredRoute, selected.source == .generated else { return }
+        guard current, comparisonRestorationPending, !busy, let cache, let selected = restoredRoute, selected.source == .generated else { return }
         let token = revision
         busy = true
         task = Task { [weak self] in
@@ -348,7 +380,10 @@ import Foundation
             do {
                 let saved = try await cache.load(account: account)
                 guard current, revision == token, !Task.isCancelled else { return }
-                defer { busy = false }
+                // A completed read (including an expired/missing context) is
+                // settled; suspension before this point keeps it resumable.
+                comparisonRestorationPending = false
+                defer { busy = false; task = nil }
                 guard let entry = saved.entries.reversed().first(where: {
                     $0.route.id == selected.id && $0.fresh(at: Date()) && $0.valid
                         && $0.policyVersion == "hybrid-repetition-utility-v5"
@@ -380,7 +415,7 @@ import Foundation
                 comparisonRestoreEvent = .init(result: candidates.count > 1 ? "alternatives_restored" : "selected_only")
             } catch {
                 guard current, revision == token, !Task.isCancelled, !(error is CancellationError) else { return }
-                busy = false; cacheEvent = .init(result: "error")
+                busy = false; comparisonRestorationPending = false; task = nil; cacheEvent = .init(result: "error")
                 ActivityDiagnosticLog.error(.sync, "route_cache_restore_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
             }
         }
