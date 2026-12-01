@@ -44,9 +44,13 @@ final class ActivitySessionController: ObservableObject {
     }
 
     func prepare(intent: SessionIntent?) {
-        // Clearing the completed intent can notify RecordView after a save and
-        // must not replace the post-save screen with the setup surface.
-        if case .postSave = phase { return }
+        // Setup notifications can arrive after recovery has entered review, or
+        // while a save completes. Only explicit completion/discard may leave
+        // those phases; a delayed intent change must not hide the pending work.
+        switch phase {
+        case .review, .saving, .postSave: return
+        default: break
+        }
         preparedIntent = intent
         if !phase.isLive { phase = .setup }
     }

@@ -62,6 +62,23 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(fixture.requestCount("GET /live/group-runs/ui-recovery-live"), 2)
         app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["ClosePostRunSummaryButton"].waitForExistence(timeout: 5))
+        // Awaiting-save recovery restores the issued workout snapshot, which
+        // changes plannedIntent after review was entered. Its delayed onChange
+        // must not turn the phase back into setup and hide this pending review.
+        for restart in 1...2 {
+            app.terminate()
+            app.launch()
+            dismissFixturePermissionAlerts(app)
+            let closeReview = app.buttons["ClosePostRunSummaryButton"]
+            XCTAssertTrue(closeReview.waitForExistence(timeout: 20), "Finished restart \(restart): \(app.debugDescription)")
+            XCTAssertTrue(closeReview.isHittable)
+            XCTAssertFalse(app.buttons["tab.start"].isHittable, "Pending review must own the visible surface")
+            XCTAssertFalse(app.buttons["Resume activity"].exists)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Awaiting-save review restart \(restart)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
         discardReview(app)
         // A second coordinator must not leave a recoverable copy after finishing.
         app.terminate()
@@ -70,6 +87,13 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertFalse(app.buttons["Resume activity"].exists)
         XCTAssertFalse(app.buttons["Finish activity"].exists)
+        selectLaunchSport("run", in: app)
+        let nextStart = app.buttons["tab.start"]
+        nextStart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.activeRecordingControl("Pause activity").waitForExistence(timeout: 20), app.debugDescription)
+        app.activeRecordingControl("Finish activity").tap()
+        XCTAssertTrue(app.buttons["ClosePostRunSummaryButton"].waitForExistence(timeout: 10))
+        discardReview(app)
     }
 
     @MainActor
