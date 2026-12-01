@@ -630,7 +630,7 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 ### Active-run voice messages
 
 - iOS `live_voice_message` uses categorical `result` (`sent|failed|played|acknowledged|leader_changed`), `selection_type` (`private|broadcast`) and `source_type` (`inline`). Android emits the same event/categories through its typed analytics boundary.
-- Original cheers retain their existing send/play/acknowledge events. Private replies and participant messages use the new message event; broadcast receipts remain per recipient in authenticated product state.
+- Invited cheer sends retain `live_voice_cheer_sent` even through the new private-send path; legacy original-clip playback and heart actions retain `live_voice_cheer_played`/`live_voice_cheer_acknowledged` with their existing categorical properties. Private replies and participant messages use the new message event; broadcast receipts remain per recipient in authenticated product state.
 - No audio, transcript, name, message/room/event/account identifiers, recipient lists, location, or free-form errors enter analytics.
 ### Indoor equipment totals (iOS)
 

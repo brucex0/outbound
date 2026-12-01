@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "voice.microphone_ready" : {"comment": "Microphone permission granted; a fresh press is required. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Microphone is ready. Hold again to record."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "麦克风已就绪，请再次按住录音。"}}}},
     "voice.permission_pending" : {"comment": "Inline live voice controls. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Waiting for microphone permission"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在等待麦克风权限"}}}},
     "voice.sending" : {"comment": "Inline live voice controls. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sending voice message"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在发送语音消息"}}}},
     "voice.heart" : {"comment": "Inline live voice controls. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send a heart"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "发送爱心"}}}},
