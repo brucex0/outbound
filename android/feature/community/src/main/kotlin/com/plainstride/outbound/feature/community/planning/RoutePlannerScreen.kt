@@ -70,7 +70,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
 @Composable fun RoutePlannerScreen(
     accountId: String, initialActivity: PlannerActivity, initialDistanceM: Double?, unitSystem: MeasurementUnitSystem,
     onAccepted: (AcceptedPlannerRoute) -> Unit, onCancel: () -> Unit, initialAccepted: AcceptedPlannerRoute? = null,
-    onSavedSelection: ((com.plainstride.outbound.feature.community.CommunityRoute?, Boolean) -> Unit)? = null, viewModel: RoutePlannerViewModel = hiltViewModel(),
+    onSavedSelection: ((com.plainstride.outbound.feature.community.CommunityRoute?, Boolean) -> Unit)? = null, embedded: Boolean = false, viewModel: RoutePlannerViewModel = hiltViewModel(),
 ) {
     androidx.compose.runtime.key(routePlannerProcess, accountId) {
     val metric = unitSystem == MeasurementUnitSystem.metric
@@ -104,9 +104,10 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) session.locate()
         else permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
     }
-    LaunchedEffect(session) { if (state.start == null) myLocation() }
-    LaunchedEffect(state.start, state.targetDistanceM, state.waypoints, state.lessClimbing, state.shape, state.capabilitiesReady) {
-        if (state.start != null && state.targetDistanceM != null && state.capabilitiesReady && !state.explicitPreview && !state.locating) session.generate(reuseExisting = true)
+    DisposableEffect(session) { onDispose { session.suspendRequests() } }
+    LaunchedEffect(session) { if (session.resumeRequests()) myLocation() }
+    LaunchedEffect(state.start, state.targetDistanceM, state.waypoints, state.lessClimbing, state.shape, state.capabilitiesReady, state.locating) {
+        if (state.start != null && state.targetDistanceM != null && state.capabilitiesReady) session.generateAutomatically()
     }
     LaunchedEffect(state.message) {
         state.message?.let { message ->
@@ -161,14 +162,14 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val summaryMaxHeight = maxOf(80.dp, maxHeight * .28f)
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
             Row(Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
-                IconButton(onClick = ::cancel, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
+                if (!embedded) IconButton(onClick = ::cancel, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
                 FlowRow(
                     Modifier.weight(1f),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
+                    if (!embedded) Text(
                         stringResource(R.string.planner_header_title),
                         Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically),
                         style = MaterialTheme.typography.titleLarge,

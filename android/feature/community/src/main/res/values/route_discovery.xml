@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="route_entry_browse">Browse routes</string>
-    <string name="route_entry_browse_description">Explore nearby routes or choose from Saved.</string>
     <string name="route_entry_generate">Generate a route</string>
-    <string name="route_entry_generate_description">Create a route for your start and distance.</string>
     <string name="route_discovery_saved">Saved</string>
     <string name="route_discovery_empty">Search for a location, enable location access, import a route, or generate one.</string>
     <string name="route_discovery_load_failed">Routes could not be refreshed. Try again, search for a location, or choose Saved.</string>

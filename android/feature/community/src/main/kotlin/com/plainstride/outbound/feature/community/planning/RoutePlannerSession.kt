@@ -34,9 +34,15 @@ class RoutePlannerSession(
     val state: StateFlow<PlannerState> = mutable.asStateFlow()
     private val accountCurrent = services.accountGuard(accountId)
     private var active = true
+    private var visible = true
+    private var locationAttempted = false
+    private var capabilitiesJob: Job? = null
+    private var placesJob: Job? = null
+    private var trailsJob: Job? = null
     val current get() = active && accountCurrent()
     private var revision = 0L
     private var job: Job? = null
+    private var retainedCandidatesUsable = false
     private var searchJob: Job? = null
     private var searchRevision = 0L
     private var seed = kotlin.random.Random.nextInt(1, 1000000)
@@ -44,23 +50,26 @@ class RoutePlannerSession(
         services.event("opened", activity)
         if (restored != null) services.event("restored", activity, restored.source)
         if (restoredTarget != null) services.event("distance_restored", activity)
+        loadCapabilities()
+    }
+    private fun loadCapabilities() {
         val restoreRevision = revision
-        scope.launch {
+        capabilitiesJob = scope.launch {
             try {
                 val hybrid = services.hybridEnabled(accountId)
                 val enriched = services.enrichmentEnabled(accountId)
-                if (current) {
+                if (current && visible) {
                     if (restoredCanonical?.source == PlannerSource.GENERATED && valid(restoreRevision)) {
                         restoreSuggestions(restoreRevision, hybrid, enriched)
                     }
-                    if (!current) return@launch
+                    if (!current || !visible) return@launch
                     mutable.value = state.value.copy(hybridEnabled = hybrid, enrichmentEnabled = enriched, capabilitiesReady = true)
-                    services.event(if (enriched) "enrichment_enabled" else "provider_only", activity)
+                    services.event(if (enriched) "enrichment_enabled" else "provider_only", state.value.activity)
                 }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 diagnostic("capabilities", error)
-                if (current) mutable.value = state.value.copy(capabilitiesReady = true)
+                if (current && visible) mutable.value = state.value.copy(capabilitiesReady = true)
             }
         }
     }
@@ -92,8 +101,8 @@ class RoutePlannerSession(
             if (valid(token)) { event("cache_error"); event("selected_only") }
         }
     }
-    private fun invalidate(): Long { job?.cancel(); return ++revision }
-    private fun valid(value: Long) = current && value == revision
+    private fun invalidate(): Long { job?.cancel(); retainedCandidatesUsable = false; return ++revision }
+    private fun valid(value: Long) = current && visible && value == revision
     private fun diagnostic(operation: String, error: Exception) { Log.w("PlainstridePlanner", "$operation failed type=${error.javaClass.simpleName}") }
     fun event(result: String) { services.event(result, state.value.activity) }
     fun edit(
@@ -144,7 +153,7 @@ class RoutePlannerSession(
         startDragActive = false
         mutable.value = state.value.copy(choosingStart = false)
     }
-    fun locationDenied() { mutable.value = state.value.copy(locationUnavailable = true); event("location_unavailable") }
+    fun locationDenied() { if (!current || !visible) return; locationAttempted = true; mutable.value = state.value.copy(locationUnavailable = true); event("location_unavailable") }
     fun beginStartDrag() {
         if (!current || state.value.accepting || startDragActive) return
         beginChoosingStart()
@@ -161,6 +170,8 @@ class RoutePlannerSession(
         else edit(start = PlannerPlace(coordinate))
     }
     fun locate() {
+        if (!current || !visible) return
+        locationAttempted = true
         val token = invalidate()
         mutable.value = state.value.copy(busy = false, locating = true, message = null, locationUnavailable = false)
         job = scope.launch {
@@ -177,7 +188,7 @@ class RoutePlannerSession(
     }
     fun generate(reuseExisting: Boolean = false) {
         val value = state.value
-        if (!current || value.accepting || value.choosingStart || !value.capabilitiesReady || value.activity == PlannerActivity.CYCLING) return
+        if (!current || !visible || value.accepting || value.choosingStart || !value.capabilitiesReady || value.activity == PlannerActivity.CYCLING) return
         if (!reuseExisting && value.hybridEnabled && value.completed && value.continuationExhausted) { event("exhausted"); return }
         val distance = value.targetDistanceM
         if (distance == null || !distance.isFinite() || distance !in 1000.0..50000.0) { mutable.value = value.copy(message = PlannerMessage.INVALID_DISTANCE); return }
@@ -186,6 +197,7 @@ class RoutePlannerSession(
             seed.also { seed = (seed + 1) % 1000001 }, value.shape, value.nextPageToken.takeUnless { reuseExisting }, value.enrichmentEnabled)
         val matching = value.candidates.filter { matchesPlannerIntent(it, request) }
         val token = invalidate()
+        retainedCandidatesUsable = value.resultsCurrent && matching.isNotEmpty()
         mutable.value = value.copy(candidates = matching, selected = value.selected?.takeIf { selected -> matching.any { it.id == selected.id } } ?: matching.firstOrNull(), busy = true, message = null, explicitPreview = false, reverse = false, resultsCurrent = false)
         if (request.pageToken != null) event("continued")
         job = scope.launch {
@@ -229,7 +241,8 @@ class RoutePlannerSession(
     fun loadPlaces() {
         val value = state.value; val start = value.start ?: return; val token = revision
         mutable.value = value.copy(loadingPlaces = true)
-        scope.launch {
+        placesJob?.cancel()
+        placesJob = scope.launch {
             try { val places = services.nearbyPlaces(start.coordinate); if (valid(token)) mutable.value = state.value.copy(nearbyPlaces = places, loadingPlaces = false) }
             catch (error: CancellationException) { throw error }
             catch (error: Exception) { diagnostic("nearby_places", error); if (valid(token)) mutable.value = state.value.copy(loadingPlaces = false, message = PlannerMessage.FAILED) }
@@ -240,7 +253,8 @@ class RoutePlannerSession(
         val token = revision
         mutable.value = value.copy(loadingTrails = true)
         event("trails_opened")
-        scope.launch {
+        trailsJob?.cancel()
+        trailsJob = scope.launch {
             try { val trails = services.nearbyTrails(accountId, start.coordinate, value.activity); if (valid(token)) mutable.value = state.value.copy(nearbyTrails = trails, loadingTrails = false) }
             catch (error: CancellationException) { throw error }
             catch (error: Exception) { diagnostic("nearby_trails", error); if (valid(token)) { mutable.value = state.value.copy(loadingTrails = false, message = PlannerMessage.FAILED); event("trails_failed") } }
@@ -289,6 +303,28 @@ class RoutePlannerSession(
             catch (error: Exception) { diagnostic("accept", error); if (valid(token)) mutable.value = state.value.copy(accepting = false, message = PlannerMessage.SAVE_FAILED) }
         }
     }
-    fun close() { active = false; invalidate(); clearSearch() }
+    /** Visibility is separate from owner lifetime so switching tabs keeps the draft. */
+    fun resumeRequests(): Boolean {
+        if (!current) return false
+        visible = true
+        if (!state.value.capabilitiesReady && capabilitiesJob?.isActive != true) loadCapabilities()
+        return state.value.start == null && !state.value.locationUnavailable && !locationAttempted
+    }
+    fun generateAutomatically() {
+        val value = state.value
+        if (!value.busy && !value.locating && !value.explicitPreview && !value.resultsCurrent && !value.completed) generate(reuseExisting = true)
+    }
+    fun suspendRequests() {
+        visible = false
+        // Restore only a comparison that was usable and still matched the
+        // request before More started; keep normal active-request behavior.
+        val restoreReadiness = retainedCandidatesUsable && state.value.candidates.isNotEmpty()
+        invalidate(); clearSearch(); capabilitiesJob?.cancel(); placesJob?.cancel(); trailsJob?.cancel()
+        if (state.value.locating) locationAttempted = false
+        mutable.value = state.value.copy(busy = false, locating = false, searching = false, accepting = false,
+            resultsCurrent = state.value.resultsCurrent || restoreReadiness,
+            loadingPlaces = false, loadingTrails = false, choosingStart = false)
+    }
+    fun close() { suspendRequests(); active = false }
     fun cancel() { event("cancelled"); close() }
 }

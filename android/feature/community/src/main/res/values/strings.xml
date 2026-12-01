@@ -57,4 +57,6 @@
     <string name="route_library_test_badge">Test</string>
     <string name="route_library_test_badge_accessibility">Test route</string>
     <string name="route_library_title_select">Select Route</string>
+    <string name="route_mode_title">Route</string>
+    <string name="route_mode_generate">Generate</string>
 </resources>

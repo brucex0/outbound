@@ -263,10 +263,27 @@ data class P0IntegrationState(
         analytics.record(AnalyticsEvent("route_library_opened"))
     }
 
-    fun trackRouteEntryChoice(choice: String) {
+    fun routeSelectionMode(): String = accountId?.let { id ->
+        context.getSharedPreferences("route_selection_modes", Context.MODE_PRIVATE).getString(id, "nearby")
+    }?.takeIf { it in setOf("generate", "nearby", "saved") } ?: "nearby"
+
+    fun rememberRouteSelectionMode(mode: String) {
+        if (mode !in setOf("generate", "nearby", "saved")) return
+        val id = accountId ?: return
+        context.getSharedPreferences("route_selection_modes", Context.MODE_PRIVATE).edit().putString(id, mode).apply()
+        trackRouteMode("route_library_tab", mode)
+    }
+
+    fun trackRouteMode(change: String, mode: String) {
+        if (change !in setOf("route_entry", "route_library_tab") || mode !in setOf("generate", "nearby", "saved")) return
         analytics.record(AnalyticsEvent("activity_configuration_changed", mapOf(
-            AnalyticsProperty.ChangeType to "route_entry", AnalyticsProperty.SelectionType to choice,
+            AnalyticsProperty.ChangeType to change, AnalyticsProperty.SelectionType to mode,
         )))
+    }
+
+    fun suspendRouteLibrary() {
+        routeRefreshJob?.cancel()
+        mutable.update { it.copy(routeLibraryLoading = false) }
     }
 
     fun trackTodayRouteSelected(route: CommunityRoute) {

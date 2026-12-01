@@ -3,6 +3,7 @@ import com.plainstride.outbound.core.designsystem.*
 import kotlinx.serialization.json.*
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -48,16 +49,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable fun RouteEntryChooserSheet(onDismiss:()->Unit,onBrowse:()->Unit,onGenerate:()->Unit) {
- ModalBottomSheet(onDismissRequest=onDismiss) {
-  Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-   Text(stringResource(R.string.routes_title),style=MaterialTheme.typography.titleLarge)
-   Button(onBrowse){Text(stringResource(R.string.route_entry_browse))}
-   Text(stringResource(R.string.route_entry_browse_description),style=MaterialTheme.typography.bodyMedium)
-   OutlinedButton(onGenerate){Text(stringResource(R.string.route_entry_generate))}
-   Text(stringResource(R.string.route_entry_generate_description),style=MaterialTheme.typography.bodyMedium)
+/** One route page with substantive content supplied by its existing features. */
+@Composable fun UnifiedRouteScreen(mode:String,onMode:(String)->Unit,onBack:()->Unit,content:@Composable ()->Unit) {
+ Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+  Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+   IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.planner_back))}
+   Text(stringResource(R.string.route_mode_title),style=MaterialTheme.typography.titleLarge)
   }
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   listOf("generate" to R.string.route_mode_generate,"nearby" to R.string.routes_nearby,"saved" to R.string.route_discovery_saved).forEach { (value,label) ->
+    FilterChip(selected=mode==value,onClick={onMode(value)},label={Text(stringResource(label))})
+   }
+  }
+  Box(Modifier.weight(1f)) { content() }
  }
 }
 
@@ -70,9 +74,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  onImportedDelete:()->Unit={}, importRequest:Int=0, searchQuery:String="", selectionMode:Boolean=false,
  initialSelection:CommunityRoute?=null, initialSelectionReverse:Boolean=false,
  onSelectRoute:(CommunityRoute?,Boolean)->Unit={_,_->}, onDismissSelection:()->Unit={}, onFindLoop:(()->Unit)?=null,
- loading:Boolean=false, loadFailed:Boolean=false,
+ loading:Boolean=false, loadFailed:Boolean=false, embeddedSelection:Boolean=false,
 ) {
- SharedCommunityRouteLibrary(accountId,onOpenRoute,library,scope,onScope,onRefresh,onSearch,onImport,routeDetail,routeDetailLoading,onLoadDetail,unitSystem,onImportedDelete,bottomContentPadding,importRequest,searchQuery,selectionMode,initialSelection,initialSelectionReverse,onSelectRoute,onDismissSelection,onFindLoop,loading,loadFailed)
+ SharedCommunityRouteLibrary(accountId,onOpenRoute,library,scope,onScope,onRefresh,onSearch,onImport,routeDetail,routeDetailLoading,onLoadDetail,unitSystem,onImportedDelete,bottomContentPadding,importRequest,searchQuery,selectionMode,initialSelection,initialSelectionReverse,onSelectRoute,onDismissSelection,onFindLoop,loading,loadFailed,embeddedSelection)
 }
 
 @Composable
@@ -93,7 +97,7 @@ private fun SharedCommunityRouteLibrary(
  importRequest:Int,
  searchQuery:String, selectionMode:Boolean, initialSelection:CommunityRoute?, initialSelectionReverse:Boolean,
  onSelectRoute:(CommunityRoute?,Boolean)->Unit, onDismissSelection:()->Unit, onFindLoop:(()->Unit)?,
- loading:Boolean, loadFailed:Boolean,
+ loading:Boolean, loadFailed:Boolean, embeddedSelection:Boolean,
 ) {
  BackHandler(enabled=selectionMode,onBack=onDismissSelection)
  val context=LocalContext.current
@@ -139,11 +143,11 @@ private fun SharedCommunityRouteLibrary(
    }
   }
   item {
-   if(selectionMode) Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+   if(selectionMode && !embeddedSelection) Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
     androidx.compose.material3.IconButton(onClick=onDismissSelection){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.routes_close))}
     Text(stringResource(R.string.route_library_title_select),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
    }
-   Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   if(!embeddedSelection) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     FilterChip(selected=scope!=RouteScope.MINE,onClick={navigationViewModel.trackLibraryTab("nearby");query="";submittedQuery=false;onScope(RouteScope.NEARBY)},label={Text(stringResource(R.string.routes_nearby))})
     FilterChip(selected=scope==RouteScope.MINE,onClick={navigationViewModel.trackLibraryTab("saved");query="";submittedQuery=false;onScope(RouteScope.MINE)},label={Text(stringResource(R.string.route_discovery_saved))})
    }

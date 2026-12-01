@@ -12,7 +12,7 @@
     <string name="routes_location_body">允许使用大致位置以搜索附近区域。Plainstride 会先对坐标取整，且不会公开你的位置。</string>
     <string name="routes_location_title">查找附近路线</string>
     <string name="routes_mine">&amp;#x6211;&amp;#x7684;&amp;#x8DEF;&amp;#x7EBF;</string>
-    <string name="routes_nearby">&amp;#x9644;&amp;#x8FD1;</string>
+    <string name="routes_nearby">附近</string>
     <string name="routes_offline">&amp;#x6B63;&amp;#x5728;&amp;#x663E;&amp;#x793A;&amp;#x5DF2;&amp;#x4FDD;&amp;#x5B58;&amp;#x8DEF;&amp;#x7EBF;</string>
     <string name="routes_refresh">&amp;#x5237;&amp;#x65B0;&amp;#x8DEF;&amp;#x7EBF;</string>
     <string name="routes_reverse">&amp;#x53CD;&amp;#x5411;&amp;#x8DDF;&amp;#x968F;</string>
@@ -57,4 +57,6 @@
     <string name="route_library_test_badge">测试</string>
     <string name="route_library_test_badge_accessibility">测试路线</string>
     <string name="route_library_title_select">选择路线</string>
+    <string name="route_mode_title">路线</string>
+    <string name="route_mode_generate">生成</string>
 </resources>

@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="route_entry_browse">浏览路线</string>
-    <string name="route_entry_browse_description">探索附近路线，或从已保存中选择。</string>
     <string name="route_entry_generate">生成路线</string>
-    <string name="route_entry_generate_description">根据起点和距离创建路线。</string>
     <string name="route_discovery_saved">已保存</string>
     <string name="route_discovery_empty">搜索地点、开启定位、导入路线，或生成一条新路线。</string>
     <string name="route_discovery_load_failed">无法刷新路线。请重试、搜索地点，或查看已保存路线。</string>
