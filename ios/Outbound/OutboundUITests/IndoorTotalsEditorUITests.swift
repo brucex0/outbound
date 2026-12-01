@@ -17,7 +17,7 @@ final class IndoorTotalsEditorUITests: XCTestCase {
     @MainActor
     func testUntouchedTotalsAndDisplayUnitKeepCanonicalDraft() {
         let app = launch("manual")
-        let use = app.buttons["Use totals"]
+        let use = app.buttons["indoorTotalsDone"]
         XCTAssertTrue(use.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(app.textFields["Workout time"].value as? String, "30:00")
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "km")).firstMatch.tap()
@@ -37,12 +37,12 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         let confirm = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Confirm unit")).firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(app.textFields["Distance"].value as? String, "6.25")
-        XCTAssertFalse(app.buttons["Use totals"].isEnabled)
+        XCTAssertFalse(app.buttons["indoorTotalsDone"].isEnabled)
         capture("unknown-unit-blocks-confirmation")
         confirm.tap()
         app.buttons["km"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Use totals"].isEnabled)
-        app.buttons["Use totals"].tap()
+        XCTAssertTrue(app.buttons["indoorTotalsDone"].isEnabled)
+        app.buttons["indoorTotalsDone"].tap()
         assertCorrection("Distance:", value: 6250, source: "onDeviceScan", in: app)
         assertCorrection("Time:", value: 1930, source: "onDeviceScan", in: app)
         capture("confirmed-unit-applies-scan-provenance")
@@ -57,7 +57,7 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         distance.tap()
         distance.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "7")
         capture("keyboard-during-reading")
-        app.buttons["Done"].firstMatch.tap()
+        app.scrollViews.firstMatch.swipeUp()
         let populated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             app.textFields["Calories (kcal)"].value as? String == "321"
         }, object: nil)
@@ -65,7 +65,7 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         XCTAssertEqual(distance.value as? String, "7")
         XCTAssertEqual(app.textFields["Workout time"].value as? String, "32:10")
         capture("typing-preserved-after-extraction")
-        app.buttons["Use totals"].tap()
+        app.buttons["indoorTotalsDone"].tap()
         assertCorrection("Distance:", value: 7000, source: "manual", in: app)
         assertCorrection("Calories:", value: 321, source: "onDeviceScan", in: app)
     }
@@ -89,7 +89,7 @@ final class IndoorTotalsEditorUITests: XCTestCase {
     func testInitialCameraCancelReturnsWithoutAnEmptyScanPage() {
         let app = launch("camera")
         XCTAssertTrue(app.navigationBars["Take photo"].waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertFalse(app.buttons["Use totals"].exists)
+        XCTAssertFalse(app.buttons["indoorTotalsDone"].exists)
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Open totals"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.navigationBars["Workout totals"].exists)
@@ -112,7 +112,7 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         let image = app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,")).firstMatch
         XCTAssertTrue(image.waitForExistence(timeout: 20), app.debugDescription)
         image.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let done = app.buttons["Done"].firstMatch
+        let done = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Done", "indoorTotalsDone")).firstMatch
         if done.waitForExistence(timeout: 2), done.isHittable { done.tap() }
         let populated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             let time = app.textFields["Workout time"]
@@ -122,7 +122,7 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [populated], timeout: 15), .completed, app.debugDescription)
         XCTAssertFalse(app.buttons["Read totals"].exists)
-        XCTAssertTrue(app.buttons["Use totals"].isEnabled)
+        XCTAssertTrue(app.buttons["indoorTotalsDone"].isEnabled)
         capture("actual-library-import-automatically-populates-totals")
         app.buttons["Photo options"].tap()
         app.buttons["Choose photo"].firstMatch.tap()

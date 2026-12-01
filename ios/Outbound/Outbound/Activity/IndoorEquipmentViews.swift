@@ -107,14 +107,6 @@ private struct IndoorTotalsEditorView: View {
                         VStack(alignment: .leading, spacing: OutboundSpacing.screen) {
                             if let image = scan.image { photoPreview(image) }
                             totalsCard
-                            HStack {
-                                Spacer()
-                                Button(String(localized: "indoor.totals.use", defaultValue: "Use totals")) {
-                                    focusedField = nil; editor.apply(to: draft); track("applied"); close()
-                                }
-                                .buttonStyle(OutboundButtonStyle(.primary))
-                                .disabled(!editor.valid)
-                            }
                         }.padding(OutboundSpacing.screen)
                     }
                     .scrollDismissesKeyboard(.interactively)
@@ -124,9 +116,12 @@ private struct IndoorTotalsEditorView: View {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(String(localized: "common.cancel", defaultValue: "Cancel")) { track("cancelled"); close() }
                         }
-                        ToolbarItemGroup(placement: .keyboard) {
-                            Spacer()
-                            Button(String(localized: "common.done", defaultValue: "Done")) { focusedField = nil }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "common.done", defaultValue: "Done")) {
+                                focusedField = nil; editor.apply(to: draft); track("applied"); close()
+                            }
+                            .disabled(!editor.valid)
+                            .accessibilityIdentifier("indoorTotalsDone")
                         }
                     }
                 }
@@ -299,9 +294,12 @@ private struct EquipmentCameraView: View {
                 if camera.authorizationStatus == .authorized {
                     EquipmentSquarePreview(session: camera.session)
                         .aspectRatio(1, contentMode: .fit)
-                        .overlay(Rectangle().stroke(.white, lineWidth: 2))
-                        .padding(OutboundSpacing.screen)
-                        .background(.black.opacity(0.7))
+                        .overlay {
+                            Rectangle().strokeBorder(.white.opacity(0.35), lineWidth: 0.5)
+                            EquipmentCaptureCorners().stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                                .padding(0.5)
+                        }
+                        .accessibilityLabel(String(localized: "indoor.scan.capture_region", defaultValue: "Square photo capture area"))
                     if capturing { ProgressView(String(localized: "indoor.scan.preparing", defaultValue: "Preparing photo…")) }
                     Button { capture() } label: {
                         Label(String(localized: "indoor.scan.capture", defaultValue: "Capture screen"), systemImage: "camera.fill").outboundTapTarget()
@@ -347,6 +345,25 @@ private struct EquipmentCameraView: View {
                 capturing = false
             }
         }
+    }
+}
+
+/// Guides mark the exact square preview/crop boundary without obscuring the display.
+private struct EquipmentCaptureCorners: Shape {
+    func path(in rect: CGRect) -> Path {
+        let length = min(rect.width, rect.height) * 0.07
+        var path = Path()
+        for (corner, dx, dy) in [
+            (CGPoint(x: rect.minX, y: rect.minY), CGFloat(1), CGFloat(1)),
+            (CGPoint(x: rect.maxX, y: rect.minY), CGFloat(-1), CGFloat(1)),
+            (CGPoint(x: rect.minX, y: rect.maxY), CGFloat(1), CGFloat(-1)),
+            (CGPoint(x: rect.maxX, y: rect.maxY), CGFloat(-1), CGFloat(-1))
+        ] {
+            path.move(to: CGPoint(x: corner.x + dx * length, y: corner.y))
+            path.addLine(to: corner)
+            path.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * length))
+        }
+        return path
     }
 }
 

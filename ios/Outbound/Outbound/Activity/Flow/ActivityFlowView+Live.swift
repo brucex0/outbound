@@ -6,58 +6,10 @@ import MapKit
 extension ActivityFlowView {
     var liveRecordingSurface: some View {
         ZStack {
-            TabView(selection: binding(\.live.activePage)) {
-                CameraHUDView(
-                    recorder: model.recorder,
-                    guide: model.guide,
-                    musicStore: model.dependencies.musicStore,
-                    intent: model.activeIntent ?? model.setup.plannedIntent,
-                    locationPermissionUnavailable: model.showsLiveLocationPermissionWarning,
-                    capturedPhotoCount: model.live.capturedPhotos.count,
-                    lastCapturedPhoto: model.live.capturedPhotos.last?.0,
-                    activePage: binding(\.live.activePage),
-                    isWorkoutPanelExpanded: liveWorkoutPanelBinding(source: .camera),
-                    onStart: { model.ensureLocationReadyThenStart() },
-                    onPause: model.pauseRecording,
-                    onResume: model.resumeRecording,
-                    onFinish: model.finishRecording,
-                    onCaptureStateChange: { model.live.isCapturingSessionPhoto = $0 }
-                ) { image, meta in
-                    let photo = (image, meta)
-                    model.live.capturedPhotos.append(photo)
-                    ActiveSessionPhotoJournal.append(photo)
-                    model.track(.init(.photoCaptured, properties: [
-                        .sourceType: .string("in_activity"),
-                        .locationAttached: .boolean(meta.coordinate != nil)
-                    ]))
-                }
-                .tag(SessionPage.camera)
-                .ignoresSafeArea()
-
-                LiveMapView(
-                    recorder: model.recorder,
-                    locationManager: model.recorder.locationManager,
-                    guide: model.guide,
-                    musicStore: model.dependencies.musicStore,
-                    intent: model.activeIntent ?? model.setup.plannedIntent,
-                    locationPermissionUnavailable: model.showsLiveLocationPermissionWarning,
-                    isIndoorSession: model.setup.isIndoorSession,
-                    capturedPhotoCount: model.live.capturedPhotos.count,
-                    lastCapturedPhoto: model.live.capturedPhotos.last?.0,
-                    activePage: binding(\.live.activePage),
-                    isWorkoutPanelExpanded: liveWorkoutPanelBinding(source: .map),
-                    onStart: { model.ensureLocationReadyThenStart() },
-                    onPause: model.pauseRecording,
-                    onResume: model.resumeRecording,
-                    onFinish: model.finishRecording,
-                    isFinishEnabled: !model.live.isCapturingSessionPhoto,
-                    reservesAssistantSpace: host.isEmbeddedInToday
-                )
-                .tag(SessionPage.map)
-                .ignoresSafeArea()
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .ignoresSafeArea()
+            ActivityLivePager(model: model,
+                cameraPanelExpanded: liveWorkoutPanelBinding(source: .camera),
+                mapPanelExpanded: liveWorkoutPanelBinding(source: .map),
+                reservesAssistantSpace: host.isEmbeddedInToday)
 
             if let countdownStep = model.countdown.countdownStep {
                 ActivityStartCountdownOverlay(
@@ -230,6 +182,89 @@ extension ActivityFlowView {
                     .sourceType: .string(source.rawValue),
                 ]))
             }
+        )
+    }
+}
+
+// Named child views defer heavy page construction to independent body evaluations.
+// Recovery can publish during layout; keep that synchronous parent stack compact.
+private struct ActivityLivePager: View {
+    @ObservedObject var model: ActivityFlowCoordinator
+    @Binding var cameraPanelExpanded: Bool
+    @Binding var mapPanelExpanded: Bool
+    let reservesAssistantSpace: Bool
+
+    var body: some View {
+        TabView(selection: Binding(get: { model.live.activePage }, set: { model.live.activePage = $0 })) {
+            ActivityLiveCameraPage(model: model, panelExpanded: $cameraPanelExpanded)
+                .tag(SessionPage.camera)
+                .ignoresSafeArea()
+            ActivityLiveMapPage(model: model, panelExpanded: $mapPanelExpanded,
+                reservesAssistantSpace: reservesAssistantSpace)
+                .tag(SessionPage.map)
+                .ignoresSafeArea()
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .ignoresSafeArea()
+    }
+}
+
+private struct ActivityLiveCameraPage: View {
+    @ObservedObject var model: ActivityFlowCoordinator
+    @Binding var panelExpanded: Bool
+
+    var body: some View {
+        CameraHUDView(
+            recorder: model.recorder,
+            guide: model.guide,
+            musicStore: model.dependencies.musicStore,
+            intent: model.activeIntent ?? model.setup.plannedIntent,
+            locationPermissionUnavailable: model.showsLiveLocationPermissionWarning,
+            capturedPhotoCount: model.live.capturedPhotos.count,
+            lastCapturedPhoto: model.live.capturedPhotos.last?.0,
+            activePage: Binding(get: { model.live.activePage }, set: { model.live.activePage = $0 }),
+            isWorkoutPanelExpanded: $panelExpanded,
+            onStart: { model.ensureLocationReadyThenStart() },
+            onPause: model.pauseRecording,
+            onResume: model.resumeRecording,
+            onFinish: model.finishRecording,
+            onCaptureStateChange: { model.live.isCapturingSessionPhoto = $0 }
+        ) { image, meta in
+            let photo = (image, meta)
+            model.live.capturedPhotos.append(photo)
+            ActiveSessionPhotoJournal.append(photo)
+            model.track(.init(.photoCaptured, properties: [
+                .sourceType: .string("in_activity"),
+                .locationAttached: .boolean(meta.coordinate != nil)
+            ]))
+        }
+    }
+}
+
+private struct ActivityLiveMapPage: View {
+    @ObservedObject var model: ActivityFlowCoordinator
+    @Binding var panelExpanded: Bool
+    let reservesAssistantSpace: Bool
+
+    var body: some View {
+        LiveMapView(
+            recorder: model.recorder,
+            locationManager: model.recorder.locationManager,
+            guide: model.guide,
+            musicStore: model.dependencies.musicStore,
+            intent: model.activeIntent ?? model.setup.plannedIntent,
+            locationPermissionUnavailable: model.showsLiveLocationPermissionWarning,
+            isIndoorSession: model.setup.isIndoorSession,
+            capturedPhotoCount: model.live.capturedPhotos.count,
+            lastCapturedPhoto: model.live.capturedPhotos.last?.0,
+            activePage: Binding(get: { model.live.activePage }, set: { model.live.activePage = $0 }),
+            isWorkoutPanelExpanded: $panelExpanded,
+            onStart: { model.ensureLocationReadyThenStart() },
+            onPause: model.pauseRecording,
+            onResume: model.resumeRecording,
+            onFinish: model.finishRecording,
+            isFinishEnabled: !model.live.isCapturingSessionPhoto,
+            reservesAssistantSpace: reservesAssistantSpace
         )
     }
 }
