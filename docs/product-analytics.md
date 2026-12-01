@@ -626,6 +626,11 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 
 - Android process-owned Today route setup emits `feature_exposed(feature=today_route_session,result=started_empty)` when its signed-in account/session owner starts, including account changes. Configuration recreation does not emit another owner-start event. Existing explicit attachment, direction, removal, planner location and generation events remain. No route/account identifiers, coordinates, queries, exact targets or saved snapshot data are included.
 
+### Active-run voice messages
+
+- iOS `live_voice_message` uses categorical `result` (`sent|failed|played|leader_changed|automatic|manual|muted|unmuted`), `selection_type` (`private|broadcast|settings`) and `source_type` (`group|cheer`). Android emits the same event/categories through its typed analytics boundary.
+- Original cheers retain their existing send/play/acknowledge events. Private replies and participant messages use the new message event; broadcast receipts remain per recipient in authenticated product state.
+- No audio, transcript, name, message/room/event/account identifiers, recipient lists, location, or free-form errors enter analytics.
 ### Indoor equipment totals (iOS)
 
 - Reuses `feature_exposed` with fixed `feature=indoor_equipment_scan|indoor_totals_manual` and bounded `result=opened|camera_opened|library_selected|submitted|reviewed|applied|cancelled|failed|manual_opened|manual_fallback|cloud_result|on_device_result|network_unknown|network_healthy|network_poor|network_offline`. These network categories describe the global OS path status only, never measured bandwidth or signal strength. Scan selection is explicit and separate from Activity Save; existing save and Health write-back instrumentation remains.

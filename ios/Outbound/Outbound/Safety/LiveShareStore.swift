@@ -20,6 +20,7 @@ struct HeardVoiceCheer: Identifiable, Equatable {
     let id: String
     let shareID: String
     let senderDisplayName: String
+    let senderID: String
 }
 
 @MainActor
@@ -218,12 +219,11 @@ final class LiveShareStore: ObservableObject {
 
     func takePendingVoiceCheer(now: Date = Date()) async -> VoiceCheerDTO? {
         guard let session = activeSession, session.isActive else { return nil }
-        guard hasPendingCheer else { return nil }
         if let lastCheerFetchAt, now.timeIntervalSince(lastCheerFetchAt) < 4 { return nil }
         lastCheerFetchAt = now
         do {
             let cheer = try await api.fetchVoiceCheers(shareID: session.id).cheers.first
-            if cheer != nil { hasPendingCheer = false }
+            guard activeSession?.id == session.id, activeSession?.isActive == true else { return nil }
             return cheer
         } catch {
             return nil
@@ -235,10 +235,12 @@ final class LiveShareStore: ObservableObject {
         guard let session = activeSession, session.isActive else { return false }
         do {
             _ = try await api.markVoiceCheerPlayed(shareID: session.id, cheerID: cheer.id)
+            guard activeSession?.id == session.id, activeSession?.isActive == true else { return false }
             mostRecentlyHeardCheer = HeardVoiceCheer(
                 id: cheer.id,
                 shareID: session.id,
-                senderDisplayName: cheer.sender.displayName
+                senderDisplayName: cheer.sender.displayName,
+                senderID: cheer.sender.id
             )
             return true
         } catch {

@@ -119,6 +119,18 @@ extension ActivityFlowView {
                     .accessibilityHidden(model.live.isLiveWorkoutPanelExpanded || model.dependencies.liveShareStore.mostRecentlyHeardCheer != nil)
             }
         }
+        .overlay(alignment: .topLeading) {
+            if model.countdown.countdownStep == nil, !liveVoiceContexts.isEmpty {
+                LiveVoiceControls(store: model.liveVoiceMessages, contexts: liveVoiceContexts, guide: model.guide, voiceEnabled: model.voiceGuideSpeechEnabled, manualCheer: {
+                    Task { @MainActor in
+                        guard !model.liveVoiceMessages.muted, model.guide.canPlayVoiceCheers,
+                              let cheer = await model.dependencies.liveShareStore.takePendingVoiceCheer(), let audio = cheer.audioData else { return }
+                        model.guide.playVoiceCheer(audio) { Task { @MainActor in _ = await model.dependencies.liveShareStore.markVoiceCheerPlayed(cheer) } }
+                    }
+                })
+                .padding(.leading, 12).padding(.top, 10)
+            }
+        }
         .overlay(alignment: .top) {
             if model.countdown.countdownStep == nil, let cheer = model.dependencies.liveShareStore.mostRecentlyHeardCheer {
                 HeardVoiceCheerBanner(
@@ -131,6 +143,7 @@ extension ActivityFlowView {
                             ]))
                         }
                     },
+                    onReply: { model.liveVoiceMessages.openReply(shareID: cheer.shareID, cheerID: cheer.id, senderName: cheer.senderDisplayName, senderID: cheer.senderID) },
                     onDismiss: model.dependencies.liveShareStore.dismissMostRecentlyHeardCheer
                 )
                 .padding(.horizontal, 16)
@@ -138,6 +151,13 @@ extension ActivityFlowView {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+    }
+
+    private var liveVoiceContexts: [LiveVoiceContext] {
+        var values: [LiveVoiceContext] = []
+        if let event = (model.activeIntent ?? model.setup.plannedIntent)?.activityEvent { values.append(.init(kind: "group", id: event.id)) }
+        if let share = model.dependencies.liveShareStore.activeSession, share.isActive { values.append(.init(kind: "cheer", id: share.id)) }
+        return values
     }
 
     var liveWorkoutOptionsSection: some View {

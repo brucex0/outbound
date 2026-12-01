@@ -231,6 +231,7 @@ enum ProductEventName: String, Sendable, CaseIterable {
     case groupRunInviteShared = "group_run_invite_shared"
     case liveCheerInvitationConfigured = "live_cheer_invitation_configured"
     case liveCheerFollowerOpened = "live_cheer_follower_opened"
+    case liveVoiceMessage = "live_voice_message"
     case liveVoiceCheerSent = "live_voice_cheer_sent"
     case liveVoiceCheerPlayed = "live_voice_cheer_played"
     case liveVoiceCheerAcknowledged = "live_voice_cheer_acknowledged"
@@ -494,6 +495,7 @@ enum ProductAnalyticsSchema {
         .socialOperationFailed: [.sourceType, .errorCategory],
         .liveCheerInvitationConfigured: [.participantCountBucket],
         .liveCheerFollowerOpened: [.entrySource, .selectionType],
+        .liveVoiceMessage: [.result, .selectionType, .sourceType],
         .liveVoiceCheerSent: [.result, .durationBucket],
         .liveVoiceCheerPlayed: [.countBucket],
         .liveVoiceCheerAcknowledged: [.result],

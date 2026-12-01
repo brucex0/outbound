@@ -7,7 +7,7 @@ extension ActivityFlowCoordinator {
     func handleLiveSnapshot(_ snapshot: ActiveSessionSnapshot) {
         self.guide.ingest(snapshot)
         self.dependencies.liveShareStore.ingest(snapshot)
-        if self.dependencies.liveShareStore.isSharing, self.guide.canPlayVoiceCheers {
+        if self.dependencies.liveShareStore.isSharing, self.guide.canPlayVoiceCheers, self.liveVoiceMessages.automatic, !self.liveVoiceMessages.muted {
             Task { @MainActor in
                 guard let cheer = await self.dependencies.liveShareStore.takePendingVoiceCheer(),
                       let audio = cheer.audioData
@@ -43,6 +43,11 @@ extension ActivityFlowCoordinator {
         case .paused:
             self.sessionController.pause()
         case .idle:
+            self.liveVoiceMessages.stop()
+            self.liveVoiceMessages.resetPlaybackPolicy()
+            if self.previousRecorderState != .idle, let eventID = (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent?.id {
+                Task { do { _ = try await APIClient.shared.endLiveVoiceParticipation(eventID: eventID) } catch { ActivityDiagnosticLog.error(.sync, "Live voice end failed error=\(ActivityDiagnosticLog.errorCategory(error))") } }
+            }
             if self.review.pendingActivity != nil {
                 self.sessionController.beginReview()
             } else if !self.isCountingDown {

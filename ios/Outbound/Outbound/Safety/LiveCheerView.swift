@@ -14,6 +14,10 @@ final class LiveCheerStore: NSObject, ObservableObject, @preconcurrency AVAudioR
     @Published fileprivate var statusMessage: CheerFeedback?
     @Published var latestCheer: VoiceCheerReceiptDTO?
     private var recorder: AVAudioRecorder?
+    private var recordingRequest = UUID()
+    private var recordingLimit: Task<Void, Never>?
+    private var priorAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+    private var sending = false
     private var recordingStartedAt: Date?
     private let usesFixture: Bool
     private let api = APIClient.shared
@@ -113,27 +117,35 @@ final class LiveCheerStore: NSObject, ObservableObject, @preconcurrency AVAudioR
     }
 
     func beginRecording() {
-        guard !isRecording else { return }
+        guard !isRecording, !sending, session?.status == "active", session?.voiceCheerEnabled == true, (session?.expiresAt ?? .distantPast) > Date() else { return }
+        let request = UUID(); recordingRequest = request
         statusMessage = nil
         AVAudioApplication.requestRecordPermission { [weak self] allowed in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.recordingRequest == request, self.session?.status == "active", self.session?.voiceCheerEnabled == true, (self.session?.expiresAt ?? .distantPast) > Date() else { return }
                 guard allowed else {
                     self.statusMessage = CheerFeedback(message: String(localized: "cheer.microphone.required", defaultValue: "Microphone access is needed to send a voice Cheer."), isSuccess: false)
                     return
                 }
                 do {
                     let audioSession = AVAudioSession.sharedInstance()
-                    try audioSession.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP])
+                    self.priorAudio = (audioSession.category, audioSession.mode, audioSession.categoryOptions)
+                    try audioSession.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP])
                     try audioSession.setActive(true)
                     let url = FileManager.default.temporaryDirectory.appendingPathComponent("plainstride-cheer-\(UUID().uuidString).m4a")
                     let recorder = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 22_050, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48_000])
                     recorder.delegate = self
-                    recorder.record(forDuration: 15)
+                    guard recorder.record(forDuration: 14.5) else { throw CocoaError(.fileWriteUnknown) }
                     self.recorder = recorder
                     self.recordingStartedAt = Date()
                     self.isRecording = true
+                    self.recordingLimit = Task { @MainActor [weak self] in
+                        do { try await Task.sleep(for: .milliseconds(14_500)) } catch { return }
+                        self?.finishAndSend()
+                    }
                 } catch {
+                    self.restoreAudio()
+                    ActivityDiagnosticLog.error(.lifecycle, "Voice cheer recording failed error=\(ActivityDiagnosticLog.errorCategory(error))")
                     self.statusMessage = CheerFeedback(message: String(localized: "cheer.record.failed", defaultValue: "Couldn’t start recording."), isSuccess: false)
                 }
             }
@@ -141,9 +153,12 @@ final class LiveCheerStore: NSObject, ObservableObject, @preconcurrency AVAudioR
     }
 
     func finishAndSend() {
+        recordingRequest = UUID(); recordingLimit?.cancel(); recordingLimit = nil
         guard let recorder, let session, isRecording else { return }
-        recorder.stop(); isRecording = false
-        let durationMs = min(15_000, max(250, Int(Date().timeIntervalSince(recordingStartedAt ?? Date()) * 1_000)))
+        guard session.status == "active", session.voiceCheerEnabled, session.expiresAt > Date() else { cancelRecording(); return }
+        let capturedDuration = Int(recorder.currentTime * 1000)
+        recorder.stop(); isRecording = false; restoreAudio()
+        let durationMs = min(14_500, max(250, capturedDuration))
         guard let audio = try? Data(contentsOf: recorder.url) else {
             try? FileManager.default.removeItem(at: recorder.url)
             self.recorder = nil
@@ -152,16 +167,34 @@ final class LiveCheerStore: NSObject, ObservableObject, @preconcurrency AVAudioR
         }
         try? FileManager.default.removeItem(at: recorder.url)
         self.recorder = nil
+        sending = true
+        let account = AuthStore.currentUserId
         Task {
+            defer { sending = false }
             do {
-                latestCheer = try await api.sendVoiceCheer(shareID: session.id, audio: audio, durationMs: durationMs)
+                let receipt = try await api.sendVoiceCheer(shareID: session.id, audio: audio, durationMs: durationMs)
+                guard account == AuthStore.currentUserId, self.session?.id == session.id else { return }
+                latestCheer = receipt
                 statusMessage = CheerFeedback(message: String(localized: "cheer.sent", defaultValue: "Voice Cheer sent"), isSuccess: true, tracksSendResult: true)
             }
             catch {
+                ActivityDiagnosticLog.error(.sync, "Voice cheer send failed error=\(ActivityDiagnosticLog.errorCategory(error))")
                 statusMessage = CheerFeedback(message: String(localized: "cheer.send.failed", defaultValue: "Couldn’t send your Cheer."), isSuccess: false, tracksSendResult: true)
             }
         }
     }
+    func cancelRecording() {
+        recordingRequest = UUID(); recordingLimit?.cancel(); recordingLimit = nil
+        if let recorder { recorder.stop(); do { try FileManager.default.removeItem(at: recorder.url) } catch { ActivityDiagnosticLog.error(.persistence, "Voice cheer temporary cleanup failed") } }
+        recorder = nil; isRecording = false; restoreAudio()
+    }
+    func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) { cancelRecording(); ActivityDiagnosticLog.error(.lifecycle, "Voice cheer encoding failed") }
+    private func restoreAudio() {
+        guard let priorAudio else { return }; self.priorAudio = nil
+        do { let audio = AVAudioSession.sharedInstance(); try audio.setActive(false, options: .notifyOthersOnDeactivation); try audio.setCategory(priorAudio.0, mode: priorAudio.1, options: priorAudio.2) }
+        catch { ActivityDiagnosticLog.error(.lifecycle, "Voice cheer audio restoration failed error=\(ActivityDiagnosticLog.errorCategory(error))") }
+    }
+
 }
 
 fileprivate struct CheerFeedback: Identifiable, Equatable {
@@ -175,12 +208,15 @@ struct LiveCheerView: View {
     let sessionID: String
     let entrySource: String
     @StateObject private var store: LiveCheerStore
+    @StateObject private var voiceMessages = LiveVoiceMessageStore()
     @State private var toast: CheerFeedback?
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.outboundTheme) private var theme
+    @State private var cheerDragging = false
+    @State private var cheerCancelled = false
     @State private var mapPosition: MapCameraPosition = .automatic
     @State private var isFollowingRunner = true
     @State private var didTrackRunnerMarkerExposure = false
@@ -261,21 +297,26 @@ struct LiveCheerView: View {
                     )
                         .font(.headline)
                     if session.status == "active" && session.voiceCheerEnabled {
-                        Image(systemName: store.isRecording ? "waveform.circle.fill" : "mic.circle.fill")
-                            .font(.system(size: 70)).foregroundStyle(store.isRecording ? .red : .orange)
-                            .onLongPressGesture(minimumDuration: 0.15, maximumDistance: 80, pressing: { pressing in
-                                if pressing { store.beginRecording() } else if store.isRecording { store.finishAndSend() }
-                            }, perform: {})
-                        Text(
-                            store.isRecording
-                                ? String(localized: "cheer.release_to_send", defaultValue: "Release to send")
-                                : String(localized: "cheer.hold_to_record", defaultValue: "Hold to cheer")
-                        )
+                        VStack {
+                            Text(String(localized: store.isRecording ? "voice.release" : "voice.hold"))
+                                .padding().frame(minHeight: 48).background(.quaternary, in: Capsule()).contentShape(Rectangle())
+                                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                                    if !cheerDragging { cheerDragging = true; cheerCancelled = false; voiceMessages.interrupt(); store.beginRecording() }
+                                    if abs(value.translation.width) > 70 || abs(value.translation.height) > 70 { cheerCancelled = true; store.cancelRecording() }
+                                }.onEnded { _ in cheerDragging = false; if cheerCancelled { store.cancelRecording() } else { store.finishAndSend() } })
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { if store.isRecording { store.finishAndSend() } else { voiceMessages.interrupt(); store.beginRecording() } }
+                            HStack {
+                                Button(String(localized: store.isRecording ? "voice.send" : "voice.record")) { if store.isRecording { store.finishAndSend() } else { voiceMessages.interrupt(); store.beginRecording() } }.frame(minHeight: 44)
+                                if store.isRecording { Button(String(localized: "voice.cancel")) { store.cancelRecording() }.frame(minHeight: 44) }
+                            }
+                        }
                     } else if session.status == "active" {
                         Label(String(localized: "rewards.voice_cheer_locked", table: "Rewards"), systemImage: "lock.fill")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
+                    if session.status == "active", session.voiceCheerEnabled { LiveVoiceControls(store: voiceMessages, contexts: [.init(kind: "cheer", id: sessionID)]) }
                     if let receipt = store.latestCheer {
                         VoiceCheerDeliveryStatus(receipt: receipt)
                     }
@@ -324,7 +365,12 @@ struct LiveCheerView: View {
                 .selectionType: .string(store.session?.status == "active" ? "current_pace" : "average_pace")
             ]))
         }
-        .onDisappear { store.stopRealtime() }
+        .onChange(of: voiceMessages.showsPanel) { _, shown in if shown { store.cancelRecording() } }
+        .onChange(of: store.session?.status) { _, status in if status != "active" { store.cancelRecording() } }
+        .onChange(of: store.session?.voiceCheerEnabled) { _, enabled in if enabled != true { store.cancelRecording() } }
+        .onDisappear { store.cancelRecording(); store.stopRealtime() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in store.cancelRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in store.cancelRecording() }
         .onChange(of: store.statusMessage) { _, feedback in
             guard let feedback else { return }
             toast = feedback

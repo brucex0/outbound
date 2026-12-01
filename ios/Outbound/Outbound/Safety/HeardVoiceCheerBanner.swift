@@ -3,6 +3,7 @@ import SwiftUI
 struct HeardVoiceCheerBanner: View {
     let senderDisplayName: String
     let onAcknowledge: () -> Void
+    var onReply: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     var body: some View {
@@ -24,6 +25,9 @@ struct HeardVoiceCheerBanner: View {
             .lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            if let onReply {
+                Button(action: onReply) { Text(String(localized: "voice.reply")).font(.subheadline).outboundTapTarget() }.buttonStyle(.plain)
+            }
             Button(action: onAcknowledge) {
                 Text(String(localized: "cheer.runner.acknowledge", defaultValue: "❤️ Heard you"))
                     .font(.subheadline.weight(.bold))

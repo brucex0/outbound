@@ -74,6 +74,8 @@ final class VirtualGuide: NSObject, ObservableObject {
     private var pacerIntroductionSpeechActive = false
     private let momentDirector = LiveGuidanceDirector()
     private var coachingEnabled = true
+    private var isSocialAudioPlaying = false
+    private var socialRecordingCancellation: (() -> Void)?
     private var speechEnabled: Bool
     private var profile: GuideProfile?
     private var persona: GuidePersona?
@@ -200,10 +202,25 @@ final class VirtualGuide: NSObject, ObservableObject {
     @discardableResult
     func playVoiceCheer(_ recording: Data, completion: @escaping () -> Void) -> Bool {
         guard speechEnabled, !recording.isEmpty, !audioPlayer.isSpeaking else { return false }
-        return audioPlayer.playSequence([recording], completion: completion)
+        isSocialAudioPlaying = true
+        let started = audioPlayer.playSequence([recording]) { [weak self] in self?.isSocialAudioPlaying = false; completion() }
+        if !started { isSocialAudioPlaying = false }
+        return started
     }
 
-    var canPlayVoiceCheers: Bool { speechEnabled && !audioPlayer.isSpeaking }
+    var canPlayVoiceCheers: Bool { speechEnabled && !audioPlayer.isSpeaking && socialRecordingCancellation == nil }
+
+    func stopSocialAudio() {
+        if isSocialAudioPlaying { isSocialAudioPlaying = false; audioPlayer.stopSpeaking(at: .immediate) }
+    }
+    func setSocialRecording(_ active: Bool, onInterruption: (() -> Void)? = nil) {
+        socialRecordingCancellation = active ? onInterruption : nil
+        if active { audioPlayer.stopSpeaking(at: .immediate); isSocialAudioPlaying = false }
+    }
+    private func prepareForGuideAudio() {
+        let cancel = socialRecordingCancellation; socialRecordingCancellation = nil; cancel?()
+        isSocialAudioPlaying = false
+    }
 
     func activate(
         with profile: GuideProfile?,
@@ -429,6 +446,7 @@ final class VirtualGuide: NSObject, ObservableObject {
                 clips.append(data)
             }
             guard self.speechEnabled else { return }
+            self.prepareForGuideAudio()
             _ = self.audioPlayer.playSequence(clips, completion: nil)
         }
     }
@@ -1275,6 +1293,7 @@ final class VirtualGuide: NSObject, ObservableObject {
             suppressTimedCountdown(at: boundarySeconds, reason: "audio_unavailable")
             return false
         }
+        prepareForGuideAudio()
         return audioPlayer.play(data, interrupt: true)
     }
 
@@ -1553,6 +1572,7 @@ final class VirtualGuide: NSObject, ObservableObject {
             rememberSpokenRole(role)
         }
         guard speechEnabled else { return true }
+        prepareForGuideAudio()
         if let audioStream {
             audioStream.setFirstAudioHandler { [weak self] firstAudioAt in
                 #if DEBUG

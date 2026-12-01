@@ -134,6 +134,7 @@ final class ActivityFlowCoordinator: ObservableObject {
     let launchCoordinator = ActivityLaunchCoordinator()
     let sessionController = ActivitySessionController()
     let guide = VirtualGuide()
+    let liveVoiceMessages = LiveVoiceMessageStore()
     let liveActivityManager = SessionLiveActivityManager()
     let workoutPresence = WorkoutPresenceController()
     private(set) var launchPreferenceStore: ActivityLaunchPreferenceStore
