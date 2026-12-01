@@ -827,10 +827,12 @@ struct SuggestedSession: Identifiable, Codable, Hashable {
 }
 
 struct FinishReflection: Equatable, Codable {
+    enum HighlightKind: String, Codable { case completionDuration }
     let title: String
     let body: String
     let highlight: String
     let progressNote: String?
+    var highlightKind: HighlightKind? = nil
 }
 
 enum DailyMotivationEngine {
@@ -855,7 +857,8 @@ enum DailyMotivationEngine {
                 title: "Fresh start secured.",
                 body: "You came back without making it dramatic. That is how rhythm returns.",
                 highlight: highlight,
-                progressNote: progressNote
+                progressNote: progressNote,
+                highlightKind: .completionDuration
             )
         }
 
@@ -865,14 +868,16 @@ enum DailyMotivationEngine {
                 title: "Nice work.",
                 body: "You showed up on a low-energy day. That matters more than making it perfect.",
                 highlight: highlight,
-                progressNote: progressNote
+                progressNote: progressNote,
+                highlightKind: .completionDuration
             )
         case .stressed:
             return FinishReflection(
                 title: "Good reset.",
                 body: "You gave a busy day somewhere to land. That still counts as real work.",
                 highlight: highlight,
-                progressNote: progressNote
+                progressNote: progressNote,
+                highlightKind: .completionDuration
             )
         default:
             break
@@ -883,7 +888,8 @@ enum DailyMotivationEngine {
                 title: "Promise kept.",
                 body: "You kept the session small and still followed through. Short sessions still count.",
                 highlight: highlight,
-                progressNote: progressNote
+                progressNote: progressNote,
+                highlightKind: .completionDuration
             )
         }
 
@@ -892,7 +898,8 @@ enum DailyMotivationEngine {
                 title: "Session logged.",
                 body: "That is \(weekCount) activities this week. You are building consistency.",
                 highlight: highlight,
-                progressNote: progressNote
+                progressNote: progressNote,
+                highlightKind: .completionDuration
             )
         }
 
@@ -900,7 +907,8 @@ enum DailyMotivationEngine {
             title: "Nice work.",
             body: "You showed up and made the day real. Keep that feeling simple.",
             highlight: highlight,
-            progressNote: progressNote
+            progressNote: progressNote,
+            highlightKind: .completionDuration
         )
     }
 

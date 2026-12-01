@@ -11,11 +11,11 @@ import Foundation
     @Published private(set) var caloriesNeedsReview = false
     @Published private(set) var unit: String
     private let account = ActivityAccountBoundary.current
-    private let initialDistanceText: String
-    private let initialUnit: String
-    private let originalDistance: Double
-    private let originalDuration: Double
-    private let originalCalories: Double?
+    private var initialDistanceText: String
+    private var initialUnit: String
+    private var originalDistance: Double
+    private var originalDuration: Double
+    private var originalCalories: Double?
     private var distanceMeters: Double?
     private var distanceSource: IndoorMetricCorrection.Source?
     private var durationSource: IndoorMetricCorrection.Source?
@@ -34,6 +34,18 @@ import Foundation
         duration = Self.time(summary.durationSecs)
         calories = energy.map(String.init) ?? ""
     }
+    func reset(summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem) {
+        let fresh = IndoorTotalsEditorModel(summary: summary, energy: energy, unitSystem: unitSystem)
+        distance = fresh.distance; duration = fresh.duration; calories = fresh.calories; unit = fresh.unit
+        initialDistanceText = fresh.initialDistanceText; initialUnit = fresh.initialUnit
+        originalDistance = fresh.originalDistance; originalDuration = fresh.originalDuration; originalCalories = fresh.originalCalories
+        distanceMeters = fresh.distanceMeters
+        distanceSource = nil; durationSource = nil; caloriesSource = nil
+        distanceNeedsReview = false; durationNeedsReview = false; caloriesNeedsReview = false
+        manuallyEditedFields = [false, false, false]; revisions = [0, 0, 0]; attemptRevisions = [0, 0, 0]
+    }
+    var previewDistanceMeters: Double { distanceMeters ?? originalDistance }
+    var previewDurationSeconds: Double { durationValue ?? originalDuration }
     func editDistance(_ text: String) {
         let previousText = distance
         let previousMeters = distanceMeters

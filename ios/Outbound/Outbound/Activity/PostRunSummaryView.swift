@@ -36,6 +36,7 @@ struct PostRunSummaryView: View {
     @State private var selectedEffort: RunEffort?
     @State private var continuationCapacity: ContinuationCapacity?
     @State private var selectedGuidanceFeedback: LiveGuidanceFeedback?
+    @State private var isIndoorTotalsEditing = false
     @State private var isSubmitting = false
     @State private var didTrackSaveIneligible = false
     @State private var isWeightInputPresented = false
@@ -108,17 +109,20 @@ struct PostRunSummaryView: View {
             VStack(spacing: 0) {
                 mediaPager
                 if indoorDraft.isIndoor {
-                    IndoorReviewActions(draft: indoorDraft, type: activityType, summary: summary, energy: displayedEnergy)
+                    IndoorWorkoutDetails(draft: indoorDraft, type: IndoorEquipmentType(activityType: activityType), summary: summary, energy: displayedEnergy,
+                                         unitSystem: measurementPreferences.unitSystem, isEditing: $isIndoorTotalsEditing,
+                                         onAddWeight: calorieEstimate.unavailableReason == .missingWeight ? openCalorieWeight : nil) { indoorReadOnlyMetrics }
+                        .disabled(isSubmitting)
+                } else {
+                    Text(String(localized: "summary.workout_details", defaultValue: "Workout details"))
+                        .outboundTextStyle(.sectionHeading).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, OutboundSpacing.screen).padding(.top, OutboundSpacing.screen)
+                    statsSection
                 }
                 reflectionSection
-                if isSaveEligible {
-                    feedbackEntryPoint
-                }
+                if isSaveEligible { feedbackEntryPoint }
                 photoReviewSection
-                if let primaryRecognition = recognitionPreviews.first {
-                    recognitionSection(primaryRecognition)
-                }
-                statsSection
+                if let primaryRecognition = recognitionPreviews.first { recognitionSection(primaryRecognition) }
                 if activityType == .running, let cadence = summary.cadence {
                     RunningCadenceChartView(summary: cadence)
                         .padding(.horizontal, 20)
@@ -126,10 +130,11 @@ struct PostRunSummaryView: View {
                 if !isSaveEligible {
                     saveEligibilitySection
                 }
-                motivationSection
+                if showsMotivationalHighlight { motivationSection }
             }
             .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .ignoresSafeArea(edges: .top)
         .sheet(isPresented: $isFeedbackPresented) {
             WorkoutFeedbackView(
@@ -364,6 +369,32 @@ struct PostRunSummaryView: View {
         .padding(.bottom, 8)
     }
 
+    @ViewBuilder private var indoorReadOnlyMetrics: some View {
+        IndoorReviewMetric(label: String(localized: "activity.metric.elapsed_time", defaultValue: "Elapsed Time"),
+                          value: max(recordedSummary.durationSecs, Int(recordedSummary.endedAt.timeIntervalSince(recordedSummary.startedAt))).formatted(), unit: "")
+        IndoorReviewMetric(label: String(localized: "summary.stats.elev_gain", defaultValue: "Elev Gain"),
+                          value: measurementPreferences.unitSystem.elevationValueString(meters: summary.elevationGainM), unit: measurementPreferences.unitSystem.elevationUnit)
+        if activityType == .running, let average = summary.cadence?.averageStepsPerMinute {
+            IndoorReviewMetric(label: String(localized: "running_cadence.average_label", defaultValue: "Avg. steps / min"), value: average.formatted(.number), unit: "")
+        }
+        if activityType == .walking, let steps = summary.walkingStepCount {
+            IndoorReviewMetric(label: String(localized: "activity.metric.steps", defaultValue: "Steps"), value: steps.formatted(.number), unit: "")
+        }
+        if let heartRate = summary.healthMetrics?.averageHeartRateBPM {
+            IndoorReviewMetric(label: String(localized: "summary.stats.avg_hr", defaultValue: "Avg HR"), value: heartRate.formatted(), unit: "bpm")
+        }
+    }
+    private var showsMotivationalHighlight: Bool {
+        reflection.highlightKind != .completionDuration
+    }
+    private func openCalorieWeight() {
+        guard calorieEstimate.unavailableReason == .missingWeight else { return }
+        isWeightInputPresented = true
+        Task { await analyticsManager?.track(.init(.preferenceChanged, properties: [
+            .changeType: .string("calorie_weight_prompt"), .selectionType: .string("post_run_summary_opened")
+        ])) }
+    }
+
     private var displayedEnergy: Int? {
         indoorDraft.isIndoor ? indoorDraft.energy(summary: summary, type: activityType, weight: onboardingStore.latestWeightKilograms ?? weightKilograms) : calorieEstimate.kilocalories
     }
@@ -395,9 +426,9 @@ struct PostRunSummaryView: View {
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(reflection.highlight)
-                .font(.subheadline.bold())
-                .foregroundStyle(.orange)
+            if showsMotivationalHighlight {
+                Text(reflection.highlight).font(.subheadline.bold()).foregroundStyle(.orange)
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -674,7 +705,7 @@ struct PostRunSummaryView: View {
 
     private var saveButton: some View {
         Button {
-            guard !isSubmitting, isSaveEligible else { return }
+            guard !isSubmitting, !isIndoorTotalsEditing, isSaveEligible else { return }
             isSubmitting = true
             if let selectedEffort {
                 Task {
@@ -710,7 +741,7 @@ struct PostRunSummaryView: View {
             .padding(.horizontal, 12)
             .frame(height: 44)
         }
-        .disabled(isSubmitting || !isSaveEligible)
+        .disabled(isSubmitting || isIndoorTotalsEditing || !isSaveEligible)
         .buttonStyle(.plain)
         .foregroundStyle(isSaveEligible ? .white : .secondary)
         .background(isSaveEligible ? Color.orange : Color(.tertiarySystemFill), in: Capsule())

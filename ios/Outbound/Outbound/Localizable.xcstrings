@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "summary.workout_details": {"comment": "Activity review workout details. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Workout details"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "运动详情"}}}},
+    "indoor.scan.read_photo": {"comment": "Activity review workout details. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Read from photo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "从照片读取"}}}},
+    "indoor.scan.take_photo": {"comment": "Activity review workout details. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Take equipment photo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "拍摄器械屏幕"}}}},
     "route.entry.browse" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Browse routes"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "浏览路线"}}}},
     "route.entry.browse_description" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Explore nearby routes or choose from Saved."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "探索附近路线，或从已保存中选择。"}}}},
     "route.entry.generate" : {"comment": "Route discovery and Today route entry. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Generate a route"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "生成路线"}}}},

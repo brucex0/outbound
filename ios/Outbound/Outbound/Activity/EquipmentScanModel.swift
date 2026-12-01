@@ -58,6 +58,7 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
     func invalidateImageSelection() {
         cancel(); result = nil
     }
+    func clear() { invalidateImageSelection(); image = nil; resultSource = nil; toast = nil }
     func select(_ image: UIImage) {
         invalidateImageSelection(); self.image = image; result = nil
     }

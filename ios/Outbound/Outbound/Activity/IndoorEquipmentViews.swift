@@ -27,59 +27,22 @@ struct IndoorWorkoutLocationMap: View {
     }
 }
 
-struct IndoorReviewActions: View {
-    @ObservedObject var draft: IndoorActivityDraft
-    let type: ActivityType
-    let summary: ActivitySummary
-    let energy: Int?
-    @Environment(\.analyticsManager) private var analytics
-    @EnvironmentObject private var measurementPreferences: MeasurementPreferences
-    @State private var showsManual = false
-    @State private var showsScan = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            Text(String(localized: "indoor.totals.title", defaultValue: "Equipment totals")).outboundTextStyle(.sectionHeading)
-            Text(String(localized: "indoor.totals.hint", defaultValue: "Review distance, workout time and calories before saving.")).outboundTextStyle(.supporting).foregroundStyle(.secondary)
-            ViewThatFits(in: .horizontal) {
-                HStack { if IndoorEquipmentType(activityType: type) != nil { scanButton }; manualButton }
-                VStack(alignment: .leading) { if IndoorEquipmentType(activityType: type) != nil { scanButton }; manualButton }
-            }
-            if !draft.corrections.editedFields.isEmpty {
-                Text(String(localized: "indoor.totals.applied", defaultValue: "Your corrected totals will be saved.")).outboundTextStyle(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, OutboundSpacing.screen).padding(.vertical, OutboundSpacing.standard)
-        .sheet(isPresented: $showsManual) { IndoorTotalsEditorView(draft: draft, type: IndoorEquipmentType(activityType: type), summary: summary, energy: energy, unitSystem: measurementPreferences.unitSystem, startsWithCamera: false) }
-        .sheet(isPresented: $showsScan) {
-            if let equipment = IndoorEquipmentType(activityType: type) { IndoorTotalsEditorView(draft: draft, type: equipment, summary: summary, energy: energy, unitSystem: measurementPreferences.unitSystem, startsWithCamera: true) }
-        }
-    }
-    private var scanButton: some View {
-        Button { showsScan = true; track("indoor_equipment_scan", "opened") } label: {
-            Label(String(localized: "indoor.scan.action", defaultValue: "Scan equipment screen"), systemImage: "viewfinder").outboundTapTarget()
-        }.buttonStyle(OutboundButtonStyle(.secondary))
-    }
-    private var manualButton: some View {
-        Button { showsManual = true; track("indoor_totals_manual", "opened") } label: {
-            Label(String(localized: "indoor.manual.action", defaultValue: "Enter manually"), systemImage: "pencil").outboundTapTarget()
-        }.buttonStyle(OutboundButtonStyle(.secondary))
-    }
-    private func track(_ feature: String, _ result: String) {
-        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string(feature), .result: .string(result)])) }
-    }
-}
-
-private struct IndoorTotalsEditorView: View {
+struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     @EnvironmentObject private var authStore: AuthStore
     @EnvironmentObject private var connectivity: ConnectivityStore
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.analyticsManager) private var analytics
     let draft: IndoorActivityDraft
     let type: IndoorEquipmentType?
-    private let startedWithCamera: Bool
+    @Binding var isEditing: Bool
+    let additionalMetrics: AdditionalMetrics
+    let onAddWeight: (() -> Void)?
+    @State private var scanSession = false
     @StateObject private var editor: IndoorTotalsEditorModel
     @StateObject private var scan = EquipmentScanModel()
     @State private var showsCamera: Bool
+    @State private var pendingLibrary = false
+    @State private var isImporting = false
     @State private var photo: PhotosPickerItem?
     @State private var showsLibraryPicker = false
     @State private var selectionGeneration = UUID()
@@ -90,47 +53,54 @@ private struct IndoorTotalsEditorView: View {
     @FocusState private var focusedField: Field?
     private enum Field { case distance, duration, calories }
 
-    init(draft: IndoorActivityDraft, type: IndoorEquipmentType?, summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem, startsWithCamera: Bool) {
-        self.draft = draft; self.type = type; startedWithCamera = startsWithCamera
-        _showsCamera = State(initialValue: startsWithCamera)
+    init(draft: IndoorActivityDraft, type: IndoorEquipmentType?, summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem, isEditing: Binding<Bool>, onAddWeight: (() -> Void)? = nil, @ViewBuilder additionalMetrics: () -> AdditionalMetrics) {
+        self.draft = draft; self.type = type; self.summary = summary; self.energy = energy; self.unitSystem = unitSystem
+        _isEditing = isEditing; self.additionalMetrics = additionalMetrics(); self.onAddWeight = onAddWeight
+        _showsCamera = State(initialValue: false)
         _editor = StateObject(wrappedValue: IndoorTotalsEditorModel(summary: summary, energy: energy, unitSystem: unitSystem))
     }
+    private let summary: ActivitySummary
+    private let energy: Int?
+    private let unitSystem: MeasurementUnitSystem
+
     var body: some View {
-        VStack(spacing: 0) {
-            if showsCamera {
-                EquipmentCameraView(onLibrary: { showsLibraryPicker = true }, onCapture: receive, onCancel: {
-                    if scan.image == nil { track("cancelled"); close() } else { showsCamera = false }
-                })
-            } else {
-                NavigationStack {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: OutboundSpacing.screen) {
-                            if let image = scan.image { photoPreview(image) }
-                            totalsCard
-                        }.padding(OutboundSpacing.screen)
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .navigationTitle(String(localized: "indoor.editor.title", defaultValue: "Workout totals"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(String(localized: "common.cancel", defaultValue: "Cancel")) { track("cancelled"); close() }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(String(localized: "common.done", defaultValue: "Done")) {
-                                focusedField = nil; editor.apply(to: draft); track("applied"); close()
-                            }
-                            .disabled(!editor.valid)
-                            .accessibilityIdentifier("indoorTotalsDone")
-                        }
-                    }
+        VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+            ViewThatFits(in: .horizontal) {
+                HStack { title; Spacer(); editActions }
+                VStack(alignment: .leading) { title; editActions }
+            }
+            if type != nil {
+                HStack(spacing: OutboundSpacing.compact) {
+                    Text(String(localized: "indoor.scan.read_photo", defaultValue: "Read from photo")).outboundTextStyle(.supporting)
+                    Spacer(minLength: 0)
+                    Button { beginEditing(scan: true); retake() } label: {
+                        Image(systemName: "camera").outboundTapTarget()
+                    }.buttonStyle(OutboundButtonStyle(.secondary))
+                        .accessibilityLabel(String(localized: "indoor.scan.take_photo", defaultValue: "Take equipment photo"))
+                    Button { beginEditing(scan: true); showsLibraryPicker = true; track("library_opened") } label: {
+                        Image(systemName: "photo").outboundTapTarget()
+                    }.buttonStyle(OutboundButtonStyle(.secondary))
+                        .accessibilityLabel(String(localized: "indoor.scan.library", defaultValue: "Choose photo"))
                 }
             }
+            totalsCard
+            if let image = scan.image { photoPreview(image) }
+        }
+        .padding(OutboundSpacing.standard)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: OutboundRadius.card))
+        .padding(.horizontal, OutboundSpacing.screen)
+        .padding(.top, OutboundSpacing.screen)
+        .scrollDismissesKeyboard(.interactively)
+        .fullScreenCover(isPresented: $showsCamera, onDismiss: {
+            if pendingLibrary { pendingLibrary = false; showsLibraryPicker = true }
+        }) {
+            EquipmentCameraView(onLibrary: { pendingLibrary = true; showsCamera = false }, onCapture: receive, onCancel: { showsCamera = false })
         }
         .task {
             #if DEBUG
             if DebugIndoorTotalsFixture.enabled, !startedFixture {
                 startedFixture = true
+                if DebugIndoorTotalsFixture.scenario == "camera" { retake() }
                 if !["manual", "camera"].contains(DebugIndoorTotalsFixture.scenario) { receive(DebugIndoorTotalsFixture.image) }
             }
             #endif
@@ -139,22 +109,23 @@ private struct IndoorTotalsEditorView: View {
         .onChange(of: photo) { _, item in
             guard isActive, editor.isCurrentAccount, let item else { return }
             selectionGeneration = UUID(); let ticket = selectionGeneration
-            scan.invalidateImageSelection()
+            scan.invalidateImageSelection(); isImporting = true
             Task {
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self) else { throw URLError(.cannotDecodeContentData) }
                     let image = try await Task.detached(priority: .userInitiated) { try EquipmentImageProcessor.load(data) }.value
                     guard isActive, selectionGeneration == ticket else { return }
-                    receive(image); track("library_selected")
+                    isImporting = false; receive(image); track("library_selected")
                 } catch {
                     guard isActive, selectionGeneration == ticket else { return }
+                    isImporting = false
                     ActivityDiagnosticLog.error(.lifecycle, "equipment_photo_load_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
                     scan.toast = String(localized: "indoor.photo.failed", defaultValue: "Couldn’t open this photo. Choose another photo or enter totals manually.")
                 }
             }
         }
         .onChange(of: scan.result?.requestId) { _, value in
-            if value != nil, let result = scan.result { editor.accept(result, source: scan.resultSource); track("reviewed") }
+            if isEditing, value != nil, let result = scan.result { editor.accept(result, source: scan.resultSource); track("reviewed") }
         }
         .onChange(of: scan.networkQuality) { _, quality in track("network_" + quality.rawValue) }
         .onChange(of: scan.resultSource) { _, source in
@@ -167,9 +138,9 @@ private struct IndoorTotalsEditorView: View {
         .onChange(of: scan.needsManualEntry) { _, needed in if needed { track("manual_fallback") } }
         .onChange(of: authStore.user?.id) { _, _ in close() }
         .onDisappear {
-            // Native PhotosPicker may cover this sheet full-screen. Its coverage
-            // is not an editor dismissal and must not revoke the selected photo.
-            guard !showsLibraryPicker else { return }
+            // Native camera/library coverage is not a review dismissal and must
+            // not revoke the selected photo or temporary editor.
+            guard !showsLibraryPicker, !showsCamera else { return }
             isActive = false; selectionGeneration = UUID(); scan.cancel()
         }
         .overlay(alignment: .bottom) {
@@ -185,42 +156,96 @@ private struct IndoorTotalsEditorView: View {
             scan.toast = nil
         }
     }
+    private var title: some View {
+        Text(String(localized: "summary.workout_details", defaultValue: "Workout details")).outboundTextStyle(.sectionHeading)
+    }
+    private var editActions: some View {
+        HStack(spacing: OutboundSpacing.compact) {
+            if isEditing {
+                Button { track("cancelled"); endEditing() } label: {
+                    Text(String(localized: "common.cancel", defaultValue: "Cancel")).outboundTapTarget()
+                }.buttonStyle(OutboundButtonStyle(.secondary))
+                Button { focusedField = nil; editor.apply(to: draft); track("applied"); endEditing() } label: {
+                    Text(String(localized: "common.done", defaultValue: "Done")).outboundTapTarget()
+                }.buttonStyle(OutboundButtonStyle(.primary))
+                    .disabled(!editor.valid || scan.isLoading || showsLibraryPicker || showsCamera || isImporting)
+                    .accessibilityIdentifier("indoorTotalsDone")
+            } else {
+                Button { beginEditing(scan: false) } label: {
+                    Text(String(localized: "common.edit", defaultValue: "Edit")).outboundTapTarget()
+                }.buttonStyle(OutboundButtonStyle(.secondary))
+            }
+        }.outboundTextStyle(.compactButton)
+    }
     private var totalsCard: some View {
-        OutboundCard {
-            VStack(alignment: .leading, spacing: OutboundSpacing.screen) {
-                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                    Text(String(localized: "indoor.metric.distance", defaultValue: "Distance")).outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                    HStack {
-                        TextField(String(localized: "indoor.metric.distance", defaultValue: "Distance"), text: Binding(get: { editor.distance }, set: editor.editDistance))
-                            .keyboardType(.decimalPad).focused($focusedField, equals: .distance).outboundTextStyle(.metric)
-                            .accessibilityLabel(String(localized: "indoor.metric.distance", defaultValue: "Distance"))
-                        Picker(String(localized: "indoor.distance.unit", defaultValue: "Distance unit"), selection: Binding(get: { editor.unit }, set: editor.editUnit)) {
-                            if editor.unit.isEmpty { Text(String(localized: "indoor.unit.confirm", defaultValue: "Confirm unit")).tag("") }
-                            Text("km").tag("km"); Text("mi").tag("mi"); Text("m").tag("m")
-                        }.pickerStyle(.menu).fixedSize(horizontal: false, vertical: true)
-                    }
+        LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible(), alignment: .leading)] : [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading, spacing: OutboundSpacing.standard) {
+            metric(String(localized: "indoor.metric.distance", defaultValue: "Distance")) {
+                if isEditing {
+                    TextField(String(localized: "indoor.metric.distance", defaultValue: "Distance"), text: Binding(get: { editor.distance }, set: editor.editDistance))
+                        .keyboardType(.decimalPad).focused($focusedField, equals: .distance).outboundTextStyle(.metric)
+                        .textFieldStyle(.roundedBorder).frame(minHeight: 44)
+                        .accessibilityLabel(String(localized: "indoor.metric.distance", defaultValue: "Distance"))
+                    Picker(String(localized: "indoor.distance.unit", defaultValue: "Distance unit"), selection: Binding(get: { editor.unit }, set: editor.editUnit)) {
+                        if editor.unit.isEmpty { Text(String(localized: "indoor.unit.confirm", defaultValue: "Confirm unit")).tag("") }
+                        Text("km").tag("km"); Text("mi").tag("mi"); Text("m").tag("m")
+                    }.pickerStyle(.menu)
                     if editor.distanceNeedsReview { reviewHint }
+                } else {
+                    Text(unitSystem.distanceValueString(meters: summary.distanceM)).outboundTextStyle(.metric)
+                    Text(unitSystem.distanceUnit).outboundTextStyle(.caption).foregroundStyle(.secondary)
                 }
-                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                    Text(String(localized: "indoor.metric.duration", defaultValue: "Workout time")).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+            }
+            metric(String(localized: "indoor.metric.duration", defaultValue: "Workout time")) {
+                if isEditing {
                     TextField(String(localized: "indoor.duration.input", defaultValue: "Minutes:seconds or hours:minutes:seconds"), text: Binding(get: { editor.duration }, set: editor.editDuration))
                         .keyboardType(.numbersAndPunctuation).focused($focusedField, equals: .duration).outboundTextStyle(.metric)
+                        .textFieldStyle(.roundedBorder).frame(minHeight: 44)
                         .accessibilityLabel(String(localized: "indoor.metric.duration", defaultValue: "Workout time"))
                         .accessibilityHint(String(localized: "indoor.duration.input", defaultValue: "Minutes:seconds or hours:minutes:seconds"))
                     if editor.durationNeedsReview { reviewHint }
-                }
-                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                    Text(String(localized: "indoor.calories.label", defaultValue: "Calories")).outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                    HStack {
-                        TextField(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"), text: Binding(get: { editor.calories }, set: editor.editCalories))
-                            .keyboardType(.numberPad).focused($focusedField, equals: .calories).outboundTextStyle(.metric)
-                            .accessibilityLabel(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"))
-                        Text(String(localized: "indoor.calories.unit", defaultValue: "kcal")).outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                    }
+                } else { Text(summary.durationSecs.formatted()).outboundTextStyle(.metric) }
+            }
+            metric(String(localized: "indoor.calories.label", defaultValue: "Calories")) {
+                if isEditing {
+                    TextField(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"), text: Binding(get: { editor.calories }, set: editor.editCalories))
+                        .keyboardType(.numberPad).focused($focusedField, equals: .calories).outboundTextStyle(.metric)
+                        .textFieldStyle(.roundedBorder).frame(minHeight: 44)
+                        .accessibilityLabel(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"))
                     if editor.caloriesNeedsReview { reviewHint }
+                } else if let energy { Text(WorkoutCalorieEstimator.calorieValue(energy)).outboundTextStyle(.metric) }
+                else if let onAddWeight {
+                    Button(action: onAddWeight) { Text("—").outboundTextStyle(.metric).outboundTapTarget() }.buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "activity.calories.add_weight.hint", defaultValue: "Add your weight to calculate calories"))
+                }
+                else { Text("—").outboundTextStyle(.metric) }
+                Text(String(localized: "indoor.calories.unit", defaultValue: "kcal")).outboundTextStyle(.caption).foregroundStyle(.secondary)
+            }
+            if summary.avgPace != nil || (isEditing && editor.previewDistanceMeters > 0) {
+                metric(type == .stationaryBike ? String(localized: "activity.metric.avg_speed", defaultValue: "Avg Speed") : String(localized: "summary.stats.avg_pace", defaultValue: "Avg Pace")) {
+                    Text(previewPaceOrSpeed).outboundTextStyle(.metric)
                 }
             }
+            additionalMetrics
         }
+    }
+    private var previewPaceOrSpeed: String {
+        let meters = isEditing ? editor.previewDistanceMeters : summary.distanceM
+        let seconds = isEditing ? editor.previewDurationSeconds : Double(summary.durationSecs)
+        if type == .stationaryBike { return unitSystem.speedString(meters: meters, seconds: seconds) }
+        return (meters > 0 ? seconds / (meters / 1000) : 0).paceString(for: unitSystem)
+    }
+    private func metric<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            Text(label).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+            content()
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func beginEditing(scan: Bool) {
+        if !isEditing { editor.reset(summary: summary, energy: energy, unitSystem: unitSystem); isEditing = true; scanSession = scan; track("opened") }
+        if scan { scanSession = true }
+    }
+    private func endEditing() {
+        focusedField = nil; selectionGeneration = UUID(); photo = nil; scan.clear(); isImporting = false; showsCamera = false; showsLibraryPicker = false; pendingLibrary = false; isEditing = false
     }
     private var reviewHint: some View {
         Text(String(localized: "indoor.scan.check", defaultValue: "Needs your review")).outboundTextStyle(.caption).foregroundStyle(.secondary)
@@ -260,8 +285,8 @@ private struct IndoorTotalsEditorView: View {
             }
     }
     private func receive(_ image: UIImage) {
-        guard isActive, editor.isCurrentAccount else { return }
-        selectionGeneration = UUID(); photo = nil; showsCamera = false
+        guard isActive, isEditing, editor.isCurrentAccount else { return }
+        selectionGeneration = UUID(); photo = nil; isImporting = false; showsCamera = false
         scan.select(image); read(retry: false)
     }
     private func read(retry: Bool) {
@@ -270,11 +295,26 @@ private struct IndoorTotalsEditorView: View {
         track(retry ? "retried" : "auto_submitted")
     }
     private func retake() {
-        focusedField = nil; selectionGeneration = UUID(); photo = nil; scan.cancel(); showsCamera = true; track("camera_opened")
+        focusedField = nil; selectionGeneration = UUID(); photo = nil; isImporting = false; scan.cancel(); showsCamera = true; track("camera_opened")
     }
-    private func close() { isActive = false; selectionGeneration = UUID(); scan.cancel(); dismiss() }
+    private func close() { isActive = false; endEditing() }
     private func track(_ result: String) {
-        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string(startedWithCamera ? "indoor_equipment_scan" : "indoor_totals_manual"), .result: .string(result)])) }
+        let feature = scanSession ? "indoor_equipment_scan" : "indoor_totals_manual"
+        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string(feature), .result: .string(result)])) }
+    }
+}
+
+/// Read-only cells in the same grid as the three corrected workout totals.
+struct IndoorReviewMetric: View {
+    let label: String
+    let value: String
+    let unit: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            Text(label).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+            Text(value).outboundTextStyle(.metric)
+            if !unit.isEmpty { Text(unit).outboundTextStyle(.caption).foregroundStyle(.secondary) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -403,10 +443,10 @@ struct DebugIndoorTotalsHarness: View {
                 if let value = draft.corrections.calories { Text("Calories: \(value.value) · \(value.source.rawValue)") }
             }.padding()
                 .sheet(isPresented: $editorPresented) {
-                    IndoorTotalsEditorView(draft: draft, type: .treadmill,
+                    IndoorWorkoutDetails(draft: draft, type: .treadmill,
                         summary: draft.effectiveSummary(DebugIndoorTotalsFixture.summary, type: .running),
                         energy: draft.energy(summary: DebugIndoorTotalsFixture.summary, type: .running, weight: 70),
-                        unitSystem: measurementPreferences.unitSystem, startsWithCamera: DebugIndoorTotalsFixture.scenario == "camera")
+                        unitSystem: measurementPreferences.unitSystem, isEditing: $editorPresented) { EmptyView() }
                 }
         }
     }
