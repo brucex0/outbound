@@ -210,27 +210,12 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                     if editor.durationNeedsReview { reviewHint }
                 } else { Text(summary.durationSecs.formatted()).font(.title2.weight(.semibold).monospacedDigit()) }
             }
-            metric(String(localized: "indoor.calories.label", defaultValue: "Calories")) {
-                if isEditing {
-                    HStack(spacing: OutboundSpacing.compact / 2) {
-                        TextField(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"), text: Binding(get: { editor.calories }, set: editor.editCalories))
-                            .keyboardType(.numberPad).focused($focusedField, equals: .calories).font(.title2.weight(.semibold).monospacedDigit())
-                            .textFieldStyle(.roundedBorder).frame(minHeight: 44)
-                            .accessibilityLabel(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"))
-                        calorieUnit
-                    }
-                    if editor.caloriesNeedsReview { reviewHint }
-                } else {
-                    HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
-                        if let energy { Text(WorkoutCalorieEstimator.calorieValue(energy)).font(.title2.weight(.semibold).monospacedDigit()) }
-                        else if let onAddWeight {
-                            Button(action: onAddWeight) { Text("—").font(.title2.weight(.semibold).monospacedDigit()).outboundTapTarget() }.buttonStyle(.plain)
-                                .accessibilityLabel(String(localized: "activity.calories.add_weight.hint", defaultValue: "Add your weight to calculate calories"))
-                        }
-                        else { Text("—").font(.title2.weight(.semibold).monospacedDigit()) }
-                        calorieUnit
-                    }
-                }
+            if !isEditing, energy == nil, let onAddWeight {
+                Button(action: onAddWeight) { caloriesMetric.outboundTapTarget() }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "activity.calories.add_weight.hint", defaultValue: "Add your weight to calculate calories"))
+            } else {
+                caloriesMetric
             }
             if summary.avgPace != nil || (isEditing && editor.previewDistanceMeters > 0) {
                 metric(type == .stationaryBike ? String(localized: "activity.metric.avg_speed", defaultValue: "Avg Speed") : String(localized: "summary.stats.avg_pace", defaultValue: "Avg Pace")) {
@@ -239,6 +224,26 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                 }
             }
             additionalMetrics
+        }
+    }
+    private var caloriesMetric: some View {
+        metric(String(localized: "indoor.calories.label", defaultValue: "Calories")) {
+            if isEditing {
+                HStack(spacing: OutboundSpacing.compact / 2) {
+                    TextField("", text: Binding(get: { editor.calories }, set: editor.editCalories))
+                        .keyboardType(.numberPad).focused($focusedField, equals: .calories).font(.title2.weight(.semibold).monospacedDigit())
+                        .textFieldStyle(.roundedBorder).frame(minHeight: 44)
+                        .accessibilityLabel(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"))
+                    calorieUnit
+                }
+                if editor.caloriesNeedsReview { reviewHint }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
+                    if let energy { Text(WorkoutCalorieEstimator.calorieValue(energy)).font(.title2.weight(.semibold).monospacedDigit()) }
+                    else { Text("—").font(.title2.weight(.semibold).monospacedDigit()) }
+                    calorieUnit
+                }
+            }
         }
     }
     private var distanceInputLayout: AnyLayout {
