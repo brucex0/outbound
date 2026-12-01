@@ -1,3 +1,5 @@
+import { acceptsIndoorCorrections } from "../services/indoorCorrections.js";
+import equipmentScan from "./equipmentScan.js";
 import { orderedActivityPhotos } from "../services/activityPhotoOrder.js";
 import { reconcileUploadedWorkout } from "../services/planning/workoutCompletion.js";
 import { PerformedWorkoutConflictError } from "../services/planning/workoutIssuance.js";
@@ -23,6 +25,7 @@ import { decodeStoredActivityRoute, encodeActivityRoute, legacyGeoJSONToRoute } 
 import { activityFact, identityColumns } from "../services/statistics/facts.js";
 
 const router = new Hono<AppEnv>();
+router.route("/equipment-scan", equipmentScan);
 const activityTypes = ["running", "cycling", "hiking", "walking", "swimming", "strength", "mobility"] as const;
 const companionTypes = ["dog"] as const;
 const MAX_ACTIVITY_ROUTE_POINTS = 100_000;
@@ -475,11 +478,41 @@ router.post("/", zValidator("json", createSchema), async (c) => {
             && canonical.followedRouteId !== resolvedFollowedRouteId) {
             throw new RouteAssociationConflictError("A saved activity cannot be reassigned to a different followed route.");
           }
-          if (newer && fuller && !extras?.manualEdits) {
-            resolved = await transaction.activity.update({ where: { id: canonical.id }, data: {
-              ...activityData, clientActivityId: canonical.clientActivityId,
-              followedRouteId: canonical.followedRouteId ?? resolvedFollowedRouteId,
-            } });
+          const hasAuthoritativeCorrection = acceptsIndoorCorrections(body.clientData, extras, body);
+          if (newer && (hasAuthoritativeCorrection || fuller && !extras?.manualEdits)) {
+            let acceptedData: Prisma.ActivityUncheckedUpdateInput;
+            if (hasAuthoritativeCorrection) {
+              // A correction is not a replacement recording: preserve richer Watch
+              // timestamps, raw health, route, session and every unselected total.
+              const incomingManual = body.clientData!.manualEdits as { editedAt: string; editedFields: string[] };
+              const fields = new Set(incomingManual.editedFields);
+              const incomingIndoor = body.clientData!.indoor as Record<string, unknown>;
+              const priorIndoor = extras?.indoor && typeof extras.indoor === "object" ? extras.indoor as Record<string, unknown> : {};
+              const priorCorrections = priorIndoor.correctedTotals && typeof priorIndoor.correctedTotals === "object" ? priorIndoor.correctedTotals as Record<string, unknown> : {};
+              const incomingCorrections = incomingIndoor.correctedTotals as Record<string, unknown>;
+              const corrections = { ...priorCorrections,
+                originalDistanceM: priorCorrections.originalDistanceM ?? canonical.distanceM,
+                originalDurationSecs: priorCorrections.originalDurationSecs ?? canonical.durationSecs,
+                originalEnergyKilocalories: priorCorrections.originalEnergyKilocalories ?? canonical.energyKilocalories,
+                ...Object.fromEntries([...fields].map(field => [field, incomingCorrections[field]])),
+              };
+              const priorFields = (extras?.manualEdits as { editedFields?: string[] } | undefined)?.editedFields ?? [];
+              const distanceM = fields.has("distance") ? body.distanceM! : canonical.distanceM;
+              const durationSecs = fields.has("duration") ? body.durationSecs! : canonical.durationSecs;
+              acceptedData = {
+                ...(fields.has("distance") ? { distanceM } : {}), ...(fields.has("duration") ? { durationSecs } : {}),
+                ...(fields.has("calories") ? { energyKilocalories: body.energyKilocalories } : {}),
+                ...(fields.has("distance") || fields.has("duration") ? { avgPace: distanceM && durationSecs ? durationSecs * 1000 / distanceM : null } : {}),
+                clientUpdatedAt: activityData.clientUpdatedAt,
+                clientData: { ...extras, indoor: { ...incomingIndoor, ...priorIndoor, isIndoor: true,
+                  workoutLocation: priorIndoor.workoutLocation ?? incomingIndoor.workoutLocation ?? null, correctedTotals: corrections },
+                  manualEdits: { editedAt: incomingManual.editedAt, editedFields: [...new Set([...priorFields, ...fields])] } } as Prisma.InputJsonValue,
+              };
+            } else {
+              acceptedData = { ...activityData, clientActivityId: canonical.clientActivityId,
+                followedRouteId: canonical.followedRouteId ?? resolvedFollowedRouteId };
+            }
+            resolved = await transaction.activity.update({ where: { id: canonical.id }, data: acceptedData });
             const facts = activityFact(resolved);
             await transaction.activity.update({ where: { id: resolved.id }, data: {
               statisticsFacts: facts as unknown as Prisma.InputJsonValue,

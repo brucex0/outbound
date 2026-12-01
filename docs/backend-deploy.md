@@ -20,6 +20,13 @@ Open this when deploying or reconfiguring the GCP backend for Outbound.
 - Ably Pub/Sub uses `ABLY_API_KEY` only on the backend. Local `npm run start:local` loads `~/.config/plainstride/ably.env` when present; production must receive it from Secret Manager. Mobile clients receive short-lived, session-scoped tokens and never receive the API key.
 - The Ably key must grant `publish` and `subscribe` on the `plainstride:*` channel namespace. Disable message history/persistence for that namespace because it carries precise, ephemeral location.
 
+## Indoor equipment scanning rollout — 2026-11-30
+
+- Production serves 100% `outbound-api-indoor-614a1ef8`, Cloud Build `6d965019-513e-4386-a7ef-5f5570060937`, immutable image `us-central1-docker.pkg.dev/outbound-494602/cloud-run-source-deploy/outbound-api@sha256:142d6e2b29adb2e7af1060eca97ebb1f6277291cee3037e85f72d7fef87f6213`. Six reviewed backend files through `614a1ef8` were overlaid on the exact preceding serving source; existing file bytes matched the task base, and unrelated source was preserved.
+- The generic authenticated equipment-scan API uses its independent Flash-Lite route and five-second model budget; it does not change the production assistant/coaching model. Contract and client ownership: [indoor-equipment.md](indoor-equipment.md).
+- Candidate and production health returned 200; unauthenticated scan requests returned 401. Full runtime settings, identity, secrets, SQL/VPC, resources/scaling and pre-existing traffic tags were preserved. The temporary candidate tag was removed. No schema synchronization, migrations, seeds, resets or maintenance jobs ran.
+- Local authenticated-route probes verified fixture extraction and request/type/image/rate-limit boundaries; production health/auth checks do not establish authenticated phone extraction. Private rollout evidence: `/tmp/plainstride-indoor-equipment-release`.
+
 ## Server Plan Catalog Rollout — 2026-11-28
 
 - Production serves 100% `outbound-api-catalog-168e6833`, Cloud Build `e02c29c1-b126-414c-a89f-4d0a2f6304bd`, immutable image `us-central1-docker.pkg.dev/outbound-494602/cloud-run-source-deploy/outbound-api@sha256:3abd6ae5f33788e372bd28822f977a325b8f76f23d9a07352377ea73a0834c5c`. Exactly five backend source files through `168e6833` were overlaid on the prior serving archive (build `e091e91e-84bc-4e76-92a8-9cd3560e75af`); parent bytes matched and other live source was preserved.

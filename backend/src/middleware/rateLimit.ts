@@ -11,6 +11,7 @@ export function rateLimit(options: {
   limit: number;
   windowMs: number;
   key?: "identity" | "ip";
+  errorResponse?: (requestId: string | null) => unknown;
 }) {
   return createMiddleware<AppEnv>(async (c, next) => {
     const now = Date.now();
@@ -35,7 +36,7 @@ export function rateLimit(options: {
     if (bucket.count > options.limit) {
       const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1_000));
       c.header("Retry-After", String(retryAfter));
-      return c.json({ error: "Too many requests. Please try again shortly." }, 429);
+      return c.json(options.errorResponse?.(c.res.headers.get("X-Request-ID")) ?? { error: "Too many requests. Please try again shortly." }, 429);
     }
 
     await next();
