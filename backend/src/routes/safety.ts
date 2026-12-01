@@ -270,27 +270,23 @@ router.get("/live-shares/:id/cheers", async (c) => {
   const prisma = getPrismaClient();
   const share = await prisma.safetyLiveShare.findFirst({ where: { id: c.req.param("id"), userId: user.id, status: "active", endedAt: null, expiresAt: { gt: new Date() } } });
   if (!share) return c.json({ error: "Live share not found." }, 404);
-  const cheer = await prisma.safetyLiveShareCheer.findFirst({
-    where: { shareId: share.id, playedAt: null, createdAt: { gt: new Date(Date.now() - 120_000) } },
+  const rows = await prisma.safetyLiveShareCheer.findMany({
+    where: { shareId: share.id, playedAt: null, completedAt: null, createdAt: { gt: new Date(Date.now() - 120_000) } },
     include: { sender: { select: { id: true, displayName: true, avatarUrl: true } } },
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "asc" }, take: 32,
   });
-  if (!cheer) return c.json({ cheers: [] });
-  const allowed = await authorizedCheerPair(share.id, share.userId, cheer.senderId);
-  if (!allowed) { await prisma.safetyLiveShareCheer.delete({ where: { id: cheer.id } }); return c.json({ cheers: [] }); }
-  const deliveredAt = cheer.deliveredAt ?? new Date();
-  await prisma.safetyLiveShareCheer.update({ where: { id: cheer.id }, data: { deliveredAt } });
-  return c.json({
-    cheers: [{
-      id: cheer.id,
-      audioBase64: Buffer.from(cheer.audio).toString("base64"),
-      contentType: cheer.contentType,
-      durationMs: cheer.durationMs,
-      createdAt: cheer.createdAt,
-      deliveredAt,
-      sender: compactPerson(cheer.sender),
-    }],
-  });
+  const cheers = [];
+  for (const cheer of rows) {
+    if (!await authorizedCheerPair(share.id, share.userId, cheer.senderId)) {
+      await prisma.safetyLiveShareCheer.deleteMany({ where: { id: cheer.id, shareId: share.id } });
+      continue;
+    }
+    const deliveredAt = cheer.deliveredAt ?? new Date();
+    await prisma.safetyLiveShareCheer.update({ where: { id: cheer.id }, data: { deliveredAt } });
+    cheers.push({ id: cheer.id, audioBase64: Buffer.from(cheer.audio).toString("base64"), contentType: cheer.contentType,
+      durationMs: cheer.durationMs, createdAt: cheer.createdAt, deliveredAt, sender: compactPerson(cheer.sender) });
+  }
+  return c.json({ cheers });
 });
 
 router.post("/live-shares/:id/cheers/:cheerId/played", async (c) => {

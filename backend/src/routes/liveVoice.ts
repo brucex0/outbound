@@ -67,15 +67,16 @@ router.put("/:id/leaders/:userId", zValidator("json", z.object({ enabled: z.bool
   });
   return c.json({ ok: true });
 });
-const sendSchema = z.object({ clientId: z.string().uuid(), audience: z.enum(["private", "broadcast"]), recipientId: z.string().max(128).optional(), replyToCheerId: z.string().max(128).optional(), audioBase64: z.string().min(1).max(213_336), durationMs: z.number().int().min(250).max(15_000) });
+const sendSchema = z.object({ clientId: z.string().uuid(), audience: z.enum(["private", "broadcast"]), recipientId: z.string().max(128).optional(), audioBase64: z.string().min(1).max(213_336), durationMs: z.number().int().min(250).max(15_000) });
 router.post("/:id/messages", zValidator("json", sendSchema), async c => {
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
-  const body = c.req.valid("json"), recording = liveVoiceAudio(body.audioBase64, body.durationMs);
+  const body = c.req.valid("json");
+  const recording = liveVoiceAudio(body.audioBase64, body.durationMs);
   if (!recording) return c.json({ error: "Use an AAC recording of at most 15 seconds and 160 KB." }, 422);
   const result = await transaction(async db => {
     const { room, auth } = await roomAccess(db, c.req.param("id"), user.id);
-    const existing = await db.liveVoiceMessage.findUnique({ where: { roomId_senderId_clientId: { roomId: room.id, senderId: user.id, clientId: body.clientId } } });
-    if (existing) return { id: existing.id, room };
+    const existing = await db.liveVoiceSendCommand.findUnique({ where: { roomId_senderId_clientId: { roomId: room.id, senderId: user.id, clientId: body.clientId } } });
+    if (existing) return { id: existing.messageId, room, peerId: existing.peerId, completed: { messageIds: existing.completedMessageIds, cheerIds: existing.completedCheerIds } };
     await db.liveVoiceMessage.deleteMany({ where: { expiresAt: { lte: new Date() } } });
     if (await db.liveVoiceMessage.count({ where: { roomId: room.id } }) >= 128 || await db.liveVoiceMessage.count({ where: { roomId: room.id, senderId: user.id, createdAt: { gt: new Date(Date.now() - 60_000) } } }) >= 12) throw new VoiceDenied(429);
     let recipients: { userId: string; startedAt: Date | null }[] = [];
@@ -88,24 +89,26 @@ router.post("/:id/messages", zValidator("json", sendSchema), async c => {
       for (const candidate of auth.participants.slice(0, 256)) if (eligiblePair(auth, user.id, candidate.userId)) recipients.push(candidate);
     } else {
       let recipientId = body.recipientId;
-      if (room.kind === "cheer") {
-        // Owner replies can address ONLY the authenticated original cheer sender.
-        if (auth.hostId === user.id) {
-          const cheer = await db.safetyLiveShareCheer.findFirst({ where: { id: body.replyToCheerId ?? "", shareId: room.contextId } });
-          if (!cheer) throw new VoiceDenied(403); recipientId = cheer.senderId;
-        } else { recipientId = auth.hostId; }
-      }
+      if (room.kind === "cheer" && auth.hostId !== user.id) recipientId = auth.hostId;
       if (!recipientId || !eligiblePair(auth, user.id, recipientId)) throw new VoiceDenied(403);
       const target = auth.participants.find(p => p.userId === recipientId)!;
       recipients = [{ userId: recipientId, startedAt: target.startedAt }];
     }
     if (!recipients.length) throw new VoiceDenied(409, "No active recipients.");
-    const message = await db.liveVoiceMessage.create({ data: { roomId: room.id, senderId: user.id, senderStartedAt: auth.startedAt, audience: body.audience, replyToCheerId: room.kind === "cheer" ? body.replyToCheerId : undefined, clientId: body.clientId, audio: recording.audio, durationMs: recording.durationMs, expiresAt: new Date(Math.min(room.expiresAt.getTime(), Date.now() + 120_000)), receipts: { create: recipients.map(p => ({ userId: p.userId, participationStartedAt: p.startedAt })) } } });
-    return { id: message.id, room };
+    const completedThrough = new Date();
+    const message = await db.liveVoiceMessage.create({ data: { roomId: room.id, senderId: user.id, senderStartedAt: auth.startedAt, audience: body.audience, clientId: body.clientId, createdAt: completedThrough, audio: recording.audio, durationMs: recording.durationMs, expiresAt: new Date(Math.min(room.expiresAt.getTime(), Date.now() + 120_000)), receipts: { create: recipients.map(p => ({ userId: p.userId, participationStartedAt: p.startedAt })) } } });
+    const peerId = body.audience === "private" ? recipients[0].userId : null;
+    const received = peerId ? await db.liveVoiceReceipt.findMany({ where: { userId: user.id, completedAt: null, message: { roomId: room.id, senderId: peerId, expiresAt: { gt: new Date() } } }, select: { messageId: true } }) : [];
+    const cheers = peerId && room.kind === "cheer" && auth.hostId === user.id ? await db.safetyLiveShareCheer.findMany({ where: { shareId: room.contextId, senderId: peerId, completedAt: null, createdAt: { gt: new Date(Date.now() - 120_000) } }, select: { id: true } }) : [];
+    const completed = { messageIds: received.map(row => row.messageId), cheerIds: cheers.map(row => row.id) };
+    if (completed.messageIds.length) await db.liveVoiceReceipt.updateMany({ where: { userId: user.id, messageId: { in: completed.messageIds }, completedAt: null }, data: { completedAt: new Date() } });
+    if (completed.cheerIds.length) await db.safetyLiveShareCheer.updateMany({ where: { id: { in: completed.cheerIds }, completedAt: null }, data: { completedAt: new Date() } });
+    await db.liveVoiceSendCommand.create({ data: { roomId: room.id, senderId: user.id, clientId: body.clientId, messageId: message.id, peerId, completedMessageIds: completed.messageIds, completedCheerIds: completed.cheerIds } });
+    return { id: message.id, room, peerId, completed };
   });
   // Metadata-only wakeup. Shared publishers can spoof this signal; REST reauthorizes everything.
   void publishAbly(ablyChannel("voice_room", result.room.id), "voice.available", {}).catch(() => console.info("live_voice", { operation: "wakeup", category: "transport" }));
-  return c.json({ id: result.id }, 201);
+  return c.json({ id: result.id, completed: result.completed, peerId: result.peerId }, 201);
 });
 async function authorizedMessage(db: DB, room: LiveVoiceRoom, auth: Access, userId: string, message: { senderId: string; senderStartedAt: Date | null; audience: string }, recipientStartedAt: Date | null) {
   if (!sameStart(recipientStartedAt, auth.startedAt) || !eligiblePair(auth, userId, message.senderId)) return false;
@@ -122,17 +125,19 @@ router.get("/:id/messages", async c => {
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   return c.json(await transaction(async db => {
     const { room, auth } = await roomAccess(db, c.req.param("id"), user.id);
-    const rows = await db.liveVoiceMessage.findMany({ where: { roomId: room.id, expiresAt: { gt: new Date() }, receipts: { some: { userId: user.id, playedAt: null } } }, include: { receipts: { where: { userId: user.id } } }, orderBy: { createdAt: "asc" }, take: 32 });
+    const completedReceipts = await db.liveVoiceReceipt.findMany({ where: { userId: user.id, completedAt: { not: null }, message: { roomId: room.id, expiresAt: { gt: new Date() } } }, select: { messageId: true } });
+    const completedCheers = room.kind === "cheer" && auth.hostId === user.id ? await db.safetyLiveShareCheer.findMany({ where: { shareId: room.contextId, completedAt: { not: null }, createdAt: { gt: new Date(Date.now() - 120_000) } }, select: { id: true } }) : [];
+    const rows = await db.liveVoiceMessage.findMany({ where: { roomId: room.id, expiresAt: { gt: new Date() }, receipts: { some: { userId: user.id, playedAt: null, completedAt: null } } }, include: { receipts: { where: { userId: user.id } } }, orderBy: { createdAt: "asc" }, take: 32 });
     const messages = [];
     for (const row of rows) {
       const receipt = row.receipts[0];
       if (receipt.playedAt || !await authorizedMessage(db, room, auth, user.id, row, receipt.participationStartedAt)) continue;
       const sender = await db.user.findUnique({ where: { id: row.senderId }, select: personSelect }); if (!sender) continue;
       await db.liveVoiceReceipt.update({ where: { messageId_userId: { messageId: row.id, userId: user.id } }, data: { deliveredAt: receipt.deliveredAt ?? new Date() } });
-      messages.push({ id: row.id, sender: compactPerson(sender), audience: row.audience, replyToCheerId: row.replyToCheerId, audioBase64: row.audio.toString("base64"), durationMs: row.durationMs, expiresAt: row.expiresAt });
+      messages.push({ id: row.id, sender: compactPerson(sender), audience: row.audience, replyToCheerId: row.replyToCheerId, audioBase64: row.audio.toString("base64"), durationMs: row.durationMs, createdAt: row.createdAt, expiresAt: row.expiresAt });
     }
     const sent = await db.liveVoiceMessage.findMany({ where: { roomId: room.id, senderId: user.id, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" }, take: 10, include: { receipts: true } });
-    return { messages, sent: sent.map(m => ({ id: m.id, audience: m.audience, recipients: m.receipts.map(r => ({ deliveredAt: r.deliveredAt, playedAt: r.playedAt })) })) };
+    return { messages, completed: { messageIds: completedReceipts.map(row => row.messageId), cheerIds: completedCheers.map(row => row.id) }, sent: sent.map(m => ({ id: m.id, audience: m.audience, recipients: m.receipts.map(r => ({ deliveredAt: r.deliveredAt, playedAt: r.playedAt })) })) };
   }));
 });
 router.post("/:id/messages/:messageId/played", async c => {

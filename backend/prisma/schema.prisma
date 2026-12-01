@@ -635,6 +635,7 @@ model SafetyLiveShareCheer {
   deliveredAt DateTime?
   playedAt    DateTime?
   acknowledgedAt DateTime?
+  completedAt DateTime?
 
   @@index([shareId, createdAt])
   @@index([senderId, createdAt])
@@ -1976,6 +1977,7 @@ model LiveVoiceRoom {
   createdAt       DateTime @default(now())
   messages        LiveVoiceMessage[]
   leaders         LiveVoiceLeader[]
+  commands        LiveVoiceSendCommand[]
   @@index([expiresAt])
 }
 model LiveVoiceLeader {
@@ -2009,6 +2011,20 @@ model LiveVoiceReceipt {
   participationStartedAt DateTime?
   deliveredAt DateTime?
   playedAt DateTime?
+  completedAt DateTime?
   @@id([messageId, userId])
   @@index([userId])
+}
+
+// Retained until room expiry so retrying after audio cleanup never sends/completes twice.
+model LiveVoiceSendCommand {
+  roomId String
+  room LiveVoiceRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  senderId String
+  clientId String
+  messageId String
+  peerId String?
+  completedMessageIds Json
+  completedCheerIds Json
+  @@id([roomId, senderId, clientId])
 }

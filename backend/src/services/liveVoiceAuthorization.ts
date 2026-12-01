@@ -14,8 +14,7 @@ export async function access(db: DB, kind: string, contextId: string, userId: st
     if (share.status !== "active" || share.endedAt || share.expiresAt <= now) throw new VoiceDenied(410);
     if (!share.voiceCheerEnabled || !await hasActiveCapability(db, share.userId, "live_cheer_voice", now)) throw new VoiceDenied(402);
     if (userId !== share.userId && (await blocked(db, share.userId, userId) || !await connected(db, share.userId, userId))) throw new VoiceDenied(404);
-    const originalSenders = userId === share.userId ? await db.safetyLiveShareCheer.findMany({ where: { shareId: share.id }, select: { senderId: true }, distinct: ["senderId"] }) : [];
-    const targets = userId === share.userId ? originalSenders.map(s => s.senderId).filter(id => share.recipients.some(r => r.recipientId === id)) : [share.userId];
+    const targets = userId === share.userId ? share.recipients.map(r => r.recipientId) : [share.userId];
     const participants: { userId: string; startedAt: Date | null }[] = [];
     for (const target of targets) if (!await blocked(db, userId, target) && await connected(db, userId, target)) participants.push({ userId: target, startedAt: null });
     return { hostId: share.userId, expiresAt: share.expiresAt, startedAt: null as Date | null, participants };
