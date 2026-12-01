@@ -9,6 +9,7 @@ struct ActivityPhotoReviewSection<Photo: Identifiable, Thumbnail: View>: View wh
     @Binding var selectedPhotoIDs: Set<UUID>
     @Binding var importedPhotoItems: [PhotosPickerItem]
     let identifierPrefix: String
+    var titleFont: Font = .headline
     let onCapture: () -> Void
     let onRemove: () -> Void
     let onMove: (UUID, UUID) -> Bool
@@ -22,7 +23,7 @@ struct ActivityPhotoReviewSection<Photo: Identifiable, Thumbnail: View>: View wh
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Text(String(localized: "summary.photos.title", defaultValue: "Photos"))
-                    .font(.headline)
+                    .font(titleFont)
 
                 Spacer()
 

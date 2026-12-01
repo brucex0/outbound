@@ -202,7 +202,7 @@ struct PostRunSummaryView: View {
             if isSaveEligible { feedbackEntryPoint }
             if let primaryRecognition = recognitionPreviews.first { recognitionSection(primaryRecognition) }
             if activityType == .running, let cadence = summary.cadence {
-                RunningCadenceChartView(summary: cadence)
+                RunningCadenceChartView(summary: cadence, titleFont: .title3.weight(.semibold))
                     .padding(.horizontal, 20)
             }
             if !isSaveEligible {
@@ -361,17 +361,17 @@ struct PostRunSummaryView: View {
 
     private var reflectionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: OutboundSpacing.compact) {
+            HStack(alignment: .center, spacing: OutboundSpacing.compact) {
                 Image(systemName: "figure.run.circle.fill")
                     .font(.title3)
                     .foregroundStyle(.orange)
                     .accessibilityHidden(true)
                 if let completedWorkoutContext {
                     CompletedWorkoutTitleView(title: BuiltinWorkoutText.localized(completedWorkoutContext.workoutTitle),
-                                              context: completedWorkoutContext, titleFont: .subheadline.weight(.semibold))
+                                              context: completedWorkoutContext, titleFont: .title3.weight(.semibold))
                 } else {
                     Text(reflection.title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.title3.weight(.semibold))
                 }
             }
             Text(reflection.body)
@@ -429,7 +429,7 @@ struct PostRunSummaryView: View {
         } label: {
             HStack(spacing: 12) {
                 Label(String(localized: "workout.feedback.title", defaultValue: "Feedback"), systemImage: "bubble.left")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.title3.weight(.semibold))
                 Spacer()
                 if sessionEffortRating != nil || selectedEffort != nil || selectedGuidanceFeedback != nil {
                     Image(systemName: "checkmark.circle.fill")
@@ -510,6 +510,7 @@ struct PostRunSummaryView: View {
             selectedPhotoIDs: $selectedPhotoIDs,
             importedPhotoItems: $importedPhotoItems,
             identifierPrefix: "Finish",
+            titleFont: .title3.weight(.semibold),
             onCapture: {
                 Task {
                     await analyticsManager?.track(.init(.photoCaptureAttempted, properties: [

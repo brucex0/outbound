@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RunningCadenceChartView: View {
     let summary: ActivityCadenceSummary
+    var titleFont: Font = .headline
     @Environment(\.outboundTheme) private var theme
     @Environment(\.analyticsManager) private var analyticsManager
 
@@ -22,7 +23,7 @@ struct RunningCadenceChartView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(String(localized: "running_cadence.live_label", defaultValue: "Steps / min"))
-                    .font(.headline)
+                    .font(titleFont)
                 Spacer()
                 Text(summaryText)
                     .font(.caption)

@@ -315,6 +315,7 @@ private struct EquipmentPhotoFlow: View {
     @State private var started = false
     @State private var mode: Mode = .selection
     @State private var photo: PhotosPickerItem?
+    @State private var previewImage: UIImage?
     @State private var showsLibraryPicker = false
     @State private var isImporting = false
     @State private var selectionGeneration = UUID()
@@ -329,6 +330,13 @@ private struct EquipmentPhotoFlow: View {
                 } else {
                     ScrollView {
                         VStack(spacing: OutboundSpacing.screen) {
+                            if let previewImage {
+                                Image(uiImage: previewImage)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: .infinity, maxHeight: 260)
+                                    .accessibilityLabel(String(localized: "indoor.scan.preview", defaultValue: "Equipment screen preview"))
+                            }
                             if isImporting || scan.isLoading {
                                 ProgressView()
                                 Text(isImporting
@@ -365,7 +373,7 @@ private struct EquipmentPhotoFlow: View {
         .onChange(of: photo) { _, item in
             guard isActive, let item else { return }
             selectionGeneration = UUID(); let ticket = selectionGeneration
-            scan.clear(); isImporting = true; mode = .reading
+            previewImage = nil; scan.clear(); isImporting = true; mode = .reading
             Task {
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self) else { throw URLError(.cannotDecodeContentData) }
@@ -417,6 +425,7 @@ private struct EquipmentPhotoFlow: View {
     private func receive(_ image: UIImage) {
         guard isActive else { return }
         selectionGeneration = UUID(); photo = nil; isImporting = false; mode = .reading
+        previewImage = image
         onReceive(image)
     }
     private func chooseLibrary() {
@@ -424,7 +433,7 @@ private struct EquipmentPhotoFlow: View {
         photo = nil; showsLibraryPicker = true; track("library_opened")
     }
     private func retake() {
-        selectionGeneration = UUID(); photo = nil; isImporting = false; scan.clear()
+        selectionGeneration = UUID(); photo = nil; previewImage = nil; isImporting = false; scan.clear()
         mode = .camera; track("camera_opened")
     }
     private func close() {
