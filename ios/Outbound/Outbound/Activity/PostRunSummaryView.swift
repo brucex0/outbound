@@ -106,33 +106,7 @@ struct PostRunSummaryView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: true) {
-            VStack(spacing: 0) {
-                mediaPager
-                if indoorDraft.isIndoor {
-                    IndoorWorkoutDetails(draft: indoorDraft, type: IndoorEquipmentType(activityType: activityType), summary: summary, energy: displayedEnergy,
-                                         unitSystem: measurementPreferences.unitSystem, isEditing: $isIndoorTotalsEditing,
-                                         onAddWeight: calorieEstimate.unavailableReason == .missingWeight ? openCalorieWeight : nil) { indoorReadOnlyMetrics }
-                        .disabled(isSubmitting)
-                } else {
-                    Text(String(localized: "summary.workout_details", defaultValue: "Workout details"))
-                        .outboundTextStyle(.sectionHeading).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, OutboundSpacing.screen).padding(.top, OutboundSpacing.screen)
-                    statsSection
-                }
-                reflectionSection
-                if isSaveEligible { feedbackEntryPoint }
-                photoReviewSection
-                if let primaryRecognition = recognitionPreviews.first { recognitionSection(primaryRecognition) }
-                if activityType == .running, let cadence = summary.cadence {
-                    RunningCadenceChartView(summary: cadence)
-                        .padding(.horizontal, 20)
-                }
-                if !isSaveEligible {
-                    saveEligibilitySection
-                }
-                if showsMotivationalHighlight { motivationSection }
-            }
-            .padding(.bottom, 24)
+            reviewContent
         }
         .scrollDismissesKeyboard(.interactively)
         .ignoresSafeArea(edges: .top)
@@ -209,6 +183,53 @@ struct PostRunSummaryView: View {
                 defaultValue: "This activity hasn’t been saved. If you close now, it will be permanently discarded."
             ))
         }
+    }
+
+    private var reviewContent: some View {
+        VStack(spacing: 0) {
+            mediaPager
+            if indoorDraft.isIndoor {
+                indoorWorkoutDetails
+            } else {
+                Text(String(localized: "summary.workout_details", defaultValue: "Workout details"))
+                    .outboundTextStyle(.sectionHeading).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, OutboundSpacing.screen).padding(.top, OutboundSpacing.screen)
+                statsSection
+            }
+            reflectionSection
+            if isSaveEligible { feedbackEntryPoint }
+            photoReviewSection
+            if let primaryRecognition = recognitionPreviews.first { recognitionSection(primaryRecognition) }
+            if activityType == .running, let cadence = summary.cadence {
+                RunningCadenceChartView(summary: cadence)
+                    .padding(.horizontal, 20)
+            }
+            if !isSaveEligible {
+                saveEligibilitySection
+            }
+            if showsMotivationalHighlight { motivationSection }
+        }
+        .padding(.bottom, 24)
+    }
+
+    private var indoorWorkoutDetails: some View {
+        IndoorWorkoutDetails(
+            draft: indoorDraft,
+            type: IndoorEquipmentType(activityType: activityType),
+            summary: summary,
+            energy: displayedEnergy,
+            unitSystem: measurementPreferences.unitSystem,
+            isEditing: $isIndoorTotalsEditing,
+            onAddWeight: addCalorieWeightAction
+        ) {
+            indoorReadOnlyMetrics
+        }
+        .disabled(isSubmitting)
+    }
+
+    private var addCalorieWeightAction: (() -> Void)? {
+        guard calorieEstimate.unavailableReason == .missingWeight else { return nil }
+        return openCalorieWeight
     }
 
     private var closeButton: some View {
