@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_title">语音消息</string>
+    <string name="voice_microphone">请允许使用麦克风以录制语音消息。</string>
+    <string name="voice_record_failed">无法录制语音消息。</string>
+    <string name="voice_sent">语音消息已发送</string>
+    <string name="voice_send_failed">语音消息发送失败。</string>
+    <string name="voice_action_failed">无法更新语音权限。</string>
+    <string name="voice_automatic">自动播放语音消息</string>
+    <string name="voice_mute">静音社交语音</string>
+    <string name="voice_freshness">消息仅在本次活动期间有效，两分钟后过期。训练及导航提示会优先播放。</string>
+    <string name="voice_context">会话</string>
+    <string name="voice_group">一起运动</string>
+    <string name="voice_cheer">加油回复</string>
+    <string name="voice_revoke_leader">取消领跑权限</string>
+    <string name="voice_make_leader">设为领跑员</string>
+    <string name="voice_broadcast">向正在运动的参与者广播</string>
+    <string name="voice_reply_help">点击已听加油消息旁的回复，即可私下回复发送者。</string>
+    <string name="voice_audience_all">广播 · 正在运动的参与者</string>
+    <string name="voice_audience_private">私密消息</string>
+    <string name="voice_to">私密 · %1$s</string>
+    <string name="voice_cheer_counterpart">加油会话</string>
+    <string name="voice_choose_runner">选择正在运动的参与者</string>
+    <string name="voice_unavailable">语音暂不可用。请开始小组活动，或检查网络及访问权限。</string>
+    <string name="voice_retry">重试</string>
+    <string name="voice_listen_cheer">收听加油消息</string>
+    <string name="voice_listen">收听</string>
+    <string name="voice_receipt">已发送 %1$d · 已送达 %2$d · 已收听 %3$d</string>
+    <string name="voice_done">完成</string>
+    <string name="voice_release">松开发送 · 滑开取消</string>
+    <string name="voice_hold">按住录音 · 最长15秒</string>
+    <string name="voice_send">发送录音</string>
+    <string name="voice_record">开始录音</string>
+    <string name="voice_cancel">取消录音</string>
+    <string name="voice_reply">回复</string>
+    <string name="voice_replied_to">私密 · 原加油消息发送者</string>
+    <string name="voice_recording">正在录音…</string>
+    <string name="voice_mode_changed">已更新语音播放设置</string>
+</resources>

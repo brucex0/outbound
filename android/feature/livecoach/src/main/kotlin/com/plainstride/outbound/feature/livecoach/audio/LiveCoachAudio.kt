@@ -111,6 +111,8 @@ class AndroidCoachAudioOutput @Inject constructor(
         chunks: suspend ((ByteArray) -> Unit) -> Unit,
     ): Boolean =
         playbackMutex.withLock {
+            val speechLease = com.plainstride.outbound.core.model.activity.LiveSpeechArbiter.beginGuide()
+            try {
             withContext(Dispatchers.IO) {
                 val playbackContext = currentCoroutineContext()
                 playbackContext.ensureActive()
@@ -190,6 +192,7 @@ class AndroidCoachAudioOutput @Inject constructor(
                 (playbackResult.exceptionOrNull() as? CancellationException)?.let { throw it }
                 played
             }
+            } finally { com.plainstride.outbound.core.model.activity.LiveSpeechArbiter.endGuide(speechLease) }
         }
 
     override suspend fun playWav(bytes: ByteArray, isValid: () -> Boolean, onPlaybackStarted: () -> Unit): Boolean {

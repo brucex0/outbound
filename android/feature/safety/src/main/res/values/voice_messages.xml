@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_title">Voice messages</string>
+    <string name="voice_microphone">Allow microphone access to record a voice message.</string>
+    <string name="voice_record_failed">Could not record your message.</string>
+    <string name="voice_sent">Voice message sent</string>
+    <string name="voice_send_failed">Could not send your message.</string>
+    <string name="voice_action_failed">Could not update the voice role.</string>
+    <string name="voice_automatic">Play messages automatically</string>
+    <string name="voice_mute">Mute social audio</string>
+    <string name="voice_freshness">Messages are available only during this run and expire after two minutes. Workout and navigation cues take priority.</string>
+    <string name="voice_context">Conversation</string>
+    <string name="voice_group">Group run</string>
+    <string name="voice_cheer">Cheer replies</string>
+    <string name="voice_revoke_leader">Remove leader</string>
+    <string name="voice_make_leader">Make leader</string>
+    <string name="voice_broadcast">Broadcast to active runners</string>
+    <string name="voice_reply_help">Reply beside a heard Cheer to address its sender privately.</string>
+    <string name="voice_audience_all">Broadcast · active runners</string>
+    <string name="voice_audience_private">Private message</string>
+    <string name="voice_to">Private · %1$s</string>
+    <string name="voice_cheer_counterpart">Cheer conversation</string>
+    <string name="voice_choose_runner">Choose an active runner</string>
+    <string name="voice_unavailable">Voice is unavailable. Start your group activity or check your connection and access.</string>
+    <string name="voice_retry">Try again</string>
+    <string name="voice_listen_cheer">Listen to a Cheer</string>
+    <string name="voice_listen">Listen</string>
+    <string name="voice_receipt">Sent %1$d · Delivered %2$d · Heard %3$d</string>
+    <string name="voice_done">Done</string>
+    <string name="voice_release">Release to send · slide away to cancel</string>
+    <string name="voice_hold">Hold to record · up to 15 sec</string>
+    <string name="voice_send">Send recording</string>
+    <string name="voice_record">Start recording</string>
+    <string name="voice_cancel">Cancel recording</string>
+    <string name="voice_reply">Reply</string>
+    <string name="voice_replied_to">Private · original Cheer sender</string>
+    <string name="voice_recording">Recording…</string>
+    <string name="voice_mode_changed">Voice playback updated</string>
+</resources>

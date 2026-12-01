@@ -41,7 +41,23 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class RealtimeTokenRequest(val kind:String,val sessionId:String)
 @Serializable data class RealtimeToken(val token:String,val expiresAt:Long,val channel:String,val clientId:String)
 
+@Serializable data class VoicePerson(val id:String,val displayName:String,val isLeader:Boolean=false)
+@Serializable data class VoiceRoom(val id:String,val kind:String,val expiresAt:String,val isHost:Boolean,val canBroadcast:Boolean,val participants:List<VoicePerson>)
+@Serializable data class VoiceMessage(val id:String,val sender:VoicePerson,val audience:String,val replyToCheerId:String?=null,val audioBase64:String,val durationMs:Int,val expiresAt:String)
+@Serializable data class VoiceReceipt(val deliveredAt:String?=null,val playedAt:String?=null)
+@Serializable data class VoiceSent(val id:String,val audience:String,val recipients:List<VoiceReceipt>)
+@Serializable data class VoiceFeed(val messages:List<VoiceMessage>,val sent:List<VoiceSent>)
+@Serializable data class VoiceUpload(val clientId:String,val audience:String,val recipientId:String?=null,val replyToCheerId:String?=null,val audioBase64:String,val durationMs:Int)
+@Serializable data class VoiceId(val id:String)
+@Serializable data class VoiceOK(val ok:Boolean)
+@Serializable data class VoiceLeader(val enabled:Boolean)
 interface SafetyApi {
+ @GET("v1/voice/contexts/{kind}/{id}") suspend fun voiceContext(@Header("Authorization") auth:String,@Path("kind") kind:String,@Path("id") id:String):Response<VoiceRoom>
+ @GET("v1/voice/{id}/messages") suspend fun voiceMessages(@Header("Authorization") auth:String,@Path("id") id:String):Response<VoiceFeed>
+ @POST("v1/voice/{id}/messages") suspend fun sendVoice(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:VoiceUpload):Response<VoiceId>
+ @POST("v1/voice/{id}/messages/{messageId}/played") suspend fun voicePlayed(@Header("Authorization") auth:String,@Path("id") id:String,@Path("messageId") messageId:String):Response<VoiceOK>
+ @PUT("v1/voice/{id}/leaders/{userId}") suspend fun voiceLeader(@Header("Authorization") auth:String,@Path("id") id:String,@Path("userId") userId:String,@Body body:VoiceLeader):Response<VoiceOK>
+ @POST("v1/voice/contexts/group/{id}/end") suspend fun endVoice(@Header("Authorization") auth:String,@Path("id") id:String):Response<VoiceOK>
  @POST("v1/realtime/token") suspend fun realtimeToken(@Header("Authorization") auth:String,@Body body:RealtimeTokenRequest):Response<RealtimeToken>
  @GET("v1/safety/trusted-contacts") suspend fun trustedContacts(@Header("Authorization") auth:String):Response<SyncedTrustedContacts>
  @PUT("v1/safety/trusted-contacts") suspend fun putTrustedContacts(@Header("Authorization") auth:String,@Body body:PutTrustedContactsRequest):Response<PutTrustedContactsResponse>

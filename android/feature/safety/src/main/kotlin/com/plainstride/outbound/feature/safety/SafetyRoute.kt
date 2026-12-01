@@ -70,7 +70,7 @@ fun SafetyRoute(
     }
     if(targetId!=null){
         SafetyDetailFrame(onBack) {
-            if(targetKind=="live") LiveCheerFollowerScreen(follower?.takeIf{it.id==targetId},followerTrack,followerLoading,followerMessage,unitSystem,viewModel::sendVoiceCheer)
+            if(targetKind=="live") LiveCheerFollowerScreen(follower?.takeIf{it.id==targetId},followerTrack,followerLoading,followerMessage,unitSystem,viewModel::sendVoiceCheer,accountId)
             else GroupRunDetailScreen(groupDetail?.takeIf{it.id==targetId}?.let{cached -> groupRun?.takeIf{it.id==targetId} ?: cached},groupDetailLoading,{viewModel.openGroup(targetId)},share,{
                 viewModel.leaveGroupDetail(targetId){success ->
                     if(success)onBack() else android.widget.Toast.makeText(context,com.plainstride.outbound.feature.social.R.string.social_profile_action_failed,android.widget.Toast.LENGTH_SHORT).show()

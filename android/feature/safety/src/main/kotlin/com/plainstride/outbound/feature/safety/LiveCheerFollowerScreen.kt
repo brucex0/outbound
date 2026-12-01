@@ -36,78 +36,31 @@ fun LiveCheerFollowerScreen(
     message: String?,
     unitSystem: MeasurementUnitSystem,
     send: (String, Int) -> Unit,
+    accountId: String? = null,
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var recordingFile by remember { mutableStateOf<File?>(null) }
-    var startedAt by remember { mutableLongStateOf(0L) }
-    var recording by remember { mutableStateOf(false) }
-    var permissionMessage by remember { mutableStateOf<Int?>(null) }
-    val microphoneInteraction = remember { MutableInteractionSource() }
-    val microphonePressed by microphoneInteraction.collectIsPressedAsState()
-    val startRecording = {
-        val file = File.createTempFile("plainstride-cheer-", ".m4a", context.cacheDir)
-        val value = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
-        runCatching {
-            value.setAudioSource(MediaRecorder.AudioSource.MIC)
-            value.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            value.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            value.setAudioSamplingRate(22_050)
-            value.setAudioEncodingBitRate(48_000)
-            value.setOutputFile(file.absolutePath)
-            value.prepare()
-            value.start()
-        }.onSuccess {
-            recorder = value
-            recordingFile = file
-            startedAt = android.os.SystemClock.elapsedRealtime()
-            recording = true
-        }.onFailure {
-            value.release()
-            file.delete()
-            recording = false
-            permissionMessage = R.string.cheer_record_failed
-        }
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionMessage = if (granted) R.string.cheer_microphone_ready else R.string.cheer_microphone_required
-    }
+    val capture = remember(session?.id, accountId) { VoiceClipRecorder(context) }
+    var recording by remember(session?.id, accountId) { mutableStateOf(false) }
+    val latestSend by rememberUpdatedState(send)
+    val canSend by rememberUpdatedState(session?.status == "active" && session.voiceCheerEnabled && runCatching { java.time.Instant.parse(session.expiresAt).isAfter(java.time.Instant.now()) }.getOrDefault(false))
     fun finish() {
-        val value = recorder ?: return
-        val duration = (android.os.SystemClock.elapsedRealtime() - startedAt).toInt().coerceIn(250, 15_000)
-        val valid = runCatching { value.stop(); true }.getOrDefault(false)
-        value.release()
-        recorder = null
+        if (!recording) return
+        if (!canSend) { capture.cancel(); recording = false; return }
         recording = false
-        recordingFile?.let { file ->
-            if (valid) runCatching { Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) }.getOrNull()?.let { send(it, duration) }
-            file.delete()
-        }
-        recordingFile = null
+        capture.finish()?.let { clip -> latestSend(Base64.encodeToString(clip.bytes, Base64.NO_WRAP), clip.durationMs) }
     }
-    val startRecordingLatest = rememberUpdatedState(startRecording)
-    val finishRecordingLatest = rememberUpdatedState(::finish)
-    LaunchedEffect(microphonePressed, recording, session?.id, session?.status, session?.voiceCheerEnabled) {
-        if (session?.status != "active" || session.voiceCheerEnabled != true) return@LaunchedEffect
-        if (microphonePressed && !recording) {
-            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                startRecordingLatest.value()
-            } else {
-                permission.launch(Manifest.permission.RECORD_AUDIO)
-            }
-        } else if (!microphonePressed && recording) {
-            finishRecordingLatest.value()
-        }
+    val startRecording = {
+        recording = canSend && capture.start(onLimit = { finish() }, onCancel = { recording = false })
+        if (!recording) android.widget.Toast.makeText(context, R.string.voice_record_failed, android.widget.Toast.LENGTH_SHORT).show()
     }
-    DisposableEffect(Unit) {
-        onDispose { runCatching { recorder?.stop() }; recorder?.release(); recordingFile?.delete() }
-    }
-    LaunchedEffect(recording) {
-        if (recording) {
-            kotlinx.coroutines.delay(15_000)
-            if (recording) finish()
-        }
+    val cancelRecording = { capture.cancel(); recording = false }
+    LaunchedEffect(session?.id, session?.status, session?.voiceCheerEnabled, session?.expiresAt) { if (!canSend) cancelRecording() }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(capture, lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) cancelRecording() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); capture.cancel() }
     }
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(context.getString(when (it) {
@@ -115,9 +68,6 @@ fun LiveCheerFollowerScreen(
             "send_failed" -> R.string.cheer_send_failed
             else -> R.string.cheer_load_failed
         })) }
-    }
-    LaunchedEffect(permissionMessage) {
-        permissionMessage?.let { snackbar.showSnackbar(context.getString(it)); permissionMessage = null }
     }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding -> when {
         session == null && loading -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -150,15 +100,8 @@ fun LiveCheerFollowerScreen(
             )
             if (session.latestCheer != null) VoiceCheerDeliveryStatus(session.latestCheer)
             if (session.status == "active" && session.voiceCheerEnabled) {
-                FilledIconButton(
-                    onClick = {},
-                    interactionSource = microphoneInteraction,
-                    modifier = Modifier.size(80.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (recording) Color(0xFFD32F2F) else MaterialTheme.colorScheme.primary),
-                ) {
-                    Icon(if (recording) Icons.Outlined.StopCircle else Icons.Outlined.Mic, stringResource(if (recording) R.string.cheer_release_to_send else R.string.cheer_hold_to_send), Modifier.size(44.dp))
-                }
-                Text(stringResource(if (recording) R.string.cheer_release_to_send else R.string.cheer_hold_to_send))
+                VoiceRecordingControl(recording, true, startRecording, ::finish, cancelRecording)
+                LiveVoiceAccess(listOf(VoiceContext("cheer", session.id)), accountId)
             } else if (session.status == "active") {
                 Text(stringResource(R.string.cheer_voice_locked), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }

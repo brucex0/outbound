@@ -27,6 +27,8 @@ import com.plainstride.outbound.core.analytics.*
 import com.plainstride.outbound.feature.social.isRoomOpen
 
 /** A complete accepted-connection roster fetched successfully for this signed-in account. */
+data class SocialVoicePlaybackPolicy(val automatic: Boolean = true, val muted: Boolean = false)
+
 data class CheerRecipientRoster(val accountId: String, val eligibleRecipientIds: Set<String>)
 
 @Singleton
@@ -38,6 +40,12 @@ class LiveShareCoordinator @Inject constructor(
     @ApplicationContext context: Context,
 ) {
     // Follower location snapshots stay in memory and are cleared with the account.
+    private val mutableVoicePolicy = MutableStateFlow(SocialVoicePlaybackPolicy())
+    val voicePolicy = mutableVoicePolicy.asStateFlow()
+    val socialVoiceAutomatic get() = mutableVoicePolicy.value.automatic
+    val socialVoiceMuted get() = mutableVoicePolicy.value.muted
+    fun setSocialVoiceAutomatic(enabled: Boolean) { mutableVoicePolicy.value = mutableVoicePolicy.value.copy(automatic = enabled) }
+    fun setSocialVoiceMuted(enabled: Boolean) { mutableVoicePolicy.value = mutableVoicePolicy.value.copy(muted = enabled) }
     private val followerSnapshots = java.util.concurrent.ConcurrentHashMap<String, InvitedLiveShare>()
     private val applicationContext = context.applicationContext
     private val groupSnapshots = java.util.concurrent.ConcurrentHashMap<String, GroupRun>()
@@ -54,6 +62,7 @@ class LiveShareCoordinator @Inject constructor(
     private val lock = Mutex()
     @Volatile private var activeAccountId: String? = null
     private var accountActivated = false
+    internal val voiceAccountId get() = activeAccountId
     private val mutableActive = MutableStateFlow<LiveShare?>(null)
     val active = mutableActive.asStateFlow()
     private val mutableGroup = MutableStateFlow<GroupRun?>(null)
@@ -92,6 +101,7 @@ class LiveShareCoordinator @Inject constructor(
     val groupJoining = mutableGroupJoining.asStateFlow()
     /** No saved consent or realtime connection is exposed before its owner signs in. */
     @Synchronized fun activateAccount(accountId: String?) {
+        if(activeAccountId!=accountId)mutableVoicePolicy.value=SocialVoicePlaybackPolicy()
         if (accountActivated && activeAccountId == accountId) return
         val restore = !accountActivated && accountId != null && preferences.getString(OWNER, null) == accountId
         val savedActive = if (restore) preferences.getString(ACTIVE, null) else null
@@ -158,6 +168,7 @@ class LiveShareCoordinator @Inject constructor(
  }
  suspend fun recordingStarted(activityId:String?, accountId:String?, roster:CheerRecipientRoster?):Result<LiveShare?> = recipientChangeLock.withLock {
   if(accountId==null || activeAccountId!=accountId)return@withLock Result.success(null)
+  if(recordingSessionId!=activityId)mutableVoicePolicy.value=SocialVoicePlaybackPolicy()
   recordingSessionId=activityId
   if(mutableActive.value!=null)return@withLock Result.success(mutableActive.value)
   if(armed==null)return@withLock Result.success(null)
@@ -387,6 +398,13 @@ class LiveShareCoordinator @Inject constructor(
   if(followerSnapshots.size>=32) followerSnapshots.clear()
   followerSnapshots[id]=it
  }.onFailure { if((it as? SafetyRequestException)?.status in setOf(403,404)) followerSnapshots.remove(id) }
+ internal fun voiceRealtime(roomId:String,onWakeup:()->Unit):AblySessionTransport = AblySessionTransport.connect(channelName="plainstride:voice_room:$roomId",tokenProvider={issueRealtimeToken("voice_room",roomId)},onMessage={name,_,_->if(name=="voice.available")onWakeup()},onPublishResult={})
+ suspend fun voiceContext(kind:String,id:String,expectedAccountId:String?=activeAccountId)=authenticated(expectedAccountId){auth->apiCall{api.voiceContext(auth,kind,id)}}
+ suspend fun voiceMessages(id:String,expectedAccountId:String?=activeAccountId)=authenticated(expectedAccountId){auth->apiCall{api.voiceMessages(auth,id)}}
+ suspend fun sendVoice(id:String,body:VoiceUpload,expectedAccountId:String?=activeAccountId)=authenticated(expectedAccountId){auth->apiCall{api.sendVoice(auth,id,body)}}
+ suspend fun voicePlayed(id:String,messageId:String,expectedAccountId:String?=activeAccountId)=authenticated(expectedAccountId){auth->apiCall{api.voicePlayed(auth,id,messageId)}}
+ suspend fun voiceLeader(id:String,userId:String,enabled:Boolean,expectedAccountId:String?=activeAccountId)=authenticated(expectedAccountId){auth->apiCall{api.voiceLeader(auth,id,userId,VoiceLeader(enabled))}}
+ suspend fun endVoice(eventId:String)=authenticated{auth->apiCall{api.endVoice(auth,eventId)}}
  suspend fun sendVoiceCheer(id:String,audioBase64:String,durationMs:Int)=authenticated{apiCall{api.sendVoiceCheer(it,id,VoiceCheerRequest(audioBase64=audioBase64,durationMs=durationMs.coerceIn(250,15_000)))}}.also{result->analytics.record(AnalyticsEvent("live_voice_cheer_sent",mapOf(AnalyticsProperty.Result to if(result.isSuccess)"success" else "failure")))}
  suspend fun pendingVoiceCheer():Result<VoiceCheer?> {
   val share=mutableActive.value?:return Result.success(null)
@@ -560,8 +578,9 @@ class LiveShareCoordinator @Inject constructor(
   if(previous!=null && !measuredAt.isAfter(previous))return
   mutableGroup.value=old.copy(participants=old.participants.map{p->if(p.userId!=senderId)p else p.copy(status="active",lastLocationAt=timestamp,lastLocation=GroupRunPoint(lat,lon,(map["altitudeM"] as? Number)?.toDouble(),(map["accuracyM"] as? Number)?.toDouble()),lastActivitySnapshot=GroupRunProgress((map["elapsedSeconds"] as? Number)?.toInt()?:0,(map["distanceM"] as? Number)?.toDouble()?:0.0,(map["paceSecondsPerKM"] as? Number)?.toDouble()))})
  }
- private suspend fun<T:Any>authenticated(call:suspend(String)->ApiResult<T>):Result<T>{
+ private suspend fun<T:Any>authenticated(expectedAccountId:String?=activeAccountId,call:suspend(String)->ApiResult<T>):Result<T>{
   val account=activeAccountId?:return Result.failure(IllegalStateException("signed_out"))
+  if(account!=expectedAccountId)throw kotlinx.coroutines.CancellationException("safety_account_changed")
   val requestContext=tokens.captureAccount(account)?:return Result.failure(IllegalStateException("signed_out"))
   val token=tokens.validAccessToken(requestContext)?:return Result.failure(IllegalStateException("signed_out"))
   if(activeAccountId!=account || !tokens.isCurrent(requestContext))throw kotlinx.coroutines.CancellationException("safety_account_changed")
