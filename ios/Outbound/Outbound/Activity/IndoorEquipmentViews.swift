@@ -64,7 +64,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     private let unitSystem: MeasurementUnitSystem
 
     var body: some View {
-        VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+        VStack(alignment: .leading, spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 HStack { title; Spacer(); editActions }
                 VStack(alignment: .leading) { title; editActions }
@@ -83,8 +83,8 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                         .accessibilityLabel(String(localized: "indoor.scan.library", defaultValue: "Choose photo"))
                 }
             }
-            totalsCard
-            if let image = scan.image { photoPreview(image) }
+            totalsCard.padding(.top, OutboundSpacing.standard)
+            if let image = scan.image { photoPreview(image).padding(.top, OutboundSpacing.standard) }
         }
         .padding(OutboundSpacing.standard)
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: OutboundRadius.card))
@@ -191,8 +191,11 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                     }.pickerStyle(.menu)
                     if editor.distanceNeedsReview { reviewHint }
                 } else {
-                    Text(unitSystem.distanceValueString(meters: summary.distanceM)).outboundTextStyle(.metric)
-                    Text(unitSystem.distanceUnit).outboundTextStyle(.caption).foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
+                        Text(unitSystem.distanceValueString(meters: summary.distanceM)).outboundTextStyle(.metric)
+                        Text(unitSystem.distanceUnit).outboundTextStyle(.caption).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
             }
             metric(String(localized: "indoor.metric.duration", defaultValue: "Workout time")) {
@@ -312,8 +315,11 @@ struct IndoorReviewMetric: View {
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             Text(label).outboundTextStyle(.supporting).foregroundStyle(.secondary)
-            Text(value).outboundTextStyle(.metric)
-            if !unit.isEmpty { Text(unit).outboundTextStyle(.caption).foregroundStyle(.secondary) }
+            HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
+                Text(value).outboundTextStyle(.metric)
+                if !unit.isEmpty { Text(unit).outboundTextStyle(.caption).foregroundStyle(.secondary) }
+            }
+            .accessibilityElement(children: .combine)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
