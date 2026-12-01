@@ -1,3 +1,4 @@
+import { roomAccess, transaction, VoiceDenied } from "../services/liveVoiceAuthorization.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
@@ -12,7 +13,7 @@ import type { AppEnv } from "../types/hono.js";
 
 const router = new Hono<AppEnv>();
 const tokenSchema = z.object({
-  kind: z.enum(["group_run", "live_share"]),
+  kind: z.enum(["group_run", "live_share", "voice_room"]),
   sessionId: z.string().min(1).max(128),
 });
 
@@ -25,7 +26,10 @@ router.post("/token", zValidator("json", tokenSchema), async (c) => {
   const prisma = getPrismaClient();
   let capabilities: string[] | null = null;
 
-  if (kind === "group_run") {
+  if (kind === "voice_room") {
+    try { await transaction(db => roomAccess(db, sessionId, user.id)); capabilities = ["subscribe"]; }
+    catch (error) { if (!(error instanceof VoiceDenied)) console.error("voice_realtime_access", { category: "authorization_unavailable" }); }
+  } else if (kind === "group_run") {
     const participant = await prisma.liveGroupParticipant.findUnique({
       where: { sessionId_userId: { sessionId, userId: user.id } },
       include: { session: { include: { activityEvent: true } } },

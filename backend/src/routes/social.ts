@@ -1080,7 +1080,7 @@ router.post("/invitations/:id/decline", async (c) => {
   if (!invitation?.activityEventId) return c.json({ error: "Invitation not found." }, 404);
   await getPrismaClient().$transaction([
     getPrismaClient().invitation.update({ where: { id: invitation.id }, data: { status: "declined" } }),
-    getPrismaClient().activityEventParticipant.updateMany({ where: { activityEventId: invitation.activityEventId, userId: user.id }, data: { status: "left" } }),
+    getPrismaClient().activityEventParticipant.updateMany({ where: { activityEventId: invitation.activityEventId, userId: user.id }, data: { status: "left", voiceEndedAt: new Date() } }),
     getPrismaClient().socialNotification.deleteMany({ where: { recipientId: user.id, type: "runInvitation", objectId: invitation.id } }),
   ]);
   return c.json({ status: "declined", activityEventId: invitation.activityEventId });
@@ -1140,7 +1140,7 @@ router.post("/activity-events/:id/no-recording", async (c) => {
   if (user instanceof Response) return user;
   const result = await getPrismaClient().activityEventParticipant.updateMany({
     where: { activityEventId: c.req.param("id"), userId: user.id, startedAt: { not: null } },
-    data: { outcome: "no_recording", recordedActivityId: null, resolvedAt: new Date() },
+    data: { outcome: "no_recording", recordedActivityId: null, resolvedAt: new Date(), voiceEndedAt: new Date() },
   });
   if (!result.count) return c.json({ error: "Participation not found." }, 404);
   const activity = await getPrismaClient().activityEvent.findUnique({
@@ -1939,7 +1939,7 @@ async function linkRecordedActivity(userId: string, activityEventId: string, act
   if (!recordedActivity) return null;
   const result = await getPrismaClient().activityEventParticipant.updateMany({
     where: { activityEventId, userId, startedAt: { not: null } },
-    data: { recordedActivityId: recordedActivity.id, outcome: "completed", resolvedAt: new Date() },
+    data: { recordedActivityId: recordedActivity.id, outcome: "completed", resolvedAt: new Date(), voiceEndedAt: new Date() },
   });
   return result.count ? recordedActivity : null;
 }

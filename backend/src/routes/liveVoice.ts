@@ -1,0 +1,148 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { zValidator } from "@hono/zod-validator";
+import { Prisma, type LiveVoiceRoom } from "@prisma/client";
+import { getPrismaClient } from "../services/prisma.js";
+import { requireDatabase } from "../services/database.js";
+import { getAuthenticatedAppUser } from "../services/currentUser.js";
+import { access, roomAccess, transaction, sameStart, eligiblePair, VoiceDenied, type Access, type DB } from "../services/liveVoiceAuthorization.js";
+import { compactPerson } from "../services/apiAssetURLs.js";
+import { liveVoiceAudio } from "../services/liveVoiceAudio.js";
+import { ablyChannel, publishAbly } from "../services/ably.js";
+import type { AppEnv } from "../types/hono.js";
+
+const router = new Hono<AppEnv>();
+router.use("*", async (c, next) => { const unavailable = requireDatabase(c); if (unavailable) return unavailable; await next(); });
+router.onError((error, c) => {
+  if (error instanceof VoiceDenied) {
+    console.info("live_voice", { operation: c.req.method, category: "access_or_limit", status: error.status });
+    return c.json({ error: error.message }, error.status);
+  }
+  if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P2002"].includes(error.code)) {
+    console.info("live_voice", { operation: c.req.method, category: "concurrent_change", status: 409 });
+    return c.json({ error: "Voice changed. Please retry." }, 409);
+  }
+  console.error("live_voice", { operation: c.req.method, category: "unexpected" });
+  return c.json({ error: "Voice is unavailable." }, 500);
+});
+
+const personSelect = { id: true, displayName: true, username: true, avatarUrl: true } as const;
+// Voice access never creates or joins LiveGroupParticipant/location consent.
+router.get("/contexts/:kind/:id", async c => {
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  const payload = await transaction(async db => {
+    const kind = c.req.param("kind"), contextId = c.req.param("id");
+    const auth = await access(db, kind, contextId, user.id);
+    const room = await db.liveVoiceRoom.upsert({ where: { scopeKey: `${kind}:${contextId}` }, create: { scopeKey: `${kind}:${contextId}`, kind, contextId, expiresAt: new Date(Math.min(auth.expiresAt.getTime(), Date.now() + 8 * 3600_000)) }, update: {} });
+    if (room.expiresAt <= new Date()) throw new VoiceDenied(410);
+    const leaders = await db.liveVoiceLeader.findMany({ where: { roomId: room.id } });
+    const roster = [];
+    for (const candidate of auth.participants) {
+      if (candidate.userId === user.id || !eligiblePair(auth, user.id, candidate.userId)) continue;
+      const person = await db.user.findUnique({ where: { id: candidate.userId }, select: personSelect }); if (!person) continue;
+      roster.push({ ...compactPerson(person), isLeader: leaders.some(l => l.userId === candidate.userId && sameStart(l.participationStartedAt, candidate.startedAt)) });
+    }
+    const isHost = auth.hostId === user.id;
+    const isLeader = leaders.some(l => l.userId === user.id && sameStart(l.participationStartedAt, auth.startedAt));
+    return { id: room.id, kind, expiresAt: room.expiresAt, isHost, canBroadcast: kind === "group" && (isHost || isLeader), participants: roster };
+  });
+  return c.json(payload);
+});
+// Recording end is independent of saved activity associations and precise-location opt-in.
+router.post("/contexts/group/:id/end", async c => {
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  await getPrismaClient().activityEventParticipant.updateMany({ where: { activityEventId: c.req.param("id"), userId: user.id, startedAt: { not: null }, voiceEndedAt: null }, data: { voiceEndedAt: new Date() } });
+  return c.json({ ok: true });
+});
+router.put("/:id/leaders/:userId", zValidator("json", z.object({ enabled: z.boolean() })), async c => {
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  await transaction(async db => {
+    const { room, auth } = await roomAccess(db, c.req.param("id"), user.id);
+    if (room.kind !== "group" || auth.hostId !== user.id) throw new VoiceDenied(403);
+    const userId = c.req.param("userId");
+    if (!c.req.valid("json").enabled) { await db.liveVoiceLeader.deleteMany({ where: { roomId: room.id, userId } }); return; }
+    if (!eligiblePair(auth, user.id, userId)) throw new VoiceDenied(403);
+    const target = auth.participants.find(p => p.userId === userId)!; if (!target.startedAt) throw new VoiceDenied(403);
+    await db.liveVoiceLeader.upsert({ where: { roomId_userId: { roomId: room.id, userId } }, create: { roomId: room.id, userId, participationStartedAt: target.startedAt }, update: { participationStartedAt: target.startedAt } });
+  });
+  return c.json({ ok: true });
+});
+const sendSchema = z.object({ clientId: z.string().uuid(), audience: z.enum(["private", "broadcast"]), recipientId: z.string().max(128).optional(), replyToCheerId: z.string().max(128).optional(), audioBase64: z.string().min(1).max(213_336), durationMs: z.number().int().min(250).max(15_000) });
+router.post("/:id/messages", zValidator("json", sendSchema), async c => {
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  const body = c.req.valid("json"), recording = liveVoiceAudio(body.audioBase64, body.durationMs);
+  if (!recording) return c.json({ error: "Use an AAC recording of at most 15 seconds and 160 KB." }, 422);
+  const result = await transaction(async db => {
+    const { room, auth } = await roomAccess(db, c.req.param("id"), user.id);
+    const existing = await db.liveVoiceMessage.findUnique({ where: { roomId_senderId_clientId: { roomId: room.id, senderId: user.id, clientId: body.clientId } } });
+    if (existing) return { id: existing.id, room };
+    await db.liveVoiceMessage.deleteMany({ where: { expiresAt: { lte: new Date() } } });
+    if (await db.liveVoiceMessage.count({ where: { roomId: room.id } }) >= 128 || await db.liveVoiceMessage.count({ where: { roomId: room.id, senderId: user.id, createdAt: { gt: new Date(Date.now() - 60_000) } } }) >= 12) throw new VoiceDenied(429);
+    let recipients: { userId: string; startedAt: Date | null }[] = [];
+    if (body.audience === "broadcast") {
+      if (room.kind !== "group") throw new VoiceDenied(403);
+      const leader = await db.liveVoiceLeader.findUnique({ where: { roomId_userId: { roomId: room.id, userId: user.id } } });
+      if (auth.hostId !== user.id && (!leader || !sameStart(leader.participationStartedAt, auth.startedAt))) throw new VoiceDenied(403);
+      const cooldown = await db.liveVoiceRoom.updateMany({ where: { id: room.id, OR: [{ lastBroadcastAt: null }, { lastBroadcastAt: { lte: new Date(Date.now() - 15_000) } }] }, data: { lastBroadcastAt: new Date() } });
+      if (!cooldown.count) throw new VoiceDenied(429, "Wait before broadcasting again.");
+      for (const candidate of auth.participants.slice(0, 256)) if (eligiblePair(auth, user.id, candidate.userId)) recipients.push(candidate);
+    } else {
+      let recipientId = body.recipientId;
+      if (room.kind === "cheer") {
+        // Owner replies can address ONLY the authenticated original cheer sender.
+        if (auth.hostId === user.id) {
+          const cheer = await db.safetyLiveShareCheer.findFirst({ where: { id: body.replyToCheerId ?? "", shareId: room.contextId } });
+          if (!cheer) throw new VoiceDenied(403); recipientId = cheer.senderId;
+        } else { recipientId = auth.hostId; }
+      }
+      if (!recipientId || !eligiblePair(auth, user.id, recipientId)) throw new VoiceDenied(403);
+      const target = auth.participants.find(p => p.userId === recipientId)!;
+      recipients = [{ userId: recipientId, startedAt: target.startedAt }];
+    }
+    if (!recipients.length) throw new VoiceDenied(409, "No active recipients.");
+    const message = await db.liveVoiceMessage.create({ data: { roomId: room.id, senderId: user.id, senderStartedAt: auth.startedAt, audience: body.audience, replyToCheerId: room.kind === "cheer" ? body.replyToCheerId : undefined, clientId: body.clientId, audio: recording.audio, durationMs: recording.durationMs, expiresAt: new Date(Math.min(room.expiresAt.getTime(), Date.now() + 120_000)), receipts: { create: recipients.map(p => ({ userId: p.userId, participationStartedAt: p.startedAt })) } } });
+    return { id: message.id, room };
+  });
+  // Metadata-only wakeup. Shared publishers can spoof this signal; REST reauthorizes everything.
+  void publishAbly(ablyChannel("voice_room", result.room.id), "voice.available", {}).catch(() => console.info("live_voice", { operation: "wakeup", category: "transport" }));
+  return c.json({ id: result.id }, 201);
+});
+async function authorizedMessage(db: DB, room: LiveVoiceRoom, auth: Access, userId: string, message: { senderId: string; senderStartedAt: Date | null; audience: string }, recipientStartedAt: Date | null) {
+  if (!sameStart(recipientStartedAt, auth.startedAt) || !eligiblePair(auth, userId, message.senderId)) return false;
+  const sender = auth.participants.find(p => p.userId === message.senderId)!;
+  if (!sameStart(sender.startedAt, message.senderStartedAt)) return false;
+  if (message.audience === "broadcast" && auth.hostId !== message.senderId) {
+    const grant = await db.liveVoiceLeader.findUnique({ where: { roomId_userId: { roomId: room.id, userId: message.senderId } } });
+    if (!grant || !sameStart(grant.participationStartedAt, sender.startedAt)) return false;
+  }
+  return true;
+}
+
+router.get("/:id/messages", async c => {
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  return c.json(await transaction(async db => {
+    const { room, auth } = await roomAccess(db, c.req.param("id"), user.id);
+    const rows = await db.liveVoiceMessage.findMany({ where: { roomId: room.id, expiresAt: { gt: new Date() }, receipts: { some: { userId: user.id, playedAt: null } } }, include: { receipts: { where: { userId: user.id } } }, orderBy: { createdAt: "asc" }, take: 32 });
+    const messages = [];
+    for (const row of rows) {
+      const receipt = row.receipts[0];
+      if (receipt.playedAt || !await authorizedMessage(db, room, auth, user.id, row, receipt.participationStartedAt)) continue;
+      const sender = await db.user.findUnique({ where: { id: row.senderId }, select: personSelect }); if (!sender) continue;
+      await db.liveVoiceReceipt.update({ where: { messageId_userId: { messageId: row.id, userId: user.id } }, data: { deliveredAt: receipt.deliveredAt ?? new Date() } });
+      messages.push({ id: row.id, sender: compactPerson(sender), audience: row.audience, replyToCheerId: row.replyToCheerId, audioBase64: row.audio.toString("base64"), durationMs: row.durationMs, expiresAt: row.expiresAt });
+    }
+    const sent = await db.liveVoiceMessage.findMany({ where: { roomId: room.id, senderId: user.id, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" }, take: 10, include: { receipts: true } });
+    return { messages, sent: sent.map(m => ({ id: m.id, audience: m.audience, recipients: m.receipts.map(r => ({ deliveredAt: r.deliveredAt, playedAt: r.playedAt })) })) };
+  }));
+});
+router.post("/:id/messages/:messageId/played", async c => {
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  await transaction(async db => {
+    const { room, auth } = await roomAccess(db, c.req.param("id"), user.id);
+    const receipt = await db.liveVoiceReceipt.findUnique({ where: { messageId_userId: { messageId: c.req.param("messageId"), userId: user.id } }, include: { message: true } });
+    if (!receipt || receipt.message.roomId !== room.id || receipt.message.expiresAt <= new Date() || !receipt.deliveredAt || !await authorizedMessage(db, room, auth, user.id, receipt.message, receipt.participationStartedAt)) throw new VoiceDenied(404);
+    await db.liveVoiceReceipt.update({ where: { messageId_userId: { messageId: receipt.messageId, userId: user.id } }, data: { playedAt: receipt.playedAt ?? new Date() } });
+  });
+  return c.json({ ok: true });
+});
+export default router;

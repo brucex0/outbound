@@ -10,6 +10,7 @@ import { deliverPushNotification } from "../services/pushNotifications.js";
 import type { AppEnv } from "../types/hono.js";
 import { ablyChannel, publishAbly } from "../services/ably.js";
 import { hasActiveCapability } from "../services/entitlements.js";
+import { liveVoiceAudio } from "../services/liveVoiceAudio.js";
 import { compactPerson } from "../services/apiAssetURLs.js";
 
 const router = new Hono<AppEnv>();
@@ -249,8 +250,13 @@ router.post("/live-shares/invited/:id/cheers", zValidator("json", cheerSchema), 
   if (!share) return c.json({ error: "Live session is not active." }, 404);
   if (!share.voiceCheerEnabled) return c.json({ error: "Voice cheers require Plainstride Plus.", code: "entitlement_required" }, 402);
   const body = c.req.valid("json");
-  const audio = Buffer.from(body.audioBase64, "base64");
-  if (audio.length === 0 || audio.length > 1_000_000) return c.json({ error: "Voice cheer is too large." }, 413);
+  const recording = liveVoiceAudio(body.audioBase64, body.durationMs);
+  if (!recording) return c.json({ error: "Use an AAC recording of at most 15 seconds and 160 KB." }, 422);
+  const audio = recording.audio;
+  const connection = await prisma.connection.findFirst({ where: { status: "accepted", OR: [{ requesterId: share.userId, addresseeId: user.id }, { requesterId: user.id, addresseeId: share.userId }] } });
+  const block = await prisma.socialBlock.findFirst({ where: { OR: [{ blockerId: share.userId, blockedId: user.id }, { blockerId: user.id, blockedId: share.userId }] } });
+  if (!connection || block) return c.json({ error: "Live session unavailable." }, 404);
+  if (await prisma.safetyLiveShareCheer.count({ where: { shareId: share.id, senderId: user.id, createdAt: { gt: new Date(Date.now() - 60_000) } } }) >= 12) return c.json({ error: "Please wait before sending again." }, 429);
   const cheer = await prisma.safetyLiveShareCheer.create({ data: { shareId: share.id, senderId: user.id, audio, contentType: body.contentType, durationMs: body.durationMs } });
   // The channel event is only a wake-up signal; the authenticated REST endpoint
   // remains the source of truth for the audio payload and delivery receipt.
@@ -262,20 +268,18 @@ router.get("/live-shares/:id/cheers", async (c) => {
   const unavailable = requireDatabase(c); if (unavailable) return unavailable;
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const prisma = getPrismaClient();
-  const share = await prisma.safetyLiveShare.findFirst({ where: { id: c.req.param("id"), userId: user.id } });
+  const share = await prisma.safetyLiveShare.findFirst({ where: { id: c.req.param("id"), userId: user.id, status: "active", endedAt: null, expiresAt: { gt: new Date() } } });
   if (!share) return c.json({ error: "Live share not found." }, 404);
   const cheer = await prisma.safetyLiveShareCheer.findFirst({
-    where: { shareId: share.id, deliveredAt: null },
+    where: { shareId: share.id, playedAt: null, createdAt: { gt: new Date(Date.now() - 120_000) } },
     include: { sender: { select: { id: true, displayName: true, avatarUrl: true } } },
     orderBy: { createdAt: "asc" },
   });
   if (!cheer) return c.json({ cheers: [] });
-  const deliveredAt = new Date();
-  const delivery = await prisma.safetyLiveShareCheer.updateMany({
-    where: { id: cheer.id, deliveredAt: null },
-    data: { deliveredAt },
-  });
-  if (delivery.count === 0) return c.json({ cheers: [] });
+  const allowed = await authorizedCheerPair(share.id, share.userId, cheer.senderId);
+  if (!allowed) { await prisma.safetyLiveShareCheer.delete({ where: { id: cheer.id } }); return c.json({ cheers: [] }); }
+  const deliveredAt = cheer.deliveredAt ?? new Date();
+  await prisma.safetyLiveShareCheer.update({ where: { id: cheer.id }, data: { deliveredAt } });
   return c.json({
     cheers: [{
       id: cheer.id,
@@ -294,9 +298,9 @@ router.post("/live-shares/:id/cheers/:cheerId/played", async (c) => {
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const prisma = getPrismaClient();
   const cheer = await prisma.safetyLiveShareCheer.findFirst({
-    where: { id: c.req.param("cheerId"), shareId: c.req.param("id"), share: { userId: user.id } },
+    where: { id: c.req.param("cheerId"), createdAt: { gt: new Date(Date.now() - 120_000) }, shareId: c.req.param("id"), share: { userId: user.id, status: "active", endedAt: null, expiresAt: { gt: new Date() } } },
   });
-  if (!cheer) return c.json({ error: "Voice cheer not found." }, 404);
+  if (!cheer || !await authorizedCheerPair(cheer.shareId, user.id, cheer.senderId)) return c.json({ error: "Voice cheer not found." }, 404);
   const updated = await prisma.safetyLiveShareCheer.update({
     where: { id: cheer.id },
     data: { deliveredAt: cheer.deliveredAt ?? new Date(), playedAt: cheer.playedAt ?? new Date() },
@@ -309,9 +313,9 @@ router.post("/live-shares/:id/cheers/:cheerId/acknowledge", async (c) => {
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const prisma = getPrismaClient();
   const cheer = await prisma.safetyLiveShareCheer.findFirst({
-    where: { id: c.req.param("cheerId"), shareId: c.req.param("id"), share: { userId: user.id } },
+    where: { id: c.req.param("cheerId"), createdAt: { gt: new Date(Date.now() - 120_000) }, shareId: c.req.param("id"), share: { userId: user.id, status: "active", endedAt: null, expiresAt: { gt: new Date() } } },
   });
-  if (!cheer) return c.json({ error: "Voice cheer not found." }, 404);
+  if (!cheer || !await authorizedCheerPair(cheer.shareId, user.id, cheer.senderId)) return c.json({ error: "Voice cheer not found." }, 404);
   if (!cheer.playedAt) return c.json({ error: "Voice cheer has not been heard yet." }, 409);
   const updated = await prisma.safetyLiveShareCheer.update({
     where: { id: cheer.id },
@@ -748,3 +752,13 @@ function notFoundHTML() {
 }
 
 export default router;
+
+async function authorizedCheerPair(shareId: string, ownerId: string, senderId: string) {
+  const prisma = getPrismaClient();
+  const [recipient, connection, block] = await Promise.all([
+    prisma.safetyLiveShareRecipient.findUnique({ where: { shareId_recipientId: { shareId, recipientId: senderId } } }),
+    prisma.connection.findFirst({ where: { status: "accepted", OR: [{ requesterId: ownerId, addresseeId: senderId }, { requesterId: senderId, addresseeId: ownerId }] } }),
+    prisma.socialBlock.findFirst({ where: { OR: [{ blockerId: ownerId, blockedId: senderId }, { blockerId: senderId, blockedId: ownerId }] } }),
+  ]);
+  return !!recipient && !!connection && !block;
+}

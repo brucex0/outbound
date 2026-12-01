@@ -603,6 +603,7 @@ router.post("/:id/leave", async (c) => {
   await getPrismaClient().$transaction(async (tx) => {
     const changed = await tx.groupMember.updateMany({ where: { groupId, userId: user.id, status: "active", role: { not: "owner" } }, data: { status: "left" } });
     if (!changed.count) throw new Error("Group membership changed during leave");
+    await tx.activityEventParticipant.updateMany({ where: { userId: user.id, startedAt: { not: null }, activityEvent: { groupId } }, data: { voiceEndedAt: now } });
     await tx.activityEventParticipant.updateMany({ where: { userId: user.id, status: "going", activityEvent: { groupId, startsAt: { gt: now } } }, data: { status: "left", arrivedAt: null } });
     await tx.liveGroupParticipant.updateMany({ where: { userId: user.id, status: "active", session: { activityEvent: { groupId } } }, data: { status: "left", leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull } });
   });
@@ -621,7 +622,10 @@ router.delete("/:id/members/:memberUserId", async (c) => {
   const target = await getPrismaClient().groupMember.findUnique({ where: { groupId_userId: { groupId: socialGroup.id, userId: c.req.param("memberUserId") } }, select: { role: true, status: true } });
   if (!target || target.status !== "active") return c.json({ error: "Member not found." }, 404);
   if (target.role === "owner" || (actingRole === "admin" && target.role === "admin")) return c.json({ error: "That member cannot be removed by this role." }, 403);
-  await getPrismaClient().groupMember.update({ where: { groupId_userId: { groupId: socialGroup.id, userId: c.req.param("memberUserId") } }, data: { status: "removed", removedAt: new Date() } });
+  await getPrismaClient().$transaction(async tx => {
+    await tx.groupMember.update({ where: { groupId_userId: { groupId: socialGroup.id, userId: c.req.param("memberUserId") } }, data: { status: "removed", removedAt: new Date() } });
+    await tx.activityEventParticipant.updateMany({ where: { userId: c.req.param("memberUserId"), startedAt: { not: null }, activityEvent: { groupId: socialGroup.id } }, data: { voiceEndedAt: new Date() } });
+  });
   await normalizeGroupAfterMembershipChange(socialGroup.id, c.req.param("memberUserId"));
   return c.json(await groupPayload(socialGroup.id, user.id, true));
 });
@@ -716,7 +720,11 @@ router.post("/:id/archive", async (c) => {
   const user = await requireGroupUser(c);
   if (user instanceof Response) return user;
   await assertGroupMember(c.req.param("id"), user.id);
-  const result = await getPrismaClient().socialGroup.updateMany({ where: { id: c.req.param("id"), ownerId: user.id, lifecycle: { not: "archived" } }, data: { lifecycle: "archived" } });
+  const result = await getPrismaClient().$transaction(async tx => {
+    const changed = await tx.socialGroup.updateMany({ where: { id: c.req.param("id"), ownerId: user.id, lifecycle: { not: "archived" } }, data: { lifecycle: "archived" } });
+    if (changed.count) await tx.activityEventParticipant.updateMany({ where: { startedAt: { not: null }, activityEvent: { groupId: c.req.param("id") } }, data: { voiceEndedAt: new Date() } });
+    return changed;
+  });
   if (!result.count) return c.json({ error: "Group not found." }, 404);
   return c.json(await groupPayload(c.req.param("id"), user.id, true));
 });

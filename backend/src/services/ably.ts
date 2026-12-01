@@ -1,6 +1,6 @@
 const ABLY_REST_BASE = "https://rest.ably.io";
 
-export type AblySessionKind = "group_run" | "live_share";
+export type AblySessionKind = "group_run" | "live_share" | "voice_room";
 
 export function ablyChannel(kind: AblySessionKind, id: string) {
   return `plainstride:${kind}:${id}`;

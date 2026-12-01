@@ -696,7 +696,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
     await prisma.$transaction(async (transaction) => {
       await transaction.activityEventParticipant.updateMany({
         where: { activityEventId: body.activityEventId, userId: resolvedUserId, startedAt: { not: null } },
-        data: { recordedActivityId: activity.id, outcome: "completed", resolvedAt: new Date() },
+        data: { recordedActivityId: activity.id, outcome: "completed", resolvedAt: new Date(), voiceEndedAt: new Date() },
       });
 
       const [goingCount, unresolvedCount] = await Promise.all([

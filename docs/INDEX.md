@@ -38,6 +38,7 @@ Read this after `AGENTS.md`. Open only the route needed for the current task.
 | Explicit running benchmarks, estimated pace policy and correction/removal contract | `docs/running-benchmarks.md` |
 | Five-stage running implementation, decisions and verification | `docs/running-planning-implementation.md` |
 | External reference for Runna training-plan behavior | `docs/runna-training-plan-research.md` — public descriptions and limits of available evidence |
+| Active-run voice replies, private participant audio and leader broadcasts | `docs/live-voice-messages.md` |
 | Live coaching operations and audio | `docs/live-coach-operations.md` |
 | iPhone Nutrition beta guidance, sources, local food logs and privacy | `docs/nutrition-beta.md` |
 | Stretch catalog, editor, generation | `docs/stretch-routines.md` |

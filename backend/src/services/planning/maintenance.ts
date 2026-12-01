@@ -15,6 +15,8 @@ export interface PlanningMaintenanceResult {
 
 export async function runPlanningMaintenance(now: Date = new Date()): Promise<PlanningMaintenanceResult> {
   const prisma = getPrismaClient();
+  await prisma.liveVoiceMessage.deleteMany({ where: { expiresAt: { lte: now } } });
+  await prisma.safetyLiveShareCheer.deleteMany({ where: { createdAt: { lte: new Date(now.getTime() - 120_000) } } });
   await prisma.liveCoachPreparation.deleteMany({ where: { expiresAt: { lte: now } } });
   const activeSince = addDays(now, -activeUserWindowDays());
   const plans = await prisma.trainingPlan.findMany({

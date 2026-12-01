@@ -1763,6 +1763,7 @@ model ActivityEventParticipant {
   attendanceMode     String?
   arrivedAt          DateTime?
   startedAt          DateTime?
+  voiceEndedAt       DateTime?
   recordedActivityId String?       @unique
   recordedActivity   Activity?     @relation(fields: [recordedActivityId], references: [id], onDelete: SetNull)
   joinedAt           DateTime      @default(now())
@@ -1962,4 +1963,52 @@ model PlanChangeCommand {
   createdAt DateTime @default(now())
   @@unique([userId, idempotencyKey])
   @@index([userId, planId, createdAt])
+}
+
+// Voice rooms are independent of precise-location consent and never reactivate.
+model LiveVoiceRoom {
+  id              String @id @default(cuid())
+  scopeKey        String @unique
+  kind            String
+  contextId       String
+  expiresAt       DateTime
+  lastBroadcastAt DateTime?
+  createdAt       DateTime @default(now())
+  messages        LiveVoiceMessage[]
+  leaders         LiveVoiceLeader[]
+  @@index([expiresAt])
+}
+model LiveVoiceLeader {
+  roomId String
+  room LiveVoiceRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId String
+  participationStartedAt DateTime
+  @@id([roomId, userId])
+}
+model LiveVoiceMessage {
+  id String @id @default(cuid())
+  roomId String
+  room LiveVoiceRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  senderId String
+  senderStartedAt DateTime?
+  audience String
+  replyToCheerId String?
+  clientId String
+  audio Bytes
+  durationMs Int
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  receipts LiveVoiceReceipt[]
+  @@unique([roomId, senderId, clientId])
+  @@index([expiresAt])
+}
+model LiveVoiceReceipt {
+  messageId String
+  message LiveVoiceMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId String
+  participationStartedAt DateTime?
+  deliveredAt DateTime?
+  playedAt DateTime?
+  @@id([messageId, userId])
+  @@index([userId])
 }

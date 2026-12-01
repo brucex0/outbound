@@ -136,7 +136,7 @@ export async function closeActivityEvent(eventId: string, userId: string) {
 export async function leaveActivityEvent(eventId: string, userId: string) {
   const prisma = getPrismaClient();
   return prisma.$transaction(async (tx) => {
-    await tx.activityEventParticipant.updateMany({ where: { activityEventId: eventId, userId }, data: { status: "left", arrivedAt: null } });
+    await tx.activityEventParticipant.updateMany({ where: { activityEventId: eventId, userId }, data: { status: "left", arrivedAt: null, voiceEndedAt: new Date() } });
     await tx.liveGroupParticipant.updateMany({ where: { userId, session: { activityEventId: eventId } }, data: {
       status: "left", leftAt: new Date(), lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
     } });
