@@ -14,7 +14,7 @@ Use analytics to answer a small set of product questions:
 
 Measure decisions and outcomes, not every tap. An event must support a product decision, funnel, reliability check, or privacy obligation.
 
-- Route discoverability reuses `activity_configuration_changed`: `change_type=route_entry` with `selection_type=browse|generate`, and `change_type=route_library_tab` with `selection_type=nearby|saved`. Preview/detail and explicit selection retain existing route events. No search text, route/creator names, IDs, geometry, coordinates or exact workout targets are included.
+- Route discoverability reuses `activity_configuration_changed`: `change_type=route_entry` with the opening mode `selection_type=generate|nearby|saved`, and explicit mode changes use `change_type=route_library_tab` with the same three bounded values. The existing iOS dock-intent event additionally retains `selection_type=launch_dock`. Preview/detail and explicit selection retain existing route events. No search text, route/creator names, IDs, geometry, coordinates or exact workout targets are included.
 
 ## Nutrition beta (iPhone)
 
@@ -594,7 +594,7 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 - Canonical local generated-route detail uses `route_detail_opened.source_type=generated`; imported/community values retain their existing meaning. Today AI Coach reuses the existing `activity_configuration_changed` event with `change_type=ai_coach` and enabled/disabled selection, plus localized switch semantics. Its state remains the same persisted adaptive-coach preference.
 
 - Android restored generated-route comparisons reuse `route_planner_result.result=alternatives_restored|selected_only` after fresh private cache-context matching; existing cache results and explicit generation events remain. No IDs, coordinates, waypoint labels, exact targets or continuation tokens are emitted.
-- Android direct dock planner retains `activity_configuration_changed(change_type=route_entry, selection_type=launch_dock)` and existing route-selection/removal/direction events. Restored previews and settled search use bounded `route_planner_result.result=restored|search_results|search_empty|search_failure`; restoring a valid committed requested target additionally emits `distance_restored` without the target value; page/numbered-marker browsing reuses `browsed`. Source preservation includes `imported`, alongside `community|generated`. No geometry, query, place/route/account identifiers, names, exact targets, or stored snapshot contents enter analytics.
+- Android unified Route entry emits `activity_configuration_changed(change_type=route_entry, selection_type=generate|nearby|saved)` for its opening mode and existing route-selection/removal/direction events. Restored previews and settled search use bounded `route_planner_result.result=restored|search_results|search_empty|search_failure`; restoring a valid committed requested target additionally emits `distance_restored` without the target value; page/numbered-marker browsing reuses `browsed`. Source preservation includes `imported`, alongside `community|generated`. No geometry, query, place/route/account identifiers, names, exact targets, or stored snapshot contents enter analytics.
 
 Android direct start-pin drags reuse the bounded started/completed/cancelled results above; frames and camera movement emit no events. Only a changed release commits start intent and generates routes. The compact action-row reflow retains existing browsing/attachment events.
 

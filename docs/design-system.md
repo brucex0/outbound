@@ -16,6 +16,12 @@ Read before changing iOS or Android UI. This is the entry point; [themes.md](the
 - Localize display strings and accessibility labels. Today uses icon-only circular launch controls and sport selectors with localized accessibility labels and state. Standalone setup and manual goal options retain text-only pills. Transient API feedback uses toasts.
 - For contextual secondary actions beside a named item (such as Change plan and End plan), use compact neutral secondary buttons in a leading-aligned row below the item's name. Use a filled native or shared primary button for the main next step. Avoid text-link styling for product actions; use the documented neutral or action foreground/surface pair and semantic destructive color for destructive actions. Preserve at least 44 pt on iOS and 48 dp on Android touch targets. Let labels wrap and the row reflow naturally for large text, narrow screens, and longer translations. Use a full-width primary next step only when the layout explicitly needs it.
 
+## Simple selectors
+
+- Short fixed choice lists default to contextual native menus or popovers. When a reliable control anchor is unavailable, use a compact native action/confirmation dialog or content-sized alert.
+- Let the choices determine popup size. Retain accessible touch targets, wrapping labels, and native scrolling for large text or longer translations; do not add blank filler, fixed tall detents, or a navigation shell for a trivial selector.
+- Reserve sheets and full pages for substantive browsable content, forms, maps, and multistep flows. Dismiss a selector before presenting its chosen destination; Cancel, Back, and outside dismissal leave the underlying selection unchanged.
+
 ## iOS control contrast
 
 - Use `OutboundButtonStyle(.secondary)` for secondary product actions and `OutboundButtonStyle(.primary)` for filled primary actions. Use `OutboundButtonStyle(.choice(isSelected:))` for native choice controls instead of expressing selection with an accent tint.
@@ -95,6 +101,7 @@ Include the results in the completion report; mark unperformed checks explicitly
 - [ ] Shared components and tokens reused; new shared styles belong in the design system.
 - [ ] Colors use the documented semantic roles; any checker suppression has a narrow, justified reason.
 - [ ] Typography, spacing, corner radii, and hierarchy match neighboring screens.
+- [ ] Short fixed choices use a contextual popup or compact native dialog sized by content; sheets/pages contain substantive content, with no blank selector canvas.
 - [ ] Light and dark appearance checked, including a bright and dark theme; theme changes refresh immediately.
 - [ ] Large text/font scaling and a narrow screen checked for clipping, wrapping, scrolling, and reachable actions.
 - [ ] Controls have accessible names, sufficient touch targets, and readable contrast; meaning does not rely on color alone.
