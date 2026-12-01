@@ -146,6 +146,7 @@ Rules:
 
 - activity ingest must be idempotent
 - server should store one canonical activity per logical workout
+- `src/services/indoorCorrections.ts` validates explicit indoor totals and retains manual elevation during raw upload reconciliation; see `docs/indoor-equipment.md` for the correction contract
 - route and photo visibility must be policy-controlled, not implied by raw storage
 - Circle reconciliation is best effort after canonical save/delete and must never make the activity operation fail
 

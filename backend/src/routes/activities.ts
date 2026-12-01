@@ -1,4 +1,4 @@
-import { acceptsIndoorCorrections } from "../services/indoorCorrections.js";
+import { acceptsIndoorCorrections, retainedIndoorElevation, validIndoorElevation } from "../services/indoorCorrections.js";
 import equipmentScan from "./equipmentScan.js";
 import { orderedActivityPhotos } from "../services/activityPhotoOrder.js";
 import { reconcileUploadedWorkout } from "../services/planning/workoutCompletion.js";
@@ -299,6 +299,10 @@ const createSchema = z.object({
     firstWeekday: z.number().int().min(1).max(7),
   }).optional(),
 }).superRefine((body, context) => {
+  if (!validIndoorElevation(body.clientData, body)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["clientData", "indoor", "correctedTotals", "elevation"],
+      message: "Indoor elevation correction must be a valid manual edit matching the canonical elevation total." });
+  }
   if (body.followedRouteCompleted && !body.followedRouteId) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
@@ -478,7 +482,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
             && canonical.followedRouteId !== resolvedFollowedRouteId) {
             throw new RouteAssociationConflictError("A saved activity cannot be reassigned to a different followed route.");
           }
-          const hasAuthoritativeCorrection = acceptsIndoorCorrections(body.clientData, extras, body);
+          const hasAuthoritativeCorrection = acceptsIndoorCorrections(body.clientData, extras, body, canonical);
           if (newer && (hasAuthoritativeCorrection || fuller && !extras?.manualEdits)) {
             let acceptedData: Prisma.ActivityUncheckedUpdateInput;
             if (hasAuthoritativeCorrection) {
@@ -492,6 +496,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
               const incomingCorrections = incomingIndoor.correctedTotals as Record<string, unknown>;
               const corrections = { ...priorCorrections,
                 originalDistanceM: priorCorrections.originalDistanceM ?? canonical.distanceM,
+                originalElevationGainM: priorCorrections.originalElevationGainM ?? canonical.elevationM,
                 originalDurationSecs: priorCorrections.originalDurationSecs ?? canonical.durationSecs,
                 originalEnergyKilocalories: priorCorrections.originalEnergyKilocalories ?? canonical.energyKilocalories,
                 ...Object.fromEntries([...fields].map(field => [field, incomingCorrections[field]])),
@@ -502,6 +507,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
               acceptedData = {
                 ...(fields.has("distance") ? { distanceM } : {}), ...(fields.has("duration") ? { durationSecs } : {}),
                 ...(fields.has("calories") ? { energyKilocalories: body.energyKilocalories } : {}),
+                ...(fields.has("elevation") ? { elevationM: body.elevationM } : {}),
                 ...(fields.has("distance") || fields.has("duration") ? { avgPace: distanceM && durationSecs ? durationSecs * 1000 / distanceM : null } : {}),
                 clientUpdatedAt: activityData.clientUpdatedAt,
                 clientData: { ...extras, indoor: { ...incomingIndoor, ...priorIndoor, isIndoor: true,
@@ -578,6 +584,9 @@ router.post("/", zValidator("json", createSchema), async (c) => {
       const isIncomingOlder = existing.clientUpdatedAt
         && incomingUpdatedAt
         && existing.clientUpdatedAt > incomingUpdatedAt;
+      const retainedElevation = retainedIndoorElevation(body.clientData, existing.clientData, body, existing);
+      const updatedData = retainedElevation ? { ...activityData, ...retainedElevation.totals,
+        clientData: retainedElevation.clientData as Prisma.InputJsonValue } : activityData;
       let updatedActivity = existing;
       if (isIncomingOlder) {
         if (resolvedFollowedRouteId && !existing.followedRouteId) {
@@ -596,7 +605,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
       } else if (!resolvedFollowedRouteId) {
         updatedActivity = await transaction.activity.update({
           where: { id: existing.id },
-          data: activityData,
+          data: updatedData,
         });
       } else {
         const updated = await transaction.activity.updateMany({
@@ -604,7 +613,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
             id: existing.id,
             OR: [{ followedRouteId: null }, { followedRouteId: resolvedFollowedRouteId }],
           },
-          data: activityData,
+          data: updatedData,
         });
         if (updated.count === 0) {
           throw new RouteAssociationConflictError("A saved activity cannot be reassigned to a different followed route.");
