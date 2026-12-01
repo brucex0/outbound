@@ -8,6 +8,7 @@ struct PostRunSummaryView: View {
     @EnvironmentObject var personalizationStore: PersonalizationStore
     @EnvironmentObject private var onboardingStore: OnboardingStore
     @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.analyticsManager) private var analyticsManager
     private let recordedSummary: ActivitySummary
     @ObservedObject var indoorDraft: IndoorActivityDraft
@@ -188,6 +189,7 @@ struct PostRunSummaryView: View {
     private var reviewContent: some View {
         VStack(spacing: 0) {
             mediaPager
+            photoReviewSection
             if indoorDraft.isIndoor {
                 indoorWorkoutDetails
             } else {
@@ -198,7 +200,6 @@ struct PostRunSummaryView: View {
             }
             reflectionSection
             if isSaveEligible { feedbackEntryPoint }
-            photoReviewSection
             if let primaryRecognition = recognitionPreviews.first { recognitionSection(primaryRecognition) }
             if activityType == .running, let cadence = summary.cadence {
                 RunningCadenceChartView(summary: cadence)
@@ -295,106 +296,36 @@ struct PostRunSummaryView: View {
     }
 
     private var statsSection: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                SummaryStatColumn(
-                    label: String(localized: "summary.stats.distance", defaultValue: "Distance"),
-                    value: measurementPreferences.unitSystem.distanceValueString(meters: summary.distanceM),
-                    unit: measurementPreferences.unitSystem.distanceUnit
-                )
-                Divider().frame(height: 48)
-                SummaryStatColumn(
-                    label: String(localized: "activity.metric.moving_time", defaultValue: "Moving Time"),
-                    value: summary.durationSecs.formatted(),
-                    unit: ""
-                )
-                if let pace = summary.avgPace {
-                    Divider().frame(height: 48)
-                    SummaryStatColumn(label: activityType == .cycling ? String(localized: "activity.metric.avg_speed", defaultValue: "Avg Speed") : String(localized: "summary.stats.avg_pace", defaultValue: "Avg Pace"), value: activityType == .cycling ? measurementPreferences.unitSystem.speedString(meters: summary.distanceM, seconds: Double(summary.durationSecs)) : pace.paceString(for: measurementPreferences.unitSystem), unit: "")
-                }
+        LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible(), alignment: .topLeading)] : [GridItem(.adaptive(minimum: 110), alignment: .topLeading)], alignment: .leading, spacing: OutboundSpacing.standard / 2) {
+            IndoorReviewMetric(label: String(localized: "summary.stats.distance", defaultValue: "Distance"),
+                              value: measurementPreferences.unitSystem.distanceValueString(meters: summary.distanceM), unit: measurementPreferences.unitSystem.distanceUnit)
+            IndoorReviewMetric(label: String(localized: "activity.metric.moving_time", defaultValue: "Moving Time"), value: summary.durationSecs.formatted(), unit: "")
+            if let pace = summary.avgPace {
+                IndoorReviewMetric(label: activityType == .cycling ? String(localized: "activity.metric.avg_speed", defaultValue: "Avg Speed") : String(localized: "summary.stats.avg_pace", defaultValue: "Avg Pace"),
+                                  value: activityType == .cycling ? measurementPreferences.unitSystem.speedString(meters: summary.distanceM, seconds: Double(summary.durationSecs)) : pace.paceString(for: measurementPreferences.unitSystem), unit: "")
             }
-
-            Divider().padding(.vertical, 12)
-
-            HStack(spacing: 0) {
-                SummaryStatColumn(
-                    label: String(localized: "activity.metric.elapsed_time", defaultValue: "Elapsed Time"),
-                    value: (indoorDraft.isIndoor ? max(recordedSummary.durationSecs, Int(recordedSummary.endedAt.timeIntervalSince(recordedSummary.startedAt))) : max(summary.durationSecs, Int(summary.endedAt.timeIntervalSince(summary.startedAt)))).formatted(),
-                    unit: ""
-                )
-                Divider().frame(height: 48)
-                SummaryStatColumn(
-                    label: String(localized: "summary.stats.elev_gain", defaultValue: "Elev Gain"),
-                    value: measurementPreferences.unitSystem.elevationValueString(meters: summary.elevationGainM),
-                    unit: measurementPreferences.unitSystem.elevationUnit
-                )
-                if activityType == .running, let average = summary.cadence?.averageStepsPerMinute {
-                    Divider().frame(height: 48)
-                    SummaryStatColumn(
-                        label: String(localized: "running_cadence.average_label", defaultValue: "Avg. steps / min"),
-                        value: average.formatted(.number),
-                        unit: ""
-                    )
-                }
-                if activityType == .walking, let walkingStepCount = summary.walkingStepCount {
-                    Divider().frame(height: 48)
-                    SummaryStatColumn(
-                        label: String(localized: "activity.metric.steps", defaultValue: "Steps"),
-                        value: walkingStepCount.formatted(.number),
-                        unit: ""
-                    )
-                }
-                Divider().frame(height: 48)
-                if displayedEnergy == nil && calorieEstimate.unavailableReason == .missingWeight {
-                    Button {
-                        isWeightInputPresented = true
-                        Task {
-                            await analyticsManager?.track(.init(.preferenceChanged, properties: [
-                                .changeType: .string("calorie_weight_prompt"),
-                                .selectionType: .string("post_run_summary_opened"),
-                            ]))
-                        }
-                    } label: {
-                        SummaryStatColumn(
-                            label: String(localized: "activity.metric.calories", defaultValue: "Calories"),
-                            value: "—",
-                            unit: ""
-                        )
-                    }
+            IndoorReviewMetric(label: String(localized: "summary.stats.elev_gain", defaultValue: "Elev Gain"),
+                              value: measurementPreferences.unitSystem.elevationValueString(meters: summary.elevationGainM), unit: measurementPreferences.unitSystem.elevationUnit)
+            indoorReadOnlyMetrics
+            if displayedEnergy == nil, calorieEstimate.unavailableReason == .missingWeight {
+                Button(action: openCalorieWeight) { outdoorCalorieMetric.outboundTapTarget() }
                     .buttonStyle(.plain)
-                    .accessibilityHint(String(
-                        localized: "activity.calories.add_weight.hint",
-                        defaultValue: "Add your weight to calculate calories"
-                    ))
-                } else {
-                    SummaryStatColumn(
-                        label: String(localized: "activity.metric.calories", defaultValue: "Calories"),
-                        value: displayedEnergy.map { kilocalories in
-                            WorkoutCalorieEstimator.calorieValue(kilocalories)
-                        } ?? "—",
-                        unit: ""
-                    )
-                }
-                if let averageHeartRate = summary.healthMetrics?.averageHeartRateBPM {
-                    Divider().frame(height: 48)
-                    SummaryStatColumn(label: String(localized: "summary.stats.avg_hr", defaultValue: "Avg HR"), value: "\(averageHeartRate)", unit: "bpm")
-                }
-            }
+                    .accessibilityLabel(String(localized: "activity.calories.add_weight.hint", defaultValue: "Add your weight to calculate calories"))
+            } else { outdoorCalorieMetric }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
-        .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 8)
+        .padding(.horizontal, OutboundSpacing.screen)
+        .padding(.top, OutboundSpacing.standard / 2)
+        .padding(.bottom, OutboundSpacing.compact)
+    }
+
+    private var outdoorCalorieMetric: some View {
+        IndoorReviewMetric(label: String(localized: "activity.metric.calories", defaultValue: "Calories"),
+                          value: displayedEnergy.map(WorkoutCalorieEstimator.calorieValue) ?? "—", unit: "")
     }
 
     @ViewBuilder private var indoorReadOnlyMetrics: some View {
         IndoorReviewMetric(label: String(localized: "activity.metric.elapsed_time", defaultValue: "Elapsed Time"),
                           value: max(recordedSummary.durationSecs, Int(recordedSummary.endedAt.timeIntervalSince(recordedSummary.startedAt))).formatted(), unit: "", alignsWithInput: isIndoorTotalsEditing)
-        IndoorReviewMetric(label: String(localized: "summary.stats.elev_gain", defaultValue: "Elev Gain"),
-                          value: measurementPreferences.unitSystem.elevationValueString(meters: summary.elevationGainM), unit: measurementPreferences.unitSystem.elevationUnit, alignsWithInput: isIndoorTotalsEditing)
         if activityType == .running, let average = summary.cadence?.averageStepsPerMinute {
             IndoorReviewMetric(label: String(localized: "running_cadence.average_label", defaultValue: "Avg. steps / min"), value: average.formatted(.number), unit: "", alignsWithInput: isIndoorTotalsEditing)
         }
@@ -432,10 +363,10 @@ struct PostRunSummaryView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let completedWorkoutContext {
                 CompletedWorkoutTitleView(title: BuiltinWorkoutText.localized(completedWorkoutContext.workoutTitle),
-                                          context: completedWorkoutContext, titleFont: .title2.bold())
+                                          context: completedWorkoutContext, titleFont: .subheadline.weight(.semibold))
             } else {
                 Text(reflection.title)
-                    .font(.title2.bold())
+                    .font(.subheadline.weight(.semibold))
             }
             Text(reflection.body)
                 .font(.subheadline)
@@ -451,13 +382,10 @@ struct PostRunSummaryView: View {
                 Text(reflection.highlight).font(.subheadline.bold()).foregroundStyle(.orange)
             }
         }
-        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 8)
+        .padding(.horizontal, OutboundSpacing.screen)
+        .padding(.top, OutboundSpacing.standard)
+        .padding(.bottom, OutboundSpacing.compact)
     }
 
     private func recognitionSection(_ preview: RecognitionPreview) -> some View {
@@ -504,13 +432,13 @@ struct PostRunSummaryView: View {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
             }
-            .padding(16)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, OutboundSpacing.compact)
+            .outboundTapTarget()
         }
         .buttonStyle(.plain)
         .disabled(isSubmitting)
         .accessibilityIdentifier("WorkoutFeedbackButton")
-        .padding(.horizontal, 20)
+        .padding(.horizontal, OutboundSpacing.screen)
         .padding(.vertical, 8)
     }
 
@@ -1044,23 +972,3 @@ struct DebugPostRunSummaryHarness: View {
 }
 
 #endif
-
-private struct SummaryStatColumn: View {
-    let label: String
-    let value: String
-    let unit: String
-
-    var body: some View {
-        VStack(spacing: 4) {
-            HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.title.bold().monospacedDigit())
-                if !unit.isEmpty {
-                    Text(unit).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}

@@ -888,7 +888,18 @@ struct ActivityDetailView: View {
 
     private var sourceDetail: String {
         if let edits = currentActivity.manualEdits {
-            return edits.editedFields.joined(separator: ", ")
+            return edits.editedFields.map { field in
+                switch field {
+                case "title": String(localized: "Title")
+                case "date": String(localized: "Date")
+                case "shoe": String(localized: "activity.meta.shoes", defaultValue: "Shoes")
+                case "distance": String(localized: "indoor.metric.distance", defaultValue: "Distance")
+                case "duration": String(localized: "indoor.metric.duration", defaultValue: "Workout time")
+                case "calories": String(localized: "indoor.calories.label", defaultValue: "Calories")
+                case "elevation": String(localized: "indoor.metric.elevation", defaultValue: "Elevation gain")
+                default: field
+                }
+            }.joined(separator: ", ")
         }
         switch currentActivity.source.kind {
         case .outbound: return String(localized: "activity.source.outbound", defaultValue: "Recorded in Plainstride")

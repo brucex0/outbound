@@ -830,6 +830,20 @@ final class ActivityStore: ObservableObject {
                 distanceMeters: distanceM
             )
 
+            let editedAt = Date()
+            var indoor = activity.indoor
+            if indoor?.isIndoor == true, var corrections = indoor?.correctedTotals, corrections.elevation != nil {
+                // Keep saved metric edits explicit so raw-upload reconciliation can
+                // distinguish them from late uncorrected Watch/Health totals.
+                if editedFields.contains("distance") {
+                    corrections.distance = .init(value: max(0, distanceM), source: .manual, editedAt: editedAt)
+                }
+                if editedFields.contains("duration") {
+                    corrections.duration = .init(value: Double(max(1, durationSecs)), source: .manual, editedAt: editedAt)
+                }
+                indoor = ActivityIndoorMetadata(isIndoor: true, mode: indoor?.mode,
+                    workoutLocation: indoor?.workoutLocation, correctedTotals: corrections)
+            }
             let updated = SavedActivity(
                 id: activity.id,
                 activityType: activity.activityType,
@@ -858,10 +872,10 @@ final class ActivityStore: ObservableObject {
                 ),
                 gear: gear,
                 manualEdits: editedFields.isEmpty ? activity.manualEdits : ActivityManualEdits(
-                    editedAt: Date(),
+                    editedAt: editedAt,
                     editedFields: Array(Set((activity.manualEdits?.editedFields ?? []) + editedFields)).sorted()
                 ),
-                indoor: activity.indoor,
+                indoor: indoor,
                 cadence: activity.cadence,
                 heartRateZones: activity.heartRateZones,
                 recordingSession: activity.recordingSession,

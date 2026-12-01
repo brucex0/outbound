@@ -642,3 +642,5 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 - iOS inline Workout details reuses `indoor_totals_manual` for Edit and `indoor_equipment_scan` for photo review. Direct gallery opening adds bounded `result=library_opened`; existing `opened|applied|cancelled`, extraction/provider and failure results retain their meaning. No typed totals, image data, OCR text or account/activity identifiers are emitted.
 
 - Inline voice replies use peer-only authorization and explicit completed item IDs. Completion is separate from played/heard and emits no message/peer IDs or content; the categorical sent/failed result remains the application signal. Playback settings are removed; the master Voice configuration event is unchanged.
+
+- Manual indoor elevation confirmation additionally reuses `feature_exposed` with fixed `feature=indoor_elevation_manual`, `result=applied` only when canonical elevation changes. No exact elevation, units, activity/account identifiers or entered text are emitted; no-op Done and Cancel emit no elevation application event.

@@ -26,11 +26,13 @@ nonisolated struct IndoorCorrectedTotals: Codable, Hashable {
     var distance: IndoorMetricCorrection?
     var duration: IndoorMetricCorrection?
     var calories: IndoorMetricCorrection?
+    var elevation: IndoorMetricCorrection?
+    var originalElevationGainM: Double?
     var originalDistanceM: Double?
     var originalDurationSecs: Int?
     var originalEnergyKilocalories: Int?
     var editedFields: [String] {
-        [(distance != nil ? "distance" : nil), (duration != nil ? "duration" : nil), (calories != nil ? "calories" : nil)].compactMap { $0 }
+        [(distance != nil ? "distance" : nil), (duration != nil ? "duration" : nil), (calories != nil ? "calories" : nil), (elevation != nil ? "elevation" : nil)].compactMap { $0 }
     }
 }
 
@@ -45,9 +47,10 @@ nonisolated struct IndoorCorrectedTotals: Codable, Hashable {
         self.isIndoor = isIndoor
         originalSummary = summary
     }
-    func edit(distanceM: Double? = nil, durationSecs: Double? = nil, calories: Double? = nil, source: IndoorMetricCorrection.Source) {
+    func edit(distanceM: Double? = nil, durationSecs: Double? = nil, calories: Double? = nil, elevationGainM: Double? = nil, source: IndoorMetricCorrection.Source) {
         guard isIndoor, let originalSummary else { return }
         if corrections.originalDistanceM == nil {
+            corrections.originalElevationGainM = originalSummary.elevationGainM
             corrections.originalDistanceM = originalSummary.distanceM
             corrections.originalDurationSecs = originalSummary.durationSecs
             corrections.originalEnergyKilocalories = measuredEnergy
@@ -55,6 +58,7 @@ nonisolated struct IndoorCorrectedTotals: Codable, Hashable {
         let now = Date()
         if let distanceM, distanceM.isFinite, (0...500000).contains(distanceM) { corrections.distance = .init(value: distanceM, source: source, editedAt: now) }
         if let durationSecs, durationSecs.isFinite, (1...86400).contains(durationSecs) { corrections.duration = .init(value: durationSecs.rounded(), source: source, editedAt: now) }
+        if let elevationGainM, elevationGainM.isFinite, (0...100000).contains(elevationGainM) { corrections.elevation = .init(value: elevationGainM, source: .manual, editedAt: now) }
         if let calories, calories.isFinite, (0...20000).contains(calories) { corrections.calories = .init(value: calories.rounded(), source: source, editedAt: now) }
     }
     func effectiveSummary(_ raw: ActivitySummary, type: ActivityType) -> ActivitySummary {
@@ -63,14 +67,14 @@ nonisolated struct IndoorCorrectedTotals: Codable, Hashable {
         let duration = corrections.duration.map { Int($0.value) } ?? raw.durationSecs
         return ActivitySummary(startedAt: raw.startedAt, endedAt: raw.endedAt, durationSecs: duration, distanceM: distance,
             avgPace: type.plausibleAveragePace(durationSeconds: Double(duration), distanceMeters: distance),
-            elevationGainM: raw.elevationGainM, elevationMetadata: raw.elevationMetadata, originalElevationRoute: raw.originalElevationRoute,
+            elevationGainM: corrections.elevation?.value ?? raw.elevationGainM, elevationMetadata: raw.elevationMetadata, originalElevationRoute: raw.originalElevationRoute,
             walkingStepCount: raw.walkingStepCount, cadence: raw.cadence, healthMetrics: raw.healthMetrics, heartRateZones: raw.heartRateZones,
             sessionMetadata: raw.sessionMetadata, routeGuidance: nil, trackPoints: [], trackSegmentStartIndices: [])
     }
     /// Preview badges were earned against the recorded draft. Suppress them after
     /// a total correction; the coordinator recomputes against canonical facts at Save.
     func reviewRecognitions(_ original: [RecognitionPreview]) -> [RecognitionPreview] {
-        corrections.distance == nil && corrections.duration == nil ? original : []
+        corrections.distance == nil && corrections.duration == nil && corrections.elevation == nil ? original : []
     }
     func energy(summary: ActivitySummary, type: ActivityType, weight: Double?) -> Int? {
         corrections.calories.map { Int($0.value) } ?? measuredEnergy

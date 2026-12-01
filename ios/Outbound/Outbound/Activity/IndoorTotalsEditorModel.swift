@@ -6,6 +6,11 @@ import Foundation
     @Published private(set) var distance: String
     @Published private(set) var duration: String
     @Published private(set) var calories: String
+    @Published private(set) var elevation: String
+    private var elevationFactor: Double
+    private var originalElevation: Double
+    private var initialElevationText: String
+    private var elevationEdited = false
     @Published private(set) var distanceNeedsReview = false
     @Published private(set) var durationNeedsReview = false
     @Published private(set) var caloriesNeedsReview = false
@@ -25,6 +30,11 @@ import Foundation
     private var attemptRevisions = [0, 0, 0]
 
     init(summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem) {
+        let elevationFactor = unitSystem == .imperial ? 0.3048 : 1
+        self.elevationFactor = elevationFactor
+        originalElevation = summary.elevationGainM
+        let elevationText = Self.formatted(summary.elevationGainM / elevationFactor)
+        elevation = elevationText; initialElevationText = elevationText
         let unit = unitSystem == .imperial ? "mi" : "km"
         self.unit = unit
         originalDistance = summary.distanceM; distanceMeters = summary.distanceM
@@ -36,6 +46,8 @@ import Foundation
     }
     func reset(summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem) {
         let fresh = IndoorTotalsEditorModel(summary: summary, energy: energy, unitSystem: unitSystem)
+        elevationFactor = fresh.elevationFactor
+        elevation = fresh.elevation; initialElevationText = fresh.initialElevationText; originalElevation = fresh.originalElevation; elevationEdited = false
         distance = fresh.distance; duration = fresh.duration; calories = fresh.calories; unit = fresh.unit
         initialDistanceText = fresh.initialDistanceText; initialUnit = fresh.initialUnit
         originalDistance = fresh.originalDistance; originalDuration = fresh.originalDuration; originalCalories = fresh.originalCalories
@@ -55,6 +67,10 @@ import Foundation
         else { distanceMeters = Self.number(text).flatMap { unit.isEmpty ? nil : $0 * Self.factor(unit) } }
     }
     func editDuration(_ text: String) { revisions[1] += 1; manuallyEditedFields[1] = true; durationNeedsReview = false; duration = text; durationSource = .manual }
+    func editElevation(_ text: String) { elevation = text; elevationEdited = true }
+    private var elevationMeters: Double? {
+        elevation == initialElevationText ? originalElevation : Self.number(elevation).map { $0 * elevationFactor }
+    }
     func editCalories(_ text: String) { revisions[2] += 1; manuallyEditedFields[2] = true; caloriesNeedsReview = false; calories = text; caloriesSource = .manual }
     func editUnit(_ value: String) {
         revisions[0] += 1; manuallyEditedFields[0] = true
@@ -95,10 +111,16 @@ import Foundation
         isCurrentAccount
             && (distanceSource == nil || (!unit.isEmpty && distanceMeters.map { $0.isFinite && (0...500000).contains($0) } == true))
             && (durationSource == nil || durationValue.map { $0.isFinite && (1...86400).contains($0) } == true)
+            && (!elevationEdited || elevationMeters.map { $0.isFinite && (0...100000).contains($0) } == true)
             && (caloriesSource == nil || Self.number(calories).map { $0.isFinite && (0...20000).contains($0) } == true)
     }
+    var elevationUnit: String { elevationFactor == 1 ? "m" : "ft" }
+    var hasElevationChange: Bool { elevationEdited && elevationMeters.map { abs($0 - originalElevation) > 0.000001 } == true }
     func apply(to draft: IndoorActivityDraft) {
         guard valid else { return }
+        if elevationEdited, let value = elevationMeters, abs(value - originalElevation) > 0.000001 {
+            draft.edit(elevationGainM: value, source: .manual)
+        }
         if let source = distanceSource, let value = distanceMeters, abs(value - originalDistance) > 0.000001 {
             draft.edit(distanceM: value, source: source)
         }

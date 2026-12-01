@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "indoor.edits.cancel": {"comment": "Indoor workout detail editing. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Cancel workout detail edits"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "取消编辑运动详情"}}}},
+    "indoor.edits.done": {"comment": "Indoor workout detail editing. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Apply workout detail edits"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "应用运动详情更改"}}}},
+    "indoor.metric.elevation": {"comment": "Indoor workout detail editing. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Elevation gain"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "累计爬升"}}}},
     "summary.workout_details": {"comment": "Activity review workout details. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Workout details"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "运动详情"}}}},
     "indoor.scan.read_photo": {"comment": "Activity review workout details. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Read from photo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "从照片读取"}}}},
     "indoor.scan.take_photo": {"comment": "Activity review workout details. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Take equipment photo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "拍摄器械屏幕"}}}},

@@ -51,7 +51,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     @State private var startedFixture = false
     #endif
     @FocusState private var focusedField: Field?
-    private enum Field { case distance, duration, calories }
+    private enum Field { case distance, duration, calories, elevation }
 
     init(draft: IndoorActivityDraft, type: IndoorEquipmentType?, summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem, isEditing: Binding<Bool>, onAddWeight: (() -> Void)? = nil, @ViewBuilder additionalMetrics: () -> AdditionalMetrics) {
         self.draft = draft; self.type = type; self.summary = summary; self.energy = energy; self.unitSystem = unitSystem
@@ -86,8 +86,6 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             totalsCard.padding(.top, OutboundSpacing.standard / 2)
             if let image = scan.image { photoPreview(image).padding(.top, OutboundSpacing.standard / 2) }
         }
-        .padding(OutboundSpacing.standard / 2)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: OutboundRadius.card))
         .padding(.horizontal, OutboundSpacing.screen)
         .padding(.top, OutboundSpacing.screen)
         .scrollDismissesKeyboard(.interactively)
@@ -163,12 +161,14 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         HStack(spacing: OutboundSpacing.compact / 2) {
             if isEditing {
                 Button { track("cancelled"); endEditing() } label: {
-                    Text(String(localized: "common.cancel", defaultValue: "Cancel")).outboundTapTarget()
+                    Image(systemName: "xmark").outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-                Button { focusedField = nil; editor.apply(to: draft); track("applied"); endEditing() } label: {
-                    Text(String(localized: "common.done", defaultValue: "Done")).outboundTapTarget()
+                    .accessibilityLabel(String(localized: "indoor.edits.cancel", defaultValue: "Cancel workout detail edits"))
+                Button { focusedField = nil; editor.apply(to: draft); track("applied"); if editor.hasElevationChange { trackElevationApplied() }; endEditing() } label: {
+                    Image(systemName: "checkmark").outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.primary, compact: true))
                     .disabled(!editor.valid || scan.isLoading || showsLibraryPicker || showsCamera || isImporting)
+                    .accessibilityLabel(String(localized: "indoor.edits.done", defaultValue: "Apply workout detail edits"))
                     .accessibilityIdentifier("indoorTotalsDone")
             } else {
                 Button { beginEditing(scan: false) } label: {
@@ -221,6 +221,22 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                 metric(type == .stationaryBike ? String(localized: "activity.metric.avg_speed", defaultValue: "Avg Speed") : String(localized: "summary.stats.avg_pace", defaultValue: "Avg Pace")) {
                     Text(previewPaceOrSpeed).font(.title2.weight(.semibold).monospacedDigit())
                         .frame(minHeight: isEditing ? 44 : nil)
+                }
+            }
+            metric(String(localized: "indoor.metric.elevation", defaultValue: "Elevation gain")) {
+                if isEditing {
+                    HStack(spacing: OutboundSpacing.compact / 2) {
+                        TextField("", text: Binding(get: { editor.elevation }, set: editor.editElevation))
+                            .keyboardType(.decimalPad).focused($focusedField, equals: .elevation).font(.title2.weight(.semibold).monospacedDigit())
+                            .textFieldStyle(.roundedBorder).frame(minHeight: 44)
+                            .accessibilityLabel(String(localized: "indoor.metric.elevation", defaultValue: "Elevation gain"))
+                        Text(editor.elevationUnit).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
+                        Text(unitSystem.elevationValueString(meters: summary.elevationGainM)).font(.title2.weight(.semibold).monospacedDigit())
+                        Text(unitSystem.elevationUnit).font(.footnote).foregroundStyle(.secondary)
+                    }.accessibilityElement(children: .combine)
                 }
             }
             additionalMetrics
@@ -324,13 +340,16 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         focusedField = nil; selectionGeneration = UUID(); photo = nil; isImporting = false; scan.cancel(); showsCamera = true; track("camera_opened")
     }
     private func close() { isActive = false; endEditing() }
+    private func trackElevationApplied() {
+        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("indoor_elevation_manual"), .result: .string("applied")])) }
+    }
     private func track(_ result: String) {
         let feature = scanSession ? "indoor_equipment_scan" : "indoor_totals_manual"
         Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string(feature), .result: .string(result)])) }
     }
 }
 
-/// Read-only cells in the same grid as the three corrected workout totals.
+/// Read-only cells in the same grid as the corrected workout totals.
 struct IndoorReviewMetric: View {
     let label: String
     let value: String
