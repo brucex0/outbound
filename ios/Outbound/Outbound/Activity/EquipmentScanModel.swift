@@ -31,7 +31,7 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
 
 /// Isolated image/retry state: closing, retaking and new photos invalidate every late completion.
 @MainActor final class EquipmentScanModel: ObservableObject {
-    @Published private(set) var image: UIImage?
+    private var image: UIImage?
     @Published private(set) var result: EquipmentScanResponse?
     enum Stage { case idle, preparingPhoto, checkingConnection, readingScreen, readingOnDevice, reviewResults, reviewOnDeviceResults
         var label: String {

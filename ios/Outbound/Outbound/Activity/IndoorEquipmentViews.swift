@@ -40,12 +40,8 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     @State private var scanSession = false
     @StateObject private var editor: IndoorTotalsEditorModel
     @StateObject private var scan = EquipmentScanModel()
-    @State private var showsCamera: Bool
-    @State private var pendingLibrary = false
-    @State private var isImporting = false
-    @State private var photo: PhotosPickerItem?
-    @State private var showsLibraryPicker = false
-    @State private var selectionGeneration = UUID()
+    @State private var photoSource: EquipmentPhotoSource?
+    private var showsPhotoFlow: Bool { photoSource != nil }
     @State private var isActive = true
     #if DEBUG
     @State private var startedFixture = false
@@ -56,7 +52,6 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     init(draft: IndoorActivityDraft, type: IndoorEquipmentType?, summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem, isEditing: Binding<Bool>, onAddWeight: (() -> Void)? = nil, @ViewBuilder additionalMetrics: () -> AdditionalMetrics) {
         self.draft = draft; self.type = type; self.summary = summary; self.energy = energy; self.unitSystem = unitSystem
         _isEditing = isEditing; self.additionalMetrics = additionalMetrics(); self.onAddWeight = onAddWeight
-        _showsCamera = State(initialValue: false)
         _editor = StateObject(wrappedValue: IndoorTotalsEditorModel(summary: summary, energy: energy, unitSystem: unitSystem))
     }
     private let summary: ActivitySummary
@@ -70,46 +65,26 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                 VStack(alignment: .leading, spacing: OutboundSpacing.compact / 2) { title; editActions }
             }
             totalsCard.padding(.top, OutboundSpacing.standard / 2)
-            if let image = scan.image { photoPreview(image).padding(.top, OutboundSpacing.standard / 2) }
         }
         .padding(.horizontal, OutboundSpacing.screen)
         .padding(.top, OutboundSpacing.screen)
         .scrollDismissesKeyboard(.interactively)
-        .fullScreenCover(isPresented: $showsCamera, onDismiss: {
-            if pendingLibrary { pendingLibrary = false; showsLibraryPicker = true }
-        }) {
-            EquipmentCameraView(onLibrary: { pendingLibrary = true; showsCamera = false }, onCapture: receive, onCancel: { showsCamera = false })
+        .fullScreenCover(item: $photoSource) { source in
+            EquipmentPhotoFlow(scan: scan, initialSource: source, onReceive: receive, onSuccess: { result, source in
+                guard isActive, isEditing, editor.isCurrentAccount else { return }
+                editor.accept(result, source: source); track("reviewed")
+                photoSource = nil
+            }, onClose: {
+                scan.clear(); photoSource = nil; track("cancelled"); track("manual_opened")
+            }, track: track)
         }
         .task {
             #if DEBUG
             if DebugIndoorTotalsFixture.enabled, !startedFixture {
                 startedFixture = true
-                if DebugIndoorTotalsFixture.scenario == "camera" { retake() }
-                if !["manual", "camera"].contains(DebugIndoorTotalsFixture.scenario) { receive(DebugIndoorTotalsFixture.image) }
+                if DebugIndoorTotalsFixture.scenario != "manual" { presentPhotoFlow(.camera) }
             }
             #endif
-        }
-        .photosPicker(isPresented: $showsLibraryPicker, selection: $photo, matching: .images)
-        .onChange(of: photo) { _, item in
-            guard isActive, editor.isCurrentAccount, let item else { return }
-            selectionGeneration = UUID(); let ticket = selectionGeneration
-            scan.invalidateImageSelection(); isImporting = true
-            Task {
-                do {
-                    guard let data = try await item.loadTransferable(type: Data.self) else { throw URLError(.cannotDecodeContentData) }
-                    let image = try await Task.detached(priority: .userInitiated) { try EquipmentImageProcessor.load(data) }.value
-                    guard isActive, selectionGeneration == ticket else { return }
-                    isImporting = false; receive(image); track("library_selected")
-                } catch {
-                    guard isActive, selectionGeneration == ticket else { return }
-                    isImporting = false
-                    ActivityDiagnosticLog.error(.lifecycle, "equipment_photo_load_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-                    scan.toast = String(localized: "indoor.photo.failed", defaultValue: "Couldn’t open this photo. Choose another photo or enter totals manually.")
-                }
-            }
-        }
-        .onChange(of: scan.result?.requestId) { _, value in
-            if isEditing, value != nil, let result = scan.result { editor.accept(result, source: scan.resultSource); track("reviewed") }
         }
         .onChange(of: scan.networkQuality) { _, quality in track("network_" + quality.rawValue) }
         .onChange(of: scan.resultSource) { _, source in
@@ -122,22 +97,10 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         .onChange(of: scan.needsManualEntry) { _, needed in if needed { track("manual_fallback") } }
         .onChange(of: authStore.user?.id) { _, _ in close() }
         .onDisappear {
-            // Native camera/library coverage is not a review dismissal and must
-            // not revoke the selected photo or temporary editor.
-            guard !showsLibraryPicker, !showsCamera else { return }
-            isActive = false; selectionGeneration = UUID(); scan.cancel()
-        }
-        .overlay(alignment: .bottom) {
-            if let toast = scan.toast {
-                Text(toast).outboundTextStyle(.supporting).padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
-                    .padding().allowsHitTesting(false).accessibilityAddTraits(.updatesFrequently)
-            }
-        }
-        .task(id: scan.toast) {
-            guard scan.toast != nil else { return }
-            do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            scan.toast = nil
+            // The photo flow owns native picker coverage and remains part of
+            // this temporary editor, rather than dismissing the review.
+            guard !showsPhotoFlow else { return }
+            isActive = false; scan.cancel()
         }
     }
     private var title: some View {
@@ -146,12 +109,6 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     private var editActions: some View {
         HStack(spacing: OutboundSpacing.compact / 2) {
             if isEditing {
-                if type != nil {
-                    Menu { photoSourceActions } label: {
-                        Image(systemName: "camera").outboundTapTarget()
-                    }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-                        .accessibilityLabel(String(localized: "indoor.scan.photo_actions", defaultValue: "Photo options"))
-                }
                 Button { track("cancelled"); endEditing() } label: {
                     Image(systemName: "xmark").outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
@@ -159,7 +116,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                 Button { focusedField = nil; editor.apply(to: draft); track("applied"); if editor.hasElevationChange { trackElevationApplied() }; endEditing() } label: {
                     Image(systemName: "checkmark").outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.primary, compact: true))
-                    .disabled(!editor.valid || scan.isLoading || showsLibraryPicker || showsCamera || isImporting)
+                    .disabled(!editor.valid || showsPhotoFlow || scan.isLoading)
                     .accessibilityLabel(String(localized: "indoor.edits.done", defaultValue: "Apply workout detail edits"))
                     .accessibilityIdentifier("indoorTotalsDone")
             } else {
@@ -177,15 +134,16 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     }
     @ViewBuilder private var photoSourceActions: some View {
         Button(String(localized: "indoor.scan.take_photo", defaultValue: "Take photo"), systemImage: "camera") {
-            beginEditing(scan: true); retake()
+            presentPhotoFlow(.camera)
         }
         Button(String(localized: "indoor.scan.library", defaultValue: "Choose photo"), systemImage: "photo") {
-            chooseLibrary()
+            presentPhotoFlow(.library)
         }
     }
-    private func chooseLibrary() {
-        beginEditing(scan: true)
-        focusedField = nil; showsLibraryPicker = true; track("library_opened")
+    private func presentPhotoFlow(_ source: EquipmentPhotoSource) {
+        beginEditing(scan: true); focusedField = nil
+        scan.clear(); photoSource = source
+        track(source == .camera ? "camera_opened" : "library_opened")
     }
     private var totalsCard: some View {
         LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize || (isEditing && editor.unit.isEmpty) ? [GridItem(.flexible(), alignment: .topLeading)] : [GridItem(.adaptive(minimum: isEditing ? 160 : 110), spacing: OutboundSpacing.compact / 2, alignment: .topLeading)], alignment: .leading, spacing: OutboundSpacing.standard / 2) {
@@ -297,57 +255,19 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         if scan { scanSession = true }
     }
     private func endEditing() {
-        focusedField = nil; selectionGeneration = UUID(); photo = nil; scan.clear(); isImporting = false; showsCamera = false; showsLibraryPicker = false; pendingLibrary = false; isEditing = false
+        focusedField = nil; scan.clear(); photoSource = nil; isEditing = false
     }
     private var reviewHint: some View {
         Text(String(localized: "indoor.scan.check", defaultValue: "Needs your review")).font(.footnote).foregroundStyle(.secondary)
     }
-    private func photoPreview(_ image: UIImage) -> some View {
-        Image(uiImage: image).resizable().scaledToFit()
-            .frame(maxWidth: .infinity, maxHeight: 260)
-            .accessibilityLabel(String(localized: "indoor.scan.preview", defaultValue: "Equipment screen preview"))
-            .frame(maxWidth: .infinity)
-            .background(Color(uiColor: .secondarySystemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: OutboundRadius.card))
-            .overlay {
-                if scan.isLoading {
-                    VStack(spacing: OutboundSpacing.compact) {
-                        ProgressView()
-                        Text(scan.stage.label).outboundTextStyle(.supporting).multilineTextAlignment(.center)
-                        Button { selectionGeneration = UUID(); scan.cancel(); track("cancelled") } label: {
-                            Image(systemName: "xmark").outboundTapTarget()
-                        }.accessibilityLabel(String(localized: "indoor.scan.cancel_read", defaultValue: "Cancel reading"))
-                    }.padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
-                } else if scan.result == nil {
-                    Button { read(retry: true) } label: {
-                        Label(String(localized: "common.retry", defaultValue: "Retry"), systemImage: "arrow.clockwise").outboundTapTarget()
-                    }.buttonStyle(OutboundButtonStyle(.secondary))
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                Menu {
-                    Button(String(localized: "indoor.scan.retake", defaultValue: "Retake photo"), systemImage: "camera") { retake() }
-                    Button(String(localized: "indoor.scan.library", defaultValue: "Choose photo"), systemImage: "photo") { chooseLibrary() }
-                } label: {
-                    Image(systemName: "camera.rotate").padding(OutboundSpacing.compact)
-                        .background(.regularMaterial, in: Circle()).outboundTapTarget()
-                }
-                .accessibilityLabel(String(localized: "indoor.scan.photo_actions", defaultValue: "Photo options"))
-                .padding(OutboundSpacing.compact)
-            }
-    }
     private func receive(_ image: UIImage) {
         guard isActive, isEditing, editor.isCurrentAccount else { return }
-        selectionGeneration = UUID(); photo = nil; isImporting = false; showsCamera = false
-        scan.select(image); read(retry: false)
+        scan.select(image); read()
     }
-    private func read(retry: Bool) {
+    private func read() {
         guard isActive, editor.isCurrentAccount, let type else { return }
         editor.beginAttempt(); scan.scan(type: type, connectivity: connectivity)
-        track(retry ? "retried" : "auto_submitted")
-    }
-    private func retake() {
-        focusedField = nil; selectionGeneration = UUID(); photo = nil; isImporting = false; scan.cancel(); showsCamera = true; track("camera_opened")
+        track("auto_submitted")
     }
     private func close() { isActive = false; endEditing() }
     private func trackElevationApplied() {
@@ -378,6 +298,140 @@ struct IndoorReviewMetric: View {
     }
 }
 
+private enum EquipmentPhotoSource: String, Identifiable {
+    case camera, library
+    var id: Self { self }
+}
+
+/// Keeps photo acquisition and reading presented until success or explicit Close.
+/// This view owns native picker coverage; the activity review never presents over it.
+private struct EquipmentPhotoFlow: View {
+    @ObservedObject var scan: EquipmentScanModel
+    let initialSource: EquipmentPhotoSource
+    let onReceive: (UIImage) -> Void
+    let onSuccess: (EquipmentScanResponse, EquipmentScanSource?) -> Void
+    let onClose: () -> Void
+    let track: (String) -> Void
+    @State private var started = false
+    @State private var mode: Mode = .selection
+    @State private var photo: PhotosPickerItem?
+    @State private var showsLibraryPicker = false
+    @State private var isImporting = false
+    @State private var selectionGeneration = UUID()
+    @State private var isActive = true
+    private enum Mode { case selection, camera, reading }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if mode == .camera {
+                    EquipmentCameraView(onLibrary: chooseLibrary, onCapture: receive, onCancel: close)
+                } else {
+                    ScrollView {
+                        VStack(spacing: OutboundSpacing.screen) {
+                            if isImporting || scan.isLoading {
+                                ProgressView()
+                                Text(isImporting
+                                    ? String(localized: "indoor.scan.preparing", defaultValue: "Preparing photo…")
+                                    : scan.stage.label).outboundTextStyle(.supporting)
+                                    .accessibilityAddTraits(.updatesFrequently)
+                            } else {
+                                if mode == .reading, scan.result == nil {
+                                    Text(String(localized: "indoor.scan.failed", defaultValue: "Couldn’t scan this screen. Try again or enter totals manually.")).outboundTextStyle(.body)
+                                }
+                                Button { retake() } label: {
+                                    Label(mode == .reading
+                                        ? String(localized: "indoor.scan.retake", defaultValue: "Retake photo")
+                                        : String(localized: "indoor.scan.take_photo", defaultValue: "Take photo"), systemImage: "camera").outboundTapTarget()
+                                }.buttonStyle(OutboundButtonStyle(.primary))
+                                Button(action: chooseLibrary) {
+                                    Label(String(localized: "indoor.scan.library", defaultValue: "Choose photo"), systemImage: "photo").outboundTapTarget()
+                                }.buttonStyle(OutboundButtonStyle(.secondary))
+                            }
+                        }.frame(maxWidth: .infinity).padding(OutboundSpacing.screen)
+                    }
+                    .navigationTitle(String(localized: "indoor.scan.action", defaultValue: "Scan equipment screen"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(String(localized: "common.close", defaultValue: "Close"), action: close)
+                        }
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled()
+        .photosPicker(isPresented: $showsLibraryPicker, selection: $photo, matching: .images)
+        .onChange(of: photo) { _, item in
+            guard isActive, let item else { return }
+            selectionGeneration = UUID(); let ticket = selectionGeneration
+            scan.clear(); isImporting = true; mode = .reading
+            Task {
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else { throw URLError(.cannotDecodeContentData) }
+                    let image = try await Task.detached(priority: .userInitiated) { try EquipmentImageProcessor.load(data) }.value
+                    guard isActive, selectionGeneration == ticket else { return }
+                    isImporting = false; receive(image); track("library_selected")
+                } catch {
+                    guard isActive, selectionGeneration == ticket else { return }
+                    isImporting = false
+                    ActivityDiagnosticLog.error(.lifecycle, "equipment_photo_load_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                    scan.toast = String(localized: "indoor.photo.failed", defaultValue: "Couldn’t open this photo. Choose another photo or enter totals manually.")
+                }
+            }
+        }
+        .onChange(of: scan.result?.requestId) { _, value in
+            guard isActive, value != nil, let result = scan.result else { return }
+            onSuccess(result, scan.resultSource)
+        }
+        .task {
+            guard !started else { return }
+            started = true
+            #if DEBUG
+            if DebugIndoorTotalsFixture.enabled, !["manual", "camera"].contains(DebugIndoorTotalsFixture.scenario) {
+                receive(DebugIndoorTotalsFixture.image)
+                return
+            }
+            #endif
+            if initialSource == .camera { mode = .camera }
+            else { showsLibraryPicker = true }
+        }
+        .onDisappear {
+            // Native picker coverage is temporary; only leaving this flow cancels work.
+            guard !showsLibraryPicker else { return }
+            isActive = false; selectionGeneration = UUID(); scan.cancel()
+        }
+        .overlay(alignment: .bottom) {
+            if let toast = scan.toast {
+                Text(toast).outboundTextStyle(.supporting).padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+                    .padding().allowsHitTesting(false).accessibilityAddTraits(.updatesFrequently)
+            }
+        }
+        .task(id: scan.toast) {
+            guard scan.toast != nil else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            scan.toast = nil
+        }
+    }
+    private func receive(_ image: UIImage) {
+        guard isActive else { return }
+        selectionGeneration = UUID(); photo = nil; isImporting = false; mode = .reading
+        onReceive(image)
+    }
+    private func chooseLibrary() {
+        guard isActive else { return }
+        photo = nil; showsLibraryPicker = true; track("library_opened")
+    }
+    private func retake() {
+        selectionGeneration = UUID(); photo = nil; isImporting = false; scan.clear()
+        mode = .camera; track("camera_opened")
+    }
+    private func close() {
+        isActive = false; selectionGeneration = UUID(); scan.cancel(); onClose()
+    }
+}
+
 private struct EquipmentCameraView: View {
     let onLibrary: () -> Void
     let onCapture: (UIImage) -> Void
@@ -387,8 +441,7 @@ private struct EquipmentCameraView: View {
     @State private var failed = false
     @State private var isActive = true
     var body: some View {
-        NavigationStack {
-            ScrollView {
+        ScrollView {
             VStack(spacing: OutboundSpacing.screen) {
                 Text(String(localized: "indoor.scan.guide", defaultValue: "Fit the equipment screen inside the square.")).outboundTextStyle(.supporting)
                 if camera.authorizationStatus == .authorized {
@@ -410,23 +463,22 @@ private struct EquipmentCameraView: View {
                 } else { ProgressView() }
             }
             .padding(OutboundSpacing.screen)
-            }
-            .navigationTitle(String(localized: "indoor.scan.camera", defaultValue: "Take photo"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "common.cancel", defaultValue: "Cancel"), action: onCancel) }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(action: onLibrary) {
-                        Image(systemName: "photo").outboundTapTarget()
-                    }.disabled(capturing).accessibilityLabel(String(localized: "indoor.scan.library", defaultValue: "Choose photo"))
-                }
-            }
-            .onAppear { isActive = true; camera.start() }.onDisappear { isActive = false; camera.stop() }
-            .overlay(alignment: .bottom) {
-                if failed { Text(String(localized: "indoor.photo.failed", defaultValue: "Couldn’t open this photo. Choose another photo or enter totals manually.")).padding().background(.regularMaterial).padding() }
-            }
-            .task(id: failed) { guard failed else { return }; do { try await Task.sleep(for: .seconds(4)) } catch { return }; failed = false }
         }
+        .navigationTitle(String(localized: "indoor.scan.camera", defaultValue: "Take photo"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button(String(localized: "common.close", defaultValue: "Close"), action: onCancel) }
+            ToolbarItem(placement: .primaryAction) {
+                Button(action: onLibrary) {
+                    Image(systemName: "photo").outboundTapTarget()
+                }.disabled(capturing).accessibilityLabel(String(localized: "indoor.scan.library", defaultValue: "Choose photo"))
+            }
+        }
+        .onAppear { isActive = true; camera.start() }.onDisappear { isActive = false; camera.stop() }
+        .overlay(alignment: .bottom) {
+            if failed { Text(String(localized: "indoor.photo.failed", defaultValue: "Couldn’t open this photo. Choose another photo or enter totals manually.")).padding().background(.regularMaterial).padding() }
+        }
+        .task(id: failed) { guard failed else { return }; do { try await Task.sleep(for: .seconds(4)) } catch { return }; failed = false }
     }
     private func capture() {
         capturing = true

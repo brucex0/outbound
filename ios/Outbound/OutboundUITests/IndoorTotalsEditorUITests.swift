@@ -49,51 +49,59 @@ final class IndoorTotalsEditorUITests: XCTestCase {
     }
 
     @MainActor
-    func testManualTypingSurvivesDelayedExtraction() {
+    func testReadingStaysPresentedUntilSuccessfulRead() {
         let app = launch("reading")
-        let distance = app.textFields["Distance"]
-        XCTAssertTrue(distance.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["Reading on this iPhone…"].exists)
-        distance.tap()
-        distance.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "7")
-        capture("keyboard-during-reading")
-        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertTrue(app.staticTexts["Reading on this iPhone…"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["Close"].isHittable)
+        XCTAssertFalse(app.textFields["Distance"].isHittable)
+        capture("photo-screen-remains-during-reading")
         let populated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            app.textFields["Calories (kcal)"].value as? String == "321"
+            app.textFields["Calories (kcal)"].isHittable
+                && app.textFields["Calories (kcal)"].value as? String == "321"
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [populated], timeout: 20), .completed, app.debugDescription)
-        XCTAssertEqual(distance.value as? String, "7")
+        XCTAssertFalse(app.navigationBars["Scan equipment screen"].exists)
+        XCTAssertEqual(app.textFields["Distance"].value as? String, "6.25")
         XCTAssertEqual(app.textFields["Workout time"].value as? String, "32:10")
-        capture("typing-preserved-after-extraction")
         app.buttons["indoorTotalsDone"].tap()
-        assertCorrection("Distance:", value: 7000, source: "manual", in: app)
+        assertCorrection("Distance:", value: 6250, source: "onDeviceScan", in: app)
         assertCorrection("Calories:", value: 321, source: "onDeviceScan", in: app)
+        capture("successful-read-returns-unsaved-manual-editor")
     }
 
     @MainActor
-    func testFailureKeepsFieldsAndRetryStartsAnotherRead() {
+    func testFailureStaysPresentedForRetakeThenCloseReturnsManualEditor() {
         let app = launch("failure")
-        let retry = app.buttons["Retry"]
-        XCTAssertTrue(retry.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.textFields["Distance"].exists)
+        let retake = app.buttons["Retake photo"]
+        XCTAssertTrue(retake.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Scan equipment screen"].exists)
+        XCTAssertFalse(app.textFields["Distance"].isHittable)
+        // Failure recovery remains after the temporary toast expires.
+        XCTAssertTrue(app.staticTexts["Couldn’t read equipment totals. Enter them manually to continue."].waitForNonExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(retake.isHittable)
+        capture("failure-stays-presented-with-retake")
+        retake.tap()
+        XCTAssertTrue(app.navigationBars["Take photo"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["indoorTotalsDone"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(app.textFields["Workout time"].value as? String, "30:00")
-        capture("failure-keeps-one-editable-surface")
-        retry.tap()
-        XCTAssertTrue(app.staticTexts["Reading on this iPhone…"].waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(retry.waitForExistence(timeout: 8), app.debugDescription)
-        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["Photo options"].exists)
+        XCTAssertFalse(app.buttons["Retry"].exists)
+        app.buttons["Cancel workout detail edits"].tap()
         XCTAssertTrue(app.staticTexts["Applied fields: "].waitForExistence(timeout: 5), app.debugDescription)
     }
 
     @MainActor
-    func testInitialCameraCancelReturnsWithoutAnEmptyScanPage() {
+    func testInitialCameraCloseReturnsToManualEditor() {
         let app = launch("camera")
         XCTAssertTrue(app.navigationBars["Take photo"].waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertFalse(app.buttons["indoorTotalsDone"].exists)
-        app.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Open totals"].waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertFalse(app.navigationBars["Workout totals"].exists)
-        XCTAssertTrue(app.staticTexts["Applied fields: "].exists)
+        XCTAssertFalse(app.buttons["indoorTotalsDone"].isHittable)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["indoorTotalsDone"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.textFields["Distance"].isHittable)
+        XCTAssertEqual(app.textFields["Workout time"].value as? String, "30:00")
+        app.buttons["Cancel workout detail edits"].tap()
+        XCTAssertTrue(app.staticTexts["Applied fields: "].waitForExistence(timeout: 5), app.debugDescription)
     }
 
     @MainActor
@@ -124,15 +132,13 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Read totals"].exists)
         XCTAssertTrue(app.buttons["indoorTotalsDone"].isEnabled)
         capture("actual-library-import-automatically-populates-totals")
-        app.buttons["Photo options"].tap()
-        app.buttons["Choose photo"].firstMatch.tap()
-        XCTAssertTrue(image.waitForExistence(timeout: 10), app.debugDescription)
-        image.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons["Cancel reading"].waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.buttons["Cancel reading"].waitForNonExistence(timeout: 8), app.debugDescription)
-        XCTAssertEqual(app.textFields["Workout time"].value as? String, "32:10")
-        XCTAssertEqual(app.textFields["Calories (kcal)"].value as? String, "321")
-        capture("same-library-photo-can-be-read-again")
+        XCTAssertFalse(app.buttons["Photo options"].exists)
+        XCTAssertFalse(app.images["Equipment screen preview"].exists)
+        XCTAssertFalse(app.buttons["Cancel reading"].exists)
+        app.buttons["indoorTotalsDone"].tap()
+        assertCorrection("Time:", value: 1930, source: "onDeviceScan", in: app)
+        assertCorrection("Calories:", value: 321, source: "onDeviceScan", in: app)
+        capture("library-totals-confirmed-without-saving-activity")
     }
 
     @MainActor
