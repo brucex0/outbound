@@ -85,6 +85,9 @@ private struct LoopPlannerScreen: View {
     @State private var startQuery = ""
     @State private var distanceDraft = ""
     @State private var climbingDraft = false
+#if DEBUG
+    @State private var testModeDraft = false
+#endif
     @State private var waypointDraft: [LoopPlanningPlace] = []
     @State private var showingWaypointName: UUID?
     @State private var waypointMarkerSize = CGSize(width: 44, height: 44)
@@ -256,7 +259,13 @@ private struct LoopPlannerScreen: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
     }
     private var optionsButton: some View {
-        Button { startSearchFocused = false; climbingDraft = session.lessClimbing; shapeDraft = session.routeShape; waypointDraft = session.waypoints; presentation.sheet = .options } label: {
+        Button {
+            startSearchFocused = false; climbingDraft = session.lessClimbing; shapeDraft = session.routeShape; waypointDraft = session.waypoints
+#if DEBUG
+            testModeDraft = RouteTestModeStore.shared.isEnabled
+#endif
+            presentation.sheet = .options
+        } label: {
             compactControlLabel { Image(systemName: "slider.horizontal.3") }
         }
             .accessibilityLabel(String(localized: "route.planner.options", defaultValue: "Route options")).accessibilityIdentifier("loop.options")
@@ -503,6 +512,11 @@ private struct LoopPlannerScreen: View {
                     query = ""; session.clearSearch(); presentation.sheet = .via
                 }.disabled(waypointDraft.count >= 5).buttonStyle(OutboundButtonStyle(.secondary)).buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                 if waypointDraft.count >= 5 { Text(String(localized: "route.planner.waypoint_limit", defaultValue: "You can add up to 5 waypoints. Remove one to add another.")).outboundTextStyle(.supporting) }
+#if DEBUG
+                Toggle(String(localized: "route.library.test_mode", defaultValue: "Test Mode"), isOn: $testModeDraft)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("loop.test_mode")
+#endif
             default: EmptyView()
             }
         }
@@ -514,6 +528,17 @@ private struct LoopPlannerScreen: View {
         presentation.sheet = nil
         if sheet.id == "distance" { session.applyDistance(distanceDraft) }
         else {
+#if DEBUG
+            // Like the route options, this opt-in stays local until Done. The
+            // shared session owner still controls simulation when a route is used.
+            if session.current, RouteTestModeStore.shared.isEnabled != testModeDraft {
+                RouteTestModeStore.shared.isEnabled = testModeDraft
+                let enabled = testModeDraft
+                Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [
+                    .changeType: .string("route_test_mode"),
+                    .selectionType: .string(enabled ? "enabled" : "disabled")])) }
+            }
+#endif
             let result = shapeDraft == "outback_allowed" ? "outback_allowed" : "loop"
             Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_shape"), .result: .string(result)])) }
             session.applyOptions(waypoints: waypointDraft, lessClimbing: climbingDraft, shape: shapeDraft)
