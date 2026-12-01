@@ -23,7 +23,7 @@ import kotlin.coroutines.resume
 /** Authenticated original speech, serialized with guide/recording and ducking only while audible. */
 @Singleton
 class LiveCheerAudioPlayer @Inject constructor(@param:ApplicationContext private val context: Context) {
-    suspend fun play(bytes: ByteArray): Boolean = withContext(Dispatchers.Main) {
+    suspend fun play(bytes: ByteArray, onPlaybackStarted: () -> Unit = {}): Boolean = withContext(Dispatchers.Main) {
         val job = currentCoroutineContext()[Job]
         val lease = LiveSpeechArbiter.beginSocial { job?.cancel() } ?: return@withContext false
         var file: File? = null
@@ -53,7 +53,7 @@ class LiveCheerAudioPlayer @Inject constructor(@param:ApplicationContext private
                     player.setOnCompletionListener { finish(true) }
                     player.setOnErrorListener { _, what, extra -> android.util.Log.w("PlainstrideVoice", "operation=play code=$what extra=$extra"); finish(false); true }
                     player.setDataSource(source!!.absolutePath)
-                    player.setOnPreparedListener { if (continuation.isActive) it.start() else finish(false) }
+                    player.setOnPreparedListener { if (continuation.isActive) { it.start(); onPlaybackStarted() } else finish(false) }
                     player.prepareAsync()
                 }.onFailure { android.util.Log.w("PlainstrideVoice", "operation=play category=${it.javaClass.simpleName}"); finish(false) }
             }

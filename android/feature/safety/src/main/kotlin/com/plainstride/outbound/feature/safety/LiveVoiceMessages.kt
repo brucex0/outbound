@@ -3,22 +3,24 @@ package com.plainstride.outbound.feature.safety
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -27,245 +29,183 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.plainstride.outbound.core.analytics.*
+import com.plainstride.outbound.core.model.activity.LiveSpeechArbiter
+import com.plainstride.outbound.feature.social.SocialAvatar
+import com.plainstride.outbound.feature.social.SocialPerson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 
 data class VoiceContext(val kind: String, val id: String)
-data class VoicePending(val roomId: String, val message: VoiceMessage)
+data class InlineVoiceItem(val id:String,val roomId:String,val contextId:String,val kind:String,val sender:VoicePerson,val audience:String,val createdAt:Instant,val expiresAt:Instant,val bytes:ByteArray,val durationMs:Int,val original:Boolean)
+data class InlineVoiceTarget(val roomId:String,val contextId:String,val kind:String,val peerId:String?,val name:String,val audience:String,val expiresAt:Instant,val originalSend:Boolean=false)
 
+/** Sole owner for original cheers, room audio, current card and a capture target frozen before permission. */
 @HiltViewModel
-class LiveVoiceViewModel @Inject constructor(
-    val coordinator: LiveShareCoordinator,
-    private val audio: LiveCheerAudioPlayer,
-    private val analytics: ProductAnalytics,
-    @ApplicationContext context: Context,
-) : ViewModel() {
-    var rooms by mutableStateOf<Map<String, VoiceRoom>>(emptyMap()); private set
-    var pending by mutableStateOf<List<VoicePending>>(emptyList()); private set
-    var sent by mutableStateOf<List<VoiceSent>>(emptyList()); private set
-    var showsPanel by mutableStateOf(false)
-    var selectedKind by mutableStateOf("group"); private set
-    var recipientId by mutableStateOf<String?>(null); private set
-    var broadcast by mutableStateOf(false); private set
-    var replyName by mutableStateOf<String?>(null); private set
-    private var replyCheerId: String? = null
-    private var playbackPolicy by mutableStateOf(coordinator.voicePolicy.value)
-    val automatic get() = playbackPolicy.automatic
-    val muted get() = playbackPolicy.muted
-    init { viewModelScope.launch { coordinator.voicePolicy.collect { value -> playbackPolicy = value; if(value.muted) playback?.cancel() } } }
-    var voiceEnabled = true; private set
-    private var foreground = true
-    private var backgroundPlayback = false
-    var recording by mutableStateOf(false); private set
-    var sending by mutableStateOf(false); private set
-    var feedback by mutableStateOf<Int?>(null)
-    private var transports = mutableMapOf<String, AblySessionTransport>()
-    private val refreshLock = kotlinx.coroutines.sync.Mutex()
-    private var contexts = emptyList<VoiceContext>()
-    private var accountId: String? = null
-    private var generation = 0L
-    private var playback: Job? = null
-    private var playingId: String? = null
-    private var capture = VoiceClipRecorder(context)
-    private var recordingDestination: Pair<String, VoiceUpload>? = null
-    val room get() = rooms[selectedKind]
-    fun configure(contexts: List<VoiceContext>, accountId: String?) {
-        if (this.contexts != contexts || this.accountId != accountId) {
-            stop(); this.contexts = contexts; this.accountId = accountId
-            selectedKind = contexts.firstOrNull()?.kind ?: "group"
-        }
+class LiveVoiceViewModel @Inject constructor(val coordinator:LiveShareCoordinator,private val audio:LiveCheerAudioPlayer,private val analytics:ProductAnalytics,@ApplicationContext context:Context):ViewModel(){
+ var rooms by mutableStateOf<Map<String,VoiceRoom>>(emptyMap());private set
+ var current by mutableStateOf<InlineVoiceItem?>(null);private set
+ var outgoing by mutableStateOf<InlineVoiceTarget?>(null);private set
+ var recording by mutableStateOf(false);private set
+ var permissionPending by mutableStateOf(false);private set
+ var sending by mutableStateOf(false);private set
+ var heartReady by mutableStateOf<Set<String>>(emptySet());private set
+ var heartSelected by mutableStateOf<String?>(null);private set
+ var feedback by mutableStateOf<Int?>(null)
+ private var contexts=emptyList<VoiceContext>();private var accountId:String?=null
+ private var generation=0L;private var foreground=true;private var backgroundPlayback=false
+ private var voiceEnabled=true;private var queue=emptyList<InlineVoiceItem>()
+ private val suppressed=mutableMapOf<String,Instant>();private val receiptRetries=mutableMapOf<String,InlineVoiceItem>()
+ private val completed=mutableMapOf<String,Instant>()
+ private var frozen:InlineVoiceTarget?=null;private var permissionLease:Long?=null
+ private var receiptJob:Job?=null
+ private var playback:Job?=null;private var playingId:String?=null
+ private val capture=VoiceClipRecorder(context);private val refreshLock=Mutex()
+ private val transports=mutableMapOf<String,AblySessionTransport>()
+ val pinnedTarget get()=frozen
+ val busy get()=frozen!=null||sending
+ fun configure(values:List<VoiceContext>,account:String?,background:Boolean){if(contexts!=values||accountId!=account){stop();contexts=values;accountId=account};backgroundPlayback=background}
+ fun setVoice(enabled:Boolean){voiceEnabled=enabled;if(!enabled){playback?.cancel();cancelRecording()}}
+ fun setForeground(visible:Boolean){foreground=visible;if(!visible){cancelRecording();if(!backgroundPlayback)playback?.cancel()}else viewModelScope.launch{refresh()}}
+ fun expire(){val now=Instant.now();suppressed.entries.removeAll{it.value<=now};completed.entries.removeAll{it.value<=now};receiptRetries.entries.removeAll{it.value.expiresAt<=now};heartReady=heartReady.intersect(suppressed.keys);queue=queue.filter{it.expiresAt>now&&it.id !in suppressed&&it.id !in completed};if(current?.expiresAt?.let{it<=now}==true)current=null;if(outgoing?.expiresAt?.let{it<=now}==true)outgoing=null;if(frozen?.expiresAt?.let{it<=now}==true&&!sending)cancelRecording()}
+ suspend fun refresh():Unit=refreshLock.withLock{
+  if(!foreground&&!backgroundPlayback)return@withLock
+  val revision=generation;val owner=accountId
+  for(context in contexts){
+   val result=coordinator.voiceContext(context.kind,context.id,owner);if(revision!=generation)return@withLock
+   val room=result.getOrNull();if(room==null){log("context",result.exceptionOrNull());val old=rooms[context.kind];rooms=rooms-context.kind;queue=queue.filter{it.roomId!=old?.id};if(current?.roomId==old?.id)current=null;if(frozen?.roomId==old?.id&&!sending)cancelRecording();playback?.cancel();continue}
+   rooms=rooms+(context.kind to room)
+   outgoing?.takeIf{it.roomId==room.id&&!valid(it)&&!busy}?.let{outgoing=null}
+   if(frozen?.roomId==room.id&&frozen?.let{!valid(it)}==true&&!sending)cancelRecording()
+   if(current?.roomId==room.id&&room.participants.none{it.id==current?.sender?.id})dismiss()
+   if(room.id !in transports)transports[room.id]=coordinator.voiceRealtime(room.id){viewModelScope.launch{refresh()}}
+   val feedResult=coordinator.voiceMessages(room.id,owner);if(revision!=generation)return@withLock
+   val feed=feedResult.getOrNull();if(feed==null){log("fetch",feedResult.exceptionOrNull());playback?.cancel();continue}
+   complete(feed.completed)
+   var incoming=feed.messages.mapNotNull{m->runCatching{InlineVoiceItem(m.id,room.id,context.id,context.kind,m.sender,m.audience,Instant.parse(m.createdAt),Instant.parse(m.expiresAt),Base64.decode(m.audioBase64,Base64.DEFAULT),m.durationMs,false)}.getOrNull()}
+   if(context.kind=="cheer"&&room.isHost){val originals=coordinator.voiceCheers(context.id,owner).getOrNull()?.cheers.orEmpty();incoming=incoming+originals.mapNotNull{m->runCatching{val created=Instant.parse(m.createdAt);InlineVoiceItem(m.id,room.id,context.id,"cheer",VoicePerson(m.sender.id,m.sender.displayName,avatarUrl=m.sender.avatarUrl),"private",created,minOf(Instant.parse(room.expiresAt),created.plusSeconds(120)),Base64.decode(m.audioBase64,Base64.DEFAULT),m.durationMs,true)}.getOrNull()}}
+   if(revision!=generation)return@withLock
+   if(playingId!=null&&queue.any{it.roomId==room.id&&it.id==playingId}&&incoming.none{it.id==playingId})playback?.cancel()
+   queue=queue.filter{it.roomId!=room.id}+incoming
+  }
+  retryReceipts()
+  expire();pump()
+ }
+ private fun retryReceipts(){
+  if(receiptJob?.isActive==true)return
+  val revision=generation;val owner=accountId;val items=receiptRetries.values.toList()
+  receiptJob=viewModelScope.launch{for(item in items){if(item.expiresAt<=Instant.now())continue;val result=if(item.original)coordinator.voiceCheerPlayed(item.contextId,item.id,owner)else coordinator.voicePlayed(item.roomId,item.id,owner);if(revision!=generation)return@launch;if(result.isSuccess){receiptRetries.remove(item.id);heartReady=heartReady+item.id}else log("played_receipt",result.exceptionOrNull())}}
+ }
+ private fun pump(){
+  if(busy||!voiceEnabled||(!foreground&&!backgroundPlayback)||playback?.isActive==true)return
+  val item=queue.filter{it.expiresAt>Instant.now()&&it.id !in suppressed&&it.id !in completed}.minByOrNull{it.createdAt}?:return
+  val revision=generation;playingId=item.id
+  playback=viewModelScope.launch{
+   try{
+    val authorized=refreshLock.withLock {
+     val room=coordinator.voiceContext(item.kind,item.contextId,accountId).getOrThrow()
+     val exists=if(item.original)coordinator.voiceCheers(item.contextId,accountId).getOrThrow().cheers.any{it.id==item.id}else coordinator.voiceMessages(item.roomId,accountId).getOrThrow().messages.any{it.id==item.id}
+     exists&&room.id==item.roomId&&room.participants.any{it.id==item.sender.id}
     }
-    fun setBackgroundPlayback(enabled: Boolean) { backgroundPlayback = enabled }
-    fun setForeground(visible: Boolean) {
-        foreground = visible
-        if (!visible) { cancelRecording(); if (!backgroundPlayback) playback?.cancel() }
-        else viewModelScope.launch { refresh() }
-    }
-    fun setVoice(enabled: Boolean) { voiceEnabled = enabled; if (!enabled) interrupt() }
-    fun setAutomatic(enabled: Boolean) { coordinator.setSocialVoiceAutomatic(enabled); track(if (enabled) "automatic" else "manual", "settings") }
-    fun setMuted(enabled: Boolean) { coordinator.setSocialVoiceMuted(enabled); if (enabled) playback?.cancel(); track(if (enabled) "muted" else "unmuted", "settings") }
-    fun selectKind(kind: String) { cancelRecording(); selectedKind = kind; recipientId = null; broadcast = false; replyName = null; replyCheerId = null }
-    fun selectRecipient(person: VoicePerson) { cancelRecording(); recipientId = person.id; broadcast = false; replyName = null; replyCheerId = null }
-    fun updateBroadcast(enabled: Boolean) { cancelRecording(); broadcast = enabled; replyName = null; replyCheerId = null }
-    fun reply(shareId: String, cheerId: String, senderName: String, senderId: String) { selectKind("cheer"); recipientId = senderId; replyCheerId = cheerId; replyName = senderName; showsPanel = true }
-    suspend fun refresh() = refreshLock.withLock { refreshCurrent() }
-    private suspend fun refreshCurrent() {
-        if(!foreground && !backgroundPlayback) return
-        val revision = generation
-        for (context in contexts) {
-            val response = coordinator.voiceContext(context.kind, context.id, accountId)
-            if (revision != generation) return
-            val value = response.getOrNull()
-            if (value == null) {
-                log("context", response.exceptionOrNull()); rooms = rooms - context.kind
-                pending = pending.filter { item -> rooms.values.any { it.id == item.roomId } }; interrupt(); continue
-            }
-            rooms = rooms + (context.kind to value)
-            if(recording && recordingDestination?.first == value.id) {
-                val draft = recordingDestination?.second
-                if(draft != null && ((draft.audience == "broadcast" && !value.canBroadcast) || ((value.kind == "group" || value.kind == "cheer" && value.isHost) && draft.audience == "private" && value.participants.none { it.id == draft.recipientId }))) cancelRecording()
-            }
-            if (!transports.containsKey(value.id)) transports[value.id] = coordinator.voiceRealtime(value.id) { viewModelScope.launch { refresh() } }
-            if (value.participants.size == 1 && recipientId == null && context.kind == selectedKind) recipientId = value.participants[0].id
-            val result = coordinator.voiceMessages(value.id, accountId)
-            if (revision != generation) return
-            val feed = result.getOrNull()
-            if (feed == null) { log("fetch", result.exceptionOrNull()); interrupt(); continue }
-            if (playingId != null && pending.any { it.roomId == value.id && it.message.id == playingId } && feed.messages.none { it.id == playingId }) playback?.cancel()
-            pending = pending.filterNot { it.roomId == value.id } + feed.messages.map { VoicePending(value.id, it) }
-            if (context.kind == selectedKind) sent = feed.sent
-        }
-        pending = pending.filter { Instant.parse(it.message.expiresAt).isAfter(Instant.now()) }
-        if (automatic && !muted && voiceEnabled && !recording && playback?.isActive != true) pending.firstOrNull()?.let(::play)
-    }
-    fun play(value: VoicePending) {
-        if ((!foreground && !backgroundPlayback) || !voiceEnabled || muted || recording || playback?.isActive == true) return
-        val revision = generation
-        val playbackAccount = accountId
-        playingId = value.message.id
-        playback = viewModelScope.launch {
-            try {
-                if(revision != generation) return@launch
-                val feed = coordinator.voiceMessages(value.roomId, playbackAccount).getOrElse { log("authorize_play", it); return@launch }
-                val fresh = feed.messages.firstOrNull { it.id == value.message.id } ?: return@launch
-                if (revision != generation || muted || !voiceEnabled) return@launch
-                val remaining = java.time.Duration.between(Instant.now(), Instant.parse(fresh.expiresAt)).toMillis()
-                if (remaining <= 0) return@launch
-                val played = withTimeoutOrNull(remaining) { audio.play(Base64.decode(fresh.audioBase64, Base64.DEFAULT)) } == true
-                if (played && revision == generation && !muted && voiceEnabled) {
-                    val result = coordinator.voicePlayed(value.roomId, fresh.id, playbackAccount)
-                    if (result.isSuccess) { pending = pending.filterNot { it.message.id == fresh.id }; track("played", fresh.audience) } else log("played", result.exceptionOrNull())
-                }
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { log("play", error) }
-            finally { if (revision == generation) playingId = null }
-        }
-    }
-    fun beginRecording() {
-        val destination = room ?: return
-        if (!foreground || accountId != coordinator.voiceAccountId || recording || sending || !voiceEnabled || (broadcast && !destination.canBroadcast)) return
-        if ((destination.kind == "group" || destination.kind == "cheer" && destination.isHost) && !broadcast && destination.participants.none { it.id == recipientId }) return
-        if (destination.kind == "cheer" && destination.isHost && replyCheerId == null) return
-        playback?.cancel()
-        val draft = VoiceUpload(UUID.randomUUID().toString(), if (broadcast) "broadcast" else "private", recipientId, replyCheerId, "", 250)
-        recordingDestination = destination.id to draft
-        recording = capture.start(onLimit = { finishRecording(true) }, onCancel = { recording = false; recordingDestination = null })
-        if (!recording) feedback = R.string.voice_record_failed
-    }
-    fun finishRecording(send: Boolean) {
-        if (!recording) return
-        recording = false
-        val destination = recordingDestination; recordingDestination = null
-        if (!send) { capture.cancel(); return }
-        val clip = capture.finish() ?: run { feedback = R.string.voice_record_failed; return }
-        if (destination == null || accountId != coordinator.voiceAccountId) return
-        sending = true; val revision = generation; val senderAccount = accountId
-        viewModelScope.launch {
-            val result = coordinator.sendVoice(destination.first, destination.second.copy(audioBase64 = Base64.encodeToString(clip.bytes, Base64.NO_WRAP), durationMs = clip.durationMs), senderAccount)
-            if (revision != generation) return@launch
-            sending = false; feedback = if (result.isSuccess) R.string.voice_sent else R.string.voice_send_failed
-            track(if (result.isSuccess) "sent" else "failed", destination.second.audience)
-            if (result.isFailure) log("send", result.exceptionOrNull()) else refresh()
-        }
-    }
-    fun cancelRecording() { capture.cancel(); recording = false; recordingDestination = null }
-    fun retry() { viewModelScope.launch { refresh() } }
-    fun leader(person: VoicePerson) { val current = room ?: return; val revision = generation; val roleAccount = accountId; viewModelScope.launch { val result = coordinator.voiceLeader(current.id, person.id, !person.isLeader, roleAccount); if(revision != generation) return@launch; if (result.isSuccess) { track("leader_changed", "broadcast"); refresh() } else { feedback = R.string.voice_action_failed; log("leader", result.exceptionOrNull()) } } }
-    fun interrupt() { cancelRecording(); playback?.cancel() }
-    fun stop() { generation++; transports.values.forEach { it.close() }; transports.clear(); interrupt(); contexts = emptyList(); rooms = emptyMap(); pending = emptyList(); sent = emptyList(); replyCheerId = null; replyName = null; recipientId = null; sending = false }
-    override fun onCleared() { stop() }
-    private fun track(result: String, audience: String) { analytics.record(AnalyticsEvent("live_voice_message", mapOf(AnalyticsProperty.Result to result, AnalyticsProperty.SelectionType to audience, AnalyticsProperty.SourceType to selectedKind))) }
-    private fun log(operation: String, error: Throwable?) { if (error !is CancellationException) android.util.Log.w("PlainstrideVoice", "operation=$operation category=${(error as? SafetyRequestException)?.category ?: error?.javaClass?.simpleName} status=${(error as? SafetyRequestException)?.status}") }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun LiveVoiceAccess(contexts: List<VoiceContext>, accountId: String?, voiceEnabled: Boolean = true, model: LiveVoiceViewModel = hiltViewModel(), manualCheer: (() -> Unit)? = null, backgroundPlayback: Boolean = false) {
-    SideEffect { model.setBackgroundPlayback(backgroundPlayback); model.setVoice(voiceEnabled) }
-    LaunchedEffect(contexts, accountId) { model.configure(contexts, accountId); while (isActive) { model.refresh(); delay(4_000) } }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(model, lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) model.setForeground(false) else if(event == Lifecycle.Event.ON_START) model.setForeground(true) }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); model.stop() }
-    }
-    if (contexts.isNotEmpty()) TextButton(onClick = { model.showsPanel = true }) { Text(stringResource(R.string.voice_title)) }
-    if (model.showsPanel) ModalBottomSheet(onDismissRequest = { model.cancelRecording(); model.showsPanel = false }) {
-        val context = LocalContext.current
-        LaunchedEffect(model.feedback) { model.feedback?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show(); model.feedback = null } }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.voice_title), style = MaterialTheme.typography.titleLarge)
-            VoicePlaybackToggle(stringResource(R.string.voice_automatic), model.automatic, model::setAutomatic)
-            VoicePlaybackToggle(stringResource(R.string.voice_mute), model.muted, model::setMuted)
-            Text(stringResource(R.string.voice_freshness), style = MaterialTheme.typography.bodySmall)
-            if (model.rooms.size > 1) Row { TextButton({ model.selectKind("group") }) { Text(stringResource(R.string.voice_group)) }; TextButton({ model.selectKind("cheer") }) { Text(stringResource(R.string.voice_cheer)) } }
-            val room = model.room
-            if (room == null) { Text(stringResource(R.string.voice_unavailable)); TextButton(model::retry) { Text(stringResource(R.string.voice_retry)) } }
-            else {
-                if (room.kind == "group") room.participants.forEach { person ->
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        TextButton({ model.selectRecipient(person) }, Modifier.weight(1f)) { Text(person.displayName + if (model.recipientId == person.id && !model.broadcast) " ✓" else "") }
-                        if (room.isHost) TextButton({ model.leader(person) }) { Text(stringResource(if (person.isLeader) R.string.voice_revoke_leader else R.string.voice_make_leader)) }
-                    }
-                }
-                if (room.canBroadcast) VoicePlaybackToggle(stringResource(R.string.voice_broadcast), model.broadcast, model::updateBroadcast)
-                val target = model.replyName ?: room.participants.firstOrNull { it.id == model.recipientId }?.displayName ?: stringResource(if (room.kind == "cheer") R.string.voice_cheer_counterpart else R.string.voice_choose_runner)
-                Text(if (model.broadcast) stringResource(R.string.voice_audience_all) else stringResource(R.string.voice_to, target), style = MaterialTheme.typography.titleSmall)
-                if (room.kind == "cheer" && room.isHost) Text(stringResource(R.string.voice_reply_help), style = MaterialTheme.typography.bodySmall)
-                VoiceRecordingControl(model.recording, !model.sending && voiceEnabled, model::beginRecording, { model.finishRecording(true) }, model::cancelRecording)
-            }
-            if (manualCheer != null && !model.automatic) TextButton(manualCheer, enabled = !model.muted && voiceEnabled) { Text(stringResource(R.string.voice_listen_cheer)) }
-            model.pending.forEach { value ->
-                Text(value.message.sender.displayName, style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(if (value.message.audience == "broadcast") R.string.voice_audience_all else R.string.voice_audience_private), style = MaterialTheme.typography.bodySmall)
-                TextButton({ model.play(value) }, enabled = !model.muted && voiceEnabled) { Text(stringResource(R.string.voice_listen)) }
-            }
-            model.sent.forEach { value -> Text(stringResource(R.string.voice_receipt, value.recipients.size, value.recipients.count { it.deliveredAt != null }, value.recipients.count { it.playedAt != null }), style = MaterialTheme.typography.bodySmall) }
-            Spacer(Modifier.height(20.dp))
-        }
-    }
-}
-
-/** Hold/release/slide cancel plus explicit start/send/cancel for accessible input. */
-@Composable
-fun VoiceRecordingControl(recording: Boolean, enabled: Boolean, start: () -> Unit, send: () -> Unit, cancel: () -> Unit) {
-    val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed -> android.widget.Toast.makeText(context, if (allowed) R.string.cheer_microphone_ready else R.string.voice_microphone, android.widget.Toast.LENGTH_SHORT).show() }
-    val currentStart by rememberUpdatedState(start); val currentSend by rememberUpdatedState(send); val currentCancel by rememberUpdatedState(cancel)
-    val startWithPermission = {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) currentStart() else permission.launch(Manifest.permission.RECORD_AUDIO)
-    }
-    val currentBegin by rememberUpdatedState(startWithPermission)
-    Column {
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.pointerInput(enabled) {
-            if (enabled) awaitEachGesture {
-                val down = awaitFirstDown(); currentBegin()
-                var cancelled = false
-                while (true) {
-                    val event = awaitPointerEvent(); val change = event.changes.firstOrNull { it.id == down.id }
-                    if (change == null) { cancelled = true; break }
-                    if ((change.position - down.position).getDistance() > 70.dp.toPx()) { cancelled = true; currentCancel(); break }
-                    if (!change.pressed) break
-                }
-                if (cancelled) currentCancel() else currentSend()
-            }
-        }) { Text(stringResource(if (recording) R.string.voice_release else R.string.voice_hold), Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
-        Row {
-            TextButton({ if (recording) currentSend() else startWithPermission() }, enabled = enabled) { Text(stringResource(if (recording) R.string.voice_send else R.string.voice_record)) }
-            if (recording) TextButton(currentCancel) { Text(stringResource(R.string.voice_cancel)) }
-        }
-    }
+    if(!authorized||revision!=generation||busy||!voiceEnabled||(!foreground&&!backgroundPlayback))return@launch
+    val remaining=java.time.Duration.between(Instant.now(),item.expiresAt).toMillis();if(remaining<=0)return@launch
+    val played=withTimeoutOrNull(remaining){audio.play(item.bytes){if(revision==generation&&!busy){current?.takeIf{it.id!=item.id}?.let{suppressed[it.id]=it.expiresAt};current=item;heartSelected=null}}}==true
+    if(played&&revision==generation&&voiceEnabled){suppressed[item.id]=item.expiresAt;receiptRetries[item.id]=item;track("played",item.audience)}
+   }catch(cancelled:CancellationException){throw cancelled}catch(error:Exception){log("play",error)}
+   finally{if(revision==generation){playingId=null;viewModelScope.launch{delay(20);refresh()}}}
+  }
+ }
+ fun replyTarget():InlineVoiceTarget?=current?.let{InlineVoiceTarget(it.roomId,it.contextId,it.kind,it.sender.id,it.sender.displayName,"private",rooms[it.kind]?.let{room->Instant.parse(room.expiresAt)}?:it.expiresAt)}
+ fun choose(person:VoicePerson,room:VoiceRoom,broadcast:Boolean=false){if(busy)return;val context=contexts.firstOrNull{it.kind==room.kind}?:return;outgoing=InlineVoiceTarget(room.id,context.id,room.kind,if(broadcast)null else person.id,if(broadcast)"" else person.displayName,if(broadcast)"broadcast" else "private",Instant.parse(room.expiresAt))}
+ fun defaultTarget():InlineVoiceTarget?{val room=rooms["cheer"]?.takeIf{!it.isHost}?:return null;val peer=room.participants.firstOrNull()?:return null;val context=contexts.firstOrNull{it.kind=="cheer"}?:return null;return InlineVoiceTarget(room.id,context.id,"cheer",peer.id,peer.displayName,"private",Instant.parse(room.expiresAt),true)}
+ fun clearOutgoing(){if(!busy)outgoing=null}
+ private fun valid(target:InlineVoiceTarget):Boolean{val room=rooms[target.kind]?:return false;return room.id==target.roomId&&target.expiresAt>Instant.now()&&Instant.parse(room.expiresAt)>Instant.now()&&if(target.audience=="broadcast")room.canBroadcast else room.participants.any{it.id==target.peerId}}
+ fun pin(target:InlineVoiceTarget?):Boolean{
+  if(target==null||busy||!foreground||!voiceEnabled||accountId!=coordinator.voiceAccountId||!valid(target))return false
+  playback?.cancel();frozen=target;permissionPending=true
+  permissionLease=LiveSpeechArbiter.beginSocial{Handler(Looper.getMainLooper()).post{cancelRecording()}}
+  if(permissionLease==null){frozen=null;permissionPending=false;return false};return true
+ }
+ fun permissionResult(granted:Boolean){val target=frozen?:return;permissionLease?.let(LiveSpeechArbiter::endSocial);permissionLease=null
+  if(!granted||!foreground||!voiceEnabled||!valid(target)||accountId!=coordinator.voiceAccountId){feedback=R.string.voice_microphone;cancelRecording();return}
+  permissionPending=false;recording=capture.start(onLimit={finishRecording(true)},onCancel={recording=false;releaseCapture()});if(!recording){feedback=R.string.voice_record_failed;releaseCapture()}
+ }
+ fun finishRecording(send:Boolean){if(!recording){if(!sending)cancelRecording();return};recording=false;val target=frozen
+  if(!send||target==null||!valid(target)){capture.cancel();releaseCapture();return};val clip=capture.finish()?:run{feedback=R.string.voice_record_failed;releaseCapture();return}
+  sending=true;val revision=generation;val owner=accountId
+  viewModelScope.launch{
+   try{
+    if(target.originalSend){val result=coordinator.sendVoiceCheer(target.contextId,Base64.encodeToString(clip.bytes,Base64.NO_WRAP),clip.durationMs);if(result.isFailure)throw result.exceptionOrNull()?:IllegalStateException("send_failed")}
+    else{val response=coordinator.sendVoice(target.roomId,VoiceUpload(UUID.randomUUID().toString(),target.audience,target.peerId,Base64.encodeToString(clip.bytes,Base64.NO_WRAP),clip.durationMs),owner).getOrThrow();if(revision==generation)complete(response.completed)}
+    if(revision==generation){feedback=R.string.voice_sent;track("sent",target.audience)}
+   }catch(cancelled:CancellationException){throw cancelled}catch(error:Exception){log("send",error);if(revision==generation){feedback=R.string.voice_send_failed;track("failed",target.audience)}}
+   finally{if(revision==generation){sending=false;releaseCapture();refresh()}}
+  }
+ }
+ fun cancelRecording(){if(sending)return;capture.cancel();recording=false;permissionLease?.let(LiveSpeechArbiter::endSocial);permissionLease=null;releaseCapture()}
+ private fun releaseCapture(){frozen=null;permissionPending=false;viewModelScope.launch{refresh()}}
+ private fun complete(result:VoiceCompletion){val ids=(result.messageIds+result.cheerIds).toSet();ids.forEach{completed.putIfAbsent(it,queue.firstOrNull{item->item.id==it}?.expiresAt?:current?.takeIf{item->item.id==it}?.expiresAt?:Instant.now().plusSeconds(120))};queue.filter{it.id in ids}.forEach{suppressed[it.id]=it.expiresAt};queue=queue.filterNot{it.id in ids};current?.takeIf{it.id in ids}?.let{suppressed[it.id]=it.expiresAt;current=null}}
+ fun dismiss(){current?.let{suppressed[it.id]=it.expiresAt};current=null}
+ fun heart(){val item=current?.takeIf{it.original&&it.id in heartReady}?:return;val revision=generation;viewModelScope.launch{val result=coordinator.acknowledgeVoiceCheer(item.contextId,item.id);if(revision==generation&&result.isSuccess&&current?.id==item.id)heartSelected=item.id;else if(result.isFailure){log("heart",result.exceptionOrNull());feedback=R.string.voice_action_failed}}}
+ fun leader(person:VoicePerson){val room=rooms["group"]?.takeIf{it.isHost&&!busy}?:return;val revision=generation;val owner=accountId;viewModelScope.launch{val result=coordinator.voiceLeader(room.id,person.id,!person.isLeader,owner);if(revision!=generation)return@launch;if(result.isSuccess){track("leader_changed","broadcast");refresh()}else{feedback=R.string.voice_action_failed;log("leader",result.exceptionOrNull())}}}
+ fun stop(){generation++;receiptJob?.cancel();contexts=emptyList();queue=emptyList();rooms=emptyMap();transports.values.forEach{it.close()};transports.clear();sending=false;playback?.cancel();capture.cancel();permissionLease?.let(LiveSpeechArbiter::endSocial);permissionLease=null;frozen=null;permissionPending=false;recording=false;contexts=emptyList();rooms=emptyMap();queue=emptyList();current=null;outgoing=null;suppressed.clear();receiptRetries.clear();completed.clear();heartReady=emptySet();heartSelected=null}
+ override fun onCleared(){stop()}
+ private fun track(result:String,audience:String){analytics.record(AnalyticsEvent("live_voice_message",mapOf(AnalyticsProperty.Result to result,AnalyticsProperty.SelectionType to audience,AnalyticsProperty.SourceType to "inline")))}
+ private fun log(operation:String,error:Throwable?){if(error !is CancellationException)android.util.Log.w("PlainstrideVoice","operation=$operation category=${(error as? SafetyRequestException)?.category?:error?.javaClass?.simpleName} status=${(error as? SafetyRequestException)?.status}")}
 }
 
 @Composable
-private fun VoicePlaybackToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null)
+fun LiveVoiceAccess(contexts:List<VoiceContext>,accountId:String?,voiceEnabled:Boolean=true,model:LiveVoiceViewModel=hiltViewModel(),backgroundPlayback:Boolean=false){
+ SideEffect{model.setVoice(voiceEnabled)}
+ LaunchedEffect(contexts,accountId){model.configure(contexts,accountId,backgroundPlayback);var beat=0;while(isActive){model.expire();if(beat++%4==0)model.refresh();delay(1000)}}
+ val lifecycle=LocalLifecycleOwner.current.lifecycle
+ DisposableEffect(model,lifecycle){val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)model.setForeground(false)else if(event==Lifecycle.Event.ON_START)model.setForeground(true)};lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer);model.stop()}}
+ val context=LocalContext.current
+ LaunchedEffect(model.feedback){model.feedback?.let{android.widget.Toast.makeText(context,it,android.widget.Toast.LENGTH_SHORT).show();model.feedback=null}}
+ var menu by remember{mutableStateOf(false)};var leaders by remember{mutableStateOf(false)}
+ Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+  model.current?.let{item->InlineVoiceCard(item,model.recording,model.permissionPending,model.sending,item.id in model.heartReady,model.heartSelected==item.id,model.outgoing==null,{model.pin(model.replyTarget())},model::permissionResult,{model.finishRecording(true)},model::cancelRecording,model::heart,model::dismiss)}
+  Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+   if(model.rooms.isNotEmpty())Box{
+    IconButton({menu=true},enabled=!model.busy){Icon(Icons.Outlined.People,stringResource(R.string.voice_choose_runner))}
+    DropdownMenu(menu,{menu=false;leaders=false}){
+     model.rooms.values.forEach{room->room.participants.forEach{person->DropdownMenuItem(text={Text(person.displayName+if(leaders&&person.isLeader)" ✓" else "")},onClick={if(leaders)model.leader(person)else model.choose(person,room);menu=false})}
+      if(!leaders&&room.canBroadcast)DropdownMenuItem(text={Text(stringResource(R.string.voice_audience_all))},onClick={model.choose(VoicePerson("",""),room,true);menu=false})
+      if(!leaders&&room.kind=="group"&&room.isHost)DropdownMenuItem(text={Text(stringResource(R.string.voice_leaders))},onClick={leaders=true})
+     }
     }
+   }
+   val target=model.outgoing?:if(model.current==null)model.pinnedTarget?:model.defaultTarget()else null
+   target?.let{Text(if(it.audience=="broadcast")stringResource(R.string.voice_audience_all)else it.name,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);InlineVoiceMic(model.recording,model.permissionPending,model.sending,{model.pin(it)},model::permissionResult,{model.finishRecording(true)},model::cancelRecording);if(model.outgoing!=null)IconButton(model::clearOutgoing,enabled=!model.busy){Icon(Icons.Outlined.Close,stringResource(R.string.voice_cancel))}}
+  }
+ }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun InlineVoiceCard(item:InlineVoiceItem,recording:Boolean,pending:Boolean,sending:Boolean,heartEnabled:Boolean,heartSelected:Boolean,replyEnabled:Boolean,pin:()->Boolean,permission:(Boolean)->Unit,send:()->Unit,cancel:()->Unit,heart:()->Unit,dismiss:()->Unit){
+ Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainer){Column{
+  FlowRow(Modifier.fillMaxWidth().padding(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){SocialAvatar(SocialPerson(item.sender.id,item.sender.displayName,avatarUrl=item.sender.avatarUrl),36.dp);Text(item.sender.displayName,style=MaterialTheme.typography.titleSmall)}
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){Icon(Icons.Outlined.GraphicEq,stringResource(R.string.voice_title));if(replyEnabled)InlineVoiceMic(recording,pending,sending,pin,permission,send,cancel);if(item.original)IconButton(heart,enabled=heartEnabled){Icon(if(heartSelected)Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,stringResource(R.string.voice_heart))};IconButton(dismiss,enabled=!recording&&!pending&&!sending){Icon(Icons.Outlined.Close,stringResource(R.string.cheer_runner_dismiss))}}
+  }
+  if(recording||pending||sending)Text(stringResource(if(sending)R.string.voice_sending else if(pending)R.string.voice_permission_pending else R.string.voice_recording),Modifier.padding(horizontal=12.dp,vertical=4.dp),style=MaterialTheme.typography.bodySmall)
+ }}
+}
+
+@Composable
+fun InlineVoiceMic(recording:Boolean,pending:Boolean,sending:Boolean,pin:()->Boolean,permission:(Boolean)->Unit,send:()->Unit,cancel:()->Unit){
+ val context=LocalContext.current
+ val currentPin by rememberUpdatedState(pin);val currentPermission by rememberUpdatedState(permission);val currentSend by rememberUpdatedState(send);val currentCancel by rememberUpdatedState(cancel)
+ val launcher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){currentPermission(it)}
+ val start={if(currentPin()){if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)currentPermission(true)else launcher.launch(Manifest.permission.RECORD_AUDIO)}}
+ val currentStart by rememberUpdatedState(start)
+ val label=stringResource(if(sending)R.string.voice_sending else if(pending)R.string.voice_permission_pending else if(recording)R.string.voice_release else R.string.voice_hold)
+ val cancelLabel=stringResource(R.string.voice_cancel)
+ Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainerHighest,modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp).semantics(mergeDescendants=true){contentDescription=label;role=Role.Button;onClick{if(recording)currentSend()else currentStart();true};customActions=listOf(CustomAccessibilityAction(cancelLabel){currentCancel();true})}.pointerInput(sending){if(!sending)awaitEachGesture{val down=awaitFirstDown();currentStart();var cancelled=false;while(true){val change=awaitPointerEvent().changes.firstOrNull{it.id==down.id};if(change==null){cancelled=true;break};if((change.position-down.position).getDistance()>70.dp.toPx()){cancelled=true;currentCancel();break};if(!change.pressed)break};if(cancelled)currentCancel()else currentSend()}}){Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){Icon(if(recording)Icons.Outlined.GraphicEq else Icons.Outlined.Mic,null)}}
 }

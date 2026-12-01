@@ -36,35 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-data class HeardLiveCheer(val shareId:String,val cheerId:String,val senderName:String,val senderId:String)
-
-@HiltViewModel class RecordingSafetyViewModel @Inject constructor(val coordinator:LiveShareCoordinator,private val audio:LiveCheerAudioPlayer,private val analytics:com.plainstride.outbound.core.analytics.ProductAnalytics):ViewModel(){
- init { viewModelScope.launch { coordinator.voicePolicy.collect { if (it.muted) cheerJob?.cancel() } } }
- private var voiceEnabled = true
- private var cheerJob: kotlinx.coroutines.Job? = null
- fun setVoiceEnabled(enabled: Boolean) {
-  voiceEnabled = enabled
-  if (!enabled || coordinator.socialVoiceMuted) cheerJob?.cancel()
- }
- private val mutableHeard=androidx.compose.runtime.mutableStateOf<HeardLiveCheer?>(null)
- val heard:HeardLiveCheer? get()=mutableHeard.value
- fun receivePendingCheer(manual: Boolean = false) {
-  if (!voiceEnabled || coordinator.socialVoiceMuted || (!manual && !coordinator.socialVoiceAutomatic) || cheerJob?.isActive == true) return
-  cheerJob = viewModelScope.launch { receiveCheer() }
- }
- private suspend fun receiveCheer(){
-  if(!voiceEnabled || coordinator.socialVoiceMuted || mutableHeard.value!=null)return
-  val cheer=coordinator.pendingVoiceCheer().getOrNull()?:return
-  if (!voiceEnabled) return
-  val bytes=runCatching{android.util.Base64.decode(cheer.audioBase64,android.util.Base64.DEFAULT)}.getOrNull()?:return
-  if(audio.play(bytes)&&coordinator.markVoiceCheerPlayed(cheer).isSuccess){
-   mutableHeard.value=HeardLiveCheer(coordinator.active.value?.id.orEmpty(),cheer.id,cheer.sender.displayName,cheer.sender.id)
-   analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent("live_voice_cheer_played",mapOf(com.plainstride.outbound.core.analytics.AnalyticsProperty.CountBucket to "1")))
-  }
- }
- fun acknowledge(){val current=mutableHeard.value?:return;viewModelScope.launch{val ok=coordinator.acknowledgeVoiceCheer(current.shareId,current.cheerId).isSuccess;analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent("live_voice_cheer_acknowledged",mapOf(com.plainstride.outbound.core.analytics.AnalyticsProperty.Result to if(ok)"success" else "failure")));if(ok&&mutableHeard.value==current){mutableHeard.value=null;receivePendingCheer()}}}
- fun dismiss(){mutableHeard.value=null;viewModelScope.launch{receivePendingCheer()}}
-}
+@HiltViewModel class RecordingSafetyViewModel @Inject constructor(val coordinator:LiveShareCoordinator):ViewModel()
 
 @Composable
 fun RecordingSafetyEffect(
@@ -77,8 +49,7 @@ fun RecordingSafetyEffect(
  voiceModel:LiveVoiceViewModel=hiltViewModel(),
 ){
  val context=androidx.compose.ui.platform.LocalContext.current
- androidx.compose.runtime.SideEffect { viewModel.setVoiceEnabled(voiceEnabled && snapshot.status == RecordingStatus.ACTIVE) }
- val coordinator=viewModel.coordinator;val share by coordinator.active.collectAsStateWithLifecycle();val prior=remember{mutableStateOf<RecordingStatus?>(null)};val heard=viewModel.heard
+ val coordinator=viewModel.coordinator;val share by coordinator.active.collectAsStateWithLifecycle();val prior=remember{mutableStateOf<RecordingStatus?>(null)}
  LaunchedEffect(activityEventId) {
   coordinator.group.collect { group ->
    onGroupRunState(group?.takeIf { activityEventId != null && it.activityEventId == activityEventId }?.toSharedLiveRun())
@@ -99,12 +70,8 @@ fun RecordingSafetyEffect(
    android.widget.Toast.makeText(context,R.string.live_cheer_invitation_failed,android.widget.Toast.LENGTH_LONG).show()
   }
  }
- LaunchedEffect(snapshot.status,snapshot.sessionId,voiceEnabled){
-  if(snapshot.status!=RecordingStatus.ACTIVE || !voiceEnabled)return@LaunchedEffect
-  kotlinx.coroutines.coroutineScope {
-   launch { while (isActive) { viewModel.receivePendingCheer(); delay(4_000) } }
-   coordinator.cheerSignals.collect { viewModel.receivePendingCheer() }
-  }
+ LaunchedEffect(snapshot.status,snapshot.sessionId) {
+  if(snapshot.status==RecordingStatus.ACTIVE || snapshot.status==RecordingStatus.PAUSED)coordinator.cheerSignals.collect{voiceModel.refresh()}
  }
  LaunchedEffect(snapshot.latestLocation?.capturedAtEpochMilliseconds,activityEventId){
   val p=snapshot.latestLocation?:return@LaunchedEffect
@@ -117,11 +84,11 @@ fun RecordingSafetyEffect(
  }
  if(snapshot.status in setOf(RecordingStatus.ACTIVE, RecordingStatus.PAUSED)) {
   val voiceContexts = listOfNotNull(activityEventId?.let { VoiceContext("group", it) }, share?.takeIf { it.status == "active" }?.let { VoiceContext("cheer", it.id) })
-  Box(Modifier.fillMaxSize().padding(start=12.dp, top=10.dp),contentAlignment=Alignment.TopStart) {
-   LiveVoiceAccess(voiceContexts,snapshot.accountId,voiceEnabled,voiceModel,manualCheer={viewModel.receivePendingCheer(manual=true)},backgroundPlayback=true)
+  Box(Modifier.fillMaxSize().padding(horizontal=16.dp, vertical=54.dp),contentAlignment=Alignment.TopStart) {
+   LiveVoiceAccess(voiceContexts,snapshot.accountId,voiceEnabled,voiceModel,backgroundPlayback=true)
   }
  }
- if(snapshot.status==RecordingStatus.ACTIVE&&heard!=null)Box(Modifier.fillMaxSize().padding(horizontal=16.dp, vertical=54.dp),contentAlignment=Alignment.TopCenter){Surface(color=MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(18.dp),shadowElevation=8.dp,modifier=Modifier.fillMaxWidth()){Row(Modifier.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){Text(stringResource(R.string.cheer_runner_heard_from,heard.senderName),Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={voiceModel.reply(heard.shareId,heard.cheerId,heard.senderName,heard.senderId)}){Text(stringResource(R.string.voice_reply))};TextButton(onClick=viewModel::acknowledge){Text(stringResource(R.string.cheer_runner_acknowledge))};TextButton(onClick=viewModel::dismiss){Text(stringResource(R.string.cheer_runner_dismiss))}}}}
+
 }
 
 fun GroupRun.toSharedLiveRun()=SharedLiveRun(id=id,activityEventId=activityEventId,status=status,currentUserId=currentUserId,participants=participants.map{participant->SharedLiveParticipant(id=participant.id,userId=participant.userId,displayName=participant.displayName,status=participant.status,latitude=participant.lastLocation?.latitude,longitude=participant.lastLocation?.longitude,lastLocationAt=participant.lastLocationAt,accuracyMeters=participant.lastLocation?.accuracyM,elapsedSeconds=participant.lastActivitySnapshot?.elapsedSeconds?:0,distanceMeters=participant.lastActivitySnapshot?.distanceM?:0.0,paceSecondsPerKilometer=participant.lastActivitySnapshot?.paceSecondsPerKM)})

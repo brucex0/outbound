@@ -36,4 +36,8 @@
     <string name="voice_replied_to">私密 · 原加油消息发送者</string>
     <string name="voice_recording">正在录音…</string>
     <string name="voice_mode_changed">已更新语音播放设置</string>
+    <string name="voice_leaders">领跑员</string>
+    <string name="voice_heart">发送爱心</string>
+    <string name="voice_sending">正在发送…</string>
+    <string name="voice_permission_pending">正在等待麦克风权限…</string>
 </resources>

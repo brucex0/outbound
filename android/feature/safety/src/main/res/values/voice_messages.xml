@@ -36,4 +36,8 @@
     <string name="voice_replied_to">Private · original Cheer sender</string>
     <string name="voice_recording">Recording…</string>
     <string name="voice_mode_changed">Voice playback updated</string>
+    <string name="voice_leaders">Leaders</string>
+    <string name="voice_heart">Send a heart</string>
+    <string name="voice_sending">Sending…</string>
+    <string name="voice_permission_pending">Microphone permission…</string>
 </resources>

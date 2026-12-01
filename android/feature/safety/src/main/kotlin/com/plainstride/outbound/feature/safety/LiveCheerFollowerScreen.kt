@@ -40,28 +40,6 @@ fun LiveCheerFollowerScreen(
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
-    val capture = remember(session?.id, accountId) { VoiceClipRecorder(context) }
-    var recording by remember(session?.id, accountId) { mutableStateOf(false) }
-    val latestSend by rememberUpdatedState(send)
-    val canSend by rememberUpdatedState(session?.status == "active" && session.voiceCheerEnabled && runCatching { java.time.Instant.parse(session.expiresAt).isAfter(java.time.Instant.now()) }.getOrDefault(false))
-    fun finish() {
-        if (!recording) return
-        if (!canSend) { capture.cancel(); recording = false; return }
-        recording = false
-        capture.finish()?.let { clip -> latestSend(Base64.encodeToString(clip.bytes, Base64.NO_WRAP), clip.durationMs) }
-    }
-    val startRecording = {
-        recording = canSend && capture.start(onLimit = { finish() }, onCancel = { recording = false })
-        if (!recording) android.widget.Toast.makeText(context, R.string.voice_record_failed, android.widget.Toast.LENGTH_SHORT).show()
-    }
-    val cancelRecording = { capture.cancel(); recording = false }
-    LaunchedEffect(session?.id, session?.status, session?.voiceCheerEnabled, session?.expiresAt) { if (!canSend) cancelRecording() }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(capture, lifecycle) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) cancelRecording() }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); capture.cancel() }
-    }
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(context.getString(when (it) {
             "sent" -> R.string.cheer_sent
@@ -98,9 +76,7 @@ fun LiveCheerFollowerScreen(
                 stringResource(if (session.status == "active") R.string.cheer_runner_moving else R.string.cheer_activity_ended, session.runner.displayName),
                 fontWeight = FontWeight.SemiBold,
             )
-            if (session.latestCheer != null) VoiceCheerDeliveryStatus(session.latestCheer)
             if (session.status == "active" && session.voiceCheerEnabled) {
-                VoiceRecordingControl(recording, true, startRecording, ::finish, cancelRecording)
                 LiveVoiceAccess(listOf(VoiceContext("cheer", session.id)), accountId)
             } else if (session.status == "active") {
                 Text(stringResource(R.string.cheer_voice_locked), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

@@ -27,8 +27,6 @@ import com.plainstride.outbound.core.analytics.*
 import com.plainstride.outbound.feature.social.isRoomOpen
 
 /** A complete accepted-connection roster fetched successfully for this signed-in account. */
-data class SocialVoicePlaybackPolicy(val automatic: Boolean = true, val muted: Boolean = false)
-
 data class CheerRecipientRoster(val accountId: String, val eligibleRecipientIds: Set<String>)
 
 @Singleton
@@ -40,12 +38,6 @@ class LiveShareCoordinator @Inject constructor(
     @ApplicationContext context: Context,
 ) {
     // Follower location snapshots stay in memory and are cleared with the account.
-    private val mutableVoicePolicy = MutableStateFlow(SocialVoicePlaybackPolicy())
-    val voicePolicy = mutableVoicePolicy.asStateFlow()
-    val socialVoiceAutomatic get() = mutableVoicePolicy.value.automatic
-    val socialVoiceMuted get() = mutableVoicePolicy.value.muted
-    fun setSocialVoiceAutomatic(enabled: Boolean) { mutableVoicePolicy.value = mutableVoicePolicy.value.copy(automatic = enabled) }
-    fun setSocialVoiceMuted(enabled: Boolean) { mutableVoicePolicy.value = mutableVoicePolicy.value.copy(muted = enabled) }
     private val followerSnapshots = java.util.concurrent.ConcurrentHashMap<String, InvitedLiveShare>()
     private val applicationContext = context.applicationContext
     private val groupSnapshots = java.util.concurrent.ConcurrentHashMap<String, GroupRun>()
@@ -101,7 +93,6 @@ class LiveShareCoordinator @Inject constructor(
     val groupJoining = mutableGroupJoining.asStateFlow()
     /** No saved consent or realtime connection is exposed before its owner signs in. */
     @Synchronized fun activateAccount(accountId: String?) {
-        if(activeAccountId!=accountId)mutableVoicePolicy.value=SocialVoicePlaybackPolicy()
         if (accountActivated && activeAccountId == accountId) return
         val restore = !accountActivated && accountId != null && preferences.getString(OWNER, null) == accountId
         val savedActive = if (restore) preferences.getString(ACTIVE, null) else null
@@ -168,7 +159,6 @@ class LiveShareCoordinator @Inject constructor(
  }
  suspend fun recordingStarted(activityId:String?, accountId:String?, roster:CheerRecipientRoster?):Result<LiveShare?> = recipientChangeLock.withLock {
   if(accountId==null || activeAccountId!=accountId)return@withLock Result.success(null)
-  if(recordingSessionId!=activityId)mutableVoicePolicy.value=SocialVoicePlaybackPolicy()
   recordingSessionId=activityId
   if(mutableActive.value!=null)return@withLock Result.success(mutableActive.value)
   if(armed==null)return@withLock Result.success(null)
@@ -406,6 +396,8 @@ class LiveShareCoordinator @Inject constructor(
  suspend fun voiceLeader(id:String,userId:String,enabled:Boolean,expectedAccountId:String?=activeAccountId)=authenticated(expectedAccountId){auth->apiCall{api.voiceLeader(auth,id,userId,VoiceLeader(enabled))}}
  suspend fun endVoice(eventId:String)=authenticated{auth->apiCall{api.endVoice(auth,eventId)}}
  suspend fun sendVoiceCheer(id:String,audioBase64:String,durationMs:Int)=authenticated{apiCall{api.sendVoiceCheer(it,id,VoiceCheerRequest(audioBase64=audioBase64,durationMs=durationMs.coerceIn(250,15_000)))}}.also{result->analytics.record(AnalyticsEvent("live_voice_cheer_sent",mapOf(AnalyticsProperty.Result to if(result.isSuccess)"success" else "failure")))}
+ suspend fun voiceCheers(shareId:String,expectedAccountId:String?)=authenticated(expectedAccountId){auth->apiCall{api.voiceCheers(auth,shareId)}}
+ suspend fun voiceCheerPlayed(shareId:String,cheerId:String,expectedAccountId:String?)=authenticated(expectedAccountId){auth->apiCall{api.markVoiceCheerPlayed(auth,shareId,cheerId)}}
  suspend fun pendingVoiceCheer():Result<VoiceCheer?> {
   val share=mutableActive.value?:return Result.success(null)
   return authenticated { apiCall { api.voiceCheers(it,share.id) } }.map { it.cheers.firstOrNull() }

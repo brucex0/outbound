@@ -39,8 +39,8 @@ class VoiceClipRecorder(private val context: Context) {
             capture.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             capture.setAudioSamplingRate(22_050); capture.setAudioEncodingBitRate(48_000)
             capture.setOutputFile(output.absolutePath); capture.setMaxDuration(14_500)
-            capture.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) onLimit() }
-            capture.setOnErrorListener { _, what, extra -> android.util.Log.w("PlainstrideVoice", "operation=record code=$what extra=$extra"); cancel(); onCancel() }
+            capture.setOnInfoListener { source, what, _ -> if (source === recorder && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) onLimit() }
+            capture.setOnErrorListener { source, what, extra -> if (source !== recorder) return@setOnErrorListener; android.util.Log.w("PlainstrideVoice", "operation=record code=$what extra=$extra"); cancel(); onCancel() }
             capture.prepare(); capture.start(); startedAt = SystemClock.elapsedRealtime(); true
         } catch (error: Exception) {
             android.util.Log.w("PlainstrideVoice", "operation=record category=${error.javaClass.simpleName}"); cancel(); false
