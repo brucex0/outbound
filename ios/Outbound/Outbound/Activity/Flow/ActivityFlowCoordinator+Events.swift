@@ -80,6 +80,7 @@ extension ActivityFlowCoordinator {
 
     func handleWatchFinalMetrics(_ metrics: PlainstrideFinalWorkoutMetrics?) {
         guard let metrics, let current = self.review.pendingActivity else { return }
+        self.review.indoorDraft.measuredEnergy = metrics.activeEnergyKilocalories.map { Int($0.rounded()) }
         self.review.pendingActivity = PendingFinishedActivity(
             id: current.id,
             summary: self.recorder.reconcilingFinalHeartRateMetrics(metrics, into: current.summary),

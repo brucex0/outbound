@@ -47,6 +47,8 @@ extension ActivityFlowView {
     func postRunSummarySurface(_ activity: PendingFinishedActivity) -> some View {
         PostRunSummaryView(
             summary: activity.summary,
+            indoorDraft: model.review.indoorDraft,
+            indoorLocation: model.recorder.indoorWorkoutLocation,
             activityType: model.activeIntent?.resolvedActivityType ?? .running,
             weightKilograms: model.dependencies.onboardingStore.latestWeightKilograms,
             photos: activity.photos,

@@ -29,6 +29,7 @@ struct LiveMapView: View {
     var reservesAssistantSpace = false
 
     @State private var mapPosition: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var indoorMapPosition: MapCameraPosition = .automatic
     @State private var isFollowingUser = true
     @State private var bottomOverlayHeight: CGFloat = 168
     @State private var eventParticipants: [ActivityEventParticipantDTO] = []
@@ -92,11 +93,15 @@ struct LiveMapView: View {
             }
             .onAppear {
                 cachePlannedRouteCoordinates()
+                if isIndoorSession { recenterIndoorLocation() }
                 guard !plannedRouteCoordinates.isEmpty else { return }
                 if recorder.state == .idle {
                     framePlannedRoute(including: locationManager.location?.coordinate)
                 }
                 trackRouteDisplayIfNeeded()
+            }
+            .onChange(of: recorder.indoorWorkoutLocation) { _, _ in
+                if isIndoorSession { recenterIndoorLocation() }
             }
             .onChange(of: plannedRouteCacheKey) { _, _ in
                 cachePlannedRouteCoordinates()
@@ -118,7 +123,7 @@ struct LiveMapView: View {
     private var mapSurface: some View {
         ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomOverlayHeight + 8)) {
             LiveSessionMapCanvas(
-                position: $mapPosition,
+                position: isIndoorSession ? $indoorMapPosition : $mapPosition,
                 isFollowingLocation: $isFollowingUser,
                 location: currentMapLocation,
                 routeSegments: trailCoordinateSegments,
@@ -126,7 +131,7 @@ struct LiveMapView: View {
                 tint: theme.accentColor,
                 isMoving: recorder.state == .active,
                 reduceMotion: reduceMotion,
-                followsLocation: isFollowingUser && !(recorder.state == .idle && !plannedRouteCoordinates.isEmpty),
+                followsLocation: !isIndoorSession && isFollowingUser && !(recorder.state == .idle && !plannedRouteCoordinates.isEmpty),
                 directionCoordinates: plannedRouteCoordinates,
                 directionColor: selectedRouteColor,
                 participants: liveGroupStore.visibleParticipants,
@@ -299,7 +304,9 @@ struct LiveMapView: View {
         let isCurrentUser = participant?.isCurrentUser == true
         focusedParticipantID = isCurrentUser ? nil : participant?.id
         isFollowingUser = isCurrentUser
-        if isCurrentUser { updateMapCamera(for: coordinate, animated: !reduceMotion) }
+        if isCurrentUser {
+            if isIndoorSession { recenterIndoorLocation() } else { updateMapCamera(for: coordinate, animated: !reduceMotion) }
+        }
     }
 
 
@@ -421,11 +428,11 @@ struct LiveMapView: View {
     }
 
     private var trailCoordinates: [CLLocationCoordinate2D] {
-        locationManager.trackCoordinates
+        isIndoorSession ? [] : locationManager.trackCoordinates
     }
 
     private var trailCoordinateSegments: [[CLLocationCoordinate2D]] {
-        locationManager.trackCoordinateSegments
+        isIndoorSession ? [] : locationManager.trackCoordinateSegments
     }
 
     private var plannedRouteCoordinates: [CLLocationCoordinate2D] {
@@ -533,6 +540,9 @@ struct LiveMapView: View {
     }
 
     private var currentMapLocation: LiveSessionMapLocation? {
+        if isIndoorSession {
+            return recorder.indoorWorkoutLocation.map { LiveSessionMapLocation(coordinate: $0.coordinate, course: nil, updatedAt: $0.capturedAt) }
+        }
         if recorder.state == .active,
            let coordinate = trailCoordinateSegments.last?.last,
            let location = locationManager.trackPoints.last {
@@ -598,7 +608,9 @@ struct LiveMapView: View {
             .accessibilityLabel(String(localized: "map.action.show_camera", defaultValue: "Show Camera"))
 
             Button {
-                if let loc = locationManager.location {
+                if isIndoorSession {
+                    focusedParticipantID = nil; recenterIndoorLocation()
+                } else if let loc = locationManager.location {
                     isFollowingUser = true
                     focusedParticipantID = nil
                     updateMapCamera(for: loc, animated: true)
@@ -654,6 +666,15 @@ struct LiveMapView: View {
         return recorder.heartRateSignalState == .unavailable
             ? String(localized: "watch.hr.unavailable", defaultValue: "No signal")
             : String(localized: "watch.hr.waiting", defaultValue: "Waiting")
+    }
+
+    private func recenterIndoorLocation() {
+        guard let location = recorder.indoorWorkoutLocation else { return }
+        positionIndoorMap(location)
+    }
+
+    private func positionIndoorMap(_ location: IndoorWorkoutLocation) {
+        indoorMapPosition = .region(MKCoordinateRegion(center: location.coordinate, latitudinalMeters: location.mapSpanMeters, longitudinalMeters: location.mapSpanMeters))
     }
 
     private func updateMapCamera(for location: CLLocation, animated: Bool) {

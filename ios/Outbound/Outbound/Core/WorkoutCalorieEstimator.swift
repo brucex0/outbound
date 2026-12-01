@@ -43,6 +43,9 @@ enum WorkoutCalorieEstimator {
         for activity: SavedActivity,
         weightKilograms: Double?
     ) -> WorkoutCalorieEstimate {
+        if let corrected = activity.indoor?.correctedTotals?.calories {
+            return .available(Int(corrected.value))
+        }
         if let energyKilocalories = activity.energyKilocalories, energyKilocalories > 0 {
             return .available(energyKilocalories)
         }

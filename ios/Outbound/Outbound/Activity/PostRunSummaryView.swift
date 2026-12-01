@@ -9,12 +9,16 @@ struct PostRunSummaryView: View {
     @EnvironmentObject private var onboardingStore: OnboardingStore
     @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
     @Environment(\.analyticsManager) private var analyticsManager
-    let summary: ActivitySummary
+    private let recordedSummary: ActivitySummary
+    @ObservedObject var indoorDraft: IndoorActivityDraft
+    var indoorLocation: IndoorWorkoutLocation?
+    private var summary: ActivitySummary { indoorDraft.effectiveSummary(recordedSummary, type: activityType) }
     let activityType: ActivityType
     let weightKilograms: Double?
     let photos: [(UIImage, PhotoMetadata)]
     let reflection: FinishReflection
-    let recognitionPreviews: [RecognitionPreview]
+    private let recordedRecognitionPreviews: [RecognitionPreview]
+    private var recognitionPreviews: [RecognitionPreview] { indoorDraft.reviewRecognitions(recordedRecognitionPreviews) }
     let guidanceReport: LiveGuidanceSessionReport
     let workoutID: String
     let completedWorkoutContext: CompletedWorkoutDisplayContext?
@@ -39,6 +43,8 @@ struct PostRunSummaryView: View {
 
     init(
         summary: ActivitySummary,
+        indoorDraft: IndoorActivityDraft? = nil,
+        indoorLocation: IndoorWorkoutLocation? = nil,
         activityType: ActivityType = .running,
         weightKilograms: Double? = nil,
         photos: [(UIImage, PhotoMetadata)],
@@ -52,12 +58,14 @@ struct PostRunSummaryView: View {
         onSave: @escaping ([(UIImage, PhotoMetadata)], FinishReflection, Int?, String?) async -> Bool,
         onDiscard: @escaping () -> Void
     ) {
-        self.summary = summary
+        self.recordedSummary = summary
+        self.indoorDraft = indoorDraft ?? IndoorActivityDraft()
+        self.indoorLocation = indoorLocation
         self.activityType = activityType
         self.weightKilograms = weightKilograms
         self.photos = photos
         self.reflection = reflection
-        self.recognitionPreviews = recognitionPreviews
+        self.recordedRecognitionPreviews = recognitionPreviews
         self.guidanceReport = guidanceReport
         self.workoutID = workoutID
         self.completedWorkoutContext = completedWorkoutContext
@@ -99,6 +107,9 @@ struct PostRunSummaryView: View {
         ScrollView {
             VStack(spacing: 0) {
                 mediaPager
+                if indoorDraft.isIndoor {
+                    IndoorReviewActions(draft: indoorDraft, type: activityType, summary: summary, energy: displayedEnergy)
+                }
                 reflectionSection
                 if isSaveEligible {
                     feedbackEntryPoint
@@ -222,7 +233,9 @@ struct PostRunSummaryView: View {
 
     private var mediaPager: some View {
         TabView {
-            if summary.trackPoints.count > 1 {
+            if indoorDraft.isIndoor, let indoorLocation {
+                IndoorWorkoutLocationMap(location: indoorLocation).tag("indoor")
+            } else if summary.trackPoints.count > 1 {
                 routeMap
                     .tag("route")
             }
@@ -234,7 +247,7 @@ struct PostRunSummaryView: View {
                     .clipped()
                     .tag(photo.id.uuidString)
             }
-            if summary.trackPoints.count <= 1 && draftPhotos.isEmpty {
+            if summary.trackPoints.count <= 1 && draftPhotos.isEmpty && !(indoorDraft.isIndoor && indoorLocation != nil) {
                 LinearGradient(
                     colors: [.orange.opacity(0.8), .red.opacity(0.6)],
                     startPoint: .topLeading,
@@ -280,7 +293,7 @@ struct PostRunSummaryView: View {
             HStack(spacing: 0) {
                 SummaryStatColumn(
                     label: String(localized: "activity.metric.elapsed_time", defaultValue: "Elapsed Time"),
-                    value: max(summary.durationSecs, Int(summary.endedAt.timeIntervalSince(summary.startedAt))).formatted(),
+                    value: (indoorDraft.isIndoor ? max(recordedSummary.durationSecs, Int(recordedSummary.endedAt.timeIntervalSince(recordedSummary.startedAt))) : max(summary.durationSecs, Int(summary.endedAt.timeIntervalSince(summary.startedAt)))).formatted(),
                     unit: ""
                 )
                 Divider().frame(height: 48)
@@ -306,7 +319,7 @@ struct PostRunSummaryView: View {
                     )
                 }
                 Divider().frame(height: 48)
-                if calorieEstimate.unavailableReason == .missingWeight {
+                if displayedEnergy == nil && calorieEstimate.unavailableReason == .missingWeight {
                     Button {
                         isWeightInputPresented = true
                         Task {
@@ -330,7 +343,7 @@ struct PostRunSummaryView: View {
                 } else {
                     SummaryStatColumn(
                         label: String(localized: "activity.metric.calories", defaultValue: "Calories"),
-                        value: calorieEstimate.kilocalories.map { kilocalories in
+                        value: displayedEnergy.map { kilocalories in
                             WorkoutCalorieEstimator.calorieValue(kilocalories)
                         } ?? "—",
                         unit: ""
@@ -349,6 +362,10 @@ struct PostRunSummaryView: View {
         .padding(.horizontal, 20)
         .padding(.top, 24)
         .padding(.bottom, 8)
+    }
+
+    private var displayedEnergy: Int? {
+        indoorDraft.isIndoor ? indoorDraft.energy(summary: summary, type: activityType, weight: onboardingStore.latestWeightKilograms ?? weightKilograms) : calorieEstimate.kilocalories
     }
 
     private var calorieEstimate: WorkoutCalorieEstimate {

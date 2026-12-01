@@ -420,7 +420,13 @@ struct ActivityDetailView: View {
         }
     }
 
+    @ViewBuilder
     private func backgroundMedia(bottomInset: CGFloat) -> some View {
+        if currentActivity.indoor?.isIndoor == true, let location = currentActivity.indoor?.workoutLocation {
+            ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomInset)) {
+                IndoorWorkoutLocationMap(location: location)
+            }.ignoresSafeArea()
+        } else {
         ActivityRouteMapView(
             routeCoordinates: routeCoordinates,
             routeCoordinateSegments: routeCoordinateSegments,
@@ -434,6 +440,7 @@ struct ActivityDetailView: View {
             }
         )
         .ignoresSafeArea()
+        }
     }
 
     // MARK: - Sheet
@@ -836,7 +843,7 @@ struct ActivityDetailView: View {
             }
 
             if currentActivity.indoor?.isIndoor == true {
-                ActivityMetadataRow(icon: "figure.run.treadmill", title: String(localized: "activity.meta.treadmill", defaultValue: "Treadmill"), detail: String(localized: "activity.meta.indoor_run", defaultValue: "Indoor run"))
+                ActivityMetadataRow(icon: currentActivity.activityType == .cycling ? "figure.indoor.cycle" : "house", title: currentActivity.activityType == .cycling ? String(localized: "indoor.bike", defaultValue: "Stationary bike") : IndoorEquipmentType(activityType: currentActivity.activityType) != nil ? String(localized: "activity.meta.treadmill", defaultValue: "Treadmill") : String(localized: "indoor.workout", defaultValue: "Indoor workout"), detail: IndoorEquipmentType(activityType: currentActivity.activityType) != nil ? String(localized: "indoor.workout", defaultValue: "Indoor workout") : "")
             }
 
             if let cadence = currentActivity.cadence,

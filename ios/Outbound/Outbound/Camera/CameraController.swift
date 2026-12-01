@@ -16,11 +16,11 @@ final class CameraController: ObservableObject {
     private let sessionQueue = DispatchQueue(label: "outbound.camera.session")
     private var isConfigured = false
 
-    init(userDefaults: UserDefaults = .standard) {
+    init(userDefaults: UserDefaults = .standard, initialPosition: AVCaptureDevice.Position? = nil) {
         self.userDefaults = userDefaults
-        let position: AVCaptureDevice.Position = userDefaults.string(forKey: Self.preferredCameraPositionKey) == "back"
+        let position: AVCaptureDevice.Position = initialPosition ?? (userDefaults.string(forKey: Self.preferredCameraPositionKey) == "back"
             ? .back
-            : .front
+            : .front)
         self.cameraPosition = position
         self.selectedCameraPosition = position
     }
@@ -65,7 +65,7 @@ final class CameraController: ObservableObject {
         }
     }
 
-    func capturePhoto(completion: @escaping (UIImage?) -> Void) {
+    func capturePhoto(portraitScan: Bool = false, completion: @escaping (UIImage?) -> Void) {
 #if DEBUG && targetEnvironment(simulator)
         // Only replace unavailable simulator camera hardware; callers still run
         // their normal capture callback, draft, persistence, and Photos export.
@@ -88,6 +88,10 @@ final class CameraController: ObservableObject {
                 return
             }
 
+            if portraitScan, let connection = self.photoOutput.connection(with: .video) {
+                if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+                if connection.isVideoMirroringSupported { connection.automaticallyAdjustsVideoMirroring = false; connection.isVideoMirrored = self.selectedCameraPosition == .front }
+            }
             let settings = AVCapturePhotoSettings()
             let captureID = settings.uniqueID
             let delegate = PhotoDelegate { [weak self] image in

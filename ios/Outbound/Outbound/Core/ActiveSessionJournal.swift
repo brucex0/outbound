@@ -22,6 +22,7 @@ struct ActiveSessionJournal {
     let workoutSnapshot: SessionWorkoutRecoverySnapshot?
     let isIndoor: Bool?
     let indoorDistanceMeters: Double?
+    let indoorWorkoutLocation: IndoorWorkoutLocation?
     let autoPauseEnabled: Bool?
     let walkingStepCount: Int?
     let cadenceTracker: RunningCadenceTracker?
@@ -49,6 +50,7 @@ struct ActiveSessionJournal {
         workoutSnapshot: SessionWorkoutRecoverySnapshot? = nil,
         isIndoor: Bool? = nil,
         indoorDistanceMeters: Double? = nil,
+        indoorWorkoutLocation: IndoorWorkoutLocation? = nil,
         autoPauseEnabled: Bool? = nil,
         walkingStepCount: Int? = nil,
         cadenceTracker: RunningCadenceTracker? = nil,
@@ -75,6 +77,7 @@ struct ActiveSessionJournal {
         self.workoutSnapshot = workoutSnapshot
         self.isIndoor = isIndoor
         self.indoorDistanceMeters = indoorDistanceMeters
+        self.indoorWorkoutLocation = indoorWorkoutLocation
         self.autoPauseEnabled = autoPauseEnabled
         self.walkingStepCount = walkingStepCount
         self.cadenceTracker = cadenceTracker
@@ -108,6 +111,7 @@ struct ActiveSessionJournal {
                 workoutSnapshot: metadata.workoutSnapshot,
                 isIndoor: metadata.isIndoor,
                 indoorDistanceMeters: metadata.indoorDistanceMeters,
+                indoorWorkoutLocation: metadata.indoorWorkoutLocation,
                 autoPauseEnabled: metadata.autoPauseEnabled,
                 walkingStepCount: metadata.walkingStepCount,
                 cadenceTracker: metadata.cadenceTracker,
@@ -145,6 +149,7 @@ struct ActiveSessionJournal {
             workoutSnapshot: workoutSnapshot,
             isIndoor: isIndoor,
             indoorDistanceMeters: indoorDistanceMeters,
+            indoorWorkoutLocation: indoorWorkoutLocation,
             autoPauseEnabled: autoPauseEnabled,
             walkingStepCount: walkingStepCount,
             cadenceTracker: cadenceTracker,
@@ -210,6 +215,7 @@ struct ActiveSessionJournal {
         var workoutSnapshot: SessionWorkoutRecoverySnapshot? = nil
         var isIndoor: Bool? = nil
         var indoorDistanceMeters: Double? = nil
+        var indoorWorkoutLocation: IndoorWorkoutLocation? = nil
         let autoPauseEnabled: Bool?
         let walkingStepCount: Int?
         let cadenceTracker: RunningCadenceTracker?

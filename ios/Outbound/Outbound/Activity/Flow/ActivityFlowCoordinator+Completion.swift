@@ -14,9 +14,10 @@ extension ActivityFlowCoordinator {
         guard self.review.pendingActivity?.id == activity.id,
               self.sessionController.beginSaving() else { return false }
         // Persist the best result already available; never wait for the network.
-        let correctedSummary = self.review.pendingActivity.flatMap {
+        let rawSummary = self.review.pendingActivity.flatMap {
             $0.id == activity.id ? $0.summary : nil
         } ?? activity.summary
+        let correctedSummary = self.review.indoorDraft.effectiveSummary(rawSummary, type: self.activeIntent?.resolvedActivityType ?? .running)
         let resolvedActivity = PendingFinishedActivity(
             id: activity.id,
             summary: correctedSummary,
@@ -42,11 +43,16 @@ extension ActivityFlowCoordinator {
         let previewProgress = self.dependencies.goalStore.previewProgress(with: resolvedActivity.summary, activities: priorActivities)
         let savedActivityType = self.activeIntent?.resolvedActivityType ?? .running
         let savedSport = SportType(activityType: savedActivityType)
-        let energyKilocalories = WorkoutCalorieEstimator.estimate(
-            for: resolvedActivity.summary,
-            activityType: savedActivityType,
-            weightKilograms: self.dependencies.onboardingStore.latestWeightKilograms
-        ).kilocalories
+        let effectiveRecognitions = self.recorder.isIndoor ? self.dependencies.recognitionStore.previewPostRunRecognition(
+            summary: resolvedActivity.summary, activityType: savedActivityType,
+            priorActivities: priorActivities, goalProgress: previewProgress
+        ) : resolvedActivity.recognitionPreviews
+        let watchEnergy = self.dependencies.phoneWorkoutCoordinator.finalMetrics?.activeEnergyKilocalories.map { Int($0.rounded()) }
+        self.review.indoorDraft.measuredEnergy = watchEnergy ?? self.review.indoorDraft.measuredEnergy
+        let energyKilocalories = self.recorder.isIndoor
+            ? self.review.indoorDraft.energy(summary: resolvedActivity.summary, type: savedActivityType, weight: self.dependencies.onboardingStore.latestWeightKilograms)
+            : WorkoutCalorieEstimator.estimate(for: resolvedActivity.summary, activityType: savedActivityType,
+                weightKilograms: self.dependencies.onboardingStore.latestWeightKilograms).kilocalories
         let followedRoute = (self.recorder.isIndoor ? nil : self.activeIntent?.preparedRoute).map { route in
             FollowedRouteMetadata(
                 route: route,
@@ -71,13 +77,17 @@ extension ActivityFlowCoordinator {
                 title: self.savedActivityTitle(for: savedActivityType),
                 source: .outboundRecorded,
                 gear: savedActivityType == .running ? self.dependencies.gearStore.attachment(for: self.setup.selectedSessionShoe) : nil,
-                indoor: self.recorder.isIndoor ? ActivityIndoorMetadata(isIndoor: true, mode: "treadmill") : nil,
+                manualEdits: self.recorder.isIndoor && !self.review.indoorDraft.corrections.editedFields.isEmpty
+                    ? ActivityManualEdits(editedAt: Date(), editedFields: self.review.indoorDraft.corrections.editedFields) : nil,
+                indoor: self.recorder.isIndoor ? ActivityIndoorMetadata(isIndoor: true,
+                    mode: IndoorEquipmentType(activityType: savedActivityType)?.rawValue,
+                    workoutLocation: self.recorder.indoorWorkoutLocation, correctedTotals: self.review.indoorDraft.corrections) : nil,
                 heartRateZones: resolvedActivity.summary.heartRateZones,
                 recordingSession: self.resolvedRecordingSession(for: resolvedActivity.summary),
                 // The recording session owns attribution; unrelated Social state may change.
                 activityEventID: self.activeIntent?.activityEvent?.id,
                 followedRoute: followedRoute,
-                recognitionBadgeIDs: resolvedActivity.recognitionPreviews.map(\.badgeID),
+                recognitionBadgeIDs: effectiveRecognitions.map(\.badgeID),
                 companionType: self.isCompanionContextEligible ? self.setup.companionType : nil,
                 sessionEffortRating: sessionEffortRating,
                 performedWorkoutReference: self.activeIntent?.workoutReference?.performedWorkoutReference,

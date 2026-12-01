@@ -625,3 +625,8 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 - iOS device-local manual launch restoration reuses `feature_exposed` with fixed `feature=activity_launch_setup`, `result=restored`. Explicit sport, mode and applied-goal changes retain existing configuration events; synced default learning retains live-start preference events. Exact targets, account identifiers, and stored setup contents are excluded.
 
 - Android process-owned Today route setup emits `feature_exposed(feature=today_route_session,result=started_empty)` when its signed-in account/session owner starts, including account changes. Configuration recreation does not emit another owner-start event. Existing explicit attachment, direction, removal, planner location and generation events remain. No route/account identifiers, coordinates, queries, exact targets or saved snapshot data are included.
+
+### Indoor equipment totals (iOS)
+
+- Reuses `feature_exposed` with fixed `feature=indoor_equipment_scan|indoor_totals_manual` and bounded `result=opened|camera_opened|library_selected|submitted|reviewed|applied|cancelled|failed|manual_opened|manual_fallback|cloud_result|on_device_result|network_unknown|network_healthy|network_poor|network_offline`. These network categories describe the global OS path status only, never measured bandwidth or signal strength. Scan selection is explicit and separate from Activity Save; existing save and Health write-back instrumentation remains.
+- No photo, OCR text, measurements, units, request/activity identifiers, location, filenames or raw errors enter analytics. Private correction provenance and optional workout location are canonical activity data only.

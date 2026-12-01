@@ -1272,8 +1272,22 @@ nonisolated extension SavedActivity {
     func withImportedHealth(health: ActivityHealthMetrics?, energy: Int?, route importedRoute: SavedRoute?, distance: Double? = nil) -> SavedActivity {
         let watchRouteIsMoreComplete = manualEdits == nil && recordingSession?.healthKitOwnership == .appleWatchPrimary &&
             importedRoute != nil && distance.map { distanceM < $0 * 0.8 } == true
-        let replaceRoute = routePoints.isEmpty || watchRouteIsMoreComplete
+        let hasIndoorTotals = indoor?.isIndoor == true && indoor?.correctedTotals != nil
+        // Equipment corrections own only their selected totals. Late raw heart-rate
+        // data and unedited energy remain useful; legacy/manual outdoor policy stays intact.
+        let acceptsHealth = manualEdits == nil || hasIndoorTotals
+        let acceptsEnergy = manualEdits == nil || (hasIndoorTotals && indoor?.correctedTotals?.calories == nil)
+        let replaceRoute = (routePoints.isEmpty || watchRouteIsMoreComplete) && !(hasIndoorTotals && manualEdits != nil)
         let resolvedDistance = watchRouteIsMoreComplete ? (distance ?? distanceM) : distanceM
+        var resolvedIndoor = indoor
+        if hasIndoorTotals, var totals = indoor?.correctedTotals,
+           totals.originalEnergyKilocalories == nil, let energy {
+            // Preserve a late original measurement even when explicitly corrected
+            // calories remain the authoritative saved total.
+            totals.originalEnergyKilocalories = energy
+            resolvedIndoor = ActivityIndoorMetadata(isIndoor: true, mode: indoor?.mode,
+                workoutLocation: indoor?.workoutLocation, correctedTotals: totals)
+        }
         return SavedActivity(
             id: id,
             activityType: activityType,
@@ -1289,14 +1303,14 @@ nonisolated extension SavedActivity {
             avgPace: watchRouteIsMoreComplete ? activityType.plausibleAveragePace(durationSeconds: Double(durationSecs), distanceMeters: resolvedDistance) : avgPace,
             elevationGainM: elevationGainM,
             walkingStepCount: walkingStepCount,
-            healthMetrics: manualEdits == nil ? (health ?? healthMetrics) : healthMetrics,
+            healthMetrics: acceptsHealth ? (health ?? healthMetrics) : healthMetrics,
             goal: goal,
-            energyKilocalories: manualEdits == nil ? (energy ?? energyKilocalories) : energyKilocalories,
+            energyKilocalories: acceptsEnergy ? (energy ?? energyKilocalories) : energyKilocalories,
             companionType: companionType,
             source: source,
             gear: gear,
             manualEdits: manualEdits,
-            indoor: indoor,
+            indoor: resolvedIndoor,
             cadence: cadence,
             heartRateZones: heartRateZones,
             recordingSession: recordingSession,
@@ -1427,13 +1441,17 @@ nonisolated struct ActivityManualEdits: Codable, Hashable {
 nonisolated struct ActivityIndoorMetadata: Codable, Hashable {
     let isIndoor: Bool
     let mode: String?
+    let workoutLocation: IndoorWorkoutLocation?
+    let correctedTotals: IndoorCorrectedTotals?
 
-    init(isIndoor: Bool, mode: String?) {
+    init(isIndoor: Bool, mode: String?, workoutLocation: IndoorWorkoutLocation? = nil, correctedTotals: IndoorCorrectedTotals? = nil) {
         self.isIndoor = isIndoor
         self.mode = mode
+        self.workoutLocation = workoutLocation
+        self.correctedTotals = correctedTotals
     }
 
-    private enum CodingKeys: String, CodingKey { case isIndoor, indoor, mode }
+    private enum CodingKeys: String, CodingKey { case isIndoor, indoor, mode, workoutLocation, correctedTotals }
 
     init(from decoder: Decoder) throws {
         // Server snapshots may contain a bare flag or the earlier `indoor` key.
@@ -1441,11 +1459,15 @@ nonisolated struct ActivityIndoorMetadata: Codable, Hashable {
         if let flag = try? decoder.singleValueContainer().decode(Bool.self) {
             isIndoor = flag
             mode = nil
+            workoutLocation = nil
+            correctedTotals = nil
         } else {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             isIndoor = try c.decodeIfPresent(Bool.self, forKey: .isIndoor)
                 ?? c.decode(Bool.self, forKey: .indoor)
             mode = try c.decodeIfPresent(String.self, forKey: .mode)
+            workoutLocation = try c.decodeIfPresent(IndoorWorkoutLocation.self, forKey: .workoutLocation)
+            correctedTotals = try c.decodeIfPresent(IndoorCorrectedTotals.self, forKey: .correctedTotals)
         }
     }
 
@@ -1453,6 +1475,8 @@ nonisolated struct ActivityIndoorMetadata: Codable, Hashable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(isIndoor, forKey: .isIndoor)
         try c.encodeIfPresent(mode, forKey: .mode)
+        try c.encodeIfPresent(workoutLocation, forKey: .workoutLocation)
+        try c.encodeIfPresent(correctedTotals, forKey: .correctedTotals)
     }
 }
 

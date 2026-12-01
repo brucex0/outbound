@@ -530,15 +530,6 @@ private extension HealthKitService {
         case .mobility: .flexibility
         }
         configuration.locationType = activity.indoor?.isIndoor == true ? .indoor : .outdoor
-        let workoutBuilder = HKWorkoutBuilder(
-            healthStore: healthStore,
-            configuration: configuration,
-            device: .local()
-        )
-
-        try await begin(workoutBuilder, at: activity.startedAt)
-        try await add(metadata, to: workoutBuilder)
-
         var samples: [HKSample] = []
         let distanceIdentifier: HKQuantityTypeIdentifier = switch activity.activityType {
         case .cycling: .distanceCycling
@@ -564,6 +555,35 @@ private extension HealthKitService {
                 end: activity.endedAt
             ))
         }
+        if activity.indoor?.isIndoor == true, activity.indoor?.correctedTotals?.duration != nil {
+            // Builder derives duration from timestamps. The supported explicit-duration
+            // initializer preserves the user's equipment total without fabricating pauses.
+            // Recorded timestamps remain unchanged, including in private correction provenance.
+            let workout = HKWorkout(activityType: configuration.activityType, start: activity.startedAt,
+                end: activity.endedAt, duration: TimeInterval(activity.durationSecs),
+                totalEnergyBurned: energyKilocalories.map { HKQuantity(unit: .kilocalorie(), doubleValue: $0) },
+                totalDistance: HKQuantity(unit: .meter(), doubleValue: activity.distanceM), metadata: metadata)
+            try await healthStore.save(workout)
+            if !samples.isEmpty {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    healthStore.add(samples, to: workout) { success, error in
+                        if let error { continuation.resume(throwing: error) }
+                        else if success { continuation.resume() }
+                        else { continuation.resume(throwing: HealthKitServiceError.requestFailed("Health workout totals could not be associated.")) }
+                    }
+                }
+            }
+            return
+        }
+        let workoutBuilder = HKWorkoutBuilder(
+            healthStore: healthStore,
+            configuration: configuration,
+            device: .local()
+        )
+
+        try await begin(workoutBuilder, at: activity.startedAt)
+        try await add(metadata, to: workoutBuilder)
+
         if !samples.isEmpty {
             try await add(samples, to: workoutBuilder)
         }
@@ -571,6 +591,7 @@ private extension HealthKitService {
         try await end(workoutBuilder, at: activity.endedAt)
         let workout = try await finish(workoutBuilder)
 
+        guard activity.indoor?.isIndoor != true else { return }
         let locations = activity.routePoints.map { point in
             CLLocation(
                 coordinate: point.coordinate,

@@ -46,6 +46,8 @@ final class ActivityRecorder: ObservableObject {
     @Published var liveSnapshot: ActiveSessionSnapshot = .empty
     @Published var autoPaused = false
     @Published private(set) var isIndoor = false
+    @Published private(set) var indoorWorkoutLocation: IndoorWorkoutLocation?
+    private var indoorLocationTask: Task<Void, Never>?
     @Published private(set) var autoPauseEnabled = true
     @Published private(set) var liveWorkoutOptions: LiveWorkoutSessionOptions?
 
@@ -195,6 +197,8 @@ final class ActivityRecorder: ObservableObject {
         self.activityType = activityType
         liveWorkoutOptions = nil
         self.isIndoor = isIndoor
+        indoorWorkoutLocation = nil
+        indoorLocationTask?.cancel()
         self.autoPauseEnabled = !isIndoor && AutoPauseDefaults.isEnabled(for: activityType)
         self.sessionMetadata = sessionMetadata
         self.companionType = companionType
@@ -246,6 +250,18 @@ final class ActivityRecorder: ObservableObject {
             .lifecycle,
             "Recording started type=\(activityType.rawValue) route_selected=\(routeGuidance != nil)"
         )
+        if isIndoor {
+            let sessionStart = startDate
+            indoorLocationTask = Task { [weak self] in
+                do {
+                    let fix = try await ForegroundLocationSource.shared.locate(id: UUID(), policy: .planner)
+                    guard !Task.isCancelled, let self, self.isIndoor, self.startDate == sessionStart else { return }
+                    self.indoorWorkoutLocation = IndoorWorkoutLocation(fix)
+                    self.persistJournal(force: true)
+                } catch is CancellationError { /* Session ended before the bounded lookup. */ }
+                catch { ActivityDiagnosticLog.error(.lifecycle, "indoor_location_unavailable code=\((error as NSError).code)") }
+            }
+        }
         timer = Timer.publish(every: 1, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in self?.tick() }
@@ -320,6 +336,7 @@ final class ActivityRecorder: ObservableObject {
         stopRunSimulationClock()
 #endif
         updateSessionMetrics(now: Date())
+        indoorLocationTask?.cancel()
         completedAt = completedAt ?? Date()
         // Finishing only commits the runner to the post-run review. Keep the
         // recovery journal durable until that review is saved or discarded.
@@ -834,6 +851,7 @@ final class ActivityRecorder: ObservableObject {
         currentSegmentStartDate = nil
         elapsedSeconds = journal.elapsedSeconds
         isIndoor = journal.isIndoor ?? false
+        indoorWorkoutLocation = journal.indoorWorkoutLocation
         movingTimeTracker = isIndoor ? MovingTimeTracker(isEnabled: false) : (journal.movingTimeTracker ?? MovingTimeTracker())
         movingTimeTracker.suspend()
         movingSeconds = movingTimeTracker.movingSeconds(activeSeconds: elapsedSeconds)
@@ -964,6 +982,7 @@ final class ActivityRecorder: ObservableObject {
             workoutSnapshot: recordingWorkoutSnapshot,
             isIndoor: isIndoor,
             indoorDistanceMeters: isIndoor ? max(0, distanceMeters - goalDistanceAdjustmentMeters) : nil,
+            indoorWorkoutLocation: indoorWorkoutLocation,
             autoPauseEnabled: autoPauseEnabled,
             walkingStepCount: walkingStepCount,
             cadenceTracker: activityType == .running ? cadenceTracker : nil,

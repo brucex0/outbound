@@ -64,6 +64,26 @@ final class APIClient {
         try await post("/guide/rebuild", body: EmptyBody())
     }
 
+    func scanEquipment(jpeg: Data, type: IndoorEquipmentType) async throws -> EquipmentScanResponse {
+        try await ActivityAccountBoundary.withAccount {
+            let boundary = UUID().uuidString
+            var request = URLRequest(url: url(for: "/activities/equipment-scan"))
+            request.httpMethod = "POST"; request.timeoutInterval = 5
+            configureLocale(on: &request)
+            if let token = try await resolvedAuthToken() { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+            var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\n\(type.rawValue)\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"screen.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8)
+            body.append(jpeg); body.append(Data("\r\n--\(boundary)--\r\n".utf8)); request.httpBody = body
+            let (data, response) = try await authenticatedData(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw APIError.http(statusCode: (response as? HTTPURLResponse)?.statusCode ?? -1, message: "Equipment scan failed", code: nil)
+            }
+            let result = try decoder.decode(EquipmentScanResponse.self, from: data)
+            guard result.contractVersion == "equipment-scan-v1", result.type == type else { throw URLError(.cannotParseResponse) }
+            return result
+        }
+    }
+
     func uploadActivity(_ request: ActivityUploadRequest) async throws -> ActivityUploadResponse {
         #if DEBUG
         if DebugActivityRepositoryTransport.enabled { return try await DebugActivityRepositoryTransport.upload(request) }

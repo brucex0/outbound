@@ -26,6 +26,7 @@ extension ActivityFlowCoordinator {
         if !initiatedByWatch {
             self.dependencies.phoneWorkoutCoordinator.requestFinish()
         }
+        self.review.isIndoorSession = self.recorder.isIndoor
         let summary = self.recorder.finish()
         self.sessionController.beginReview()
         let eligibility = ActivitySaveEligibility.evaluate(
@@ -108,6 +109,7 @@ extension ActivityFlowCoordinator {
             guidanceReport: guidanceReport
         )
         withAnimation(self.activityCompletionAnimation) {
+            self.review.indoorDraft.measuredEnergy = self.dependencies.phoneWorkoutCoordinator.finalMetrics?.activeEnergyKilocalories.map { Int($0.rounded()) }
             self.review.pendingActivity = finishedActivity
             self.showCamera = false
         }
