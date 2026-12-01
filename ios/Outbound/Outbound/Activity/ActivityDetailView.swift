@@ -2187,9 +2187,9 @@ private struct EditActivityView: View {
     @State private var title: String
     @State private var startedAt: Date
     @State private var distanceText: String
-    @State private var hours: Int
-    @State private var minutes: Int
-    @State private var seconds: Int
+    @State private var hoursText: String
+    @State private var minutesText: String
+    @State private var secondsText: String
     @State private var initialDistanceText = ""
     @State private var units: MeasurementUnitSystem = .metric
     @State private var confirmDiscard = false
@@ -2210,9 +2210,9 @@ private struct EditActivityView: View {
         _title = State(initialValue: activity.title)
         _startedAt = State(initialValue: activity.startedAt)
         _distanceText = State(initialValue: String(format: "%.2f", activity.distanceM / 1000))
-        _hours = State(initialValue: activity.durationSecs / 3600)
-        _minutes = State(initialValue: activity.durationSecs / 60 % 60)
-        _seconds = State(initialValue: activity.durationSecs % 60)
+        _hoursText = State(initialValue: String(activity.durationSecs / 3600))
+        _minutesText = State(initialValue: String(activity.durationSecs / 60 % 60))
+        _secondsText = State(initialValue: String(activity.durationSecs % 60))
         _shoeID = State(initialValue: activity.gear?.shoeID)
     }
 
@@ -2263,9 +2263,9 @@ private struct EditActivityView: View {
                         VStack(alignment: .leading) {
                             Text("Duration")
                             HStack {
-                                durationInput("activity.edit.hours", value: $hours, focusID: "hours")
-                                durationInput("activity.edit.minutes", value: $minutes, focusID: "minutes")
-                                durationInput("activity.edit.seconds", value: $seconds, focusID: "seconds")
+                                durationInput("activity.edit.hours", text: $hoursText, focusID: "hours")
+                                durationInput("activity.edit.minutes", text: $minutesText, focusID: "minutes")
+                                durationInput("activity.edit.seconds", text: $secondsText, focusID: "seconds")
                             }
                         }
                         LabeledContent("session.metric.average_pace", value: pacePreview)
@@ -2472,10 +2472,10 @@ private struct EditActivityView: View {
         }
     }
 
-    private func durationInput(_ label: LocalizedStringKey, value: Binding<Int>, focusID: String) -> some View {
+    private func durationInput(_ label: LocalizedStringKey, text: Binding<String>, focusID: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.caption).foregroundStyle(.secondary)
-            TextField(label, value: value, format: .number.grouping(.never))
+            TextField(label, text: text)
                 .submitLabel(.done)
                 .onSubmit { focusedInput = nil }
                 .focused($focusedInput, equals: focusID)
@@ -2497,12 +2497,15 @@ private struct EditActivityView: View {
     }
 
     private var editedDuration: Int {
-        guard (0...999).contains(hours), (0...59).contains(minutes), (0...59).contains(seconds) else { return 0 }
+        // Keep empty/intermediate text in each field; derive metrics without rewriting drafts.
+        guard let hours = Int(hoursText.isEmpty ? "0" : hoursText),
+              let minutes = Int(minutesText.isEmpty ? "0" : minutesText),
+              let seconds = Int(secondsText.isEmpty ? "0" : secondsText),
+              (0...999).contains(hours), (0...59).contains(minutes), (0...59).contains(seconds) else { return 0 }
         return hours * 3600 + minutes * 60 + seconds
     }
     private var validMetrics: Bool {
-        editedDistance.isFinite && editedDistance >= 0 && hours >= 0 && hours <= 999
-            && (0...59).contains(minutes) && (0...59).contains(seconds) && editedDuration > 0
+        editedDistance.isFinite && editedDistance >= 0 && editedDuration > 0
     }
     private var pacePreview: String {
         guard validMetrics, let pace = activity.activityType.plausibleAveragePace(
