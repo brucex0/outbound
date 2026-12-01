@@ -1,6 +1,14 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "indoor.totals.use" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use totals"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "使用这些数据"}}}},
+    "indoor.editor.title" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Workout totals"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "运动总数据"}}}},
+    "indoor.duration.input" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Minutes:seconds or hours:minutes:seconds"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "分:秒 或 时:分:秒"}}}},
+    "indoor.calories.label" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Calories"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "热量"}}}},
+    "indoor.calories.unit" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "kcal"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "千卡"}}}},
+    "indoor.scan.cancel_read" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Cancel reading"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "取消识别"}}}},
+    "indoor.scan.retake" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Retake photo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "重新拍摄"}}}},
+    "indoor.scan.photo_actions" : {"comment": "Indoor temporary totals editor. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Photo options"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "照片选项"}}}},
     "voice.title" : {"comment": "Active-run voice messages. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Voice messages"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "语音消息"}}}},
     "voice.microphone" : {"comment": "Active-run voice messages. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Allow microphone access to record a voice message."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请允许使用麦克风以录制语音消息。"}}}},
     "voice.record_failed" : {"comment": "Active-run voice messages. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Could not record your message."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法录制语音消息。"}}}},
@@ -67,7 +75,7 @@
     "indoor.scan.missing": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Not read — enter manually if needed"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "未读出，可手动输入"}}}},
     "indoor.scan.guide": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Fit the equipment screen inside the square."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请将器械屏幕放入方框内。"}}}},
     "indoor.scan.capture": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Capture screen"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "拍摄屏幕"}}}},
-    "indoor.scan.permission": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Allow camera access in Settings, or close this screen and choose a photo."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请在设置中允许相机访问，或关闭此页面后选择照片。"}}}},
+    "indoor.scan.permission": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Allow camera access in Settings, or choose a photo."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请在设置中允许使用相机，或选择一张照片。"}}}},
     "indoor.scan.failed": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Couldn’t scan this screen. Try again or enter totals manually."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "未能读取屏幕。请重试，或手动输入数据。"}}}},
     "indoor.workout": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Indoor workout"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "室内锻炼"}}}},
     "indoor.bike": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Stationary bike"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "室内单车"}}}},

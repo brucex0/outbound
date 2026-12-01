@@ -135,7 +135,12 @@ struct OutboundApp: App {
     @ViewBuilder
     private var rootView: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-OutboundIndoorEquipmentBenchmark") {
+        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugIndoorTotals") {
+            DebugIndoorTotalsHarness()
+                .environmentObject(authStore)
+                .environmentObject(connectivityStore)
+                .environmentObject(measurementPreferences)
+        } else if ProcessInfo.processInfo.arguments.contains("-OutboundIndoorEquipmentBenchmark") {
             DebugIndoorEquipmentBenchmarkView()
         } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugStretch") {
             DebugStretchHarness(voiceProfileID: guideCatalogStore.selectedVoice.id)

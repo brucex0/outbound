@@ -52,19 +52,14 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
     @Published private(set) var resultSource: EquipmentScanSource?
     @Published private(set) var networkQuality: NetworkQuality = .unknown
     @Published var toast: String?
-    @Published var selectedDistance = false
-    @Published var selectedDuration = false
-    @Published var selectedCalories = false
-    @Published var distanceUnit = ""
     private var generation = UUID()
     private var activeAccount: ActivityAccountContext?
     private var task: Task<Void, Never>?
     func invalidateImageSelection() {
-        cancel(); result = nil; selectedDistance = false; selectedDuration = false; selectedCalories = false
+        cancel(); result = nil
     }
     func select(_ image: UIImage) {
         invalidateImageSelection(); self.image = image; result = nil
-        selectedDistance = false; selectedDuration = false; selectedCalories = false; distanceUnit = ""
     }
     func cancel() { generation = UUID(); activeAccount = nil; needsManualEntry = false; task?.cancel(); task = nil; isLoading = false; stage = .idle }
     func scan(type: IndoorEquipmentType, connectivity: ConnectivityStore) {
@@ -78,18 +73,29 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
                 guard account == ActivityAccountBoundary.current else { cancel(); return }
                 networkQuality = connectivity.networkQuality
                 stage = .checkingConnection
-                let outcome = try await EquipmentScanCoordinator().run(jpeg: jpeg, type: type, connectivity: connectivity) { stage in
+                let outcome: EquipmentScanOutcome
+                #if DEBUG
+                if DebugIndoorTotalsFixture.enabled {
+                    stage = .readingOnDevice
+                    outcome = try await DebugIndoorTotalsFixture.outcome(type: type)
+                } else {
+                outcome = try await EquipmentScanCoordinator().run(jpeg: jpeg, type: type, connectivity: connectivity) { stage in
                     guard self.generation == ticket, account == ActivityAccountBoundary.current else { return }
                     self.stage = stage
                 }
+                }
+                #else
+                outcome = try await EquipmentScanCoordinator().run(jpeg: jpeg, type: type, connectivity: connectivity) { stage in
+                    guard self.generation == ticket, account == ActivityAccountBoundary.current else { return }
+                    self.stage = stage
+                }
+                #endif
                 let response = outcome.response
                 guard !Task.isCancelled, generation == ticket else { return }
                 guard account == ActivityAccountBoundary.current else { cancel(); return }
                 resultSource = outcome.source; networkQuality = outcome.quality
                 stage = outcome.source == .onDevice ? .reviewOnDeviceResults : .reviewResults
-                result = response; distanceUnit = response.metrics.distance.unit ?? ""
-                // Explicit selection is required even for clearly read values.
-                selectedDistance = false; selectedDuration = false; selectedCalories = false
+                result = response
                 isLoading = false
             } catch {
                 guard !Task.isCancelled, generation == ticket else { return }
@@ -101,20 +107,7 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
             }
         }
     }
-    var canApply: Bool {
-        guard !isLoading, activeAccount == ActivityAccountBoundary.current, let metrics = result?.metrics else { return false }
-        return (selectedDistance || selectedDuration || selectedCalories)
-            && (!selectedDistance || metrics.distance.isAvailable && ["km", "mi", "m"].contains(distanceUnit))
-            && (!selectedDuration || metrics.duration.isAvailable && metrics.duration.unit == "s")
-            && (!selectedCalories || metrics.calories.isAvailable && metrics.calories.unit == "kcal")
-    }
-    func apply(to draft: IndoorActivityDraft) {
-        guard canApply, let metrics = result?.metrics else { return }
-        let distance = selectedDistance && ["km", "mi", "m"].contains(distanceUnit) ? metrics.distance.value.map { $0 * (distanceUnit == "km" ? 1000 : distanceUnit == "mi" ? 1609.344 : 1) } : nil
-        draft.edit(distanceM: distance, durationSecs: selectedDuration && metrics.duration.unit == "s" ? metrics.duration.value : nil,
-                   calories: selectedCalories && metrics.calories.unit == "kcal" ? metrics.calories.value : nil, source: resultSource == .onDevice ? .onDeviceScan : .equipmentScan)
-        cancel()
-    }
+
 }
 
 nonisolated enum EquipmentImageProcessor {
