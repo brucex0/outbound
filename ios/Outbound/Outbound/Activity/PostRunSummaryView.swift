@@ -105,7 +105,7 @@ struct PostRunSummaryView: View {
     }
 
     var body: some View {
-        ScrollView {
+        ScrollView(.vertical, showsIndicators: true) {
             VStack(spacing: 0) {
                 mediaPager
                 if indoorDraft.isIndoor {
