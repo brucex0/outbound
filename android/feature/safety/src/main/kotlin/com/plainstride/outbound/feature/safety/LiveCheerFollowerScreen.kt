@@ -86,17 +86,6 @@ fun LiveCheerFollowerScreen(
 }
 
 @Composable
-private fun VoiceCheerDeliveryStatus(receipt: VoiceCheerReceipt) {
-    val (label, icon) = when {
-        receipt.acknowledgedAt != null -> stringResource(R.string.cheer_status_acknowledged) to "❤️"
-        receipt.playedAt != null -> stringResource(R.string.cheer_status_heard) to "✓"
-        receipt.deliveredAt != null -> stringResource(R.string.cheer_status_delivered) to "✓"
-        else -> stringResource(R.string.cheer_status_sent) to "✓"
-    }
-    AssistChip(onClick = {}, label = { Text("$icon $label") }, enabled = false)
-}
-
-@Composable
 private fun Metric(value: String, label: String) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Text(value, fontWeight = FontWeight.Bold)
     Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

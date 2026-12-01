@@ -406,7 +406,7 @@ class LiveShareCoordinator @Inject constructor(
   val share=mutableActive.value?:return Result.failure(IllegalStateException("share_ended"))
   return authenticated { apiCall { api.markVoiceCheerPlayed(it,share.id,cheer.id) } }
  }
- suspend fun acknowledgeVoiceCheer(shareId:String,cheerId:String)=authenticated { apiCall { api.acknowledgeVoiceCheer(it,shareId,cheerId) } }
+ suspend fun acknowledgeVoiceCheer(shareId:String,cheerId:String,expectedAccountId:String?=activeAccountId)=authenticated(expectedAccountId) { apiCall { api.acknowledgeVoiceCheer(it,shareId,cheerId) } }
  suspend fun updateGroupRun(id:String,point:GroupLocationUpdate):Result<GroupRun> {
   val revision=groupConsentRevision.get()
   return authenticated{apiCall{api.updateGroupLocation(it,id,point)}}.onSuccess{response->
