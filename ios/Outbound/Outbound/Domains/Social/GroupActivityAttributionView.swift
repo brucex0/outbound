@@ -103,6 +103,7 @@ struct GroupActivityPresenceView: View {
     var onToggleLiveMap: (() -> Void)? = nil
     var onParticipantsLoaded: (([ActivityEventParticipantDTO]) -> Void)? = nil
     var onSelectParticipant: ((ActivityEventParticipantDTO) -> Void)? = nil
+    var showsParticipantRoster = true
     var onEventLoaded: ((ActivityEventDetailDTO) -> Void)? = nil
     @State private var participants: [ActivityEventParticipantDTO] = []
     @State private var isExpanded = false
@@ -130,6 +131,7 @@ struct GroupActivityPresenceView: View {
             .accessibilityIdentifier("live.group.activity")
             .accessibilityValue(isExpanded ? "1" : "0")
             if isExpanded {
+                if showsParticipantRoster {
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(participants) { participant in
@@ -139,6 +141,7 @@ struct GroupActivityPresenceView: View {
                     }
                 }
                 .frame(maxHeight: 180)
+                }
                 if let onToggleLiveMap {
                     Toggle(String(localized: "group.activity.share_location", table: "GroupActivity"),
                            isOn: Binding(get: { isSharingLiveMap }, set: { if $0 != isSharingLiveMap { onToggleLiveMap() } }))

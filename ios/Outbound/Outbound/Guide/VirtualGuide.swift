@@ -74,7 +74,7 @@ final class VirtualGuide: NSObject, ObservableObject {
     private var pacerIntroductionSpeechActive = false
     private let momentDirector = LiveGuidanceDirector()
     private var coachingEnabled = true
-    private var isSocialAudioPlaying = false
+    @Published private(set) var isSocialAudioPlaying = false
     private var socialRecordingCancellation: (() -> Void)?
     private var speechEnabled: Bool
     private var profile: GuideProfile?
@@ -207,6 +207,8 @@ final class VirtualGuide: NSObject, ObservableObject {
         if !started { isSocialAudioPlaying = false }
         return started
     }
+
+    var isPlayingSocialAudio: Bool { isSocialAudioPlaying && audioPlayer.isSpeaking }
 
     var canPlayVoiceCheers: Bool { speechEnabled && !audioPlayer.isSpeaking && socialRecordingCancellation == nil }
 

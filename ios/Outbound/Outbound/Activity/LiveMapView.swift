@@ -36,7 +36,8 @@ struct LiveMapView: View {
     @State private var eventParticipants: [ActivityEventParticipantDTO] = []
     @State private var participantToast: String?
     @State private var selectedVoiceParticipant: LiveGroupRunnerPill?
-    @State private var showsParticipantActions = false
+    @State private var promotedParticipantIDs: [String] = []
+    @State private var isParticipantStripTouched = false
     @State private var focusedParticipantID: String?
     @State private var isGroupManagementExpanded = false
     @State private var hasTrackedRouteDisplay = false
@@ -86,6 +87,10 @@ struct LiveMapView: View {
                 do { try await Task.sleep(for: .seconds(2.2)) } catch { return }
                 participantToast = nil
             }
+            .onChange(of: voiceMessages.speaking?.id) { _, _ in promoteSpeakingParticipant() }
+            .onChange(of: selectedVoiceParticipant?.id) { _, _ in promoteSpeakingParticipant() }
+            .onChange(of: voiceMessages.busy) { _, busy in if !busy { promoteSpeakingParticipant() } }
+            .onChange(of: isParticipantStripTouched) { _, touched in if !touched { promoteSpeakingParticipant() } }
             .onChange(of: intent?.activityEvent?.id) { _, _ in eventParticipants = [] }
             .onReceive(locationManager.$location) { loc in
                 guard let loc else { return }
@@ -191,7 +196,7 @@ struct LiveMapView: View {
         return matchesEvent ? liveGroupStore.participants.filter { $0.status != "left" } : []
     }
 
-    private var participantPills: [LiveGroupRunnerPill] {
+    private var locationParticipantPills: [LiveGroupRunnerPill] {
         let liveParticipants = matchingLiveParticipants
         if intent?.activityEvent != nil {
             let attendees = eventParticipants.filter {
@@ -213,6 +218,27 @@ struct LiveMapView: View {
         return liveParticipants.filter { !$0.isCurrentUser }.map {
             LiveGroupRunnerPill(id: $0.userId, displayName: $0.displayName, avatarURL: nil, liveParticipant: $0)
         }
+    }
+
+    private var participantPills: [LiveGroupRunnerPill] {
+        var pills = locationParticipantPills
+        // Canonical voice membership is independent of location-map participation.
+        for room in voiceMessages.rooms.values.sorted(by: { $0.kind < $1.kind }) {
+            for person in room.participants where !pills.contains(where: { $0.id == person.id }) {
+                pills.append(.init(id: person.id, displayName: person.displayName, avatarURL: person.avatarUrl?.absoluteString, liveParticipant: nil))
+            }
+        }
+        return pills.sorted {
+            (promotedParticipantIDs.firstIndex(of: $0.id) ?? Int.max) < (promotedParticipantIDs.firstIndex(of: $1.id) ?? Int.max)
+        }
+    }
+
+    private func promoteSpeakingParticipant() {
+        guard !isParticipantStripTouched, !voiceMessages.busy,
+              let speaker = voiceMessages.speaking, selectedVoiceParticipant?.id != speaker.senderID else { return }
+        promotedParticipantIDs.removeAll { $0 == speaker.senderID }
+        promotedParticipantIDs.insert(speaker.senderID, at: 0)
+        track(.init(.featureExposed, properties: [.feature: .string("group_participant_speaking"), .result: .string("promoted"), .sourceType: .string("participant_strip")]))
     }
 
     private var isSharingEventLiveMap: Bool {
@@ -245,9 +271,7 @@ struct LiveMapView: View {
                     isLiveMapBusy: liveGroupStore.isJoining || (liveGroupStore.isSharing && !isSharingEventLiveMap),
                     onToggleLiveMap: toggleEventLiveMap,
                     onParticipantsLoaded: { eventParticipants = $0 },
-                    onSelectParticipant: { attendee in
-                        selectParticipant(LiveGroupRunnerPill(id: attendee.person.id, displayName: attendee.person.displayName, avatarURL: attendee.person.avatarUrl, liveParticipant: matchingLiveParticipants.first { $0.userId == attendee.person.id }), source: "group_card")
-                    }
+                    showsParticipantRoster: false
                 )
                 .padding(12)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
@@ -274,11 +298,17 @@ struct LiveMapView: View {
                 .padding(.trailing, reservesAssistantSpace ? AssistantLauncherButton.diameter + 8 : 0)
             }
 
+            if !voiceMessages.rooms.isEmpty {
+                participantVoiceActions
+                    .padding(.horizontal, 16)
+            }
             if !participantPills.isEmpty {
                 LiveGroupRunnerStrip(
                     participants: participantPills,
                     displayedAt: locationClock,
                     focusedParticipantID: focusedParticipantID,
+                    speakingParticipantID: selectedVoiceParticipant?.id == voiceMessages.speaking?.senderID ? nil : voiceMessages.speaking?.senderID,
+                    isTouched: $isParticipantStripTouched,
                     onSelect: { participant in
                         selectParticipant(participant, source: "participant_pill")
                     }
@@ -286,68 +316,93 @@ struct LiveMapView: View {
                 .padding(.horizontal, 16)
             }
 
+            if selectedVoiceParticipant != nil || voiceMessages.outgoing != nil {
+                participantVoiceCard.padding(.horizontal, 16)
+            }
         }
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(key: LiveGroupTopControlsHeightPreferenceKey.self, value: proxy.size.height)
             }
         }
-        .popover(isPresented: $showsParticipantActions, arrowEdge: .top) {
-            participantVoicePopover
-                .presentationCompactAdaptation(.popover)
+    }
+
+    private var participantVoiceActions: some View {
+        HStack {
+            Menu {
+                ForEach(Array(voiceMessages.rooms.values).sorted(by: { $0.kind < $1.kind }), id: \.id) { room in
+                    ForEach(room.participants) { person in
+                        Button(person.displayName) {
+                            selectParticipant(.init(id: person.id, displayName: person.displayName, avatarURL: person.avatarUrl?.absoluteString, liveParticipant: matchingLiveParticipants.first { $0.userId == person.id }), source: "voice_roster")
+                        }
+                    }
+                    if room.canBroadcast {
+                        Button(String(localized: "voice.audience_all")) {
+                            selectedVoiceParticipant = nil
+                            voiceMessages.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true)
+                        }
+                    }
+                    if room.kind == "group", room.isHost {
+                        Menu(String(localized: "voice.leaders")) {
+                            ForEach(room.participants) { person in
+                                Button(person.displayName + (person.isLeader == true ? " ✓" : "")) { Task { await voiceMessages.setLeader(person) } }
+                            }
+                        }
+                    }
+                }
+            } label: { Image(systemName: "person.2.wave.2").outboundTapTarget().background(.regularMaterial, in: Capsule()) }
+            .disabled(voiceMessages.busy)
+            .accessibilityLabel(String(localized: "voice.choose_runner"))
+            Spacer(minLength: 0)
         }
     }
 
-    private var participantVoicePopover: some View {
+    private func closeParticipantCard() {
+        selectedVoiceParticipant = nil
+        voiceMessages.cancelRecording() // Submitted sends retain their frozen target.
+        voiceMessages.closeParticipantComposer()
+    }
+
+    private var participantVoiceCard: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             if let participant = selectedVoiceParticipant {
+                let target = voiceMessages.pinnedTarget ?? voiceMessages.participantTarget(participant.id)
+                HStack(spacing: OutboundSpacing.compact) {
+                    SocialAvatar(name: participant.displayName, avatarURL: participant.avatarURL, size: 28).accessibilityHidden(true)
+                    Text(participant.displayName).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    if voiceMessages.speaking?.senderID == participant.id { LiveVoiceSpeakingWaveform() }
+                    Spacer(minLength: 0)
+                    Button(action: closeParticipantCard) { Image(systemName: "xmark").outboundTapTarget() }
+                        .accessibilityLabel(String(localized: "voice.cancel"))
+                }
                 TimelineView(.periodic(from: .now, by: 1)) { clock in
-                    // Resolve the current roster on every update, never the selected snapshot.
-                    let liveParticipant = matchingLiveParticipants.first { $0.userId == participant.id }
-                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        Text(LiveGroupLocationText.status(liveParticipant, displayedAt: clock.date))
-                        if let accuracy = LiveGroupLocationText.accuracy(liveParticipant) {
-                            Text(accuracy)
-                        }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    let live = matchingLiveParticipants.first { $0.userId == participant.id }
+                    Text([LiveGroupLocationText.status(live, displayedAt: clock.date), LiveGroupLocationText.accuracy(live)].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                if participant.id == AuthStore.currentUserId || intent?.activityEvent == nil {
+                if participant.id != AuthStore.currentUserId {
                     HStack(spacing: OutboundSpacing.compact) {
-                        Text(participant.displayName).font(.subheadline.weight(.semibold))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button { showsParticipantActions = false } label: {
-                            Image(systemName: "xmark").outboundTapTarget()
+                        if let target {
+                            Text(String(localized: voiceMessages.isSending ? "voice.sending" : voiceMessages.isPermissionPending ? "voice.permission_pending" : voiceMessages.isRecording ? "voice.recording" : "voice.hold"))
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            InlineVoiceMic(recording: voiceMessages.isRecording, pending: voiceMessages.isPermissionPending, sending: voiceMessages.isSending,
+                                begin: { voiceMessages.beginRecording(target) }, send: { voiceMessages.finishRecording(send: true) }, cancel: voiceMessages.cancelRecording)
+                                .disabled(voiceMessages.participantTarget(participant.id) == nil)
+                        } else { Text(String(localized: "voice.unavailable")).font(.caption).foregroundStyle(.secondary) }
+                        if let item = voiceMessages.current, item.senderID == participant.id, item.original {
+                            Button { Task { await voiceMessages.acknowledge() } } label: {
+                                Image(systemName: voiceMessages.acknowledgedID == item.id ? "heart.fill" : "heart").outboundTapTarget()
+                            }.disabled(!voiceMessages.receipted.contains(item.id)).accessibilityLabel(String(localized: "voice.heart"))
                         }
-                        .accessibilityLabel(String(localized: "common.cancel", defaultValue: "Cancel"))
                     }
-                } else if let target = voiceMessages.pinnedTarget ?? voiceMessages.groupPeerTarget(participant.id) {
-                    // Frozen capture wins over refreshed room data until send/cancel completes.
-                    InlineVoiceComposer(store: voiceMessages, target: target,
-                        canRecord: voiceMessages.groupPeerTarget(participant.id) != nil,
-                        close: { showsParticipantActions = false })
-                    if !voiceMessages.busy {
-                        Text(String(localized: "voice.hold")).font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text(participant.displayName).font(.subheadline.weight(.semibold))
-                    Text(String(localized: "voice.unavailable")).font(.caption).foregroundStyle(.secondary)
                 }
+            } else if let target = voiceMessages.pinnedTarget ?? voiceMessages.outgoing {
+                InlineVoiceComposer(store: voiceMessages, target: target, allowsCloseDuringCapture: true, close: closeParticipantCard)
             }
         }
         .padding(OutboundSpacing.standard)
-        .frame(idealWidth: 280, maxWidth: 320)
-        .fixedSize(horizontal: false, vertical: true)
-        .overlay(alignment: .bottom) {
-            if let feedback = voiceMessages.feedback {
-                Text(feedback).font(.subheadline)
-                    .padding(OutboundSpacing.compact)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
-                    .allowsHitTesting(false)
-            }
-        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.card))
+        .accessibilityElement(children: .contain)
         .onDisappear { voiceMessages.cancelRecording() }
     }
 
@@ -355,12 +410,12 @@ struct LiveMapView: View {
         focusParticipant(participant.liveParticipant, source: source)
         // Voice authorization comes from the canonical recording room, never GPS.
         guard !voiceMessages.busy else { return }
+        voiceMessages.clearOutgoing()
         selectedVoiceParticipant = participant
-        showsParticipantActions = true
-        track(.init(.featureExposed, properties: [.feature: .string("group_participant_location_details"), .result: .string("opened"), .sourceType: .string("participant_popover")]))
-        guard intent?.activityEvent != nil, participant.id != AuthStore.currentUserId else { return }
-        voiceMessages.selectGroupPeerForPopover(participant.id)
-        track(.init(.featureExposed, properties: [.feature: .string("group_participant_voice"), .result: .string(voiceMessages.canChooseGroupPeer(participant.id) ? "available" : "unavailable"), .sourceType: .string("participant_popover")]))
+        track(.init(.featureExposed, properties: [.feature: .string("group_participant_location_details"), .result: .string("opened"), .sourceType: .string("participant_card")]))
+        guard participant.id != AuthStore.currentUserId else { return }
+        voiceMessages.selectParticipantForCard(participant.id)
+        track(.init(.featureExposed, properties: [.feature: .string("group_participant_voice"), .result: .string(voiceMessages.canChooseParticipant(participant.id) ? "available" : "unavailable"), .sourceType: .string("participant_card")]))
     }
 
     private func focusParticipant(_ participant: LiveGroupParticipant?, source: String) {
@@ -1063,15 +1118,19 @@ private struct LiveGroupRunnerStrip: View {
     let participants: [LiveGroupRunnerPill]
     let displayedAt: Date
     let focusedParticipantID: String?
+    let speakingParticipantID: String?
+    @Binding var isTouched: Bool
     let onSelect: (LiveGroupRunnerPill) -> Void
+    @GestureState private var touching = false
     @ScaledMetric(relativeTo: .caption) private var nameWidth: CGFloat = 64
     @ScaledMetric(relativeTo: .caption2) private var sharingIconWidth: CGFloat = 14
     @ScaledMetric(relativeTo: .caption) private var pillHeight: CGFloat = 44
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(Array(participants.prefix(5))) { participant in
+                ForEach(participants) { participant in
                     HStack(spacing: 0) {
                         SocialProfileAvatar(person: TogetherPersonDTO(id: participant.id, displayName: participant.displayName, avatarUrl: participant.avatarURL), entrySource: "live_group_map_strip", size: 28)
                     Button {
@@ -1083,6 +1142,7 @@ private struct LiveGroupRunnerStrip: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                                 .frame(width: nameWidth, alignment: .leading)
+                            if speakingParticipantID == participant.id { LiveVoiceSpeakingWaveform() }
                             Image(systemName: participant.isSharingLocation ? "location.fill" : "location.slash")
                                 .font(.caption2)
                                 .frame(width: sharingIconWidth)
@@ -1104,11 +1164,28 @@ private struct LiveGroupRunnerStrip: View {
             }
             .padding(.horizontal, 2)
         }
+        .simultaneousGesture(DragGesture(minimumDistance: 0).updating($touching) { _, state, _ in state = true })
+        .onChange(of: touching) { _, value in
+            isTouched = value
+            if !value, let speaker = speakingParticipantID, participants.first?.id == speaker {
+                proxy.scrollTo(speaker, anchor: .leading)
+            }
+        }
+        .onChange(of: speakingParticipantID) { _, speaker in
+            guard !isTouched, let speaker, participants.first?.id == speaker else { return }
+            proxy.scrollTo(speaker, anchor: .leading)
+        }
+        .onChange(of: participants.map(\.id)) { _, ids in
+            guard !isTouched, let speaker = speakingParticipantID, ids.first == speaker else { return }
+            proxy.scrollTo(speaker, anchor: .leading)
+        }
+        }
     }
 
-    /// Keep location details available without requiring the visual popover.
+    /// Keep location and playback state available to VoiceOver.
     private func accessibilitySummary(_ participant: LiveGroupRunnerPill) -> String {
-        let sharing = String(localized: participant.isSharingLocation
+        let speaking = speakingParticipantID == participant.id ? String(localized: "voice.speaking") + ", " : ""
+        let sharing = speaking + String(localized: participant.isSharingLocation
             ? "group.activity.location_sharing" : "group.activity.location_not_sharing", table: "GroupActivity")
         guard participant.isSharingLocation, participant.liveParticipant?.lastLocationAt != nil else { return sharing }
         let status = LiveGroupLocationText.status(participant.liveParticipant, displayedAt: displayedAt)
