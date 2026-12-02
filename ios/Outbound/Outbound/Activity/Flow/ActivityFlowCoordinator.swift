@@ -512,6 +512,14 @@ final class ActivityFlowCoordinator: ObservableObject {
         observe(countdown)
         observeLaunchPreferences()
         observe(recorder)
+        // @Published delivers in willSet. Defer retries until LocationManager
+        // has stored both the delivered fix and its preparation baseline; the
+        // coordinator owns this even when SwiftUI has no other reason to render.
+        recorder.locationManager.$location
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.retryBlockedStartIfNeeded() }
+            .store(in: &observations)
 #if DEBUG
         observe(owner.routeTestMode)
 #endif

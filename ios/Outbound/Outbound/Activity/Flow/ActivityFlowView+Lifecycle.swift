@@ -128,9 +128,6 @@ extension ActivityFlowView {
         .onReceive(model.recorder.locationManager.$authorizationStatus) { status in
             model.handleLocationAuthorization(status)
         }
-        .onReceive(model.recorder.locationManager.$location) { _ in
-            model.retryBlockedStartIfNeeded()
-        }
         .overlay(alignment: .topLeading) {
             if host.isVisible,
                model.review.pendingActivity == nil,

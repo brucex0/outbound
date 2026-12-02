@@ -14,11 +14,12 @@ enum ActivityLaunchPreflight {
     static func decision(
         isIndoor: Bool,
         permissionGranted: Bool,
-        hasRecentValidLocation: Bool
+        hasRecentValidLocation: Bool,
+        requiresLocationFix: Bool = true
     ) -> ActivityLaunchDecision {
         guard !isIndoor else { return .startImmediately }
         guard permissionGranted else { return .requestPermission }
-        return hasRecentValidLocation ? .startImmediately : .waitForLocation
+        return !requiresLocationFix || hasRecentValidLocation ? .startImmediately : .waitForLocation
     }
 }
 

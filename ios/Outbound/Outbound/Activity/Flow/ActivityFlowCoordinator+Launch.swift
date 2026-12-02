@@ -125,7 +125,8 @@ extension ActivityFlowCoordinator {
         switch ActivityLaunchPreflight.decision(
             isIndoor: self.setup.isIndoorSession,
             permissionGranted: locationManager.isLocationPermissionGranted,
-            hasRecentValidLocation: locationManager.hasRecentValidLocation
+            hasRecentValidLocation: locationManager.hasRecentValidLocation,
+            requiresLocationFix: ActivityLaunchPreflight.skipsCountdown(for: self.setup.plannedIntent?.sport)
         ) {
         case .requestPermission:
             self.handleMissingLocationPermissionForStart(isUserInitiated: isUserInitiated)
@@ -618,18 +619,18 @@ extension ActivityFlowCoordinator {
 #endif
         if !self.setup.isIndoorSession,
            !isSimulatedStart,
-           !self.recorder.locationManager.hasRecentValidLocation {
-            // Never begin recording without valid location data: park the
-            // start and release it automatically once a fix arrives.
+           !self.recorder.locationManager.isLocationPermissionGranted {
+            // Revoked permission still requires explicit consent. GPS quality,
+            // however, must not park a completed countdown behind another wait.
             self.dependencies.phoneWorkoutCoordinator.cancelPreparation()
-            if self.recorder.locationManager.isLocationPermissionGranted {
-                self.beginLocationWait()
-            } else {
-                // Permission vanished mid-countdown: park behind the explicit
-                // permission modal instead of a doomed GPS wait.
-                self.handleMissingLocationPermissionForStart(isUserInitiated: true)
-            }
+            self.handleMissingLocationPermissionForStart(isUserInitiated: true)
             return
+        }
+        if !self.setup.isIndoorSession, !isSimulatedStart {
+            self.track(.init(.featureExposed, properties: [
+                .feature: .string("activity_start_gps"),
+                .result: .string(self.recorder.locationManager.hasRecentValidLocation ? "ready" : "acquiring")
+            ]))
         }
         self.isWaitingForLocation = false
         let routeGuidance = (self.setup.isIndoorSession ? nil : self.activeIntent?.preparedRoute).map {

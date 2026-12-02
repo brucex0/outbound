@@ -70,8 +70,8 @@ final class LocationManager: NSObject, ObservableObject {
     private let maximumFutureLocationSeconds: TimeInterval = 5
     private let maximumPreparationLocationAgeSeconds: TimeInterval = 8
     private let motionGapThresholdSeconds: TimeInterval = 8
-    /// A fix older than this cannot anchor a new recording and must be
-    /// refreshed before activity start is allowed.
+    /// Readiness for activities that wait for GPS before starting. Recording
+    /// baselines use the stricter preparation age/accuracy checks below.
     private let maximumPublishedLocationAgeSeconds: TimeInterval = 15
 
     private let manager = CLLocationManager()
@@ -158,16 +158,26 @@ final class LocationManager: NSObject, ObservableObject {
         }
     }
 
-    /// True when the app holds a recent, sufficiently accurate fix suitable for
-    /// starting an outdoor recording.
+    /// True when the app holds a recent usable fix for outdoor launch preflight.
+    /// This includes the shared foreground fix displayed on Today; the recorder
+    /// still owns raw recording delivery and applies stricter baseline checks.
     var hasRecentValidLocation: Bool {
 #if DEBUG
         if isSimulatingLocations { return true }
         if testDistanceMeters != nil { return true }
 #endif
-        guard isLocationPermissionGranted, let location else { return false }
-        return isPublishable(location)
-            && Date().timeIntervalSince(location.timestamp) <= maximumPublishedLocationAgeSeconds
+        return availableLaunchLocation != nil
+    }
+
+    private var availableLaunchLocation: CLLocation? {
+        guard isLocationPermissionGranted else { return nil }
+        return [location, ForegroundLocationSource.shared.latestLocation]
+            .compactMap { $0 }
+            .filter {
+                isPublishable($0)
+                    && Date().timeIntervalSince($0.timestamp) <= maximumPublishedLocationAgeSeconds
+            }
+            .max { $0.timestamp < $1.timestamp }
     }
 
     /// Re-checks permission and pulls a fresh fix when the app returns to the
@@ -287,6 +297,16 @@ final class LocationManager: NSObject, ObservableObject {
         self.activityType = activityType
         configureFilters(for: activityType)
         wantsPreparation = true
+        // Today and recording have separate Core Location clients. Reuse an
+        // available fix rather than waiting for a duplicate physical delivery.
+        // startTracking still requires <= 8 seconds and <= 30 m for the baseline.
+        if let candidate = availableLaunchLocation {
+            if preparedLocation == nil || candidate.timestamp > preparedLocation!.timestamp {
+                preparedLocation = candidate
+            }
+            location = candidate
+            updateSignalQuality(using: candidate)
+        }
         switch manager.authorizationStatus {
         case .notDetermined:
             requestPermission()
