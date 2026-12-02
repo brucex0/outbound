@@ -198,7 +198,15 @@ struct MainTabView: View {
             checkForHealthWorkouts(presentWhenFound: false)
         }
         .onChange(of: appNavigationStore.pendingAssistantTarget) { _, target in
-            guard target != nil, activitySessionState == .idle else { return }
+            guard let target, activitySessionState == .idle else { return }
+            // Returning to the already-selected Today tab does not fire the tab
+            // observer. Keep its retained launch visible (including QR joins).
+            if target.destination == .today {
+                selectedAppTab = .today
+                prepareTodayLaunchIfNeeded()
+                isActivityVisible = true
+                return
+            }
             if isActivityVisible {
                 isActivityVisible = false
             }

@@ -37,9 +37,7 @@ extension ActivityFlowView {
             }
 #endif
         }
-#if DEBUG
         .onPreferenceChange(LiveGroupTopControlsHeightPreferenceKey.self) { model.live.liveGroupTopControlsHeight = $0 }
-#endif
         .environment(\.liveWorkoutOptionsContent, AnyView(liveWorkoutOptionsSection))
         .background(Color(.systemBackground))
         .toolbar(.hidden, for: .tabBar)
@@ -74,7 +72,8 @@ extension ActivityFlowView {
         .overlay(alignment: .topLeading) {
             if model.countdown.countdownStep == nil, !liveVoiceContexts.isEmpty {
                 LiveVoiceControls(store: model.liveVoiceMessages, contexts: liveVoiceContexts, guide: model.guide, voiceEnabled: model.voiceGuideSpeechEnabled)
-                .padding(.horizontal, 16).padding(.top, 54)
+                .padding(.horizontal, 16)
+                .padding(.top, model.live.activePage == .map ? 62 + model.live.liveGroupTopControlsHeight + 8 : 54)
             }
         }
 
@@ -239,6 +238,7 @@ private struct ActivityLiveMapPage: View {
 
     var body: some View {
         LiveMapView(
+            voiceMessages: model.liveVoiceMessages,
             recorder: model.recorder,
             locationManager: model.recorder.locationManager,
             guide: model.guide,

@@ -10,6 +10,7 @@ struct LiveMapView: View {
     @EnvironmentObject var measurementPreferences: MeasurementPreferences
     @EnvironmentObject var liveGroupStore: LiveGroupStore
     @EnvironmentObject var onboardingStore: OnboardingStore
+    @ObservedObject var voiceMessages: LiveVoiceMessageStore
     @ObservedObject var recorder: ActivityRecorder
     @ObservedObject var locationManager: LocationManager
     @ObservedObject var guide: VirtualGuide
@@ -34,6 +35,8 @@ struct LiveMapView: View {
     @State private var bottomOverlayHeight: CGFloat = 168
     @State private var eventParticipants: [ActivityEventParticipantDTO] = []
     @State private var participantToast: String?
+    @State private var selectedVoiceParticipant: LiveGroupRunnerPill?
+    @State private var showsParticipantActions = false
     @State private var focusedParticipantID: String?
     @State private var isGroupManagementExpanded = false
     @State private var hasTrackedRouteDisplay = false
@@ -70,6 +73,19 @@ struct LiveMapView: View {
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(.regularMaterial, in: Capsule())
                         .allowsHitTesting(false)
+                }
+            }
+            .confirmationDialog(selectedVoiceParticipant?.displayName ?? "", isPresented: $showsParticipantActions, titleVisibility: .visible) {
+                if let participant = selectedVoiceParticipant {
+                    Button(String(localized: "voice.send_private")) {
+                        voiceMessages.chooseGroupPeer(participant.id)
+                    }
+                    .disabled(!voiceMessages.canChooseGroupPeer(participant.id))
+                }
+                Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {}
+            } message: {
+                if let participant = selectedVoiceParticipant, !voiceMessages.canChooseGroupPeer(participant.id) {
+                    Text(String(localized: "voice.unavailable"))
                 }
             }
             .task(id: liveGroupStore.activeSession?.id) {
@@ -243,7 +259,7 @@ struct LiveMapView: View {
                     onToggleLiveMap: toggleEventLiveMap,
                     onParticipantsLoaded: { eventParticipants = $0 },
                     onSelectParticipant: { attendee in
-                        focusParticipant(matchingLiveParticipants.first { $0.userId == attendee.person.id }, source: "group_card")
+                        selectParticipant(LiveGroupRunnerPill(id: attendee.person.id, displayName: attendee.person.displayName, avatarURL: attendee.person.avatarUrl, liveParticipant: matchingLiveParticipants.first { $0.userId == attendee.person.id }), source: "group_card")
                     }
                 )
                 .padding(12)
@@ -277,7 +293,7 @@ struct LiveMapView: View {
                     displayedAt: locationClock,
                     focusedParticipantID: focusedParticipantID,
                     onSelect: { participant in
-                        focusParticipant(participant.liveParticipant, source: "participant_pill")
+                        selectParticipant(participant, source: "participant_pill")
                     }
                 )
                 .padding(.horizontal, 16)
@@ -289,6 +305,15 @@ struct LiveMapView: View {
                 Color.clear.preference(key: LiveGroupTopControlsHeightPreferenceKey.self, value: proxy.size.height)
             }
         }
+    }
+
+    private func selectParticipant(_ participant: LiveGroupRunnerPill, source: String) {
+        focusParticipant(participant.liveParticipant, source: source)
+        // Voice authorization comes from the canonical recording room, never GPS.
+        guard intent?.activityEvent != nil, participant.id != AuthStore.currentUserId else { return }
+        selectedVoiceParticipant = participant
+        showsParticipantActions = true
+        track(.init(.featureExposed, properties: [.feature: .string("group_participant_voice"), .result: .string(voiceMessages.canChooseGroupPeer(participant.id) ? "available" : "unavailable")]))
     }
 
     private func focusParticipant(_ participant: LiveGroupParticipant?, source: String) {

@@ -9,7 +9,5 @@ final class LiveActivityViewModel: ObservableObject {
     @Published var isLiveWorkoutPanelExpanded = false
     @Published var capturedPhotos: [(UIImage, PhotoMetadata)] = []
     @Published var isCapturingSessionPhoto = false
-#if DEBUG
     @Published var liveGroupTopControlsHeight: CGFloat = 0
-#endif
 }

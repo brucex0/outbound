@@ -223,6 +223,20 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
         guard !busy, let context = contexts.first(where: { $0.kind == room.kind }) else { return }
         outgoing = .init(roomID: room.id, kind: room.kind, contextID: context.id, recipientID: broadcast ? nil : person.id, name: broadcast ? String(localized: "voice.audience_all") : person.displayName, audience: broadcast ? "broadcast" : "private", cardID: nil, expiresAt: room.expiresAt)
     }
+    func canChooseGroupPeer(_ userID: String) -> Bool {
+        guard voiceEnabled, !busy, let room = rooms["group"],
+              !unavailableRooms.contains(room.id), room.expiresAt > Date() else { return false }
+        return room.participants.contains { $0.id == userID }
+    }
+    func chooseGroupPeer(_ userID: String) {
+        guard canChooseGroupPeer(userID), let room = rooms["group"],
+              let person = room.participants.first(where: { $0.id == userID }) else {
+            feedback = String(localized: "voice.unavailable")
+            return
+        }
+        choose(person, room: room)
+        track("participant_selected", audience: "private")
+    }
     private func valid(_ target: InlineVoiceTarget) -> Bool {
         guard !unavailableRooms.contains(target.roomID), target.expiresAt > Date(), let room = rooms[target.kind], room.id == target.roomID, room.expiresAt > Date() else { return false }
         return target.audience == "broadcast" ? room.canBroadcast : room.participants.contains { $0.id == target.recipientID }
