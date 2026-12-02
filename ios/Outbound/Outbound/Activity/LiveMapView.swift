@@ -301,8 +301,30 @@ struct LiveMapView: View {
     private var participantVoicePopover: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             if let participant = selectedVoiceParticipant {
-                // Frozen capture wins over refreshed room data until send/cancel completes.
-                if let target = voiceMessages.pinnedTarget ?? voiceMessages.groupPeerTarget(participant.id) {
+                TimelineView(.periodic(from: .now, by: 1)) { clock in
+                    // Resolve the current roster on every update, never the selected snapshot.
+                    let liveParticipant = matchingLiveParticipants.first { $0.userId == participant.id }
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        Text(LiveGroupLocationText.status(liveParticipant, displayedAt: clock.date))
+                        if let accuracy = LiveGroupLocationText.accuracy(liveParticipant) {
+                            Text(accuracy)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if participant.id == AuthStore.currentUserId || intent?.activityEvent == nil {
+                    HStack(spacing: OutboundSpacing.compact) {
+                        Text(participant.displayName).font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button { showsParticipantActions = false } label: {
+                            Image(systemName: "xmark").outboundTapTarget()
+                        }
+                        .accessibilityLabel(String(localized: "common.cancel", defaultValue: "Cancel"))
+                    }
+                } else if let target = voiceMessages.pinnedTarget ?? voiceMessages.groupPeerTarget(participant.id) {
+                    // Frozen capture wins over refreshed room data until send/cancel completes.
                     InlineVoiceComposer(store: voiceMessages, target: target,
                         canRecord: voiceMessages.groupPeerTarget(participant.id) != nil,
                         close: { showsParticipantActions = false })
@@ -332,10 +354,12 @@ struct LiveMapView: View {
     private func selectParticipant(_ participant: LiveGroupRunnerPill, source: String) {
         focusParticipant(participant.liveParticipant, source: source)
         // Voice authorization comes from the canonical recording room, never GPS.
-        guard intent?.activityEvent != nil, participant.id != AuthStore.currentUserId, !voiceMessages.busy else { return }
-        voiceMessages.selectGroupPeerForPopover(participant.id)
+        guard !voiceMessages.busy else { return }
         selectedVoiceParticipant = participant
         showsParticipantActions = true
+        track(.init(.featureExposed, properties: [.feature: .string("group_participant_location_details"), .result: .string("opened"), .sourceType: .string("participant_popover")]))
+        guard intent?.activityEvent != nil, participant.id != AuthStore.currentUserId else { return }
+        voiceMessages.selectGroupPeerForPopover(participant.id)
         track(.init(.featureExposed, properties: [.feature: .string("group_participant_voice"), .result: .string(voiceMessages.canChooseGroupPeer(participant.id) ? "available" : "unavailable"), .sourceType: .string("participant_popover")]))
     }
 
@@ -1008,8 +1032,8 @@ private struct LiveGroupRunnerPill: Identifiable {
     }
 }
 
-/// Single source for the freshness and accuracy copy in the runner strip and the
-/// participant pins, so both surfaces age from the same displayed clock.
+/// Shared freshness and accuracy copy for participant popovers, pin details and
+/// strip accessibility, evaluated against each surface's current display clock.
 enum LiveGroupLocationText {
     static func status(_ participant: LiveGroupParticipant?, displayedAt: Date) -> String {
         guard let participant, participant.status == "active" || participant.status == "stale" else {
@@ -1040,6 +1064,9 @@ private struct LiveGroupRunnerStrip: View {
     let displayedAt: Date
     let focusedParticipantID: String?
     let onSelect: (LiveGroupRunnerPill) -> Void
+    @ScaledMetric(relativeTo: .caption) private var nameWidth: CGFloat = 64
+    @ScaledMetric(relativeTo: .caption2) private var sharingIconWidth: CGFloat = 14
+    @ScaledMetric(relativeTo: .caption) private var pillHeight: CGFloat = 44
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -1051,25 +1078,18 @@ private struct LiveGroupRunnerStrip: View {
                         onSelect(participant)
                     } label: {
                         HStack(spacing: 6) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(shortName(for: participant))
-                                    .font(.caption.weight(.bold))
-                                    .lineLimit(1)
-                                if participant.isSharingLocation {
-                                    Text(LiveGroupLocationText.status(participant.liveParticipant, displayedAt: displayedAt))
-                                        .font(.caption2)
-                                }
-                                if let accuracy = LiveGroupLocationText.accuracy(participant.liveParticipant) {
-                                    Text(accuracy)
-                                        .font(.caption2)
-                                }
-                            }
+                            Text(shortName(for: participant))
+                                .font(.caption.weight(.bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .frame(width: nameWidth, alignment: .leading)
                             Image(systemName: participant.isSharingLocation ? "location.fill" : "location.slash")
                                 .font(.caption2)
+                                .frame(width: sharingIconWidth)
                                 .foregroundStyle(participant.isSharingLocation ? Color.green : Color.secondary)
                         }
                         .padding(.horizontal, 10)
-                        .frame(minHeight: 52)
+                        .frame(minHeight: max(44, pillHeight))
                         .background(.regularMaterial, in: Capsule())
                         .overlay {
                             Capsule().stroke(isFocused(participant) ? Color.orange : Color.primary.opacity(0.08), lineWidth: 1)
@@ -1086,7 +1106,7 @@ private struct LiveGroupRunnerStrip: View {
         }
     }
 
-    /// Screen readers hear the same freshness and GPS uncertainty the pill shows.
+    /// Keep location details available without requiring the visual popover.
     private func accessibilitySummary(_ participant: LiveGroupRunnerPill) -> String {
         let sharing = String(localized: participant.isSharingLocation
             ? "group.activity.location_sharing" : "group.activity.location_not_sharing", table: "GroupActivity")
