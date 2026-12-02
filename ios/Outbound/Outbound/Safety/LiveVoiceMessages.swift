@@ -13,6 +13,7 @@ struct InlineVoiceItem: Identifiable {
 struct InlineVoiceTarget {
     let roomID: String; let kind: String; let contextID: String; let recipientID: String?; let name: String
     let audience: String; let cardID: String?; let expiresAt: Date
+    var usesParticipantPopover = false
 }
 
 /// Sole owner of both original Cheers and room audio, queue, current card and pinned capture.
@@ -223,18 +224,21 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
         guard !busy, let context = contexts.first(where: { $0.kind == room.kind }) else { return }
         outgoing = .init(roomID: room.id, kind: room.kind, contextID: context.id, recipientID: broadcast ? nil : person.id, name: broadcast ? String(localized: "voice.audience_all") : person.displayName, audience: broadcast ? "broadcast" : "private", cardID: nil, expiresAt: room.expiresAt)
     }
-    func canChooseGroupPeer(_ userID: String) -> Bool {
-        guard voiceEnabled, !busy, let room = rooms["group"],
-              !unavailableRooms.contains(room.id), room.expiresAt > Date() else { return false }
-        return room.participants.contains { $0.id == userID }
+    func groupPeerTarget(_ userID: String) -> InlineVoiceTarget? {
+        guard voiceEnabled, let room = rooms["group"],
+              !unavailableRooms.contains(room.id), room.expiresAt > Date(),
+              let person = room.participants.first(where: { $0.id == userID }),
+              let context = contexts.first(where: { $0.kind == "group" }) else { return nil }
+        return .init(roomID: room.id, kind: "group", contextID: context.id, recipientID: person.id, name: person.displayName, audience: "private", cardID: nil, expiresAt: room.expiresAt, usesParticipantPopover: true)
     }
-    func chooseGroupPeer(_ userID: String) {
-        guard canChooseGroupPeer(userID), let room = rooms["group"],
-              let person = room.participants.first(where: { $0.id == userID }) else {
-            feedback = String(localized: "voice.unavailable")
-            return
-        }
-        choose(person, room: room)
+    func canChooseGroupPeer(_ userID: String) -> Bool {
+        !busy && groupPeerTarget(userID) != nil
+    }
+    func selectGroupPeerForPopover(_ userID: String) {
+        guard !busy else { return }
+        // The popover owns presentation; never create a second outgoing composer.
+        clearOutgoing()
+        guard canChooseGroupPeer(userID) else { return }
         track("participant_selected", audience: "private")
     }
     private func valid(_ target: InlineVoiceTarget) -> Bool {
@@ -339,7 +343,7 @@ struct LiveVoiceControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             if let item = store.current {
-                InlineVoiceCard(item: item, recording: store.isRecording, pending: store.isPermissionPending, sending: store.isSending, heartEnabled: store.receipted.contains(item.id), heartSelected: store.acknowledgedID == item.id, allowsReply: store.outgoing == nil, canRecord: voiceEnabled && !store.unavailableRooms.contains(item.roomID), canDismiss: !store.busy,
+                InlineVoiceCard(item: item, recording: store.isRecording, pending: store.isPermissionPending, sending: store.isSending, heartEnabled: store.receipted.contains(item.id), heartSelected: store.acknowledgedID == item.id, allowsReply: store.outgoing == nil && store.pinnedTarget?.usesParticipantPopover != true, canRecord: voiceEnabled && !store.unavailableRooms.contains(item.roomID), canDismiss: !store.busy,
                     begin: { store.beginRecording(store.replyTarget()) }, send: { store.finishRecording(send: true) }, cancel: store.cancelRecording, heart: { Task { await store.acknowledge() } }, dismiss: store.dismissCurrent)
             }
             HStack(alignment: .center, spacing: OutboundSpacing.compact) {
@@ -357,10 +361,8 @@ struct LiveVoiceControls: View {
                     } label: { Image(systemName: "person.2.wave.2").outboundTapTarget() }.disabled(store.busy)
                     .accessibilityLabel(String(localized: "voice.choose_runner"))
                 }
-                if let target = store.outgoing ?? (store.current == nil ? (store.pinnedTarget ?? store.defaultTarget) : nil) {
-                    VStack(alignment: .leading) { Text(target.name).font(.subheadline).fixedSize(horizontal: false, vertical: true); if store.busy { Text(String(localized: store.isSending ? "voice.sending" : store.isPermissionPending ? "voice.permission_pending" : "voice.recording")).font(.caption) } }
-                    InlineVoiceMic(recording: store.isRecording, pending: store.isPermissionPending, sending: store.isSending, begin: { store.beginRecording(target) }, send: { store.finishRecording(send: true) }, cancel: store.cancelRecording).disabled(!voiceEnabled || store.unavailableRooms.contains(target.roomID))
-                    Button { store.clearOutgoing() } label: { Image(systemName: "xmark").outboundTapTarget() }.disabled(store.busy).accessibilityLabel(String(localized: "voice.cancel"))
+                if let target = store.outgoing ?? (store.current == nil ? (store.pinnedTarget ?? store.defaultTarget) : nil), !target.usesParticipantPopover {
+                    InlineVoiceComposer(store: store, target: target, canRecord: voiceEnabled && !store.unavailableRooms.contains(target.roomID), close: store.clearOutgoing)
                 }
             }
         }
@@ -379,6 +381,31 @@ struct LiveVoiceControls: View {
         .overlay(alignment: .bottom) { if let feedback = store.feedback { Text(feedback).font(.subheadline).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control)) } }
         .task(id: store.feedback) { guard store.feedback != nil else { return }; do { try await Task.sleep(for: .seconds(3)) } catch { return }; store.feedback = nil }
         .onDisappear { store.stop() }
+    }
+}
+
+/// Shared named capture control for the roster and participant popover.
+struct InlineVoiceComposer: View {
+    @ObservedObject var store: LiveVoiceMessageStore
+    let target: InlineVoiceTarget
+    var canRecord = true
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: OutboundSpacing.compact) {
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                Text(target.name).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                if store.busy {
+                    Text(String(localized: store.isSending ? "voice.sending" : store.isPermissionPending ? "voice.permission_pending" : "voice.recording")).font(.caption)
+                }
+            }
+            InlineVoiceMic(recording: store.isRecording, pending: store.isPermissionPending, sending: store.isSending,
+                begin: { store.beginRecording(target) }, send: { store.finishRecording(send: true) }, cancel: store.cancelRecording)
+                .disabled(!canRecord)
+            Button(action: close) { Image(systemName: "xmark").outboundTapTarget() }
+                .disabled(store.busy).accessibilityLabel(String(localized: "voice.cancel"))
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

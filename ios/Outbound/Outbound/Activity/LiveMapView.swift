@@ -75,19 +75,6 @@ struct LiveMapView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .confirmationDialog(selectedVoiceParticipant?.displayName ?? "", isPresented: $showsParticipantActions, titleVisibility: .visible) {
-                if let participant = selectedVoiceParticipant {
-                    Button(String(localized: "voice.send_private")) {
-                        voiceMessages.chooseGroupPeer(participant.id)
-                    }
-                    .disabled(!voiceMessages.canChooseGroupPeer(participant.id))
-                }
-                Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) {}
-            } message: {
-                if let participant = selectedVoiceParticipant, !voiceMessages.canChooseGroupPeer(participant.id) {
-                    Text(String(localized: "voice.unavailable"))
-                }
-            }
             .task(id: liveGroupStore.activeSession?.id) {
                 while !Task.isCancelled, liveGroupStore.activeSession != nil {
                     locationClock = Date()
@@ -305,15 +292,51 @@ struct LiveMapView: View {
                 Color.clear.preference(key: LiveGroupTopControlsHeightPreferenceKey.self, value: proxy.size.height)
             }
         }
+        .popover(isPresented: $showsParticipantActions, arrowEdge: .top) {
+            participantVoicePopover
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var participantVoicePopover: some View {
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            if let participant = selectedVoiceParticipant {
+                // Frozen capture wins over refreshed room data until send/cancel completes.
+                if let target = voiceMessages.pinnedTarget ?? voiceMessages.groupPeerTarget(participant.id) {
+                    InlineVoiceComposer(store: voiceMessages, target: target,
+                        canRecord: voiceMessages.groupPeerTarget(participant.id) != nil,
+                        close: { showsParticipantActions = false })
+                    if !voiceMessages.busy {
+                        Text(String(localized: "voice.hold")).font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(participant.displayName).font(.subheadline.weight(.semibold))
+                    Text(String(localized: "voice.unavailable")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(OutboundSpacing.standard)
+        .frame(idealWidth: 280, maxWidth: 320)
+        .fixedSize(horizontal: false, vertical: true)
+        .overlay(alignment: .bottom) {
+            if let feedback = voiceMessages.feedback {
+                Text(feedback).font(.subheadline)
+                    .padding(OutboundSpacing.compact)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDisappear { voiceMessages.cancelRecording() }
     }
 
     private func selectParticipant(_ participant: LiveGroupRunnerPill, source: String) {
         focusParticipant(participant.liveParticipant, source: source)
         // Voice authorization comes from the canonical recording room, never GPS.
-        guard intent?.activityEvent != nil, participant.id != AuthStore.currentUserId else { return }
+        guard intent?.activityEvent != nil, participant.id != AuthStore.currentUserId, !voiceMessages.busy else { return }
+        voiceMessages.selectGroupPeerForPopover(participant.id)
         selectedVoiceParticipant = participant
         showsParticipantActions = true
-        track(.init(.featureExposed, properties: [.feature: .string("group_participant_voice"), .result: .string(voiceMessages.canChooseGroupPeer(participant.id) ? "available" : "unavailable")]))
+        track(.init(.featureExposed, properties: [.feature: .string("group_participant_voice"), .result: .string(voiceMessages.canChooseGroupPeer(participant.id) ? "available" : "unavailable"), .sourceType: .string("participant_popover")]))
     }
 
     private func focusParticipant(_ participant: LiveGroupParticipant?, source: String) {
