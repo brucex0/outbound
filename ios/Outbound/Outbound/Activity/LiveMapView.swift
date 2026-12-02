@@ -1032,8 +1032,10 @@ private struct LiveGroupRunnerStrip: View {
                                 Text(shortName(for: participant))
                                     .font(.caption.weight(.bold))
                                     .lineLimit(1)
-                                Text(LiveGroupLocationText.status(participant.liveParticipant, displayedAt: displayedAt))
-                                    .font(.caption2)
+                                if participant.isSharingLocation {
+                                    Text(LiveGroupLocationText.status(participant.liveParticipant, displayedAt: displayedAt))
+                                        .font(.caption2)
+                                }
                                 if let accuracy = LiveGroupLocationText.accuracy(participant.liveParticipant) {
                                     Text(accuracy)
                                         .font(.caption2)
