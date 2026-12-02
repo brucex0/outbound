@@ -1086,13 +1086,11 @@ private struct SimplifiedTodayView: View {
                             .accessibilityIdentifier("today.stretch")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    // Keep these controls in one custom item so navigation-bar
-                    // overflow cannot separate the bell from its badge or rehost
-                    // the UIKit-owned photo menu. Weather gives up space first.
+                ToolbarItem(placement: todayControlsPlacement) {
+                    // iOS 27 must keep this custom item out of synthesized overflow:
+                    // its UIKit-owned menu cannot be represented by native rows.
                     HStack(spacing: OutboundSpacing.compact) {
-                        GlobalConditionsButton(allowsIconOnlyFallback: true)
-                            .layoutPriority(-1)
+                        GlobalConditionsButton(usesCompactLabel: true)
                             .accessibilityIdentifier("today.conditions")
                         socialInboxButton(entrySource: "today")
                             .fixedSize()
@@ -1104,6 +1102,7 @@ private struct SimplifiedTodayView: View {
                                 .accessibilityIdentifier("today.overflow")
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .onAppear {
@@ -1266,6 +1265,13 @@ private struct SimplifiedTodayView: View {
                 "operation=apply_workout_edit error=\(ActivityDiagnosticLog.errorCategory(error))")
             return false
         }
+    }
+
+    private var todayControlsPlacement: ToolbarItemPlacement {
+        if #available(iOS 27.0, *) {
+            return .topBarPinnedTrailing
+        }
+        return .topBarTrailing
     }
 
     private func socialInboxButton(entrySource: String) -> some View {
@@ -2404,14 +2410,14 @@ private struct WorkoutWeatherGuidance: View {
 }
 
 struct GlobalConditionsButton: View {
-    private let allowsIconOnlyFallback: Bool
+    private let usesCompactLabel: Bool
 
     @EnvironmentObject private var weatherStore: SituationalWeatherStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @State private var showsDetails = false
 
-    init(allowsIconOnlyFallback: Bool = false) {
-        self.allowsIconOnlyFallback = allowsIconOnlyFallback
+    init(usesCompactLabel: Bool = false) {
+        self.usesCompactLabel = usesCompactLabel
     }
 
     var body: some View {
@@ -2419,21 +2425,20 @@ struct GlobalConditionsButton: View {
             Group {
                 if let snapshot = weatherStore.snapshot {
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 4) {
-                            Image(systemName: snapshot.symbolName)
-                            if let placeName = snapshot.placeName {
-                                Text(placeName)
+                        if !usesCompactLabel {
+                            HStack(spacing: 4) {
+                                Image(systemName: snapshot.symbolName)
+                                if let placeName = snapshot.placeName {
+                                    Text(placeName)
+                                }
+                                Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
+                                    .monospacedDigit()
                             }
-                            Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
-                                .monospacedDigit()
                         }
                         HStack(spacing: 3) {
                             Image(systemName: snapshot.symbolName)
                             Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
                                 .monospacedDigit()
-                        }
-                        if allowsIconOnlyFallback {
-                            Image(systemName: snapshot.symbolName)
                         }
                     }
                     .font(.caption.weight(.semibold))
@@ -2444,8 +2449,8 @@ struct GlobalConditionsButton: View {
                     Image(systemName: "location.circle")
                 }
             }
-            .frame(minWidth: allowsIconOnlyFallback ? 44 : nil,
-                   minHeight: allowsIconOnlyFallback ? 44 : nil)
+            .frame(minWidth: usesCompactLabel ? 44 : nil,
+                   minHeight: usesCompactLabel ? 44 : nil)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(accessibilityLabel)
