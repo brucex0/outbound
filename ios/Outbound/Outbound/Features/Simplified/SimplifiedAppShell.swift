@@ -1087,17 +1087,22 @@ private struct SimplifiedTodayView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    GlobalConditionsButton()
-                        .accessibilityIdentifier("today.conditions")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    socialInboxButton(entrySource: "today")
-                        .accessibilityIdentifier("today.inbox")
-                }
-                if showsActivityOverflowMenu, activitySessionState == .idle {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        activityOverflowMenu
-                            .accessibilityIdentifier("today.overflow")
+                    // Keep these controls in one custom item so navigation-bar
+                    // overflow cannot separate the bell from its badge or rehost
+                    // the UIKit-owned photo menu. Weather gives up space first.
+                    HStack(spacing: OutboundSpacing.compact) {
+                        GlobalConditionsButton(allowsIconOnlyFallback: true)
+                            .layoutPriority(-1)
+                            .accessibilityIdentifier("today.conditions")
+                        socialInboxButton(entrySource: "today")
+                            .fixedSize()
+                            .accessibilityIdentifier("today.inbox")
+                        if showsActivityOverflowMenu, activitySessionState == .idle {
+                            activityOverflowMenu
+                                .frame(width: 44, height: 44)
+                                .fixedSize()
+                                .accessibilityIdentifier("today.overflow")
+                        }
                     }
                 }
             }
@@ -1273,6 +1278,7 @@ private struct SimplifiedTodayView: View {
             }
         } label: {
             NotificationCenterIcon(count: notificationCenterBadgeCount)
+                .outboundTapTarget()
         }
         .accessibilityLabel(String(localized: "app.notifications.destination", defaultValue: "Notification Center"))
         .accessibilityValue(notificationCenterAccessibilityValue(count: notificationCenterBadgeCount))
@@ -2398,35 +2404,49 @@ private struct WorkoutWeatherGuidance: View {
 }
 
 struct GlobalConditionsButton: View {
+    private let allowsIconOnlyFallback: Bool
+
     @EnvironmentObject private var weatherStore: SituationalWeatherStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @State private var showsDetails = false
 
+    init(allowsIconOnlyFallback: Bool = false) {
+        self.allowsIconOnlyFallback = allowsIconOnlyFallback
+    }
+
     var body: some View {
         Button { showsDetails = true } label: {
-            if let snapshot = weatherStore.snapshot {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        Image(systemName: snapshot.symbolName)
-                        if let placeName = snapshot.placeName {
-                            Text(placeName)
+            Group {
+                if let snapshot = weatherStore.snapshot {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) {
+                            Image(systemName: snapshot.symbolName)
+                            if let placeName = snapshot.placeName {
+                                Text(placeName)
+                            }
+                            Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
+                                .monospacedDigit()
                         }
-                        Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
-                            .monospacedDigit()
+                        HStack(spacing: 3) {
+                            Image(systemName: snapshot.symbolName)
+                            Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
+                                .monospacedDigit()
+                        }
+                        if allowsIconOnlyFallback {
+                            Image(systemName: snapshot.symbolName)
+                        }
                     }
-                    HStack(spacing: 3) {
-                        Image(systemName: snapshot.symbolName)
-                        Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
-                            .monospacedDigit()
-                    }
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                } else if weatherStore.isLoading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "location.circle")
                 }
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-            } else if weatherStore.isLoading {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: "location.circle")
             }
+            .frame(minWidth: allowsIconOnlyFallback ? 44 : nil,
+                   minHeight: allowsIconOnlyFallback ? 44 : nil)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel(accessibilityLabel)
         .sheet(isPresented: $showsDetails) {
