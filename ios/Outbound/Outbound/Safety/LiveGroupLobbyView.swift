@@ -143,17 +143,20 @@ struct LiveGroupLobbyView: View {
             .buttonStyle(OutboundButtonStyle(.secondary))
             .frame(minHeight: 44)
         }
-        Button(role: .destructive) { if store.isDirectInviteEvent && store.canManageRoom { store.end() }
-                        else if store.isDirectInviteEvent { store.leaveRoom() }
-                        else { store.leave() } } label: {
-            Text(!store.isDirectInviteEvent
-                ? String(localized: "record.group.event.stop", defaultValue: "Stop sharing")
-                : (store.canManageRoom
-                    ? String(localized: "run_together.end", defaultValue: "End live map for everyone")
-                    : String(localized: "run_together.leave", defaultValue: "Leave run")))
-        }
-        .buttonStyle(OutboundButtonStyle(.secondary))
+        if store.isDirectInviteEvent && store.canManageRoom {
+            LiveGroupEndRunButton(store: store) { store.end() }
+        } else {
+            Button(role: .destructive) {
+                if store.isDirectInviteEvent { store.leaveRoom() }
+                else { store.leave() }
+            } label: {
+                Text(!store.isDirectInviteEvent
+                    ? String(localized: "record.group.event.stop", defaultValue: "Stop sharing")
+                    : String(localized: "run_together.leave", defaultValue: "Leave run"))
+            }
+            .buttonStyle(OutboundButtonStyle(.secondary))
             .frame(minHeight: 44)
+        }
     }
 
     @ViewBuilder private var joinActions: some View {
@@ -396,6 +399,41 @@ private struct LiveGroupInvitationReviewView: View {
                 }
             }
             .interactiveDismissDisabled(isSubmitting || store.isJoining)
+        }
+    }
+}
+
+/// Confirmation owns only presentation state. The caller mutates room and local
+/// state after confirming the same open room that prompted the alert.
+struct LiveGroupEndRunButton: View {
+    @ObservedObject var store: LiveGroupStore
+    let onConfirm: () -> Void
+    @Environment(\.analyticsManager) private var analyticsManager
+    @State private var showsConfirmation = false
+    @State private var pendingEventID: String?
+
+    private var currentEventID: String? { store.currentEvent?.id ?? store.activeSession?.activityEventId }
+
+    var body: some View {
+        Button(String(localized: "run_together.end", defaultValue: "End group run"), role: .destructive) {
+            pendingEventID = currentEventID
+            showsConfirmation = true
+            Task { await analyticsManager?.track(.init(.featureExposed, properties: [
+                .feature: .string("run_together_end_confirmation"), .result: .string("opened")
+            ])) }
+        }
+        .buttonStyle(OutboundButtonStyle(.secondary))
+        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+        .frame(minHeight: 44)
+        .alert(String(localized: "run_together.end_confirmation.title", defaultValue: "End group run?"), isPresented: $showsConfirmation) {
+            Button(String(localized: "run_together.end", defaultValue: "End group run"), role: .destructive) {
+                guard let pendingEventID, pendingEventID == currentEventID,
+                      store.hasOpenRoom, store.isDirectInviteEvent, store.canManageRoom else { return }
+                onConfirm()
+            }
+            Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) { }
+        } message: {
+            Text(String(localized: "run_together.end_confirmation.message", defaultValue: "This closes the room and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout."))
         }
     }
 }

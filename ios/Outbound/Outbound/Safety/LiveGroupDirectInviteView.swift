@@ -37,17 +37,20 @@ struct LiveGroupDirectInviteView: View {
                     .frame(minHeight: 44)
                     .disabled(store.isJoining)
                 }
-                if store.isSharing || store.canManageRoom || store.hasRoomMembership {
+                if store.isDirectInviteEvent && store.canManageRoom {
+                    LiveGroupEndRunButton(store: store) {
+                        stoppedHere = true
+                        canRetry = false
+                        store.end()
+                    }
+                } else if store.isSharing || store.canManageRoom || store.hasRoomMembership {
                     Button(role: .destructive) {
                         stoppedHere = true
                         canRetry = false
-                        if store.isDirectInviteEvent && store.canManageRoom { store.end() }
-                        else if store.isDirectInviteEvent { store.leaveRoom() }
+                        if store.isDirectInviteEvent { store.leaveRoom() }
                         else { store.leave() }
                     } label: {
-                        Text(store.canManageRoom
-                            ? String(localized: "run_together.end", defaultValue: "End live map for everyone")
-                            : String(localized: "run_together.leave", defaultValue: "Leave run"))
+                        Text(String(localized: "run_together.leave", defaultValue: "Leave run"))
                     }
                     .buttonStyle(OutboundButtonStyle(.secondary))
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
