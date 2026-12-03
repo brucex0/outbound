@@ -194,7 +194,17 @@ final class LaunchControlUITests: XCTestCase {
             "Rail toggle stays aligned with the independent weather/inbox capsule")
         XCTAssertGreaterThan(initialToggleFrame.minX, app.buttons["today.inbox"].frame.maxX,
             "The native toolbar reserves trailing space for the rail")
-        capture(app, "Today rail initially expanded with labels")
+        let stretch = app.buttons["today.stretch"]
+        XCTAssertTrue(stretch.isHittable)
+        XCTAssertGreaterThan(stretch.frame.minY, toggle.frame.maxY)
+        XCTAssertLessThan(stretch.frame.maxY, photo.frame.minY)
+        capture(app, "Today bare rail initially expanded with Stretch")
+        stretch.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        capture(app, "Moved Stretch opens existing standalone flow")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "Expanded")
         Thread.sleep(forTimeInterval: 3.6)
         XCTAssertEqual(photo.frame, initialPhotoFrame, "Hints must not move icon actions")
         capture(app, "Today rail icons after hint timeout")
@@ -205,6 +215,7 @@ final class LaunchControlUITests: XCTestCase {
         capture(app, "Today map after drag with expanded rail")
         toggle.tap()
         XCTAssertTrue(photo.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(stretch.exists)
         XCTAssertEqual(toggle.frame, initialToggleFrame, "Chevron remains fixed while collapsing")
         capture(app, "Today collapsed rail fixed top anchor")
         app.terminate(); app.launch()
@@ -300,7 +311,7 @@ final class LaunchControlUITests: XCTestCase {
     @MainActor private func launchControls() -> XCUIApplication {
         let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
         let app = launchFixtureApp(extraArguments: tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
-            + ["-OutboundUITestResetActionRailPreferences", "-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES", "-measurement_unit_system_v1", "metric"],
+            + ["-OutboundUITestWeather", "-OutboundUITestResetActionRailPreferences", "-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES", "-measurement_unit_system_v1", "metric"],
             overrideLaunchPreferences: false)
         app.launchArguments.removeAll { $0 == "-OutboundUITestResetActionRailPreferences" }
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))

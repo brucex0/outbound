@@ -1000,6 +1000,8 @@ private struct SimplifiedTodayView: View {
     private var isActionRailExpanded: Bool { activityFlowStore.isActionRailExpanded }
     @State private var actionRailToggleFrame = CGRect.zero
     @State private var actionRailOverlayFrame = CGRect.zero
+    @State private var conditionsToolbarFrame = CGRect.zero
+    @State private var conditionsGroupHeight: CGFloat = 44
     @State private var isTodayContentVisible = false
     @State private var showsStretch = false
     @State private var workoutChangePresentation: TodayWorkoutEditPresentation?
@@ -1083,13 +1085,6 @@ private struct SimplifiedTodayView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar(isActivityFullscreenVisible ? .hidden : .visible, for: .navigationBar)
             .toolbar {
-                if activitySessionState == .idle {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(stretchUI("entry")) { showsStretch = true }
-                            .font(.subheadline.weight(.semibold))
-                            .accessibilityIdentifier("today.stretch")
-                    }
-                }
                 if #available(iOS 26.0, *) {
                     ToolbarItem(placement: todayControlsPlacement) { todayTrailingControls }
                         .sharedBackgroundVisibility(.hidden)
@@ -1152,11 +1147,29 @@ private struct SimplifiedTodayView: View {
         }
         .overlay {
             GeometryReader { geometry in
+                todayConditionsControls
+                    .frame(width: conditionsToolbarWidth)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conditionsGroupHeight = $0 }
+                    .offset(x: conditionsToolbarFrame.minX - actionRailOverlayFrame.minX,
+                            y: conditionsToolbarFrame.minY - actionRailOverlayFrame.minY)
+                    .opacity(!isSelected || !isTodayContentVisible || isActivityFullscreenVisible || conditionsToolbarFrame == .zero ? 0 : 1)
+                    .allowsHitTesting(isSelected && isTodayContentVisible && !isActivityFullscreenVisible)
+                    .accessibilityHidden(!isSelected || !isTodayContentVisible || isActivityFullscreenVisible)
+                    // Keep the decorative rail fade behind weather and the
+                    // notification badge's semantic foreground/background.
+                    .zIndex(1)
                 TodayActivityActionRail(photo: preActivityPhoto,
                     isExpanded: isActionRailExpanded,
                     isEligible: isActionRailEligible,
                     showsDiscoveryLabels: activityFlowStore.shouldShowActionRailLabels,
                     availableLabelWidth: min(260, max(166, geometry.size.width - 100)),
+                    showsActivityActions: showsActivityOverflowMenu,
+                    actionTopClearance: max(0, conditionsGroupHeight - 44),
+                    availableHeight: max(0, geometry.size.height
+                        - (actionRailToggleFrame.minY - actionRailOverlayFrame.minY)
+                        - ActivityLaunchLayout.dockHeight - FixedTabBarLayout.embeddedSetupBottomInset),
+                    onStretch: openStretchFromRail,
                     onToggle: toggleActionRail,
                     onAction: performActivityOverflowAction)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -1305,26 +1318,24 @@ private struct SimplifiedTodayView: View {
     }
 
     private var isActionRailEligible: Bool {
-        isTodayContentVisible && isSelected && showsActivityOverflowMenu && activitySessionState == .idle
-            && scenePhase == .active && !activityFlowStore.isActionRailTemporarilyHidden
+        isTodayContentVisible && isSelected && activitySessionState == .idle
+            && !isActivityFullscreenVisible && scenePhase == .active && !activityFlowStore.isActionRailTemporarilyHidden
             && actionRailToggleFrame != .zero
     }
 
-    // One native item reserves the complete width even on pinned toolbars.
-    // The two surfaces remain independent; only the weather/bell group is filled.
+    private var conditionsToolbarWidth: CGFloat {
+        max(160, actionRailOverlayFrame.width - 100)
+    }
+
+    // Keep native toolbar geometry 44 pt tall. The wrapping weather label
+    // renders below that anchor, outside UIKit's single-line toolbar layout.
     private var todayTrailingControls: some View {
         HStack(alignment: .top, spacing: OutboundSpacing.compact) {
-            HStack(spacing: OutboundSpacing.compact) {
-                GlobalConditionsButton(usesCompactLabel: true)
-                    .accessibilityIdentifier("today.conditions")
-                socialInboxButton(entrySource: "today")
-                    .fixedSize()
-                    .accessibilityIdentifier("today.inbox")
-            }
-            .padding(.horizontal, OutboundSpacing.compact)
-            .frame(minHeight: 44)
-            .background(.regularMaterial, in: Capsule())
-            if showsActivityOverflowMenu, activitySessionState == .idle {
+            TodayWindowFrameReader { conditionsToolbarFrame = $0 }
+                .frame(width: conditionsToolbarWidth, height: 44)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            if activitySessionState == .idle {
                 TodayWindowFrameReader { actionRailToggleFrame = $0 }
                     .frame(width: 44, height: 44)
                     .allowsHitTesting(false)
@@ -1332,6 +1343,30 @@ private struct SimplifiedTodayView: View {
             }
         }
         .fixedSize()
+    }
+
+    private var todayConditionsControls: some View {
+        HStack(alignment: .top, spacing: OutboundSpacing.compact) {
+            GlobalConditionsButton(alwaysExpandedLabel: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("today.conditions")
+            socialInboxButton(entrySource: "today")
+                .font(.body)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .fixedSize()
+                .accessibilityIdentifier("today.inbox")
+        }
+        .padding(.horizontal, OutboundSpacing.compact)
+        .frame(minHeight: 44)
+        .foregroundStyle(.primary)
+        .buttonStyle(.plain)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func openStretchFromRail() {
+        guard isActionRailEligible else { return }
+        trackActionRail(result: "stretch")
+        showsStretch = true
     }
 
     private func toggleActionRail() {
@@ -2434,46 +2469,77 @@ private struct WorkoutWeatherGuidance: View {
 
 struct GlobalConditionsButton: View {
     private let usesCompactLabel: Bool
+    private let alwaysExpandedLabel: Bool
 
     @EnvironmentObject private var weatherStore: SituationalWeatherStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @State private var showsDetails = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(usesCompactLabel: Bool = false) {
+    init(usesCompactLabel: Bool = false, alwaysExpandedLabel: Bool = false) {
         self.usesCompactLabel = usesCompactLabel
+        self.alwaysExpandedLabel = alwaysExpandedLabel
     }
 
     var body: some View {
         Button { showsDetails = true } label: {
             Group {
                 if let snapshot = weatherStore.snapshot {
-                    ViewThatFits(in: .horizontal) {
-                        if !usesCompactLabel {
-                            HStack(spacing: 4) {
-                                Image(systemName: snapshot.symbolName)
-                                if let placeName = snapshot.placeName {
-                                    Text(placeName)
+                    if alwaysExpandedLabel {
+                        Group {
+                            if dynamicTypeSize.isAccessibilitySize {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if let placeName = snapshot.placeName {
+                                        Text(placeName)
+                                    }
+                                    HStack(spacing: 4) {
+                                        weatherSymbol(snapshot.symbolName)
+                                        Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
+                                            .monospacedDigit()
+                                    }
                                 }
+                            } else {
+                                HStack(spacing: 4) {
+                                    weatherSymbol(snapshot.symbolName)
+                                    Text([snapshot.placeName, snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit)]
+                                        .compactMap { $0 }.joined(separator: " "))
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(nil)
+                        .frame(minHeight: 44)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            if !usesCompactLabel {
+                                HStack(spacing: 4) {
+                                    Image(systemName: snapshot.symbolName)
+                                    if let placeName = snapshot.placeName {
+                                        Text(placeName)
+                                    }
+                                    Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
+                                        .monospacedDigit()
+                                }
+                            }
+                            HStack(spacing: 3) {
+                                Image(systemName: snapshot.symbolName)
                                 Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
                                     .monospacedDigit()
                             }
                         }
-                        HStack(spacing: 3) {
-                            Image(systemName: snapshot.symbolName)
-                            Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
-                                .monospacedDigit()
-                        }
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                     }
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
                 } else if weatherStore.isLoading {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "location.circle")
                 }
             }
-            .frame(minWidth: usesCompactLabel ? 44 : nil,
-                   minHeight: usesCompactLabel ? 44 : nil)
+            .frame(minWidth: usesCompactLabel || alwaysExpandedLabel ? 44 : nil,
+                   minHeight: usesCompactLabel || alwaysExpandedLabel ? 44 : nil)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(accessibilityLabel)
@@ -2487,6 +2553,12 @@ struct GlobalConditionsButton: View {
             )
             .presentationDetents([.medium])
         }
+    }
+
+    private func weatherSymbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityHidden(true)
     }
 
     private var accessibilityLabel: String {

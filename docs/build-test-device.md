@@ -569,3 +569,7 @@ The runner creates/removes a dedicated iPhone simulator and uses its own package
 The owner policy case starts with an open community Group whose invitation-approval flag is true. The visible approval switch must follow `joinPolicy`, initially off, then save `request`/approval-on and `open`/approval-off while retaining member invitations. This intentionally covers the simplified switch's authority when the two stored fields disagree.
 
 Focused verification (2026-11-06, iPhone 17 Pro / iOS 27.0): reproduced both outdated assertions in `/tmp/outbound-group-failures-before.xcresult`. The updated owner policy/review case passed in `/tmp/outbound-group-failures-after.xcresult`; the updated Today case passed in `/tmp/outbound-group-failures-verified.xcresult`, including persisted sharing opt-out, explicit rejoin, live per-user sharing, and finish/discard/relaunch. Persistence-check relaunches omit `-OutboundUITestResetRecording`, which also clears saved Group choices. Only these two affected UI cases were run; no full-suite rerun or physical-device/cross-device check was performed.
+
+### Isolated Today weather layout fixture
+
+A DEBUG Simulator launch with `-OutboundUITestWeather` supplies a fresh synthetic Redmond forecast to inspect the full Today weather label. Add `-OutboundUITestWeatherLongPlace` for the synthetic long place name. The snapshot is in memory only, with no coordinates or persisted user cache changes; Release and physical-device builds omit this fixture.

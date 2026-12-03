@@ -84,6 +84,22 @@ final class SituationalWeatherStore: NSObject, ObservableObject {
         self.defaults = defaults
         self.authorizationStatus = locationManager.authorizationStatus
         self.snapshot = Self.decodeSnapshot(from: defaults.data(forKey: snapshotKey))
+#if DEBUG && targetEnvironment(simulator)
+        // Explicit synthetic weather for isolated Today layout checks; no
+        // location, WeatherKit request or persisted user cache is required.
+        if ProcessInfo.processInfo.arguments.contains("-OutboundUITestWeather") {
+            self.snapshot = RunningWeatherSnapshot(
+                fetchedAt: Date(),
+                placeName: ProcessInfo.processInfo.arguments.contains("-OutboundUITestWeatherLongPlace")
+                    ? "Redmond Downtown Neighborhood" : "Redmond",
+                symbolName: "cloud.sun.fill", condition: "partlyCloudy",
+                temperatureCelsius: 14, apparentTemperatureCelsius: 14,
+                windKilometersPerHour: 7, precipitationChance: 0.1,
+                impact: .none, headline: "Comfortable conditions", guidance: nil,
+                bestWindow: nil, approximateLatitude: nil,
+                approximateLongitude: nil, approximateAltitudeMeters: nil)
+        }
+#endif
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyReduced

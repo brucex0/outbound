@@ -1,19 +1,26 @@
 import SwiftUI
 
-/// A single material rail; its toolbar anchor owns geometry, never presentation state.
+/// Bare map actions; the toolbar anchor owns geometry, never presentation state.
 struct TodayActivityActionRail: View {
     let photo: UIImage?
     let isExpanded: Bool
     let isEligible: Bool
     let showsDiscoveryLabels: Bool
     let availableLabelWidth: CGFloat
+    let showsActivityActions: Bool
+    let actionTopClearance: CGFloat
+    let availableHeight: CGFloat
+    let onStretch: () -> Void
     let onToggle: () -> Void
     let onAction: (ActivityOverflowAction) -> Void
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsTimedLabels = false
-    @State private var pressedAction: ActivityOverflowAction?
+    @State private var pressedAction: RailAction?
+    @State private var actionsHeight: CGFloat = 0
+
+    private enum RailAction { case stretch, photo, groupRun }
 
     private var revealAnimation: Animation { reduceMotion ? .linear(duration: 0.12) : .easeInOut(duration: 0.23) }
     private var labelTaskID: String { "\(isEligible):\(isExpanded):\(showsDiscoveryLabels)" }
@@ -26,7 +33,7 @@ struct TodayActivityActionRail: View {
                 showsTimedLabels = false
                 pressedAction = nil
                 if reduceMotion {
-                    // The parent layout/material changes immediately. Only
+                    // The parent layout changes immediately. Only
                     // the actions' explicit opacity transition animates.
                     withTransaction(Transaction(animation: nil)) { onToggle() }
                 } else {
@@ -50,29 +57,69 @@ struct TodayActivityActionRail: View {
                 ? String(localized: "today.action_rail.expanded", defaultValue: "Expanded")
                 : String(localized: "today.action_rail.collapsed", defaultValue: "Collapsed"))
             if isExpanded {
-                VStack(alignment: .trailing, spacing: OutboundSpacing.compact) {
-                    railButton(.photo, title: photo == nil
-                        ? String(localized: "record.photo.take", defaultValue: "Take photo")
-                        : String(localized: "record.photo.view", defaultValue: "View photo"),
-                        identifier: "today.action_rail.photo")
-                    railButton(.groupRun,
-                        title: String(localized: "today.action_rail.run_together", defaultValue: "Run together"),
-                        identifier: "today.action_rail.group")
+                // Scroll only the icon lane. Labels render into the map to
+                // its left but never catch a gesture in their transparent area.
+                ScrollView(.vertical) {
+                    VStack(alignment: .trailing, spacing: OutboundSpacing.compact) {
+                        railButton(.stretch, title: stretchUI("entry"), identifier: "today.stretch")
+                        if showsActivityActions {
+                            railButton(.photo, title: photo == nil
+                                ? String(localized: "record.photo.take", defaultValue: "Take photo")
+                                : String(localized: "record.photo.view", defaultValue: "View photo"),
+                                identifier: "today.action_rail.photo")
+                            railButton(.groupRun,
+                                title: String(localized: "today.action_rail.run_together", defaultValue: "Run together"),
+                                identifier: "today.action_rail.group")
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { actionsHeight = $0 }
+                    .frame(width: 44, alignment: .trailing)
                 }
+                .scrollClipDisabled()
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDisabled(actionsHeight <= actionsViewportHeight)
+                .frame(width: 44, height: actionsViewportHeight, alignment: .top)
+                // The wider frame only gives noninteractive labels drawing
+                // room. The scroll view still receives touches in 44 pt only.
+                .frame(width: labelWidth + 44 + OutboundSpacing.compact, alignment: .trailing)
+                .clipped()
+                .padding(.top, actionTopClearance)
                 .transition(reduceMotion
                     ? .opacity.animation(.linear(duration: 0.12))
                     : .opacity.combined(with: .offset(y: -8)))
             }
         }
-        // Bound wrapping labels before measuring the material's full height.
+        // The fade is decorative and cannot intercept map gestures. Keep a
+        // semantic opaque center behind ink under Reduce Transparency as well.
         .frame(width: labelWidth + 44 + OutboundSpacing.compact, alignment: .trailing)
         .padding(.leading, OutboundSpacing.compact)
+        // Clip overflow vertically at the dock while retaining the label lane.
+        .clipped()
         .background(alignment: .trailing) {
-            Group {
-                if reduceTransparency { Capsule().fill(OutboundPalette.surface) }
-                else { Capsule().fill(.regularMaterial) }
-            }
-            .frame(width: 44)
+            Rectangle()
+                .fill(OutboundPalette.background)
+                .mask {
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .primary.opacity(reduceTransparency ? 1 : 0.94), location: 0.35),
+                        .init(color: .primary, location: 0.60),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .leading, endPoint: .trailing)
+                    .mask {
+                        LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .primary, location: 0.14),
+                            .init(color: .primary, location: 0.86),
+                            .init(color: .clear, location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                    }
+                }
+                .frame(width: 140)
+                .offset(x: 40)
+                .padding(.vertical, -24)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .opacity(isEligible ? 1 : 0)
         .allowsHitTesting(isEligible)
@@ -87,11 +134,15 @@ struct TodayActivityActionRail: View {
         }
     }
 
+    private var actionsViewportHeight: CGFloat {
+        min(actionsHeight, max(0, availableHeight - 44 - OutboundSpacing.compact - actionTopClearance))
+    }
+
     private var labelWidth: CGFloat {
         dynamicTypeSize.isAccessibilitySize ? max(166, availableLabelWidth) : 166
     }
 
-    private func railButton(_ action: ActivityOverflowAction, title: String, identifier: String) -> some View {
+    private func railButton(_ action: RailAction, title: String, identifier: String) -> some View {
         HStack(spacing: OutboundSpacing.compact) {
             Text(title)
                 .font(.subheadline.weight(.medium))
@@ -106,7 +157,13 @@ struct TodayActivityActionRail: View {
                 .opacity((showsDiscoveryLabels && showsTimedLabels) || pressedAction == action ? 1 : 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            Button { onAction(action) } label: {
+            Button {
+                switch action {
+                case .stretch: onStretch()
+                case .photo: onAction(.photo)
+                case .groupRun: onAction(.groupRun)
+                }
+            } label: {
                 Group {
                     if action == .photo, let photo {
                         Image(uiImage: photo).resizable().scaledToFill()
@@ -121,7 +178,7 @@ struct TodayActivityActionRail: View {
                         }
                         .frame(width: 34, height: 30)
                     } else {
-                        Image(systemName: "camera.fill").font(.title3.weight(.semibold))
+                        Image(systemName: action == .stretch ? "figure.flexibility" : "camera.fill").font(.title3.weight(.semibold))
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
                 }
