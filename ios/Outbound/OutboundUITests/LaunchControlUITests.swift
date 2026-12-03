@@ -170,7 +170,7 @@ final class LaunchControlUITests: XCTestCase {
         openLaunchSettings(in: app); app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "More options", "activity.launch.settings")).element(boundBy: 0).tap()
         reveal(app.staticTexts["Group run"], in: app)
         app.navigationBars["More"].buttons["Done"].tap()
-        app.buttons["today.overflow"].tap(); app.buttons["Take photo"].tap()
+        app.buttons["today.action_rail.photo"].tap()
         let close = app.buttons["activity.photo.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Take photo"].isHittable)
@@ -182,44 +182,58 @@ final class LaunchControlUITests: XCTestCase {
     func testTodayActionRailToggleOutsidePhotoAndRestart() {
         let app = launchControls()
         let toggle = app.buttons["today.overflow"]
+        let photo = app.buttons["today.action_rail.photo"]
         XCTAssertTrue(toggle.isHittable)
+        XCTAssertEqual(toggle.value as? String, "Expanded")
+        XCTAssertTrue(photo.isHittable, "New preferences default expanded")
         XCTAssertTrue(app.buttons["today.conditions"].isHittable)
         XCTAssertTrue(app.buttons["today.inbox"].isHittable)
-        toggle.tap()
-        let photo = app.buttons["today.action_rail.photo"]
-        XCTAssertTrue(photo.waitForExistence(timeout: 5))
-        XCTAssertTrue(photo.isHittable)
-        XCTAssertTrue(app.buttons["today.action_rail.group"].isHittable)
+        let initialToggleFrame = toggle.frame
         let initialPhotoFrame = photo.frame
-        capture(app, "Today rail expanded with left labels")
-        Thread.sleep(forTimeInterval: 3.2)
-        XCTAssertTrue(photo.isHittable)
-        XCTAssertEqual(photo.frame, initialPhotoFrame, "Hiding hints must not move the icon actions")
+        XCTAssertEqual(initialToggleFrame.midY, app.buttons["today.inbox"].frame.midY, accuracy: 2,
+            "Rail toggle stays aligned with the independent weather/inbox capsule")
+        XCTAssertGreaterThan(initialToggleFrame.minX, app.buttons["today.inbox"].frame.maxX,
+            "The native toolbar reserves trailing space for the rail")
+        capture(app, "Today rail initially expanded with labels")
+        Thread.sleep(forTimeInterval: 3.6)
+        XCTAssertEqual(photo.frame, initialPhotoFrame, "Hints must not move icon actions")
         capture(app, "Today rail icons after hint timeout")
-        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screen.name = "Today rail timeout full screen"
-        screen.lifetime = .keepAlways
-        add(screen)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.3)).tap()
+        let mapStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.3))
+        mapStart.tap()
+        mapStart.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4)))
+        XCTAssertTrue(photo.isHittable, "Map taps and drags never dismiss persistent tools")
+        capture(app, "Today map after drag with expanded rail")
+        toggle.tap()
         XCTAssertTrue(photo.waitForNonExistence(timeout: 3))
-        toggle.tap(); toggle.tap()
-        XCTAssertTrue(photo.waitForNonExistence(timeout: 3))
-        toggle.tap(); photo.tap()
-        XCTAssertTrue(app.buttons["activity.photo.close"].waitForExistence(timeout: 5))
-        app.buttons["activity.photo.close"].tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertFalse(photo.exists)
+        XCTAssertEqual(toggle.frame, initialToggleFrame, "Chevron remains fixed while collapsing")
+        capture(app, "Today collapsed rail fixed top anchor")
         app.terminate(); app.launch()
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         XCTAssertEqual(toggle.value as? String, "Collapsed")
+        XCTAssertFalse(photo.exists)
         toggle.tap()
         XCTAssertTrue(photo.waitForExistence(timeout: 5))
-        capture(app, "Today rail restored after restart")
+        app.terminate(); app.launch()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, "Expanded")
+        XCTAssertTrue(photo.isHittable)
+        // Rapid toggles cancel prior hint timers without changing final preference.
+        toggle.tap(); toggle.tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        photo.tap()
+        XCTAssertTrue(app.buttons["activity.photo.close"].waitForExistence(timeout: 5))
+        app.buttons["activity.photo.close"].tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "Expanded")
+        app.buttons["tab.me"].tap(); app.buttons["tab.today"].tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
         app.buttons["today.action_rail.group"].tap()
         XCTAssertTrue(app.navigationBars["Run together now"].waitForExistence(timeout: 5))
         capture(app, "Rail group action opens existing setup")
         app.navigationBars["Run together now"].buttons["Done"].tap()
-        XCTAssertFalse(photo.exists)
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "Expanded")
+        capture(app, "Expanded preference restored after group return")
     }
 
     @MainActor
@@ -230,11 +244,10 @@ final class LaunchControlUITests: XCTestCase {
         app.launch()
         let toggle = app.buttons["today.overflow"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        toggle.tap(); app.buttons["today.action_rail.photo"].tap()
+        app.buttons["today.action_rail.photo"].tap()
         XCTAssertTrue(app.buttons["Take photo"].waitForExistence(timeout: 5))
         app.buttons["Take photo"].tap()
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.tap()
         let photo = app.buttons["today.action_rail.photo"]
         XCTAssertEqual(photo.label, "View photo")
         XCTAssertEqual(photo.value as? String, "Photo added")
@@ -246,11 +259,10 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Take photo"].waitForExistence(timeout: 5))
         app.buttons["Take photo"].tap()
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.tap(); photo.tap()
+        photo.tap()
         XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5))
         app.buttons["Remove"].tap()
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.tap()
         XCTAssertEqual(photo.label, "Take photo")
         capture(app, "Removed photo restores camera icon")
     }
@@ -276,7 +288,6 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertEqual(reduceTransparency.value as? String, "1")
         capture(settings, "System Reduce Transparency enabled")
         app.activate()
-        app.buttons["today.overflow"].tap()
         XCTAssertTrue(app.buttons["today.action_rail.photo"].waitForExistence(timeout: 5))
         capture(app, "Opaque action rail under Reduce Transparency")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.3)).tap()
@@ -289,8 +300,9 @@ final class LaunchControlUITests: XCTestCase {
     @MainActor private func launchControls() -> XCUIApplication {
         let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
         let app = launchFixtureApp(extraArguments: tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
-            + ["-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES", "-measurement_unit_system_v1", "metric"],
+            + ["-OutboundUITestResetActionRailPreferences", "-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES", "-measurement_unit_system_v1", "metric"],
             overrideLaunchPreferences: false)
+        app.launchArguments.removeAll { $0 == "-OutboundUITestResetActionRailPreferences" }
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
         return app
     }

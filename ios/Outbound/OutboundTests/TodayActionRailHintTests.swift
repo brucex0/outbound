@@ -21,3 +21,24 @@ struct TodayActionRailHintTests {
         #expect(restored.shouldShowLabels(accountID: "other"))
     }
 }
+
+struct TodayActionRailPreferenceTests {
+    @Test func defaultToggleRecreationAndAccountIsolation() {
+        let suite = "TodayActionRailPreferenceTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TodayActionRailPreferenceStore(defaults: defaults)
+        #expect(store.isExpanded(accountID: "runner"))
+        #expect(store.isExpanded(accountID: "runner"))
+        #expect(!store.toggle(accountID: "runner"))
+        let restored = TodayActionRailPreferenceStore(defaults: defaults)
+        #expect(!restored.isExpanded(accountID: "runner"))
+        #expect(restored.isExpanded(accountID: "other"))
+        #expect(restored.isExpanded(accountID: nil))
+        // Eligibility has no mutation API: modal/navigation/run projections can
+        // repeatedly read the same preference without writing a new choice.
+        for _ in 0..<5 { #expect(!restored.isExpanded(accountID: "runner")) }
+        #expect(restored.toggle(accountID: "runner"))
+        #expect(TodayActionRailPreferenceStore(defaults: defaults).isExpanded(accountID: "runner"))
+    }
+}

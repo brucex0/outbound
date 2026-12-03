@@ -20,6 +20,18 @@ final class ActivityFlowStore: ObservableObject {
     private(set) var coordinator: ActivityFlowCoordinator?
     @Published private(set) var launch: ActivityFlowLaunch?
     let actionRailHints = TodayActionRailHintStore()
+    private let actionRailPreference = TodayActionRailPreferenceStore()
+    var isActionRailExpanded: Bool { actionRailPreference.isExpanded(accountID: AuthStore.currentUserId) }
+    func toggleActionRail() {
+        actionRailPreference.toggle(accountID: AuthStore.currentUserId)
+        objectWillChange.send()
+    }
+    var isActionRailTemporarilyHidden: Bool {
+        guard let coordinator else { return false }
+        return coordinator.showCamera || coordinator.setup.setupSheet != nil
+            || coordinator.setup.isPreActivityCameraPresented
+            || coordinator.setup.isPreActivityPhotoPreviewPresented
+    }
     var shouldShowActionRailLabels: Bool { actionRailHints.shouldShowLabels(accountID: AuthStore.currentUserId) }
     func recordActionRailRunStarted() {
         actionRailHints.recordRunStarted(accountID: AuthStore.currentUserId)

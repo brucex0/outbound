@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "today.action_rail.expand": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Expand activity tools"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "展开运动工具"}}}},
+    "today.action_rail.collapse": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Collapse activity tools"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "收起运动工具"}}}},
+    "today.action_rail.run_together": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Run together"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "一起跑步"}}}},
     "today.action_rail.expanded": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Expanded"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已展开"}}}},
     "today.action_rail.collapsed": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Collapsed"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已收起"}}}},
     "indoor.edits.options": {"comment": "Indoor workout details menu. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Edit workout details"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "编辑运动详情"}}}},

@@ -997,8 +997,10 @@ private struct SimplifiedTodayView: View {
     let showsActivityOverflowMenu: Bool
     let onStartRun: (SessionIntent?) -> Void
     @EnvironmentObject private var launchLocationManager: LocationManager
-    @State private var isActionRailExpanded = false
+    private var isActionRailExpanded: Bool { activityFlowStore.isActionRailExpanded }
     @State private var actionRailToggleFrame = CGRect.zero
+    @State private var actionRailOverlayFrame = CGRect.zero
+    @State private var isTodayContentVisible = false
     @State private var showsStretch = false
     @State private var workoutChangePresentation: TodayWorkoutEditPresentation?
     @State private var showsPlannedWorkoutDetails = false
@@ -1065,30 +1067,6 @@ private struct SimplifiedTodayView: View {
                     .padding(.bottom, isActivityFullscreenVisible ? 0 : FixedTabBarLayout.embeddedSetupBottomInset)
                     .zIndex(isActivityFullscreenVisible ? 10 : 0)
             }
-            .overlay {
-                if isActionRailExpanded, isSelected, activitySessionState == .idle {
-                    GeometryReader { geometry in
-                        Color.clear.contentShape(Rectangle())
-                            .onTapGesture { collapseActionRail(result: "outside") }
-                            .accessibilityHidden(true)
-                        TodayActivityActionRail(photo: preActivityPhoto,
-                            showsDiscoveryLabels: activityFlowStore.shouldShowActionRailLabels,
-                            availableLabelWidth: min(260, max(166, geometry.size.width - 100)),
-                            onAction: performActivityOverflowAction)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                            .padding(.trailing, max(0, geometry.frame(in: .global).maxX - actionRailToggleFrame.maxX - 8))
-                            .padding(.top, max(0, actionRailToggleFrame.maxY - geometry.frame(in: .global).minY + 8))
-                    }
-                    .zIndex(20)
-                }
-            }
-            .onChange(of: isSelected) { _, selected in
-                if !selected { collapseActionRail(result: "left_today") }
-            }
-            .onChange(of: activitySessionState) { _, state in
-                if state != .idle { collapseActionRail(result: "run_started") }
-            }
-            .onDisappear { isActionRailExpanded = false }
             .onPreferenceChange(MapAttributionOcclusionHeightPreferenceKey.self) { height in
                 mapAttributionBottomInset = height
             }
@@ -1112,30 +1090,20 @@ private struct SimplifiedTodayView: View {
                             .accessibilityIdentifier("today.stretch")
                     }
                 }
-                ToolbarItem(placement: todayControlsPlacement) {
-                    // Keep weather, notifications and the rail toggle visible together;
-                    // synthesized toolbar overflow must not hide these controls.
-                    HStack(spacing: OutboundSpacing.compact) {
-                        GlobalConditionsButton(usesCompactLabel: true)
-                            .accessibilityIdentifier("today.conditions")
-                        socialInboxButton(entrySource: "today")
-                            .fixedSize()
-                            .accessibilityIdentifier("today.inbox")
-                        if showsActivityOverflowMenu, activitySessionState == .idle {
-                            activityOverflowMenu
-                                .frame(width: 44, height: 44)
-                                .fixedSize()
-                                .accessibilityIdentifier("today.overflow")
-                        }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: todayControlsPlacement) { todayTrailingControls }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: todayControlsPlacement) { todayTrailingControls }
                 }
             }
             .onAppear {
+                isTodayContentVisible = true
 #if DEBUG
                 StartupUIStabilityDiagnostics.recordThemeEquality(theme)
 #endif
             }
+            .onDisappear { isTodayContentVisible = false }
             .startupUIStabilityDiagnostics("today")
             .task(id: isSelected) {
                 guard isSelected else { return }
@@ -1168,7 +1136,6 @@ private struct SimplifiedTodayView: View {
                 customizedRunIntent = nil
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase != .active { collapseActionRail(result: "background") }
                 if phase == .active {
                     Task { await socialStore.refresh() }
                     refreshCurrentDayIfNeeded()
@@ -1182,6 +1149,22 @@ private struct SimplifiedTodayView: View {
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                 refreshCurrentDayIfNeeded()
             }
+        }
+        .overlay {
+            GeometryReader { geometry in
+                TodayActivityActionRail(photo: preActivityPhoto,
+                    isExpanded: isActionRailExpanded,
+                    isEligible: isActionRailEligible,
+                    showsDiscoveryLabels: activityFlowStore.shouldShowActionRailLabels,
+                    availableLabelWidth: min(260, max(166, geometry.size.width - 100)),
+                    onToggle: toggleActionRail,
+                    onAction: performActivityOverflowAction)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.trailing, max(0, actionRailOverlayFrame.maxX - actionRailToggleFrame.maxX))
+                    .padding(.top, actionRailToggleFrame.minY - actionRailOverlayFrame.minY)
+            }
+            .background(TodayWindowFrameReader { actionRailOverlayFrame = $0 })
+            .zIndex(20)
         }
         .fullScreenCover(isPresented: $showsStretch) {
             StretchSessionView(launch: StretchLaunchContext(entryPoint: .today), voiceProfileID: guideCatalog.selectedVoice.id) { showsStretch = false }
@@ -1321,17 +1304,39 @@ private struct SimplifiedTodayView: View {
         socialStore.actionableNotificationCount + (healthImportStore.importCandidates.isEmpty ? 0 : 1)
     }
 
-    private var activityOverflowMenu: some View {
-        TodayActivityRailToggle(isExpanded: isActionRailExpanded, onToggle: {
-            isActionRailExpanded.toggle()
-            trackActionRail(result: isActionRailExpanded ? "expanded" : "collapsed")
-        }, onFrameChange: { actionRailToggleFrame = $0 })
+    private var isActionRailEligible: Bool {
+        isTodayContentVisible && isSelected && showsActivityOverflowMenu && activitySessionState == .idle
+            && scenePhase == .active && !activityFlowStore.isActionRailTemporarilyHidden
+            && actionRailToggleFrame != .zero
     }
 
-    private func collapseActionRail(result: String) {
-        guard isActionRailExpanded else { return }
-        isActionRailExpanded = false
-        trackActionRail(result: result)
+    // One native item reserves the complete width even on pinned toolbars.
+    // The two surfaces remain independent; only the weather/bell group is filled.
+    private var todayTrailingControls: some View {
+        HStack(alignment: .top, spacing: OutboundSpacing.compact) {
+            HStack(spacing: OutboundSpacing.compact) {
+                GlobalConditionsButton(usesCompactLabel: true)
+                    .accessibilityIdentifier("today.conditions")
+                socialInboxButton(entrySource: "today")
+                    .fixedSize()
+                    .accessibilityIdentifier("today.inbox")
+            }
+            .padding(.horizontal, OutboundSpacing.compact)
+            .frame(minHeight: 44)
+            .background(.regularMaterial, in: Capsule())
+            if showsActivityOverflowMenu, activitySessionState == .idle {
+                TodayWindowFrameReader { actionRailToggleFrame = $0 }
+                    .frame(width: 44, height: 44)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func toggleActionRail() {
+        activityFlowStore.toggleActionRail()
+        trackActionRail(result: isActionRailExpanded ? "expanded" : "collapsed")
     }
 
     private func trackActionRail(result: String) {
@@ -1343,7 +1348,7 @@ private struct SimplifiedTodayView: View {
     }
 
     private func performActivityOverflowAction(_ action: ActivityOverflowAction) {
-        collapseActionRail(result: action == .photo ? "photo" : "group_run")
+        trackActionRail(result: action == .photo ? "photo" : "group_run")
         guard isSelected, showsActivityOverflowMenu, activitySessionState == .idle else { return }
         executeActivityOverflowAction(action)
     }

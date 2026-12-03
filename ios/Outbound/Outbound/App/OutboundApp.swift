@@ -56,6 +56,12 @@ struct OutboundApp: App {
 
     init() {
 #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-OutboundUITestResetActionRailPreferences"),
+           ProcessInfo.processInfo.arguments.contains("-OutboundUITestSeedData") {
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("today.action_rail.expanded.v1.") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
         if (ProcessInfo.processInfo.arguments.contains("-OutboundScreenshotCapture")
             || ProcessInfo.processInfo.arguments.contains("-OutboundUITestResetRecording")),
            ProcessInfo.processInfo.arguments.contains("-OutboundUITestSeedData") {
