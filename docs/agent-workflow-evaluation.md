@@ -8,7 +8,7 @@ Choose three matched pairs of distinct real tasks (six tasks total); do each tas
 
 | Pair | Execution order | Task IDs / existing handoffs | Expected size, risk, platforms, dependencies | Acceptance criteria and identical quality/verification policy | Registration time |
 | --- | --- | --- | --- | --- | --- |
-| 1 | B then A | TBD | TBD | TBD | TBD |
+| 1 | B then A | B: Today persistent top-aligned rail (`.codex/today-persistent-rail.md` task handoff); A: next eligible authorized matching task | iOS only; medium size/risk, account-local preference plus overlay/animation; existing SwiftUI ownership; no API dependency | B: explicit-toggle persistence, map pass-through, separate top-aligned rail, retained Photo/group flow; focused state/UI checks, inspected normal/narrow/large-text evidence, deep independent QA, signed Bruce main install. A registers its acceptance before implementation with the same applicable quality policy. | 2026-12-03, before implementation |
 | 2 | A then B | TBD | TBD | TBD | TBD |
 | 3 | B then A | TBD | TBD | TBD | TBD |
 
