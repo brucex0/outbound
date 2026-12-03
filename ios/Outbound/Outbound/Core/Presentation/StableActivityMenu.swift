@@ -44,6 +44,7 @@ struct TodayActivityActionRail: View {
                     .font(.body.weight(.semibold))
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .rotationEffect(.degrees(reduceMotion ? 0 : (isExpanded ? 180 : 0)))
+                    .shadow(color: OutboundPalette.background.opacity(0.9), radius: 2)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -102,8 +103,8 @@ struct TodayActivityActionRail: View {
                 .mask {
                     LinearGradient(stops: [
                         .init(color: .clear, location: 0),
-                        .init(color: .primary.opacity(reduceTransparency ? 1 : 0.94), location: 0.35),
-                        .init(color: .primary, location: 0.60),
+                        .init(color: .primary.opacity(reduceTransparency ? 1 : 0.18), location: 0.35),
+                        .init(color: .primary.opacity(reduceTransparency ? 1 : 0.28), location: 0.60),
                         .init(color: .clear, location: 1)
                     ], startPoint: .leading, endPoint: .trailing)
                     .mask {
@@ -115,8 +116,8 @@ struct TodayActivityActionRail: View {
                         ], startPoint: .top, endPoint: .bottom)
                     }
                 }
-                .frame(width: 140)
-                .offset(x: 40)
+                .frame(width: reduceTransparency ? 140 : 100)
+                .offset(x: reduceTransparency ? 40 : 20)
                 .padding(.vertical, -24)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -182,6 +183,7 @@ struct TodayActivityActionRail: View {
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
                 }
+                .shadow(color: OutboundPalette.background.opacity(0.9), radius: 2)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
             }
