@@ -117,6 +117,16 @@ Verification: selected review level and risk; changed screen/critical interactio
 
 Infer routine details from the repository; ask only for missing decisions that materially affect the result. Name an exact source/component or inspected screen as the reference, rather than “follow existing UI.” For a genuinely novel screen or flow, make a quick visual sketch or native preview before substantial implementation; use it to resolve hierarchy and interaction choices without adding a routine approval gate. Reuse the simple UI defaults in `docs/design-system.md`. The engineering preflight is a short ownership check, not a new architecture document or permission for unrelated rewrites. Select only applicable edge cases.
 
+### Bounded visual polish
+
+For UX work: **brief/sketch → implement → inspect actual screenshots → bounded polish → verify and independently review**.
+
+- Use a quick visual inspection for copy or small UI changes; give novel screens and controls a closer pass. Inspect rendered screenshots rather than relying on source or capture alone.
+- Check hierarchy, spacing, alignment, typography, visual weight and consistency with nearby controls. Include relevant narrow-width and large-text states.
+- Make one deliberate presentation pass within the agreed design. Repeat only to correct a concrete issue revealed by inspection or review; avoid open-ended aesthetic iteration.
+- Presentation refinements within the agreed design are authorized. Confirm changes to behavior, navigation, or scope before implementing them.
+- Verify the polished screen and send its exact revision and evidence to the independent reviewer. Prior evidence remains useful for unchanged behavior; it does not prove the new layout.
+
 Keep follow-ups for the same outcome in the same chat. Start a fresh chat when the objective changes.
 
 ## Verification and Handoff
@@ -131,3 +141,9 @@ Keep follow-ups for the same outcome in the same chat. Start a fresh chat when t
 ## Workflow evaluation
 
 The previous unfilled three-feature trial is superseded by the prospective matched-pair protocol in [agent-workflow-evaluation.md](agent-workflow-evaluation.md). Keep records in existing task handoffs; do not create extra feature work or repeat implementations just to fill the pilot. No feature results have been recorded.
+
+Historical observation below predates pilot registration and is not a pilot result or evidence of savings.
+
+| Feature / task record | Elapsed time | Correction rounds | Subsequently reported defects |
+| --- | --- | --- | --- |
+| Today expandable action rail (2026-12-02) | ≈40 min combined worktree execution; coordinator planning excluded | 5 corrective rounds and 1 requested polish pass; 3 additional rendering diagnostics were withdrawn after PNG pixel verification disproved apparent glyph loss | None subsequently reported yet; the confirmed issues were found during implementation/QA |

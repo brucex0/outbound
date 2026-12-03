@@ -28,6 +28,7 @@ When user ask questions or brain storm, always answer in concise bullet points
 - Before implementation, put a tiny design/engineering brief in the existing task handoff, using `docs/agent-workflow.md`. Infer routine details without a user approval gate; sketch genuinely novel screens/flows before substantial implementation.
 - After one unsuccessful correction cycle, reassess the cause. When handing work to another tool, provide the diff, failure, attempted fix, and remaining uncertainty instead of replaying the whole conversation.
 - Always review the scoped diff and perform the required verification. Reserve an additional model review for consequential changes or unresolved concerns.
+- For UX work, follow brief/sketch → implement → inspect actual screenshots → one bounded polish pass → verification and independent review. Use a quick inspection for copy or small UI changes and a closer pass for novel UI. Check hierarchy, spacing, alignment, typography, visual weight, nearby consistency, and relevant narrow/large-text states. Presentation refinements within the agreed design are authorized; confirm behavior, navigation, or scope changes. Repeat polish only for concrete issues. The independent reviewer receives the exact polished revision.
 - Read `docs/agent-workflow.md` when choosing a tool or reasoning preset, preparing a handoff, or defining a task brief.
 
 ## Automatic Model Routing
