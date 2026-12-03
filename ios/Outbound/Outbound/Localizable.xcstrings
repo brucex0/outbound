@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "today.action_rail.expanded": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Expanded"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已展开"}}}},
+    "today.action_rail.collapsed": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Collapsed"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已收起"}}}},
     "indoor.edits.options": {"comment": "Indoor workout details menu. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Edit workout details"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "编辑运动详情"}}}},
     "indoor.edits.manual": {"comment": "Indoor workout details menu. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Edit manually"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "手动编辑"}}}},
     "indoor.edits.cancel": {"comment": "Indoor workout detail editing. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Cancel workout detail edits"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "取消编辑运动详情"}}}},

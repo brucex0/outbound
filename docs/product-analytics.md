@@ -648,3 +648,5 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 - Inline voice replies use peer-only authorization and explicit completed item IDs. Completion is separate from played/heard and emits no message/peer IDs or content; the categorical sent/failed result remains the application signal. Playback settings are removed; the master Voice configuration event is unchanged.
 
 - Manual indoor elevation confirmation additionally reuses `feature_exposed` with fixed `feature=indoor_elevation_manual`, `result=applied` only when canonical elevation changes. No exact elevation, units, activity/account identifiers or entered text are emitted; no-op Done and Cancel emit no elevation application event.
+
+- iOS Today action rail reuses `feature_exposed` with fixed `feature=today_action_rail` and bounded `result=expanded|collapsed|outside|left_today|run_started|background|photo|group_run`. Existing photo/group events retain their semantics. No run count, account/session identifier, photo contents or metadata enter analytics.

@@ -19,6 +19,12 @@ final class ActivityFlowStore: ObservableObject {
     static let shared = ActivityFlowStore()
     private(set) var coordinator: ActivityFlowCoordinator?
     @Published private(set) var launch: ActivityFlowLaunch?
+    let actionRailHints = TodayActionRailHintStore()
+    var shouldShowActionRailLabels: Bool { actionRailHints.shouldShowLabels(accountID: AuthStore.currentUserId) }
+    func recordActionRailRunStarted() {
+        actionRailHints.recordRunStarted(accountID: AuthStore.currentUserId)
+        objectWillChange.send()
+    }
     private var coordinatorObservation: AnyCancellable?
     private var pendingImmediateStartID: UUID?
     private var launchAccountContext = ActivityAccountBoundary.current

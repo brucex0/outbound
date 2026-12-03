@@ -645,6 +645,9 @@ extension ActivityFlowCoordinator {
             aiCoach: self.isAICoachEnabled
         )
         self.sessionController.beginRecording()
+        if (self.activeIntent?.resolvedActivityType ?? .running) == .running {
+            self.owner.recordActionRailRunStarted()
+        }
         if let eventID = self.activeIntent?.activityEvent?.id {
             ActivityEventParticipationSync.shared.enqueueStart(eventID: eventID)
             Task { await ActivityEventParticipationSync.shared.flush() }

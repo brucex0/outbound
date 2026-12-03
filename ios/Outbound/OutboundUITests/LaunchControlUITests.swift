@@ -178,6 +178,114 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertTrue(app.buttons["today.overflow"].waitForExistence(timeout: 5))
     }
 
+    @MainActor
+    func testTodayActionRailToggleOutsidePhotoAndRestart() {
+        let app = launchControls()
+        let toggle = app.buttons["today.overflow"]
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertTrue(app.buttons["today.conditions"].isHittable)
+        XCTAssertTrue(app.buttons["today.inbox"].isHittable)
+        toggle.tap()
+        let photo = app.buttons["today.action_rail.photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        XCTAssertTrue(photo.isHittable)
+        XCTAssertTrue(app.buttons["today.action_rail.group"].isHittable)
+        let initialPhotoFrame = photo.frame
+        capture(app, "Today rail expanded with left labels")
+        Thread.sleep(forTimeInterval: 3.2)
+        XCTAssertTrue(photo.isHittable)
+        XCTAssertEqual(photo.frame, initialPhotoFrame, "Hiding hints must not move the icon actions")
+        capture(app, "Today rail icons after hint timeout")
+        let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screen.name = "Today rail timeout full screen"
+        screen.lifetime = .keepAlways
+        add(screen)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.3)).tap()
+        XCTAssertTrue(photo.waitForNonExistence(timeout: 3))
+        toggle.tap(); toggle.tap()
+        XCTAssertTrue(photo.waitForNonExistence(timeout: 3))
+        toggle.tap(); photo.tap()
+        XCTAssertTrue(app.buttons["activity.photo.close"].waitForExistence(timeout: 5))
+        app.buttons["activity.photo.close"].tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertFalse(photo.exists)
+        app.terminate(); app.launch()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, "Collapsed")
+        toggle.tap()
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        capture(app, "Today rail restored after restart")
+        app.buttons["today.action_rail.group"].tap()
+        XCTAssertTrue(app.navigationBars["Run together now"].waitForExistence(timeout: 5))
+        capture(app, "Rail group action opens existing setup")
+        app.navigationBars["Run together now"].buttons["Done"].tap()
+        XCTAssertFalse(photo.exists)
+    }
+
+    @MainActor
+    func testTodayActionRailPhotoCapturePreviewRetakeRemove() {
+        let app = launchControls()
+        app.terminate()
+        app.launchArguments.append("-OutboundUITestPhotoEditing")
+        app.launch()
+        let toggle = app.buttons["today.overflow"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        toggle.tap(); app.buttons["today.action_rail.photo"].tap()
+        XCTAssertTrue(app.buttons["Take photo"].waitForExistence(timeout: 5))
+        app.buttons["Take photo"].tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        let photo = app.buttons["today.action_rail.photo"]
+        XCTAssertEqual(photo.label, "View photo")
+        XCTAssertEqual(photo.value as? String, "Photo added")
+        capture(app, "Retained photo thumbnail in rail")
+        photo.tap()
+        XCTAssertTrue(app.navigationBars["Activity photo"].waitForExistence(timeout: 5))
+        capture(app, "Retained pre-activity preview")
+        app.buttons["Retake"].tap()
+        XCTAssertTrue(app.buttons["Take photo"].waitForExistence(timeout: 5))
+        app.buttons["Take photo"].tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap(); photo.tap()
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5))
+        app.buttons["Remove"].tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertEqual(photo.label, "Take photo")
+        capture(app, "Removed photo restores camera icon")
+    }
+
+    @MainActor
+    func testTodayActionRailReduceTransparency() throws {
+        let app = launchControls()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        let accessibility = settings.cells["Accessibility"]
+        for _ in 0..<6 where !accessibility.isHittable { settings.swipeUp() }
+        guard accessibility.exists else {
+            throw XCTSkip("Simulator Settings exposes no Accessibility entry; system transparency fallback check was not performed")
+        }
+        XCTAssertTrue(accessibility.isHittable)
+        accessibility.tap()
+        settings.cells["Display & Text Size"].tap()
+        let reduceTransparency = settings.switches["Reduce Transparency"]
+        for _ in 0..<4 where !reduceTransparency.isHittable { settings.swipeUp() }
+        XCTAssertTrue(reduceTransparency.isHittable)
+        let original = reduceTransparency.value as? String
+        if original != "1" { reduceTransparency.tap() }
+        XCTAssertEqual(reduceTransparency.value as? String, "1")
+        capture(settings, "System Reduce Transparency enabled")
+        app.activate()
+        app.buttons["today.overflow"].tap()
+        XCTAssertTrue(app.buttons["today.action_rail.photo"].waitForExistence(timeout: 5))
+        capture(app, "Opaque action rail under Reduce Transparency")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.3)).tap()
+        settings.activate()
+        if original != "1" { reduceTransparency.tap() }
+        settings.terminate()
+        app.activate()
+    }
+
     @MainActor private func launchControls() -> XCUIApplication {
         let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
         let app = launchFixtureApp(extraArguments: tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }

@@ -942,7 +942,7 @@ struct SimplifiedAppShell: View {
 
 }
 
-enum ActivityOverflowAction {
+enum ActivityOverflowAction: Equatable {
     case photo
     case route
     case groupRun
@@ -997,6 +997,8 @@ private struct SimplifiedTodayView: View {
     let showsActivityOverflowMenu: Bool
     let onStartRun: (SessionIntent?) -> Void
     @EnvironmentObject private var launchLocationManager: LocationManager
+    @State private var isActionRailExpanded = false
+    @State private var actionRailToggleFrame = CGRect.zero
     @State private var showsStretch = false
     @State private var workoutChangePresentation: TodayWorkoutEditPresentation?
     @State private var showsPlannedWorkoutDetails = false
@@ -1063,6 +1065,30 @@ private struct SimplifiedTodayView: View {
                     .padding(.bottom, isActivityFullscreenVisible ? 0 : FixedTabBarLayout.embeddedSetupBottomInset)
                     .zIndex(isActivityFullscreenVisible ? 10 : 0)
             }
+            .overlay {
+                if isActionRailExpanded, isSelected, activitySessionState == .idle {
+                    GeometryReader { geometry in
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { collapseActionRail(result: "outside") }
+                            .accessibilityHidden(true)
+                        TodayActivityActionRail(photo: preActivityPhoto,
+                            showsDiscoveryLabels: activityFlowStore.shouldShowActionRailLabels,
+                            availableLabelWidth: min(260, max(166, geometry.size.width - 100)),
+                            onAction: performActivityOverflowAction)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                            .padding(.trailing, max(0, geometry.frame(in: .global).maxX - actionRailToggleFrame.maxX - 8))
+                            .padding(.top, max(0, actionRailToggleFrame.maxY - geometry.frame(in: .global).minY + 8))
+                    }
+                    .zIndex(20)
+                }
+            }
+            .onChange(of: isSelected) { _, selected in
+                if !selected { collapseActionRail(result: "left_today") }
+            }
+            .onChange(of: activitySessionState) { _, state in
+                if state != .idle { collapseActionRail(result: "run_started") }
+            }
+            .onDisappear { isActionRailExpanded = false }
             .onPreferenceChange(MapAttributionOcclusionHeightPreferenceKey.self) { height in
                 mapAttributionBottomInset = height
             }
@@ -1087,8 +1113,8 @@ private struct SimplifiedTodayView: View {
                     }
                 }
                 ToolbarItem(placement: todayControlsPlacement) {
-                    // iOS 27 must keep this custom item out of synthesized overflow:
-                    // its UIKit-owned menu cannot be represented by native rows.
+                    // Keep weather, notifications and the rail toggle visible together;
+                    // synthesized toolbar overflow must not hide these controls.
                     HStack(spacing: OutboundSpacing.compact) {
                         GlobalConditionsButton(usesCompactLabel: true)
                             .accessibilityIdentifier("today.conditions")
@@ -1142,6 +1168,7 @@ private struct SimplifiedTodayView: View {
                 customizedRunIntent = nil
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase != .active { collapseActionRail(result: "background") }
                 if phase == .active {
                     Task { await socialStore.refresh() }
                     refreshCurrentDayIfNeeded()
@@ -1295,39 +1322,30 @@ private struct SimplifiedTodayView: View {
     }
 
     private var activityOverflowMenu: some View {
-        StableActivityMenu(photo: preActivityPhoto, hasRoute: preActivityRoute != nil,
-                           accessibilityValue: activityOverflowAccessibilityValue,
-                           onAction: performActivityOverflowAction)
-        .startupUIStabilityDiagnostics("today_overflow")
-        .coordinatedTooltip(
-            .activityOverflow,
-            isEligible: isSelected && showsActivityOverflowMenu && activitySessionState == .idle,
-            text: String(localized: "record.photo.discovery.tip", defaultValue: "Tap for photos"),
-            arrowEdge: .top
-        )
+        TodayActivityRailToggle(isExpanded: isActionRailExpanded, onToggle: {
+            isActionRailExpanded.toggle()
+            trackActionRail(result: isActionRailExpanded ? "expanded" : "collapsed")
+        }, onFrameChange: { actionRailToggleFrame = $0 })
     }
 
-    private var activityOverflowAccessibilityValue: String {
-        preActivityPhoto != nil
-            ? String(localized: "record.photo.added", defaultValue: "Photo added")
-            : String(localized: "common.none", defaultValue: "None")
+    private func collapseActionRail(result: String) {
+        guard isActionRailExpanded else { return }
+        isActionRailExpanded = false
+        trackActionRail(result: result)
+    }
+
+    private func trackActionRail(result: String) {
+        Task {
+            await analyticsManager?.track(.init(.featureExposed, properties: [
+                .feature: .string("today_action_rail"), .result: .string(result)
+            ]))
+        }
     }
 
     private func performActivityOverflowAction(_ action: ActivityOverflowAction) {
-        let waitsForTipDismissal = tooltipCoordinator.isPresented(.activityOverflow)
-        tooltipCoordinator.dismiss(.activityOverflow, outcome: "opened")
-        guard waitsForTipDismissal else {
-            executeActivityOverflowAction(action)
-            return
-        }
-        Task { @MainActor in
-            do {
-                try await Task.sleep(for: .milliseconds(250))
-            } catch {
-                return
-            }
-            executeActivityOverflowAction(action)
-        }
+        collapseActionRail(result: action == .photo ? "photo" : "group_run")
+        guard isSelected, showsActivityOverflowMenu, activitySessionState == .idle else { return }
+        executeActivityOverflowAction(action)
     }
 
     private func executeActivityOverflowAction(_ action: ActivityOverflowAction) {
