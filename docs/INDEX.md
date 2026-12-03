@@ -6,7 +6,8 @@ Read this after `AGENTS.md`. Open only the route needed for the current task.
 
 | Task | Open |
 | --- | --- |
-| Coding workflow, model routing, tiny design/engineering brief, handoffs, three-feature trial | `docs/agent-workflow.md` |
+| Coding workflow, scoped specialist setup/routing, tiny design/engineering brief, handoffs | `docs/agent-workflow.md` |
+| Prospective scoped-specialist pilot: matched tasks, speed/usage/quality scorecard, decision rule | `docs/agent-workflow-evaluation.md` |
 | Required parallel independent UX review, focused/deep scope, evidence, reviewer setup | `docs/ux-qa.md` |
 | Current product flow and terminology | `docs/product-overview.md` |
 | iOS source layout, recording, camera, persistence, guide | `docs/ios-architecture.md` |

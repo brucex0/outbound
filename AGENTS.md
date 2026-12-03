@@ -32,13 +32,13 @@ When user ask questions or brain storm, always answer in concise bullet points
 
 ## Automatic Model Routing
 
-- For substantive repository tasks, the root coordinator starts with GPT-6.1 Sol (`gpt-6.1-sol`) at Medium reasoning for analysis and planning, then writes a clear worker brief with the outcome, acceptance criteria, affected scope, behavior to preserve, and permitted verification. The coordinator owns planning and review; one worker owns execution in the task worktree.
+- For substantive repository tasks, the root coordinator starts with GPT-6.1 Sol (`gpt-6.1-sol`) at Medium reasoning for analysis and planning, then writes a clear worker brief with the outcome, acceptance criteria, affected scope, behavior to preserve, and permitted verification. The coordinator owns planning, contracts, integration, and the end-to-end result; one worker owns execution in the task worktree by default. After interface and UX agreement, independent meaningful platform chunks may use separate scoped specialists in separate worktrees. Assign shared contracts/resources to one owner; do not parallelize coupled edits or duplicate discovery/runtime work.
 - Start every execution worker with GPT-6.1 Sol (`gpt-6.1-sol`) at Medium reasoning, including ambiguous or consequential tasks. Never start automatically with GPT-6.0 Sol, Luna, or High reasoning.
 - Use High reasoning only when explicitly requested or when the worker uncovers concrete complexity that warrants escalation or has an unsuccessful correction cycle. The worker then stops editing and gives the coordinator a compact handoff describing the evidence, current diff, attempted correction, verification, and remaining uncertainty. The coordinator may assign a GPT-6.1 Sol (`gpt-6.1-sol`) worker at High reasoning to continue in the same worktree after the initial worker relinquishes ownership.
 - Keep brief conversational answers in the main chat; do not spawn workers just to acknowledge or classify a request.
 - Higher-priority runtime restrictions and explicit user instructions take precedence. If model-specific delegation is unavailable, state that limitation; do not claim the model switched.
 - Keep one editing owner per worktree. The coordinator must not edit while a worker owns execution. Workers must not recursively delegate for model routing.
-- The desktop selector remains the coordinator's model, and coordination consumes tokens. See `docs/agent-workflow.md` for desktop setup and the automatic CLI launcher.
+- The desktop selector remains the coordinator's model, and coordination consumes tokens. See `docs/agent-workflow.md` for specialist installation/routing, capacity scheduling, desktop setup, and the automatic CLI launcher; `docs/agent-workflow-evaluation.md` defines the prospective speed/usage pilot.
 
 ## Mandatory Parallel UX QA
 

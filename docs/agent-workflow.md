@@ -47,6 +47,28 @@ Independent UX QA is a required parallel task, not a merge/completion gate: disp
 
 Use a fresh-context reviewer with explicit model/effort, as described in `docs/ux-qa.md`; a full-history fork can inherit the coordinator's settings. Confirm the actual session settings before accepting the review.
 
+### Platform-scoped specialists
+
+One execution worker remains the default. For a scoped task, select `plainstride_backend`, `plainstride_android`, or `plainstride_ios`; multi-platform work merits multiple specialists only when meaningful chunks are independent after interface/UX agreement. Profiles narrow instructions and discovery, not filesystem permissions. The coordinator owns the end-to-end result, API/shared resource decisions, integration order, and final verification. Assign each shared contract/resource to exactly one owner; dependent clients receive its agreed contract before editing.
+
+Tracked definitions live in `config/codex/agents/`. Install all four profiles, including independent UX QA, with Python 3.11+:
+
+```sh
+python3 scripts/install-plainstride-agents.py --destination /tmp/plainstride-agents-preview
+python3 scripts/install-plainstride-agents.py
+```
+
+The installer validates all inputs and existing targets before writing; identical files are unchanged and differing definitions require review plus explicit `--force`. It does not edit root model settings. The existing UX-only installer remains available. Start a fresh Codex session to discover roles. Roles specify Sol/Medium; service tier follows the root, so confirm Standard there. Installation alone does not demonstrate runtime discovery.
+
+In an already-running session without the new roles, use a configured Sol/Medium worker with fresh context (`fork_turns="none"`), explicit model/effort, the selected profile's exact instructions, and a compact task handoff. Report this fallback and actual settings rather than claiming a named role was available or the coordinator model switched. If the required model/delegation is unavailable, report the limitation.
+
+- Give each specialist one worktree and explicit files/responsibility, base, outcome, acceptance criteria, preserved behavior, shared contract owner, and permitted checks. Workers do not recursively delegate. The lead does not edit in owned worktrees.
+- Use compact results with exact revisions/diffs, selected verification/evidence, corrections, and unresolved issues. Integrate in dependency order; preserve platform-scoped commits and the existing squash/cleanup policy. Do not replay broad discovery for each worker.
+- Reserve capacity for independent UX QA as workers finish. At a four-agent limit, a lead plus three specialists fills capacity: dispatch required QA as a slot becomes free against a stable exact diff, alongside remaining verification/integration. Do not exceed capacity or treat waiting for a slot as a QA pass. QA remains required and nonblocking under the policy above.
+- Coordinate one runtime evidence owner per affected flow. Reviewer inspection stays independent; adequate exact-revision evidence can be reused. Required checks and honest pending/unchecked status stay the same for one worker and multiple specialists.
+
+Use [the prospective pilot](agent-workflow-evaluation.md) to evaluate this routing before making it the default for broader work. Setup is not evidence of a speed or cost improvement.
+
 ### Desktop
 
 1. Open this repository in the app and start a new chat so the updated project instructions load.
@@ -106,11 +128,6 @@ Keep follow-ups for the same outcome in the same chat. Start a fresh chat when t
 - Use an additional strong-model review for consequential changes or unresolved concerns. Do not repeat completed verification without a new change, failure, or concern.
 - A handoff includes branch/worktree, outcome, changed files or diff, decisions, verification results, review status/limits, and any unresolved issue. Omit full conversation history and redundant logs.
 
-## Next-three-features trial
+## Workflow evaluation
 
-Use this workflow for the next three real features, then assess whether earlier design/ownership choices reduced rework without making QA broad or slow. Add one short row per feature below (or link its existing task record): elapsed task time, correction rounds after the first implementation, and subsequently reported defects. Update defects only when actually reported; no result is assumed, and no automation or permanent reporting process is required.
-
-| Feature / task record | Elapsed time | Correction rounds | Subsequently reported defects |
-| --- | --- | --- | --- |
-
-No trial features have been recorded yet.
+The previous unfilled three-feature trial is superseded by the prospective matched-pair protocol in [agent-workflow-evaluation.md](agent-workflow-evaluation.md). Keep records in existing task handoffs; do not create extra feature work or repeat implementations just to fill the pilot. No feature results have been recorded.
