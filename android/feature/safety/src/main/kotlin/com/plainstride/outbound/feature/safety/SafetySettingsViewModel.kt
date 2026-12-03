@@ -257,6 +257,12 @@ import java.time.Instant
   return !candidateInstant.isBefore(currentInstant)
  }
  fun sendVoiceCheer(audioBase64:String,durationMs:Int)=viewModelScope.launch{val id=mutableFollower.value?.id?:return@launch;mutableFollowerMessage.value=null;liveShare.sendVoiceCheer(id,audioBase64,durationMs).onSuccess{mutableFollowerMessage.value="sent"}.onFailure{mutableFollowerMessage.value="send_failed"}}
+ fun trackEndGroupConfirmationOpened() {
+  analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent("feature_exposed",mapOf(
+   com.plainstride.outbound.core.analytics.AnalyticsProperty.Feature to "run_together_end_confirmation",
+   com.plainstride.outbound.core.analytics.AnalyticsProperty.Result to "opened",
+  )))
+ }
  fun leaveGroup()=viewModelScope.launch {
   val event=liveShare.eventRoom.value;val run=liveShare.group.value
   val result=if(event?.capabilities?.canClose==true&&event.capabilities.directInvite||run?.capabilities?.canClose==true&&run.capabilities.directInvite)liveShare.closeEventRoom()

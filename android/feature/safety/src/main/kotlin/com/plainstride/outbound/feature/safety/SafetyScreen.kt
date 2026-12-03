@@ -169,8 +169,34 @@ fun TrustedContactsSettingsScreen(
     }
 }
 
-@Composable fun SafetySettingsScreen(contacts:List<TrustedContact>, permission:NotificationPermissionState,onRequestPermission:()->Unit,onOpenSettings:()->Unit,onAdd:()->Unit,onRemove:(TrustedContact)->Unit,onArm:()->Unit,activeShare:LiveShare?,groupRun:GroupRun?,eventRoom:com.plainstride.outbound.feature.social.SocialEvent?=null,eventInvitation:String?=null,onShareRoomMap:()->Unit={},onShare:(String)->Unit,onCreateGroup:()->Unit,onJoinGroup:(String)->Unit,onLeaveGroup:()->Unit){
+@Composable fun SafetySettingsScreen(contacts:List<TrustedContact>, permission:NotificationPermissionState,onRequestPermission:()->Unit,onOpenSettings:()->Unit,onAdd:()->Unit,onRemove:(TrustedContact)->Unit,onArm:()->Unit,activeShare:LiveShare?,groupRun:GroupRun?,eventRoom:com.plainstride.outbound.feature.social.SocialEvent?=null,eventInvitation:String?=null,onShareRoomMap:()->Unit={},onShare:(String)->Unit,onCreateGroup:()->Unit,onJoinGroup:(String)->Unit,onLeaveGroup:()->Unit,onEndGroupConfirmationOpened:()->Unit={}){
  var invite by rememberSaveable { mutableStateOf("") }
+ var pendingEndEventId by remember { mutableStateOf<String?>(null) }
+ val closeableEventId = eventRoom?.takeIf { it.isRoomOpen && it.capabilities.canClose && it.capabilities.directInvite }?.id
+  ?: groupRun?.takeIf { it.eventClosedAt == null && it.capabilities.canClose && it.capabilities.directInvite }?.activityEventId
+ val onManageGroup: () -> Unit = {
+  if (closeableEventId != null) {
+   pendingEndEventId = closeableEventId
+   onEndGroupConfirmationOpened()
+  } else onLeaveGroup()
+ }
+ if (pendingEndEventId != null) {
+  AlertDialog(
+   onDismissRequest = { pendingEndEventId = null },
+   title = { Text(stringResource(R.string.run_together_end_confirmation_title)) },
+   text = { Text(stringResource(R.string.run_together_end_confirmation_message)) },
+   confirmButton = {
+    TextButton(onClick = {
+     val confirmedEventId = pendingEndEventId
+     pendingEndEventId = null
+     if (confirmedEventId != null && confirmedEventId == closeableEventId) onLeaveGroup()
+    }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+     Text(stringResource(R.string.run_together_end))
+    }
+   },
+   dismissButton = { TextButton(onClick = { pendingEndEventId = null }) { Text(stringResource(R.string.cheer_picker_cancel)) } },
+  )
+ }
  LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
   item{Text(stringResource(R.string.safety_title),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)}
   item{Text(stringResource(R.string.safety_explanation))}
@@ -190,7 +216,7 @@ fun TrustedContactsSettingsScreen(
      Button({onShare(url)}){Text(stringResource(R.string.run_together_share_link))}
     }
     OutlinedButton(onShareRoomMap){Text(stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_share_location))}
-    OutlinedButton(onLeaveGroup){Text(stringResource(if(eventRoom.capabilities.canClose)R.string.run_together_end else R.string.safety_group_leave))}
+    OutlinedButton(onManageGroup){Text(stringResource(if(eventRoom.capabilities.canClose&&eventRoom.capabilities.directInvite)R.string.run_together_end else R.string.safety_group_leave))}
    }
   }
   if((groupRun==null && eventRoom==null) || eventRoom?.isRoomOpen==false || groupRun?.eventClosedAt!=null || groupRun?.capabilities?.mapJoin==false){item{Text(stringResource(R.string.run_together_consent));OutlinedTextField(invite,{invite=it},Modifier.fillMaxWidth(),label={Text(stringResource(R.string.safety_group_invite))});Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(onCreateGroup,Modifier.weight(1f)){Text(stringResource(R.string.run_together_title))};OutlinedButton({onJoinGroup(invite)},Modifier.weight(1f),enabled=invite.isNotBlank()){Text(stringResource(R.string.run_together_join_and_share))}}}} else if(groupRun!=null) {
@@ -211,7 +237,7 @@ fun TrustedContactsSettingsScreen(
    } else {
    items(groupRun.participants,key=GroupRunParticipant::id){participant->ListItem(headlineContent={Text(participant.displayName)},supportingContent={Text(stringResource(R.string.safety_group_progress,participant.lastActivitySnapshot?.distanceM?.div(1000.0)?:0.0))},leadingContent={Icon(Icons.Outlined.Groups,null)})}
    }
-   item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){groupRun.inviteURL?.let{url->OutlinedButton({onShare(url)},Modifier.weight(1f)){Text(stringResource(R.string.safety_share_link))}};Button(onLeaveGroup,Modifier.weight(1f)){Text(stringResource(if(groupRun.capabilities.canClose&&groupRun.capabilities.directInvite)R.string.run_together_end else R.string.safety_group_leave))}}}
+   item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){groupRun.inviteURL?.let{url->OutlinedButton({onShare(url)},Modifier.weight(1f)){Text(stringResource(R.string.safety_share_link))}};Button(onManageGroup,Modifier.weight(1f)){Text(stringResource(if(groupRun.capabilities.canClose&&groupRun.capabilities.directInvite)R.string.run_together_end else R.string.safety_group_leave))}}}
   }
   item{Text(stringResource(R.string.safety_disclaimer),style=MaterialTheme.typography.bodySmall)}
  }

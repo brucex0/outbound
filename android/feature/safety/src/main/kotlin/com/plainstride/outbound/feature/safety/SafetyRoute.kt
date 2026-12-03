@@ -95,6 +95,7 @@ fun SafetyRoute(
         onCreateGroup = { viewModel.createGroup(context.getString(R.string.run_together_title)) },
         onJoinGroup = viewModel::joinGroup,
         onLeaveGroup = viewModel::leaveGroup,
+        onEndGroupConfirmationOpened = viewModel::trackEndGroupConfirmationOpened,
     )
 }
 

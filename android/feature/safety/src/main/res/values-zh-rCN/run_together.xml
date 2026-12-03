@@ -7,7 +7,7 @@
     <string name="run_together_chip_hint">打开跑步等候区和邀请选项</string>
     <string name="run_together_consent">加入后，记录运动期间会向本次跑步的参与者共享你的实时位置。你可以随时停止共享。</string>
     <string name="run_together_decline">拒绝</string>
-    <string name="run_together_end">结束所有人的实时地图</string>
+    <string name="run_together_end">结束群组跑步</string>
     <string name="run_together_error">暂时无法共享跑步，请重试。</string>
     <string name="run_together_finished">已完成</string>
     <string name="run_together_invalid_code">这不是 Plainstride 跑步邀请。</string>
@@ -40,4 +40,6 @@
     <string name="run_together_sharing">正在共享</string>
     <string name="run_together_title">现在一起跑</string>
     <string name="run_together_waiting_location">已加入 · 等待位置</string>
+    <string name="run_together_end_confirmation_title">结束群组跑步？</string>
+    <string name="run_together_end_confirmation_message">这将关闭房间，并停止所有人的位置共享。每个人的运动记录都会继续，跑友们可以各自结束并保存自己的运动。</string>
 </resources>

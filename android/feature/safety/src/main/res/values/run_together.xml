@@ -7,7 +7,7 @@
     <string name="run_together_chip_hint">Opens the run lobby and invitations</string>
     <string name="run_together_consent">Joining shares your live location with this run’s participants while you record. You can stop sharing at any time.</string>
     <string name="run_together_decline">Decline</string>
-    <string name="run_together_end">End live map for everyone</string>
+    <string name="run_together_end">End group run</string>
     <string name="run_together_error">Group sharing is unavailable. Please try again.</string>
     <string name="run_together_finished">Finished</string>
     <string name="run_together_invalid_code">This isn’t a Plainstride run invitation.</string>
@@ -40,4 +40,6 @@
     <string name="run_together_sharing">Sharing</string>
     <string name="run_together_title">Run together now</string>
     <string name="run_together_waiting_location">Joined · waiting for location</string>
+    <string name="run_together_end_confirmation_title">End group run?</string>
+    <string name="run_together_end_confirmation_message">This closes the room and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout.</string>
 </resources>
