@@ -2,7 +2,7 @@
 
 This is a personal project.
 
-Do not run the test suite unless the user explicitly asks. A build-only compile check is acceptable when needed to validate code changes.
+Focused regression tests for changed business/state logic and named, bounded UI checks are permitted by default. Run the full test suite only when the user explicitly asks. Do not add tests that mirror trivial styling or copy changes; build-only compile checks remain acceptable when appropriate.
 
 When user ask questions or brain storm, always answer in concise bullet points
 
@@ -18,14 +18,14 @@ When user ask questions or brain storm, always answer in concise bullet points
 - Keep UI responsive: move blocking I/O and expensive computation off the UI thread, publish UI state on the platform's required executor, and scope asynchronous work to its lifecycle. Cancel obsolete work and prevent stale responses from overwriting newer state.
 - Model loading, empty, content, and failure states explicitly where applicable. Preserve useful content during refresh, prevent duplicate submissions, and give optimistic updates a defined rollback or reconciliation path. Follow the UI Feedback and Error Diagnostics policies below.
 - Make layouts adapt to supported screen sizes, text scaling, safe areas, keyboard changes, and accessibility needs. Prefer platform layout and observation mechanisms over fixed dimensions, timing hacks, and forced view recreation.
-- Keep contracts explicit with meaningful names, strong types, validated boundary inputs, and documented invariants. Favor deterministic domain functions and replaceable external adapters so behavior can be verified independently; follow the existing restriction on running tests.
+- Keep contracts explicit with meaningful names, strong types, validated boundary inputs, and documented invariants. Favor deterministic domain functions and replaceable external adapters so behavior can be verified independently; follow the focused/full-suite verification policy above.
 - Use the simplest design that meets current requirements. Apply these practices within the requested scope and existing feature contracts; do not use architectural guidance as a reason for unrelated rewrites or behavior changes.
 
 ## Efficient Execution
 
 - Use one editing owner per worktree. Keep each task focused on one coherent outcome.
 - Search with `rg` first, batch independent reads, and keep command output bounded. Load only the relevant docs and source sections; summarize long diagnostics instead of repeatedly loading full logs.
-- For straightforward changes, implement directly with a brief plan. For ambiguous or consequential changes, establish acceptance criteria and behavior to preserve before editing.
+- Before implementation, put a tiny design/engineering brief in the existing task handoff, using `docs/agent-workflow.md`. Infer routine details without a user approval gate; sketch genuinely novel screens/flows before substantial implementation.
 - After one unsuccessful correction cycle, reassess the cause. When handing work to another tool, provide the diff, failure, attempted fix, and remaining uncertainty instead of replaying the whole conversation.
 - Always review the scoped diff and perform the required verification. Reserve an additional model review for consequential changes or unresolved concerns.
 - Read `docs/agent-workflow.md` when choosing a tool or reasoning preset, preparing a handoff, or defining a task brief.
@@ -42,27 +42,25 @@ When user ask questions or brain storm, always answer in concise bullet points
 
 ## Mandatory Parallel UX QA
 
-- Every UX change requires an independent `plainstride_ux_qa` review. Dispatch it after implementation against a stable exact revision, in parallel with basic verification, device installation, and merge/completion. UX scope includes visual layout and components, user-facing strings and localization, interaction/navigation/forms/keyboard, accessibility, themes/shared components, and user-visible behavior including backend-driven states.
-- The reviewer must use the tracked contract in `docs/ux-qa.md`, inspect the exact revision and diff, and return its required `Pass`, `Issues found`, or `Incomplete` report. Review is required but is not a merge/completion gate: pending review, missing evidence, `Incomplete`, and findings do not require waiting or a waiver. Basic build/diff verification and applicable device-installation obligations still apply.
-- Report the review's status and unchecked behavior honestly, including when it is pending. Address actionable findings promptly in the current task when practical or a clearly identified follow-up task; re-review affected fixes. Never claim `Pass` while findings or applicable evidence remain unresolved.
-- The dedicated reviewer uses GPT-6.1 Sol at Medium reasoning. This independent reviewer follows the same default model and reasoning as implementation workers. If the named agent is not exposed, the coordinator may use a configured Sol/Medium reviewer with the same contract and report that fallback. If the model or delegation is unavailable, report the review limitation and leave review outstanding; do not silently substitute another model or claim independent review. This limitation does not block merge/completion.
-- Spawn the reviewer with fresh context (`fork_turns="none"`), explicit `model="gpt-6.1-sol"` and `reasoning_effort="medium"`, and a self-contained handoff. Full-history forks can inherit the coordinator's model/effort; verify the actual reviewer settings instead of assuming the agent name guarantees them.
-- The reviewer does not edit application code, delegate recursively, change production data, or run the full test suite. Targeted UI checks and the design-system checker are permitted. Simulator/emulator runtime checks are opt-in and run only when Bruce explicitly requests them; source review or a build alone cannot establish runtime behavior.
-- See `docs/ux-qa.md` for installation, revision tracking, review evidence, and the check matrix.
+- Every UX change requires an independent `plainstride_ux_qa` review of a stable exact revision/diff. UX includes layout/components, strings/localization, interaction/navigation/forms/keyboard, accessibility, themes, and user-visible behavior including backend-driven states. Use focused review ordinarily; use deep review for new navigation, novel flows, shared components, recording, persistence, consequential behavior, or unresolved risk. `docs/ux-qa.md` owns scope selection, evidence, and reporting.
+- Dispatch review in parallel with basic verification, device installation, and merge/completion. Review is required but not a merge/completion gate: pending review, missing evidence, `Incomplete`, findings, or reviewer unavailability require no wait or waiver. Report status/limits honestly, address actionable findings promptly in this task when practical or an identified follow-up, and independently re-review affected fixes. A `Pass` covers only the selected checks with adequate evidence.
+- The reviewer uses GPT-6.1 Sol at Medium reasoning. Spawn with fresh context (`fork_turns="none"`), explicit `model="gpt-6.1-sol"` and `reasoning_effort="medium"`, and a self-contained handoff; verify actual settings. If the named role is unavailable, use a configured Sol/Medium reviewer with the same contract and report the fallback. If model/delegation is unavailable, report that limitation and leave review outstanding; do not substitute another model or claim independent review.
+- Narrow simulator/emulator inspection of the changed screen and critical interaction is authorized by default, using isolated synthetic/local data and preserving existing user simulator state. Inspect screenshot evidence, not just capture it. Scope relevant failure cases; broaden only when risk calls for it. Coordinate evidence so implementer and reviewer do not duplicate runtime runs. Source review or a build alone cannot establish runtime behavior; state unsupported hardware behavior as unverified.
+- The reviewer does not edit application code, delegate recursively, change production data, or run the full test suite. Targeted UI checks (including a named bounded test) and the design-system checker are permitted. Existing physical-device installation obligations still apply.
 
 ## Scope And Behavior Preservation
 
 - Keep changes within the user's requested scope. Do not bundle unrelated fixes, cleanup, or behavior changes into the task.
 - Refactors and optimizations must preserve existing behavior unless the user explicitly requests a behavior change. Choosing a different implementation does not authorize dropping existing guarantees.
 - Before replacing an API or implementation, identify its implicit guarantees and preserve them in the replacement. For image handling, this includes EXIF orientation, mirroring, aspect ratio, image quality, and metadata handling.
-- Verify behavioral equivalence with representative inputs across affected consumers, including edge cases and cached/uncached paths where relevant. A passing build alone is insufficient evidence for visual or runtime behavior. Continue to honor the restriction on running tests without an explicit request.
+- Verify behavioral equivalence with representative inputs across affected consumers, including edge cases and cached/uncached paths where relevant. A passing build alone is insufficient evidence for visual or runtime behavior. Use focused regression checks where relevant; the full suite still requires an explicit request.
 - Before merging, review the diff for unrelated changes and report any behavioral verification that could not be completed. Do not claim unverified behavior is confirmed.
 - The Pre-Publish Data Policy permits the documented data resets and migrations described below; it does not authorize unrelated changes to current product behavior.
 
 ## Completion And Commits
 
 - For every code change, create and work in a Git worktree under this repository's `worktrees/<task>` directory. Do not use `~/.codex/worktrees`. After basic verification succeeds, squash and merge the worktree branch back into main branch, then remove the worktree and delete its branch.
-- After completing repository changes, run a basic verification appropriate to the affected scope without running the test suite unless the user explicitly requested tests.
+- After completing repository changes, run basic verification appropriate to the affected scope under the focused/full-suite policy above.
 - After finishing iOS code changes, build and install the updated app on Bruce main so Bruce can verify it on his phone. Launch it when practical. If the phone is unavailable, report the specific connection or signing blocker and keep the install as an outstanding step; a compile-only build is not a substitute for installation.
 - If the basic verification succeeds, commit the completed changes before handing the task back to the user.
 - Keep unrelated user files, generated artifacts, temporary directories, and agent metadata out of the commit.

@@ -43,7 +43,7 @@ The routing criteria and worker ownership rules live in `AGENTS.md`. The coordin
 
 Independent UX QA is a required parallel task, not a merge/completion gate: dispatch `plainstride_ux_qa` against a stable exact implementation revision while basic build/diff verification, device installation, and merge proceed. Pending review, missing evidence, `Incomplete`, findings, or reviewer unavailability do not require waiting or a waiver. Report status and unchecked behavior honestly; address actionable findings promptly in the current task when practical or an identified follow-up, and re-review affected fixes. Basic verification and the iOS device-installation obligation still apply.
 
-`plainstride_ux_qa` uses GPT-6.1 Sol at Medium reasoning as documented in `AGENTS.md`. Simulator/emulator runtime checks run only when Bruce explicitly requests them. Follow `docs/ux-qa.md` for setup and the evidence-based review contract. The agent's TOML template is tracked at `config/codex/agents/plainstride-ux-qa.toml`; install it in personal Codex configuration with `scripts/install-plainstride-ux-qa.py` (use `--force` after reviewing a differing installed definition). Start a fresh Codex session to discover it. If it is not exposed, a configured Sol/Medium reviewer can be spawned using the same contract; report the actual model and path. If model/delegation is unavailable, report the review limitation and leave review outstanding. Do not replace this independent reviewer with an implementation worker or self-review.
+`plainstride_ux_qa` uses GPT-6.1 Sol at Medium reasoning as documented in `AGENTS.md`. Focused review is the default; deep review is reserved for higher-risk changes. Narrow simulator/emulator checks are authorized under `AGENTS.md`. Follow `docs/ux-qa.md` for setup and the evidence-based review contract. The agent's TOML template is tracked at `config/codex/agents/plainstride-ux-qa.toml`; install it in personal Codex configuration with `scripts/install-plainstride-ux-qa.py` (use `--force` after reviewing a differing installed definition). Start a fresh Codex session to discover it. If it is not exposed, a configured Sol/Medium reviewer can be spawned using the same contract; report the actual model and path. If model/delegation is unavailable, report the review limitation and leave review outstanding. Do not replace this independent reviewer with an implementation worker or self-review.
 
 Use a fresh-context reviewer with explicit model/effort, as described in `docs/ux-qa.md`; a full-history fork can inherit the coordinator's settings. Confirm the actual session settings before accepting the review.
 
@@ -80,21 +80,37 @@ Official reference: [model-specific subagents](https://learn.chatgpt.com/docs/ag
 
 ## Task Brief
 
+Keep this in the existing worker handoff or task record; routine changes do not need a separate design document.
+
 ```text
-Outcome:
-Affected component and likely files:
+Outcome, affected component/files, acceptance criteria:
 Behavior to preserve:
-Acceptance criteria:
-Permitted verification (no test suite unless explicitly requested):
+UX (if affected): entry -> action -> result; primary action when a next step is needed;
+  exact good existing screen/component reference; relevant loading/error/cancel states.
+Engineering preflight (where applicable): authoritative state owner -> mutation path;
+  persistence boundary; async cancellation/stale-response handling.
+Verification: selected review level and risk; changed screen/critical interaction;
+  relevant duplicate-save/cancel/retry/restart/offline case; focused test identifiers.
 ```
 
-Infer routine details from the repository; ask only for missing decisions that affect the result. Keep follow-ups for the same outcome in the same chat. Start a fresh chat when the objective changes.
+Infer routine details from the repository; ask only for missing decisions that materially affect the result. Name an exact source/component or inspected screen as the reference, rather than “follow existing UI.” For a genuinely novel screen or flow, make a quick visual sketch or native preview before substantial implementation; use it to resolve hierarchy and interaction choices without adding a routine approval gate. Reuse the simple UI defaults in `docs/design-system.md`. The engineering preflight is a short ownership check, not a new architecture document or permission for unrelated rewrites. Select only applicable edge cases.
+
+Keep follow-ups for the same outcome in the same chat. Start a fresh chat when the objective changes.
 
 ## Verification and Handoff
 
-- Follow the worktree and scoped-commit rules in `AGENTS.md` for every code change.
-- Review the diff, run appropriate build/static checks, and inspect affected behavior. Simulator/emulator runtime checks are opt-in and run only when Bruce explicitly requests them. State any runtime or visual checks that could not be performed. A successful build does not establish behavioral equivalence.
+- Follow the worktree and scoped-commit rules in `AGENTS.md`. Review the scoped diff and run appropriate build/static checks. Docs/config-only changes need no app runtime run.
+- For UI changes, inspect the changed screen and critical interaction in an isolated simulator/emulator with synthetic/local data. Choose a relevant failure case and inspect screenshots. Use focused regression tests for changed business/state logic; avoid tests that mirror trivial styling/copy. Full-suite execution still requires an explicit user request. `docs/build-test-device.md` owns commands and isolation guidance; `docs/ux-qa.md` owns independent review levels and evidence.
+- Supply exact revision, selected risks/checks, relevant contracts, reference screens, and inspected evidence to the independent reviewer. Reuse that evidence; arrange one runtime owner rather than repeating setup/runs. Report checks that could not be performed; compilation alone does not establish behavior or appearance.
 - For iOS code changes, finish by installing the updated app on Bruce main for Bruce's own verification. Use the physical-device flow in `docs/build-test-device.md`; report a concrete blocker if the phone cannot be reached or signing fails.
 - Use an additional strong-model review for consequential changes or unresolved concerns. Do not repeat completed verification without a new change, failure, or concern.
-- A handoff includes the branch/worktree, outcome, changed files or diff, decisions, verification results, and one unresolved issue. Omit full conversation history and redundant logs.
-- Compare accepted changes per elapsed hour and per Codex allowance, including correction rounds. Keep a cheaper tool only where it improves those results.
+- A handoff includes branch/worktree, outcome, changed files or diff, decisions, verification results, review status/limits, and any unresolved issue. Omit full conversation history and redundant logs.
+
+## Next-three-features trial
+
+Use this workflow for the next three real features, then assess whether earlier design/ownership choices reduced rework without making QA broad or slow. Add one short row per feature below (or link its existing task record): elapsed task time, correction rounds after the first implementation, and subsequently reported defects. Update defects only when actually reported; no result is assumed, and no automation or permanent reporting process is required.
+
+| Feature / task record | Elapsed time | Correction rounds | Subsequently reported defects |
+| --- | --- | --- | --- |
+
+No trial features have been recorded yet.

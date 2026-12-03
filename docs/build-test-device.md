@@ -2,6 +2,8 @@
 
 Open this when validating changes, installing on device, editing signing settings, or debugging simulator/device execution.
 
+Current authorization follows `AGENTS.md`: narrow isolated simulator/emulator inspection and focused regression tests for changed logic are permitted by default; full suites require an explicit user request. This supersedes older permission wording retained in dated verification records below. Hardware-specific paired-Watch validation remains opt-in.
+
 ## Signing And Entitlements
 
 - Bundle ID: `plainstride.outbound`.
@@ -50,7 +52,7 @@ Enter the Mac login password when prompted. The helper unlocks `~/Library/Keycha
 
 ## Build-Only Checks
 
-Use build-only checks for normal validation. Do not run tests unless the user asks.
+Use an appropriate build-only check for compilation; see Focused Verification below for behavior and runtime evidence.
 
 ```sh
 xcodebuild -quiet -project ios/Outbound/Outbound.xcodeproj -scheme Outbound -destination 'generic/platform=iOS Simulator' build
@@ -98,6 +100,8 @@ The Watch scheme requires the matching watchOS platform component in Xcode. If t
 
 ## Apple Watch Paired-Device Validation
 
+Hardware-specific Watch checks are opt-in; run when Bruce requests paired-device verification.
+
 - In Xcode, select a paired iPhone + Apple Watch destination and run the `Outbound` scheme; confirm `Plainstride Watch.app` is embedded and installs on the watch.
 - Grant Health access on Apple Watch, then start once from iPhone and once from Watch. In both directions confirm one session, matching elapsed time, live BPM/effort, and pause/resume/finish from either device.
 - During an active workout, move the devices out of range or disable the connection. Confirm both surfaces say recording continues, route recording remains active on iPhone, and controls reconcile after reconnection.
@@ -114,9 +118,23 @@ npm run db:rebuild
 
 For a non-destructive compile-only backend check, use `npm run db:generate && npm run build`.
 
-## Test Commands
+## Focused Verification and Test Commands
 
-Run tests only when the user asks.
+- For a UI change, inspect the changed screen and critical interaction with isolated synthetic/local data; select a relevant failure case. Use a dedicated simulator/emulator so existing user apps, preferences, journals, permissions, and boot state are preserved. Do not reset or inject fixtures into a user destination. Retain and inspect screenshots/results; capture alone is insufficient.
+- Choose a named bounded UI test when useful, or focused regression tests for changed business/state logic. Do not add tests that mirror trivial styling/copy. Broaden only for a concrete risk; share exact-revision evidence with the reviewer to avoid duplicate runs.
+- State simulator limits for physical camera/GPS/audio/paired-Watch or other hardware behavior. Physical-device installation policy remains in `AGENTS.md`; these focused checks do not establish hardware verification.
+- Docs/config-only changes need no app build or runtime check. Full suites remain opt-in by explicit user request.
+
+For a focused unit case/type, replace the example identifier with the affected test (filtering still compiles the target):
+
+```sh
+xcodebuild -quiet -project ios/Outbound/Outbound.xcodeproj -scheme Outbound \
+  -destination 'platform=iOS Simulator,id=DEDICATED_SIMULATOR_UUID' \
+  -parallel-testing-enabled NO -only-testing:OutboundTests/CHANGED_TEST_TYPE \
+  OUTBOUND_APP_TEST_MODE=NO test
+```
+
+The following broad target/package/app-suite commands require an explicit user request:
 
 ```sh
 xcodebuild -quiet -project ios/Outbound/Outbound.xcodeproj -scheme Outbound -destination 'platform=iOS Simulator,id=SIMULATOR_UUID' -parallel-testing-enabled NO -only-testing:OutboundTests OUTBOUND_APP_TEST_MODE=NO test
@@ -126,7 +144,7 @@ swift test
 
 ### Focused Route-Planner Presentation Regression
 
-Run only when simulator UI regression checks are explicitly requested:
+Use when route-planner presentation is affected; select a relevant case with `OUTBOUND_UI_ONLY_TESTING` rather than running every runtime/case by default:
 
 ```sh
 ./scripts/run-route-planner-ui-test.sh /tmp/outbound-route-planner-ios27
@@ -136,7 +154,7 @@ OUTBOUND_UI_SIMULATOR_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-26-5 \
 
 The runner executes only `LoopPlannerPresentationUITests` through the `RoutePlannerUI` scheme on a dedicated iPhone simulator with a synthetic GPS start. It serves delayed synthetic loop geometry over loopback HTTP through the normal app networking path. The opt-in DEBUG simulator refresh probe changes the normal Today prescription, theme and discovery store while the native menu, input sheet and details are open. It checks Close/reopen, Use/Back and retention of an explicit 47-minute Run; a bounded screenshot predicate requires painted blue and orange route strokes outside the numbered-pin strip before details open. This waits for MapKit rendering rather than treating accessible cards as proof of geometry; retained screenshots must also be inspected. This fixture does not establish ORS availability, real device behavior, continuous frame stability, place-search/entrance accuracy or the full accessibility/layout matrix.
 
-`OUTBOUND_UI_ONLY_TESTING` selects one focused XCTest identifier. The stability cases explicitly open the distance editor, leave its draft untouched, and trigger real CoreLocation/MapKit responses while it remains open; the natural-opening case permits location during map entry. Automatic-flow coverage checks direct map entry, the balanced 5 km default, distance Done, 10 km retention across My location/address selection without an entrance gate, stale-result disabling, preference Done, and the secondary saved/import entry. `LoopPlanningSessionTests` provides focused command checks for nearby GPS reuse versus exact addresses, start-snap revalidation, pending GPS/pin changes, 429 stale-result rejection, and cancellation of unapplied saved-route drafts, and delayed same-text search publications; run only that type with the Outbound scheme when these focused tests are requested. All unrelated discovery tips are disabled so their modal popovers cannot intercept the toolbar tap. Each case must reach the planner before it provides any planner evidence.
+`OUTBOUND_UI_ONLY_TESTING` selects one focused XCTest identifier. The stability cases explicitly open the distance editor, leave its draft untouched, and trigger real CoreLocation/MapKit responses while it remains open; the natural-opening case permits location during map entry. Automatic-flow coverage checks direct map entry, the balanced 5 km default, distance Done, 10 km retention across My location/address selection without an entrance gate, stale-result disabling, preference Done, and the secondary saved/import entry. `LoopPlanningSessionTests` provides focused command checks for nearby GPS reuse versus exact addresses, start-snap revalidation, pending GPS/pin changes, 429 stale-result rejection, and cancellation of unapplied saved-route drafts, and delayed same-text search publications; run only that type with the Outbound scheme when its business/state logic is affected. All unrelated discovery tips are disabled so their modal popovers cannot intercept the toolbar tap. Each case must reach the planner before it provides any planner evidence.
 
 For address-search triage, inspect the recorded tap position and visible search feedback. The keyboard can remain visible after a magnifier submission even when real MapKit results arrive; loading/result feedback proves submission, while keyboard disappearance does not. Keep the actual result-selection and generated-request start/distance assertions.
 
@@ -148,7 +166,7 @@ Success removes the dedicated simulator and retains the result bundle/screenshot
 
 ### Focused Speed-Warning Regression Tests
 
-When requested, run only the detector and recorder/guide pipeline tests on a dedicated simulator:
+When speed-warning business/state logic is affected, run only the relevant detector or recorder/guide pipeline tests on a dedicated simulator:
 
 ```sh
 xcodebuild -quiet -jobs 2 \
@@ -175,7 +193,7 @@ node scripts/verify-live-coach-cues.mjs
 
 ### Complete App UI Regression Suite
 
-Run the current non-Spanish app UI regression suite. It creates and removes a dedicated iPhone simulator unless an explicit simulator destination is supplied:
+Run the current non-Spanish app UI regression suite only on explicit user request. It creates and removes a dedicated iPhone simulator unless an explicit simulator destination is supplied:
 
 ```sh
 ./scripts/run-app-tests.sh
@@ -206,6 +224,8 @@ UI automation failure triage:
 - Keep temporary diagnostic probes outside the synchronized `OutboundUITests` folder; Xcode automatically includes untracked Swift files there in broad runs.
 
 ### On-Demand UI Flows From Terminal
+
+Select only the named flow relevant to the change; simulator runs are authorized by default. Use a dedicated destination. Physical-device flows remain subject to the existing device policy.
 
 ```sh
 ./scripts/run-ui-flow.sh --list
@@ -493,7 +513,7 @@ xcrun devicectl device process launch \
 
 ## Focused Group Recording Recovery UI Test
 
-Run only when UI tests are requested:
+Use only when the named changed flow/risk needs this bounded UI check; choose a narrower case when sufficient:
 
 ```sh
 ./scripts/run-group-recovery-ui-test.sh
@@ -519,7 +539,7 @@ Verified 2026-11-01 on iPhone 17 Pro / iOS 27.0, before the Going/first-selectio
 
 ### Live workout options UI regression
 
-Run only when UI tests are requested:
+Use only when the named changed flow/risk needs this bounded UI check; choose a narrower case when sufficient:
 
 ```sh
 xcodebuild -quiet -jobs 2 \
@@ -536,7 +556,7 @@ xcodebuild -quiet -jobs 2 \
 
 ## Focused Group Membership And Recurrence UI Tests
 
-Run only when UI tests are requested:
+Use only when the named changed flow/risk needs this bounded UI check; choose a narrower case when sufficient:
 
 ```sh
 ./scripts/run-group-improvements-ui-test.sh

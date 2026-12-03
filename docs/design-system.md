@@ -16,6 +16,12 @@ Read before changing iOS or Android UI. This is the entry point; [themes.md](the
 - Localize display strings and accessibility labels. Today uses icon-only circular launch controls and sport selectors with localized accessibility labels and state. Standalone setup and manual goal options retain text-only pills. Transient API feedback uses toasts.
 - For contextual secondary actions beside a named item (such as Change plan and End plan), use compact neutral secondary buttons in a leading-aligned row below the item's name. Use a filled native or shared primary button for the main next step. Avoid text-link styling for product actions; use the documented neutral or action foreground/surface pair and semantic destructive color for destructive actions. Preserve at least 44 pt on iOS and 48 dp on Android touch targets. Let labels wrap and the row reflow naturally for large text, narrow screens, and longer translations. Use a full-width primary next step only when the layout explicitly needs it.
 
+## Simple UI defaults and references
+
+- Give actionable screens/states one clear primary action when a next step is needed. Keep secondary actions compact, reveal advanced options when needed, and use short contextual copy only when it helps a decision or recovery.
+- Name the exact good existing screen/component in the tiny task brief before implementation (`docs/agent-workflow.md`). Reuse documented patterns: `OutboundGoalPresetButton` / `OutboundGoalPresetFlow` for wrapping goal choices; the shared button catalog below for primary/secondary actions; the Plan Details action row for compact contextual actions. Inspect the relevant current implementation rather than copying an entire screen blindly.
+- For genuinely novel screens/flows, make a quick visual sketch or native preview before substantial implementation. Preserve accessibility, localization, state semantics, and analytics while simplifying presentation; Spanish-specific checks remain paused.
+
 ## Simple selectors
 
 - Short fixed choice lists default to contextual native menus or popovers. When a reliable control anchor is unavailable, use a compact native action/confirmation dialog or content-sized alert.
@@ -96,14 +102,14 @@ Use these roles for new shared/product text, retaining contextual emphasis where
 
 ## UI review checklist
 
-Include the results in the completion report; mark unperformed checks explicitly.
+Use these as a risk-based selection aid under `docs/ux-qa.md`, not an exhaustive matrix for every small edit. Include selected results and material unperformed checks in the completion report. Every UI change still gets independent review and the automated design check.
 
 - [ ] Shared components and tokens reused; new shared styles belong in the design system.
 - [ ] Colors use the documented semantic roles; any checker suppression has a narrow, justified reason.
 - [ ] Typography, spacing, corner radii, and hierarchy match neighboring screens.
 - [ ] Short fixed choices use a contextual popup or compact native dialog sized by content; sheets/pages contain substantive content, with no blank selector canvas.
-- [ ] Light and dark appearance checked, including a bright and dark theme; theme changes refresh immediately.
-- [ ] Large text/font scaling and a narrow screen checked for clipping, wrapping, scrolling, and reachable actions.
+- [ ] Relevant appearance/theme pair checked; broaden to bright/dark themes and reactive changes when theme/shared-style risk applies.
+- [ ] Where layout is affected, large text/font scaling and narrow width checked for clipping, wrapping, scrolling, and reachable actions.
 - [ ] Controls have accessible names, sufficient touch targets, and readable contrast; meaning does not rely on color alone.
 - [ ] Strings localized; long translations considered; loading, empty, error, and offline states reviewed where affected.
 - [ ] Relevant feature contract followed; changed screens visually inspected. Build success alone is not visual verification.

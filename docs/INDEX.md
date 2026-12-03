@@ -6,11 +6,11 @@ Read this after `AGENTS.md`. Open only the route needed for the current task.
 
 | Task | Open |
 | --- | --- |
-| Coding workflow, automatic model routing, Codex presets, handoffs, task template | `docs/agent-workflow.md` |
-| Required parallel independent UX review, evidence, check matrix, and reviewer setup | `docs/ux-qa.md` |
+| Coding workflow, model routing, tiny design/engineering brief, handoffs, three-feature trial | `docs/agent-workflow.md` |
+| Required parallel independent UX review, focused/deep scope, evidence, reviewer setup | `docs/ux-qa.md` |
 | Current product flow and terminology | `docs/product-overview.md` |
 | iOS source layout, recording, camera, persistence, guide | `docs/ios-architecture.md` |
-| iOS build, signing, simulator, device install | `docs/build-test-device.md` |
+| iOS build, focused regression/runtime commands, simulator isolation, signing, device install | `docs/build-test-device.md` |
 | iOS publishing, upload retry or stalled delivery | `docs/app-store-release.md` — read before every release/recovery |
 | Android architecture, parity, release gates | `docs/android-port.md` |
 | Android build, toolchain, variants | `docs/android-build.md` |
