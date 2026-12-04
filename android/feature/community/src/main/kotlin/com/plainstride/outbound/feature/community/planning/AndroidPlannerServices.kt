@@ -142,6 +142,51 @@ class AndroidPlannerServices @Inject constructor(
             is ApiResult.Failure -> {Log.w("PlainstridePlanner","nearby_trails failed status=${response.error.httpStatus}");error("trails_unavailable")}
         }
     }
+    override suspend fun mapFirstEnabled(accountId: String): Boolean {
+        val owner = tokens.captureAccount(accountId) ?: return false
+        val token = tokens.validAccessToken(owner) ?: return false
+        return when (val response = apiCall { api.capabilities("Bearer $token") }) {
+            is ApiResult.Success -> tokens.isCurrent(owner) && response.value.mapFirstRouteFinderEnabled
+            is ApiResult.Failure -> { Log.i("PlainstridePlanner", "map_first_capabilities unavailable status=${response.error.httpStatus}"); false }
+        }
+    }
+    override suspend fun nearbyRoutes(accountId: String, start: PlannerCoordinate, activity: PlannerActivity, distanceM: Double, radiusM: Double): List<PlannerCandidate> = withContext(Dispatchers.Default) {
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        val local = cache.entries(accountId, "routes.detail").mapNotNull { decodePlannerSnapshot<CommunityRoute>(it.payloadJson)?.asPlannerCandidate() } +
+            cache.get(accountId, "routes.imported.v2", "library", "und")?.let { decodePlannerSnapshot<RoutesResponse>(it.payloadJson)?.routes?.mapNotNull { route -> route.asPlannerCandidate() } }.orEmpty() +
+            cache.entries(accountId, "route_planner.accepted.v2").mapNotNull { decodePlannerSnapshot<AcceptedPlannerRoute>(it.payloadJson)?.takeIf { route -> route.accountId == accountId }?.candidate }
+        val routes = local.toMutableList()
+        var unavailable = false
+        val token = try { tokens.validAccessToken(owner) } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.w("PlainstridePlanner", "nearby_auth failed type=${error.javaClass.simpleName}"); null }
+        if (token != null) {
+            val auth = "Bearer $token"
+            val mine = when (val response = apiCall { api.mine(auth) }) {
+                is ApiResult.Success -> response.value.routes
+                is ApiResult.Failure -> { Log.w("PlainstridePlanner", "map_first_saved failed status=${response.error.httpStatus}"); unavailable = true; emptyList() }
+            }
+            val summaries = mine + when (val response = apiCall { api.nearby(auth, start.latitude, start.longitude, kotlin.math.ceil(radiusM / 1000).toInt()) }) {
+                is ApiResult.Success -> response.value.routes
+                is ApiResult.Failure -> { Log.w("PlainstridePlanner", "map_first_nearby failed status=${response.error.httpStatus}"); unavailable = true; emptyList() }
+            }
+            summaries.distinctBy { it.id }.filter { plannerActivity(it.activityType) == activity && it.distanceM in distanceM * .7..distanceM * 1.3 }.sortedBy { kotlin.math.abs(it.distanceM-distanceM) }.forEach { summary ->
+                val detail = if (summary.geometry != null || summary.plannerSnapshot != null) summary else when (val response = apiCall { api.detail(auth, summary.id) }) {
+                    is ApiResult.Success -> { ownedUpsert(owner, AccountCacheEntity(accountId,"routes.detail",summary.id,"und",PlainstrideJson.encodeToString(response.value),null,System.currentTimeMillis(),null)); response.value }
+                    is ApiResult.Failure -> { Log.w("PlainstridePlanner", "map_first_detail failed status=${response.error.httpStatus}"); null }
+                }
+                detail?.asPlannerCandidate()?.let(routes::add)
+            }
+            // The public catalog keeps its own independent fail-closed server capability.
+            if (publicRoutesEnabled(accountId)) {
+                try { routes += publicRoutes(accountId, start, activity).trails.filter { it.section != true }.mapNotNull { it.publicTrail(activity)?.candidate } }
+                catch (error: CancellationException) { throw error }
+                catch (error: Exception) { Log.w("PlainstridePlanner", "map_first_public failed type=${error.javaClass.simpleName}"); unavailable = true }
+            }
+        }
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        val ranked = rankNearbyPlannerRoutes(routes, start, activity, distanceM, radiusM)
+        if (ranked.isEmpty() && (token == null || unavailable)) throw RouteRequestException("nearby_routes_unavailable", null)
+        ranked
+    }
     suspend fun publicRoutesEnabled(accountId: String): Boolean {
         val owner = tokens.captureAccount(accountId) ?: return false
         val token = tokens.validAccessToken(owner) ?: return false
@@ -220,7 +265,7 @@ class AndroidPlannerServices @Inject constructor(
     }
     override suspend fun candidates(accountId: String, request: PlannerRequest, onExisting: (List<PlannerCandidate>) -> Unit): PlannerResults = try { withContext(Dispatchers.Default) {
         val owner=tokens.captureAccount(accountId) ?: error("account_changed")
-        val personal = localPersonalCandidates(accountId, request)
+        val personal = if (request.generatedOnly) emptyList() else localPersonalCandidates(accountId, request)
         if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
         withContext(Dispatchers.Main.immediate) { if (tokens.isCurrent(owner)) onExisting(rankPlannerCandidates(personal, request)) }
         val token = try { tokens.validAccessToken(owner) }
@@ -233,6 +278,7 @@ class AndroidPlannerServices @Inject constructor(
         }
         val auth = "Bearer $token"
         val community = async {
+            if (request.generatedOnly) return@async emptyList<PlannerCandidate>()
             val mine = when (val response = apiCall { api.mine(auth) }) {
                 is ApiResult.Success -> {
                     ownedUpsert(owner, AccountCacheEntity(accountId, "routes", RouteScope.MINE.name, Locale.getDefault().toLanguageTag(), PlainstrideJson.encodeToString(response.value), null, System.currentTimeMillis(), null))

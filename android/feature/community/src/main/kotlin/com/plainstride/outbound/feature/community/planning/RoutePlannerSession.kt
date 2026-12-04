@@ -15,6 +15,7 @@ data class PlannerState(
     val searchEmpty: Boolean = false, val searchFailed: Boolean = false, val searchResults: List<PlannerPlace> = emptyList(), val searching: Boolean = false,
     val choosingStart: Boolean = false, val locationUnavailable: Boolean = false, val busy: Boolean = false, val locating: Boolean = false, val accepting: Boolean = false,
     val rateLimited: Boolean = false, val resultsCurrent: Boolean = false, val generationUnavailable: Boolean = false, val completed: Boolean = false, val explicitPreview: Boolean = false, val reverse: Boolean = false,
+    val nearbyRadiusM: Double = 10000.0, val mapFirst: Boolean = false, val nearbyMode: Boolean = true, val nearbyLoaded: Boolean = false, val nearbyFailed: Boolean = false,
     val message: PlannerMessage? = null,
 )
 enum class PlannerMessage { FAILED, LOCATION_UNAVAILABLE, NO_PLACES, INVALID_DISTANCE, SAVE_FAILED, CACHED_FALLBACK, RATE_LIMITED }
@@ -22,14 +23,14 @@ enum class PlannerMessage { FAILED, LOCATION_UNAVAILABLE, NO_PLACES, INVALID_DIS
 /** Intent and account revisions guard every asynchronous result and canonical acceptance. */
 class RoutePlannerSession(
     private val accountId: String, activity: PlannerActivity, initialDistanceM: Double?,
-    private val services: PlannerServices, private val scope: CoroutineScope, initialAccepted: AcceptedPlannerRoute? = null,
+    private val services: PlannerServices, private val scope: CoroutineScope, initialAccepted: AcceptedPlannerRoute? = null, private val mapFirst: Boolean = false,
 ) {
     private val initialReverse = initialAccepted?.reverse == true
     private val restoredCanonical = initialAccepted?.takeIf { it.accountId == accountId }?.candidate?.takeIf { it.points.size >= 2 && it.points.all { point -> point.valid } }
     private val restored = restoredCanonical?.let { if (initialAccepted?.reverse == true) it.copy(points = it.points.reversed(), elevationGainM = it.elevationLossM, elevationLossM = it.elevationGainM) else it }
     private val restoredTarget = initialAccepted?.plannerTargetDistanceM?.takeIf { restored != null && it.isFinite() && it in 1000.0..50000.0 }
     private val mutable = MutableStateFlow(PlannerState(activity, restoredTarget ?: initialDistanceM,
-        start = restored?.let { PlannerPlace(it.points.first(), it.name) },
+        mapFirst = mapFirst, nearbyMode = true, start = restored?.let { PlannerPlace(it.points.first(), it.name) },
         candidates = listOfNotNull(restored), selected = restored, resultsCurrent = restored != null, completed = restored != null, explicitPreview = restored != null, reverse = initialAccepted?.reverse == true))
     val state: StateFlow<PlannerState> = mutable.asStateFlow()
     private val accountCurrent = services.accountGuard(accountId)
@@ -39,6 +40,10 @@ class RoutePlannerSession(
     private var capabilitiesJob: Job? = null
     private var placesJob: Job? = null
     private var trailsJob: Job? = null
+    private var nearbyJob: Job? = null
+    private var nearbyCandidates = listOfNotNull(restored)
+    private var nearbyAttachment = restored
+    private var nearbySelection: String? = restored?.id
     val current get() = active && accountCurrent()
     private var revision = 0L
     private var job: Job? = null
@@ -59,7 +64,7 @@ class RoutePlannerSession(
                 val hybrid = services.hybridEnabled(accountId)
                 val enriched = services.enrichmentEnabled(accountId)
                 if (current && visible) {
-                    if (restoredCanonical?.source == PlannerSource.GENERATED && valid(restoreRevision)) {
+                    if (!mapFirst && restoredCanonical?.source == PlannerSource.GENERATED && valid(restoreRevision)) {
                         restoreSuggestions(restoreRevision, hybrid, enriched)
                     }
                     if (!current || !visible) return@launch
@@ -112,17 +117,26 @@ class RoutePlannerSession(
         val old = state.value
         if (distance == old.targetDistanceM && start == old.start && waypoints == old.waypoints && lessClimbing == old.lessClimbing && shape == old.shape) { mutable.value = old.copy(choosingStart = false); return }
         if (shape != old.shape) event(if (shape == "loop") "shape_loop" else "shape_outback")
-        invalidate()
-        mutable.value = old.copy(targetDistanceM = distance, start = start, waypoints = waypoints, lessClimbing = lessClimbing,
+        val sharedIntentChanged = distance != old.targetDistanceM || start != old.start
+        val retainedNearby = if (mapFirst && !sharedIntentChanged) nearbyCandidates else emptyList()
+        invalidate(); nearbyJob?.cancel()
+        if (sharedIntentChanged) { nearbyCandidates = emptyList(); nearbyAttachment = null; nearbySelection = null }
+        mutable.value = old.copy(nearbyMode = if (mapFirst) true else old.nearbyMode, nearbyLoaded = mapFirst && !sharedIntentChanged && old.nearbyLoaded, nearbyFailed = false, targetDistanceM = distance, start = start, waypoints = waypoints, lessClimbing = lessClimbing,
             shape = shape, nextPageToken = null, continuationExhausted = false, nearbyTrails = emptyList(),
-            nearbyPlaces = emptyList(), loadingTrails = false, loadingPlaces = false, candidates = emptyList(),
-            selected = null, busy = false, locating = false, accepting = false, message = null,
-            resultsCurrent = false, rateLimited = false, generationUnavailable = false, completed = false, explicitPreview = false, reverse = false, locationUnavailable = false, choosingStart = false)
+            nearbyPlaces = emptyList(), loadingTrails = false, loadingPlaces = false, candidates = retainedNearby,
+            selected = retainedNearby.firstOrNull { it.id == nearbySelection } ?: retainedNearby.firstOrNull(), busy = false, locating = false, accepting = false, message = null,
+            resultsCurrent = mapFirst && !sharedIntentChanged && old.nearbyLoaded, rateLimited = false, generationUnavailable = false, completed = mapFirst && !sharedIntentChanged && old.nearbyLoaded, explicitPreview = false, reverse = mapFirst && !sharedIntentChanged && initialReverse && (nearbySelection ?: retainedNearby.firstOrNull()?.id) == restored?.id, locationUnavailable = false, choosingStart = false)
     }
     /** One atomic committed mutation; the screen owns disposable options drafts. */
-    fun applyOptions(waypoints:List<PlannerPlace>,lessClimbing:Boolean,shape:String) {
+    fun applyOptions(waypoints:List<PlannerPlace>,lessClimbing:Boolean,shape:String, radiusM: Double = state.value.nearbyRadiusM) {
         if(!current || waypoints.size>5 || waypoints.any { !it.coordinate.valid })return
+        val radiusChanged = radiusM != state.value.nearbyRadiusM
         edit(waypoints=waypoints,lessClimbing=lessClimbing,shape=shape)
+        if (mapFirst && radiusChanged && radiusM in listOf(5000.0,10000.0,15000.0,25000.0)) {
+            invalidate(); nearbyJob?.cancel()
+            mutable.value = state.value.copy(nearbyRadiusM = radiusM, nearbyLoaded = false, resultsCurrent = false)
+            loadNearby()
+        }
         event("options_applied");event("waypoint_count_${waypoints.size}")
     }
     fun search(query: String) {
@@ -179,7 +193,14 @@ class RoutePlannerSession(
                 val place = services.currentLocation()
                 if (valid(token)) {
                     mutable.value = state.value.copy(locating = false)
-                    if (place != null) { edit(start = place); event("location_success") }
+                    if (place != null) {
+                        if (mapFirst) {
+                            nearbyJob?.cancel()
+                            mutable.value = state.value.copy(start = place, nearbyLoaded = false, nearbyFailed = false, resultsCurrent = false, locating = false)
+                            loadNearby()
+                        } else edit(start = place)
+                        event("location_success")
+                    }
                     else { mutable.value = state.value.copy(message = PlannerMessage.LOCATION_UNAVAILABLE, locationUnavailable = true); event("location_unavailable") }
                 }
             } catch (error: CancellationException) { throw error }
@@ -187,6 +208,17 @@ class RoutePlannerSession(
         }
     }
     fun generate(reuseExisting: Boolean = false) {
+        if (mapFirst) {
+        val initial = state.value
+        if (!current || !visible || initial.accepting || initial.choosingStart || !initial.capabilitiesReady || initial.activity == PlannerActivity.CYCLING || initial.start == null) return
+        if (initial.targetDistanceM?.let { it.isFinite() && it in 1000.0..50000.0 } != true) { mutable.value = initial.copy(message = PlannerMessage.INVALID_DISTANCE); return }
+        if (mapFirst && state.value.nearbyMode) {
+            nearbyCandidates = state.value.candidates; nearbySelection = state.value.selected?.id
+            nearbyJob?.cancel()
+            mutable.value = state.value.copy(nearbyMode = false, resultsCurrent = false, completed = false, explicitPreview = false, nextPageToken = null, continuationExhausted = false, generationUnavailable = false, rateLimited = false)
+            event("generate_opened")
+        }
+        }
         val value = state.value
         if (!current || !visible || value.accepting || value.choosingStart || !value.capabilitiesReady || value.activity == PlannerActivity.CYCLING) return
         if (!reuseExisting && value.hybridEnabled && value.completed && value.continuationExhausted) { event("exhausted"); return }
@@ -194,31 +226,32 @@ class RoutePlannerSession(
         if (distance == null || !distance.isFinite() || distance !in 1000.0..50000.0) { mutable.value = value.copy(message = PlannerMessage.INVALID_DISTANCE); return }
         val start = value.start ?: return
         val request = PlannerRequest(start.coordinate, value.waypoints.map { it.coordinate }, distance, value.activity, value.lessClimbing,
-            seed.also { seed = (seed + 1) % 1000001 }, value.shape, value.nextPageToken.takeUnless { reuseExisting }, value.enrichmentEnabled)
-        val matching = value.candidates.filter { matchesPlannerIntent(it, request) }
+            seed.also { seed = (seed + 1) % 1000001 }, value.shape, value.nextPageToken.takeUnless { reuseExisting }, value.enrichmentEnabled, generatedOnly = mapFirst)
+        val matching = value.candidates.filter { matchesPlannerIntent(it, request) && (!mapFirst || it.source == PlannerSource.GENERATED) }
         val token = invalidate()
         retainedCandidatesUsable = value.resultsCurrent && matching.isNotEmpty()
-        mutable.value = value.copy(candidates = matching, selected = value.selected?.takeIf { selected -> matching.any { it.id == selected.id } } ?: matching.firstOrNull(), busy = true, message = null, explicitPreview = false, reverse = false, resultsCurrent = false)
+        mutable.value = value.copy(candidates = if (mapFirst) value.candidates else matching, selected = if (mapFirst) value.selected else value.selected?.takeIf { selected -> matching.any { it.id == selected.id } } ?: matching.firstOrNull(), busy = true, message = null, explicitPreview = false, reverse = false, resultsCurrent = false)
         if (request.pageToken != null) event("continued")
         job = scope.launch {
-            var fallback = value.candidates
+            var fallback = matching
             try {
                 val cached = try { services.cachedSuggestions(accountId, request) }
                 catch (error: CancellationException) { throw error }
                 catch (error: Exception) { diagnostic("cache_read", error); event("cache_error"); emptyList() }
                 if (!valid(token)) return@launch
-                fallback = rankPlannerCandidates(cached + value.candidates, request).take(3)
-                if (reuseExisting && fallback.isNotEmpty()) mutable.value = state.value.copy(candidates = fallback, selected = fallback.first(), resultsCurrent = true)
+                fallback = rankPlannerCandidates(cached + matching, request).take(3)
+                if (!mapFirst && reuseExisting && fallback.isNotEmpty()) mutable.value = state.value.copy(candidates = fallback, selected = fallback.first(), resultsCurrent = true)
                 if (!reuseExisting) event("cache_bypass")
                 val result = services.candidates(accountId, request.copy(reuseExisting = reuseExisting, cachedCandidates = fallback)) { existing ->
-                    if (valid(token) && reuseExisting && existing.isNotEmpty()) {
+                    if (!mapFirst && valid(token) && reuseExisting && existing.isNotEmpty()) {
                         val ranked = rankPlannerCandidates(existing + fallback, request).take(3)
                         mutable.value = state.value.copy(candidates = ranked, selected = ranked.firstOrNull(), resultsCurrent = true)
                     }
                 }
                 if (!valid(token)) return@launch
                 val ranked = rankPlannerCandidates(result.candidates + if (reuseExisting || result.generationUnavailable) fallback else emptyList(), request).take(3)
-                mutable.value = state.value.copy(busy = false, candidates = ranked, selected = ranked.firstOrNull(), resultsCurrent = true,
+                val retainPreview = mapFirst && result.generationUnavailable && ranked.isEmpty()
+                mutable.value = state.value.copy(busy = false, candidates = if (retainPreview) value.candidates else ranked, selected = if (retainPreview) value.selected else ranked.firstOrNull(), resultsCurrent = !retainPreview,
                     generationUnavailable = result.generationUnavailable, rateLimited = result.rateLimited,
                     nextPageToken = if (result.generationUnavailable && !result.continuationExpired) value.nextPageToken else result.nextPageToken,
                     continuationExhausted = value.hybridEnabled && result.providerAttempted && (result.continuationExpired || !result.generationUnavailable && result.nextPageToken == null),
@@ -231,7 +264,8 @@ class RoutePlannerSession(
             catch (error: Exception) {
                 diagnostic("generation", error)
                 if (valid(token)) {
-                    mutable.value = state.value.copy(busy = false, candidates = fallback, selected = fallback.firstOrNull(), resultsCurrent = true, generationUnavailable = true,
+                    val retainPreview = mapFirst && fallback.isEmpty()
+                    mutable.value = state.value.copy(busy = false, candidates = if (retainPreview) value.candidates else fallback, selected = if (retainPreview) value.selected else fallback.firstOrNull(), resultsCurrent = !retainPreview, generationUnavailable = true,
                         message = if (fallback.isEmpty()) PlannerMessage.FAILED else PlannerMessage.CACHED_FALLBACK)
                     event("failure")
                 }
@@ -269,17 +303,18 @@ class RoutePlannerSession(
             nearbyTrails = emptyList(), loadingTrails = false, completed = true, resultsCurrent = true, explicitPreview = true, reverse = false, nextPageToken = null, continuationExhausted = true)
         event("trail_adopted")
     }
-    fun select(candidate: PlannerCandidate?) { if (!state.value.accepting) { mutable.value = state.value.copy(selected = candidate, reverse = state.value.explicitPreview && candidate?.id == restored?.id && initialReverse); event("browsed") } }
+    fun select(candidate: PlannerCandidate?) { if (!state.value.accepting && !state.value.busy && !state.value.locating) { if (mapFirst && state.value.nearbyMode) nearbySelection = candidate?.id; mutable.value = state.value.copy(selected = candidate, reverse = (state.value.explicitPreview || mapFirst && state.value.nearbyMode) && candidate?.id == restored?.id && initialReverse); event("browsed") } }
     fun consumeMessage() { mutable.value = state.value.copy(message = null) }
     fun canUse(candidate: PlannerCandidate): Boolean {
         val value = state.value
-        if (!current || value.accepting || !value.resultsCurrent || value.locating || value.choosingStart || value.candidates.none { it.id == candidate.id }) return false
-        if (value.explicitPreview) return true
+        if (!current || value.accepting || value.busy || !value.resultsCurrent || value.locating || value.choosingStart || value.candidates.none { it.id == candidate.id }) return false
+        if (value.explicitPreview || mapFirst && value.nearbyMode) return true
         val start = value.start ?: return false
         val distance = value.targetDistanceM ?: return false
         return matchesPlannerIntent(candidate, PlannerRequest(start.coordinate, value.waypoints.map { it.coordinate }, distance, value.activity, value.lessClimbing, 0, value.shape))
     }
     fun candidateTitle(candidate: PlannerCandidate, number: Int, context: android.content.Context): String {
+        if (mapFirst && (state.value.nearbyMode || state.value.busy || !state.value.resultsCurrent)) candidate.name?.let { return it }
         if (state.value.explicitPreview && state.value.candidates.size == 1) candidate.name?.let { return it }
         if (candidate.source != PlannerSource.GENERATED || candidate.provenance?.canonical == true) candidate.name?.let { return it }
         val numbered = context.getString(if (candidate.shape == null || candidate.shape == "loop") com.plainstride.outbound.feature.community.R.string.planner_loop_number else com.plainstride.outbound.feature.community.R.string.planner_route_number, number)
@@ -296,7 +331,7 @@ class RoutePlannerSession(
         job = scope.launch {
             try {
                 check(accountCurrent())
-                val canonical = restoredCanonical?.takeIf { state.value.explicitPreview && it.id == candidate.id } ?: candidate
+                val canonical = restoredCanonical?.takeIf { (state.value.explicitPreview || mapFirst && state.value.nearbyMode) && it.id == candidate.id } ?: candidate
                 val accepted = services.accept(accountId, canonical)
                 if (valid(token)) { mutable.value = state.value.copy(accepting = false); services.event("accepted", candidate.activity, candidate.source); callback(accepted.copy(reverse = reverse, plannerTargetDistanceM = state.value.targetDistanceM?.takeIf { it.isFinite() && it in 1000.0..50000.0 })) }
             } catch (error: CancellationException) { throw error }
@@ -310,7 +345,36 @@ class RoutePlannerSession(
         if (!state.value.capabilitiesReady && capabilitiesJob?.isActive != true) loadCapabilities()
         return state.value.start == null && !state.value.locationUnavailable && !locationAttempted
     }
+    fun showNearby() {
+        if (!mapFirst || !current || state.value.accepting) return
+        invalidate()
+        mutable.value = state.value.copy(nearbyMode = true, candidates = nearbyCandidates, selected = nearbyCandidates.firstOrNull { it.id == nearbySelection } ?: nearbyCandidates.firstOrNull(), busy = false, resultsCurrent = !state.value.nearbyFailed && (state.value.nearbyLoaded || restored != null), completed = true, explicitPreview = false, reverse = initialReverse && (nearbySelection ?: nearbyCandidates.firstOrNull()?.id) == restored?.id, generationUnavailable = false, rateLimited = false)
+        event("nearby_returned")
+        if (!state.value.nearbyLoaded) loadNearby()
+    }
+    fun loadNearby() {
+        val value = state.value
+        val start = value.start ?: return
+        if (!mapFirst || !value.capabilitiesReady || value.busy || value.locating || value.accepting) return
+        val target = value.targetDistanceM ?: return
+        val token = revision
+        nearbyJob?.cancel()
+        mutable.value = value.copy(busy = true, nearbyFailed = false)
+        nearbyJob = scope.launch {
+            try {
+                val routes = (listOfNotNull(nearbyAttachment) + services.nearbyRoutes(accountId, start.coordinate, value.activity, target, value.nearbyRadiusM)).distinctBy { it.id }
+                if (!valid(token)) return@launch
+                nearbyCandidates = routes
+                val selected = routes.firstOrNull { it.id == nearbySelection } ?: routes.firstOrNull()
+                mutable.value = state.value.copy(candidates = routes, selected = selected, nearbyMode = true, busy = false, nearbyLoaded = true, resultsCurrent = true, completed = true, explicitPreview = false, reverse = initialReverse && selected?.id == restored?.id)
+                event(if (routes.isEmpty()) "nearby_empty" else "nearby_success")
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { diagnostic("nearby", error); if (valid(token)) mutable.value = state.value.copy(busy = false, nearbyLoaded = true, nearbyFailed = true, resultsCurrent = false); event("nearby_failure") }
+        }
+    }
     fun generateAutomatically() {
+        if (mapFirst) { if (!state.value.nearbyLoaded) loadNearby(); return }
+
         val value = state.value
         if (!value.busy && !value.locating && !value.explicitPreview && !value.resultsCurrent && !value.completed) generate(reuseExisting = true)
     }
@@ -319,7 +383,7 @@ class RoutePlannerSession(
         // Restore only a comparison that was usable and still matched the
         // request before More started; keep normal active-request behavior.
         val restoreReadiness = retainedCandidatesUsable && state.value.candidates.isNotEmpty()
-        invalidate(); clearSearch(); capabilitiesJob?.cancel(); placesJob?.cancel(); trailsJob?.cancel()
+        invalidate(); nearbyJob?.cancel(); clearSearch(); capabilitiesJob?.cancel(); placesJob?.cancel(); trailsJob?.cancel()
         if (state.value.locating) locationAttempted = false
         mutable.value = state.value.copy(busy = false, locating = false, searching = false, accepting = false,
             resultsCurrent = state.value.resultsCurrent || restoreReadiness,

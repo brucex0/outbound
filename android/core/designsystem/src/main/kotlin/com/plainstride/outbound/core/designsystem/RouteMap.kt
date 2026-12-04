@@ -143,6 +143,7 @@ fun PlainstrideRouteMap(
     followCoordinate: MapCoordinate? = null,
     initialCameraCoordinate: MapCoordinate? = null,
     initialCameraSnapshot: MapCameraSnapshot? = null,
+    restoreCameraSnapshot: MapCameraSnapshot? = null,
     deferUntilInitialCameraCoordinate: Boolean = false,
     onCameraSnapshotReader: ((MapCameraSnapshotReader?) -> Unit)? = null,
     followAnimationDurationMs: Int = Int.MAX_VALUE,
@@ -247,6 +248,13 @@ fun PlainstrideRouteMap(
     val boundsPoints = fitBoundsPoints ?: points
     val directDragMap = markers.any { it.directDrag }
     val fitKey = listOf(boundsPoints, topContentPadding, bottomContentPadding, fitRoutePadding)
+    LaunchedEffect(restoreCameraSnapshot, mapLoaded) {
+        if (mapLoaded) restoreCameraSnapshot?.let { snapshot ->
+            camera.move(CameraUpdateFactory.newCameraPosition(CameraPosition.builder()
+                .target(LatLng(snapshot.target.latitude,snapshot.target.longitude)).zoom(snapshot.zoom)
+                .bearing(snapshot.bearingDegrees).tilt(snapshot.tiltDegrees).build()))
+        }
+    }
     var lastDirectDragFitKey by remember { mutableStateOf<List<Any>?>(null) }
     LaunchedEffect(boundsPoints, fitRouteOnChange, topContentPadding, bottomContentPadding, fitRoutePadding, mapLoaded) {
         if (!mapLoaded) return@LaunchedEffect

@@ -1618,6 +1618,8 @@ private fun SignedInApp(
                     })
             }
             composable(COMMUNITY_ROUTES_ROUTE) {
+                val mapFirstRemoteGate by com.plainstride.outbound.feature.community.planning.mapFirstRouteFinderEnabled(requireNotNull(accountId))
+                val mapFirstGate = mapFirstRemoteGate?.let { it && plannerActivityContext != PlannerActivity.CYCLING.name }
                 val routeStateHolder = rememberSaveableStateHolder()
                 val closeRouteSelection: () -> Unit = {
                     selectingRouteForToday=false
@@ -1626,11 +1628,11 @@ private fun SignedInApp(
                     navController.popBackStack()
                 }
                 val routeContent: @Composable () -> Unit = {
-                    if(selectingRouteForToday && routeSelectionMode=="generate") {
+                    if(selectingRouteForToday && (mapFirstGate == true || routeSelectionMode=="generate")) {
                         routeStateHolder.SaveableStateProvider("generator") {
                             val activity=PlannerActivity.entries.firstOrNull{it.name==plannerActivityContext} ?: PlannerActivity.RUNNING
                             RoutePlannerScreen(requireNotNull(accountId),activity,plannerDistanceContext,measurementUnitSystem,
-                                embedded=true,
+                                embedded=mapFirstGate != true, mapFirst=mapFirstGate == true,
                                 initialAccepted=todayPlannedRoute?.copy(reverse=todayRouteReversed) ?: todaySelectedRoute?.let { route ->
                                     com.plainstride.outbound.feature.community.planning.asPlannerCandidateForHost(route)?.let { AcceptedPlannerRoute(requireNotNull(accountId),it,todayRouteReversed) }
                                 },
@@ -1651,7 +1653,10 @@ private fun SignedInApp(
                     }
                 }
                 Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
-                    if(selectingRouteForToday) {
+                    if (selectingRouteForToday && mapFirstGate == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) { CircularProgressIndicator() }
+                    } else if (selectingRouteForToday && mapFirstGate == true) { routeContent() }
+                    else if(selectingRouteForToday) {
                         com.plainstride.outbound.feature.community.UnifiedRouteScreen(routeSelectionMode,onMode={ mode ->
                             if(mode!=routeSelectionMode) {
                                 integrationViewModel.suspendRouteLibrary()

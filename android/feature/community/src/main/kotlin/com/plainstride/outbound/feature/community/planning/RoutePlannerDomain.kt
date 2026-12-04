@@ -17,12 +17,14 @@ import kotlin.math.*
     val attribution: String?, val requestedStart: PlannerCoordinate,
     val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null, @kotlinx.serialization.Transient val personalMatch: Boolean = false,
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
-data class PlannerRequest(val start: PlannerCoordinate, val waypoints: List<PlannerCoordinate>, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList())
+data class PlannerRequest(val start: PlannerCoordinate, val waypoints: List<PlannerCoordinate>, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList(), val generatedOnly: Boolean = false)
 /** Private attachment target, independent of candidate geometry length and workout goals. */
 @Serializable data class AcceptedPlannerRoute(val accountId: String, val candidate: PlannerCandidate, val reverse: Boolean = false, val plannerTargetDistanceM: Double? = null)
 data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false, val providerAttempted: Boolean = true, val generatedCandidates: List<PlannerCandidate> = candidates.filter { it.source == PlannerSource.GENERATED }, val rateLimited: Boolean = false)
 data class RestoredPlannerSuggestions(val request: PlannerRequest, val candidates: List<PlannerCandidate>)
 interface PlannerServices {
+    suspend fun mapFirstEnabled(accountId: String): Boolean = false
+    suspend fun nearbyRoutes(accountId: String, start: PlannerCoordinate, activity: PlannerActivity, distanceM: Double, radiusM: Double = 10000.0): List<PlannerCandidate> = emptyList()
     suspend fun restoredSuggestions(accountId: String, selected: PlannerCandidate, targetDistanceM: Double, hybridEnabled: Boolean, enrichmentEnabled: Boolean): RestoredPlannerSuggestions? = null
     suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> = emptyList()
     suspend fun saveSuggestions(accountId: String, request: PlannerRequest, candidates: List<PlannerCandidate>) {}
@@ -159,3 +161,9 @@ fun rankPlannerCandidates(candidates:List<PlannerCandidate>,request:PlannerReque
     val shape: String, val enrichmentEnabled: Boolean, val createdAt: Long,
     val policy: String = "hybrid-repetition-utility-v5",
 )
+
+/** Nearby relevance never applies generated-route closure, exact-start, or waypoint gates. */
+fun rankNearbyPlannerRoutes(routes: List<PlannerCandidate>, start: PlannerCoordinate, activity: PlannerActivity, distanceM: Double, radiusM: Double = 10000.0): List<PlannerCandidate> =
+    routes.filter { it.activity == activity && it.points.size in 2..100000 && it.points.all { point -> point.valid } && it.quality?.restricted != true && it.distanceM.isFinite() && it.distanceM in distanceM * .7..distanceM * 1.3 && distanceBetween(start,it.points.first()) <= radiusM }
+        .distinctBy { it.id }.sortedWith(compareBy<PlannerCandidate> { kotlin.math.abs(it.distanceM-distanceM) + .5 * distanceBetween(start,it.points.first()) }.thenBy { it.id })
+        .map { it.copy(requestedStart = start) }

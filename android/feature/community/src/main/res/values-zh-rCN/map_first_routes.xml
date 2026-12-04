@@ -1,0 +1,8 @@
+<resources>
+    <string name="finder_nearby">附近路线</string>
+    <string name="finder_generated">生成的路线</string>
+    <string name="finder_generate">生成</string>
+    <string name="finder_nearby_empty">暂无附近路线。请更换起点或生成路线。</string>
+    <string name="finder_nearby_failed">无法加载附近路线，请重试。</string>
+    <string name="finder_radius">附近搜索范围</string>
+</resources>

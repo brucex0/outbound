@@ -139,6 +139,7 @@ class NavigationInteractionTest {
     }
 
     private fun publicScreenshot(name: String) {
+        ui.mainClock.advanceTimeBy(1000)
         ui.waitForIdle()
         val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         java.io.File(context.getExternalFilesDir(null),"public-routes-$name.png").outputStream().use {
@@ -146,6 +147,58 @@ class NavigationInteractionTest {
         }
         screenshot.recycle()
     }
+    @Test fun mapFirstNearbyGenerateReturnAndExplicitUse() {
+        publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
+        responses["/v1/routes/public-routes"] = responses.getValue("/v1/routes/public-routes").replace("\"section\":true","\"section\":false").replace("\"distanceM\":2700", "\"distanceM\":4700").replace("\"latitude\":47.69", "\"latitude\":47.71")
+        responses["/v1/routes/nearby"] = """{"routes":[]}"""
+        responses["/v1/routes/mine"] = """{"routes":[]}"""
+        responses["/v1/routes/generate"] = """{"candidates":[]}"""
+        var accepted: com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute? = null
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("debug_session_effort",true)
+        launchIntent=Intent(intent);scenario=ActivityScenario.launch(intent)
+        scenario!!.onActivity { activity -> activity.setContent {
+            com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                val point=com.plainstride.outbound.feature.community.planning.PlannerCoordinate(47.67,-122.10)
+                val initial=com.plainstride.outbound.feature.community.planning.PlannerCandidate("fixture-initial",com.plainstride.outbound.feature.community.planning.PlannerSource.COMMUNITY,"Initial route",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,listOf(point,point.copy(latitude=47.68)),5000.0,null,null,point)
+                com.plainstride.outbound.feature.community.planning.RoutePlannerScreen("fixture-self",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,5000.0,com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
+                    onAccepted={accepted=it},onCancel={},mapFirst=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",initial))
+            }
+        } }
+        shown("Initial route")
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(isEnabled() and hasContentDescription("Next route")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Next route").performClick()
+        shown("Fixture Public Trail")
+        Assert.assertNull(accepted)
+        Assert.assertFalse(requests.contains("/v1/routes/generate"))
+        publicScreenshot("map-first-nearby")
+        ui.onNodeWithContentDescription("Route options").performClick();shown("Nearby radius")
+        ui.onNodeWithText("10 km").assertIsSelected()
+        click("15 km"); publicScreenshot("map-first-radius-draft"); click("Cancel")
+        ui.onNodeWithContentDescription("Route options").performClick();shown("Nearby radius")
+        ui.onNodeWithText("10 km").assertIsSelected()
+        click("15 km");click("Done")
+        ui.onNodeWithContentDescription("Route options").performClick();shown("Nearby radius")
+        ui.onNodeWithText("15 km").assertIsSelected();click("Cancel")
+        ui.onNode(hasSetTextAction()).performClick().performTextInput("Fixture start draft")
+        publicScreenshot("map-first-keyboard")
+        back();ui.onNodeWithText("Fixture start draft").assertExists()
+        publicScreenshot("map-first-keyboard-dismissed")
+        gate=CountDownLatch(1);gatedPath="/v1/routes/generate"
+        ui.onNodeWithContentDescription("Generate").performClick();shown("Generated routes")
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains("/v1/routes/generate") }
+        shown("Fixture Public Trail");ui.onNodeWithContentDescription("Use route").assertIsNotEnabled()
+        publicScreenshot("map-first-generated-pending")
+        gate!!.countDown()
+        shown("No matching loops found. Try another start or distance.")
+        publicScreenshot("map-first-generated-empty")
+        ui.onNodeWithContentDescription("Nearby routes").performClick();shown("Fixture Public Trail")
+        ui.onNodeWithContentDescription("Use route").performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); accepted!=null }
+        Assert.assertEquals("Fixture Public Trail",accepted!!.candidate.name)
+        Assert.assertEquals(3,accepted!!.candidate.points.size)
+        Assert.assertEquals(5000.0,accepted!!.plannerTargetDistanceM!!,.01)
+    }
+
     @Test fun publicRoutesDisabledAndMissingCapabilityHideEntryAndDoNotFetch() {
         publicRouteFixture(capabilityBody="{}")
         launchPublicLibrary()

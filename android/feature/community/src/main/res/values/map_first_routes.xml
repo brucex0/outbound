@@ -1,0 +1,8 @@
+<resources>
+    <string name="finder_nearby">Nearby routes</string>
+    <string name="finder_generated">Generated routes</string>
+    <string name="finder_generate">Generate</string>
+    <string name="finder_nearby_empty">No nearby routes yet. Try another start or generate a route.</string>
+    <string name="finder_nearby_failed">Nearby routes could not load. Try again.</string>
+    <string name="finder_radius">Nearby radius</string>
+</resources>
