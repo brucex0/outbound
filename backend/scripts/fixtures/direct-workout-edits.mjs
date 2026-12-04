@@ -37,6 +37,7 @@ const {Hono}=await import(pathToFileURL(require.resolve('hono')));
 const {serve}=await import(pathToFileURL(require.resolve('@hono/node-server')));
 const accounts={root:'fixture-edit-root',ui:'fixture-edit-ui',other:'fixture-edit-other',standalone:'fixture-edit-standalone'};
 const faults=new Map(), traces=[];
+const candidateFaults=new Map(), candidateRequests=[];
 const stable = value => Array.isArray(value) ? '['+value.map(stable).join(',')+']' : value && typeof value==='object' ? '{'+Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>JSON.stringify(k)+':'+stable(v)).join(',')+'}' : JSON.stringify(value);
 function account(c) { return accounts[c.req.header('x-fixture-account')] ?? (new URL(c.req.url).port==='28480'?accounts.root:accounts.ui); }
 async function seed(userId,{planned=true,duration=1710,structured=false,tempo=false,adaptedRecovery=false,continuous=false}={}) {
@@ -68,6 +69,23 @@ app.use('*',async(c,next)=>{
   const userId=account(c);
   c.set('locale',(c.req.header('accept-language')??'en').startsWith('es')?'es':(c.req.header('accept-language')??'').startsWith('zh')?'zh-Hans':'en');
   c.set('auth',{subject:userId,authenticationKind:'plainstride',provider:'plainstride',providerSubject:userId,internalUserId:userId,sessionId:null,email:null,emails:[],emailVerified:false,name:'Synthetic Runner',picture:null,phoneNumber:null,phoneNumbers:[]});
+  // Hold only the explicitly armed completion-picker lookup. Normal hydration
+  // and existing edit fault controls retain their own behavior.
+  if(c.req.path==='/v1/activities' && c.req.query('limit')==='200' && !c.req.query('ids')) {
+    const fault=candidateFaults.get(userId);
+    const entry={user:userId,status:null};
+    candidateRequests.push(entry);
+    if(fault && !fault.release) {
+      await new Promise(resolve=>{fault.release=resolve;fault.timer=setTimeout(resolve,25000);fault.timer.unref();});
+      clearTimeout(fault.timer);
+      if(candidateFaults.get(userId)===fault) candidateFaults.delete(userId);
+      entry.status=503;
+      return c.json({error:'Synthetic temporary candidate lookup failure.'},503);
+    }
+    await next();
+    entry.status=c.res.status;
+    return;
+  }
   if(c.req.path==='/v1/planning/workout-edits/apply') {
     const body=await c.req.raw.clone().text(); let parsed;try{parsed=JSON.parse(body)}catch{}
     const entry={operation:parsed?.change?.operation,key:parsed?.idempotencyKey,requestHash:createHash('sha256').update(parsed?stable({...parsed,reason:parsed.reason??null}):body).digest('hex'),user:userId,at:new Date().toISOString()};
@@ -83,6 +101,29 @@ app.use('*',async(c,next)=>{
   await next();
 });
 app.post('/__fixture/reset',async c=>c.json(await seed(account(c),await c.req.json().catch(()=>({})))));
+app.post('/__fixture/seed-linkable-activity',async c=>{
+  const userId=account(c);
+  const now=new Date();
+  await db.activity.create({data:{
+    userId, type:'running', title:'Saved morning run', clientActivityId:randomUUID(), clientUpdatedAt:now,
+    startedAt:now, durationSecs:1800, distanceM:5000, avgPace:360,
+  }});
+  return c.json({ready:true});
+});
+app.post('/__fixture/candidates-fail-next',c=>{
+  const userId=account(c);
+  candidateFaults.get(userId)?.release?.();
+  candidateRequests.splice(0,candidateRequests.length,...candidateRequests.filter(t=>t.user!==userId));
+  candidateFaults.set(userId,{});
+  return c.json({ready:true});
+});
+app.post('/__fixture/release-candidates',c=>{
+  const fault=candidateFaults.get(account(c));
+  if(!fault?.release) return c.json({error:'No pending candidate lookup.'},409);
+  fault.release();
+  return c.json({released:true});
+});
+app.get('/__fixture/candidate-evidence',c=>c.json({requests:candidateRequests.filter(t=>t.user===account(c))}));
 app.post('/__fixture/fail-next',c=>{faults.set(account(c),{fail:true});return c.json({ready:true});});
 app.post('/__fixture/delay-next',c=>{faults.set(account(c),{delay:2200});return c.json({ready:true});});
 app.post('/__fixture/drop-response-next',c=>{faults.set(account(c),{drop:true});return c.json({ready:true});});
