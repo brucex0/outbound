@@ -132,7 +132,9 @@ struct PlannedWorkoutCompletionControls: View {
             .opacity(pendingAction?.button == action ? 0 : 1)
             .overlay {
                 if pendingAction?.button == action {
-                    ProgressView().accessibilityHidden(true)
+                    ProgressView()
+                        .tint(Color.primary)
+                        .accessibilityHidden(true)
                 }
             }
             .accessibilityLabel(Text(title))
