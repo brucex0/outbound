@@ -470,13 +470,7 @@ private struct LoopPlannerScreen: View {
                         }
                     }
                 }
-                if session.mapFirstEnabled && !session.candidates.isEmpty {
-                    HStack(spacing: 0) {
-                        comparisonArrow(-1)
-                        comparisonPages.frame(maxWidth: .infinity)
-                        comparisonArrow(1)
-                    }
-                } else { comparisonPages }
+                comparisonPages
 
             }
             if !session.mapFirstEnabled && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
@@ -539,17 +533,6 @@ private struct LoopPlannerScreen: View {
             }
             highlightedUseButton.fixedSize()
         }
-    }
-    private func comparisonArrow(_ direction: Int) -> some View {
-        Button { selectCandidate(direction) } label: {
-            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right").outboundTapTarget()
-        }
-        .accessibilityLabel(direction < 0
-            ? String(localized: "route.planner.previous", defaultValue: "Previous route")
-            : String(localized: "route.planner.next", defaultValue: "Next route"))
-        .disabled(session.candidates.isEmpty || session.busy || (direction < 0 ? selectedIndex == 0 : selectedIndex >= session.candidates.count - 1))
-        .opacity(session.candidates.isEmpty ? 0 : 1)
-        .accessibilityHidden(session.candidates.isEmpty)
     }
     private func candidatePage(_ candidate: LoopPlanningCandidate, index: Int) -> some View {
         ScrollView(.vertical) {
