@@ -134,6 +134,10 @@ data class ActivityWithDetails(
 
 @Dao
 interface ActivityDao {
+    /** Summary-only bounded lookup; retain tombstones to exclude stale remote candidates. */
+    @Query("SELECT * FROM activities WHERE accountId = :accountId AND startedAtEpochMs >= :cutoffEpochMs")
+    suspend fun recentCompletionSummaries(accountId: String, cutoffEpochMs: Long): List<ActivityEntity>
+
     @Transaction
     @Query("SELECT * FROM activities WHERE accountId = :accountId AND deletedAtEpochMs IS NULL ORDER BY startedAtEpochMs DESC")
     fun observeAll(accountId: String): Flow<List<ActivityWithDetails>>

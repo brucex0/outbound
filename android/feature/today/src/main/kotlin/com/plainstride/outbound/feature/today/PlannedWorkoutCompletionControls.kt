@@ -39,7 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.plainstride.outbound.core.model.PlannedWorkout
 import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
-import com.plainstride.outbound.core.network.RemoteActivityDto
+import com.plainstride.outbound.core.model.activity.WorkoutLinkCandidate
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -54,14 +54,14 @@ internal fun PlannedWorkoutCompletionControls(
     dateEligible: Boolean,
     accountZone: ZoneId,
     units: MeasurementUnitSystem,
-    loadCandidates: suspend (PlannedWorkout) -> List<RemoteActivityDto>,
+    loadCandidates: suspend (PlannedWorkout) -> List<WorkoutLinkCandidate>,
     complete: suspend (String, String, String?) -> Boolean,
     todayFooter: Boolean = false,
     hasRecordedAssociation: Boolean = false,
     completedActivityId: String? = null,
     onOpenCompletedActivity: (String) -> Unit = {},
     onChoice: (String) -> Unit = {},
-    loadCachedCandidates: suspend (PlannedWorkout) -> List<RemoteActivityDto> = { emptyList() },
+    loadCachedCandidates: suspend (PlannedWorkout) -> List<WorkoutLinkCandidate> = { emptyList() },
 ) {
     val completed = workout.status == "completed"
     val canLinkUnrecorded = completed && workout.completionMode == "manual_unrecorded" && !hasRecordedAssociation
@@ -75,7 +75,7 @@ internal fun PlannedWorkoutCompletionControls(
     var loadingCandidates by remember(workout.id) { mutableStateOf(false) }
     var candidateGeneration by remember(workout.id) { mutableStateOf(0) }
     val busy = saving || loadingCandidates
-    var candidates by remember(workout.id) { mutableStateOf<List<RemoteActivityDto>?>(null) }
+    var candidates by remember(workout.id) { mutableStateOf<List<WorkoutLinkCandidate>?>(null) }
     var confirming by remember(workout.id) { mutableStateOf(false) }
     val feedback = remember(workout.id) { arrayOfNulls<Toast>(1) }
     val feedbackHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }

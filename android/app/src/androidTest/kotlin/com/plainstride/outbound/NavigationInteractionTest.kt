@@ -21,6 +21,7 @@ import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import androidx.lifecycle.ViewModelProvider
+import androidx.room.withTransaction
 import okhttp3.mockwebserver.*
 import org.junit.*
 import java.net.InetAddress
@@ -43,6 +44,7 @@ class NavigationInteractionTest {
     private val responses = ConcurrentHashMap<String, String>()
     private var gate: CountDownLatch? = null
     private var gatedPath: String? = null
+    private var onFixtureRequest: ((String, String?) -> Unit)? = null
     private val person = SocialPerson("fixture-person", "Fixture Contact", username = "fixture_contact")
     private val post = SocialPost("fixture-post", person, FeedActivity("fixture-activity", "Fixture Morning Run", startedAt = "2026-10-30T08:00:00Z", distanceM = 5000.0, durationSecs = 1800))
     private val home get() = SocialHome(posts = listOf(post))
@@ -68,6 +70,7 @@ class NavigationInteractionTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.requestUrl!!.encodedPath
                     request.body.clone().readUtf8().takeIf { it.isNotEmpty() }?.let { requestBodies[path] = it }
+                    onFixtureRequest?.invoke(path, requestBodies[path])
                     requests.add(path)
                     requestCounts.merge(path, 1) { count, increment -> count + increment }
                     if (path == gatedPath) gate?.await(20, TimeUnit.SECONDS)
@@ -152,6 +155,60 @@ class NavigationInteractionTest {
         }
         screenshot.recycle()
     }
+    @Test fun workoutCandidatesUseExistingSyncedRoomHistoryAndCurrentRemotePolicy() = runBlocking {
+        val account = "fixture-self"
+        val repository = dependencies.activities()
+        val database = dependencies.database()
+        val time = Instant.now().minusSeconds(600).toString()
+        fun local(id: String) = SavedActivity(id, account, serverActivityId = "server-$id", type = ActivityType.running,
+            title = "Existing $id", createdAt = time, startedAt = time, endedAt = time,
+            durationSecs = 600, distanceM = 1000.0, localUpdatedAt = time, serverUpdatedAt = time)
+        val receipt = com.plainstride.outbound.core.model.PerformedWorkoutReference("issued-workout-v1", "issuance", "revision", "slot", "version", true)
+        database.withTransaction {
+            val history = listOf(local("eligible"), local("pending"), local("deleted"), local("linked"),
+                local("performed").copy(performedWorkoutReference = receipt))
+            history.forEach { repository.save(it) }
+            // Seed previously synced rows and a deferred mutation without triggering a fixture upload.
+            database.syncOutboxDao().deleteForAccount(account)
+            val now = Instant.now()
+            database.syncOutboxDao().enqueue(SyncOutboxEntity(
+                operationId = "fixture-pending", accountId = account, aggregateType = "activity",
+                aggregateId = "pending", operationType = "upsert", idempotencyKey = "fixture-pending",
+                payloadJson = "{}", createdAtEpochMs = now.toEpochMilli(),
+                nextAttemptAtEpochMs = now.plusSeconds(3600).toEpochMilli(),
+            ))
+            database.activityDao().tombstone(account, "deleted", now.toEpochMilli())
+            database.accountProjectionDao().upsertCompletion(ActivityCompletionEntity(account, "linked", 0, "slot", null, "confirmed", "{}"))
+        }
+        Assert.assertTrue(database.accountCacheDao().entries(account, "workout-link-summary-v1").isEmpty())
+        val callsBefore = requestCounts["/v1/activities"] ?: 0
+        Assert.assertEquals(listOf("server-eligible"), repository.cachedCompletionCandidates(account, com.plainstride.outbound.core.model.Modality.run).map { it.id })
+        Assert.assertEquals(callsBefore, requestCounts["/v1/activities"] ?: 0)
+
+        val remote = com.plainstride.outbound.core.network.RemoteActivityDto("server-eligible", clientActivityId = "eligible",
+            clientData = kotlinx.serialization.json.JsonObject(emptyMap()), activityType = "running", title = "Current server summary", startedAt = time,
+            endedAt = time, durationSecs = 600, distanceM = 1000.0, createdAt = time, updatedAt = time, completionPolicyVersion = "manual-completion-v1")
+        suspend fun overlay(row: com.plainstride.outbound.core.network.RemoteActivityDto) {
+            database.accountCacheDao().upsert(AccountCacheEntity(account, "workout-link-summary-v1", row.id, "und",
+                PlainstrideJson.encodeToString(row), null, Instant.parse(row.updatedAt).toEpochMilli(), Instant.now().plusSeconds(86400).toEpochMilli()))
+        }
+        overlay(remote.copy(completionPolicyVersion = null))
+        Assert.assertTrue(repository.cachedCompletionCandidates(account, com.plainstride.outbound.core.model.Modality.run).isEmpty())
+        overlay(remote.copy(updatedAt = Instant.parse(time).minusSeconds(60).toString(), completionPolicyVersion = null))
+        Assert.assertEquals("Existing eligible", repository.cachedCompletionCandidates(account, com.plainstride.outbound.core.model.Modality.run).single().title)
+        overlay(remote)
+        Assert.assertEquals("Current server summary", repository.cachedCompletionCandidates(account, com.plainstride.outbound.core.model.Modality.run).single().title)
+        repository.invalidateCompletionCandidate(account, remote.id)
+        Assert.assertTrue(repository.cachedCompletionCandidates(account, com.plainstride.outbound.core.model.Modality.run).isEmpty())
+        responses["/v1/activities"] = PlainstrideJson.encodeToString(com.plainstride.outbound.core.network.ActivityListResponse(listOf(remote), false))
+        Assert.assertEquals(remote.id, repository.completionCandidates(account, com.plainstride.outbound.core.model.Modality.run).single().id)
+        statuses["/v1/activities"] = 503
+        try { repository.completionCandidates(account, com.plainstride.outbound.core.model.Modality.run); Assert.fail("Expected failed read") }
+        catch (_: java.io.IOException) { /* A failed refresh retains the useful warm projection. */ }
+        Assert.assertEquals(remote.id, repository.cachedCompletionCandidates(account, com.plainstride.outbound.core.model.Modality.run).single().id)
+        Assert.assertNull(requestBodies["/v1/activities"])
+    }
+
     @Test fun workoutDetailCompletionLookupFailureRetryAndManualConfirmation() {
         val day = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
         val started = day.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toString()
@@ -215,7 +272,9 @@ class NavigationInteractionTest {
         click("Cancel"); shown("Complete")
         val completed = planning.copy(revision = 2, workouts = listOf(workout.copy(status = "completed", completionMode = "manual_unrecorded")))
         responses["/v1/planning/workouts/fixture-workout/complete"] = PlainstrideJson.encodeToString(completed)
-        responses["/v1/planning/state"] = PlainstrideJson.encodeToString(completed)
+        onFixtureRequest = { path, _ ->
+            if (path == "/v1/planning/workouts/fixture-workout/complete") responses["/v1/planning/state"] = responses.getValue(path)
+        }
         responses["/v1/activities"] = "{\"activities\":[],\"hasMore\":false}"
         click("Complete"); click("Complete without activity"); click("Mark completed without recording")
         shown("Completed without a recording"); shown("Link activity")
@@ -223,7 +282,6 @@ class NavigationInteractionTest {
         Assert.assertTrue(requests.contains("/v1/planning/workouts/fixture-workout/complete"))
         val recorded = completed.copy(revision = 3, workouts = listOf(workout.copy(status = "completed", completionMode = "manual_recorded")))
         responses["/v1/planning/workouts/fixture-workout/complete"] = PlainstrideJson.encodeToString(recorded)
-        responses["/v1/planning/state"] = PlainstrideJson.encodeToString(recorded)
         responses["/v1/activities"] = PlainstrideJson.encodeToString(com.plainstride.outbound.core.network.ActivityListResponse(listOf(candidate), false))
         click("Link activity"); shown("Fixture recorded run"); click("Fixture recorded run")
         shown("The linked activity is not available on this device yet.")

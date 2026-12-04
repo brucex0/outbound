@@ -518,7 +518,7 @@ class TodayViewModel @Inject constructor(
         messages.emit(message)
     }
 
-    suspend fun cachedCompletionCandidates(workout: com.plainstride.outbound.core.model.PlannedWorkout): List<com.plainstride.outbound.core.network.RemoteActivityDto> {
+    suspend fun cachedCompletionCandidates(workout: com.plainstride.outbound.core.model.PlannedWorkout): List<com.plainstride.outbound.core.model.activity.WorkoutLinkCandidate> {
         val scope = accountScope.value
         val day = planningLogicalDate(workout.scheduledDate)
         val zone = state.value.planningSnapshot?.calendar?.zone() ?: ZoneOffset.UTC
@@ -529,7 +529,7 @@ class TodayViewModel @Inject constructor(
         return result
     }
 
-    suspend fun completionCandidates(workout: com.plainstride.outbound.core.model.PlannedWorkout): List<com.plainstride.outbound.core.network.RemoteActivityDto> {
+    suspend fun completionCandidates(workout: com.plainstride.outbound.core.model.PlannedWorkout): List<com.plainstride.outbound.core.model.activity.WorkoutLinkCandidate> {
         val scope = accountScope.value
         // Scheduled timestamps encode logical date labels; only activity instants use the account zone.
         val day = planningLogicalDate(workout.scheduledDate)

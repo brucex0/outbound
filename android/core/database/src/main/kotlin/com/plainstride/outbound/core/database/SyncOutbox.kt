@@ -84,6 +84,9 @@ interface SyncOutboxDao {
     @Query("DELETE FROM sync_outbox WHERE accountId = :accountId AND aggregateId = :activityId AND operationType = 'upsert' AND state != 'in_flight'")
     suspend fun supersedeUnsent(accountId: String, activityId: String)
 
+    @Query("SELECT DISTINCT aggregateId FROM sync_outbox WHERE accountId = :accountId AND operationType IN ('upsert', 'delete')")
+    suspend fun activityMutationIds(accountId: String): List<String>
+
     @Query("SELECT EXISTS(SELECT 1 FROM sync_outbox WHERE accountId = :accountId AND aggregateId = :activityId AND operationType IN ('upsert', 'delete'))")
     suspend fun hasActivityMutation(accountId: String, activityId: String): Boolean
 
