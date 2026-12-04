@@ -61,7 +61,17 @@ OUTBOUND_DIRECT_EDIT_CHECK=adaptive node scripts/fixtures/check-direct-workout-e
 
 Evidence and the disposable database live under `/tmp/plainstride-workout-edit-fixture` (override with `OUTBOUND_DIRECT_EDIT_OUTPUT` in both shells). Normal dependency installation runs the embedded PostgreSQL platform package's library-symlink setup; do not use another checkout's native binaries as a permanent workaround.
 
-The iOS `DirectWorkoutEditUITests` cases are separately selected, targeted UI checks against `http://127.0.0.1:28481`. They cover the actual Today presentation and normal network DTOs, not a sheet-root harness. Run only the needed named case with `-only-testing:OutboundUITests/DirectWorkoutEditUITests/<case>` and `-collect-test-diagnostics never` on an isolated simulator, following `build-test-device.md`. Never run the broad suite implicitly. Fixture-only reset/fail/delay/response-loss controls affect synthetic accounts only. PNGs default to `/tmp/outbound-direct-edit-ui`; the `.xcresult` also retains attachments.
+The iOS `DirectWorkoutEditUITests` cases are separately selected, targeted UI checks against `http://127.0.0.1:28481`. They cover actual Today and Plan presentations and normal network DTOs, not a sheet-root harness. Run only the needed named case with `-only-testing:OutboundUITests/DirectWorkoutEditUITests/<case>` and `-collect-test-diagnostics never` on an isolated simulator, following `build-test-device.md`. Never run the broad suite implicitly. Fixture-only reset/fail/delay/response-loss controls affect synthetic accounts only. PNGs default to `/tmp/outbound-direct-edit-ui`; the `.xcresult` also retains attachments.
+
+Run only the durable Workout-detail lookup-failure regression with the same isolated fixture/cleanup runner:
+
+```sh
+./scripts/run-app-tests.sh --workout-completion-feedback
+# Or retain a dedicated simulator:
+./scripts/run-app-tests.sh id=SIMULATOR_UUID --workout-completion-feedback
+```
+
+The failure and retry case navigates the real Plan tab and Workout Complete menu, holds a one-shot candidate-lookup 503 to inspect stationary loading, checks toast text/frame clear of Complete, Food and the dock, and retries while feedback is present. Fixture request evidence must show exactly `[503, 200]`. The cache case waits for a synced run to appear in Activity History, holds the candidate request, and verifies that the picker opens with the cached run and retains it after the request returns 503. Both cases use isolated synthetic data. Screenshots remain in the test result and `/tmp/outbound-direct-edit-ui`.
 
 The recovery UI case uses the explicit `-OutboundWorkoutEditRecoveryUITest` flag together with seeded test data in a DEBUG simulator build. It backdates only that synthetic recorder's canonical start by six minutes; the real recording, journal, finish/save path and production save threshold remain active. It removes its reset flag on relaunch and verifies the saved completion references the revision performed before a newer edit. This branch is absent from Release and physical-device builds.
 

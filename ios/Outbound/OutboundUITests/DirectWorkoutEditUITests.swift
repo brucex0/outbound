@@ -10,6 +10,139 @@ final class DirectWorkoutEditUITests: XCTestCase {
     }()
     private let fixtureAccount = "workout-ui-" + UUID().uuidString
 
+    /// Exercises the real Plan → Workout → native Complete menu, including the
+    /// network failure that previously placed feedback over the action itself.
+    @MainActor
+    func testWorkoutCompletionLookupFailureToastAndRetry() async throws {
+        try await control("reset")
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1"])
+        let planTab = app.buttons["tab.plan"]
+        XCTAssertTrue(planTab.waitForExistence(timeout: 10), app.debugDescription)
+        tapStableElement(planTab, in: app)
+        XCTAssertTrue(app.staticTexts["Your schedule"].waitForExistence(timeout: 20), app.debugDescription)
+        let workoutRows = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ AND label CONTAINS[c] %@", "Easy", "run"))
+        let visibleRow = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            workoutRows.allElementsBoundByIndex.filter { $0.isHittable }.count == 1
+        }, object: nil)
+        await fulfillment(of: [visibleRow], timeout: 10)
+        let workout = try XCTUnwrap(workoutRows.allElementsBoundByIndex.first { $0.isHittable })
+        tapStableElement(workout, in: app)
+        let complete = app.buttons["Complete"].firstMatch
+        let food = app.buttons["Food & fueling"].firstMatch
+        XCTAssertTrue(complete.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(food.exists, app.debugDescription)
+        let baseline = [complete.frame, food.frame]
+        capture("completion-01-before-lookup")
+
+        try await control("candidates-fail-next")
+        tapStableElement(complete, in: app)
+        let link = app.buttons["Link activity"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), app.debugDescription)
+        link.tap()
+        let pending = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Loading activities"), object: complete)
+        await fulfillment(of: [pending], timeout: 8)
+        XCTAssertFalse(complete.isEnabled)
+        XCTAssertEqual(complete.frame, baseline[0], "Pending lookup must not move its trigger")
+        XCTAssertEqual(food.frame, baseline[1], "Pending lookup must not move nearby content")
+        capture("completion-02-pending-lookup")
+        try await control("release-candidates")
+
+        let message = "Could not update. Connect and try again."
+        let feedback = app.staticTexts[message]
+        XCTAssertTrue(feedback.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(feedback.label, message)
+        XCTAssertTrue(complete.isEnabled, "Temporary failure must permit retry")
+        XCTAssertEqual(complete.frame, baseline[0], "Feedback must not move its trigger")
+        XCTAssertEqual(food.frame, baseline[1], "Feedback must not move nearby content")
+        let frame = feedback.frame
+        XCTAssertTrue(app.frame.contains(frame), "Feedback must fit in the screen: \(frame)")
+        XCTAssertGreaterThan(frame.width, complete.frame.width, "Full failure copy must not inherit button width")
+        XCTAssertGreaterThan(frame.height, 0)
+        XCTAssertGreaterThan(frame.minY, max(complete.frame.maxY, food.frame.maxY) + 12, "Feedback must clear the action and neighboring Food control")
+        XCTAssertFalse(frame.intersects(complete.frame))
+        XCTAssertFalse(frame.intersects(food.frame))
+        XCTAssertLessThan(frame.maxY, planTab.frame.minY, "Feedback must sit fully above the dock")
+        capture("completion-03-readable-failure-toast")
+
+        // Avoid a stability wait here: retry deliberately occurs during the
+        // four-second toast lifetime, proving feedback cannot consume the tap.
+        XCTAssertTrue(feedback.exists)
+        complete.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 3), app.debugDescription)
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Link recorded activity"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No unlinked activities")).firstMatch.exists)
+        let evidence = try await fixtureJSON("/__fixture/candidate-evidence")
+        let requests = try XCTUnwrap(evidence["requests"] as? [[String: Any]])
+        XCTAssertEqual(requests.compactMap { $0["status"] as? Int }, [503, 200], "Exactly one temporary failure followed by one real retry lookup")
+        capture("completion-04-retry-picker")
+    }
+
+    @MainActor
+    func testWorkoutCompletionOpensCachedActivityBeforeRefreshFinishes() async throws {
+        try await control("reset")
+        try await control("seed-linkable-activity")
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1"])
+        let me = app.buttons["tab.me"]
+        XCTAssertTrue(me.waitForExistence(timeout: 10), app.debugDescription)
+        let settings = app.buttons["Settings"]
+        for _ in 0..<3 {
+            tapStableElement(me, in: app)
+            if settings.waitForExistence(timeout: 3) { break }
+        }
+        XCTAssertTrue(settings.exists, app.debugDescription)
+        openAllActivityHistory(in: app)
+        let title = "Saved morning run"
+        let savedActivity = app.staticTexts[title].firstMatch
+        XCTAssertTrue(savedActivity.waitForExistence(timeout: 15), "The recording must already be visible in Activity History")
+
+        let planTab = app.buttons["tab.plan"]
+        tapStableElement(planTab, in: app)
+        XCTAssertTrue(app.staticTexts["Your schedule"].waitForExistence(timeout: 20), app.debugDescription)
+        let workout = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ AND label CONTAINS[c] %@", "Easy", "run"))
+        let scheduledRow = workout.allElementsBoundByIndex.first { $0.isHittable }
+        tapStableElement(try XCTUnwrap(scheduledRow), in: app)
+        let complete = app.buttons["Complete"].firstMatch
+        XCTAssertTrue(complete.waitForExistence(timeout: 10), app.debugDescription)
+
+        try await control("candidates-fail-next")
+        tapStableElement(complete, in: app)
+        let link = app.buttons["Link activity"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), app.debugDescription)
+        link.tap()
+        let picker = app.navigationBars["Link recorded activity"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8), "Cached lookup must open while the server request is held")
+        let cached = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(cached.exists, app.debugDescription)
+        capture("completion-05-cached-picker-before-refresh")
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        var requests = [[String: Any]]()
+        repeat {
+            let evidence = try await fixtureJSON("/__fixture/candidate-evidence")
+            requests = try XCTUnwrap(evidence["requests"] as? [[String: Any]])
+            if !requests.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(100))
+        } while ContinuousClock.now < deadline
+        XCTAssertEqual(requests.count, 1, "Picker should refresh incomplete history after opening")
+        XCTAssertTrue(requests.first?["status"] is NSNull, "Cache was visible before the refresh completed")
+        try await control("release-candidates")
+        let failureDeadline = ContinuousClock.now + .seconds(5)
+        repeat {
+            let evidence = try await fixtureJSON("/__fixture/candidate-evidence")
+            requests = try XCTUnwrap(evidence["requests"] as? [[String: Any]])
+            if requests.first?["status"] as? Int == 503 { break }
+            try await Task.sleep(for: .milliseconds(100))
+        } while ContinuousClock.now < failureDeadline
+        XCTAssertEqual(requests.compactMap { $0["status"] as? Int }, [503])
+        XCTAssertTrue(cached.exists, "A failed background refresh must preserve the cached recording")
+        XCTAssertTrue(picker.exists, app.debugDescription)
+        capture("completion-06-cached-picker-after-refresh-failure")
+        picker.buttons["Cancel"].tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Could not update. Connect and try again."].exists)
+    }
+
     @MainActor
     func testDirectEditActualTodayFlow() async throws {
         try await control("reset")

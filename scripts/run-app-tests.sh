@@ -5,10 +5,12 @@ script_dir=${0:A:h}
 repo_dir=${script_dir:h}
 destination=""
 prepare_only=0
+completion_feedback_only=0
 for argument in "$@"; do
   case "$argument" in
     --prepare-only) prepare_only=1 ;;
-    --help|-h) print "Usage: $0 [id=SIMULATOR_ID | 'platform=iOS Simulator,name=NAME,OS=VERSION'] [--prepare-only]"; exit 0 ;;
+    --workout-completion-feedback) completion_feedback_only=1 ;;
+    --help|-h) print "Usage: $0 [id=SIMULATOR_ID | 'platform=iOS Simulator,name=NAME,OS=VERSION'] [--prepare-only] [--workout-completion-feedback]"; exit 0 ;;
     --*) print -u2 "Unknown option: $argument"; exit 1 ;;
     *) [[ -z "$destination" ]] || { print -u2 "Supply one simulator destination."; exit 1; }; destination="$argument" ;;
   esac
@@ -165,21 +167,35 @@ with open(log_path,'w') as log:
         log.write('No project UI test runner installed.\n')
 PY
 
-print "Running non-Spanish UI regression with approved language/appearance launch checks on $destination"
+test_selection=(-only-testing:OutboundUITests)
+test_scheme=OutboundAppTests
+test_build_flags=(-quiet -jobs 2)
+test_build_settings=(OUTBOUND_APP_TEST_MODE=YES 'OTHER_SWIFT_FLAGS=$(inherited) -D OUTBOUND_ENABLE_SOCIAL')
+if [[ "$completion_feedback_only" == 1 ]]; then
+  test_selection=(
+    -only-testing:OutboundUITests/DirectWorkoutEditUITests/testWorkoutCompletionLookupFailureToastAndRetry
+    -only-testing:OutboundUITests/DirectWorkoutEditUITests/testWorkoutCompletionOpensCachedActivityBeforeRefreshFinishes
+  )
+  test_scheme=Outbound
+  test_build_flags=()
+  test_build_settings=()
+  print "Running only Workout completion feedback and cached-lookup regressions on $destination"
+else
+  print "Running non-Spanish UI regression with approved language/appearance launch checks on $destination"
+fi
 print "Results: $result_dir/AppTests.xcresult"
 touch "$result_dir/events.jsonl"
-xcodebuild -quiet -jobs 2 \
+xcodebuild "${test_build_flags[@]}" \
   -project ios/Outbound/Outbound.xcodeproj \
-  -scheme OutboundAppTests \
+  -scheme "$test_scheme" \
   -destination "$destination" \
   -derivedDataPath "$result_dir/DerivedData" \
   -resultBundlePath "$result_dir/AppTests.xcresult" \
   -resultStreamPath "$result_dir/events.jsonl" \
-  OUTBOUND_APP_TEST_MODE=YES CODE_SIGNING_ALLOWED=NO \
-  OTHER_SWIFT_FLAGS='$(inherited) -D OUTBOUND_ENABLE_SOCIAL' \
+  CODE_SIGNING_ALLOWED=NO "${test_build_settings[@]}" \
   -parallel-testing-enabled NO \
   -collect-test-diagnostics never \
-  -only-testing:OutboundUITests \
+  "${test_selection[@]}" \
   -skip-testing:OutboundUITests/DirectWorkoutEditUITests/testNarrowLargestSpanishDark \
   -skip-testing:OutboundUITests/DirectWorkoutEditUITests/testNarrowLargestCatalogDetailsUse \
   -test-timeouts-enabled YES \
