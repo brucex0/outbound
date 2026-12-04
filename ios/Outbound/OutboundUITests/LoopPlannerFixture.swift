@@ -14,6 +14,10 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private let mapFirstEnabled: Bool?
     private var publicRoutesOutcome = "available"
     private var publicRoutesDelay = 0.15
+    private var generationDelay = 2.0
+    func delayGeneration(_ seconds: Double) {
+        lock.lock(); defer { lock.unlock() }; generationDelay = seconds
+    }
     func delayPublicRoutes(_ seconds: Double) {
         lock.lock(); defer { lock.unlock() }; publicRoutesDelay = seconds
     }
@@ -82,7 +86,7 @@ final class LoopPlannerFixture: @unchecked Sendable {
             self.lock.lock()
             self.requests.append(("\(method) \(target)", body))
             let (status, payload) = self.respond(method: method, path: path, target: target, body: body)
-            let delay = path == "/routes/public-routes" ? self.publicRoutesDelay : (path == "/routes/generate" ? 2 : 0.15)
+            let delay = path == "/routes/public-routes" ? self.publicRoutesDelay : (path == "/routes/generate" ? self.generationDelay : 0.15)
             self.lock.unlock()
             let json = try! JSONSerialization.data(withJSONObject: payload)
             var response = Data("HTTP/1.1 \(status) \(status < 400 ? "OK" : "Rejected")\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n".utf8)

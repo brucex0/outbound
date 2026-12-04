@@ -635,7 +635,7 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 
 ### Map-first route finder
 
-- The route finder and existing planner events record bounded layout and Nearby/generation outcomes. Route names, IDs, coordinates, geometry, exact distances, and waypoint details stay out of telemetry.
+- The route finder and existing planner events record bounded layout and Nearby/generation outcomes. Map-first generation adds `feature_exposed(feature=loop_planner_hybrid,result=generation_preview_retained)` when keeping the prior comparison read-only; existing request and cache outcome events retain their semantics. Route names, IDs, coordinates, geometry, exact distances, and waypoint details stay out of telemetry.
 - Admin telemetry adds `map_first_route_finder_control_update` with success/failure. The audited feature-control transaction records the authoritative change.
 
 ### Active-run voice messages

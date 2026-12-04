@@ -90,6 +90,7 @@ private struct LoopPlannerScreen: View {
     @State private var startDragOrigin: CGPoint?
     @Environment(\.scenePhase) private var scenePhase
     @State private var needsInputFit = true
+    @State private var startResultsHeight: CGFloat = 44
     @FocusState private var placeSearchFocused: Bool
     @FocusState private var startSearchFocused: Bool
     @State private var query = ""
@@ -127,7 +128,19 @@ private struct LoopPlannerScreen: View {
     private var plannerMapContent: some View {
             map
                 .safeAreaInset(edge: .top) {
-                    if session.mapFirstEnabled { mapFirstTopControls } else { mapControls }
+                    if session.mapFirstEnabled {
+                        mapFirstTopControls.overlay(alignment: .top) {
+                            if let toast = session.toast {
+                                GeometryReader { controls in
+                                    RouteToast(message: toast)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.horizontal, OutboundSpacing.compact)
+                                        .offset(y: controls.size.height)
+                                }.allowsHitTesting(false)
+                            }
+                        }
+                    } else { mapControls }
                 }
                 .safeAreaInset(edge: .bottom) {
                     VStack(spacing: 0) {
@@ -155,7 +168,9 @@ private struct LoopPlannerScreen: View {
                         Button(String(localized: "Back")) { presentation.cancel(); onCancel() }
                     } }
                 }
-                .overlay(alignment: .top) { if let toast = session.toast { RouteToast(message: toast) } }
+                .overlay(alignment: .top) {
+                    if !session.mapFirstEnabled, let toast = session.toast { RouteToast(message: toast) }
+                }
                 .sheet(item: $presentation.sheet) { sheet in
                     sheetContent(sheet)
                         // A nested sheet is its own appearance boundary. Reapply
@@ -225,6 +240,9 @@ private struct LoopPlannerScreen: View {
                 }
                 .onChange(of: startSearchFocused) { _, focused in
                     if !focused, presentation.sheet == nil { session.clearSearch() }
+                    else if session.mapFirstEnabled && focused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        session.queryChanged(startQuery)
+                    }
                 }
                 .onChange(of: presentation.sheet?.id) { old, new in
                     if old == "location", new == nil { session.clearSearch() }
@@ -370,11 +388,20 @@ private struct LoopPlannerScreen: View {
             }
             .disabled(startDragActive)
             if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ScrollView { placeResults(asVia: false) }.frame(maxHeight: 240)
+                ScrollView {
+                    placeResults(asVia: false)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { startResultsHeight = $0 }
+                }
+                    .scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
+                    .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
+                    .simultaneousGesture(dismissSearchKeyboardOnDrag)
+                    .frame(maxHeight: session.mapFirstEnabled ? min(240, max(44, startResultsHeight)) : 240)
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, session.mapFirstEnabled ? OutboundSpacing.screen : OutboundSpacing.compact)
+        .padding(.leading, session.mapFirstEnabled ? OutboundSpacing.standard : OutboundSpacing.compact)
+        .padding(.trailing, session.mapFirstEnabled ? OutboundSpacing.screen : OutboundSpacing.compact)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
     }
@@ -403,46 +430,69 @@ private struct LoopPlannerScreen: View {
                         .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
                 }
             }
-            if !choosingMapStart && !session.locating && !session.busy {
+            if !session.mapFirstEnabled && !choosingMapStart && !session.locating && !session.busy {
                 comparisonStatus
             }
-            if !choosingMapStart && !session.candidates.isEmpty {
+            if !choosingMapStart && (session.mapFirstEnabled || !session.candidates.isEmpty) {
                 ViewThatFits(in: .horizontal) {
                     HStack {
-                        if !session.mapFirstEnabled || !session.showingNearby { moreRoutesButton.fixedSize() }
+                        comparisonMoreButton.fixedSize()
                         Spacer(minLength: 0)
-                        comparisonNavigation
+                        comparisonNavigation.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
                         Spacer(minLength: 0)
-                        highlightedUseButton.fixedSize()
+                        highlightedUseButton.fixedSize().opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
                     }
                     VStack(spacing: 0) {
-                        comparisonNavigation
-                        HStack { if !session.mapFirstEnabled || !session.showingNearby { moreRoutesButton }; Spacer(minLength: 0); highlightedUseButton }
+                        comparisonNavigation.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
+                        HStack { comparisonMoreButton; Spacer(minLength: 0); highlightedUseButton.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty) }
                     }
                 }
-                TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
-                    ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
-                        ScrollView(.vertical) {
-                            candidateSummary(candidate, number: index + 1)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                    if abs((summaryHeights[candidate.id] ?? 0) - height) > 0.5 {
-                                        summaryHeights[candidate.id] = height
+                if session.candidates.isEmpty {
+                    ScrollView {
+                        if !session.busy && !session.locating { comparisonStatus }
+                    }.scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
+                        .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
+                        .frame(height: comparisonSummaryHeight)
+                } else {
+                    TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
+                        ForEach(Array(session.candidates.enumerated()).filter {
+                            !session.mapFirstEnabled || !session.busy || $0.offset == selectedIndex
+                        }, id: \.element.id) { index, candidate in
+                            ScrollView(.vertical) {
+                                candidateSummary(candidate, number: index + 1)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                        if abs((summaryHeights[candidate.id] ?? 0) - height) > 0.5 {
+                                            summaryHeights[candidate.id] = height
+                                        }
                                     }
-                                }
-                        }.scrollIndicators(.hidden).tag(index)
-                            .accessibilityIdentifier("loop.candidate.\(index)")
+                            }.scrollIndicators(.hidden)
+                                .scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
+                                .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
+                                .tag(index)
+                                .accessibilityIdentifier("loop.candidate.\(index)")
+                        }
+                    }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
+                    .onChange(of: selectedIndex) { _, _ in
+                        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
                     }
-                }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
-                .onChange(of: selectedIndex) { _, _ in
-                    Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
                 }
 
             }
-            if (!session.mapFirstEnabled || !session.showingNearby) && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
+            if !session.mapFirstEnabled && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
                 moreRoutesButton
             }
         }.padding(.horizontal, OutboundSpacing.compact).padding(.top, 4).background(.regularMaterial)
+            .simultaneousGesture(dismissSearchKeyboardOnDrag)
+    }
+    private var dismissSearchKeyboardOnDrag: some Gesture {
+        // Native interactive dismissal can snap back when the panel is shorter
+        // than the keyboard. A deliberate downward drag still finishes editing.
+        DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { drag in
+            guard session.mapFirstEnabled, startSearchFocused,
+                  drag.translation.height > max(24, abs(drag.translation.width)) else { return }
+            startSearchFocused = false
+        }
     }
     @ViewBuilder private var comparisonStatus: some View {
         if session.mapFirstEnabled && session.showingNearby && !session.nearbyLoading && session.candidates.isEmpty && session.start != nil && !session.locationUnavailable {
@@ -469,7 +519,14 @@ private struct LoopPlannerScreen: View {
         if session.mapFirstEnabled {
             // One bounded content area across both sets. Optional details and
             // public credit scroll within it instead of moving map controls.
-            return min(dynamicTypeSize.isAccessibilitySize ? 220 : 144, max(120, CGFloat(viewportHeight) * 0.30))
+            let limit = min(dynamicTypeSize.isAccessibilitySize ? 220 : 144, max(120, CGFloat(viewportHeight) * 0.30))
+            // Editing gives unused summary space back to the map above the
+            // native keyboard; normal comparison retains its stable footprint.
+            if startSearchFocused, session.candidates.indices.contains(selectedIndex),
+               let measured = summaryHeights[session.candidates[selectedIndex].id] {
+                return min(limit, max(44, measured))
+            }
+            return limit
         }
         let contentHeight = session.candidates.indices.contains(selectedIndex)
             ? summaryHeights[session.candidates[selectedIndex].id] ?? 112 : 112
@@ -479,13 +536,21 @@ private struct LoopPlannerScreen: View {
         HStack(spacing: 0) {
             Button { selectCandidate(-1) } label: { Image(systemName: "chevron.left").outboundTapTarget() }
                 .accessibilityLabel(String(localized: "route.planner.previous", defaultValue: "Previous route"))
-                .disabled(selectedIndex == 0)
-            Text(String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), selectedIndex + 1, session.candidates.count))
+                .disabled(selectedIndex == 0 || (session.mapFirstEnabled && session.busy))
+            Text(String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), max(1, selectedIndex + 1), max(1, session.candidates.count)))
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
             Button { selectCandidate(1) } label: { Image(systemName: "chevron.right").outboundTapTarget() }
                 .accessibilityLabel(String(localized: "route.planner.next", defaultValue: "Next route"))
-                .disabled(selectedIndex >= session.candidates.count - 1)
+                .disabled(selectedIndex >= session.candidates.count - 1 || (session.mapFirstEnabled && session.busy))
         }
+    }
+    private var comparisonMoreButton: some View {
+        // Reserve the same action footprint in Nearby without exposing a second
+        // Generate action; changing sets cannot add a row above the summary.
+        moreRoutesButton
+            .opacity(session.mapFirstEnabled && session.showingNearby ? 0 : 1)
+            .allowsHitTesting(!(session.mapFirstEnabled && session.showingNearby))
+            .accessibilityHidden(session.mapFirstEnabled && session.showingNearby)
     }
     private var moreRoutesButton: some View {
         Button { session.generate() } label: {
@@ -866,8 +931,18 @@ private struct LoopPlannerScreen: View {
                 }) { return }
                 showingWaypointName = nil
                 if session.resultsCurrent, let candidate = nearestCandidate(point) {
-                    selectedIndex = session.candidates.firstIndex(where: { $0.id == candidate.id }) ?? 0
+                    selectMapCandidate(session.candidates.firstIndex(where: { $0.id == candidate.id }) ?? 0)
+                    return
                 }
+                // Numbered/dot annotations own their tap. Only unused map
+                // background ends editing, without changing the typed draft.
+                if mapMarkerIndices.contains(where: { index in
+                    let candidate = session.candidates[index]
+                    guard let midpoint = candidate.points.dropFirst(candidate.points.count / 2).first,
+                          let pin = proxy.convert(midpoint.locationCoordinate, to: .local) else { return false }
+                    return abs(tap.location.x - pin.x) <= 22 && abs(tap.location.y - pin.y) <= 22
+                }) { return }
+                if session.mapFirstEnabled { startSearchFocused = false }
             })
         }
     }
@@ -1001,7 +1076,7 @@ private struct LoopPlannerScreen: View {
         }.font(.body).padding(.vertical, OutboundSpacing.compact)
     }
     @ViewBuilder private var highlightedUseButton: some View {
-        if session.mapFirstEnabled && session.nearbyFailed && !session.resultsCurrent && !session.candidates.isEmpty {
+        if session.mapFirstEnabled && session.nearbyFailed && !session.resultsCurrent && !session.candidates.isEmpty && !session.busy {
             Button(String(localized: "Retry")) { session.loadNearby() }
                 .buttonStyle(OutboundButtonStyle(.primary))
                 .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
@@ -1009,6 +1084,13 @@ private struct LoopPlannerScreen: View {
         } else if session.candidates.indices.contains(selectedIndex) {
             useButton(session.candidates[selectedIndex])
                 .accessibilityIdentifier("loop.use_route")
+        } else if session.mapFirstEnabled {
+            // Preserve the eventual Use action's measured footprint even before
+            // the first route arrives; this placeholder cannot receive focus.
+            Button(String(localized: "route.planner.use_short", defaultValue: "Use")) {}
+                .buttonStyle(OutboundButtonStyle(.primary))
+                .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
+                .hidden().disabled(true).accessibilityHidden(true)
         }
     }
     private func useButton(_ candidate: LoopPlanningCandidate) -> some View {
@@ -1051,7 +1133,7 @@ private struct LoopPlannerScreen: View {
         isNearbyMap ? Array(session.candidates.indices.filter { $0 != selectedIndex }.prefix(8)) : Array(session.candidates.indices)
     }
     private func selectMapCandidate(_ index: Int) {
-        guard session.candidates.indices.contains(index), index != selectedIndex else { return }
+        guard !(session.mapFirstEnabled && session.busy), session.candidates.indices.contains(index), index != selectedIndex else { return }
         selectedIndex = index
         if isNearbyMap && session.resultsCurrent && !session.locating && !session.nearbyLoading { fitCandidates() }
     }

@@ -213,7 +213,7 @@ import Foundation
         resultsCurrent = false; busy = false; searched = false; generationUnavailable = false; rateLimited = false
     }
     func canUse(_ candidate: LoopPlanningCandidate) -> Bool {
-        guard current, resultsCurrent, !choosingStart, !locating, !refreshingLocationPreview,
+        guard current, resultsCurrent, !(mapFirstEnabled && busy), !choosingStart, !locating, !refreshingLocationPreview,
               candidates.contains(where: { $0.id == candidate.id && (!mapFirstEnabled || $0.points == candidate.points) }) else { return false }
         if mapFirstEnabled && showingNearby { return true }
         // An explicit restored attachment is independent of the workout goal.
@@ -334,8 +334,9 @@ import Foundation
     }
     func generate(trigger: GenerationTrigger = .explicit, reuseExisting: Bool = false) {
         guard canGenerate, let start, let distanceM else { return }
+        if mapFirstEnabled { cancelNearby() }
         if mapFirstEnabled && showingNearby {
-            candidates = []; resultsCurrent = false; searched = false; showingNearby = false
+            searched = false
             nextPageToken = nil; continuationExhausted = false
         }
         if hybridEnabled, !reuseExisting, searched, continuationExhausted {
@@ -344,14 +345,19 @@ import Foundation
         }
         refreshingLocationPreview = false
         let request = LoopPlanningRequest(start: .init(start), waypoints: waypoints.map { .init($0.coordinate) }, targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: Int.random(in: 0...1000000), preference: lessClimbing ? "less_climbing" : "balanced", shape: hybridEnabled && routeShape == "outback_allowed" ? routeShape : nil, pageToken: reuseExisting ? nil : nextPageToken)
-        // Same-intent More keeps its preview; a changed exact target or restored
-        // attachment must not retain geometry outside the current request.
-        candidates = candidates.filter { LoopPlanningRanking.matchesIntent($0, request: request) }
-        // A same-intent refresh may be interrupted by a mode change. Retain
-        // readiness only for previously usable geometry that still matches it.
+        // Map-first keeps its prior deck read-only until settlement. Legacy More
+        // retains only same-intent geometry; committed edits already invalidate it.
+        if !mapFirstEnabled { candidates = candidates.filter { LoopPlanningRanking.matchesIntent($0, request: request) } }
+        // Cancellation can restore the previously usable deck without publishing
+        // intermediate cache results or changing the displayed source.
         let retainsUsableCandidates = resultsCurrent && !candidates.isEmpty
+        let retainedAttachment = restoredRoute
         invalidate(clearCandidates: false, preserveNearby: mapFirstEnabled); let token = revision; busy = true
         retainedCandidatesUsable = retainsUsableCandidates
+        if mapFirstEnabled {
+            restoredRoute = retainedAttachment
+            hybridEvent = .init(result: "generation_preview_retained")
+        }
         task = Task { [weak self] in
             guard let self else { return }
             var entries = recentResults
@@ -371,7 +377,7 @@ import Foundation
             guard current, revision == token, !Task.isCancelled else { return }
             let fallback = LoopPlanningCacheEntry.matching(entries, request: request, enrichmentEnabled: enrichmentEnabled).filter { !self.mapFirstEnabled || $0.source == .generated }
             if (reuseExisting || mapFirstEnabled), !fallback.isEmpty {
-                candidates = fallback; resultsCurrent = true
+                if !mapFirstEnabled { candidates = fallback; resultsCurrent = true }
                 cacheEvent = .init(result: "hit")
             }
             if fallback.isEmpty || !reuseExisting { cacheEvent = .init(result: reuseExisting ? (expired ? "expired" : "miss") : "bypass") }
@@ -389,11 +395,11 @@ import Foundation
                 ActivityDiagnosticLog.error(.sync, "route_planner_existing_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
             }
             let available = LoopPlanningRanking.select(nearby + fallback, request: request, enrichmentEnabled: enrichmentEnabled)
-            if reuseExisting && !available.isEmpty {
+            if !mapFirstEnabled && reuseExisting && !available.isEmpty {
                 candidates = available; resultsCurrent = true
             }
             if reuseExisting && available.count == 3 {
-                searched = true; busy = false; return
+                presentGenerated(available); resultsCurrent = true; searched = true; busy = false; return
             }
             generation = Generation(trigger: trigger)
             let page = try await repository.generatePage(request)
@@ -401,7 +407,8 @@ import Foundation
             guard current, revision == token, !Task.isCancelled else { return }
             if request.pageToken != nil { hybridEvent = .init(result: "continued") }
             nextPageToken = page.nextPageToken; continuationExhausted = hybridEnabled && page.nextPageToken == nil
-            candidates = LoopPlanningRanking.select(nearby + result + (reuseExisting || result.isEmpty ? fallback : []), request: request, enrichmentEnabled: enrichmentEnabled)
+            let settled = LoopPlanningRanking.select(nearby + result + (reuseExisting || result.isEmpty ? fallback : []), request: request, enrichmentEnabled: enrichmentEnabled)
+            if !mapFirstEnabled { candidates = settled }
             let successful = result.filter { LoopPlanningRanking.matchesIntent($0, request: request) }.map { LoopPlanningCacheEntry(storedAt: Date(), request: request, route: $0) }.filter(\.valid)
             recentResults.removeAll { old in successful.contains { $0.route.id == old.route.id } }
             recentResults = Array((recentResults.filter { $0.fresh(at: Date()) } + successful).suffix(30))
@@ -415,10 +422,10 @@ import Foundation
                 }
                 guard current, revision == token, !Task.isCancelled else { return }
             }
-            resultsCurrent = true; searched = true; busy = false
+            presentGenerated(settled); resultsCurrent = true; searched = true; busy = false
         } catch {
             guard current, revision == token, !Task.isCancelled else { return }
-            candidates = LoopPlanningRanking.select(nearby + fallback, request: request, enrichmentEnabled: enrichmentEnabled)
+            presentGenerated(LoopPlanningRanking.select(nearby + fallback, request: request, enrichmentEnabled: enrichmentEnabled))
             resultsCurrent = !candidates.isEmpty; busy = false; searched = false; generationUnavailable = true
             if hybridEnabled { hybridEvent = .init(result: "failure") }
             ActivityDiagnosticLog.error(.sync, "route_planner_generate_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
@@ -428,6 +435,12 @@ import Foundation
             }
             showToast(fallback.isEmpty ? generationFailureMessage : String(localized: "route.planner.cached_fallback", defaultValue: "Couldn’t load new routes. Showing saved suggestions."))
         }
+    }
+    /// Publish one settled deck, including validated cache fallback after failure.
+    /// Until then map-first retains the prior source, selection and geometry.
+    private func presentGenerated(_ settled: [LoopPlanningCandidate]) {
+        if mapFirstEnabled { showingNearby = false; restoredRoute = nil }
+        candidates = settled
     }
     var generationFailureMessage: String {
         rateLimited
