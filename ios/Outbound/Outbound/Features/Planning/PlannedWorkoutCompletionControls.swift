@@ -29,6 +29,8 @@ func canLinkUnrecordedWorkout(_ workout: TrainingPlanWorkout, store: TrainingPla
 struct PlannedWorkoutCompletionControls: View {
     let workout: TrainingPlanWorkout
     var linkOnly = false
+    /// Workout detail opts in without resizing Today or other completion surfaces.
+    var compactActions = false
     var actionPresentation: OutboundSecondaryActionPresentation = .bordered
     var onSuccess: (() -> Void)? = nil
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
@@ -80,11 +82,12 @@ struct PlannedWorkoutCompletionControls: View {
         if eligible && (!linkOnly || canLinkUnrecordedWorkout(current, store: trainingPlanStore, activities: activityStore)) {
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                 ViewThatFits(in: .horizontal) {
-                    HStack { actions }
+                    HStack(spacing: OutboundSpacing.compact) { actions }
+                        .fixedSize(horizontal: compactActions, vertical: false)
                     VStack(alignment: .leading) { actions }
                 }
             }
-            .outboundSecondaryActionStyle(actionPresentation)
+            .modifier(CompletionActionStyle(compact: compactActions, presentation: actionPresentation))
             .disabled(busy)
             .sheet(isPresented: $choosing) { candidateSheet }
             .confirmationDialog(manualCompletionText(confirming == "undo" ? "undo_title" : "manual_title"), isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
@@ -106,7 +109,7 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     @ViewBuilder private var actions: some View {
-        let linkTitle = manualCompletionText(!linkOnly && current.status != "completed" ? "link_action" : "link")
+        let linkTitle = manualCompletionText(compactActions || (!linkOnly && current.status != "completed") ? "link_action" : "link")
         Button { Task { await loadCandidates() } } label: {
             if linkOnly {
                 actionLabel(String(localized: "today.workout.link", defaultValue: "Link activity"), action: "link")
@@ -115,19 +118,21 @@ struct PlannedWorkoutCompletionControls: View {
             }
         }
         .frame(minHeight: 44)
-        .accessibilityLabel(linkTitle)
+        .accessibilityLabel(compactActions ? manualCompletionText("link") : linkTitle)
         .accessibilityValue(progressValue(for: "link"))
         if !linkOnly && current.status != "completed" {
             Button { confirming = "complete" } label: { actionLabel(manualCompletionText("manual_action"), action: "complete").outboundTapTarget() }
+                .accessibilityLabel(compactActions ? manualCompletionText("manual") : manualCompletionText("manual_action"))
                 .accessibilityValue(progressValue(for: "complete"))
         } else if !linkOnly {
-            Button(role: .destructive) { confirming = "undo" } label: { actionLabel(manualCompletionText("undo"), action: "undo").outboundTapTarget() }
+            Button(role: .destructive) { confirming = "undo" } label: { actionLabel(compactActions ? String(localized: "Undo") : manualCompletionText("undo"), action: "undo").outboundTapTarget() }
+                .accessibilityLabel(manualCompletionText("undo"))
                 .accessibilityValue(progressValue(for: "undo"))
         }
     }
 
     private func actionLabel(_ title: String, action: String) -> some View {
-        Text(title)
+        actionText(title)
             // Keep the label's measurements so loading cannot reflow the action row.
             .opacity(pendingAction?.button == action ? 0 : 1)
             .overlay {
@@ -138,6 +143,33 @@ struct PlannedWorkoutCompletionControls: View {
                 }
             }
             .accessibilityLabel(Text(title))
+    }
+
+    @ViewBuilder private func actionText(_ title: String) -> some View {
+        if compactActions {
+            Text(title)
+                .outboundTextStyle(.compactButton)
+                .padding(OutboundSpacing.compact / 2)
+        } else {
+            Text(title)
+        }
+    }
+
+    private struct CompletionActionStyle: ViewModifier {
+        let compact: Bool
+        let presentation: OutboundSecondaryActionPresentation
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            if compact {
+                content
+                    .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
+                    .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                    .controlSize(.small)
+            } else {
+                content.outboundSecondaryActionStyle(presentation)
+            }
+        }
     }
 
     private var candidateSheet: some View {

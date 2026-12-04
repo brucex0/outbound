@@ -969,7 +969,7 @@ private struct ScheduledPlanWorkoutDetailView: View {
                 if workout.status == "completed" {
                     PlanCompletedActivityLink(workout: workout)
                 }
-                PlannedWorkoutCompletionControls(workout: workout)
+                PlannedWorkoutCompletionControls(workout: workout, compactActions: true)
                 NutritionBetaEntry(context: .scheduled(workout, display: displayWorkout, calendar: trainingPlanStore.nutritionCalendar))
 
                 if let todaySuggestion {
