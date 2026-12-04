@@ -11,7 +11,7 @@ import { routePage } from "../routePlanning/pages.js";
 import { routingProvider } from "../routePlanning/hybrid.js";
 import { nearbyTrails } from "../routePlanning/waymarked.js";
 import { findPublicRoutes } from "../routePlanning/publicRoutes.js";
-import { isPublicRoutesEnabledForUser } from "../services/featureControls.js";
+import { isMapFirstRouteFinderEnabledForUser, isPublicRoutesEnabledForUser } from "../services/featureControls.js";
 import { getPrismaClient } from "../services/prisma.js";
 import { osmNetwork } from "../routePlanning/osmNetwork.js";
 import { lineDistance } from "../routePlanning/domain.js";
@@ -27,10 +27,15 @@ router.get("/capabilities", async c => {
     console.error("public_routes capability_failed", { category: error instanceof Error ? error.name : "unknown" });
     return false;
   });
+  const mapFirstRouteFinderEnabled = await isMapFirstRouteFinderEnabledForUser(getPrismaClient(), user.id).catch((error: unknown) => {
+    console.error("map_first_route_finder capability_failed", { category: error instanceof Error ? error.name : "unknown" });
+    return false;
+  });
   return c.json({
     hybridEnabled: process.env.ROUTE_HYBRID_ENABLED === "true",
     enrichmentEnabled: enrichmentEnabled(),
     publicRoutesEnabled,
+    mapFirstRouteFinderEnabled,
     policyVersion: routePolicy(),
   });
 });

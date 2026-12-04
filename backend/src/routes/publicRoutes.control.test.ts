@@ -49,7 +49,7 @@ test("public catalog rollout is default-off and independent of route enrichment"
       process.env.ROUTE_ENRICHMENT_ENABLED = "false";
       process.env.ROUTE_HYBRID_ENABLED = "false";
       assert.deepEqual(await featureControlSummary(prisma), {
-        paywallEnabled: false, rewardsCenterEnabled: false, publicRoutesEnabled: true,
+        paywallEnabled: false, rewardsCenterEnabled: false, publicRoutesEnabled: true, mapFirstRouteFinderEnabled: false,
       });
       const capabilities = await (await app.request("/routes/capabilities")).json();
       assert.equal(capabilities.publicRoutesEnabled, true);

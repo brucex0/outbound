@@ -4,7 +4,7 @@ type Section = "dashboard" | "codes" | "redemptions" | "referrals" | "users" | "
 type PortalPage = "home" | "controls" | "rewards";
 type SessionResponse = { accessToken: string; refreshToken: string; user: { displayName: string | null; email: string | null } };
 type Admin = { id: string; email: string; displayName: string | null };
-type FeatureControls = { paywallEnabled: boolean; rewardsCenterEnabled: boolean; publicRoutesEnabled: boolean };
+type FeatureControls = { paywallEnabled: boolean; rewardsCenterEnabled: boolean; publicRoutesEnabled: boolean; mapFirstRouteFinderEnabled: boolean };
 type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 type CodeItem = { id: string; label: string; bundle: string; durationDays: number; maxRedemptions: number; redemptionCount: number; status: string; expiresAt: string | null; createdAt: string; updatedAt: string };
 type UserItem = { id: string; username: string; displayName: string | null; normalizedEmail: string | null; createdAt: string; _count: { featureEntitlements: number; entitlementCodeRedemptions: number } };
@@ -300,11 +300,18 @@ async function renderFeatureControls(page: HTMLElement) {
         <div class="warning">Disabled by default. Configured preview accounts retain access while this global control is off. Route generation, community routes, and crossing assessments keep their own settings.</div>
         <button class="button" id="change-public-routes">${controls.publicRoutesEnabled ? "Disable" : "Enable"} public routes</button>
       </article>
+      <article class="control-card">
+        <div class="control-heading"><div><p class="eyebrow">Route finder</p><h2>Map-first route finder</h2></div><span class="badge ${controls.mapFirstRouteFinderEnabled ? "active" : "revoked"}">${controls.mapFirstRouteFinderEnabled ? "Enabled" : "Disabled"}</span></div>
+        <p>Show the map-first route finder in updated apps after configuration refresh.</p>
+        <div class="warning">Disabled by default. Configured map-first preview accounts retain access while this global control is off. Public routes access and route generation keep their own settings.</div>
+        <button class="button" id="change-map-first-route-finder">${controls.mapFirstRouteFinderEnabled ? "Disable" : "Enable"} map-first route finder</button>
+      </article>
       <article class="card"><h2>Audit requirement</h2><p>Every change requires a reason and is recorded in the immutable rewards audit history with the administrator and resulting state.</p><button class="button" id="controls-audit">Review audit history</button></article>
     </section>`;
   document.getElementById("change-paywall")?.addEventListener("click", () => openPaywallChange(enabled));
   document.getElementById("change-rewards-center")?.addEventListener("click", () => openRewardsCenterChange(controls.rewardsCenterEnabled));
   document.getElementById("change-public-routes")?.addEventListener("click", () => openPublicRoutesChange(controls.publicRoutesEnabled));
+  document.getElementById("change-map-first-route-finder")?.addEventListener("click", () => openMapFirstRouteFinderChange(controls.mapFirstRouteFinderEnabled));
   document.getElementById("controls-audit")?.addEventListener("click", () => void navigate("audit"));
 }
 
@@ -383,6 +390,36 @@ function openPublicRoutesChange(currentlyEnabled: boolean) {
         await navigatePortal("controls", false);
       } catch (error) {
         void telemetry({ event: "mutation_result", operation: "public_routes_control_update", result: "failure" });
+        toast(errorMessage(error), true, dialogToasts);
+        setSubmitting(target, false);
+      }
+    });
+  }, false, headingID);
+}
+
+function openMapFirstRouteFinderChange(currentlyEnabled: boolean) {
+  const enabling = !currentlyEnabled;
+  const verb = enabling ? "Enable" : "Disable";
+  const confirmation = enabling ? "ENABLE" : "DISABLE";
+  const headingID = "map-first-route-finder-control-heading";
+  openDialog(`<form id="map-first-route-finder-control-form"><div class="dialog-head"><div><h2 id="${headingID}">${verb} Map-first route finder</h2><p>This changes the global route finder interface setting.</p></div>${closeButton()}</div><div class="dialog-body"><div class="warning ${enabling ? "danger-warning" : ""}">${enabling ? "Show the map-first route finder for all accounts in updated apps after configuration refresh." : "Updated apps return to the existing route finder after configuration refresh, except for configured map-first preview accounts."}</div>${textAreaField("Reason", "reason", `Why the map-first route finder is being ${enabling ? "enabled" : "disabled"}`, true)}${inputField(`Type “${confirmation}” to confirm`, "confirmation", "", "text", true, "wide", confirmation.length)}</div><div class="dialog-actions"><button type="button" class="button" data-close-dialog>Cancel</button><button type="submit" class="button ${enabling ? "danger" : "primary"}">${verb} Map-first route finder</button></div></form>`, (dialog) => {
+    const dialogToasts = document.createElement("div");
+    dialogToasts.className = "toast-region";
+    dialog.append(dialogToasts);
+    form("map-first-route-finder-control-form", dialog)?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const target = event.currentTarget as HTMLFormElement;
+      const values = new FormData(target);
+      if (values.get("confirmation") !== confirmation) { toast(`Type “${confirmation}” exactly to confirm.`, true, dialogToasts); return; }
+      setSubmitting(target, true);
+      try {
+        await api<FeatureControls>("/v1/admin/rewards/feature-controls/map-first-route-finder", { method: "PUT", body: JSON.stringify({ enabled: enabling, reason: String(values.get("reason")) }) });
+        void telemetry({ event: "mutation_result", operation: "map_first_route_finder_control_update", result: "success" });
+        dialog.close();
+        toast(`Map-first route finder ${enabling ? "enabled" : "disabled"}.`);
+        await navigatePortal("controls", false);
+      } catch (error) {
+        void telemetry({ event: "mutation_result", operation: "map_first_route_finder_control_update", result: "failure" });
         toast(errorMessage(error), true, dialogToasts);
         setSubmitting(target, false);
       }
