@@ -4,6 +4,7 @@
     <string name="planner_back">返回</string>
     <string name="planner_start">起点</string>
     <string name="planner_choose_start">选择起点</string>
+    <string name="planner_start_point">起点</string>
     <string name="planner_map_point">已选地图位置</string>
     <string name="planner_search">搜索</string>
     <string name="planner_map">在地图上选择</string>

@@ -4,6 +4,7 @@
     <string name="planner_back">Back</string>
     <string name="planner_start">Start</string>
     <string name="planner_choose_start">Choose a start point</string>
+    <string name="planner_start_point">Start point</string>
     <string name="planner_map_point">Selected map point</string>
     <string name="planner_search">Search</string>
     <string name="planner_map">Choose on map</string>

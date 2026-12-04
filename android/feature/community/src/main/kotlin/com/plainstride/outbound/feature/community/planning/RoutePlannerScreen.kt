@@ -27,6 +27,7 @@ import kotlinx.serialization.decodeFromString
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -221,7 +222,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                 expanded = searchFocused,
                 onExpandedChange = {},
                 modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.isFocused },
-                placeholder = { Text(state.start?.name ?: stringResource(if (state.start == null) R.string.planner_choose_start else R.string.planner_map_point)) },
+                placeholder = { Text(state.start?.name ?: stringResource(if (state.start == null) R.string.planner_choose_start else R.string.planner_start_point)) },
                 leadingIcon = { IconButton(onClick = { searchingVia = false; session.search(query) }, enabled = !state.accepting) { Icon(Icons.Outlined.Search, stringResource(R.string.planner_search)) } },
                 trailingIcon = { IconButton(onClick = ::myLocation, enabled = !state.accepting) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.planner_current)) } },
                 enabled = !state.accepting,
@@ -310,7 +311,8 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                             Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(R.string.planner_use_route) }, onClick = { session.accept(onAccepted, highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.planner_use)) }
                         },
                     )
-                    if (highlighted != null) HorizontalPager(pagerState, modifier = if (state.mapFirst) Modifier.weight(1f) else Modifier.heightIn(max = summaryMaxHeight), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
+                    // Keep the fixed panel, but halve the spare gap above its route details.
+                    if (highlighted != null) HorizontalPager(pagerState, verticalAlignment = if (state.mapFirst) BiasAlignment.Vertical(-0.5f) else Alignment.CenterVertically, modifier = if (state.mapFirst) Modifier.weight(1f) else Modifier.heightIn(max = summaryMaxHeight), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
                         state.candidates.getOrNull(page)?.let { candidate -> Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, state.mapFirst)
                         } }
