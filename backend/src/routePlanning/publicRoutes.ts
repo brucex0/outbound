@@ -11,8 +11,6 @@ const radiusM = 25_000;
 const maxRoutes = 24;
 const maxResponsePoints = 120_000;
 const maxFileBytes = 16 * 1024 * 1024;
-const minSectionDistanceM = 500;
-const maxSectionsPerTrail = 2;
 
 function contains([west, south, east, north]: PublicRouteBounds, point: Coordinate): boolean {
   return point.latitude >= south && point.latitude <= north && point.longitude >= west && point.longitude <= east;
@@ -28,7 +26,6 @@ function intersectsSearch([west, south, east, north]: PublicRouteBounds, point: 
 }
 
 function orientTrail(trail: NearbyTrail, from: Coordinate): NearbyTrail | undefined {
-  if (trail.section && trail.distanceM < minSectionDistanceM) return undefined;
   const { points } = trail;
   let accessOffsetM = distance(from, points[0]);
   let startIndex = 0;
@@ -57,23 +54,8 @@ function orientTrail(trail: NearbyTrail, from: Coordinate): NearbyTrail | undefi
 }
 
 function rankTrails(trails: Iterable<NearbyTrail>): NearbyTrail[] {
-  const sorted = [...trails].sort((first, second) =>
-    Math.floor(first.accessOffsetM / 1000) - Math.floor(second.accessOffsetM / 1000) ||
-    Number(Boolean(first.section)) - Number(Boolean(second.section)) ||
-    first.accessOffsetM - second.accessOffsetM || first.id.localeCompare(second.id));
-  const sectionCounts = new Map<string, number>();
-  const results: NearbyTrail[] = [];
-  for (const trail of sorted) {
-    if (trail.section && trail.provenance?.trailId) {
-      const parent = trail.provenance.trailId;
-      const count = sectionCounts.get(parent) ?? 0;
-      if (count >= maxSectionsPerTrail) continue;
-      sectionCounts.set(parent, count + 1);
-    }
-    results.push(trail);
-    if (results.length === maxRoutes) break;
-  }
-  return results;
+  return [...trails].sort((first, second) =>
+    first.accessOffsetM - second.accessOffsetM || first.id.localeCompare(second.id)).slice(0, maxRoutes);
 }
 
 async function loadJSON<T>(directory: string, file: string): Promise<T> {
@@ -127,6 +109,8 @@ class PublicRouteCatalog {
       if (!intersectsSearch(region.routeBounds, from)) continue;
       const byID = new Map(nearby.map(route => [route.id, route]));
       for (const route of await this.loadRegion(region.file)) {
+        // Keep imported sections in the catalog for future planning, but browse whole routes only.
+        if (route.section) continue;
         const trail = orientTrail(route, from);
         if (trail && (byID.get(trail.id)?.accessOffsetM ?? Infinity) > trail.accessOffsetM) byID.set(trail.id, trail);
       }
