@@ -227,7 +227,7 @@ private fun TodayConditionsHeader(
                 else stringResource(R.string.today_inbox)
             IconButton(
                 onClick = onInbox,
-                modifier = Modifier.size(ControlTarget).testTag("today.inbox")
+                modifier = Modifier.size(ControlTarget).railButtonBacking(backing).testTag("today.inbox")
                     .semantics { contentDescription = description },
             ) {
                 NotificationCenterIcon(
@@ -380,7 +380,7 @@ private fun RailToggle(expanded: Boolean, reduceMotion: Boolean, halo: Color, ba
         },
     ) {
         val icon = if (expanded && reduceMotion) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore
-        RailGlyph(icon, halo, Modifier.size(22.dp).rotate(rotation))
+        RailGlyph(icon, halo, Modifier.size(24.dp).rotate(rotation))
     }
 }
 

@@ -549,6 +549,8 @@ fun TodayScreen(
     var cardMinimized by rememberSaveable { mutableStateOf(displayPreferences.getBoolean("planned_workout_minimized", true)) }
     val accountKey = AccountConfigurationStore.accountId
     val launchPreferences = remember(accountKey) { TodayLaunchPreferences(context, accountKey) }
+    var moreMenuExpanded by remember(accountKey) { mutableStateOf(false) }
+    var morePopupPresent by remember(accountKey) { mutableStateOf(false) }
     val initialActivity = remember(accountKey) {
         if (activePlan != null || (state.suggestion as? CachedResource.Available)?.value?.planContext != null)
             TodayActivityChoice.PLANNED else launchPreferences.lastSport
@@ -708,7 +710,10 @@ fun TodayScreen(
         else cameraPermission.launch(permission)
     }
     val photoPreviewVisible = showsPhotoPreview && railPhoto != null
-    val railEligible = lifecycleState == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused &&
+    // More owns a focusable native popup. Keep tools visible through its exit
+    // animation, until the popup leaves composition and returns window focus.
+    val railWindowVisible = LocalWindowInfo.current.isWindowFocused || moreMenuExpanded || morePopupPresent
+    val railEligible = lifecycleState == Lifecycle.State.RESUMED && railWindowVisible &&
         !state.activeSession && !externalRailObscured &&
         !showsTodayWorkoutDetails && !showsPlanDetails && !planPicker.open && !showsChange && !showsWeather &&
         !showsRacePlanner && !showsCatalog && !choosingGoalMode && !needsGoalWeight && !editingGoal &&
@@ -974,6 +979,9 @@ fun TodayScreen(
                 Toast.makeText(context, context.getString(R.string.today_companion_cleared_message), Toast.LENGTH_SHORT).show()
             }
             ActivityLaunchDock(
+                settingsExpanded = moreMenuExpanded,
+                onSettingsExpandedChanged = { moreMenuExpanded = it },
+                onSettingsPopupPresentChanged = { morePopupPresent = it },
                 suggestion = suggestion,
                 activeSession = state.activeSession,
                 completedToday = state.completedToday && state.completedPlannedWorkoutToday == null && suggestion?.plannedWorkoutId == null,
@@ -1682,6 +1690,9 @@ private fun WorkoutRecommendationCard(
 
 @Composable
 private fun ActivityLaunchDock(
+    settingsExpanded: Boolean,
+    onSettingsExpandedChanged: (Boolean) -> Unit,
+    onSettingsPopupPresentChanged: (Boolean) -> Unit,
     suggestion: ActivitySuggestion?,
     activeSession: Boolean,
     completedToday: Boolean,
@@ -1718,7 +1729,6 @@ private fun ActivityLaunchDock(
         Surface(color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             var activityExpanded by remember { mutableStateOf(false) }
-            var settingsExpanded by remember { mutableStateOf(false) }
             var shoesExpanded by remember { mutableStateOf(false) }
             val selectedShoe = shoes.firstOrNull { it.id == selectedShoeId }
             val orderedShoes = remember(shoes, selectedShoeId) {
@@ -1731,16 +1741,21 @@ private fun ActivityLaunchDock(
                     (activityChoice == TodayActivityChoice.PLANNED && (suggestion == null || suggestion.modality == Modality.run))
                 val moreControl: @Composable () -> Unit = {
                     Box(Modifier.size(48.dp)) {
-                        IconButton(onClick = { shoesExpanded = false; settingsExpanded = true; onFeatureExposed("launch_settings") }, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = { shoesExpanded = false; onSettingsExpandedChanged(true); onFeatureExposed("launch_settings") }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.MoreVert, stringResource(R.string.today_more), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                         }
                         // Replace this popup's contents for Shoes so two focusable
                         // DropdownMenus never overlap or compete for dismissal.
-                        DropdownMenu(settingsExpanded, { settingsExpanded = false; shoesExpanded = false }) {
+                        DropdownMenu(settingsExpanded, { onSettingsExpandedChanged(false); shoesExpanded = false }) {
+                            // Material retains this content while the popup exits.
+                            DisposableEffect(Unit) {
+                                onSettingsPopupPresentChanged(true)
+                                onDispose { onSettingsPopupPresentChanged(false) }
+                            }
                             if (shoesExpanded) {
                                 orderedShoes.forEach { shoe ->
                                     TodaySelectionMenuItem(shoe.displayName, shoe.id == selectedShoeId, onClick = {
-                                        settingsExpanded = false
+                                        onSettingsExpandedChanged(false)
                                         shoesExpanded = false
                                         onSelectShoe(shoe)
                                     })
@@ -1749,7 +1764,7 @@ private fun ActivityLaunchDock(
                                     text = { Text(stringResource(R.string.today_shoes_new)) },
                                     leadingIcon = { Icon(Icons.Default.Add, null) },
                                     modifier = Modifier.heightIn(min = 48.dp),
-                                    onClick = { settingsExpanded = false; shoesExpanded = false; onAddShoe() },
+                                    onClick = { onSettingsExpandedChanged(false); shoesExpanded = false; onAddShoe() },
                                 )
                             } else {
                                 DropdownMenuItem(
@@ -1768,20 +1783,20 @@ private fun ActivityLaunchDock(
                                     },
                                     onClick = {
                                         if (orderedShoes.isEmpty()) {
-                                            settingsExpanded = false
+                                            onSettingsExpandedChanged(false)
                                             onAddShoe()
                                         } else shoesExpanded = true
                                     },
                                 )
                                 if (pauseAtGoalAvailable) {
                                     TodaySelectionMenuItem(stringResource(R.string.today_stop_at_goal), autoStopAtGoal, toggle = true, onClick = {
-                                        settingsExpanded = false
+                                        onSettingsExpandedChanged(false)
                                         onAutoStopAtGoalChanged(!autoStopAtGoal)
                                     })
                                 }
                                 if (companionEligible) {
                                     TodaySelectionMenuItem(stringResource(R.string.today_companion_dog_title), companionType != null, toggle = true, onClick = {
-                                        settingsExpanded = false
+                                        onSettingsExpandedChanged(false)
                                         onCompanionChanged(companionType == null)
                                     })
                                 }
@@ -1789,7 +1804,7 @@ private fun ActivityLaunchDock(
                                     text = { Text(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor)) },
                                     modifier = Modifier.heightIn(min = 48.dp),
                                     onClick = {
-                                        settingsExpanded = false
+                                        onSettingsExpandedChanged(false)
                                         onIndoorChanged(!indoor)
                                     },
                                 )
