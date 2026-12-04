@@ -34,7 +34,7 @@ import Foundation
         else { generate(trigger: trigger, reuseExisting: true) }
     }
     func loadNearby() {
-        guard current, mapFirstEnabled, let start, let distanceM else { return }
+        guard current, mapFirstEnabled, !busy, !locating, let start, let distanceM else { return }
         discoveryTask?.cancel(); discoveryRevision = UUID(); let token = discoveryRevision
         if !resultsCurrent && !candidates.isEmpty { refreshingLocationPreview = true }
         nearbyLoading = true; nearbyFailed = false
@@ -261,7 +261,7 @@ import Foundation
     }
     @Published private(set) var locationSourceResult: String?
     func requestLocation(trigger: GenerationTrigger = .myLocation) {
-        guard current else { return }
+        guard current, !(mapFirstEnabled && requestingLocation) else { return }
         stopLocation()
         let retainPreview = mapFirstEnabled && !candidates.isEmpty
         locationPreviewWasUsable = resultsCurrent

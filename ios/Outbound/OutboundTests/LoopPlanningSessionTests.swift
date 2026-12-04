@@ -81,6 +81,7 @@ import Testing
         let old = session.candidates[0]
         location.fail = true
         session.requestLocation()
+        session.requestLocation() // A repeated tap must not replace prior usability with pending state.
         try await settle { !session.locating }
         #expect(session.candidates.map(\.id) == [old.id])
         #expect(session.canUse(old))
@@ -114,6 +115,13 @@ import Testing
         #expect(!session.showingNearby)
         #expect(session.candidates.map(\.id) == generated)
         #expect(!session.resultsCurrent)
+        session.generate()
+        #expect(session.busy)
+        session.loadNearby()
+        #expect(!session.nearbyLoading, "Retry must not redirect an in-flight Generate into Nearby")
+        try await settle { !session.busy }
+        session.requestLocation()
+        try await settle { !session.locating && !session.nearbyLoading }
         repository.failNearby = false
         session.loadNearby()
         try await settle { !session.nearbyLoading }

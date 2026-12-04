@@ -291,7 +291,8 @@ private struct LoopPlannerScreen: View {
                 .accessibilityIdentifier("loop.start")
             Button { useMyLocation() } label: {
                 Image(systemName: "location.fill").foregroundStyle(theme.accentColor).outboundTapTarget()
-            }.accessibilityLabel(String(localized: "route.planner.my_location", defaultValue: "My location"))
+            }.disabled(session.mapFirstEnabled && session.locating)
+                .accessibilityLabel(String(localized: "route.planner.my_location", defaultValue: "My location"))
                 .accessibilityIdentifier("loop.my_location")
         }
         .buttonStyle(.plain)
@@ -977,7 +978,7 @@ private struct LoopPlannerScreen: View {
             Button(String(localized: "Retry")) { session.loadNearby() }
                 .buttonStyle(OutboundButtonStyle(.primary))
                 .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
-                .disabled(session.nearbyLoading).accessibilityIdentifier("loop.retry_nearby")
+                .disabled(session.nearbyLoading || session.busy || session.locating).accessibilityIdentifier("loop.retry_nearby")
         } else if session.candidates.indices.contains(selectedIndex) {
             useButton(session.candidates[selectedIndex])
                 .accessibilityIdentifier("loop.use_route")
