@@ -574,6 +574,52 @@
     "route.planner.unavailable" : {"comment": "Loop route planner. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Loop generation is unavailable. Try again later, or choose an existing route."}}, "es": {"stringUnit": {"state": "translated", "value": "No se pueden generar circuitos ahora. Inténtalo más tarde o elige una ruta existente."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "暂时无法生成环线。请稍后重试，或选择已有路线。"}}}},
     "route.planner.unsupported" : {"comment": "Loop route planner. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Loop planning is not available for this activity yet."}}, "es": {"stringUnit": {"state": "translated", "value": "La planificación de circuitos aún no está disponible para esta actividad."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此运动暂不支持环线规划。"}}}},
     "route.planner.via" : {"comment": "The single optional place the route must pass through, not a planned stop. [platform:ios]","localizations": {"en": {"stringUnit": {"state": "translated","value": "Waypoint"}},"es": {"stringUnit": {"state": "translated","value": "Punto de paso"}},"zh-Hans": {"stringUnit": {"state": "translated","value": "途经点"}}}},
+  "plan.completion.link_action": {
+    "comment": "Compact button linking an existing recorded activity to an unfinished planned workout. The picker title retains the fuller wording. [platform:ios]",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Link activity"
+        }
+      },
+      "es": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Vincular actividad grabada"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "关联活动"
+        }
+      }
+    }
+  },
+  "plan.completion.manual_action": {
+    "comment": "Compact button opening confirmation to mark a planned workout complete without a recording. The confirmation retains the fuller wording. [platform:ios]",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Mark complete"
+        }
+      },
+      "es": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Marcar como completado sin grabación"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "标记完成"
+        }
+      }
+    }
+  },
   "plan.completion.link": {
     "localizations": {
       "en": {

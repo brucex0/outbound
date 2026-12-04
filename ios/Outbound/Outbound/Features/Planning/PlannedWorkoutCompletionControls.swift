@@ -81,18 +81,19 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     @ViewBuilder private var actions: some View {
+        let linkTitle = manualCompletionText(!linkOnly && current.status != "completed" ? "link_action" : "link")
         Button { Task { await loadCandidates() } } label: {
             if linkOnly {
                 Text(String(localized: "today.workout.link", defaultValue: "Link activity"))
             } else {
-                Text(manualCompletionText("link")).outboundTapTarget()
+                Text(linkTitle).outboundTapTarget()
             }
         }
         .frame(minHeight: 44)
-        .accessibilityLabel(manualCompletionText("link"))
+        .accessibilityLabel(linkTitle)
         .accessibilityValue(busy ? manualCompletionText("loading") : "")
         if !linkOnly && current.status != "completed" {
-            Button { confirming = "complete" } label: { Text(manualCompletionText("manual")).outboundTapTarget() }
+            Button { confirming = "complete" } label: { Text(manualCompletionText("manual_action")).outboundTapTarget() }
         } else if !linkOnly {
             Button(role: .destructive) { confirming = "undo" } label: { Text(manualCompletionText("undo")).outboundTapTarget() }
         }
