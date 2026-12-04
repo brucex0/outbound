@@ -13,9 +13,13 @@ test("public catalog rollout is default-off and independent of route enrichment"
   const originalControl = prisma.featureControl.findUnique;
   const originalEnrichment = process.env.ROUTE_ENRICHMENT_ENABLED;
   const originalHybrid = process.env.ROUTE_HYBRID_ENABLED;
+  const originalPreview = process.env.PUBLIC_ROUTE_PREVIEW_USER_IDS;
+  const originalCatalog = process.env.PUBLIC_ROUTE_CATALOG_DIR;
+  delete process.env.PUBLIC_ROUTE_PREVIEW_USER_IDS;
+  delete process.env.PUBLIC_ROUTE_CATALOG_DIR;
   let enabled: boolean | null = null;
   let controlReadFails = false;
-  prisma.user.findUnique = (async () => ({ id: "public-route-control-test", calendarTimeZone: "UTC" })) as unknown as typeof prisma.user.findUnique;
+  prisma.user.findUnique = (async ({ where }: { where: { id: string } }) => ({ id: where.id, calendarTimeZone: "UTC" })) as unknown as typeof prisma.user.findUnique;
   prisma.featureControl.findUnique = (async ({ where }: { where: { key: string } }) => {
     if (controlReadFails) throw new Error("Unavailable feature control fixture");
     return where.key === PUBLIC_ROUTES_FEATURE_CONTROL && enabled !== null ? { enabled } : null;
@@ -71,6 +75,37 @@ test("public catalog rollout is default-off and independent of route enrichment"
       assert.deepEqual(await discovery.json(), { code: "public_routes_unavailable" });
       controlReadFails = false;
     });
+    await context.test("account preview is exact, runtime-configurable, and leaves the global summary off", async () => {
+      enabled = false;
+      process.env.PUBLIC_ROUTE_PREVIEW_USER_IDS = " , public-route-control-test, ,other-preview,public-route-control-test , ";
+      assert.equal((await (await app.request("/routes/capabilities")).json()).publicRoutesEnabled, true);
+      const preview = await discover();
+      assert.equal(preview.status, 200);
+      assert.equal(preview.headers.get("Cache-Control"), "private, no-store");
+      assert.deepEqual(await preview.json(), { trails: [], coverage: "unavailable" });
+      assert.equal((await featureControlSummary(prisma)).publicRoutesEnabled, false);
+      for (const userId of ["public-route-control-test-2", "PUBLIC-ROUTE-CONTROL-TEST", "other-account"]) {
+        auth.internalUserId = userId;
+        assert.equal((await (await app.request("/routes/capabilities")).json()).publicRoutesEnabled, false);
+        assert.equal((await discover()).status, 404);
+      }
+      auth.internalUserId = "public-route-control-test";
+      for (const setting of ["", " , , ", "*", "prefix-public-route-control-test"]) {
+        process.env.PUBLIC_ROUTE_PREVIEW_USER_IDS = setting;
+        assert.equal((await (await app.request("/routes/capabilities")).json()).publicRoutesEnabled, false);
+      }
+    });
+    await context.test("preview remains independent of a failed global lookup while other accounts fail closed", async () => {
+      process.env.PUBLIC_ROUTE_PREVIEW_USER_IDS = "public-route-control-test";
+      controlReadFails = true;
+      assert.equal((await (await app.request("/routes/capabilities")).json()).publicRoutesEnabled, true);
+      assert.equal((await discover()).status, 200);
+      auth.internalUserId = "second-account";
+      assert.equal((await (await app.request("/routes/capabilities")).json()).publicRoutesEnabled, false);
+      assert.equal((await discover()).status, 503);
+      auth.internalUserId = "public-route-control-test";
+      controlReadFails = false;
+    });
     await context.test("unauthenticated clients cannot inspect capability or catalog", async () => {
       const unauthenticated = new Hono<AppEnv>();
       unauthenticated.use("*", async (c, next) => { c.set("auth", null); await next(); });
@@ -88,6 +123,10 @@ test("public catalog rollout is default-off and independent of route enrichment"
     else process.env.ROUTE_ENRICHMENT_ENABLED = originalEnrichment;
     if (originalHybrid === undefined) delete process.env.ROUTE_HYBRID_ENABLED;
     else process.env.ROUTE_HYBRID_ENABLED = originalHybrid;
+    if (originalPreview === undefined) delete process.env.PUBLIC_ROUTE_PREVIEW_USER_IDS;
+    else process.env.PUBLIC_ROUTE_PREVIEW_USER_IDS = originalPreview;
+    if (originalCatalog === undefined) delete process.env.PUBLIC_ROUTE_CATALOG_DIR;
+    else process.env.PUBLIC_ROUTE_CATALOG_DIR = originalCatalog;
     await prisma.$disconnect();
   }
 });

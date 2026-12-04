@@ -296,8 +296,8 @@ async function renderFeatureControls(page: HTMLElement) {
       </article>
       <article class="control-card">
         <div class="control-heading"><div><p class="eyebrow">Route discovery</p><h2>Public routes</h2></div><span class="badge ${controls.publicRoutesEnabled ? "active" : "revoked"}">${controls.publicRoutesEnabled ? "Enabled" : "Disabled"}</span></div>
-        <p>Let updated apps browse established public routes from the available catalog. Coverage depends on imported regions.</p>
-        <div class="warning">Disabled by default. This control applies to public route discovery; route generation, community routes, and crossing assessments keep their own settings.</div>
+        <p>Enable public route discovery for all accounts in updated apps. Coverage depends on imported regions.</p>
+        <div class="warning">Disabled by default. Configured preview accounts retain access while this global control is off. Route generation, community routes, and crossing assessments keep their own settings.</div>
         <button class="button" id="change-public-routes">${controls.publicRoutesEnabled ? "Disable" : "Enable"} public routes</button>
       </article>
       <article class="card"><h2>Audit requirement</h2><p>Every change requires a reason and is recorded in the immutable rewards audit history with the administrator and resulting state.</p><button class="button" id="controls-audit">Review audit history</button></article>
@@ -365,7 +365,7 @@ function openPublicRoutesChange(currentlyEnabled: boolean) {
   const verb = enabling ? "Enable" : "Disable";
   const confirmation = enabling ? "ENABLE" : "DISABLE";
   const headingID = "public-routes-control-heading";
-  openDialog(`<form id="public-routes-control-form"><div class="dialog-head"><div><h2 id="${headingID}">${verb} Public routes</h2><p>This changes public route discovery for every Plainstride account.</p></div>${closeButton()}</div><div class="dialog-body"><div class="warning ${enabling ? "danger-warning" : ""}">${enabling ? "Updated apps can browse the available public route catalog after configuration refresh." : "Public route discovery will be disabled immediately on the server. Previously saved routes remain available."}</div>${textAreaField("Reason", "reason", `Why public route discovery is being ${enabling ? "enabled" : "disabled"}`, true)}${inputField(`Type “${confirmation}” to confirm`, "confirmation", "", "text", true, "wide", confirmation.length)}</div><div class="dialog-actions"><button type="button" class="button" data-close-dialog>Cancel</button><button type="submit" class="button ${enabling ? "danger" : "primary"}">${verb} Public routes</button></div></form>`, (dialog) => {
+  openDialog(`<form id="public-routes-control-form"><div class="dialog-head"><div><h2 id="${headingID}">${verb} Public routes</h2><p>This changes the global public route discovery setting.</p></div>${closeButton()}</div><div class="dialog-body"><div class="warning ${enabling ? "danger-warning" : ""}">${enabling ? "Enable public route discovery for all accounts in updated apps after configuration refresh." : "Public route discovery will be disabled immediately except for configured preview accounts. Previously saved routes remain available."}</div>${textAreaField("Reason", "reason", `Why public route discovery is being ${enabling ? "enabled" : "disabled"}`, true)}${inputField(`Type “${confirmation}” to confirm`, "confirmation", "", "text", true, "wide", confirmation.length)}</div><div class="dialog-actions"><button type="button" class="button" data-close-dialog>Cancel</button><button type="submit" class="button ${enabling ? "danger" : "primary"}">${verb} Public routes</button></div></form>`, (dialog) => {
     const dialogToasts = document.createElement("div");
     dialogToasts.className = "toast-region";
     dialog.append(dialogToasts);

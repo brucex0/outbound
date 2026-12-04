@@ -24,6 +24,15 @@ export async function isPublicRoutesEnabled(prisma: DatabaseClient): Promise<boo
   return control?.enabled ?? false;
 }
 
+// Account previews are independent of the global rollout and never alter its admin summary.
+// Read the deployment setting per request so missing/empty settings grant no preview.
+export async function isPublicRoutesEnabledForUser(prisma: DatabaseClient, userId: string): Promise<boolean> {
+  const previewUserIds = (process.env.PUBLIC_ROUTE_PREVIEW_USER_IDS ?? "")
+    .split(",").map(value => value.trim()).filter(Boolean);
+  if (userId && previewUserIds.includes(userId)) return true;
+  return isPublicRoutesEnabled(prisma);
+}
+
 export async function featureControlSummary(prisma: DatabaseClient) {
   const [paywallEnabled, rewardsCenter, publicRoutesEnabled] = await Promise.all([
     isPaywallEnabled(prisma),

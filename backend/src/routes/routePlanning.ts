@@ -11,7 +11,7 @@ import { routePage } from "../routePlanning/pages.js";
 import { routingProvider } from "../routePlanning/hybrid.js";
 import { nearbyTrails } from "../routePlanning/waymarked.js";
 import { findPublicRoutes } from "../routePlanning/publicRoutes.js";
-import { isPublicRoutesEnabled } from "../services/featureControls.js";
+import { isPublicRoutesEnabledForUser } from "../services/featureControls.js";
 import { getPrismaClient } from "../services/prisma.js";
 import { osmNetwork } from "../routePlanning/osmNetwork.js";
 import { lineDistance } from "../routePlanning/domain.js";
@@ -21,8 +21,9 @@ const schema = z.object({ start: coordinate, via: coordinate.optional(), waypoin
 const router = new Hono<AppEnv>();
 router.get("/capabilities", async c => {
   c.header("Cache-Control", "private, no-store");
-  if (!await getAuthenticatedAppUser(c)) return c.json({ error: "Authentication is required." }, 401);
-  const publicRoutesEnabled = await isPublicRoutesEnabled(getPrismaClient()).catch((error: unknown) => {
+  const user = await getAuthenticatedAppUser(c);
+  if (!user) return c.json({ error: "Authentication is required." }, 401);
+  const publicRoutesEnabled = await isPublicRoutesEnabledForUser(getPrismaClient(), user.id).catch((error: unknown) => {
     console.error("public_routes capability_failed", { category: error instanceof Error ? error.name : "unknown" });
     return false;
   });
@@ -54,10 +55,11 @@ router.post("/generate", bodyLimit({ maxSize: 2048 }), rateLimit({ name: "route-
 const nearbySchema=z.object({start:coordinate,activityType:z.enum(["running","walking","hiking"])}).strict();
 router.post("/public-routes", bodyLimit({ maxSize: 2048 }), rateLimit({ name: "public-route-discovery", limit: 6, windowMs: 60000, key: "identity" }), zValidator("json", nearbySchema), async c => {
   c.header("Cache-Control", "private, no-store");
-  if (!await getAuthenticatedAppUser(c)) return c.json({ error: "Authentication is required." }, 401);
+  const user = await getAuthenticatedAppUser(c);
+  if (!user) return c.json({ error: "Authentication is required." }, 401);
   if (c.req.raw.signal.aborted) return new Response(null, { status: 499 });
   try {
-    if (!await isPublicRoutesEnabled(getPrismaClient())) return c.json({ code: "public_routes_disabled" }, 404);
+    if (!await isPublicRoutesEnabledForUser(getPrismaClient(), user.id)) return c.json({ code: "public_routes_disabled" }, 404);
     return c.json(await findPublicRoutes(c.req.valid("json").start, c.req.raw.signal));
   } catch (error) {
     if (error instanceof RouteGenerationCancelled) return new Response(null, { status: 499 });
