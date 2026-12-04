@@ -5,6 +5,9 @@ struct NotificationCenterIcon: View {
 
     var body: some View {
         Image(systemName: "bell.fill")
+            .font(.title3)
+            .imageScale(.medium)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(width: 30, height: 24)
             .overlay(alignment: .topTrailing) {
                 if count > 0 {

@@ -1081,17 +1081,14 @@ private struct SimplifiedTodayView: View {
             .background(OutboundPalette.background)
             .ignoresSafeArea(edges: isActivityFullscreenVisible ? [] : .top)
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(isPresented: $showsSocialInbox) { SocialNotificationsView() }
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar(isActivityFullscreenVisible ? .hidden : .visible, for: .navigationBar)
-            .toolbar {
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: todayControlsPlacement) { todayTrailingControls }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: todayControlsPlacement) { todayTrailingControls }
-                }
+            .navigationDestination(isPresented: $showsSocialInbox) {
+                SocialNotificationsView()
+                    .toolbar(.visible, for: .navigationBar)
             }
+            .toolbarBackground(.hidden, for: .navigationBar)
+            // The header is an overlay. An empty native toolbar still asks
+            // MapKit for a full-width top edge backdrop on current iOS.
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 isTodayContentVisible = true
 #if DEBUG
@@ -1147,6 +1144,11 @@ private struct SimplifiedTodayView: View {
         }
         .overlay {
             GeometryReader { geometry in
+                todayHeaderAnchors
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 16)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 todayConditionsControls
                     .frame(width: geometry.size.width)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1289,13 +1291,6 @@ private struct SimplifiedTodayView: View {
         }
     }
 
-    private var todayControlsPlacement: ToolbarItemPlacement {
-        if #available(iOS 27.0, *) {
-            return .topBarPinnedTrailing
-        }
-        return .topBarTrailing
-    }
-
     private func socialInboxButton(entrySource: String) -> some View {
         Button {
             showsSocialInbox = true
@@ -1326,9 +1321,9 @@ private struct SimplifiedTodayView: View {
         max(160, actionRailOverlayFrame.width - 100)
     }
 
-    // Keep native toolbar geometry 44 pt tall. The wrapping weather label
-    // renders below that anchor, outside UIKit's single-line toolbar layout.
-    private var todayTrailingControls: some View {
+    // The overlay inherits Today's measured top safe area. Reserve the same
+    // compact targets without creating a native bar or its full-width backdrop.
+    private var todayHeaderAnchors: some View {
         HStack(alignment: .top, spacing: OutboundSpacing.compact) {
             TodayWindowFrameReader { conditionsToolbarFrame = $0 }
                 .frame(width: conditionsToolbarWidth, height: 44)
@@ -1347,12 +1342,10 @@ private struct SimplifiedTodayView: View {
     private var todayConditionsControls: some View {
         TodayConditionsLayout(railLeading: actionRailToggleFrame.minX - actionRailOverlayFrame.minX) {
             GlobalConditionsButton(alwaysExpandedLabel: true)
-                .padding(.horizontal, OutboundSpacing.compact)
+                .padding(.horizontal, OutboundSpacing.standard)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .accessibilityIdentifier("today.conditions")
             socialInboxButton(entrySource: "today")
-                .font(.body)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 44, height: 44)
                 .accessibilityIdentifier("today.inbox")
         }
