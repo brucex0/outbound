@@ -453,44 +453,30 @@ private struct LoopPlannerScreen: View {
                 comparisonStatus
             }
             if !choosingMapStart && (session.mapFirstEnabled || !session.candidates.isEmpty) {
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        comparisonMoreButton.fixedSize()
-                        Spacer(minLength: 0)
-                        comparisonNavigation.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
-                        Spacer(minLength: 0)
-                        highlightedUseButton.fixedSize().opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
-                    }
-                    VStack(spacing: 0) {
-                        comparisonNavigation.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
-                        HStack { comparisonMoreButton; Spacer(minLength: 0); highlightedUseButton.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty) }
-                    }
-                }
-                if session.candidates.isEmpty {
-                    ScrollView {
-                        if !session.busy && !session.locating { comparisonStatus }
-                    }.scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
-                        .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
-                        .frame(height: comparisonSummaryHeight)
+                if session.mapFirstEnabled {
+                    mapFirstComparisonHeader
                 } else {
-                    if session.mapFirstEnabled, session.candidates.count == 1, let candidate = session.candidates.first {
-                        // A sole restored attachment has nothing to page. Avoid
-                        // a page recognizer competing with its short vertical scroll.
-                        candidatePage(candidate, index: 0)
-                            .frame(height: comparisonSummaryHeight)
-                    } else {
-                        TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
-                            ForEach(Array(session.candidates.enumerated()).filter {
-                                !session.mapFirstEnabled || !session.busy || $0.offset == selectedIndex
-                            }, id: \.element.id) { index, candidate in
-                                candidatePage(candidate, index: index).tag(index)
-                            }
-                        }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
-                        .onChange(of: selectedIndex) { _, _ in
-                            Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            moreRoutesButton.fixedSize()
+                            Spacer(minLength: 0)
+                            comparisonNavigation.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
+                            Spacer(minLength: 0)
+                            highlightedUseButton.fixedSize().opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
+                        }
+                        VStack(spacing: 0) {
+                            comparisonNavigation.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty)
+                            HStack { moreRoutesButton; Spacer(minLength: 0); highlightedUseButton.opacity(session.candidates.isEmpty ? 0 : 1).accessibilityHidden(session.candidates.isEmpty) }
                         }
                     }
                 }
+                if session.mapFirstEnabled && !session.candidates.isEmpty {
+                    HStack(spacing: 0) {
+                        comparisonArrow(-1)
+                        comparisonPages.frame(maxWidth: .infinity)
+                        comparisonArrow(1)
+                    }
+                } else { comparisonPages }
 
             }
             if !session.mapFirstEnabled && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
@@ -498,6 +484,72 @@ private struct LoopPlannerScreen: View {
             }
         }.padding(.horizontal, OutboundSpacing.compact).padding(.top, 4)
             .background { keyboardDismissalBackground.background(.regularMaterial) }
+    }
+    @ViewBuilder private var comparisonPages: some View {
+        if session.candidates.isEmpty {
+            ScrollView {
+                if !session.busy && !session.locating { comparisonStatus }
+            }.scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
+                .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
+                .frame(height: comparisonSummaryHeight)
+        } else {
+            if session.mapFirstEnabled, session.candidates.count == 1, let candidate = session.candidates.first {
+                // A sole restored attachment has nothing to page. Avoid
+                // a page recognizer competing with its short vertical scroll.
+                candidatePage(candidate, index: 0)
+                    .frame(height: comparisonSummaryHeight)
+            } else {
+                TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
+                    ForEach(Array(session.candidates.enumerated()).filter {
+                        !session.mapFirstEnabled || !session.busy || $0.offset == selectedIndex
+                    }, id: \.element.id) { index, candidate in
+                        candidatePage(candidate, index: index).tag(index)
+                    }
+                }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
+                .onChange(of: selectedIndex) { _, _ in
+                    Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
+                }
+            }
+        }
+    }
+    private var comparisonOrdinal: String {
+        String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), max(1, selectedIndex + 1), max(1, session.candidates.count))
+    }
+    private var compactComparisonPosition: some View {
+        Text(String(format: String(localized: "route.planner.position_compact", defaultValue: "%d/%d"), max(1, selectedIndex + 1), max(1, session.candidates.count)))
+            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+            .accessibilityLabel(comparisonOrdinal)
+            .accessibilityIdentifier("loop.position")
+            .contentShape(Rectangle())
+            .simultaneousGesture(dismissSearchKeyboardOnTap)
+            .simultaneousGesture(dismissSearchKeyboardOnDrag)
+    }
+    private var mapFirstComparisonHeader: some View {
+        HStack(spacing: OutboundSpacing.compact) {
+            if session.candidates.indices.contains(selectedIndex) {
+                Text(candidateTitle(session.candidates[selectedIndex], number: selectedIndex + 1))
+                    .font(.title3.weight(.semibold)).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                compactComparisonPosition
+            } else {
+                if !session.showingNearby { moreRoutesButton }
+                Spacer(minLength: 0)
+            }
+            highlightedUseButton.fixedSize()
+        }
+    }
+    private func comparisonArrow(_ direction: Int) -> some View {
+        Button { selectCandidate(direction) } label: {
+            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right").outboundTapTarget()
+        }
+        .accessibilityLabel(direction < 0
+            ? String(localized: "route.planner.previous", defaultValue: "Previous route")
+            : String(localized: "route.planner.next", defaultValue: "Next route"))
+        .disabled(session.candidates.isEmpty || session.busy || (direction < 0 ? selectedIndex == 0 : selectedIndex >= session.candidates.count - 1))
+        .opacity(session.candidates.isEmpty ? 0 : 1)
+        .accessibilityHidden(session.candidates.isEmpty)
     }
     private func candidatePage(_ candidate: LoopPlanningCandidate, index: Int) -> some View {
         ScrollView(.vertical) {
@@ -592,14 +644,6 @@ private struct LoopPlannerScreen: View {
                 .accessibilityLabel(String(localized: "route.planner.next", defaultValue: "Next route"))
                 .disabled(selectedIndex >= session.candidates.count - 1 || (session.mapFirstEnabled && session.busy))
         }
-    }
-    private var comparisonMoreButton: some View {
-        // Reserve the same action footprint in Nearby without exposing a second
-        // Generate action; changing sets cannot add a row above the summary.
-        moreRoutesButton
-            .opacity(session.mapFirstEnabled && session.showingNearby ? 0 : 1)
-            .allowsHitTesting(!(session.mapFirstEnabled && session.showingNearby))
-            .accessibilityHidden(session.mapFirstEnabled && session.showingNearby)
     }
     private var moreRoutesButton: some View {
         Button { session.generate() } label: {
@@ -1068,13 +1112,22 @@ private struct LoopPlannerScreen: View {
     }
     private func candidateSummary(_ candidate: LoopPlanningCandidate, number: Int) -> some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            Text(candidateTitle(candidate, number: number)).font(.title3.weight(.semibold))
-            HStack(alignment: .top, spacing: OutboundSpacing.standard) {
-                metric(symbol: "arrow.left.and.right", label: String(localized: "route.planner.distance", defaultValue: "Distance"),
-                       value: session.units.distanceString(meters: candidate.distanceM, fractionDigits: 2))
-                metric(symbol: "mountain.2", label: String(localized: "route.planner.climbing", defaultValue: "Climbing"),
-                       value: candidate.elevationGainM.map { session.units.elevationString(meters: $0) }
-                           ?? String(localized: "route.planner.unknown_elevation", defaultValue: "Unavailable"))
+            if !session.mapFirstEnabled {
+                Text(candidateTitle(candidate, number: number)).font(.title3.weight(.semibold))
+            }
+            if session.mapFirstEnabled {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: OutboundSpacing.standard) {
+                        candidateMetrics(candidate)
+                    }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        candidateMetrics(candidate)
+                    }
+                }
+            } else {
+                HStack(alignment: .top, spacing: OutboundSpacing.standard) {
+                    candidateMetrics(candidate)
+                }
             }
             if let association = candidate.provenance?.trailName, candidate.name != association {
                 Text(association).font(.caption).foregroundStyle(.secondary)
@@ -1096,6 +1149,13 @@ private struct LoopPlannerScreen: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.vertical, OutboundSpacing.compact)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    @ViewBuilder private func candidateMetrics(_ candidate: LoopPlanningCandidate) -> some View {
+        metric(symbol: "arrow.left.and.right", label: String(localized: "route.planner.distance", defaultValue: "Distance"),
+               value: session.units.distanceString(meters: candidate.distanceM, fractionDigits: 2))
+        metric(symbol: "mountain.2", label: String(localized: "route.planner.climbing", defaultValue: "Climbing"),
+               value: candidate.elevationGainM.map { session.units.elevationString(meters: $0) }
+                   ?? String(localized: "route.planner.unknown_elevation", defaultValue: "Unavailable"))
     }
     private func metric(symbol: String, label: String, value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact) {
