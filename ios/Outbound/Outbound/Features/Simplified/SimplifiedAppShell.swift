@@ -1148,11 +1148,10 @@ private struct SimplifiedTodayView: View {
         .overlay {
             GeometryReader { geometry in
                 todayConditionsControls
-                    .frame(width: conditionsToolbarWidth)
+                    .frame(width: geometry.size.width)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conditionsGroupHeight = $0 }
-                    .offset(x: conditionsToolbarFrame.minX - actionRailOverlayFrame.minX,
-                            y: conditionsToolbarFrame.minY - actionRailOverlayFrame.minY)
+                    .offset(y: conditionsToolbarFrame.minY - actionRailOverlayFrame.minY)
                     .opacity(!isSelected || !isTodayContentVisible || isActivityFullscreenVisible || conditionsToolbarFrame == .zero ? 0 : 1)
                     .allowsHitTesting(isSelected && isTodayContentVisible && !isActivityFullscreenVisible)
                     .accessibilityHidden(!isSelected || !isTodayContentVisible || isActivityFullscreenVisible)
@@ -1346,21 +1345,20 @@ private struct SimplifiedTodayView: View {
     }
 
     private var todayConditionsControls: some View {
-        HStack(alignment: .top, spacing: OutboundSpacing.compact) {
+        TodayConditionsLayout(railLeading: actionRailToggleFrame.minX - actionRailOverlayFrame.minX) {
             GlobalConditionsButton(alwaysExpandedLabel: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, OutboundSpacing.compact)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .accessibilityIdentifier("today.conditions")
             socialInboxButton(entrySource: "today")
                 .font(.body)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .fixedSize()
+                .frame(width: 44, height: 44)
                 .accessibilityIdentifier("today.inbox")
         }
-        .padding(.horizontal, OutboundSpacing.compact)
-        .frame(minHeight: 44)
-        .foregroundStyle(.primary)
+        .foregroundStyle(theme.accentColor)
+        .tint(theme.accentColor)
         .buttonStyle(.plain)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private func openStretchFromRail() {

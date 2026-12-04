@@ -61,6 +61,7 @@ The selected theme is also injected through `EnvironmentValues.outboundTheme`. A
 - Shared filled actions use `OutboundPrimaryButton`; native product buttons use `OutboundButtonStyle` for explicit neutral or action surface/foreground pairs. See the contrast rules and audit coverage in [design-system.md](design-system.md).
 - Companion explanations use `AIExplanationView`.
 - Feature-specific themed elements should read `@Environment(\.outboundTheme)` and select the appropriate contract color.
+- Today weather text/symbol, Notification Center bell and vertical action-rail glyphs use `accentColor` over neutral surfaces/scrim. Their unread badge remains semantic red/white; photo thumbnails keep their original colors.
 - Semantic colors remain semantic. Do not theme destructive actions, warnings, map meaning, health states, or accessibility status colors.
 
 ## Adding A Theme

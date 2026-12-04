@@ -13,6 +13,7 @@ struct TodayActivityActionRail: View {
     let onStretch: () -> Void
     let onToggle: () -> Void
     let onAction: (ActivityOverflowAction) -> Void
+    @Environment(\.outboundTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -49,7 +50,7 @@ struct TodayActivityActionRail: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.primary)
+            .foregroundStyle(theme.accentColor)
             .accessibilityIdentifier("today.overflow")
             .accessibilityLabel(isExpanded
                 ? String(localized: "today.action_rail.collapse", defaultValue: "Collapse activity tools")
@@ -187,7 +188,7 @@ struct TodayActivityActionRail: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(ActionRailButtonStyle { pressed in pressedAction = pressed ? action : nil })
+            .buttonStyle(ActionRailButtonStyle(color: theme.accentColor) { pressed in pressedAction = pressed ? action : nil })
             .accessibilityIdentifier(identifier)
             .accessibilityLabel(title)
             .accessibilityValue(action == .photo && photo != nil
@@ -197,10 +198,11 @@ struct TodayActivityActionRail: View {
 }
 
 private struct ActionRailButtonStyle: ButtonStyle {
+    let color: Color
     let onPressChanged: (Bool) -> Void
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(.primary)
+            .foregroundStyle(color)
             .opacity(configuration.isPressed ? 0.65 : 1)
             .onChange(of: configuration.isPressed) { _, pressed in onPressChanged(pressed) }
     }
@@ -247,5 +249,38 @@ struct TodayWindowFrameReader: UIViewRepresentable {
                 self.onChange?(frame)
             }
         }
+    }
+}
+
+/// Weather centers in the entire Today view, independently of trailing controls.
+/// Intrinsic content that cannot fit symmetric side reserves reflows below them.
+struct TodayConditionsLayout: Layout {
+    let railLeading: CGFloat
+    private let gap: CGFloat = 8
+    private let target: CGFloat = 44
+
+    private func metrics(width: CGFloat, subviews: Subviews) -> (weather: CGSize, bellX: CGFloat, below: Bool) {
+        let bellX = max(0, railLeading - gap - target)
+        let ideal = subviews[0].sizeThatFits(.unspecified)
+        let centeredCapacity = max(0, 2 * (bellX - gap - width / 2))
+        let below = ideal.width > centeredCapacity
+        let weather = below
+            ? subviews[0].sizeThatFits(ProposedViewSize(width: max(target, width - 32), height: nil))
+            : ideal
+        return (weather, bellX, below)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 0
+        let m = metrics(width: width, subviews: subviews)
+        return CGSize(width: width, height: m.below ? target + gap + m.weather.height : max(target, m.weather.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let m = metrics(width: bounds.width, subviews: subviews)
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY + (m.below ? target + gap : 0)),
+                          anchor: .top, proposal: ProposedViewSize(m.weather))
+        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(width: target, height: target))
     }
 }
