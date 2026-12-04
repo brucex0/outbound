@@ -65,10 +65,33 @@ class NavigationInteractionTest {
 
     private val dependencies get() = EntryPointAccessors.fromApplication(context.applicationContext, NavigationFixtureDependencies::class.java)
 
+    // ActivityScenario waits for first draw before returning. Its host clock cannot
+    // advance the composited startup frame during that wait. This test-only listener
+    // releases MainActivity's window hold; PlainstrideApp still owns readiness/UI.
+    private val fixtureDrawGate = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityPostCreated(activity: android.app.Activity, state: android.os.Bundle?) {
+            if (activity is MainActivity) {
+                val field = MainActivity::class.java.getDeclaredField("launchReady").apply { isAccessible = true }
+                activity.window.decorView.viewTreeObserver.addOnPreDrawListener {
+                    field.setBoolean(activity, true)
+                    true
+                }
+            }
+        }
+        override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) {}
+        override fun onActivityStarted(activity: android.app.Activity) {}
+        override fun onActivityResumed(activity: android.app.Activity) {}
+        override fun onActivityPaused(activity: android.app.Activity) {}
+        override fun onActivityStopped(activity: android.app.Activity) {}
+        override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) {}
+        override fun onActivityDestroyed(activity: android.app.Activity) {}
+    }
+
     @Before fun prepare() {
         ui.mainClock.autoAdvance = false
         check(context.packageName.endsWith(".navigationtest"))
         check(BuildConfig.API_BASE_URL == "http://127.0.0.1:18787/")
+        (context.applicationContext as android.app.Application).registerActivityLifecycleCallbacks(fixtureDrawGate)
         responses["/v1/auth/me"] = """{"id":"fixture-self","displayName":"Fixture Self","onboardingCompleted":true,"onboardingStatus":"completed"}"""
         responses["/v1/social/home"] = PlainstrideJson.encodeToString(home)
         responses["/v1/social/connections"] = PlainstrideJson.encodeToString(ConnectionsResponse(listOf(ConnectionDto("fixture-connection", "accepted", "outgoing", SocialPerson("roster-person", "Roster Contact")))))
@@ -116,6 +139,7 @@ class NavigationInteractionTest {
             scenario?.onActivity { activity -> launchIntent?.let { activity.intent = Intent(it) } }
             scenario?.close()
         } finally {
+            (context.applicationContext as android.app.Application).unregisterActivityLifecycleCallbacks(fixtureDrawGate)
             if (::server.isInitialized) server.shutdown()
         }
     }
@@ -123,7 +147,17 @@ class NavigationInteractionTest {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         if (link != null) intent.data = Uri.parse(link)
         launchIntent = Intent(intent)
+        // ActivityScenario awaits the first draw; allow Compose to resolve the
+        // production launch gate before switching back to the controlled clock.
+        ui.mainClock.autoAdvance = true
+        android.util.Log.i("NavigationFixture", "launch_before_scenario")
         scenario = ActivityScenario.launch(intent)
+        scenario!!.onActivity { activity ->
+            val launch = ViewModelProvider(activity)[LaunchReadinessViewModel::class.java]
+            val settings = ViewModelProvider(activity)[com.plainstride.outbound.feature.settings.SettingsViewModel::class.java]
+            android.util.Log.i("NavigationFixture", "launch_after_scenario snapshotReady=${launch.state.value != null} settingsReady=${settings.state.value.readyAccountId != null}")
+        }
+        ui.mainClock.autoAdvance = false
     }
     private fun shown(text: String) {
         ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty() }
@@ -131,7 +165,7 @@ class NavigationInteractionTest {
     private fun click(text: String) { shown(text); ui.onAllNodesWithText(text)[0].performClick() }
     private fun me() {
         ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithContentDescription("Me").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Me").performClick(); shown("Roster")
+        ui.onNodeWithContentDescription("Me").performClick(); shown("Me")
     }
     private fun back() { InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); ui.mainClock.advanceTimeBy(1000); ui.waitForIdle() }
 
@@ -677,10 +711,15 @@ class NavigationInteractionTest {
             val oldPicker = controller.currentBackStackEntry!!
             Assert.assertTrue(controller.popAppDetail(oldPicker))
             Assert.assertFalse(controller.popAppDetail(oldPicker))
-            Assert.assertFalse(controller.popAppDetail())
+            Assert.assertFalse(controller.popAppDetail(controller.currentBackStackEntry!!))
             controller.navigate("picker")
             Assert.assertFalse(controller.popAppDetail(oldPicker))
             Assert.assertEquals("picker", controller.currentDestination?.route)
+            val newerPicker = controller.currentBackStackEntry!!
+            Assert.assertFalse(controller.replaceAppDetail(oldPicker, "assistant"))
+            Assert.assertSame(newerPicker, controller.currentBackStackEntry)
+            Assert.assertTrue(controller.replaceAppDetail(newerPicker, "assistant"))
+            Assert.assertEquals("assistant", controller.currentDestination?.route)
             controller.returnToAppShell()
             // Reproduce the pre-fix blank graph, then exercise explicit tab repair.
             controller.popBackStack()
@@ -693,7 +732,7 @@ class NavigationInteractionTest {
             controller.navigateWithAppShell("assistant")
             Assert.assertNotNull(controller.getBackStackEntry(APP_SHELL_ROUTE))
             Assert.assertEquals("assistant", controller.currentDestination?.route)
-            controller.popAppDetail(controller.currentBackStackEntry)
+            controller.popAppDetail(controller.currentBackStackEntry!!)
             controller.popBackStack()
             controller.navigateWithAppShell("recording")
             Assert.assertNotNull(controller.getBackStackEntry(APP_SHELL_ROUTE))
@@ -703,6 +742,252 @@ class NavigationInteractionTest {
         }
     }
 
+    @Test fun syntheticActiveSessionAllowsCompanionAndExplicitReturnWithoutDuplicateRecording() {
+        ui.mainClock.autoAdvance = true
+        val intent = Intent(context, MainActivity::class.java).putExtra("debug_session_effort", true)
+        launchIntent = Intent(intent)
+        scenario = ActivityScenario.launch(intent)
+        lateinit var controller: androidx.navigation.NavHostController
+        val active = androidx.compose.runtime.mutableStateOf<String?>(null)
+        val currentAccount = androidx.compose.runtime.mutableStateOf("fixture-self")
+        scenario!!.onActivity { activity -> activity.setContent {
+            controller = rememberNavController()
+            RecoverRecordingSession(controller, currentAccount.value, active.value, false) {}
+            NavHost(controller, startDestination = APP_SHELL_ROUTE) {
+                composable(APP_SHELL_ROUTE) { androidx.compose.material3.Text("Synthetic shell") }
+                composable("assistant") { androidx.compose.material3.Text("Synthetic Companion") }
+                composable("recording") { androidx.compose.material3.Text("Synthetic recording") }
+            }
+        } }
+        ui.waitForIdle()
+        ui.runOnIdle { active.value = "fixture-self" }
+        ui.waitForIdle()
+        ui.runOnIdle {
+            Assert.assertEquals("recording", controller.currentDestination?.route)
+            controller.navigateWithAppShell("assistant")
+        }
+        ui.waitForIdle()
+        ui.onNodeWithText("Synthetic Companion").assertIsDisplayed()
+        ui.runOnIdle {
+            Assert.assertEquals("assistant", controller.currentDestination?.route)
+            Assert.assertTrue(controller.popAppDetail(controller.currentBackStackEntry!!))
+            Assert.assertEquals("recording", controller.currentDestination?.route)
+            Assert.assertEquals(APP_SHELL_ROUTE, controller.previousBackStackEntry?.destination?.route)
+            controller.returnToAppShell()
+        }
+        ui.waitForIdle()
+        ui.runOnIdle {
+            Assert.assertEquals(APP_SHELL_ROUTE, controller.currentDestination?.route)
+            currentAccount.value = "fixture-other"
+        }
+        ui.waitForIdle()
+        ui.runOnIdle {
+            Assert.assertEquals(APP_SHELL_ROUTE, controller.currentDestination?.route)
+            var denied = false
+            val foreign = com.plainstride.outbound.feature.recording.RecordingSnapshot(
+                sessionId = "fixture-foreign", accountId = "fixture-self",
+                status = com.plainstride.outbound.feature.recording.RecordingStatus.PAUSED)
+            if (controller.allowRecordingAccount(currentAccount.value, foreign, "fixture-self") { denied = true }) {
+                controller.navigateWithAppShell("recording")
+            }
+            Assert.assertTrue(denied)
+            Assert.assertEquals(APP_SHELL_ROUTE, controller.currentDestination?.route)
+            controller.navigateWithAppShell("recording")
+            Assert.assertFalse(controller.allowRecordingAccount(currentAccount.value, foreign, "fixture-self") {})
+            Assert.assertEquals(APP_SHELL_ROUTE, controller.currentDestination?.route)
+            Assert.assertNull(controller.previousBackStackEntry)
+        }
+    }
+
+    @Test fun freshPendingOwnerRestoresLargeCyclingRouteAndExactPlannedPrescriptionWithBoundedSavedState() = runBlocking {
+        val suggestion = com.plainstride.outbound.core.model.ActivitySuggestion(
+            "fixture-prescription", "Fixture prescribed ride", com.plainstride.outbound.core.model.Modality.bike,
+            com.plainstride.outbound.core.model.TrainingStimulus.easyAerobic, 45, effortLabel = "Easy",
+            intensityModel = "easy", why = "Fixture", steps = listOf("Ride easy"), startLabel = "Start",
+            plannedWorkoutId = "fixture-planned", optional = false,
+        )
+        val route = com.plainstride.outbound.feature.recording.FollowedRouteConfiguration(
+            "fixture-large-route", "Fixture route", com.plainstride.outbound.feature.recording.FollowedRouteSource.GENERATED,
+            reverse = true, points = List(40_000) { index ->
+                com.plainstride.outbound.feature.recording.RecordingRoutePoint(47.0 + index / 1_000_000.0, -122.0, 15.0)
+            },
+        )
+        val launch = com.plainstride.outbound.feature.recording.RecordingLaunchConfiguration(
+            activityKind = com.plainstride.outbound.feature.recording.ActivityKind.CYCLING,
+            entrySource = "today_planned", plannedWorkoutId = suggestion.plannedWorkoutId,
+            goal = com.plainstride.outbound.feature.recording.RecordingGoal(
+                com.plainstride.outbound.feature.recording.RecordingGoalType.TIME, targetDurationSeconds = 2700),
+            followedRoute = route, indoor = false, startImmediately = false,
+        )
+        val saved = androidx.lifecycle.SavedStateHandle()
+        val store = androidx.lifecycle.ViewModelStore()
+        fun owner(modelStore: androidx.lifecycle.ViewModelStore, handle: androidx.lifecycle.SavedStateHandle): PendingRecordingLaunchViewModel =
+            ViewModelProvider(modelStore, object : androidx.lifecycle.ViewModelProvider.Factory {
+                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                    @Suppress("UNCHECKED_CAST")
+                    return PendingRecordingLaunchViewModel(context, handle) as T
+                }
+            })[PendingRecordingLaunchViewModel::class.java]
+        kotlinx.coroutines.withContext(Dispatchers.Main) {
+            val original = owner(store, saved)
+            original.load("fixture-self")
+            Assert.assertTrue(original.prepare(PendingRecordingLaunch("fixture-self", launch, suggestion, true)))
+            val identity = saved.get<String>(PendingRecordingLaunchViewModel.KEY)!!
+            val bundle = android.os.Bundle().apply { putString(PendingRecordingLaunchViewModel.KEY, identity) }
+            val parcel = android.os.Parcel.obtain()
+            bundle.writeToParcel(parcel, 0)
+            Assert.assertTrue("Saved state must not contain route geometry", parcel.dataSize() < 512)
+            parcel.recycle()
+            store.clear()
+            val freshStore = androidx.lifecycle.ViewModelStore()
+            val restored = owner(freshStore, androidx.lifecycle.SavedStateHandle(mapOf(PendingRecordingLaunchViewModel.KEY to identity)))
+            // Force cancellation at the initial IO boundary, then retry the same
+            // owner. A cancelled read must never cache a false empty result.
+            val interruptedRead = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { restored.load("fixture-self") }
+            interruptedRead.cancelAndJoin()
+            val recovered = restored.load("fixture-self")!!
+            Assert.assertEquals(launch, recovered.launch)
+            Assert.assertEquals(suggestion, recovered.expectedSuggestion)
+            Assert.assertNotEquals(suggestion.copy(durationMinutes = 30), recovered.expectedSuggestion)
+            Assert.assertEquals("today_planned", restored.takeWorkoutStartSource())
+            Assert.assertNull(restored.takeWorkoutStartSource())
+            val wrongAccountStore = androidx.lifecycle.ViewModelStore()
+            val wrongAccount = owner(wrongAccountStore, androidx.lifecycle.SavedStateHandle(mapOf(PendingRecordingLaunchViewModel.KEY to identity)))
+            Assert.assertNull(wrongAccount.load("fixture-other"))
+            Assert.assertNull(wrongAccount.pending)
+            wrongAccount.clearPending()
+            freshStore.clear(); wrongAccountStore.clear()
+        }
+    }
+
+    @Test fun obsoletePreparationCannotReplaceCurrentSnapshotAfterDiskWrite() = runBlocking {
+        kotlinx.coroutines.withContext(Dispatchers.Main) {
+            val handle = androidx.lifecycle.SavedStateHandle()
+            val owner = PendingRecordingLaunchViewModel(context, handle)
+            val current = PendingRecordingLaunch("fixture-self", com.plainstride.outbound.feature.recording.RecordingLaunchConfiguration(
+                activityKind = com.plainstride.outbound.feature.recording.ActivityKind.CYCLING, entrySource = "assistant"))
+            owner.load("fixture-self")
+            Assert.assertTrue(owner.prepare(current))
+            val identity = handle.get<String>(PendingRecordingLaunchViewModel.KEY)
+            var checks = 0
+            Assert.assertFalse(owner.prepare(current.copy(launch = current.launch.copy(title = "Obsolete"))) { ++checks == 1 })
+            Assert.assertEquals(current, owner.pending)
+            Assert.assertEquals(identity, handle.get<String>(PendingRecordingLaunchViewModel.KEY))
+            val fresh = PendingRecordingLaunchViewModel(context, androidx.lifecycle.SavedStateHandle(mapOf(PendingRecordingLaunchViewModel.KEY to identity)))
+            Assert.assertEquals(current, fresh.load("fixture-self"))
+            fresh.clearPending()
+        }
+    }
+
+    @Test fun freshCanonicalTodayModelRejectsSameIdChangedRestAndMutatingPrescriptions() {
+        ui.mainClock.autoAdvance = true
+        val intent = Intent(context, MainActivity::class.java).putExtra("debug_session_effort", true)
+        launchIntent = Intent(intent); scenario = ActivityScenario.launch(intent)
+        val suggestion = com.plainstride.outbound.core.model.ActivitySuggestion(
+            "fixture-exact", "Fixture easy run", com.plainstride.outbound.core.model.Modality.run,
+            com.plainstride.outbound.core.model.TrainingStimulus.easyAerobic, 30, effortLabel = "Easy", intensityModel = "easy",
+            why = "Fixture", steps = listOf("Run easy"), startLabel = "Start", optional = false,
+        )
+        val now = Instant.now()
+        val envelope = com.plainstride.outbound.core.model.ActivitySuggestionEnvelope(
+            "ready", "plan", "planned", suggestion, guideLine = "Easy", planningStatus = com.plainstride.outbound.core.model.PlanningStatus.stable,
+            generatedAt = now.toString(), validForDate = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString(),
+            validUntil = now.plusSeconds(86_400).toString(), activityWatermark = com.plainstride.outbound.core.model.ActivityWatermark(),
+            decision = com.plainstride.outbound.core.model.SuggestionDecision("fixture", emptyList(), emptyList()),
+        )
+        val resource = com.plainstride.outbound.feature.today.CachedResource.Available(envelope, false, now.toEpochMilli())
+        scenario!!.onActivity { activity ->
+            val model = ViewModelProvider(activity)["fresh_canonical_fixture", com.plainstride.outbound.feature.today.TodayViewModel::class.java]
+            model.configure("fixture-self", "en", com.plainstride.outbound.feature.today.TodayUiState(suggestion = resource))
+            Assert.assertTrue(model.canLaunch(suggestion))
+            Assert.assertFalse(model.canLaunch(suggestion.copy(durationMinutes = 20)))
+            model.configure("fixture-self", "zh", com.plainstride.outbound.feature.today.TodayUiState(suggestion = resource, mutationInFlight = true))
+            Assert.assertFalse(model.canLaunch(suggestion))
+            model.configure("fixture-self", "en-GB", com.plainstride.outbound.feature.today.TodayUiState(suggestion = resource.copy(value = envelope.copy(status = "restRecommended"))))
+            Assert.assertFalse(model.canLaunch(suggestion))
+        }
+    }
+
+    @Test fun meTabsRemainResponsiveAfterRepeatedCompanionDismissal() {
+        launch(); me()
+        repeat(2) { index ->
+            waitForTag("fox-companion-launcher")
+            ui.onNodeWithTag("fox-companion-launcher").performClick(); shown("Companion")
+            if (index == 0) back() else click("Close")
+            shown("Me")
+            ui.onNodeWithContentDescription("Social").performClick()
+            ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithText("Feed").fetchSemanticsNodes().isNotEmpty() }
+            me()
+        }
+        publicScreenshot("navigation-me-responsive")
+    }
+
+    @Test fun blockedInviteCannotReplaceNewerWarmLink() {
+        gatedPath = "/invite/group/fixture-delayed/consume"; gate = CountDownLatch(1)
+        responses[gatedPath!!] = PlainstrideJson.encodeToString(GroupSummary("fixture-old-group", "Obsolete Group", "active"))
+        responses["/v1/social/activity-events/fixture-new-event"] = PlainstrideJson.encodeToString(
+            SocialEvent(id = "fixture-new-event", name = "Newer Warm Event", startsAt = "2026-12-05T08:00:00Z"))
+        launch("https://plainstride.ai/invite/group/fixture-delayed")
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains(gatedPath) }
+        context.startActivity(Intent(context, MainActivity::class.java)
+            .setData(Uri.parse("plainstride://notification/event?id=fixture-new-event"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        shown("Newer Warm Event")
+        gate!!.countDown()
+        ui.mainClock.advanceTimeBy(2_000); ui.waitForIdle()
+        shown("Newer Warm Event")
+        ui.onNodeWithText("Obsolete Group").assertDoesNotExist()
+        publicScreenshot("navigation-newer-warm-event")
+    }
+
+    @Test fun idleCompanionCyclingSetupSurvivesRecreationWithFreshModelsWithoutRecording() {
+        launch(); waitForTag("fox-companion-launcher")
+        ui.onNodeWithTag("fox-companion-launcher").performClick(); shown("Companion")
+        ui.onNode(hasSetTextAction()).performTextInput("bike 12 km")
+        ui.onNodeWithContentDescription("Send").performClick()
+        lateinit var initial: com.plainstride.outbound.feature.recording.RecordingViewModel
+        scenario!!.onActivity { initial = ViewModelProvider(it)[com.plainstride.outbound.feature.recording.RecordingViewModel::class.java] }
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500)
+            initial.state.value.launch.activityKind == com.plainstride.outbound.feature.recording.ActivityKind.CYCLING &&
+                initial.state.value.launch.goal.targetDistanceMeters == 12_000.0 }
+        Assert.assertFalse(initial.state.value.startRequested)
+        Assert.assertEquals(com.plainstride.outbound.feature.recording.RecordingStatus.IDLE, initial.snapshot.value.status)
+        val expected = initial.state.value.launch
+        publicScreenshot("navigation-idle-cycling-before")
+        // Clearing the entire Activity store also clears the NavController's shell
+        // model store. This exercises saved-state + disk, not retained ViewModels.
+        scenario!!.onActivity { it.viewModelStore.clear() }
+        scenario!!.recreate()
+        lateinit var fresh: com.plainstride.outbound.feature.recording.RecordingViewModel
+        scenario!!.onActivity { fresh = ViewModelProvider(it)[com.plainstride.outbound.feature.recording.RecordingViewModel::class.java] }
+        Assert.assertNotSame(initial, fresh)
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); fresh.state.value.launch == expected }
+        Assert.assertFalse(fresh.state.value.startRequested)
+        Assert.assertEquals(com.plainstride.outbound.feature.recording.RecordingStatus.IDLE, fresh.snapshot.value.status)
+        publicScreenshot("navigation-idle-cycling-restored")
+        back(); ui.onNodeWithContentDescription("Me").assertExists()
+    }
+
+    @Test fun pickerLoadingBackDoesNotTurnMeLibraryIntoSelectionMode() {
+        gatedPath = "/v1/routes/capabilities"; gate = CountDownLatch(1)
+        responses[gatedPath!!] = """{"publicRoutesEnabled":false,"hybridEnabled":false,"enrichmentEnabled":false}"""
+        responses["/v1/routes/search"] = """{"routes":[]}"""
+        launch()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithContentDescription("Route").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Route").performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains(gatedPath) }
+        publicScreenshot("navigation-picker-loading")
+        back(); me()
+        ui.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToNode(hasText("My Routes"))
+        click("My Routes")
+        shown("Routes")
+        ui.onNodeWithText("Generate").assertDoesNotExist()
+        publicScreenshot("navigation-browsing-after-picker-back")
+        gate!!.countDown()
+        back(); shown("Me")
+    }
+
     @Test fun searchProfileUsesIdCacheThenNetworkAndReturnsToQuery() {
         launch(); me(); click("All"); shown("Connections")
         ui.onNode(hasSetTextAction()).performTextInput("fixture")
@@ -710,7 +995,7 @@ class NavigationInteractionTest {
         gatedPath = "/v1/social/users/fixture-person/profile"; gate = CountDownLatch(1)
         click("Fixture Contact")
         shown("Fixture Contact")
-        ui.waitUntil(10_000) { requests.contains(gatedPath) }
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains(gatedPath) }
         responses[gatedPath!!] = PlainstrideJson.encodeToString(ProfileResponse(person.copy(displayName = "Refreshed Contact")))
         gate!!.countDown(); shown("Refreshed Contact")
         ui.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(hasText("Fixture Morning Run"))
@@ -813,7 +1098,7 @@ class NavigationInteractionTest {
         launch(); me()
         ui.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(hasText("My Routes")); click("My Routes")
         click("Cached Fixture Route"); shown("Cached Fixture Route")
-        ui.waitUntil(10_000) { requests.contains(gatedPath) }
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains(gatedPath) }
         gate!!.countDown(); shown("Fresh Fixture Route")
         scenario!!.recreate(); shown("Fresh Fixture Route")
         back(); shown("Routes")

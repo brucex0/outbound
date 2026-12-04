@@ -13,7 +13,11 @@ import java.util.UUID
 
 @HiltViewModel class ActiveRecordingViewModel @Inject constructor(@ApplicationContext context:Context):ViewModel(){
  private val client=RecordingSessionClient(context).apply{connect()}
- val active=client.snapshots.map{it.status==RecordingStatus.ACTIVE||it.status==RecordingStatus.PAUSED||it.status==RecordingStatus.AWAITING_SAVE}.stateIn(viewModelScope,SharingStarted.Eagerly,false)
+ // A bound service can retain another signed-out account's session. Expose its
+ // owner so navigation never treats that session as the current account's work.
+ val activeAccountId=client.snapshots.map { snapshot ->
+     snapshot.accountId.takeIf { snapshot.status in setOf(RecordingStatus.ACTIVE, RecordingStatus.PAUSED, RecordingStatus.AWAITING_SAVE) }
+ }.stateIn(viewModelScope,SharingStarted.Eagerly,null)
  fun recover(accountId:String,permission:LocationPermissionState)=client.recover(accountId,permission,UUID.randomUUID().toString())
  override fun onCleared(){client.close();super.onCleared()}
 }

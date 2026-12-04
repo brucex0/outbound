@@ -213,7 +213,7 @@ fun TodayRoute(
     viewModel: TodayViewModel,
     activeSession: Boolean,
     completedToday: Boolean,
-    onStartWorkout: (WorkoutLaunchIntent, TodayLaunchOptions, () -> Boolean, () -> Unit) -> Unit,
+    onStartWorkout: (WorkoutLaunchIntent, TodayLaunchOptions, ActivitySuggestion?) -> Unit,
     onStartFreestyle: (TodayLaunchOptions) -> Unit,
     onReturnToSession: () -> Unit,
     onSetUpPlan: () -> Unit,
@@ -294,15 +294,8 @@ fun TodayRoute(
         weather = weather,
         onRefresh = viewModel::refresh,
         onStart = { suggestion, source, options ->
-            val stillCurrentPlannedStart = {
-                val latest = viewModel.state.value
-                // Personalization can revise the prescription without changing its ID.
-                !latest.restRecommended && !latest.mutationInFlight && latest.primarySuggestion == suggestion
-            }
-            if (stillCurrentPlannedStart()) {
-                onStartWorkout(viewModel.launchIntent(suggestion, source), options, stillCurrentPlannedStart) {
-                    viewModel.trackWorkoutStarted(source)
-                }
+            if (viewModel.canLaunch(suggestion)) {
+                onStartWorkout(viewModel.launchIntent(suggestion, source), options, suggestion)
             }
         },
         onStartChangedRun = { reason, minutes, options ->
@@ -321,7 +314,7 @@ fun TodayRoute(
                 steps = emptyList(),
                 source = source,
                 guideLine = context.getString(R.string.today_changed_run_guide),
-            ), options, { true }) { viewModel.trackWorkoutStarted(source) }
+            ), options, null)
         },
         onStartFreestyle = onStartFreestyle,
         onReturnToSession = onReturnToSession,

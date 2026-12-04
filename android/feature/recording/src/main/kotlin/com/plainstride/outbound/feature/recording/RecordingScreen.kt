@@ -190,6 +190,7 @@ fun RecordingRoute(
     onPrepareActivityStart: () -> Unit = {},
     allowActivityStart: () -> Boolean = { true },
     onActivityStarted: () -> Unit = {},
+    onIdleLaunchChanged: suspend (RecordingLaunchConfiguration) -> Unit = {},
     modifier: Modifier = Modifier,
     unitSystem: MeasurementUnitSystem = MeasurementUnitSystem.metric,
     weightKilograms: Double? = null,
@@ -476,6 +477,11 @@ fun RecordingRoute(
     LaunchedEffect(launch, unitSystem) {
         viewModel.configure(launch, unitSystem)
         if (launch.startImmediately && snapshot.status == RecordingStatus.IDLE) beginCountdown()
+        // Collect from the owner only after configure: a lifecycle UI collector can
+        // still hold the previous/default launch during the first composition.
+        viewModel.state.collect { latest ->
+            if (viewModel.snapshot.value.status == RecordingStatus.IDLE && !latest.startRequested) onIdleLaunchChanged(latest.launch)
+        }
     }
 
     LaunchedEffect(snapshot.status) {

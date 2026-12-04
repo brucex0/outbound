@@ -452,6 +452,10 @@ class TodayViewModel @Inject constructor(
         }
     }
 
+    fun canLaunch(expected: ActivitySuggestion): Boolean = state.value.let { latest ->
+        !latest.restRecommended && !latest.mutationInFlight && latest.primarySuggestion == expected
+    }
+
     fun launchIntent(suggestion: ActivitySuggestion, source: String): WorkoutLaunchIntent = suggestion.toWorkoutLaunchIntent(source)
 
     private var pendingWorkoutChange: WorkoutAdjustmentApplyRequest? = null
