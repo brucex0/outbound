@@ -1592,6 +1592,7 @@ private struct SimplifiedTodayView: View {
                     }
                 }
         }
+        .padding(.bottom, OutboundSpacing.standard)
     }
 
     @ViewBuilder
