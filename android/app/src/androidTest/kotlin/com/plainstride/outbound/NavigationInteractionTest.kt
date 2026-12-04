@@ -121,7 +121,13 @@ class NavigationInteractionTest {
         responses["/v1/routes/public-routes"] = """{"coverage":"available","trails":[{"id":"fixture-public","name":"Fixture Public Trail","points":[{"latitude":47.67,"longitude":-122.10},{"latitude":47.68,"longitude":-122.11},{"latitude":47.69,"longitude":-122.12}],"distanceM":2700,"attribution":"OpenStreetMap contributors","start":{"latitude":47.67,"longitude":-122.10},"accessOffsetM":120,"section":true}]}"""
     }
     private fun launchPublicLibrary(onSelect: (CommunityRoute?,Boolean) -> Unit = { _,_ -> }) {
-        launch()
+        // Use the existing DEBUG scene to release MainActivity's startup draw gate;
+        // the production route screen below owns this fixture's real UI.
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("debug_session_effort", true)
+        launchIntent = Intent(intent)
+        scenario = ActivityScenario.launch(intent)
         scenario!!.onActivity { activity -> activity.setContent {
             com.plainstride.outbound.core.designsystem.PlainstrideTheme {
                 CommunityRouteScreen("fixture-self",{},RouteLibrary(),RouteScope.NEARBY,{}, {null},{},
@@ -131,6 +137,7 @@ class NavigationInteractionTest {
             }
         } }
     }
+
     private fun publicScreenshot(name: String) {
         ui.waitForIdle()
         val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
