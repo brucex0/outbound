@@ -1002,6 +1002,7 @@ private struct SimplifiedTodayView: View {
     @State private var actionRailOverlayFrame = CGRect.zero
     @State private var conditionsToolbarFrame = CGRect.zero
     @State private var conditionsGroupHeight: CGFloat = 44
+    @State private var launchMapFrame = CGRect.zero
     @State private var isTodayContentVisible = false
     @State private var showsStretch = false
     @State private var workoutChangePresentation: TodayWorkoutEditPresentation?
@@ -1034,13 +1035,21 @@ private struct SimplifiedTodayView: View {
                                 ActivityLaunchMap(
                                     locationManager: launchLocationManager,
                                     route: preActivityRoute,
-                                    safeZone: ActivityMapSafeZone(bottomInset: max(
-                                        mapAttributionBottomInset,
-                                        activityLaunchMapControlsHeight + activityLaunchFloatingContentHeight
-                                    ) + 8)
+                                    safeZone: ActivityMapSafeZone(
+                                        topInset: launchMapTopInset,
+                                        bottomInset: max(
+                                            mapAttributionBottomInset,
+                                            activityLaunchMapControlsHeight + activityLaunchFloatingContentHeight
+                                        ) + 8
+                                    )
                                 )
+                                // This map already has explicit bounds above the
+                                // dock. Inherited container safe areas can count
+                                // shell chrome again and compress MapKit's viewport.
+                                .ignoresSafeArea(.container)
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                             }
+                            .background(TodayWindowFrameReader { launchMapFrame = $0 })
                             .clipped()
                         }
 
@@ -1319,6 +1328,13 @@ private struct SimplifiedTodayView: View {
 
     private var conditionsToolbarWidth: CGFloat {
         max(160, actionRailOverlayFrame.width - 100)
+    }
+
+    private var launchMapTopInset: CGFloat {
+        guard launchMapFrame != .zero, conditionsToolbarFrame != .zero else { return 0 }
+        // Both measurements use window coordinates, including the top safe
+        // area and any extra row used by wrapping weather at larger text sizes.
+        return max(0, conditionsToolbarFrame.minY + conditionsGroupHeight - launchMapFrame.minY) + 8
     }
 
     // The overlay inherits Today's measured top safe area. Reserve the same
