@@ -17,4 +17,8 @@ import com.plainstride.outbound.core.data.ActivityRepository
         fun details(): SocialDestinationCache
         fun routes(): CommunityRouteRepository
         fun activities(): ActivityRepository
+        fun activitiesApi(): com.plainstride.outbound.core.network.ActivitiesApiService
+        fun activityMediaStore(): com.plainstride.outbound.core.data.ActivityMediaStore
+        fun activityPhotos(): com.plainstride.outbound.core.data.ActivityPhotoRepository
+        fun analytics(): com.plainstride.outbound.core.analytics.ProductAnalytics
     }

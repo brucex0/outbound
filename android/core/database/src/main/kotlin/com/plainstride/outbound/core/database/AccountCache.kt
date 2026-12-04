@@ -61,6 +61,9 @@ interface AccountCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: AccountCacheEntity)
 
+    @Query("DELETE FROM account_cache WHERE accountId = :accountId AND namespace = :namespace AND expiresAtEpochMs IS NOT NULL AND expiresAtEpochMs <= :nowEpochMs")
+    suspend fun deleteExpiredNamespace(accountId: String, namespace: String, nowEpochMs: Long): Int
+
     @Query("DELETE FROM account_cache WHERE accountId = :accountId AND expiresAtEpochMs IS NOT NULL AND expiresAtEpochMs <= :nowEpochMs")
     suspend fun deleteExpired(accountId: String, nowEpochMs: Long): Int
 

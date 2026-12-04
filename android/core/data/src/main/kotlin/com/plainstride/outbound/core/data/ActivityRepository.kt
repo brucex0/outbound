@@ -7,6 +7,9 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import com.plainstride.outbound.core.database.ActivityOriginalRouteEntity
@@ -362,10 +365,22 @@ class OfflineFirstActivityRepository(
         }
     }
 
+    private data class CandidateCoverage(val refreshedAt: Instant, val invalidationVersion: Long)
+    private data class CandidateRefresh(val invalidationVersion: Long, val result: CompletableDeferred<Unit>)
+    private val candidateCoverageLock = Any()
+    private val candidateCoverage = mutableMapOf<com.plainstride.outbound.core.network.AccountRequestContext, CandidateCoverage>()
+    private val candidateRefreshes = mutableMapOf<com.plainstride.outbound.core.network.AccountRequestContext, CandidateRefresh>()
+    private val candidateRefreshVersions = mutableMapOf<String, Long>()
+
     private val invalidatedCandidates = ConcurrentHashMap<String, Map<String, Long>>()
     private val candidateInvalidationVersion = java.util.concurrent.atomic.AtomicLong()
     override suspend fun invalidateCompletionCandidate(accountId: String, activityId: String) {
-        invalidatedCandidates.compute(accountId) { _, ids -> ids.orEmpty() + (activityId to candidateInvalidationVersion.incrementAndGet()) }
+        synchronized(candidateCoverageLock) {
+            val version = candidateInvalidationVersion.incrementAndGet()
+            invalidatedCandidates.compute(accountId) { _, ids -> ids.orEmpty() + (activityId to version) }
+            candidateRefreshVersions[accountId] = version
+            candidateCoverage.keys.removeAll { it.accountId == accountId }
+        }
         try { database.accountCacheDao().delete(accountId, "workout-link-summary-v1", activityId, "und") }
         catch (error: Exception) {
             if (error is CancellationException) throw error
@@ -377,6 +392,8 @@ class OfflineFirstActivityRepository(
     private suspend fun cacheCompletionCandidate(owner: com.plainstride.outbound.core.network.AccountRequestContext, remote: RemoteActivityDto) {
         if (!current(owner)) throw CancellationException()
         val cache = database.accountCacheDao()
+        val expiresAt = parseEpoch(remote.startedAt) + 30L * 86400 * 1000
+        if (expiresAt <= now().toEpochMilli()) return // History reads can include years of ineligible rows.
         val old = cache.get(owner.accountId, "workout-link-summary-v1", remote.id, "und")
         if (old != null && old.updatedAtEpochMs > parseEpoch(remote.updatedAt)) return
         // Only summary/policy metadata is needed. Never copy route, photos or private client extras.
@@ -384,7 +401,7 @@ class OfflineFirstActivityRepository(
             remote.clientData["performedWorkoutReference"]?.let { put("performedWorkoutReference", it) }
         }, route = null, photos = emptyList(), reflection = null)
         cache.upsert(com.plainstride.outbound.core.database.AccountCacheEntity(owner.accountId, "workout-link-summary-v1", remote.id, "und",
-            PlainstrideJson.encodeToString(summary), null, parseEpoch(remote.updatedAt), parseEpoch(remote.startedAt) + 30L * 86400 * 1000))
+            PlainstrideJson.encodeToString(summary), null, parseEpoch(remote.updatedAt), expiresAt))
     }
 
     override suspend fun cachedCompletionCandidates(accountId: String, modality: com.plainstride.outbound.core.model.Modality): List<WorkoutLinkCandidate> {
@@ -417,11 +434,8 @@ class OfflineFirstActivityRepository(
             if (local.serverUpdatedAtEpochMs == null || localExcluded(local) || !includes(local.type, startedAt)) continue
             result[serverId] = WorkoutLinkCandidate(serverId, local.title, startedAt, local.durationSecs, local.distanceM)
         }
+        database.accountCacheDao().deleteExpiredNamespace(accountId, "workout-link-summary-v1", now().toEpochMilli())
         for (cache in database.accountCacheDao().entries(accountId, "workout-link-summary-v1")) {
-            if (cache.expiresAtEpochMs?.let { it <= now().toEpochMilli() } == true) {
-                database.accountCacheDao().delete(accountId, cache.namespace, cache.cacheKey, cache.localeTag)
-                continue
-            }
             val remote = PlainstrideJson.decodeFromString<RemoteActivityDto>(cache.payloadJson)
             val local = localsByServerId[remote.id] ?: remote.clientActivityId?.let(localsById::get)
             if (local != null && localExcluded(local)) { result.remove(remote.id); continue }
@@ -446,6 +460,64 @@ class OfflineFirstActivityRepository(
 
     override suspend fun completionCandidates(accountId: String, modality: com.plainstride.outbound.core.model.Modality): List<WorkoutLinkCandidate> {
         val owner = context(accountId) ?: throw IOException("authentication_required")
+        ensureCompletionCandidateCoverage(owner)
+        currentCoroutineContext().ensureActive()
+        if (!current(owner)) throw CancellationException()
+        return cachedCompletionCandidates(accountId, modality)
+    }
+
+    /** The shared owner decides freshness; opening a different picker/sport does not create a new read policy. */
+    private suspend fun ensureCompletionCandidateCoverage(owner: com.plainstride.outbound.core.network.AccountRequestContext) {
+        val accountId = owner.accountId
+        var leader = false
+        var version = 0L
+        val flight = synchronized(candidateCoverageLock) {
+            candidateCoverage.keys.removeAll { !current(it) }
+            version = candidateRefreshVersions[accountId] ?: 0L
+            val coverage = candidateCoverage[owner]
+            val ageMs = coverage?.let { java.time.Duration.between(it.refreshedAt, now()).toMillis() }
+            if (coverage?.invalidationVersion == version && ageMs != null && ageMs in 0L until 60_000L) null
+            else candidateRefreshes[owner] ?: CandidateRefresh(version, CompletableDeferred()).also {
+                candidateRefreshes[owner] = it
+                leader = true
+            }
+        } ?: return
+        if (!leader) {
+            // Cancelling one waiting screen must not cancel another screen's active read.
+            if (flight.invalidationVersion == version) flight.result.await()
+            else {
+                // A post-link caller waits for the old read to leave, then ensures the new version.
+                try { flight.result.await() }
+                catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (!current(owner)) throw error
+                    // Failure of obsolete coverage does not replace this new intent's refresh.
+                }
+                ensureCompletionCandidateCoverage(owner)
+            }
+            return
+        }
+        try {
+            refreshCompletionCandidateCoverage(owner)
+            currentCoroutineContext().ensureActive()
+            if (!current(owner)) throw CancellationException()
+            synchronized(candidateCoverageLock) {
+                // A link accepted during this read must still force new coverage next time.
+                if ((candidateRefreshVersions[accountId] ?: 0L) == version) candidateCoverage[owner] = CandidateCoverage(now(), version)
+            }
+            synchronized(candidateCoverageLock) { if (candidateRefreshes[owner] === flight) candidateRefreshes.remove(owner) }
+            flight.result.complete(Unit)
+        } catch (error: Throwable) {
+            synchronized(candidateCoverageLock) { if (candidateRefreshes[owner] === flight) candidateRefreshes.remove(owner) }
+            flight.result.completeExceptionally(error)
+            throw error
+        } finally {
+            synchronized(candidateCoverageLock) { if (candidateRefreshes[owner] === flight) candidateRefreshes.remove(owner) }
+        }
+    }
+
+    private suspend fun refreshCompletionCandidateCoverage(owner: com.plainstride.outbound.core.network.AccountRequestContext) {
+        val accountId = owner.accountId
         val token = accessTokens.validAccessToken(owner) ?: throw IOException("authentication_required")
         val cutoff = now().minusSeconds(30 * 86400)
         val invalidatedAtStart = invalidatedCandidates[accountId].orEmpty()
@@ -477,7 +549,6 @@ class OfflineFirstActivityRepository(
         invalidatedCandidates.computeIfPresent(accountId) { _, current ->
             current.filterNot { (id, version) -> id in eligibleIds && invalidatedAtStart[id] == version }
         }
-        return cachedCompletionCandidates(accountId, modality)
     }
 
     override suspend fun synchronize(accountId: String): ActivitySyncResult = syncMutex.withLock {

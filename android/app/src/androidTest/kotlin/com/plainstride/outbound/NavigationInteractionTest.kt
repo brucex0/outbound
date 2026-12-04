@@ -19,6 +19,11 @@ import com.plainstride.outbound.core.model.activity.SavedActivity
 import com.plainstride.outbound.core.model.activity.ActivityType
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -41,11 +46,15 @@ class NavigationInteractionTest {
     private var launchIntent: Intent? = null
     private val requests = ConcurrentHashMap.newKeySet<String>()
     private val requestBodies = ConcurrentHashMap<String, String>()
+    private val authorizedRequestCounts = ConcurrentHashMap<Pair<String?, String>, Int>()
+    private val authorizedRequestBodies = ConcurrentHashMap<Pair<String?, String>, String>()
+    private val authorizedStatuses = ConcurrentHashMap<Pair<String?, String>, Int>()
     private val requestCounts = ConcurrentHashMap<String, Int>()
     private val statuses = ConcurrentHashMap<String, Int>()
     private val responses = ConcurrentHashMap<String, String>()
     private var gate: CountDownLatch? = null
     private var gatedPath: String? = null
+    private var gatedAuthorization: String? = null
     private var onFixtureRequest: ((String, String?) -> Unit)? = null
     private val person = SocialPerson("fixture-person", "Fixture Contact", username = "fixture_contact")
     private val post = SocialPost("fixture-post", person, FeedActivity("fixture-activity", "Fixture Morning Run", startedAt = "2026-10-30T08:00:00Z", distanceM = 5000.0, durationSecs = 1800))
@@ -71,12 +80,18 @@ class NavigationInteractionTest {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.requestUrl!!.encodedPath
-                    request.body.clone().readUtf8().takeIf { it.isNotEmpty() }?.let { requestBodies[path] = it }
+                    val authorization = request.getHeader("Authorization")
+                    val authorizedPath = authorization to path
+                    request.body.clone().readUtf8().takeIf { it.isNotEmpty() }?.let {
+                        requestBodies[path] = it
+                        authorizedRequestBodies[authorizedPath] = it
+                    }
                     onFixtureRequest?.invoke(path, requestBodies[path])
                     requests.add(path)
                     requestCounts.merge(path, 1) { count, increment -> count + increment }
-                    if (path == gatedPath) gate?.await(20, TimeUnit.SECONDS)
-                    return (responses[request.path] ?: responses[path])?.let { MockResponse().setResponseCode(statuses[path] ?: 200).setHeader("Content-Type", "application/json").setBody(it) }
+                    authorizedRequestCounts.merge(authorizedPath, 1) { count, increment -> count + increment }
+                    if (path == gatedPath && (gatedAuthorization == null || authorization == gatedAuthorization)) gate?.await(20, TimeUnit.SECONDS)
+                    return (responses[request.path] ?: responses[path])?.let { MockResponse().setResponseCode(authorizedStatuses[authorizedPath] ?: statuses[path] ?: 200).setHeader("Content-Type", "application/json").setBody(it) }
                         ?: MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json").setBody("{}")
                 }
             }
@@ -157,6 +172,95 @@ class NavigationInteractionTest {
         }
         screenshot.recycle()
     }
+    @Test fun workoutCandidateCoverageReusesFreshEmptyReadsAndFencesRefreshes() = runBlocking {
+        val coverageToken = "fixture-workout-coverage-access"
+        val authorization = "Bearer $coverageToken"
+        gatedAuthorization = authorization
+        val clock = java.util.concurrent.atomic.AtomicReference(Instant.now())
+        val owner = java.util.concurrent.atomic.AtomicReference(com.plainstride.outbound.core.network.AccountRequestContext("fixture-self", 1))
+        val tokens = object : com.plainstride.outbound.core.network.AccessTokenProvider {
+            override suspend fun validAccessToken() = coverageToken
+            override fun captureAccount(accountId: String) = owner.get().takeIf { it.accountId == accountId }
+            override fun isCurrent(context: com.plainstride.outbound.core.network.AccountRequestContext) = owner.get() == context
+        }
+        val repository = com.plainstride.outbound.core.data.OfflineFirstActivityRepository(dependencies.database(), dependencies.activitiesApi(), tokens,
+            dependencies.activityMediaStore(), dependencies.activityPhotos(), dependencies.analytics(), { owner.get().accountId }, clock::get)
+        val sport = com.plainstride.outbound.core.model.Modality.run
+        val path = "/v1/activities"
+        responses[path] = "{\"activities\":[],\"hasMore\":false}"
+        fun calls() = authorizedRequestCounts[authorization to path] ?: 0
+        suspend fun read() = repository.completionCandidates(owner.get().accountId, sport)
+        suspend fun requestArrives(previous: Int) = withTimeout(10_000) { while (calls() <= previous) delay(10) }
+        fun stale() { clock.set(clock.get().plusSeconds(60)) }
+        val initial = calls()
+        Assert.assertTrue(read().isEmpty())
+        Assert.assertTrue(read().isEmpty())
+        repository.completionCandidates(owner.get().accountId, com.plainstride.outbound.core.model.Modality.walk)
+        Assert.assertEquals(initial + 1, calls()) // Empty coverage and other sports share the same successful read.
+        clock.set(clock.get().plusSeconds(59))
+        read(); Assert.assertEquals(initial + 1, calls())
+        clock.set(clock.get().plusSeconds(1))
+        read(); Assert.assertEquals(initial + 2, calls()) // The 60-second boundary is deterministic.
+
+        stale(); gatedPath = path; gate = CountDownLatch(1)
+        val previous = calls()
+        val first = async(Dispatchers.IO) { read() }
+        requestArrives(previous)
+        val waiter = async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { read() }
+        waiter.cancelAndJoin() // A dismissed waiter does not cancel the active shared read.
+        gate!!.countDown(); first.await(); gatedPath = null
+        Assert.assertEquals(previous + 1, calls())
+        read(); Assert.assertEquals(previous + 1, calls())
+
+        stale(); authorizedStatuses[authorization to path] = 503
+        val failedBefore = calls()
+        repeat(2) {
+            try { read(); Assert.fail("Expected candidate read failure") }
+            catch (_: java.io.IOException) { /* Failed coverage must be retried immediately. */ }
+        }
+        Assert.assertEquals(failedBefore + 2, calls())
+        authorizedStatuses.remove(authorization to path); read()
+        val beforeInvalidation = calls()
+        repository.invalidateCompletionCandidate(owner.get().accountId, "fixture-accepted-link")
+        read(); Assert.assertEquals(beforeInvalidation + 1, calls())
+
+        // An accepted link while an older read is held cannot let that read establish fresh coverage.
+        stale(); gatedPath = path; gate = CountDownLatch(1)
+        val beforeRace = calls()
+        val race = async(Dispatchers.IO) { read() }
+        requestArrives(beforeRace)
+        repository.invalidateCompletionCandidate(owner.get().accountId, "fixture-racing-link")
+        val afterLink = async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { read() }
+        gate!!.countDown(); race.await(); afterLink.await(); gatedPath = null
+        read(); Assert.assertEquals(beforeRace + 2, calls())
+
+        // Credential generation and account changes fence both freshness and writes from old reads.
+        val beforeCredential = calls()
+        owner.set(owner.get().copy(generation = 2))
+        read(); Assert.assertEquals(beforeCredential + 1, calls())
+        stale(); gatedPath = path; gate = CountDownLatch(1)
+        val beforeAccount = calls()
+        val oldAccount = owner.get().accountId
+        val oldRead = async(Dispatchers.IO) { repository.completionCandidates(oldAccount, sport) }
+        requestArrives(beforeAccount)
+        owner.set(com.plainstride.outbound.core.network.AccountRequestContext("fixture-other", 3))
+        gate!!.countDown()
+        try { oldRead.await(); Assert.fail("Expected stale owner cancellation") }
+        catch (_: kotlinx.coroutines.CancellationException) { /* Stale work cannot checkpoint coverage. */ }
+        gatedPath = null
+        read(); Assert.assertEquals(beforeAccount + 2, calls())
+        read(); Assert.assertEquals(beforeAccount + 2, calls())
+
+        // Cancelled leaders do not establish freshness; the next intent starts a new request.
+        stale(); gatedPath = path; gate = CountDownLatch(1)
+        val beforeCancel = calls()
+        val cancelled = async(Dispatchers.IO) { read() }
+        requestArrives(beforeCancel)
+        cancelled.cancelAndJoin(); gate!!.countDown(); gatedPath = null
+        read(); Assert.assertEquals(beforeCancel + 2, calls())
+        Assert.assertNull(authorizedRequestBodies[authorization to path]) // Coverage lookup never uploads activity bodies.
+    }
+
     @Test fun workoutCandidatesUseExistingSyncedRoomHistoryAndCurrentRemotePolicy() = runBlocking {
         val account = "fixture-self"
         val repository = dependencies.activities()
@@ -204,6 +308,7 @@ class NavigationInteractionTest {
         Assert.assertTrue(repository.cachedCompletionCandidates(account, com.plainstride.outbound.core.model.Modality.run).isEmpty())
         responses["/v1/activities"] = PlainstrideJson.encodeToString(com.plainstride.outbound.core.network.ActivityListResponse(listOf(remote), false))
         Assert.assertEquals(remote.id, repository.completionCandidates(account, com.plainstride.outbound.core.model.Modality.run).single().id)
+        repository.invalidateCompletionCandidate(account, "fixture-force-coverage-refresh")
         statuses["/v1/activities"] = 503
         try { repository.completionCandidates(account, com.plainstride.outbound.core.model.Modality.run); Assert.fail("Expected failed read") }
         catch (_: java.io.IOException) { /* A failed refresh retains the useful warm projection. */ }
@@ -256,6 +361,13 @@ class NavigationInteractionTest {
         click("Complete"); click("Link activity"); shown("Fixture recorded run")
         publicScreenshot("workout-candidates")
         back(); shown("Complete")
+        // Reopening fresh coverage does not issue a second HTTP lookup.
+        val freshRequests = requestCounts["/v1/activities"] ?: 0
+        click("Complete"); click("Link activity"); shown("Fixture recorded run")
+        ui.mainClock.advanceTimeBy(1000); ui.waitForIdle()
+        Assert.assertEquals(freshRequests, requestCounts["/v1/activities"] ?: 0)
+        back(); shown("Complete")
+        runBlocking { dependencies.activities().invalidateCompletionCandidate("fixture-self", "fixture-force-coverage-refresh") }
         statuses["/v1/activities"] = 503
         gatedPath = "/v1/activities"; gate = CountDownLatch(1)
         val previousRequests = requestCounts["/v1/activities"] ?: 0

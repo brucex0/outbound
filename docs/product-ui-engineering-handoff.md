@@ -341,3 +341,9 @@ Recommended events:
 - Verification: focused navigation fixture for cold lookup failure/retry, candidate selection and manual confirmation; root coordinates emulator screenshots and independent deep UX review. Compile and design guardrail, no full suite.
 
 - Warm-history correction: project synced Room summaries through a bounded 30-day entity-only query, indexed by local/server activity ID before any remote-summary cache exists. Overlay current remote policy and canonical/local-mutation exclusions; older remote summaries cannot erase newer local metadata. Successful authoritative eligible reads clear only invalidations predating that read. Focused repository fixture seeds existing Room history with no new namespace, without network access.
+
+## Cache-first workout lookup — 2026-12-04
+
+- Outcome: Android's shared activity repository decides whether recent coverage needs a read. Reuse successful complete 30-day coverage for 60 seconds, including empty results; share overlapping reads by account/credential generation. UI continues requesting candidates and reporting picker analytics per open.
+- Preserve Room-first projection, policy/association/mutation filters, read-only lookup, immediate accepted-link exclusion, warm failure presentation and account fencing. Failed/cancelled reads never establish freshness; an accepted link invalidates coverage even during a read.
+- Verification: build navigation fixture APKs; focused repository instrumentation uses an injected clock and credential context to check expiry, empty reuse, coalescing, cancellation, failure/retry and invalidation without a minute-long sleep. Root owns emulator evidence and independent review.
