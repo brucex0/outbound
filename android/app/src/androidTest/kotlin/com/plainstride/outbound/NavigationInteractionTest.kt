@@ -429,6 +429,7 @@ class NavigationInteractionTest {
         shown("Fixture Public Trail")
         Assert.assertNull(accepted)
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
+        ui.onNodeWithText("More routes").assertDoesNotExist()
         publicScreenshot("map-first-nearby")
         ui.onNodeWithContentDescription("Route options").performClick();shown("Nearby radius")
         ui.onNodeWithText("10 km").assertIsSelected()
@@ -446,6 +447,7 @@ class NavigationInteractionTest {
         ui.onNodeWithContentDescription("Generate").performClick();shown("Generated routes")
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains("/v1/routes/generate") }
         shown("Fixture Public Trail");ui.onNodeWithContentDescription("Use route").assertIsNotEnabled()
+        ui.onNodeWithText("More routes").assertDoesNotExist()
         publicScreenshot("map-first-generated-pending")
         gate!!.countDown()
         shown("No matching loops found. Try another start or distance.")

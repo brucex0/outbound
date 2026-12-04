@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -174,6 +176,10 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
     }
     val highlighted = state.selected?.takeIf { selected -> state.candidates.any { it.id == selected.id } } ?: state.candidates.firstOrNull()
     val index = state.candidates.indexOfFirst { it.id == highlighted?.id }.coerceAtLeast(0)
+    fun selectOffset(offset: Int) {
+        restoreNearbyCamera = null
+        state.candidates.getOrNull((index + offset).coerceIn(0, maxOf(0, state.candidates.lastIndex)))?.let(session::select)
+    }
     val pagerState = rememberPagerState { state.candidates.size }
     LaunchedEffect(index, state.candidates.map { it.id }) { if (state.candidates.isNotEmpty() && pagerState.currentPage != index) pagerState.animateScrollToPage(index) }
     LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { page -> session.state.value.candidates.getOrNull(page)?.let { if (it.id != session.state.value.selected?.id) { restoreNearbyCamera = null; session.select(it) } } } }
@@ -300,6 +306,9 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                     if (state.locationUnavailable || (state.completed && highlighted == null)) OutlinedButton(onClick = { searchingVia = false; query = "" }) { Text(stringResource(R.string.planner_choose_start)) }
                     if (state.locationUnavailable) Text(stringResource(R.string.planner_location_unavailable), style = MaterialTheme.typography.bodySmall)
                     if (state.generationUnavailable && highlighted == null) Text(stringResource(if (state.rateLimited) R.string.planner_rate_limited else R.string.planner_generation_unavailable), style = MaterialTheme.typography.bodySmall)
+                    val useAction: @Composable () -> Unit = {
+                        if (highlighted != null) Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(R.string.planner_use_route) }, onClick = { session.accept(onAccepted, highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.planner_use)) }
+                    }
                     val moreAction: @Composable () -> Unit = {
                         val hidden = state.mapFirst && state.nearbyMode && !state.nearbyFailed
                         OutlinedButton(modifier = PlainstrideButtonDefaults.CompactModifier.then(if (hidden) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier), onClick = { if (state.mapFirst && state.nearbyMode) session.loadNearby() else if (state.start == null) { searchingVia = false; query = "" } else session.generate() }, enabled = !hidden && !state.busy && !state.locating && !state.accepting && !state.choosingStart && state.activity != PlannerActivity.CYCLING && !(state.hybridEnabled && state.completed && state.continuationExhausted), contentPadding = PlainstrideButtonDefaults.CompactContentPadding) {
@@ -307,24 +316,36 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                         }
                     }
                     if (highlighted == null && (!state.mapFirst || !state.nearbyMode || state.nearbyFailed)) moreAction()
+                    else if (highlighted != null && state.mapFirst) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(session.candidateTitle(highlighted, index + 1, context), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.planner_position_compact, index + 1, state.candidates.size), Modifier.clearAndSetSemantics { contentDescription = context.getString(R.string.planner_position, index + 1, state.candidates.size) }, style = MaterialTheme.typography.labelLarge)
+                            useAction()
+                        }
+                        if (state.nearbyMode && state.nearbyFailed) moreAction()
+                    }
                     else if (highlighted != null) PlannerComparisonActions(
                         more = moreAction,
                         pager = { constrained ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                IconButton(onClick = { restoreNearbyCamera = null; session.select(state.candidates[(index - 1).coerceAtLeast(0)]) }, enabled = !state.busy && !state.locating && !state.accepting && index > 0) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.planner_previous)) }
+                                IconButton(onClick = { selectOffset(-1) }, enabled = !state.busy && !state.locating && !state.accepting && index > 0) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.planner_previous)) }
                                 Text(stringResource(R.string.planner_position, index + 1, state.candidates.size), if (constrained) Modifier.weight(1f, fill = false) else Modifier, style = MaterialTheme.typography.labelLarge)
-                                IconButton(onClick = { restoreNearbyCamera = null; session.select(state.candidates[(index + 1).coerceAtMost(state.candidates.lastIndex)]) }, enabled = !state.busy && !state.locating && !state.accepting && index < state.candidates.lastIndex) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.planner_next)) }
+                                IconButton(onClick = { selectOffset(1) }, enabled = !state.busy && !state.locating && !state.accepting && index < state.candidates.lastIndex) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.planner_next)) }
                             }
                         },
                         use = {
-                            Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(R.string.planner_use_route) }, onClick = { session.accept(onAccepted, highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.planner_use)) }
+                            useAction()
                         },
                     )
-                    // Keep the fixed panel, but halve the spare gap above its route details.
-                    if (highlighted != null) HorizontalPager(pagerState, verticalAlignment = if (state.mapFirst) BiasAlignment.Vertical(-0.5f) else Alignment.CenterVertically, modifier = if (state.mapFirst) Modifier.weight(1f) else Modifier.heightIn(max = summaryMaxHeight), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
-                        state.candidates.getOrNull(page)?.let { candidate -> Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, state.mapFirst)
-                        } }
+                    if (highlighted != null) Row(Modifier.fillMaxWidth().then(if (state.mapFirst) Modifier.weight(1f) else Modifier), verticalAlignment = Alignment.CenterVertically) {
+                        if (state.mapFirst) IconButton(onClick = { selectOffset(-1) }, enabled = !state.busy && !state.locating && !state.accepting && index > 0) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.planner_previous)) }
+                        // Dedicated arrow gutters leave the swipe and vertical scroll surfaces unobstructed.
+                        HorizontalPager(pagerState, verticalAlignment = if (state.mapFirst) BiasAlignment.Vertical(-0.5f) else Alignment.CenterVertically, modifier = Modifier.weight(1f).then(if (state.mapFirst) Modifier.fillMaxHeight() else Modifier.heightIn(max = summaryMaxHeight)), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
+                            state.candidates.getOrNull(page)?.let { candidate -> Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, state.mapFirst, showTitle = !state.mapFirst)
+                            } }
+                        }
+                        if (state.mapFirst) IconButton(onClick = { selectOffset(1) }, enabled = !state.busy && !state.locating && !state.accepting && index < state.candidates.lastIndex) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.planner_next)) }
                     }
                 }
             }
@@ -415,8 +436,20 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 private fun routeDistance(meters: Double, metric: Boolean, decimals: Int = 2): String = String.format(java.util.Locale.getDefault(), "%.$decimals" + "f %s", meters / if (metric) 1000.0 else 1609.344, if (metric) "km" else "mi")
-@Composable private fun CandidateSummary(candidate: PlannerCandidate, title: String, metric: Boolean, enriched: Boolean, showAttribution: Boolean = false) {
-    Text(title, style = MaterialTheme.typography.titleMedium)
+@Composable private fun CandidateSummary(candidate: PlannerCandidate, title: String, metric: Boolean, enriched: Boolean, showAttribution: Boolean = false, showTitle: Boolean = true) {
+    if (showTitle) Text(title, style = MaterialTheme.typography.titleMedium)
+    if (showAttribution) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Outlined.Straighten, stringResource(R.string.planner_distance))
+            Text(routeDistance(candidate.distanceM, metric), style = MaterialTheme.typography.titleMedium)
+        }
+        Row(Modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Outlined.Terrain, stringResource(R.string.planner_climbing))
+            Text(candidate.elevationGainM?.let { String.format(java.util.Locale.getDefault(), "%.0f %s", if (metric) it else it * 3.28084, if (metric) "m" else "ft") } ?: stringResource(R.string.planner_elevation_unknown), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+    } else {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Outlined.Straighten, stringResource(R.string.planner_distance))
@@ -426,6 +459,7 @@ private fun routeDistance(meters: Double, metric: Boolean, decimals: Int = 2): S
             Icon(Icons.Outlined.Terrain, stringResource(R.string.planner_climbing))
             Text(candidate.elevationGainM?.let { String.format(java.util.Locale.getDefault(), "%.0f %s", if (metric) it else it * 3.28084, if (metric) "m" else "ft") } ?: stringResource(R.string.planner_elevation_unknown), style = MaterialTheme.typography.titleMedium)
         }
+    }
     }
     if (candidate.startDisplacementM >= 50) Text(stringResource(R.string.planner_start_displacement, routeDistance(candidate.startDisplacementM, metric)), style = MaterialTheme.typography.bodySmall)
     if (enriched) CrossingEvidence(candidate)
