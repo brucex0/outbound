@@ -9,6 +9,9 @@ import Testing
         let first = LoopPlanningCardIdentity(id: "first", points: [origin])
         let second = LoopPlanningCardIdentity(id: "second", points: [.init(latitude: 48, longitude: -122)])
         let deck = [first, second]
+        let page = LoopPlanningCardPageIdentity(deck: deck, candidateID: "first")
+        #expect(page != LoopPlanningCardPageIdentity(deck: Array(deck.reversed()), candidateID: "first"))
+        #expect(page != LoopPlanningCardPageIdentity(deck: [.init(id: "first", points: []), second], candidateID: "first"))
         func allowed(_ index: Int = 0, selected: Int = 0, idle: Bool = true, target: String? = "first",
                      aligned: String? = "first", settled: String? = "first", current: [LoopPlanningCardIdentity]? = nil) -> Bool {
             settledLoopPlanningCard(index: index, candidateID: deck[index].id, selectedIndex: selected,

@@ -311,6 +311,11 @@ nonisolated struct LoopPlanningCardIdentity: Hashable {
     init(id: String, points: [LoopPlanningCoordinate]) { self.id = id; self.points = points }
     init(_ candidate: LoopPlanningCandidate) { id = candidate.id; points = candidate.points }
 }
+/// A reused route ID must not retain its native scroll position in a replacement deck.
+nonisolated struct LoopPlanningCardPageIdentity: Hashable {
+    let deck: [LoopPlanningCardIdentity]
+    let candidateID: String
+}
 nonisolated func settledLoopPlanningCard(index: Int, candidateID: String, selectedIndex: Int,
     idle: Bool, targetID: String?, alignedID: String?, settledID: String?,
     renderedDeck: [LoopPlanningCardIdentity], currentDeck: [LoopPlanningCardIdentity]) -> Bool {

@@ -80,6 +80,8 @@ private struct LoopPlannerScreen: View {
     @ScaledMetric(relativeTo: .title3) private var cardHeaderHeight: CGFloat = 48
     @State private var cardPagingPhase: ScrollPhase = .idle
     @State private var cardScrollTargetID: String?
+    @State private var cardTargetDeck: [LoopPlanningCardIdentity] = []
+    @State private var pendingCardTargetID: String?
     @State private var alignedCardDeck: [LoopPlanningCardIdentity] = []
     @State private var alignedCardID: String?
     @State private var settledCardID: String?
@@ -232,7 +234,8 @@ private struct LoopPlannerScreen: View {
     private var plannerContent: some View {
         instrumentedPlannerContent
                 .onChange(of: session.candidates.map(\.points)) { _, _ in
-                    selectedIndex = session.mapFirstEnabled && session.showingNearby && nearbySnapshotRevision == session.nearbyIntentRevision ? min(nearbySelectedIndex, max(0, session.candidates.count - 1)) : 0
+                    selectedIndex = initialCardIndex
+                    if session.mapFirstEnabled { prepareCardDeck(cardDeckIdentity) }
                     if needsInputFit && !session.busy { fitCandidates() }
                 }
                 .onChange(of: session.showingNearby) { _, nearby in
@@ -507,12 +510,21 @@ private struct LoopPlannerScreen: View {
     }
 
     private var cardDeckIdentity: [LoopPlanningCardIdentity] { session.candidates.map(LoopPlanningCardIdentity.init) }
+    private var initialCardIndex: Int {
+        session.mapFirstEnabled && session.showingNearby && nearbySnapshotRevision == session.nearbyIntentRevision
+            ? min(nearbySelectedIndex, max(0, session.candidates.count - 1)) : 0
+    }
     private var mapFirstCardHeight: CGFloat { comparisonSummaryHeight + cardHeaderHeight }
     private var mapFirstComparisonPages: some View {
         let deck = cardDeckIdentity
+        let pages = session.candidates.enumerated().map { index, candidate in
+            (index: index, candidate: candidate, id: LoopPlanningCardPageIdentity(deck: deck, candidateID: candidate.id))
+        }
         return ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
-                ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
+                ForEach(pages, id: \.id) { page in
+                    let index = page.index
+                    let candidate = page.candidate
                     VStack(spacing: 0) {
                         mapFirstComparisonHeader(candidate, index: index, deck: deck)
                             .frame(height: cardHeaderHeight)
@@ -522,7 +534,7 @@ private struct LoopPlannerScreen: View {
                     }
                     .containerRelativeFrame(.horizontal)
                     .frame(height: mapFirstCardHeight)
-                    .id(candidate.id)
+                    .id(page.id)
                     .accessibilityElement(children: .contain)
                     .accessibilityHidden(!isSettledCard(candidate, index: index, deck: deck))
                     .onGeometryChange(for: Bool.self) { geometry in
@@ -530,6 +542,7 @@ private struct LoopPlannerScreen: View {
                         abs(geometry.frame(in: .named("loop.cards.viewport")).minX) < 0.5
                     } action: { aligned in
                         guard deck == cardDeckIdentity else { return }
+                        prepareCardDeck(deck)
                         if aligned { alignedCardDeck = deck; alignedCardID = candidate.id; settleCard(candidate.id, deck: deck) }
                         else if alignedCardID == candidate.id { alignedCardID = nil }
                     }
@@ -538,34 +551,59 @@ private struct LoopPlannerScreen: View {
         }
         .coordinateSpace(name: "loop.cards.viewport")
         .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $cardScrollTargetID)
+        .scrollPosition(id: Binding<LoopPlanningCardPageIdentity?>(get: {
+            let id = cardTargetDeck == deck ? cardScrollTargetID
+                : deck.indices.contains(initialCardIndex) ? deck[initialCardIndex].id : nil
+            return id.map { LoopPlanningCardPageIdentity(deck: deck, candidateID: $0) }
+        }, set: { target in
+            guard deck == cardDeckIdentity, let target, target.deck == deck else { return }
+            prepareCardDeck(deck)
+            // A replacement scroll view may report a prefetched reused route before
+            // its requested initial page aligns. That observation cannot choose it.
+            guard pendingCardTargetID == nil || pendingCardTargetID == target.candidateID else { return }
+            cardScrollTargetID = target.candidateID
+        }))
         .scrollIndicators(.hidden)
         .scrollDisabled(session.busy || session.locating || session.nearbyLoading)
         .onScrollPhaseChange { _, phase in
             guard deck == cardDeckIdentity else { return }
             cardPagingPhase = phase
+            // Direct user paging can supersede initial positioning. Native prefetch cannot.
+            if phase == .interacting { pendingCardTargetID = nil }
             if phase == .idle, let alignedCardID { settleCard(alignedCardID, deck: deck) }
         }
         .onChange(of: cardScrollTargetID) { _, target in
             if let target { settleCard(target, deck: deck) }
         }
         .onChange(of: selectedIndex) { _, index in
-            guard session.candidates.indices.contains(index) else { return }
+            guard deck == cardDeckIdentity, cardTargetDeck == deck, session.candidates.indices.contains(index) else { return }
             let id = session.candidates[index].id
+            guard pendingCardTargetID == nil || pendingCardTargetID == id else { return }
             if cardScrollTargetID != id { settledCardID = nil; cardScrollTargetID = id }
         }
         .onAppear {
-            cardPagingPhase = .idle; settledCardID = nil
-            cardScrollTargetID = session.candidates.indices.contains(selectedIndex) ? session.candidates[selectedIndex].id : session.candidates.first?.id
+            prepareCardDeck(deck)
             if let cardScrollTargetID { settleCard(cardScrollTargetID, deck: deck) }
         }
         .frame(height: mapFirstCardHeight)
         .id(deck)
         .accessibilityIdentifier("loop.cards")
     }
+    private func prepareCardDeck(_ deck: [LoopPlanningCardIdentity]) {
+        guard deck == cardDeckIdentity, cardTargetDeck != deck else { return }
+        cardTargetDeck = deck
+        cardPagingPhase = .idle
+        alignedCardDeck = []; alignedCardID = nil; settledCardID = nil
+        let target = deck.indices.contains(initialCardIndex) ? deck[initialCardIndex].id : nil
+        pendingCardTargetID = target
+        cardScrollTargetID = target
+        selectedIndex = initialCardIndex
+    }
     private func settleCard(_ id: String, deck: [LoopPlanningCardIdentity]) {
-        guard cardPagingPhase == .idle, alignedCardDeck == deck, alignedCardID == id, cardScrollTargetID == id,
+        guard cardTargetDeck == deck, pendingCardTargetID == nil || pendingCardTargetID == id,
+              cardPagingPhase == .idle, alignedCardDeck == deck, alignedCardID == id, cardScrollTargetID == id,
               deck == cardDeckIdentity, let index = session.candidates.firstIndex(where: { $0.id == id }) else { return }
+        pendingCardTargetID = nil
         settledCardID = id
         guard index != selectedIndex else { return }
         selectedIndex = index
@@ -1305,6 +1343,7 @@ private struct LoopPlannerScreen: View {
         guard !(session.mapFirstEnabled && session.busy), session.candidates.indices.contains(index), index != selectedIndex else { return }
         if session.mapFirstEnabled {
             settledCardID = nil
+            if pendingCardTargetID != nil { pendingCardTargetID = session.candidates[index].id }
             withAnimation { cardScrollTargetID = session.candidates[index].id }
         } else { selectedIndex = index }
     }
