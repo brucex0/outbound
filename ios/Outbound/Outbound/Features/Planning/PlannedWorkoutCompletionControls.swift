@@ -120,14 +120,17 @@ struct PlannedWorkoutCompletionControls: View {
         .frame(minHeight: 44)
         .accessibilityLabel(compactActions ? manualCompletionText("link") : linkTitle)
         .accessibilityValue(progressValue(for: "link"))
+        .overlay { progressIndicator(for: "link") }
         if !linkOnly && current.status != "completed" {
             Button { confirming = "complete" } label: { actionLabel(manualCompletionText("manual_action"), action: "complete").outboundTapTarget() }
                 .accessibilityLabel(compactActions ? manualCompletionText("manual") : manualCompletionText("manual_action"))
                 .accessibilityValue(progressValue(for: "complete"))
+                .overlay { progressIndicator(for: "complete") }
         } else if !linkOnly {
             Button(role: .destructive) { confirming = "undo" } label: { actionLabel(compactActions ? String(localized: "Undo") : manualCompletionText("undo"), action: "undo").outboundTapTarget() }
                 .accessibilityLabel(manualCompletionText("undo"))
                 .accessibilityValue(progressValue(for: "undo"))
+                .overlay { progressIndicator(for: "undo") }
         }
     }
 
@@ -135,14 +138,17 @@ struct PlannedWorkoutCompletionControls: View {
         actionText(title)
             // Keep the label's measurements so loading cannot reflow the action row.
             .opacity(pendingAction?.button == action ? 0 : 1)
-            .overlay {
-                if pendingAction?.button == action {
-                    ProgressView()
-                        .tint(Color.primary)
-                        .accessibilityHidden(true)
-                }
-            }
             .accessibilityLabel(Text(title))
+    }
+
+    @ViewBuilder private func progressIndicator(for action: String) -> some View {
+        // The button style dims its label while disabled. Keep progress legible above it.
+        if pendingAction?.button == action {
+            ProgressView()
+                .tint(Color.primary)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder private func actionText(_ title: String) -> some View {
