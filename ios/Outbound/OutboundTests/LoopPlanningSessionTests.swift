@@ -40,6 +40,89 @@ import Testing
         session.cancel()
     }
 
+    @Test func currentLocationRetainsPreviewUntilReplacementAndRejectsStaleUse() async throws {
+        let repository = Repository(), location = Location()
+        let session = makeSession(repository, location)
+        session.enableMapFirst(); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        let old = session.candidates[0]
+        location.hold = true; repository.holdNearby = true
+        session.requestLocation()
+        #expect(session.candidates.map(\.id) == [old.id])
+        #expect(!session.canUse(old))
+        try await settle { location.pending != nil }
+        location.finish(.init(latitude: origin.latitude + 0.1, longitude: origin.longitude))
+        try await settle { repository.pendingNearby != nil }
+        #expect(session.candidates.map(\.id) == [old.id])
+        #expect(!session.canUse(old))
+        repository.finishNearby()
+        try await settle { !session.nearbyLoading }
+        #expect(session.candidates[0].points != old.points)
+        #expect(session.canUse(session.candidates[0]))
+        #expect(!session.canUse(old), "A reused route ID must reject the old geometry")
+        session.generate()
+        try await settle { !session.busy }
+        let generated = session.candidates
+        session.requestLocation()
+        #expect(session.candidates.map(\.id) == generated.map(\.id))
+        #expect(!session.showingNearby, "Retained generated previews must keep their source mode")
+        #expect(!session.canUse(generated[0]))
+        session.suspendRequests()
+        #expect(session.candidates.map(\.id) == generated.map(\.id))
+        #expect(session.canUse(generated[0]), "Cancel before a new fix retains the confirmed intent")
+        session.cancel()
+    }
+
+    @Test func currentLocationFailuresKeepConfirmedPreviewAndEmptyReplacementSettles() async throws {
+        let repository = Repository(), location = Location()
+        let session = makeSession(repository, location)
+        session.enableMapFirst(); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        let old = session.candidates[0]
+        location.fail = true
+        session.requestLocation()
+        try await settle { !session.locating }
+        #expect(session.candidates.map(\.id) == [old.id])
+        #expect(session.canUse(old))
+        #expect(!session.locationUnavailable)
+        location.fail = false; repository.failNearby = true
+        session.requestLocation()
+        try await settle { !session.locating && !session.nearbyLoading }
+        #expect(session.candidates.map(\.id) == [old.id])
+        #expect(!session.canUse(old), "Lookup failure after a new start must not re-enable stale geometry")
+        repository.failNearby = false; repository.holdNearby = true
+        session.loadNearby()
+        try await settle { repository.pendingNearby != nil }
+        repository.takeNearby()?.resume(returning: [])
+        try await settle { !session.nearbyLoading }
+        #expect(session.candidates.isEmpty)
+        #expect(session.showingNearby)
+        session.cancel()
+    }
+
+    @Test func generatedPreviewSurvivesNearbyReplacementFailureAndRetry() async throws {
+        let repository = Repository(), location = Location()
+        let session = makeSession(repository, location)
+        session.enableMapFirst(); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        session.generate()
+        try await settle { !session.busy }
+        let generated = session.candidates.map(\.id)
+        repository.failNearby = true
+        session.requestLocation()
+        try await settle { !session.locating && !session.nearbyLoading }
+        #expect(!session.showingNearby)
+        #expect(session.candidates.map(\.id) == generated)
+        #expect(!session.resultsCurrent)
+        repository.failNearby = false
+        session.loadNearby()
+        try await settle { !session.nearbyLoading }
+        #expect(session.showingNearby)
+        #expect(session.candidates.map(\.id) == ["saved-nearby"])
+        #expect(session.canUse(session.candidates[0]))
+        session.cancel()
+    }
+
     @Test func optionsPreserveInflightNearbyButSharedInputsRejectLateResult() async throws {
         let repository = Repository(), session = makeSession(repository, Location())
         repository.holdNearby = true
@@ -398,8 +481,10 @@ import Testing
     private final class Location: LoopPlanningLocationProvider {
         var point = LoopPlanningCoordinate(latitude: 0, longitude: 0)
         var hold = false
+        var fail = false
         var pending: CheckedContinuation<LoopPlanningCoordinate, Error>?
         func locate() async throws -> LoopPlanningCoordinate {
+            if fail { throw URLError(.notConnectedToInternet) }
             if !hold { return point }
             return try await withCheckedThrowingContinuation { pending = $0 }
         }

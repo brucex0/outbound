@@ -10,6 +10,8 @@ import Foundation
     @Published private(set) var nearbyFailed = false
     private var nearbyCandidates: [LoopPlanningCandidate] = []
     private var nearbyAttachment: PreparedRoute?
+    private var refreshingLocationPreview = false
+    private var locationPreviewWasUsable = false
     private var discoveryTask: Task<Void, Never>?
     private var discoveryRevision = UUID()
     @Published private(set) var nearbyIntentRevision = UUID()
@@ -28,12 +30,13 @@ import Foundation
         if candidates.isEmpty && !nearbyLoading { loadNearby() }
     }
     private func refreshForIntent(trigger: GenerationTrigger = .explicit) {
-        if mapFirstEnabled { showingNearby = true; loadNearby() }
+        if mapFirstEnabled { if !refreshingLocationPreview { showingNearby = true }; loadNearby() }
         else { generate(trigger: trigger, reuseExisting: true) }
     }
     func loadNearby() {
         guard current, mapFirstEnabled, let start, let distanceM else { return }
         discoveryTask?.cancel(); discoveryRevision = UUID(); let token = discoveryRevision
+        if !resultsCurrent && !candidates.isEmpty { refreshingLocationPreview = true }
         nearbyLoading = true; nearbyFailed = false
         let request = LoopPlanningRequest(start: .init(start), waypoints: [], targetDistanceM: distanceM,
             activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: 0, preference: "balanced", shape: nil)
@@ -43,11 +46,18 @@ import Foundation
                 let found = try await repository.nearby(request)
                 guard current, discoveryRevision == token, !Task.isCancelled else { return }
                 nearbyCandidates = found; nearbyLoading = false
-                if showingNearby { candidates = found; resultsCurrent = true; searched = true }
+                if showingNearby || refreshingLocationPreview {
+                    refreshingLocationPreview = false; showingNearby = true
+                    candidates = found; resultsCurrent = true; searched = true
+                }
                 hybridEvent = .init(result: found.isEmpty ? "nearby_empty" : "nearby_results")
             } catch {
                 guard current, discoveryRevision == token, !Task.isCancelled else { return }
                 nearbyLoading = false; nearbyFailed = true
+                if refreshingLocationPreview {
+                    refreshingLocationPreview = false
+                    showToast(String(localized: "route.planner.nearby_failed", defaultValue: "Nearby routes couldn’t be loaded."))
+                }
                 ActivityDiagnosticLog.error(.sync, "map_first_nearby_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
                 hybridEvent = .init(result: "nearby_failure")
             }
@@ -146,6 +156,10 @@ import Foundation
     }
     /// Suspend visible work without invalidating the intent or usable previews.
     func suspendRequests(preserveNearby: Bool = false) {
+        if refreshingLocationPreview {
+            if locating { resultsCurrent = locationPreviewWasUsable }
+            refreshingLocationPreview = false
+        }
         // Cancellation restores the valid comparison retained by More. Its
         // normal busy/Use behavior stays unchanged while the request is active.
         if retainedCandidatesUsable && !candidates.isEmpty { resultsCurrent = true }
@@ -182,6 +196,7 @@ import Foundation
     }
     func invalidate(clearCandidates: Bool = true, preserveNearby: Bool = false) {
         retainedCandidatesUsable = false
+        if clearCandidates { refreshingLocationPreview = false }
         if !preserveNearby { cancelNearby(); nearbyFailed = false }
         if mapFirstEnabled && clearCandidates && !preserveNearby {
             nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil
@@ -192,8 +207,8 @@ import Foundation
         resultsCurrent = false; busy = false; searched = false; generationUnavailable = false; rateLimited = false
     }
     func canUse(_ candidate: LoopPlanningCandidate) -> Bool {
-        guard current, resultsCurrent, !choosingStart,
-              candidates.contains(where: { $0.id == candidate.id }) else { return false }
+        guard current, resultsCurrent, !choosingStart, !locating, !refreshingLocationPreview,
+              candidates.contains(where: { $0.id == candidate.id && (!mapFirstEnabled || $0.points == candidate.points) }) else { return false }
         if mapFirstEnabled && showingNearby { return true }
         // An explicit restored attachment is independent of the workout goal.
         if restoredRoute?.id == candidate.id { return true }
@@ -207,6 +222,9 @@ import Foundation
     /// Late GPS must not replace the point being adjusted.
     func beginChoosingPoint() {
         guard current else { return }
+        if refreshingLocationPreview && locating {
+            refreshingLocationPreview = false; resultsCurrent = locationPreviewWasUsable
+        }
         stopLocation(); clearSearch(); choosingStart = true
     }
     func cancelChoosingPoint() {
@@ -221,7 +239,10 @@ import Foundation
     }
     func setStart(_ point: LoopPlanningCoordinate, trigger: GenerationTrigger = .confirmedStart, label: String? = nil) {
         guard current else { return }
-        invalidate()
+        if refreshingLocationPreview {
+            invalidate(clearCandidates: false, preserveNearby: true)
+            nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil
+        } else { invalidate() }
         startLabel = label ?? ((trigger == .initialLocation || trigger == .myLocation) ? String(localized: "route.planner.my_location", defaultValue: "My location") : String(localized: "route.planner.map_start", defaultValue: "Map location"))
         switch trigger {
         case .initialLocation, .myLocation: break // GPS context is independent of an in-flight place query.
@@ -241,20 +262,28 @@ import Foundation
     @Published private(set) var locationSourceResult: String?
     func requestLocation(trigger: GenerationTrigger = .myLocation) {
         guard current else { return }
-        stopLocation(); invalidate(); choosingStart = false; requestingLocation = true; locating = true; locationUnavailable = false
+        stopLocation()
+        let retainPreview = mapFirstEnabled && !candidates.isEmpty
+        locationPreviewWasUsable = resultsCurrent
+        refreshingLocationPreview = retainPreview
+        invalidate(clearCandidates: !retainPreview)
+        choosingStart = false; requestingLocation = true; locating = true; locationUnavailable = false
         if let point = location.cachedLocation() {
             locationSourceResult = "cached"
             setStart(point, trigger: trigger); return
         }
         let token = locationRevision
         locationTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, current, requestingLocation, !Task.isCancelled else { return }
             do {
                 let point = try await location.locate()
                 guard current, requestingLocation, locationRevision == token, !Task.isCancelled else { return }; locationSourceResult = "fresh"; setStart(point, trigger: trigger)
             } catch {
                 guard current, requestingLocation, locationRevision == token, !Task.isCancelled, !(error is CancellationError) else { return }
-                requestingLocation = false; locating = false; locationUnavailable = true
+                requestingLocation = false; locating = false
+                if refreshingLocationPreview, start != nil {
+                    refreshingLocationPreview = false; resultsCurrent = locationPreviewWasUsable
+                } else { locationUnavailable = true }
                 ActivityDiagnosticLog.error(.lifecycle, "route_planner_location_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
                 showToast(String(localized: "route.planner.location_unavailable", defaultValue: "Choose a start on the map or enable location access in Settings."))
             }
@@ -292,6 +321,7 @@ import Foundation
             hybridEvent = .init(result: "exhausted")
             showToast(String(localized: "route.planner.no_more_routes", defaultValue: "No more routes for these options. Change the start, distance or route shape.")); return
         }
+        refreshingLocationPreview = false
         let request = LoopPlanningRequest(start: .init(start), waypoints: waypoints.map { .init($0.coordinate) }, targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: Int.random(in: 0...1000000), preference: lessClimbing ? "less_climbing" : "balanced", shape: hybridEnabled && routeShape == "outback_allowed" ? routeShape : nil, pageToken: reuseExisting ? nil : nextPageToken)
         // Same-intent More keeps its preview; a changed exact target or restored
         // attachment must not retain geometry outside the current request.

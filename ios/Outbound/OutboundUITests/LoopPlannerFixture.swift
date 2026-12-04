@@ -13,6 +13,10 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private let publicRoutesEnabled: Bool
     private let mapFirstEnabled: Bool?
     private var publicRoutesOutcome = "available"
+    private var publicRoutesDelay = 0.15
+    func delayPublicRoutes(_ seconds: Double) {
+        lock.lock(); defer { lock.unlock() }; publicRoutesDelay = seconds
+    }
     init(publicRoutesEnabled: Bool = false, mapFirstEnabled: Bool? = nil) throws {
         self.mapFirstEnabled = mapFirstEnabled
         self.publicRoutesEnabled = publicRoutesEnabled
@@ -78,12 +82,13 @@ final class LoopPlannerFixture: @unchecked Sendable {
             self.lock.lock()
             self.requests.append(("\(method) \(target)", body))
             let (status, payload) = self.respond(method: method, path: path, target: target, body: body)
+            let delay = path == "/routes/public-routes" ? self.publicRoutesDelay : (path == "/routes/generate" ? 2 : 0.15)
             self.lock.unlock()
             let json = try! JSONSerialization.data(withJSONObject: payload)
             var response = Data("HTTP/1.1 \(status) \(status < 400 ? "OK" : "Rejected")\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n".utf8)
             response.append(json)
             let bytes = response
-            self.queue.asyncAfter(deadline: .now() + (path == "/routes/generate" ? 2 : 0.15)) {
+            self.queue.asyncAfter(deadline: .now() + delay) {
                 connection.send(content: bytes, completion: .contentProcessed { _ in connection.cancel() })
             }
         }

@@ -124,7 +124,9 @@ private struct LoopPlannerScreen: View {
     }
     private var plannerMapContent: some View {
             map
-                .safeAreaInset(edge: .top) { if !session.mapFirstEnabled { mapControls } }
+                .safeAreaInset(edge: .top) {
+                    if session.mapFirstEnabled { mapFirstTopControls } else { mapControls }
+                }
                 .safeAreaInset(edge: .bottom) {
                     VStack(spacing: 0) {
                         if session.mapFirstEnabled { mapControls }
@@ -307,45 +309,64 @@ private struct LoopPlannerScreen: View {
         }
             .accessibilityLabel(String(localized: "route.planner.options", defaultValue: "Route options")).accessibilityIdentifier("loop.options")
     }
+    private var mapFirstBackButton: some View {
+        Button {
+            if !session.showingNearby { returnToNearby() }
+            else { presentation.cancel(); onCancel() }
+        } label: {
+            Label(session.showingNearby ? String(localized: "Back") : String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes"), systemImage: "chevron.left")
+                .padding(.horizontal, OutboundSpacing.compact).outboundTapTarget()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+        }.accessibilityIdentifier(session.showingNearby ? "loop.back" : "loop.nearby")
+    }
+    private var mapFirstTopControls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: OutboundSpacing.compact) {
+                mapFirstBackButton.fixedSize(); Spacer(minLength: 0)
+                distanceButton.fixedSize(); optionsButton
+            }
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                mapFirstBackButton
+                HStack(spacing: OutboundSpacing.compact) { Spacer(minLength: 0); distanceButton; optionsButton }
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, OutboundSpacing.screen)
+        .padding(.vertical, OutboundSpacing.compact)
+    }
+    private func returnToNearby() {
+        session.showNearby()
+        if nearbySnapshotRevision == session.nearbyIntentRevision {
+            selectedIndex = min(nearbySelectedIndex, max(0, session.candidates.count - 1))
+            if let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
+        }
+    }
+    private var generateButton: some View {
+        Button {
+            if session.showingNearby { nearbyCamera = camera; nearbySelectedIndex = selectedIndex; nearbySnapshotRevision = session.nearbyIntentRevision }
+            session.generate(reuseExisting: session.showingNearby)
+        } label: {
+            Text(String(localized: "route.mode.generate", defaultValue: "Generate"))
+                .padding(.horizontal, OutboundSpacing.standard).outboundTapTarget()
+        }.buttonStyle(OutboundButtonStyle(.primary, compact: true))
+            .disabled(!session.canGenerate).accessibilityIdentifier("loop.generate")
+    }
     private var mapControls: some View {
         // A single set of controls keeps TextField focus and its draft when the
         // available width changes. The label fill stays inside its 44 pt target.
         VStack(spacing: 0) {
-            LoopPlannerControlsLayout(spacing: OutboundSpacing.compact, layoutDirection: layoutDirection) {
+            LoopPlannerControlsLayout(spacing: OutboundSpacing.compact, layoutDirection: layoutDirection, rowSpacing: session.mapFirstEnabled ? OutboundSpacing.compact : 0) {
                 startSearch
-                distanceButton.fixedSize(horizontal: true, vertical: false)
-                if !session.mapFirstEnabled { optionsButton }
+                if session.mapFirstEnabled { generateButton.fixedSize(horizontal: true, vertical: false) }
+                else { distanceButton.fixedSize(horizontal: true, vertical: false); optionsButton }
             }
             .disabled(startDragActive)
-            if session.mapFirstEnabled {
-                HStack(spacing: OutboundSpacing.compact) {
-                    if !session.showingNearby {
-                        Button {
-                            session.showNearby()
-                            if nearbySnapshotRevision == session.nearbyIntentRevision {
-                                selectedIndex = min(nearbySelectedIndex, max(0, session.candidates.count - 1))
-                                if let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
-                            }
-                        } label: {
-                            Label(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes"), systemImage: "chevron.left").outboundTapTarget()
-                        }.buttonStyle(.plain).accessibilityIdentifier("loop.nearby")
-                    }
-                    Spacer(minLength: 0)
-                    Button {
-                        if session.showingNearby { nearbyCamera = camera; nearbySelectedIndex = selectedIndex; nearbySnapshotRevision = session.nearbyIntentRevision }
-                        session.generate(reuseExisting: session.showingNearby)
-                    } label: { Text(String(localized: "route.mode.generate", defaultValue: "Generate")).outboundTapTarget() }
-                        .buttonStyle(OutboundButtonStyle(.primary, compact: true)).disabled(!session.canGenerate)
-                        .accessibilityIdentifier("loop.generate")
-                    optionsButton
-                }
-            }
             if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ScrollView { placeResults(asVia: false) }.frame(maxHeight: 240)
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, OutboundSpacing.compact)
+        .padding(.horizontal, session.mapFirstEnabled ? OutboundSpacing.screen : OutboundSpacing.compact)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
     }
@@ -952,7 +973,12 @@ private struct LoopPlannerScreen: View {
         }.font(.body).padding(.vertical, OutboundSpacing.compact)
     }
     @ViewBuilder private var highlightedUseButton: some View {
-        if session.candidates.indices.contains(selectedIndex) {
+        if session.mapFirstEnabled && session.nearbyFailed && !session.resultsCurrent && !session.candidates.isEmpty {
+            Button(String(localized: "Retry")) { session.loadNearby() }
+                .buttonStyle(OutboundButtonStyle(.primary))
+                .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
+                .disabled(session.nearbyLoading).accessibilityIdentifier("loop.retry_nearby")
+        } else if session.candidates.indices.contains(selectedIndex) {
             useButton(session.candidates[selectedIndex])
                 .accessibilityIdentifier("loop.use_route")
         }
@@ -1019,6 +1045,7 @@ private struct LoopPlannerScreen: View {
 private struct LoopPlannerControlsLayout: Layout {
     let spacing: CGFloat
     let layoutDirection: LayoutDirection
+    var rowSpacing: CGFloat = 0
 
     private func sizes(width: CGFloat, subviews: Subviews) -> (search: CGSize, distance: CGSize, options: CGSize, oneRow: Bool) {
         let distance = subviews[1].sizeThatFits(.unspecified)
@@ -1036,7 +1063,7 @@ private struct LoopPlannerControlsLayout: Layout {
         let width = max(0, proposedWidth ?? naturalWidth)
         let measured = sizes(width: width, subviews: subviews)
         let actionsHeight = max(measured.distance.height, measured.options.height)
-        return .init(width: width, height: measured.oneRow ? max(measured.search.height, actionsHeight) : measured.search.height + actionsHeight)
+        return .init(width: width, height: measured.oneRow ? max(measured.search.height, actionsHeight) : measured.search.height + rowSpacing + actionsHeight)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -1049,7 +1076,7 @@ private struct LoopPlannerControlsLayout: Layout {
             subviews[index].place(at: .init(x: x, y: bounds.minY + y), anchor: .topLeading, proposal: .init(size))
         }
         place(0, leading: 0, y: measured.oneRow ? (rowHeight - measured.search.height) / 2 : 0, size: measured.search)
-        let actionsY = measured.oneRow ? 0 : measured.search.height
+        let actionsY = measured.oneRow ? 0 : measured.search.height + rowSpacing
         let actionRowHeight = measured.oneRow ? rowHeight : actionsHeight
         place(1, leading: measured.oneRow ? measured.search.width + spacing : 0,
               y: actionsY + (actionRowHeight - measured.distance.height) / 2, size: measured.distance)

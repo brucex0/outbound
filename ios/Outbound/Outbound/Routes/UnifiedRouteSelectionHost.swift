@@ -52,6 +52,7 @@ struct UnifiedRouteSelectionHost: View {
             }
             .navigationTitle(String(localized: "record.setup.route", defaultValue: "Route"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(mapFirstEnabled ? .hidden : .automatic, for: .navigationBar)
             .task {
                 guard !capabilityResolved else { return }
                 let account = ActivityAccountBoundary.current
