@@ -6,10 +6,17 @@ final class PublicRoutesUITests: XCTestCase {
     @MainActor func testPublicRoutePreviewCancelAndUsePreserveWorkout() throws {
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true)
         defer { fixture.stop() }
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start()])
-        selectLaunchSport("run", in: app)
+        let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+        let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "public-routes-ui-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-measurement_unit_system_v1", "metric", "-theme_discovery_tip_dismissed_v1", "YES"]
+            + tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] })
+        let workout = app.buttons["activity.launch.workouts"]
+        XCTAssertTrue(workout.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(workout.label, "Run", "The isolated fixture must start with Run selected")
         selectLaunchMode("time", in: app)
         let originalGoal = app.buttons["activity.goal.edit"].label
+        let originalWorkout = app.buttons["activity.launch.workouts"].value as? String
         openNearby(app)
         let entry = app.buttons["route.public.entry"]
         XCTAssertTrue(entry.waitForExistence(timeout: 10), app.debugDescription)
@@ -28,7 +35,12 @@ final class PublicRoutesUITests: XCTestCase {
         XCTAssertTrue(use.waitForExistence(timeout: 10))
         use.tap()
         XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Section of Synthetic riverside trail,")).firstMatch.exists,
+            "Use must attach the selected public route to Today")
         XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
+        XCTAssertEqual(app.buttons["activity.launch.workouts"].label, "Run")
+        XCTAssertEqual(app.buttons["activity.launch.workouts"].value as? String, originalWorkout)
+        capture(app, "Selected public route retains Today workout")
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
         XCTAssertEqual(fixture.bodies("POST /routes/public-routes").first?["activityType"] as? String, "running")
     }
