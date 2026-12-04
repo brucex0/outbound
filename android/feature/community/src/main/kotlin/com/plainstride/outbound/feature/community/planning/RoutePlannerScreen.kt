@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalFocusManager
@@ -207,26 +209,33 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(if (state.mapFirst) Modifier.padding(bottom = 8.dp) else Modifier), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+            if (state.mapFirst) {
+                // Compact only the visible fill; native field/text and icon targets keep their size.
+                Box(Modifier.matchParentSize().padding(vertical = 4.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, SearchBarDefaults.inputFieldShape))
+            }
             SearchBarDefaults.InputField(
                 query = query,
                 onQueryChange = { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) },
                 onSearch = { focusManager.clearFocus(); searchingVia = false; session.search(it) },
-                // Keep the native rounded input filled even if Material's input-only defaults change.
+                // The compact map-first fill is drawn behind the native field without constraining text.
                 colors = SearchBarDefaults.inputFieldColors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedContainerColor = if (state.mapFirst) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = if (state.mapFirst) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContainerColor = if (state.mapFirst) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
                 ),
                 // Expansion is represented by the existing inline suggestions, never a map overlay.
                 expanded = searchFocused,
                 onExpandedChange = {},
-                modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.isFocused },
+                modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.isFocused },
                 placeholder = { Text(state.start?.name ?: stringResource(if (state.start == null) R.string.planner_choose_start else R.string.planner_start_point)) },
                 leadingIcon = { IconButton(onClick = { searchingVia = false; session.search(query) }, enabled = !state.accepting) { Icon(Icons.Outlined.Search, stringResource(R.string.planner_search)) } },
                 trailingIcon = { IconButton(onClick = ::myLocation, enabled = !state.accepting) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.planner_current)) } },
                 enabled = !state.accepting,
             )
+            }
             if (state.mapFirst) {
                 IconButton(onClick = { focusManager.clearFocus(); session.showNearby() }, enabled = !state.accepting && !state.locating) { Icon(Icons.Outlined.Map, stringResource(R.string.finder_nearby)) }
                 FilledIconButton(onClick = { focusManager.clearFocus(); generateExplicitly() }, enabled = state.start != null && state.capabilitiesReady && !state.busy && !state.locating && !state.accepting && !state.choosingStart) { Icon(Icons.Outlined.AutoAwesome, stringResource(R.string.finder_generate)) }
