@@ -1,20 +1,23 @@
 import CoreGraphics
 import MapKit
 
-/// MapKit fits the launch rectangle above its native bottom attribution inset.
-/// Reserve the header geographically as well, so top safe-area propagation
-/// cannot put the selected route behind Today's header or Dynamic Island.
+/// Keep the route between the header and bottom overlays independently of
+/// where native attribution is placed. Native bottom padding already reserves
+/// part of that space; reserve the remaining obstruction geographically.
 enum ActivityLaunchRouteFraming {
     static func rect(
         paddedRouteRect rect: MKMapRect,
         viewportSize: CGSize?,
         topInset: CGFloat,
-        bottomInset: CGFloat
+        bottomInset: CGFloat,
+        nativeBottomInset: CGFloat? = nil
     ) -> MKMapRect {
+        let nativeBottomInset = nativeBottomInset ?? bottomInset
         guard let viewportSize,
               viewportSize.width.isFinite, viewportSize.height.isFinite,
-              topInset.isFinite, bottomInset.isFinite,
-              viewportSize.width > 0, topInset > 0, bottomInset >= 0,
+              topInset.isFinite, bottomInset.isFinite, nativeBottomInset.isFinite,
+              viewportSize.width > 0, topInset >= 0, bottomInset >= 0,
+              nativeBottomInset >= 0, nativeBottomInset <= bottomInset,
               !rect.isNull, !rect.isEmpty,
               rect.origin.x.isFinite, rect.origin.y.isFinite,
               rect.width.isFinite, rect.height.isFinite else { return rect }
@@ -26,18 +29,19 @@ enum ActivityLaunchRouteFraming {
             rect.height / Double(usableHeight)
         )
         let headerHeight = Double(topInset) * mapPointsPerPoint
-        guard headerHeight.isFinite, headerHeight > 0,
+        let footerHeight = Double(bottomInset - nativeBottomInset) * mapPointsPerPoint
+        guard headerHeight.isFinite, footerHeight.isFinite,
               (rect.minY - headerHeight).isFinite,
-              (rect.height + headerHeight).isFinite else { return rect }
+              (rect.height + headerHeight + footerHeight).isFinite else { return rect }
 
-        // Map-point Y increases southward. Expanding north shifts the route
-        // down by half the header height after fitting, centering it between
-        // the header and bottom controls for both tall and wide routes.
+        // Map-point Y increases southward. Expand north and south at the
+        // width/height-constrained fit scale so the route remains centered in
+        // the unobstructed area, even when attribution stays below the cards.
         return MKMapRect(
             x: rect.minX,
             y: rect.minY - headerHeight,
             width: rect.width,
-            height: rect.height + headerHeight
+            height: rect.height + headerHeight + footerHeight
         )
     }
 }

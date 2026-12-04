@@ -97,6 +97,9 @@ struct ActivityLaunchMap: View {
     let route: PreparedRoute?
     var safeZone: ActivityMapSafeZone = .zero
     var routeViewportSize: CGSize? = nil
+    // Hosts may place native attribution below their floating content while
+    // retaining the full safe zone for route framing.
+    var attributionSafeZone: ActivityMapSafeZone? = nil
 
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
 
@@ -116,9 +119,9 @@ struct ActivityLaunchMap: View {
     }
 
     private var nativeSafeZone: ActivityMapSafeZone {
-        var result = safeZone
+        var result = attributionSafeZone ?? safeZone
         // Today accounts for its header in the route-fit rectangle. MapKit
-        // still owns bottom attribution clearance, which works independently.
+        // owns attribution clearance independently from that camera reserve.
         if routeViewportSize != nil { result.topInset = 0 }
         return result
     }
@@ -170,6 +173,7 @@ struct ActivityLaunchMap: View {
             .onChange(of: routeCameraKey) { _, _ in frameRouteIfNeeded() }
             .onChange(of: routeViewportSize) { _, _ in reframeAppOwnedRoute() }
             .onChange(of: safeZone) { _, _ in reframeAppOwnedRoute() }
+            .onChange(of: attributionSafeZone) { _, _ in reframeAppOwnedRoute() }
         }
     }
 
@@ -193,7 +197,8 @@ struct ActivityLaunchMap: View {
             paddedRouteRect: paddedRect,
             viewportSize: routeViewportSize,
             topInset: safeZone.topInset,
-            bottomInset: safeZone.bottomInset
+            bottomInset: safeZone.bottomInset,
+            nativeBottomInset: nativeSafeZone.bottomInset
         ))
     }
 }

@@ -1042,7 +1042,10 @@ private struct SimplifiedTodayView: View {
                                             activityLaunchMapControlsHeight + activityLaunchFloatingContentHeight
                                         ) + 8
                                     ),
-                                    routeViewportSize: geometry.size
+                                    routeViewportSize: geometry.size,
+                                    // The map ends above the dock. Leave native
+                                    // branding there; reserve cards for framing only.
+                                    attributionSafeZone: .zero
                                 )
                                 // This map already has explicit bounds above the
                                 // dock. Inherited container safe areas can count
