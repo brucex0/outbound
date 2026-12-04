@@ -160,20 +160,24 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     private func apply(_ action: String, activityID: String? = nil) async {
-        guard !linkOnly || canLinkUnrecordedWorkout(current, store: trainingPlanStore, activities: activityStore) else { return }
-        busy = true
-        defer { busy = false }
+        guard !busy, !linkOnly || canLinkUnrecordedWorkout(current, store: trainingPlanStore, activities: activityStore) else { return }
         do {
-            try await trainingPlanStore.setManualCompletion(workoutID: current.id, action: action, activityID: activityID)
+            busy = true
+            do {
+                // Only the command and its durable checkpoint block another action.
+                // Association hydration may page through the entire activity history.
+                defer { busy = false }
+                try await trainingPlanStore.setManualCompletion(workoutID: current.id, action: action, activityID: activityID)
+            }
             // Today replaces Link with View as soon as the command checkpoints.
             // Let its stable page own success feedback before this control unmounts.
             onSuccess?()
+            if onSuccess == nil { toast = manualCompletionText("saved") }
+            await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string(action), .result: .string("success")]))
             // Accepted command is already checkpointed. A metadata failure must not suggest it was rejected.
             do { try await activityStore.refreshCompletionAssociations() }
             catch is CancellationError { return }
             catch { ActivityDiagnosticLog.error(.sync, "Manual workout association refresh failed error=\(ActivityDiagnosticLog.errorCategory(error))") }
-            if onSuccess == nil { toast = manualCompletionText("saved") }
-            await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string(action), .result: .string("success")]))
         } catch is CancellationError { }
         catch {
             ActivityDiagnosticLog.error(.sync, "Manual workout completion failed error=\(ActivityDiagnosticLog.errorCategory(error))")
