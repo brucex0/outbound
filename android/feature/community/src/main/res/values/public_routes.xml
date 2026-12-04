@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="public_routes_title">Public routes</string>
+    <string name="public_routes_loading">Finding public trails…</string>
+    <string name="public_routes_location">Return to Nearby and enable location to find public routes.</string>
+    <string name="public_routes_failed">Public routes couldn’t load. Try again.</string>
+    <string name="public_routes_empty">No public routes found near this location.</string>
+    <string name="public_routes_coverage">Public routes aren’t available in this area yet.</string>
+    <string name="public_routes_unnamed">Public trail</string>
+</resources>

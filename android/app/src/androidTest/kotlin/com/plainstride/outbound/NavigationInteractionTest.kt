@@ -1,5 +1,6 @@
 package com.plainstride.outbound
 
+import androidx.activity.compose.setContent
 import android.content.Intent
 import android.net.Uri
 import androidx.test.core.app.ActivityScenario
@@ -115,6 +116,81 @@ class NavigationInteractionTest {
     private fun waitForTag(tag: String, timeout: Long = 20_000) =
         ui.waitUntil(timeout) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
+    private fun publicRouteFixture(enabled: Boolean = true, capabilityBody: String? = null) {
+        responses["/v1/routes/capabilities"] = capabilityBody ?: """{"publicRoutesEnabled":$enabled,"hybridEnabled":false,"enrichmentEnabled":false}"""
+        responses["/v1/routes/public-routes"] = """{"coverage":"available","trails":[{"id":"fixture-public","name":"Fixture Public Trail","points":[{"latitude":47.67,"longitude":-122.10},{"latitude":47.68,"longitude":-122.11},{"latitude":47.69,"longitude":-122.12}],"distanceM":2700,"attribution":"OpenStreetMap contributors","start":{"latitude":47.67,"longitude":-122.10},"accessOffsetM":120,"section":true}]}"""
+    }
+    private fun launchPublicLibrary(onSelect: (CommunityRoute?,Boolean) -> Unit = { _,_ -> }) {
+        launch()
+        scenario!!.onActivity { activity -> activity.setContent {
+            com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                CommunityRouteScreen("fixture-self",{},RouteLibrary(),RouteScope.NEARBY,{}, {null},{},
+                    selectionMode=true,embeddedSelection=true,
+                    publicRoutesStart=com.plainstride.outbound.feature.community.planning.PlannerCoordinate(47.67,-122.10),
+                    onSelectRoute=onSelect)
+            }
+        } }
+    }
+    private fun publicScreenshot(name: String) {
+        ui.waitForIdle()
+        val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        java.io.File(context.getExternalFilesDir(null),"public-routes-$name.png").outputStream().use {
+            screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+        }
+        screenshot.recycle()
+    }
+    @Test fun publicRoutesDisabledAndMissingCapabilityHideEntryAndDoNotFetch() {
+        publicRouteFixture(capabilityBody="{}")
+        launchPublicLibrary()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains("/v1/routes/capabilities") }
+        ui.mainClock.advanceTimeBy(1000); ui.waitForIdle()
+        ui.onNodeWithText("Public routes").assertDoesNotExist()
+        Assert.assertFalse(requests.contains("/v1/routes/public-routes"))
+        publicScreenshot("off")
+    }
+    @Test fun publicRoutesExplicitlyDisabledDoesNotFetch() {
+        publicRouteFixture(enabled=false)
+        launchPublicLibrary()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains("/v1/routes/capabilities") }
+        ui.mainClock.advanceTimeBy(1000); ui.waitForIdle()
+        ui.onNodeWithText("Public routes").assertDoesNotExist()
+        Assert.assertFalse(requests.contains("/v1/routes/public-routes"))
+    }
+    @Test fun publicRoutesPreviewCancelAndExplicitUseKeepGenerationSeparate() {
+        publicRouteFixture()
+        var selected: CommunityRoute? = null
+        launchPublicLibrary { route,_ -> selected=route }
+        click("Public routes"); shown("Section of Fixture Public Trail")
+        publicScreenshot("list")
+        click("Section of Fixture Public Trail"); shown("Use This Route")
+        Assert.assertNull(selected)
+        publicScreenshot("preview")
+        back(); shown("Section of Fixture Public Trail")
+        back(); shown("Find routes near me")
+        Assert.assertNull(selected)
+        click("Public routes"); click("Section of Fixture Public Trail"); click("Use This Route")
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); selected!=null }
+        Assert.assertEquals("generated:fixture-public",selected!!.id)
+        Assert.assertEquals(3,selected!!.guidancePoints().size)
+        Assert.assertFalse(requests.contains("/v1/routes/generate"))
+        Assert.assertFalse(requests.contains("/v1/routes/nearby-trails"))
+        Assert.assertFalse(requests.contains("/v1/routes/assess"))
+    }
+    @Test fun publicRoutesCoverageFailureAndServerDisableAreDistinct() {
+        publicRouteFixture()
+        responses["/v1/routes/public-routes"]="""{"coverage":"unavailable","trails":[]}"""
+        launchPublicLibrary(); click("Public routes"); shown("Public routes aren’t available in this area yet.")
+        publicScreenshot("coverage")
+        back()
+        statuses["/v1/routes/public-routes"]=503
+        click("Public routes"); shown("Public routes couldn’t load. Try again.")
+        publicScreenshot("failure")
+        statuses["/v1/routes/public-routes"]=404
+        click("Try Again")
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithText("Public routes").fetchSemanticsNodes().isEmpty() }
+        shown("Find routes near me")
+    }
+
     @Test fun companionLauncherIsOneControlAndPreviewOpensRealDestination() {
         responses["/v1/social/notifications"] = companionInboxFixture
         launch(); waitForTag("fox-companion-launcher")
@@ -193,7 +269,7 @@ class NavigationInteractionTest {
     @Test fun unavailablePostHasRetryAndReturnsToRealCaller() {
         launch("plainstride://notification/post?id=missing-post")
         shown("Try again")
-        click("Try again"); shown("Try again")
+        click("Try Again"); shown("Try again")
         back(); ui.onNodeWithContentDescription("Me").assertExists()
         me()
     }

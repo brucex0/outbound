@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="public_routes_title">公共路线</string>
+    <string name="public_routes_loading">正在查找公共步道…</string>
+    <string name="public_routes_location">请返回附近路线并开启定位，以查找公共路线。</string>
+    <string name="public_routes_failed">无法加载公共路线，请重试。</string>
+    <string name="public_routes_empty">此地点附近未找到公共路线。</string>
+    <string name="public_routes_coverage">此区域暂不支持公共路线。</string>
+    <string name="public_routes_unnamed">公共步道</string>
+</resources>

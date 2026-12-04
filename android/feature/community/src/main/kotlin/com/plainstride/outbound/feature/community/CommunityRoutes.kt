@@ -28,9 +28,10 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class GenerateRouteRequest(val start: RoutePlanningRequestCoordinate, @EncodeDefault(EncodeDefault.Mode.NEVER) val waypoints: List<RoutePlanningRequestCoordinate> = emptyList(), val targetDistanceM: Double, val activityType: String, val preference: String, val variationSeed: Int, @EncodeDefault(EncodeDefault.Mode.NEVER) val shape:String?=null, @EncodeDefault(EncodeDefault.Mode.NEVER) val pageToken:String?=null)
 @Serializable data class GeneratedRouteCandidate(val id: String, val points: List<GeneratedRouteCoordinate>, val distanceM: Double, val elevationGainM: Double? = null, val attribution: String, val requestedStart: GeneratedRouteCoordinate, val snappedStart: GeneratedRouteCoordinate, val name:String?=null, val shape:String?=null, val elevationLossM:Double?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null)
 @Serializable data class GenerateRoutesResponse(val candidates: List<GeneratedRouteCandidate> = emptyList(), val toleranceFraction: Double = .1, val nextPageToken:String?=null)
-@Serializable data class RoutePlanningCapabilities(val hybridEnabled:Boolean=false,val enrichmentEnabled:Boolean=false)
+@Serializable data class RoutePlanningCapabilities(val hybridEnabled:Boolean=false,val enrichmentEnabled:Boolean=false,val publicRoutesEnabled:Boolean=false)
 @Serializable data class NearbyTrailRequest(val start:RoutePlanningRequestCoordinate,val activityType:String)
 @Serializable data class NearbyTrail(val id:String,val name:String?=null,val points:List<GeneratedRouteCoordinate>,val distanceM:Double,val elevationGainM:Double?=null,val attribution:String,val start:GeneratedRouteCoordinate,val accessOffsetM:Double,val shape:String?=null,val section:Boolean?=null,val quality:RoutePlanningQuality?=null,val provenance:RoutePlanningProvenance?=null)
+@Serializable data class PublicRoutesResponse(val trails:List<NearbyTrail> = emptyList(), val coverage:String = "unavailable")
 @Serializable data class NearbyTrailResponse(val trails:List<NearbyTrail> = emptyList())
 @Serializable data class AssessRouteGeometry(val points:List<RoutePlanningRequestCoordinate>)
 @Serializable data class AssessRoutesRequest(val routes:List<AssessRouteGeometry>)
@@ -38,6 +39,7 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class AssessRoutesResponse(val assessments:List<RouteAssessment>)
 interface CommunityRoutesApi {
  @GET("v1/routes/capabilities") suspend fun capabilities(@Header("Authorization") auth:String):Response<RoutePlanningCapabilities>
+ @POST("v1/routes/public-routes") suspend fun publicRoutes(@Header("Authorization") auth:String,@Body request:NearbyTrailRequest):Response<PublicRoutesResponse>
  @POST("v1/routes/nearby-trails") suspend fun nearbyTrails(@Header("Authorization") auth:String,@Body request:NearbyTrailRequest):Response<NearbyTrailResponse>
  @POST("v1/routes/assess") suspend fun assess(@Header("Authorization") auth:String,@Body request:AssessRoutesRequest):Response<AssessRoutesResponse>
  @POST("v1/routes/generate") suspend fun generate(@Header("Authorization") auth: String, @Body request: GenerateRouteRequest): Response<GenerateRoutesResponse>

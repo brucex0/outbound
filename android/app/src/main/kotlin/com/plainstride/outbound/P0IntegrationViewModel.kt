@@ -47,6 +47,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 data class P0IntegrationState(
     val routes: RouteLibrary = RouteLibrary(), val routeScope: RouteScope = RouteScope.DISCOVERY, val routeQuery: String = "", val routeLibraryLoading: Boolean = false, val routeLibraryLoadFailed: Boolean = false,
+    val routeNearbyStart: com.plainstride.outbound.feature.community.planning.PlannerCoordinate? = null,
     val selectedCommunityRoute: CommunityRoute? = null, val communityRouteLoading: Boolean = false,
     val notifications: List<InboxNotification> = emptyList(),
     val notificationAccountId: String? = null,
@@ -118,7 +119,7 @@ data class P0IntegrationState(
 
     fun start(accountId: String, locale: String, launchGear: GearCollection? = null) {
         if (this.accountId == accountId && this.locale == locale) return
-        if (this.accountId != accountId) mutable.update { it.copy(notifications = emptyList(), notificationAccountId = accountId, connections = emptyList(), cheerRecipientRoster = null) }
+        if (this.accountId != accountId) mutable.update { it.copy(notifications = emptyList(), notificationAccountId = accountId, connections = emptyList(), cheerRecipientRoster = null, routeNearbyStart = null) }
         this.accountId = accountId
         this.locale = locale
         serverStatistics = null
@@ -333,10 +334,10 @@ data class P0IntegrationState(
         }
     }
     private var routeRefreshJob: kotlinx.coroutines.Job? = null
-    fun scope(value:RouteScope){mutable.update{it.copy(routeScope=value,routeQuery="",routes=RouteLibrary())};observeRoutes();refreshRoutes()}
+    fun scope(value:RouteScope){mutable.update{it.copy(routeScope=value,routeQuery="",routes=RouteLibrary(),routeNearbyStart=null)};observeRoutes();refreshRoutes()}
     fun search(value:String){
         val oldScope=mutable.value.routeScope
-        mutable.update{it.copy(routeScope=RouteScope.DISCOVERY,routeQuery=value.trim())}
+        mutable.update{it.copy(routeScope=RouteScope.DISCOVERY,routeQuery=value.trim(),routeNearbyStart=null)}
         if(oldScope!=RouteScope.DISCOVERY)observeRoutes()
         refreshRoutes()
     }
@@ -356,7 +357,9 @@ data class P0IntegrationState(
             context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED
         ))runCatching{Tasks.await(LocationServices.getFusedLocationProviderClient(context).lastLocation)}.getOrNull() else null
         fun coarse(value:Double?)=value?.let{kotlin.math.round(it*100.0)/100.0}
-        val result=routes.refresh(id,locale,requestedScope,query,coarse(location?.latitude),coarse(location?.longitude))
+        val start = if (location != null) com.plainstride.outbound.feature.community.planning.PlannerCoordinate(requireNotNull(coarse(location.latitude)), requireNotNull(coarse(location.longitude))) else null
+        if(accountId == id && mutable.value.routeScope == requestedScope && mutable.value.routeQuery == query) mutable.update { it.copy(routeNearbyStart=start) }
+        val result=routes.refresh(id,locale,requestedScope,query,start?.latitude,start?.longitude)
         if(mutable.value.routeScope==requestedScope && mutable.value.routeQuery==query) mutable.update { it.copy(routeLibraryLoading=false,routeLibraryLoadFailed=result.isFailure) }
     };return routeRefreshJob}
     fun bookmark(route:CommunityRoute)=viewModelScope.launch{routes.bookmark(route.id,!route.isBookmarked);refreshRoutes()}

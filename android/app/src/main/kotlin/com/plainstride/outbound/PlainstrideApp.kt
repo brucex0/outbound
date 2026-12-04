@@ -1646,7 +1646,7 @@ private fun SignedInApp(
                                         routeSelectionMode="generate"
                                         integrationViewModel.rememberRouteSelectionMode("generate")
                                     } else navController.navigate("route_loop_planner/${PlannerActivity.RUNNING.name}?distance=0.0")
-                                },embeddedSelection=selectingRouteForToday)
+                                },embeddedSelection=selectingRouteForToday,publicRoutesStart=integration.routeNearbyStart,publicRoutesActivity=PlannerActivity.entries.firstOrNull{it.name==plannerActivityContext} ?: PlannerActivity.RUNNING)
                         }
                     }
                 }

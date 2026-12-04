@@ -142,6 +142,27 @@ class AndroidPlannerServices @Inject constructor(
             is ApiResult.Failure -> {Log.w("PlainstridePlanner","nearby_trails failed status=${response.error.httpStatus}");error("trails_unavailable")}
         }
     }
+    suspend fun publicRoutesEnabled(accountId: String): Boolean {
+        val owner = tokens.captureAccount(accountId) ?: return false
+        val token = tokens.validAccessToken(owner) ?: return false
+        return when (val response = apiCall { api.capabilities("Bearer $token") }) {
+            is ApiResult.Success -> tokens.isCurrent(owner) && response.value.publicRoutesEnabled
+            is ApiResult.Failure -> { Log.i("PlainstridePlanner", "public_routes_capabilities unavailable status=${response.error.httpStatus}"); false }
+        }
+    }
+    suspend fun publicRoutes(accountId: String, start: PlannerCoordinate, activity: PlannerActivity): PublicRoutesResponse {
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        val token = tokens.validAccessToken(owner) ?: throw CancellationException("signed_out")
+        val response = apiCall { api.publicRoutes("Bearer $token", NearbyTrailRequest(start.dto(), activity.name.lowercase())) }
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        return when (response) {
+            is ApiResult.Success -> response.value
+            is ApiResult.Failure -> {
+                Log.w("PlainstridePlanner", "public_routes failed status=${response.error.httpStatus} category=${response.error.code}")
+                throw RouteRequestException("public_routes_unavailable", response.error.httpStatus)
+            }
+        }
+    }
     override fun accountGuard(accountId: String): () -> Boolean { val owner=tokens.captureAccount(accountId);return { owner!=null && tokens.isCurrent(owner) } }
     override suspend fun search(query: String): List<PlannerPlace> = withContext(Dispatchers.IO) {
         if(!Geocoder.isPresent() || query.isBlank()) return@withContext emptyList()

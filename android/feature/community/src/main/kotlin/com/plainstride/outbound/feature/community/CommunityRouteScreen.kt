@@ -1,6 +1,7 @@
 package com.plainstride.outbound.feature.community
 import com.plainstride.outbound.core.designsystem.*
 import kotlinx.serialization.json.*
+import com.plainstride.outbound.feature.community.planning.*
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -75,8 +76,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  initialSelection:CommunityRoute?=null, initialSelectionReverse:Boolean=false,
  onSelectRoute:(CommunityRoute?,Boolean)->Unit={_,_->}, onDismissSelection:()->Unit={}, onFindLoop:(()->Unit)?=null,
  loading:Boolean=false, loadFailed:Boolean=false, embeddedSelection:Boolean=false,
+ publicRoutesStart:PlannerCoordinate?=null, publicRoutesActivity:PlannerActivity=PlannerActivity.RUNNING,
 ) {
- SharedCommunityRouteLibrary(accountId,onOpenRoute,library,scope,onScope,onRefresh,onSearch,onImport,routeDetail,routeDetailLoading,onLoadDetail,unitSystem,onImportedDelete,bottomContentPadding,importRequest,searchQuery,selectionMode,initialSelection,initialSelectionReverse,onSelectRoute,onDismissSelection,onFindLoop,loading,loadFailed,embeddedSelection)
+ SharedCommunityRouteLibrary(accountId,onOpenRoute,library,scope,onScope,onRefresh,onSearch,onImport,routeDetail,routeDetailLoading,onLoadDetail,unitSystem,onImportedDelete,bottomContentPadding,importRequest,searchQuery,selectionMode,initialSelection,initialSelectionReverse,onSelectRoute,onDismissSelection,onFindLoop,loading,loadFailed,embeddedSelection,publicRoutesStart,publicRoutesActivity)
 }
 
 @Composable
@@ -98,13 +100,23 @@ private fun SharedCommunityRouteLibrary(
  searchQuery:String, selectionMode:Boolean, initialSelection:CommunityRoute?, initialSelectionReverse:Boolean,
  onSelectRoute:(CommunityRoute?,Boolean)->Unit, onDismissSelection:()->Unit, onFindLoop:(()->Unit)?,
  loading:Boolean, loadFailed:Boolean, embeddedSelection:Boolean,
+ publicRoutesStart:PlannerCoordinate?, publicRoutesActivity:PlannerActivity,
 ) {
- BackHandler(enabled=selectionMode,onBack=onDismissSelection)
+ val publicRoutes: PublicRoutesViewModel = androidx.hilt.navigation.compose.hiltViewModel(key = "public_routes")
+ val publicState by publicRoutes.state.collectAsStateWithLifecycle()
+ LaunchedEffect(accountId, publicRoutesStart, publicRoutesActivity, scope, selectionMode) {
+  publicRoutes.configure(accountId,publicRoutesStart,publicRoutesActivity,selectionMode && scope==RouteScope.NEARBY)
+ }
+ DisposableEffect(publicRoutes) { onDispose { publicRoutes.deactivate() } }
+ BackHandler(enabled=selectionMode && !publicState.open,onBack=onDismissSelection)
  val context=LocalContext.current
  val navigationViewModel: RouteDestinationViewModel = androidx.hilt.navigation.compose.hiltViewModel(key = "route_library_navigation")
  val importedRoutes by navigationViewModel.imports.collectAsStateWithLifecycle()
  LaunchedEffect(accountId) { navigationViewModel.startLibrary(accountId, initialSelection) }
  RouteFeedback(navigationViewModel)
+ LaunchedEffect(publicRoutes) { publicRoutes.feedback.collect {
+  android.widget.Toast.makeText(context,R.string.route_action_failed,android.widget.Toast.LENGTH_SHORT).show()
+ } }
  val openRoute: (CommunityRoute) -> Unit = { navigationViewModel.open(accountId, it, onOpenRoute) }
  val keyboardController=LocalSoftwareKeyboardController.current
  val coroutineScope=rememberCoroutineScope()
@@ -131,6 +143,12 @@ private fun SharedCommunityRouteLibrary(
  }
  LaunchedEffect(searchQuery) { query=searchQuery;submittedQuery=searchQuery.isNotBlank() }
  LaunchedEffect(importRequest) { if (importRequest > handledImportRequest) { handledImportRequest = importRequest; importFile.launch(arrayOf("application/gpx+xml","application/geo+json","application/json","text/xml","text/plain")) } }
+ if(publicState.open) {
+  PublicRoutesBrowser(publicState,publicRoutesStart!=null,unitSystem,publicRoutes::close,publicRoutes::preview,publicRoutes::load) {
+   publicRoutes.use { route -> onSelectRoute(route,false) }
+  }
+  return
+ }
  PullToRefreshBox(isRefreshing=refreshing||loading,onRefresh={refreshing=true;coroutineScope.launch { try { onRefresh()?.join() } finally { refreshing=false } }},modifier=Modifier.fillMaxSize()) {
  LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(bottom=16.dp+bottomContentPadding),verticalArrangement=Arrangement.spacedBy(0.dp)) {
   if (BuildConfig.DEBUG) item {
@@ -153,6 +171,13 @@ private fun SharedCommunityRouteLibrary(
    }
    Row(Modifier.fillMaxWidth().heightIn(min=52.dp).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     TextField(query,{value->query=value;if(value.isBlank()&&submittedQuery){submittedQuery=false;if(scope!=RouteScope.MINE)onScope(RouteScope.NEARBY)}},Modifier.weight(1f),singleLine=true,shape=RoundedCornerShape(28.dp),placeholder={Text(stringResource(R.string.route_library_search_prompt))},leadingIcon={Icon(Icons.Outlined.Search,null)},keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(imeAction=androidx.compose.ui.text.input.ImeAction.Search),keyboardActions=androidx.compose.foundation.text.KeyboardActions(onSearch={submittedQuery=query.isNotBlank();if(scope!=RouteScope.MINE){if(query.isBlank())onScope(RouteScope.NEARBY) else onSearch(query)};keyboardController?.hide()}),trailingIcon={if(query.isNotEmpty())IconButton({query="";submittedQuery=false;if(scope!=RouteScope.MINE)onScope(RouteScope.NEARBY)}){Icon(Icons.Outlined.Close,stringResource(R.string.route_library_action_clear_search))}},colors=TextFieldDefaults.colors(focusedIndicatorColor=Color.Transparent,unfocusedIndicatorColor=Color.Transparent))
+   }
+  }
+  if(scope==RouteScope.NEARBY && publicState.enabled)item {
+   FilledTonalButton(publicRoutes::open,Modifier.padding(horizontal=16.dp,vertical=8.dp)) {
+    Icon(PlainstrideIcons.RoutePath,null)
+    Spacer(Modifier.width(8.dp))
+    Text(stringResource(R.string.public_routes_title))
    }
   }
   if(scope!=RouteScope.MINE)item {
