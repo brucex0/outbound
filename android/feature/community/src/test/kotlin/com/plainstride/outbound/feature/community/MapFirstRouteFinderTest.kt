@@ -10,6 +10,17 @@ class MapFirstRouteFinderTest {
     private val start = PlannerCoordinate(47.67, -122.10)
     private fun route(id: String, meters: Double = 5000.0, offset: Double = .002) = PlannerCandidate(id,PlannerSource.COMMUNITY,id,PlannerActivity.RUNNING,
         listOf(start.copy(latitude=start.latitude+offset),start.copy(latitude=start.latitude+.02)),meters,null,"Fixture source",start,shape="point_to_point")
+    @Test fun cardUseRequiresNativeIdleAndUnchangedSettledSelection() {
+        val first = route("first"); val second = route("second"); val deck = listOf(first, second)
+        assertTrue(settledPlannerCard(0, 0, false, first, deck, deck, first.id))
+        assertFalse(settledPlannerCard(0, 0, true, first, deck, deck, first.id))
+        assertFalse(settledPlannerCard(1, 0, false, second, deck, deck, first.id))
+        assertFalse(settledPlannerCard(1, 1, false, second, deck, deck, first.id))
+        assertFalse(settledPlannerCard(0, 0, false, first, deck, deck.reversed(), first.id))
+        assertFalse(settledPlannerCard(0, 0, false, first, deck, listOf(first.copy(distanceM = 6000.0), second), first.id))
+        assertTrue(settledPlannerCard(1, 1, false, second, deck, deck, second.id))
+        assertTrue(settledPlannerCard(0, 0, false, first, deck, deck, first.id)) // cancelled swipe returns to its origin
+    }
     @Test fun rolloutAbsentAndFalseStayOff() {
         assertFalse(PlainstrideJson.decodeFromString<RoutePlanningCapabilities>("{}").mapFirstRouteFinderEnabled)
         assertFalse(PlainstrideJson.decodeFromString<RoutePlanningCapabilities>("""{"mapFirstRouteFinderEnabled":false}""").mapFirstRouteFinderEnabled)

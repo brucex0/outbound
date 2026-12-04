@@ -430,8 +430,19 @@ class NavigationInteractionTest {
         ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("1 of 2")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Previous route").assertDoesNotExist()
         ui.onNodeWithContentDescription("Next route").assertDoesNotExist()
+        val searchBeforeSwipe = ui.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        ui.onNodeWithTag("route.planner.candidates").performTouchInput {
+            down(center)
+            moveTo(center.copy(x = center.x - width * .15f), delayMillis = 400)
+        }
+        ui.onNodeWithContentDescription("Use route").assertDoesNotExist()
+        ui.onNodeWithTag("route.planner.candidates").performTouchInput { cancel() }
+        shown("Initial route")
+        ui.onNodeWithContentDescription("1 of 2").assertExists()
         ui.onNodeWithTag("route.planner.candidates").performTouchInput { swipeLeft() }
         shown("Fixture Public Trail")
+        Assert.assertEquals(searchBeforeSwipe, ui.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot)
+        ui.onNode(hasContentDescription("2 of 2") and hasAnyAncestor(hasTestTag("route.planner.card.1"))).assertExists()
         ui.onNodeWithContentDescription("2 of 2").assertExists()
         ui.onNodeWithTag("route.planner.candidates").performTouchInput { swipeRight() }
         shown("Initial route")

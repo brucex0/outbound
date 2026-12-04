@@ -167,3 +167,8 @@ fun rankNearbyPlannerRoutes(routes: List<PlannerCandidate>, start: PlannerCoordi
     routes.filter { it.activity == activity && it.points.size in 2..100000 && it.points.all { point -> point.valid } && it.quality?.restricted != true && it.distanceM.isFinite() && it.distanceM in distanceM * .7..distanceM * 1.3 && distanceBetween(start,it.points.first()) <= radiusM }
         .distinctBy { it.id }.sortedWith(compareBy<PlannerCandidate> { kotlin.math.abs(it.distanceM-distanceM) + .5 * distanceBetween(start,it.points.first()) }.thenBy { it.id })
         .map { it.copy(requestedStart = start) }
+
+/** A displayed page may act only after native paging settles against the same canonical deck. */
+internal fun settledPlannerCard(page: Int, settledPage: Int, scrolling: Boolean, candidate: PlannerCandidate,
+    renderedDeck: List<PlannerCandidate>, currentDeck: List<PlannerCandidate>, selectedId: String?): Boolean =
+    !scrolling && page == settledPage && renderedDeck == currentDeck && currentDeck.getOrNull(page) == candidate && selectedId == candidate.id

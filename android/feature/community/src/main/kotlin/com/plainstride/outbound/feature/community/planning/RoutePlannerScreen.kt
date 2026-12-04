@@ -23,12 +23,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
 import com.plainstride.outbound.core.network.PlainstrideJson
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -181,9 +181,29 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         restoreNearbyCamera = null
         state.candidates.getOrNull((index + offset).coerceIn(0, maxOf(0, state.candidates.lastIndex)))?.let(session::select)
     }
-    val pagerState = rememberPagerState { state.candidates.size }
-    LaunchedEffect(index, state.candidates.map { it.id }) { if (state.candidates.isNotEmpty() && pagerState.currentPage != index) pagerState.animateScrollToPage(index) }
-    LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { page -> session.state.value.candidates.getOrNull(page)?.let { if (it.id != session.state.value.selected?.id) { restoreNearbyCamera = null; session.select(it) } } } }
+    val cardDeck = state.candidates
+    val pagerState = if (state.mapFirst) key(cardDeck) { rememberPagerState(initialPage = index) { cardDeck.size } } else rememberPagerState { state.candidates.size }
+    val pagingScope = rememberCoroutineScope()
+    fun requestCandidate(candidate: PlannerCandidate) {
+        if (!state.mapFirst) { restoreNearbyCamera = null; session.select(candidate); return }
+        if (state.busy || state.locating || state.accepting) return
+        val page = cardDeck.indexOfFirst { it.id == candidate.id }
+        if (page >= 0) pagingScope.launch { pagerState.animateScrollToPage(page) }
+    }
+    if (state.mapFirst) {
+        LaunchedEffect(index, pagerState) { if (cardDeck.isNotEmpty() && !pagerState.isScrollInProgress && pagerState.currentPage != index) pagerState.animateScrollToPage(index) }
+        LaunchedEffect(pagerState, cardDeck) {
+            snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }.collect { (scrolling, page) ->
+                val current = session.state.value
+                if (!scrolling && current.candidates == cardDeck) cardDeck.getOrNull(page)?.let {
+                    if (it.id != current.selected?.id) { restoreNearbyCamera = null; session.select(it) }
+                }
+            }
+        }
+    } else {
+        LaunchedEffect(index, state.candidates.map { it.id }) { if (state.candidates.isNotEmpty() && pagerState.currentPage != index) pagerState.animateScrollToPage(index) }
+        LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { page -> session.state.value.candidates.getOrNull(page)?.let { if (it.id != session.state.value.selected?.id) { restoreNearbyCamera = null; session.select(it) } } } }
+    }
     LaunchedEffect(state.waypoints) { waypointNameVisible = null }
     val colors = plannerMapColors()
     val density = LocalDensity.current
@@ -277,8 +297,8 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                 },
                 onMarkerClick = { id -> if (id == "start") { session.cancelChoosingStart(); pickingVia = null; searchingVia = false }
                     else if (id.startsWith("via:")) { session.event("included_place_viewed"); val index=id.substringAfter(":").toIntOrNull(); waypointNameVisible=if(waypointNameVisible==index)null else index }
-                    else if (id.startsWith("candidate:") && state.resultsCurrent) { restoreNearbyCamera = null; state.candidates.firstOrNull { "candidate:${it.id}" == id }?.let(session::select) } },
-                onRouteClick = { id -> restoreNearbyCamera = null; state.candidates.firstOrNull { it.id == id }?.let(session::select) },
+                    else if (id.startsWith("candidate:") && state.resultsCurrent) { state.candidates.firstOrNull { "candidate:${it.id}" == id }?.let(::requestCandidate) } },
+                onRouteClick = { id -> state.candidates.firstOrNull { it.id == id }?.let(::requestCandidate) },
                 onMarkerDragStarted = { id -> if (id == "start") { focusManager.clearFocus(); searchFocused = false; waypointNameVisible = null; session.beginStartDrag() } },
                 onMarkerDragEnd = { id, point -> if (id == "start") { pickingVia = null; session.finishStartDrag(PlannerCoordinate(point.latitude, point.longitude)) } },
                 onMarkerDragCancelled = { id -> if (id == "start") { pickingVia = null; session.cancelChoosingStart() } },
@@ -317,15 +337,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                         }
                     }
                     if (highlighted == null && (!state.mapFirst || !state.nearbyMode || state.nearbyFailed)) moreAction()
-                    else if (highlighted != null && state.mapFirst) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(session.candidateTitle(highlighted, index + 1, context), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(stringResource(R.string.planner_position_compact, index + 1, state.candidates.size), Modifier.clearAndSetSemantics { contentDescription = context.getString(R.string.planner_position, index + 1, state.candidates.size) }, style = MaterialTheme.typography.labelLarge)
-                            useAction()
-                        }
-                        if (state.nearbyMode && state.nearbyFailed) moreAction()
-                    }
-                    else if (highlighted != null) PlannerComparisonActions(
+                    else if (highlighted != null && !state.mapFirst) PlannerComparisonActions(
                         more = moreAction,
                         pager = { constrained ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -338,10 +350,30 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                             useAction()
                         },
                     )
-                    if (highlighted != null) HorizontalPager(pagerState, verticalAlignment = if (state.mapFirst) BiasAlignment.Vertical(-0.5f) else Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().then(if (state.mapFirst) Modifier.weight(1f).testTag("route.planner.candidates") else Modifier.heightIn(max = summaryMaxHeight)), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
-                        state.candidates.getOrNull(page)?.let { candidate -> Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, state.mapFirst, showTitle = !state.mapFirst)
-                        } }
+                    if (highlighted != null) HorizontalPager(pagerState, verticalAlignment = if (state.mapFirst) Alignment.Top else Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().then(if (state.mapFirst) Modifier.weight(1f).testTag("route.planner.candidates") else Modifier.heightIn(max = summaryMaxHeight)), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
+                        cardDeck.getOrNull(page)?.let { candidate ->
+                            if (state.mapFirst) {
+                                val settled = settledPlannerCard(page, pagerState.settledPage, pagerState.isScrollInProgress, candidate, cardDeck, state.candidates, state.selected?.id)
+                                Column(Modifier.fillMaxSize().testTag("route.planner.card.$page").then(if (settled) Modifier else Modifier.clearAndSetSemantics {}), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(session.candidateTitle(candidate, page + 1, context), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(stringResource(R.string.planner_position_compact, page + 1, cardDeck.size), Modifier.clearAndSetSemantics { contentDescription = context.getString(R.string.planner_position, page + 1, cardDeck.size) }, style = MaterialTheme.typography.labelLarge)
+                                        Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(R.string.planner_use_route) }, onClick = {
+                                            val current = session.state.value
+                                            if (settledPlannerCard(page, pagerState.settledPage, pagerState.isScrollInProgress, candidate, cardDeck, current.candidates, current.selected?.id) && session.canUse(candidate) && pickingVia == null) {
+                                                session.accept(onAccepted, candidate.copy(name = session.candidateTitle(candidate, page + 1, context)))
+                                            }
+                                        }, enabled = settled && session.canUse(candidate) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.planner_use)) }
+                                    }
+                                    if (state.nearbyMode && state.nearbyFailed) moreAction()
+                                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, true, showTitle = false)
+                                    }
+                                }
+                            } else Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled)
+                            }
+                        }
                     }
                 }
             }
