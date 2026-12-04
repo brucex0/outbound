@@ -3,7 +3,8 @@ package com.plainstride.outbound.feature.today
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,16 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import com.plainstride.outbound.core.designsystem.PlainstrideButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,59 +57,121 @@ internal fun PlannedWorkoutCompletionControls(
     loadCandidates: suspend (PlannedWorkout) -> List<RemoteActivityDto>,
     complete: suspend (String, String, String?) -> Boolean,
     todayFooter: Boolean = false,
+    hasRecordedAssociation: Boolean = false,
+    completedActivityId: String? = null,
+    onOpenCompletedActivity: (String) -> Unit = {},
+    onChoice: (String) -> Unit = {},
+    loadCachedCandidates: suspend (PlannedWorkout) -> List<RemoteActivityDto> = { emptyList() },
 ) {
-    if (!dateEligible || (workout.status !in setOf("planned", "missed") && workout.completionMode?.startsWith("manual_") != true)) return
+    val completed = workout.status == "completed"
+    val canLinkUnrecorded = completed && workout.completionMode == "manual_unrecorded" && !hasRecordedAssociation
+    val eligible = dateEligible && (workout.status in setOf("planned", "missed") || workout.completionMode?.startsWith("manual_") == true)
+    if (todayFooter && (!eligible || !canLinkUnrecorded)) return
+    if (!todayFooter && !completed && !eligible) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var busy by remember(workout.id) { mutableStateOf(false) }
+    var expanded by remember(workout.id) { mutableStateOf(false) }
+    var saving by remember(workout.id) { mutableStateOf(false) }
+    var loadingCandidates by remember(workout.id) { mutableStateOf(false) }
+    var candidateGeneration by remember(workout.id) { mutableStateOf(0) }
+    val busy = saving || loadingCandidates
     var candidates by remember(workout.id) { mutableStateOf<List<RemoteActivityDto>?>(null) }
-    var confirmation by remember(workout.id) { mutableStateOf<String?>(null) }
-    fun showToast(success: Boolean) { Toast.makeText(context, if (success) R.string.plan_completion_saved else R.string.plan_completion_failed, Toast.LENGTH_LONG).show() }
+    var confirming by remember(workout.id) { mutableStateOf(false) }
+    val feedback = remember(workout.id) { arrayOfNulls<Toast>(1) }
+    val feedbackHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun clearFeedback() { feedbackHandler.post { feedback[0]?.cancel(); feedback[0] = null } }
+    fun showToast(success: Boolean) {
+        feedbackHandler.post {
+            feedback[0]?.cancel()
+            feedback[0] = Toast.makeText(context, if (success) R.string.plan_completion_saved else R.string.plan_completion_failed, Toast.LENGTH_LONG).also { it.show() }
+        }
+    }
     fun apply(action: String, activityId: String? = null) {
+        if (saving || loadingCandidates || !eligible || (completed && (action != "link" || !canLinkUnrecorded))) return
+        clearFeedback()
+        candidateGeneration++
+        saving = true
         scope.launch {
-            busy = true
             try { showToast(complete(workout.id, action, activityId)) }
             catch (error: Exception) {
                 if (error is CancellationException) throw error
                 android.util.Log.w("PlainstridePlanning", "manual_completion_failed category=${error.javaClass.simpleName}")
                 showToast(false)
-            } finally { busy = false }
+            } finally { saving = false }
         }
     }
+    val openCandidates = {
+        if (!saving && !loadingCandidates && eligible && (!completed || canLinkUnrecorded)) {
+            clearFeedback()
+            loadingCandidates = true
+            val generation = ++candidateGeneration
+            onChoice("link")
+            scope.launch {
+                var warm = false
+                try {
+                    val cached = loadCachedCandidates(workout)
+                    if (generation != candidateGeneration) return@launch
+                    warm = cached.isNotEmpty()
+                    if (warm) { candidates = cached; loadingCandidates = false }
+                    val refreshed = loadCandidates(workout)
+                    // Preserve an explicitly dismissed warm sheet while its refresh completes.
+                    if (generation == candidateGeneration && (cached.isEmpty() || candidates != null)) candidates = refreshed
+                }
+                catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    android.util.Log.w("PlainstridePlanning", "manual_candidates_failed category=${error.javaClass.simpleName}")
+                    if (generation == candidateGeneration && !warm) showToast(false)
+                } finally { if (generation == candidateGeneration) loadingCandidates = false }
+            }
+        }
+        Unit
+    }
+    val loading = stringResource(R.string.plan_completion_loading)
+    val viewLabel = stringResource(R.string.plan_view_completed_activity_accessibility)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val openCandidates = {
-                scope.launch {
-                    busy = true
-                    try { candidates = loadCandidates(workout) }
-                    catch (error: Exception) {
-                        if (error is CancellationException) throw error
-                        android.util.Log.w("PlainstridePlanning", "manual_candidates_failed category=${error.javaClass.simpleName}")
-                        showToast(false)
-                    } finally { busy = false }
-                }
-                Unit
+        when {
+            todayFooter -> TextButton(enabled = !busy, onClick = openCandidates,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
+                Text(stringResource(R.string.plan_completion_link_action))
             }
-            if (todayFooter) {
-                TextButton(enabled = !busy, onClick = openCandidates, colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
-                    Text(stringResource(R.string.plan_completion_link))
+            completed && !canLinkUnrecorded -> {
+                FilledTonalButton(onClick = { completedActivityId?.let(onOpenCompletedActivity) }, enabled = completedActivityId != null,
+                    modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = viewLabel },
+                    contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)) {
+                    Text(stringResource(R.string.plan_view_completed_activity))
                 }
-            } else OutlinedButton(enabled = !busy, onClick = openCandidates) { Text(stringResource(R.string.plan_completion_link)) }
-            if (!todayFooter) OutlinedButton(enabled = !busy, onClick = { confirmation = if (workout.status == "completed") "undo" else "complete" }) {
-                Text(stringResource(if (workout.status == "completed") R.string.plan_completion_undo else R.string.plan_completion_manual))
+                if (completedActivityId == null) Text(stringResource(R.string.plan_completed_activity_unavailable), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            else -> {
+                if (canLinkUnrecorded) Text(stringResource(R.string.plan_completion_unrecorded), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    FilledTonalButton(onClick = { clearFeedback(); if (canLinkUnrecorded) openCandidates() else expanded = true }, enabled = !busy,
+                        modifier = PlainstrideButtonDefaults.CompactModifier.semantics { if (busy) stateDescription = loading },
+                        contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(stringResource(if (canLinkUnrecorded) R.string.plan_completion_link_action else R.string.plan_completion_complete_action), modifier = Modifier.alpha(if (busy) 0f else 1f))
+                            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.plan_completion_link_action)) }, onClick = { expanded = false; openCandidates() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.plan_completion_manual_menu_action)) }, onClick = { expanded = false; confirming = true; onChoice("complete") })
+                    }
+                }
             }
         }
-        if (busy) CircularProgressIndicator()
     }
-    confirmation?.let { action ->
-        AlertDialog(onDismissRequest = { confirmation = null },
-            title = { Text(stringResource(if (action == "undo") R.string.plan_completion_undo_title else R.string.plan_completion_manual_title)) },
-            text = { Text(stringResource(if (action == "undo") R.string.plan_completion_undo_message else R.string.plan_completion_manual_message)) },
-            confirmButton = { TextButton(onClick = { confirmation = null; apply(action) }) { Text(stringResource(if (action == "undo") R.string.plan_completion_undo else R.string.plan_completion_manual)) } },
-            dismissButton = { TextButton(onClick = { confirmation = null }) { Text(stringResource(android.R.string.cancel)) } })
+    if (confirming) {
+        AlertDialog(onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.plan_completion_manual_title)) },
+            text = { Text(stringResource(R.string.plan_completion_manual_message)) },
+            confirmButton = { TextButton(onClick = { confirming = false; apply("complete") }) { Text(stringResource(R.string.plan_completion_manual)) } },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(android.R.string.cancel)) } })
     }
     candidates?.let { rows ->
-        ModalBottomSheet(onDismissRequest = { candidates = null }) {
+        ModalBottomSheet(onDismissRequest = { candidateGeneration++; candidates = null }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.plan_completion_link), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.plan_completion_choose_message), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

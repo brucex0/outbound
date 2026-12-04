@@ -280,13 +280,15 @@ fun TodayRoute(
     }
     LaunchedEffect(activeSession, completedToday) { viewModel.updateSessionState(activeSession, completedToday) }
     LaunchedEffect(viewModel) { viewModel.messages.collect(onMessage) }
+    val completedWorkoutIds by viewModel.completedWorkoutIds.collectAsStateWithLifecycle()
     val raceHistory by viewModel.raceHistory.collectAsStateWithLifecycle()
     val railPhoto by viewModel.railPhoto.collectAsStateWithLifecycle()
     // Restore navigation drafts in this process; cold launch resolves Planned afresh.
     androidx.compose.runtime.key(todayLaunchProcess, accountId) {
     TodayScreen(
         onOpenCompletedActivity = { viewModel.trackCompletedPlanActivityOpened(); onOpenCompletedActivity(it) },
-        raceHistory = raceHistory,
+        onCachedCompletionCandidates = viewModel::cachedCompletionCandidates,
+        raceHistory = raceHistory, completedWorkoutIds = completedWorkoutIds, onCompletionChoice = viewModel::trackCompletionChoice,
         unitSystem = unitSystem,
         state = state,
         groupActivityContent = groupActivityContent,
@@ -417,6 +419,9 @@ fun TodayRoute(
 fun TodayScreen(
     state: TodayUiState,
     raceHistory: List<com.plainstride.outbound.core.model.activity.SavedActivity> = emptyList(),
+    completedWorkoutIds: Set<String> = emptySet(),
+    onCompletionChoice: (String) -> Unit = {},
+    onCachedCompletionCandidates: suspend (com.plainstride.outbound.core.model.PlannedWorkout) -> List<com.plainstride.outbound.core.network.RemoteActivityDto> = { emptyList() },
     weather: WeatherGuidance?,
     onRefresh: () -> Unit,
     onStart: (ActivitySuggestion, String, TodayLaunchOptions) -> Unit,
@@ -881,8 +886,8 @@ fun TodayScreen(
                         completedAction = {
                             val workout = state.completedPlannedWorkoutToday!!
                             val hasLinkedActivity = raceHistory.any { it.deletedAt == null && (it.performedWorkoutReference?.plannedWorkoutId == workout.id || it.linkedPlannedWorkoutId == workout.id) }
-                            if (!hasLinkedActivity && workout.completionMode == "manual_unrecorded") {
-                                PlannedWorkoutCompletionControls(workout, true, planning?.calendar?.zone() ?: java.time.ZoneOffset.UTC, unitSystem, onCompletionCandidates, onManualCompletion, todayFooter = true)
+                            if (!hasLinkedActivity && workout.completionMode == "manual_unrecorded" && workout.id !in completedWorkoutIds) {
+                                PlannedWorkoutCompletionControls(workout, true, planning?.calendar?.zone() ?: java.time.ZoneOffset.UTC, unitSystem, onCompletionCandidates, onManualCompletion, todayFooter = true, loadCachedCandidates = onCachedCompletionCandidates)
                             } else CompletedPlanActivity(workout, raceHistory, onOpenCompletedActivity, showsHeading = false, todayFooter = true)
                         },
                     )
@@ -1018,7 +1023,8 @@ fun TodayScreen(
     if (showsPlanDetails && planning != null && activePlan != null) {
         ActivePlanDetailsSheet(
             onOpenCompletedActivity = { showsPlanDetails = false; onOpenCompletedActivity(it) },
-            completedActivities = raceHistory,
+            onCachedCompletionCandidates = onCachedCompletionCandidates,
+            completedActivities = raceHistory, completedWorkoutIds = completedWorkoutIds, onCompletionChoice = onCompletionChoice,
             onManualCompletion = onManualCompletion,
             onCompletionCandidates = onCompletionCandidates,
             units = unitSystem,

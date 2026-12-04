@@ -251,4 +251,7 @@
     <string name="today_phase_warmup">Warm-up</string>
     <string name="today_phase_relaxed">Relaxed</string>
     <string name="today_phase_cooldown">Cool-down</string>
+    <string name="plan_completion_link_action">Link activity</string>
+    <string name="plan_completion_complete_action">Complete</string>
+    <string name="plan_completion_manual_menu_action">Complete without activity</string>
 </resources>

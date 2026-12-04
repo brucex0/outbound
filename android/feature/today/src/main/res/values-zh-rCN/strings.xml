@@ -251,4 +251,7 @@
     <string name="today_phase_warmup">热身</string>
     <string name="today_phase_relaxed">轻松</string>
     <string name="today_phase_cooldown">放松</string>
+    <string name="plan_completion_link_action">关联活动</string>
+    <string name="plan_completion_complete_action">完成</string>
+    <string name="plan_completion_manual_menu_action">无需活动记录，直接完成</string>
 </resources>

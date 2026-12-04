@@ -37,6 +37,8 @@ class NavigationInteractionTest {
     private var scenario: ActivityScenario<MainActivity>? = null
     private var launchIntent: Intent? = null
     private val requests = ConcurrentHashMap.newKeySet<String>()
+    private val requestBodies = ConcurrentHashMap<String, String>()
+    private val requestCounts = ConcurrentHashMap<String, Int>()
     private val statuses = ConcurrentHashMap<String, Int>()
     private val responses = ConcurrentHashMap<String, String>()
     private var gate: CountDownLatch? = null
@@ -65,7 +67,9 @@ class NavigationInteractionTest {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.requestUrl!!.encodedPath
+                    request.body.clone().readUtf8().takeIf { it.isNotEmpty() }?.let { requestBodies[path] = it }
                     requests.add(path)
+                    requestCounts.merge(path, 1) { count, increment -> count + increment }
                     if (path == gatedPath) gate?.await(20, TimeUnit.SECONDS)
                     return (responses[request.path] ?: responses[path])?.let { MockResponse().setResponseCode(statuses[path] ?: 200).setHeader("Content-Type", "application/json").setBody(it) }
                         ?: MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json").setBody("{}")
@@ -141,12 +145,95 @@ class NavigationInteractionTest {
     private fun publicScreenshot(name: String) {
         ui.mainClock.advanceTimeBy(1000)
         ui.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(500, 3000)
         val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         java.io.File(context.getExternalFilesDir(null),"public-routes-$name.png").outputStream().use {
             screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
         }
         screenshot.recycle()
     }
+    @Test fun workoutDetailCompletionLookupFailureRetryAndManualConfirmation() {
+        val day = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+        val started = day.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC).toString()
+        val workout = com.plainstride.outbound.core.model.PlannedWorkout(
+            id = "fixture-workout", scheduledDate = day.toString(), modality = com.plainstride.outbound.core.model.Modality.run,
+            stimulus = com.plainstride.outbound.core.model.TrainingStimulus.easyAerobic, title = "Fixture easy run", durationSeconds = 1800,
+            isKeyWorkout = false, status = "planned")
+        val planning = com.plainstride.outbound.core.model.PlanningState(revision = 1,
+            plan = com.plainstride.outbound.core.model.TrainingPlan("fixture-plan", "base", "template"),
+            workouts = listOf(workout), planningStatus = com.plainstride.outbound.core.model.PlanningStatus.stable)
+        responses["/v1/planning/state"] = PlainstrideJson.encodeToString(planning)
+        val candidate = com.plainstride.outbound.core.network.RemoteActivityDto(id = "candidate-run", clientData = kotlinx.serialization.json.JsonObject(emptyMap()),
+            activityType = "running", title = "Fixture recorded run", startedAt = started, endedAt = started, durationSecs = 1800,
+            distanceM = 5000.0, createdAt = started, updatedAt = started, completionPolicyVersion = "manual-completion-v1")
+        responses["/v1/activities"] = PlainstrideJson.encodeToString(com.plainstride.outbound.core.network.ActivityListResponse(listOf(candidate), false))
+        statuses["/v1/activities"] = 503
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("debug_session_effort", true)
+        launchIntent = Intent(intent)
+        scenario = ActivityScenario.launch(intent)
+        scenario!!.onActivity { activity ->
+            val model = ViewModelProvider(activity)[com.plainstride.outbound.feature.today.TodayViewModel::class.java]
+            activity.setContent {
+                com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                    com.plainstride.outbound.feature.today.PlanTabRoute("fixture-self", "en", com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
+                        model, {}, {}, {})
+                }
+            }
+        }
+        shown("Fixture easy run"); ui.onAllNodesWithText("Fixture easy run")[0].performScrollTo().performClick(); shown("Complete")
+        ui.onAllNodesWithText("Undo completion").assertCountEquals(0)
+        publicScreenshot("workout-detail")
+        click("Complete"); publicScreenshot("workout-menu"); click("Link activity")
+        ui.waitUntil(10_000) { requests.contains("/v1/activities") }
+        // The cold lookup fails without opening an empty picker or changing the workout.
+        ui.mainClock.advanceTimeBy(1000); ui.waitForIdle()
+        ui.onAllNodesWithText("Choose an activity from the same day as this workout.", substring = true).assertCountEquals(0)
+        ui.waitUntil(10_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodesWithText("Complete").fetchSemanticsNodes().firstOrNull()?.config?.contains(SemanticsProperties.Disabled) == false
+        }
+        publicScreenshot("workout-cold-failure")
+        statuses.remove("/v1/activities")
+        click("Complete"); click("Link activity"); shown("Fixture recorded run")
+        publicScreenshot("workout-candidates")
+        back(); shown("Complete")
+        statuses["/v1/activities"] = 503
+        gatedPath = "/v1/activities"; gate = CountDownLatch(1)
+        val previousRequests = requestCounts["/v1/activities"] ?: 0
+        click("Complete"); click("Link activity"); shown("Fixture recorded run")
+        ui.waitUntil(10_000) { (requestCounts["/v1/activities"] ?: 0) > previousRequests }
+        // Cached policy-valid summaries appear while the read refresh is still held.
+        publicScreenshot("workout-warm-candidates")
+        gate!!.countDown()
+        ui.mainClock.advanceTimeBy(1000); ui.waitForIdle()
+        shown("Fixture recorded run")
+        publicScreenshot("workout-warm-failure")
+        statuses.remove("/v1/activities"); gatedPath = null
+        back(); shown("Complete")
+        click("Complete"); click("Complete without activity"); shown("Mark this workout completed?")
+        publicScreenshot("workout-confirmation")
+        click("Cancel"); shown("Complete")
+        val completed = planning.copy(revision = 2, workouts = listOf(workout.copy(status = "completed", completionMode = "manual_unrecorded")))
+        responses["/v1/planning/workouts/fixture-workout/complete"] = PlainstrideJson.encodeToString(completed)
+        responses["/v1/planning/state"] = PlainstrideJson.encodeToString(completed)
+        responses["/v1/activities"] = "{\"activities\":[],\"hasMore\":false}"
+        click("Complete"); click("Complete without activity"); click("Mark completed without recording")
+        shown("Completed without a recording"); shown("Link activity")
+        publicScreenshot("workout-unrecorded")
+        Assert.assertTrue(requests.contains("/v1/planning/workouts/fixture-workout/complete"))
+        val recorded = completed.copy(revision = 3, workouts = listOf(workout.copy(status = "completed", completionMode = "manual_recorded")))
+        responses["/v1/planning/workouts/fixture-workout/complete"] = PlainstrideJson.encodeToString(recorded)
+        responses["/v1/planning/state"] = PlainstrideJson.encodeToString(recorded)
+        responses["/v1/activities"] = PlainstrideJson.encodeToString(com.plainstride.outbound.core.network.ActivityListResponse(listOf(candidate), false))
+        click("Link activity"); shown("Fixture recorded run"); click("Fixture recorded run")
+        shown("The linked activity is not available on this device yet.")
+        ui.onNodeWithContentDescription("View completed activity").assertIsNotEnabled()
+        ui.onAllNodesWithText("Link activity").assertCountEquals(0)
+        Assert.assertTrue(requestBodies["/v1/planning/workouts/fixture-workout/complete"]!!.contains("candidate-run"))
+        publicScreenshot("workout-recorded-unavailable")
+        ui.onAllNodesWithText("Undo completion").assertCountEquals(0)
+    }
+
     @Test fun mapFirstNearbyGenerateReturnAndExplicitUse() {
         publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
         responses["/v1/routes/public-routes"] = responses.getValue("/v1/routes/public-routes").replace("\"section\":true","\"section\":false").replace("\"distanceM\":2700", "\"distanceM\":4700").replace("\"latitude\":47.69", "\"latitude\":47.71")

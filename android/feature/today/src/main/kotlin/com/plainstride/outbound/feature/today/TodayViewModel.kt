@@ -182,6 +182,13 @@ class TodayViewModel @Inject constructor(
     val planTabPicker = mutablePlanTabPicker
     private val recommendationLoads = mutableMapOf<MutableStateFlow<PlanPickerUiState>, kotlinx.coroutines.Job>()
 
+    val completedWorkoutIds = accountScope.flatMapLatest { activities.observeCompletedWorkoutIds(it.first) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun trackCompletionChoice(action: String) = analytics.record(AnalyticsEvent("feature_exposed", mapOf(
+        AnalyticsProperty.Feature to "manual_workout_completion", AnalyticsProperty.SelectionType to action,
+        AnalyticsProperty.Result to "opened", AnalyticsProperty.EntrySource to "plan_workout_details")))
+
     val raceHistory = accountScope.flatMapLatest { activities.observeAll(it.first) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -511,6 +518,17 @@ class TodayViewModel @Inject constructor(
         messages.emit(message)
     }
 
+    suspend fun cachedCompletionCandidates(workout: com.plainstride.outbound.core.model.PlannedWorkout): List<com.plainstride.outbound.core.network.RemoteActivityDto> {
+        val scope = accountScope.value
+        val day = planningLogicalDate(workout.scheduledDate)
+        val zone = state.value.planningSnapshot?.calendar?.zone() ?: ZoneOffset.UTC
+        val result = activities.cachedCompletionCandidates(scope.first, workout.modality).filter {
+            day != null && java.time.Instant.parse(it.startedAt).atZone(zone).toLocalDate() == day
+        }
+        if (accountScope.value != scope) throw kotlinx.coroutines.CancellationException()
+        return result
+    }
+
     suspend fun completionCandidates(workout: com.plainstride.outbound.core.model.PlannedWorkout): List<com.plainstride.outbound.core.network.RemoteActivityDto> {
         val scope = accountScope.value
         // Scheduled timestamps encode logical date labels; only activity instants use the account zone.
@@ -535,13 +553,15 @@ class TodayViewModel @Inject constructor(
             analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "manual_workout_completion", AnalyticsProperty.SelectionType to action, AnalyticsProperty.Result to if (result.isSuccess) "success" else "failure")))
             if (result.isFailure) android.util.Log.w("PlainstridePlanning", "manual_completion_failed category=${result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"}")
             if (result.isSuccess) {
-                try { activities.synchronize(scope.first) }
-                catch (error: Exception) {
-                    if (error is kotlinx.coroutines.CancellationException) throw error
-                    android.util.Log.w("PlainstridePlanning", "manual_completion_refresh_failed category=${error.javaClass.simpleName}")
+                if (action == "link" && activityId != null) activities.invalidateCompletionCandidate(scope.first, activityId)
+                // The accepted plan is already checkpointed; release controls before association reads.
+                viewModelScope.launch {
+                    try { if (accountScope.value == scope) activities.refreshCompletionAssociations(scope.first) }
+                    catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        android.util.Log.w("PlainstridePlanning", "manual_completion_refresh_failed category=${error.javaClass.simpleName}")
+                    }
                 }
-                if (accountScope.value != scope) throw kotlinx.coroutines.CancellationException()
-                refresh()
             }
             return result.isSuccess
         } finally { mutationInFlight.value = false }

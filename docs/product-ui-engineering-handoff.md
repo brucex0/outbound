@@ -333,3 +333,9 @@ Recommended events:
 - Includes unit coverage for recommendation-state mapping, privacy-safe payload construction, plan rescheduling rules, and onboarding persistence.
 - Includes UI previews for default, loading, empty, error, completed, and accessibility-size states.
 - Does not introduce new primary navigation or a generic assistant destination.
+
+## Android scheduled-workout completion parity — 2026-12-04
+
+- Outcome: mirror `ScheduledPlanWorkoutDetailView` and `PlannedWorkoutCompletionControls` on Android's existing scheduled-workout page. Compact neutral Complete opens native Link activity / Complete without activity choices; the latter retains confirmation. Completed recordings expose View, and only explicitly unrecorded completions offer a first link. No undo/relink or Today-specific editing change.
+- Ownership: planning repository checkpoints completion commands; activity repository owns account-scoped candidate reads and association evidence. Preserve same-day/account-zone filtering, 30-day sport matching, server-only records, cancellation, durable saved activities and existing completion analytics.
+- Verification: focused navigation fixture for cold lookup failure/retry, candidate selection and manual confirmation; root coordinates emulator screenshots and independent deep UX review. Compile and design guardrail, no full suite.

@@ -71,6 +71,7 @@ interface ActivityRepository {
     fun observeStatistics(accountId: String): Flow<JsonObject?>
     suspend fun refreshStatistics(accountId: String): Boolean
     suspend fun loadHistoryPage(accountId: String, targetCount: Int = 30): Boolean
+    fun observeCompletedWorkoutIds(accountId: String): Flow<Set<String>> = kotlinx.coroutines.flow.flowOf(emptySet())
     fun observeAll(accountId: String): Flow<List<SavedActivity>>
     fun observePage(accountId: String, offset: Int = 0, limit: Int = 30): Flow<ActivityPage>
     fun observePendingSyncCount(accountId: String): Flow<Int>
@@ -81,6 +82,9 @@ interface ActivityRepository {
     suspend fun edit(activity: SavedActivity)
     suspend fun delete(accountId: String, activityId: String, deletedAt: Instant = Instant.now())
     suspend fun retryRejected(accountId: String) {}
+    suspend fun invalidateCompletionCandidate(accountId: String, activityId: String) {}
+    suspend fun cachedCompletionCandidates(accountId: String, modality: com.plainstride.outbound.core.model.Modality): List<RemoteActivityDto> = emptyList()
+    suspend fun refreshCompletionAssociations(accountId: String) {}
     suspend fun completionCandidates(accountId: String, modality: com.plainstride.outbound.core.model.Modality): List<RemoteActivityDto> = emptyList()
     suspend fun synchronize(accountId: String): ActivitySyncResult
 }
@@ -210,6 +214,10 @@ class OfflineFirstActivityRepository(
     private val dao: ActivityDao get() = database.activityDao()
     private val elevationCorrector = TerrainElevationCorrector(api)
     private val elevationCorrections = ConcurrentHashMap.newKeySet<Pair<String, String>>()
+
+    override fun observeCompletedWorkoutIds(accountId: String): Flow<Set<String>> = reads.observe(accountId).map { projection ->
+        projection?.completions.orEmpty().filter { it.canonicalCompletionJson != null }.mapTo(mutableSetOf()) { it.plannedWorkoutId }
+    }
 
     override fun observeAll(accountId: String): Flow<List<SavedActivity>> = combine(dao.observeAll(accountId), reads.observe(accountId)) { rows, projection ->
         val completions = projection?.completions.orEmpty().filter { it.canonicalCompletionJson != null }.associate { it.activityId to it.plannedWorkoutId }
@@ -353,27 +361,88 @@ class OfflineFirstActivityRepository(
         }
     }
 
+    private val invalidatedCandidates = ConcurrentHashMap<String, Set<String>>()
+    override suspend fun invalidateCompletionCandidate(accountId: String, activityId: String) {
+        invalidatedCandidates.compute(accountId) { _, ids -> ids.orEmpty() + activityId }
+        try { database.accountCacheDao().delete(accountId, "workout-link-summary-v1", activityId, "und") }
+        catch (error: Exception) {
+            if (error is CancellationException) throw error
+            // The accepted command and in-memory exclusion already succeeded.
+            Log.w("PlainstrideActivity", "completion_candidate_invalidation_failed category=${error.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun cacheCompletionCandidate(owner: com.plainstride.outbound.core.network.AccountRequestContext, remote: RemoteActivityDto) {
+        if (!current(owner)) throw CancellationException()
+        val cache = database.accountCacheDao()
+        val old = cache.get(owner.accountId, "workout-link-summary-v1", remote.id, "und")
+        if (old != null && old.updatedAtEpochMs > parseEpoch(remote.updatedAt)) return
+        // Only summary/policy metadata is needed. Never copy route, photos or private client extras.
+        val summary = remote.copy(clientData = buildJsonObject {
+            remote.clientData["performedWorkoutReference"]?.let { put("performedWorkoutReference", it) }
+        }, route = null, photos = emptyList(), reflection = null)
+        cache.upsert(com.plainstride.outbound.core.database.AccountCacheEntity(owner.accountId, "workout-link-summary-v1", remote.id, "und",
+            PlainstrideJson.encodeToString(summary), null, parseEpoch(remote.updatedAt), parseEpoch(remote.startedAt) + 30L * 86400 * 1000))
+    }
+
+    override suspend fun cachedCompletionCandidates(accountId: String, modality: com.plainstride.outbound.core.model.Modality): List<RemoteActivityDto> {
+        val owner = context(accountId) ?: throw CancellationException()
+        val cutoff = now().minusSeconds(30 * 86400)
+        val associated = database.accountProjectionDao().snapshot(accountId)?.completions.orEmpty()
+            .filter { it.canonicalCompletionJson != null }.mapTo(mutableSetOf()) { it.activityId }
+        val result = mutableListOf<RemoteActivityDto>()
+        database.accountCacheDao().deleteExpired(accountId, now().toEpochMilli())
+        for (cache in database.accountCacheDao().entries(accountId, "workout-link-summary-v1")) {
+            val remote = PlainstrideJson.decodeFromString<RemoteActivityDto>(cache.payloadJson)
+            val local = dao.getByReference(accountId, remote.id)?.toDomain()
+            if (remote.id in invalidatedCandidates[accountId].orEmpty() || remote.deletedAt != null || remote.completionPolicyVersion != "manual-completion-v1" || remote.completion != null
+                || remote.clientData["performedWorkoutReference"].let { it != null && it != JsonNull }
+                || local?.deletedAt != null || local?.performedWorkoutReference != null || local?.id in associated || remote.id in associated
+                || local?.let { database.syncOutboxDao().hasActivityMutation(accountId, it.id) } == true) continue
+            val matches = when (modality) {
+                com.plainstride.outbound.core.model.Modality.run -> remote.activityType == "running"
+                com.plainstride.outbound.core.model.Modality.bike -> remote.activityType == "cycling"
+                com.plainstride.outbound.core.model.Modality.walk -> remote.activityType in setOf("walking", "hiking")
+                else -> remote.activityType.equals(modality.name, true)
+            }
+            if (matches && Instant.parse(remote.startedAt) in cutoff..now()) result += remote
+        }
+        if (!current(owner)) throw CancellationException()
+        return result.sortedWith(compareByDescending<RemoteActivityDto> { it.startedAt }.thenBy { it.id })
+    }
+
+    override suspend fun refreshCompletionAssociations(accountId: String) {
+        // Bounded reads only; accepting a manual command must never upload pending work.
+        val owner = context(accountId) ?: return
+        val token = accessTokens.validAccessToken(owner) ?: return
+        refreshCachedMetadata(owner, "Bearer $token")
+    }
+
     override suspend fun completionCandidates(accountId: String, modality: com.plainstride.outbound.core.model.Modality): List<RemoteActivityDto> {
         val owner = context(accountId) ?: throw IOException("authentication_required")
         val token = accessTokens.validAccessToken(owner) ?: throw IOException("authentication_required")
         val cutoff = now().minusSeconds(30 * 86400)
-        val candidates = mutableListOf<RemoteActivityDto>()
+        val rows = mutableListOf<RemoteActivityDto>()
         var cursor: String? = null
         do {
             val result = apiCall { api.activities("Bearer $token", 200, 0, cursor = cursor) }
             if (!current(owner)) throw CancellationException()
             if (result !is ApiResult.Success) throw IOException("activity_candidates_unavailable")
-            candidates += result.value.activities.filter { remote ->
-                remote.deletedAt == null && remote.completionPolicyVersion == "manual-completion-v1" && remote.completion == null && remote.clientData["performedWorkoutReference"].let { it == null || it == JsonNull }
-                    && when (modality) { com.plainstride.outbound.core.model.Modality.run -> remote.activityType == "running"; com.plainstride.outbound.core.model.Modality.bike -> remote.activityType == "cycling"; com.plainstride.outbound.core.model.Modality.walk -> remote.activityType in setOf("walking", "hiking"); else -> remote.activityType.equals(modality.name, true) }
-                    && Instant.parse(remote.startedAt) in cutoff..now()
-            }
+            rows += result.value.activities
             if (!result.value.hasMore || result.value.activities.lastOrNull()?.let { Instant.parse(it.startedAt) <= cutoff } == true) break
             val next = result.value.nextCursor
             if (next == null || next == cursor) throw IOException("activity_cursor_unavailable")
             cursor = next
         } while (true)
-        return candidates
+        database.withTransaction {
+            if (!current(owner)) throw CancellationException()
+            val ids = rows.mapTo(mutableSetOf()) { it.id }
+            database.accountCacheDao().entries(accountId, "workout-link-summary-v1").filter { it.cacheKey !in ids }.forEach {
+                database.accountCacheDao().delete(accountId, it.namespace, it.cacheKey, it.localeTag)
+            }
+            rows.forEach { cacheCompletionCandidate(owner, it) }
+        }
+        return cachedCompletionCandidates(accountId, modality)
     }
 
     override suspend fun synchronize(accountId: String): ActivitySyncResult = syncMutex.withLock {
@@ -642,6 +711,7 @@ class OfflineFirstActivityRepository(
     private suspend fun mergeRemote(owner: com.plainstride.outbound.core.network.AccountRequestContext, remote: RemoteActivityDto, preserveRoute: Boolean = false): Boolean = database.withTransaction {
         val accountId = owner.accountId
         if (!current(owner)) return@withTransaction false
+        cacheCompletionCandidate(owner, remote)
         val clientId = remote.clientActivityId ?: dao.getByReference(accountId, remote.id)?.activity?.activityId ?: remote.id
         val local = dao.get(accountId, clientId)?.toDomain()
         if (database.syncOutboxDao().hasActivityMutation(accountId, clientId)) return@withTransaction false

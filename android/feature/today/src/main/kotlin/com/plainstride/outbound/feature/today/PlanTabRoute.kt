@@ -19,6 +19,7 @@ fun PlanTabRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val picker by viewModel.planTabPicker.collectAsStateWithLifecycle()
+    val completedWorkoutIds by viewModel.completedWorkoutIds.collectAsStateWithLifecycle()
     val activities by viewModel.raceHistory.collectAsStateWithLifecycle()
     var adjusting by rememberSaveable(accountId) { mutableStateOf(false) }
     var eventEditor by rememberSaveable(accountId) { mutableStateOf(false) }
@@ -41,6 +42,8 @@ fun PlanTabRoute(
             onDismiss = {}, onChangePlan = { viewModel.openPlanTabPicker("plan_details_change") },
             onEndPlan = viewModel::endPlan, onEndConfirmation = viewModel::trackEndPlanConfirmation,
             onRefresh = viewModel::refresh, onManualCompletion = viewModel::setManualCompletion,
+            completedWorkoutIds = completedWorkoutIds, onCompletionChoice = viewModel::trackCompletionChoice,
+            onCachedCompletionCandidates = viewModel::cachedCompletionCandidates,
             onCompletionCandidates = viewModel::completionCandidates,
             onOpenCompletedActivity = onOpenCompletedActivity, completedActivities = activities,
             onWorkoutDetailsOpened = viewModel::trackScheduledPlanWorkoutOpened,

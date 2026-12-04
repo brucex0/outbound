@@ -78,6 +78,9 @@ internal fun ActivePlanDetailsSheet(
     onEndConfirmation: () -> Unit,
     onRefresh: () -> Unit,
     onManualCompletion: suspend (String, String, String?) -> Boolean = { _, _, _ -> false },
+    completedWorkoutIds: Set<String> = emptySet(),
+    onCachedCompletionCandidates: suspend (PlannedWorkout) -> List<com.plainstride.outbound.core.network.RemoteActivityDto> = { emptyList() },
+    onCompletionChoice: (String) -> Unit = {},
     onCompletionCandidates: suspend (PlannedWorkout) -> List<com.plainstride.outbound.core.network.RemoteActivityDto> = { emptyList() },
     onOpenCompletedActivity: (String) -> Unit = {},
     completedActivities: List<com.plainstride.outbound.core.model.activity.SavedActivity> = emptyList(),
@@ -174,16 +177,18 @@ internal fun ActivePlanDetailsSheet(
     planning.issuedPlanWorkouts().firstOrNull { it.id == selectedWorkoutId }?.let { workout ->
         ScheduledPlanWorkoutPage(
             workout = workout,
-            completedContent = if (workout.status == "completed") ({ CompletedPlanActivity(workout, completedActivities, onOpenCompletedActivity) }) else null,
             suggestion = todaySuggestion?.takeIf { workout.isFor(today) && it.primary?.plannedWorkoutId == workout.id },
             mobility = planning.optionalMobilityFor(workout),
             adjustment = planning.latestAdjustment?.message,
             units = units,
             onBack = { selectedWorkoutId = null },
             onDone = if (embedded) ({ selectedWorkoutId = null }) else onDismiss,
-            onChangeWorkout = onChangeWorkout?.takeIf { workout.isFor(today) && workout.status !in TERMINAL_WORKOUT_STATUSES },
+            onChangeWorkout = null,
             busy = busy,
-            completionContent = { PlannedWorkoutCompletionControls(workout, planningLogicalDate(workout.scheduledDate)?.let { it <= today } == true, planning.calendar?.zone() ?: java.time.ZoneOffset.UTC, units, onCompletionCandidates, onManualCompletion) },
+            completionContent = { PlannedWorkoutCompletionControls(workout, planningLogicalDate(workout.scheduledDate)?.let { it <= today } == true, planning.calendar?.zone() ?: java.time.ZoneOffset.UTC, units, onCompletionCandidates, onManualCompletion,
+                hasRecordedAssociation = workout.id in completedWorkoutIds || completedActivities.any { it.deletedAt == null && (it.linkedPlannedWorkoutId == workout.id || it.performedWorkoutReference?.plannedWorkoutId == workout.id) },
+                completedActivityId = completedActivities.firstOrNull { it.deletedAt == null && (it.linkedPlannedWorkoutId == workout.id || it.performedWorkoutReference?.plannedWorkoutId == workout.id) }?.id,
+                onOpenCompletedActivity = onOpenCompletedActivity, onChoice = onCompletionChoice, loadCachedCandidates = onCachedCompletionCandidates) },
         )
     }
     if (confirmsEnd) AlertDialog(
