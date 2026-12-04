@@ -7,6 +7,7 @@ import Foundation
     @Published private(set) var mapFirstEnabled = false
     @Published private(set) var showingNearby = true
     @Published private(set) var nearbyLoading = false
+    @Published private(set) var nearbyRadius: NearbyRouteRadius = .tenKilometers
     @Published private(set) var nearbyFailed = false
     private var nearbyCandidates: [LoopPlanningCandidate] = []
     private var nearbyAttachment: PreparedRoute?
@@ -44,10 +45,11 @@ import Foundation
         nearbyLoading = true; nearbyFailed = false
         let request = LoopPlanningRequest(start: .init(start), waypoints: [], targetDistanceM: distanceM,
             activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: 0, preference: "balanced", shape: nil)
+        let radius = nearbyRadius
         discoveryTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let found = try await repository.nearby(request).filter { LoopPlanningRanking.matchesNearbyDistance($0, targetDistanceM: request.targetDistanceM) }
+                let found = try await repository.nearby(request).filter { LoopPlanningRanking.matchesNearby($0, request: request, radius: radius) }
                 guard current, discoveryRevision == token, !Task.isCancelled else { return }
                 nearbyCandidates = found; nearbyDiscoveryLoaded = true; nearbyAttachment = nil; nearbyLoading = false
                 if showingNearby || refreshingLocationPreview {
@@ -302,18 +304,33 @@ import Foundation
         else { refreshForIntent() }
     }
     /// Commit the options draft once. Local picker edits never mutate intent.
-    func applyOptions(waypoints: [LoopPlanningPlace], lessClimbing: Bool, shape: String) {
+    func applyOptions(waypoints: [LoopPlanningPlace], lessClimbing: Bool, shape: String, nearbyRadius: NearbyRouteRadius? = nil) {
         guard current, waypoints.count <= 5,
               waypoints.allSatisfy({ LoopPlanningCacheEntry.validCoordinate(.init($0.coordinate)) }) else { return }
         let newShape = hybridEnabled ? shape : routeShape
-        guard self.waypoints != waypoints || self.lessClimbing != lessClimbing || routeShape != newShape else { return }
-        let retainedNearby = nearbyCandidates
-        invalidate(preserveNearby: mapFirstEnabled)
-        self.waypoints = waypoints; self.lessClimbing = lessClimbing; routeShape = newShape
-        if mapFirstEnabled {
-            nearbyCandidates = retainedNearby; restoredRoute = nearbyAttachment; showingNearby = true
-            candidates = retainedNearby; resultsCurrent = true
-        } else { refreshForIntent(trigger: .confirmedVia) }
+        if self.waypoints != waypoints || self.lessClimbing != lessClimbing || routeShape != newShape {
+            invalidate(preserveNearby: mapFirstEnabled)
+            self.waypoints = waypoints; self.lessClimbing = lessClimbing; routeShape = newShape
+            if mapFirstEnabled {
+                restoredRoute = nearbyAttachment; showingNearby = true
+                candidates = nearbyCandidates; resultsCurrent = true
+            } else { refreshForIntent(trigger: .confirmedVia) }
+        }
+        if mapFirstEnabled, let nearbyRadius, nearbyRadius != self.nearbyRadius {
+            applyNearbyRadius(nearbyRadius)
+        }
+    }
+    private func applyNearbyRadius(_ radius: NearbyRouteRadius) {
+        self.nearbyRadius = radius
+        hybridEvent = .init(result: "nearby_radius_changed")
+        cancelNearby(); nearbyFailed = false; nearbyDiscoveryLoaded = false
+        // The explicit attachment can still preview at any distance.
+        if nearbyAttachment != nil, restoredRoute != nil, resultsCurrent { return }
+        if nearbyAttachment == nil { nearbyCandidates = [] }
+        nearbyIntentRevision = UUID()
+        guard showingNearby || refreshingLocationPreview else { return }
+        resultsCurrent = false
+        loadNearby()
     }
     func generate(trigger: GenerationTrigger = .explicit, reuseExisting: Bool = false) {
         guard canGenerate, let start, let distanceM else { return }

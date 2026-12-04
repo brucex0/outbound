@@ -113,7 +113,10 @@ final class LoopPlannerFixture: @unchecked Sendable {
                  "provenance": ["provider": "osm", "canonical": true, "attribution": "Synthetic public map source"]]
             }
             if mapFirstEnabled == true {
-                let alternatives = (1...9).map { trail("public-alternative-\($0)", name: "Synthetic alternative \($0)", length: 5000, longitudeOffset: Double($0) * 0.005) }
+                let alternatives = (1...9).map { index in
+                    trail("public-alternative-\(index)", name: "Synthetic alternative \(index)",
+                          length: 5000, longitudeOffset: index == 9 ? 0.1 : Double(index) * 0.005)
+                }
                 return (200, ["coverage": "available", "trails": [trail("public-trail-fixture", name: "Synthetic riverside trail", length: 5000)] + alternatives + [
                     trail("public-short", name: "Out of band short trail", length: 500),
                     trail("public-section", name: "Split trail section", length: 5000, section: true)]])

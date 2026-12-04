@@ -11,6 +11,13 @@ nonisolated struct LoopPlanningCoordinate: Codable, Hashable {
 nonisolated enum LoopPlanningActivity: String, Codable { case running, walking, hiking, cycling }
 nonisolated enum LoopPlanningSource: String, Codable { case generated, community, imported }
 
+nonisolated enum NearbyRouteRadius: Double, CaseIterable {
+    case fiveKilometers = 5_000
+    case tenKilometers = 10_000
+    case fifteenKilometers = 15_000
+    case twentyFiveKilometers = 25_000
+}
+
 nonisolated struct LoopPlanningRequest: Codable {
     struct Coordinate: Codable, Hashable {
         let latitude: Double
@@ -144,6 +151,13 @@ nonisolated enum LoopPlanningRanking {
     static func matchesNearbyDistance(_ candidate: LoopPlanningCandidate, targetDistanceM: Double) -> Bool {
         targetDistanceM.isFinite && targetDistanceM > 0 && candidate.distanceM.isFinite
             && candidate.distanceM >= targetDistanceM * 0.7 && candidate.distanceM <= targetDistanceM * 1.3
+    }
+
+    static func matchesNearby(_ candidate: LoopPlanningCandidate, request: LoopPlanningRequest, radius: NearbyRouteRadius) -> Bool {
+        guard matchesNearbyDistance(candidate, targetDistanceM: request.targetDistanceM),
+              let first = candidate.points.first,
+              LoopPlanningCacheEntry.validCoordinate(.init(first)), LoopPlanningCacheEntry.validCoordinate(request.start) else { return false }
+        return LoopPlanningCacheEntry.distance(request.start, .init(first)) <= radius.rawValue
     }
 
     /// One comparison boundary for generated, saved, community and cached geometry.

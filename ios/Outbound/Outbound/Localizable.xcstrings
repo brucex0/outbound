@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "route.planner.nearby_radius": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Nearby radius"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "附近路线范围"}}}},
     "route.public.title": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Public routes"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "公共路线"}}}},
     "route.public.help": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Explore named trails nearby. Your workout goal stays the same."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "探索附近有名称的步道。你的训练目标保持不变。"}}}},
     "route.public.unavailable": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Public routes are unavailable here right now."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此处暂时无法提供公共路线。"}}}},

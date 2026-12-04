@@ -96,6 +96,7 @@ private struct LoopPlannerScreen: View {
     @State private var startQuery = ""
     @State private var distanceDraft = ""
     @State private var climbingDraft = false
+    @State private var nearbyRadiusDraft: NearbyRouteRadius = .tenKilometers
 #if DEBUG
     @State private var testModeDraft = false
 #endif
@@ -218,6 +219,7 @@ private struct LoopPlannerScreen: View {
                 }
                 .onChange(of: session.nearbyIntentRevision) { _, _ in
                     nearbyCamera = nil; nearbySelectedIndex = 0; nearbySnapshotRevision = nil
+                    guard session.showingNearby || session.nearbyLoading else { return }
                     needsInputFit = true
                     fitCandidates()
                 }
@@ -302,6 +304,7 @@ private struct LoopPlannerScreen: View {
     private var optionsButton: some View {
         Button {
             startSearchFocused = false; climbingDraft = session.lessClimbing; shapeDraft = session.routeShape; waypointDraft = session.waypoints
+            nearbyRadiusDraft = session.nearbyRadius
 #if DEBUG
             testModeDraft = activityFlow.routeTestMode.isEnabled
 #endif
@@ -337,6 +340,9 @@ private struct LoopPlannerScreen: View {
         if nearbySnapshotRevision == session.nearbyIntentRevision {
             selectedIndex = min(nearbySelectedIndex, max(0, session.candidates.count - 1))
             if let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
+        } else {
+            needsInputFit = true
+            fitCandidates()
         }
     }
     private var generateButton: some View {
@@ -591,6 +597,17 @@ private struct LoopPlannerScreen: View {
                     }
                 }
             case .options:
+                if session.mapFirstEnabled {
+                    let title = String(localized: "route.planner.nearby_radius", defaultValue: "Nearby radius")
+                    LabeledContent(title) {
+                        Picker(title, selection: $nearbyRadiusDraft) {
+                            ForEach(NearbyRouteRadius.allCases, id: \.self) { radius in
+                                Text(session.units.distanceString(meters: radius.rawValue, fractionDigits: session.units == .metric ? 0 : 1)).tag(radius)
+                            }
+                        }
+                        .pickerStyle(.menu).labelsHidden().accessibilityIdentifier("loop.nearby_radius")
+                    }
+                }
                 if session.hybridEnabled {
                     Picker(String(localized: "route.planner.shape", defaultValue: "Route shape"), selection: $shapeDraft) {
                         Text(String(localized: "route.planner.shape_loop", defaultValue: "Loop")).tag("loop")
@@ -634,7 +651,7 @@ private struct LoopPlannerScreen: View {
 #endif
             let result = shapeDraft == "outback_allowed" ? "outback_allowed" : "loop"
             Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_shape"), .result: .string(result)])) }
-            session.applyOptions(waypoints: waypointDraft, lessClimbing: climbingDraft, shape: shapeDraft)
+            session.applyOptions(waypoints: waypointDraft, lessClimbing: climbingDraft, shape: shapeDraft, nearbyRadius: nearbyRadiusDraft)
             trackIncludedPlaceChange("applied")
         }
     }

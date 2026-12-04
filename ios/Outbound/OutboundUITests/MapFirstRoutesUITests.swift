@@ -41,6 +41,12 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["loop.close"].exists)
         XCTAssertEqual(app.buttons["loop.generate"].label, "Generate")
         XCTAssertEqual(app.buttons["loop.nearby"].label, "Nearby routes")
+        let priorDiscoveryCount = fixture.bodies("POST /routes/public-routes").count
+        chooseRadius("5 km", in: app)
+        capture(app, "Nearby radius draft in Route Options")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.staticTexts["1 of 10"].exists)
+        XCTAssertEqual(fixture.bodies("POST /routes/public-routes").count, priorDiscoveryCount)
         let card = app.scrollViews["loop.candidate.0"]
         fixture.delayPublicRoutes(3)
         let before = title.frame
@@ -63,8 +69,15 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertEqual(app.textFields["loop.start"].frame.minY, stableBoundary, accuracy: 2, "Removing public attribution must not move card/control boundary")
         XCTAssertEqual(fixture.bodies("POST /routes/generate").count, 1)
         capture(app, "Generated only route comparison")
+        let generatedRequests = fixture.bodies("POST /routes/generate").count
+        chooseRadius("5 km", in: app)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["Loop 1"].exists, "A radius-only commit preserves Generated results")
+        XCTAssertTrue(app.buttons["loop.use_route"].isEnabled)
+        XCTAssertEqual(fixture.bodies("POST /routes/generate").count, generatedRequests)
         app.buttons["loop.nearby"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["1 of 9"].exists, "The smaller radius excludes the whole trail about 7.5 km from Start")
         XCTAssertTrue(app.buttons["loop.use_route"].isEnabled)
         capture(app, "Nearby restored after generation")
         app.buttons["loop.use_route"].tap()
@@ -85,12 +98,27 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["loop.nearby"].exists)
         app.buttons["loop.nearby"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 10), "Reopening an attached generated route must still discover actual Nearby routes")
-        XCTAssertTrue(app.staticTexts["1 of 10"].exists)
         capture(app, "Nearby discovery after reopening generated attachment")
+        XCTAssertTrue(app.buttons["Next route"].isEnabled, "Reopening runs discovery beyond the attached preview")
+        app.buttons["loop.options"].tap()
+        let reopenedRadius = app.buttons["loop.nearby_radius"]
+        XCTAssertTrue(reopenedRadius.waitForExistence(timeout: 5))
+        XCTAssertTrue(reopenedRadius.label.contains("10 km") || reopenedRadius.value as? String == "10 km", reopenedRadius.debugDescription)
+        app.buttons["Cancel"].tap()
         app.buttons["loop.close"].tap()
         XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
         XCTAssertEqual(route.value as? String, "Loop 1", "Browsing Nearby and Close preserve the existing attachment")
+    }
+
+    @MainActor private func chooseRadius(_ radius: String, in app: XCUIApplication) {
+        app.buttons["loop.options"].tap()
+        let picker = app.buttons["loop.nearby_radius"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), app.debugDescription)
+        picker.tap()
+        let choice = app.buttons[radius]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+        choice.tap()
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
