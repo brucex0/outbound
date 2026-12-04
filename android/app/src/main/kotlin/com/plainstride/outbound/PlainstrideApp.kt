@@ -410,7 +410,7 @@ private fun SignedInApp(
         if (selectedTab != route) integrationViewModel.trackPrimaryTabSelected(route)
         selectedTab = route
         // Tabs are state within the one shell, never navigation destinations.
-        navController.popBackStack(APP_SHELL_ROUTE, inclusive = false)
+        navController.returnToAppShell()
     }
     val cheerPickerViewModel: SafetySettingsViewModel = hiltViewModel()
     val connectivityViewModel: ConnectivityViewModel = hiltViewModel()
@@ -658,7 +658,7 @@ private fun SignedInApp(
                 if (recordingStarted) onAccepted()
                 recordingLaunch = configuration
                 recordingLaunchCamera = cameraAtStart
-                navController.navigate(RECORDING_ROUTE) { launchSingleTop = true }
+                navController.navigateWithAppShell(RECORDING_ROUTE)
             } finally { todayStartJob = null }
         }
     }
@@ -712,7 +712,7 @@ private fun SignedInApp(
     LaunchedEffect(hasActiveSession, currentRoute) {
         if (!hasActiveSession) suppressRecordingRecovery = false
         if (hasActiveSession && !suppressRecordingRecovery && currentRoute != RECORDING_ROUTE) {
-            navController.navigate(RECORDING_ROUTE) { launchSingleTop = true }
+            navController.navigateWithAppShell(RECORDING_ROUTE)
         }
     }
     LaunchedEffect(accountId, lifecycleOwner) {
@@ -754,7 +754,7 @@ private fun SignedInApp(
             else -> NOTIFICATIONS_ROUTE
         }
         if (route == TopLevelDestination.Today.route) selectTab(route)
-        else navController.navigate(route ?: NOTIFICATIONS_ROUTE) { launchSingleTop = true }
+        else navController.navigateWithAppShell(route ?: NOTIFICATIONS_ROUTE)
         onNavigationUriConsumed()
     }
     LaunchedEffect(connectionCode) {
@@ -790,7 +790,7 @@ private fun SignedInApp(
                                 recordingLaunch = if (event.kind == "adhoc") recordingLaunch.copy(activityEventId=event.id,activityEventTitle=event.name,startImmediately=true) else event.recordingLaunch()
                                 recordingLaunchCamera = null
                             }
-                            navController.navigate(RECORDING_ROUTE) { launchSingleTop = true }
+                            navController.navigateWithAppShell(RECORDING_ROUTE)
                         },
                     )
                 },
@@ -857,7 +857,7 @@ private fun SignedInApp(
                                     onOpenAssistant = {
                                         assistantEntryDestination = primaryDestination.route
                                         integrationViewModel.trackAssistantOpened(primaryDestination.route)
-                                        navController.navigate(ASSISTANT_ROUTE) { launchSingleTop = true }
+                                        navController.navigateWithAppShell(ASSISTANT_ROUTE)
                                     },
                                     onOpenInbox = { navController.navigate(NOTIFICATIONS_ROUTE) { launchSingleTop = true } },
                                     onOpenNotification = { item ->
@@ -1014,7 +1014,7 @@ private fun SignedInApp(
                                 ).withTodayRoute(todaySelectedRoute, todayRouteReversed, todayPlannedRoute)
                                 launchTodayRecording()
                             },
-                            onReturnToSession = { navController.navigate(RECORDING_ROUTE) { launchSingleTop = true } },
+                            onReturnToSession = { navController.navigateWithAppShell(RECORDING_ROUTE) },
                             onSetUpPlan = { planBuilderSource = PlanBuilderSource.PlannedButton },
                             onBuildPlan = { planBuilderSource = PlanBuilderSource.AllPlans },
                             unitSystem = measurementUnitSystem,
@@ -1315,14 +1315,14 @@ private fun SignedInApp(
                     onOpenInvitation = { navController.navigate(AppDetailRoutes.invitation(it)) },
                     onOpenGroupInvitation = { id, invitation -> navController.navigate(AppDetailRoutes.group(id, "invitation", invitation)) },
                     onScanQr = { navController.navigate(CONNECTION_SCANNER_ROUTE) },
-                    onMyQr = { navController.navigate(MY_QR_ROUTE) }, onBack = { navController.popBackStack() },
+                    onMyQr = { navController.navigate(MY_QR_ROUTE) }, onBack = { navController.popAppDetail() },
                 )
             }
             composable(CONNECTION_SCANNER_ROUTE) {
                 ConnectionScannerDestination(onCode = { code ->
-                    navController.popBackStack()
+                    navController.popAppDetail()
                     navController.navigate(AppDetailRoutes.connectionProfile(code))
-                }, onBack = { navController.popBackStack() })
+                }, onBack = { navController.popAppDetail() })
             }
             composable(AppDetailRoutes.Post) { entry ->
                 val socialViewModel = sharedSocialViewModel
@@ -1334,7 +1334,7 @@ private fun SignedInApp(
                     unitSystem = measurementUnitSystem, viewModel = socialViewModel, activityViewModel = activityViewModel,
                     onPublishRoute = { id, name -> integrationViewModel.publishSavedActivityRoute(id, name, "social_activity_detail") },
                     onOpenSharedProfile = { navController.navigate(AppDetailRoutes.profile(it.id, "activity_detail")) },
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popAppDetail() },
                 )
             }
             composable(AppDetailRoutes.Event) { entry ->
@@ -1354,9 +1354,9 @@ private fun SignedInApp(
                             recordingLaunch = if (event.kind == "adhoc") recordingLaunch.copy(activityEventId=event.id,activityEventTitle=event.name,startImmediately=true) else event.recordingLaunch()
                             recordingLaunchCamera = null
                         }
-                        navController.navigate(RECORDING_ROUTE) { launchSingleTop = true }
+                        navController.navigateWithAppShell(RECORDING_ROUTE)
                     },
-                    viewModel = socialViewModel, onBack = { navController.popBackStack() },
+                    viewModel = socialViewModel, onBack = { navController.popAppDetail() },
                 )
             }
             listOf(AppDetailRoutes.Profile, AppDetailRoutes.ConnectionProfile).forEach { route ->
@@ -1367,7 +1367,7 @@ private fun SignedInApp(
                         personId = entry.arguments?.getString("personId"), connectionCode = entry.arguments?.getString("code"),
                         entrySource = entry.arguments?.getString("source") ?: "connection_qr_code", viewModel = socialViewModel,
                         onOpenSharedActivity = { navController.navigate(AppDetailRoutes.post(it.id)) },
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.popAppDetail() },
                     )
                 }
             }
@@ -1379,7 +1379,7 @@ private fun SignedInApp(
                     entrySource = entry.arguments?.getString("source") ?: "deep_link", unitSystem = measurementUnitSystem,
                     onOpenEvent = { id, source -> navController.navigate(AppDetailRoutes.event(id, source)) },
                     onOpenProfile = { person, source -> navController.navigate(AppDetailRoutes.profile(person.id, source)) },
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popAppDetail() },
                 )
             }
             composable(AppDetailRoutes.Invitation) { entry ->
@@ -1389,7 +1389,7 @@ private fun SignedInApp(
                     invitationId = entry.arguments?.getString("id").orEmpty(), viewModel = socialViewModel,
                     onOpenGroup = { id, invitation -> navController.navigate(AppDetailRoutes.group(id, "invitation", invitation)) {
                         popUpTo(entry.destination.id) { inclusive = true }
-                    } }, onBack = { navController.popBackStack() },
+                    } }, onBack = { navController.popAppDetail() },
                 )
             }
             composable(AppDetailRoutes.GroupInvite) { entry ->
@@ -1397,23 +1397,28 @@ private fun SignedInApp(
                 GroupInviteDestination(entry.arguments?.getString("token").orEmpty(), socialViewModel,
                     onResolved = { id -> navController.navigate(AppDetailRoutes.group(id, "group_invite")) {
                         popUpTo(entry.destination.id) { inclusive = true }
-                    } }, onBack = { navController.popBackStack() })
+                    } }, onBack = { navController.popAppDetail() })
             }
-            composable(ASSISTANT_ROUTE) {
+            composable(ASSISTANT_ROUTE) { entry ->
                 // Reuse Today's shell-owned model, including its usable cached suggestion.
-                val shellEntry = remember(navController) { navController.getBackStackEntry(APP_SHELL_ROUTE) }
+                val shellEntry = remember(entry) { navController.appShellEntryOrNull() }
+                if (shellEntry == null) {
+                    LaunchedEffect(entry) {
+                        if (navController.currentBackStackEntry === entry) navController.navigateWithAppShell(ASSISTANT_ROUTE)
+                    }
+                    return@composable
+                }
                 val todayViewModel: TodayViewModel = hiltViewModel(shellEntry)
                 val todayState by todayViewModel.state.collectAsStateWithLifecycle()
                 AssistantRoute(
                     requireNotNull(accountId),
                     screen = assistantEntryDestination,
                     hasFocusedWorkout = todayState.primarySuggestion != null,
-                    onClose = { navController.popBackStack() },
+                    onClose = { navController.popAppDetail(entry) },
                     onNavigate = navigate@{ route ->
                         // Dismiss and route in one host-owned handoff. Ignore repeated
                         // taps from the outgoing assistant composition.
-                        if (navController.currentDestination?.route != ASSISTANT_ROUTE) return@navigate
-                        navController.popBackStack()
+                        if (!navController.popAppDetail(entry)) return@navigate
                         val target = when (route) {
                             "today", "social", "me", "plan", MUSIC_ROUTE, ACTIVITY_HISTORY_ROUTE, HEALTH_ROUTE -> route
                             else -> TopLevelDestination.Me.route
@@ -1426,7 +1431,8 @@ private fun SignedInApp(
                             navController.navigate(target) { launchSingleTop = true }
                         }
                     },
-                    onPrepareActivity = { sport, distanceMeters, durationSeconds ->
+                    onPrepareActivity = prepare@{ sport, distanceMeters, durationSeconds ->
+                        if (!navController.popAppDetail(entry)) return@prepare
                         recordingLaunchCamera = null
                         val isBike = sport == VoiceSport.Bike
                         val goal = when {
@@ -1440,14 +1446,14 @@ private fun SignedInApp(
                             entrySource = "assistant",
                             gearId = integration.defaultGearId,
                         )
-                        navController.navigate(RECORDING_ROUTE) { launchSingleTop = true }
+                        navController.navigateWithAppShell(RECORDING_ROUTE)
                     },
                     onActionApplied = { todayRefreshRequest += 1 },
                 )
             }
             composable(MY_QR_ROUTE) {
                 InvitationCodeRoute(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popAppDetail() },
                     entrySource = "me_profile_card",
                     viewModel = rewardsViewModel,
                 )
@@ -1463,14 +1469,20 @@ private fun SignedInApp(
                     launch = StretchLaunchContext(entryPoint = source),
                     voiceProfileId = stretchVoice,
                     sessionKey = entry.id,
-                    onDone = { navController.popBackStack() },
+                    onDone = { navController.popAppDetail() },
                     onEvent = { recordingViewModel.trackStretchEvent(it) },
                     fetchAudio = recordingViewModel::fetchStretchAudio,
                 )
             }
-            composable(RECORDING_ROUTE) {
+            composable(RECORDING_ROUTE) { entry ->
                 if (recordingLaunch.entrySource == "today_planned") {
-                    val shellEntry = remember(navController) { navController.getBackStackEntry(APP_SHELL_ROUTE) }
+                    val shellEntry = remember(entry) { navController.appShellEntryOrNull() }
+                    if (shellEntry == null) {
+                        LaunchedEffect(entry) {
+                            if (navController.currentBackStackEntry === entry) navController.navigateWithAppShell(RECORDING_ROUTE)
+                        }
+                        return@composable
+                    }
                     val todayViewModel: TodayViewModel = hiltViewModel(shellEntry)
                     val recordingState by recordingViewModel.state.collectAsStateWithLifecycle()
                     LaunchedEffect(todayViewModel, recordingState.startRequested) {
@@ -1518,7 +1530,7 @@ private fun SignedInApp(
                     onOpenAssistant = {
                         assistantEntryDestination = "recording"
                         integrationViewModel.trackAssistantOpened("today", "live_session")
-                        navController.navigate(ASSISTANT_ROUTE) { launchSingleTop = true }
+                        navController.navigateWithAppShell(ASSISTANT_ROUTE)
                     },
                     onCheerMeOn = { cheerPickerVisible = true },
                     cheerSelectedName = integration.connections.firstOrNull { it.id in selectedCheerIdSet }?.displayName,
@@ -1565,7 +1577,7 @@ private fun SignedInApp(
                 ActivityHistoryRoute(
                     accountId = requireNotNull(accountId), unitSystem = measurementUnitSystem,
                     onOpenActivity = { navController.navigate(AppDetailRoutes.activity(it, "history")) },
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popAppDetail() },
                     onMessage = { message -> scope.launch { snackbar.showSnackbar(resources.getString(activityMessageResource(message))) }; Unit },
                 )
             }
@@ -1573,13 +1585,13 @@ private fun SignedInApp(
                 ActivityDetailDestination(
                     accountId = requireNotNull(accountId), activityId = entry.arguments?.getString("id").orEmpty(),
                     entrySource = entry.arguments?.getString("source") ?: "deep_link", unitSystem = measurementUnitSystem,
-                    weightKilograms = integration.weightKilograms, onBack = { navController.popBackStack() },
+                    weightKilograms = integration.weightKilograms, onBack = { navController.popAppDetail() },
                     onMessage = { message -> scope.launch { snackbar.showSnackbar(resources.getString(activityMessageResource(message))) }; Unit },
                     onPublishRoute = { id, name -> integrationViewModel.publishSavedActivityRoute(id, name) },
                     onOpenGroupActivity = { navController.navigate(AppDetailRoutes.event(it, "activity_detail")) },
                 )
             }
-            composable(MUSIC_ROUTE) { MusicRoute(onClose = { navController.popBackStack() }) }
+            composable(MUSIC_ROUTE) { MusicRoute(onClose = { navController.popAppDetail() }) }
             composable(PROGRESS_ROUTE) {
                 val progress = integration.progress.copy(
                     unitSystem = if (measurementUnitSystem == MeasurementUnitSystem.metric) ProgressUnitSystem.METRIC else ProgressUnitSystem.IMPERIAL,
@@ -1596,39 +1608,39 @@ private fun SignedInApp(
                         com.plainstride.outbound.feature.community.planning.asPlannerCandidateForHost(route)?.let { AcceptedPlannerRoute(requireNotNull(accountId), it, todayRouteReversed) }
                     },
                     onSavedSelection = { route, reverse ->
-                        if (!commitRouteSelection(route, null, reverse)) return@RoutePlannerScreen
+                        if (navController.currentBackStackEntry !== entry || !commitRouteSelection(route, null, reverse)) return@RoutePlannerScreen
                         val fromToday = selectingRouteForToday
                         selectingRouteForToday = false
                         integrationViewModel.clearCommunityRoute()
-                        navController.popBackStack()
-                        if (navController.currentDestination?.route == COMMUNITY_ROUTES_ROUTE) navController.popBackStack()
+                        navController.popAppDetail()
+                        if (navController.currentDestination?.route == COMMUNITY_ROUTES_ROUTE) navController.popAppDetail()
                         if (!fromToday) selectTab(TopLevelDestination.Today.route)
                     },
                     onAccepted = { accepted ->
-                        if(accepted.accountId == accountId) {
+                        if(navController.currentBackStackEntry === entry && accepted.accountId == accountId) {
                             if (!commitRouteSelection(null, accepted, accepted.reverse)) return@RoutePlannerScreen
                             val fromToday=selectingRouteForToday
                             selectingRouteForToday=false
                             integrationViewModel.clearCommunityRoute()
-                            navController.popBackStack()
-                            if(navController.currentDestination?.route==COMMUNITY_ROUTES_ROUTE)navController.popBackStack()
+                            navController.popAppDetail()
+                            if(navController.currentDestination?.route==COMMUNITY_ROUTES_ROUTE)navController.popAppDetail()
                             if(!fromToday)selectTab(TopLevelDestination.Today.route)
                         }
-                    }, onCancel={
+                    }, onCancel=cancel@{
+                        if (!navController.popAppDetail(entry)) return@cancel
                         selectingRouteForToday = false
                         integrationViewModel.clearCommunityRoute()
-                        navController.popBackStack()
                     })
             }
-            composable(COMMUNITY_ROUTES_ROUTE) {
+            composable(COMMUNITY_ROUTES_ROUTE) { entry ->
                 val mapFirstRemoteGate by com.plainstride.outbound.feature.community.planning.mapFirstRouteFinderEnabled(requireNotNull(accountId))
                 val mapFirstGate = mapFirstRemoteGate?.let { it && plannerActivityContext != PlannerActivity.CYCLING.name }
                 val routeStateHolder = rememberSaveableStateHolder()
-                val closeRouteSelection: () -> Unit = {
+                val closeRouteSelection: () -> Unit = close@{
+                    if (!navController.popAppDetail(entry)) return@close
                     selectingRouteForToday=false
                     integrationViewModel.clearCommunityRoute()
                     integrationViewModel.suspendRouteLibrary()
-                    navController.popBackStack()
                 }
                 val routeContent: @Composable () -> Unit = {
                     if(selectingRouteForToday && (mapFirstGate == true || routeSelectionMode=="generate")) {
@@ -1640,12 +1652,12 @@ private fun SignedInApp(
                                     com.plainstride.outbound.feature.community.planning.asPlannerCandidateForHost(route)?.let { AcceptedPlannerRoute(requireNotNull(accountId),it,todayRouteReversed) }
                                 },
                                 onAccepted={ accepted ->
-                                    if(accepted.accountId==accountId && commitRouteSelection(null,accepted,accepted.reverse)) closeRouteSelection()
+                                    if(navController.currentBackStackEntry === entry && accepted.accountId==accountId && commitRouteSelection(null,accepted,accepted.reverse)) closeRouteSelection()
                                 },onCancel=closeRouteSelection)
                         }
                     } else {
                         routeStateHolder.SaveableStateProvider("library") {
-                            CommunityRouteScreen(requireNotNull(accountId),{navController.navigate(AppDetailRoutes.route(it.id))},integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes, integrationViewModel::search,integrationViewModel::trackRouteImport,routeDetail=integration.selectedCommunityRoute,routeDetailLoading=integration.communityRouteLoading,onLoadDetail=integrationViewModel::loadCommunityRoute,unitSystem=measurementUnitSystem,searchQuery=integration.routeQuery,loading=integration.routeLibraryLoading,loadFailed=integration.routeLibraryLoadFailed,selectionMode=selectingRouteForToday,initialSelection=todaySelectedRoute,initialSelectionReverse=todayRouteReversed,onSelectRoute={route,reverse->val removedRoute=todaySelectedRoute.takeIf{route==null};if (!commitRouteSelection(route, null, reverse)) return@CommunityRouteScreen;closeRouteSelection();if(removedRoute!=null)integrationViewModel.trackTodayRouteRemoved(removedRoute) else route?.let{integrationViewModel.trackTodayRouteSelected(it)}},onDismissSelection=closeRouteSelection,onFindLoop={
+                            CommunityRouteScreen(requireNotNull(accountId),{navController.navigate(AppDetailRoutes.route(it.id))},integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes, integrationViewModel::search,integrationViewModel::trackRouteImport,routeDetail=integration.selectedCommunityRoute,routeDetailLoading=integration.communityRouteLoading,onLoadDetail=integrationViewModel::loadCommunityRoute,unitSystem=measurementUnitSystem,searchQuery=integration.routeQuery,loading=integration.routeLibraryLoading,loadFailed=integration.routeLibraryLoadFailed,selectionMode=selectingRouteForToday,initialSelection=todaySelectedRoute,initialSelectionReverse=todayRouteReversed,onSelectRoute={route,reverse->if(navController.currentBackStackEntry !== entry)return@CommunityRouteScreen;val removedRoute=todaySelectedRoute.takeIf{route==null};if (!commitRouteSelection(route, null, reverse)) return@CommunityRouteScreen;closeRouteSelection();if(removedRoute!=null)integrationViewModel.trackTodayRouteRemoved(removedRoute) else route?.let{integrationViewModel.trackTodayRouteSelected(it)}},onDismissSelection=closeRouteSelection,onFindLoop={
                                     if(selectingRouteForToday) {
                                         integrationViewModel.suspendRouteLibrary()
                                         routeSelectionMode="generate"
@@ -1670,7 +1682,7 @@ private fun SignedInApp(
                         },onBack=closeRouteSelection,content=routeContent)
                     } else Column(Modifier.fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            androidx.compose.material3.IconButton(onClick={navController.popBackStack()}) { Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(com.plainstride.outbound.feature.community.R.string.routes_close)) }
+                            androidx.compose.material3.IconButton(onClick=closeRouteSelection) { Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(com.plainstride.outbound.feature.community.R.string.routes_close)) }
                             Text(stringResource(com.plainstride.outbound.feature.community.R.string.routes_title),style=MaterialTheme.typography.titleLarge)
                         }
                         Box(Modifier.weight(1f)) { routeContent() }
@@ -1691,7 +1703,7 @@ private fun SignedInApp(
                         if (reverse) integrationViewModel.trackTodayRouteDirection(true)
                         selectTab(TopLevelDestination.Today.route)
                     },
-                    onBack = { navController.popBackStack() }, onChanged = { integrationViewModel.refreshRoutes() },
+                    onBack = { navController.popAppDetail() }, onChanged = { integrationViewModel.refreshRoutes() },
                     onImportedDelete = integrationViewModel::trackImportedRouteDeleted,
                 )
             }
@@ -1700,14 +1712,14 @@ private fun SignedInApp(
                 SafetyRoute(
                     accountId = accountId,
                     unitSystem = measurementUnitSystem,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popAppDetail() },
                     groupSetupOnly = true,
                 )
             }
             composable(AppDetailRoutes.Safety) { entry ->
                 SafetyRoute(targetId = entry.arguments?.getString("id"), targetKind = entry.arguments?.getString("kind") ?: "live",
                     connections = integration.connections, accountId = accountId, unitSystem = measurementUnitSystem,
-                    liveCheerEntrySource = entry.arguments?.getString("source") ?: "notification", onBack = { navController.popBackStack() })
+                    liveCheerEntrySource = entry.arguments?.getString("source") ?: "notification", onBack = { navController.popAppDetail() })
             }
             composable(TRUSTED_CONTACTS_ROUTE) {
                 TrustedContactsSettingsScreen(
@@ -1716,46 +1728,46 @@ private fun SignedInApp(
                     sharesWithTrustedContactsByDefault = sharesWithTrustedContactsByDefault,
                     onTrustedChange = cheerPickerViewModel::setTrusted,
                     onDefaultSharingChange = cheerPickerViewModel::setSharesWithTrustedContactsByDefault,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popAppDetail() },
                     onOpenConnections = {
                         navController.navigate(AppDetailRoutes.connections("trusted_contacts")) { launchSingleTop = true }
                     },
                 )
             }
-            composable(HEALTH_ROUTE) { HealthDestination(healthPermissions, healthViewModel::refresh) { navController.popBackStack() } }
+            composable(HEALTH_ROUTE) { HealthDestination(healthPermissions, healthViewModel::refresh) { navController.popAppDetail() } }
             composable(NOTIFICATIONS_ROUTE) {
                 LaunchedEffect(Unit) { integrationViewModel.openInbox() }
-                NotificationInbox(integration.notifications, onBack = { navController.popBackStack() }) { item ->
+                NotificationInbox(integration.notifications, onBack = { navController.popAppDetail() }) { item ->
                     integrationViewModel.openNotification(item)
                     val route = notificationRoute(item)
                     navController.navigate(route) { launchSingleTop = true }
                 }
             }
             composable(AppDetailRoutes.Notification) { entry ->
-                NotificationDestination(requireNotNull(accountId), requireNotNull(entry.arguments?.getString("id")), onBack = { navController.popBackStack() })
+                NotificationDestination(requireNotNull(accountId), requireNotNull(entry.arguments?.getString("id")), onBack = { navController.popAppDetail() })
             }
             composable(REWARDS_ROUTE) {
                 if (rewardsCenterEnabled) {
-                    RewardsRoute(onBack = { navController.popBackStack() }, onRedeem = { navController.navigate(REWARD_REDEMPTION_ROUTE) }, viewModel = rewardsViewModel)
+                    RewardsRoute(onBack = { navController.popAppDetail() }, onRedeem = { navController.navigate(REWARD_REDEMPTION_ROUTE) }, viewModel = rewardsViewModel)
                 } else {
-                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    LaunchedEffect(Unit) { navController.popAppDetail() }
                 }
             }
             composable(REWARD_REDEMPTION_ROUTE) {
                 if (rewardsCenterEnabled) {
-                    RewardRedemptionRoute(onBack = { navController.popBackStack() }, viewModel = rewardsViewModel)
+                    RewardRedemptionRoute(onBack = { navController.popAppDetail() }, viewModel = rewardsViewModel)
                 } else {
-                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    LaunchedEffect(Unit) { navController.popAppDetail() }
                 }
             }
             composable(INVITATION_CODE_ROUTE) {
                 InvitationCodeRoute(
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popAppDetail() },
                     entrySource = "me_invitation_code",
                     viewModel = rewardsViewModel,
                 )
             }
-            composable(PLUS_ROUTE) { PlusRoute(onBack = { navController.popBackStack() }, viewModel = rewardsViewModel) }
+            composable(PLUS_ROUTE) { PlusRoute(onBack = { navController.popAppDetail() }, viewModel = rewardsViewModel) }
         }
         }
         if (cheerPickerVisible) {
@@ -1924,7 +1936,7 @@ private fun MeBenefitDestinationCard(
 }
 
 private const val RECORDING_ROUTE = "recording"
-private const val APP_SHELL_ROUTE = "app_shell"
+internal const val APP_SHELL_ROUTE = "app_shell"
 private const val ASSISTANT_ROUTE = "assistant"
 private const val MY_QR_ROUTE = "my_qr"
 private const val MUSIC_ROUTE = "music"

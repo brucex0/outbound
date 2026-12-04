@@ -6,6 +6,9 @@ import android.net.Uri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.*
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import com.plainstride.outbound.core.auth.*
@@ -632,6 +635,53 @@ class NavigationInteractionTest {
         ui.onNodeWithContentDescription("Social").performClick(); shown("Feed")
         me(); click("All"); shown("Connections")
         click("Done"); shown("Roster")
+    }
+
+    @Test fun shellNavigationRejectsStaleEntriesAndRepairsMissingRoot() {
+        ui.mainClock.autoAdvance = true
+        val intent = Intent(context, MainActivity::class.java).putExtra("debug_session_effort", true)
+        launchIntent = Intent(intent)
+        scenario = ActivityScenario.launch(intent)
+        lateinit var controller: androidx.navigation.NavHostController
+        scenario!!.onActivity { activity -> activity.setContent {
+            controller = rememberNavController()
+            NavHost(controller, startDestination = APP_SHELL_ROUTE) {
+                composable(APP_SHELL_ROUTE) { }
+                composable("assistant") { }
+                composable("recording") { }
+                composable("picker") { }
+            }
+        } }
+        ui.waitForIdle()
+        ui.runOnIdle {
+            controller.navigate("picker")
+            val oldPicker = controller.currentBackStackEntry!!
+            Assert.assertTrue(controller.popAppDetail(oldPicker))
+            Assert.assertFalse(controller.popAppDetail(oldPicker))
+            Assert.assertFalse(controller.popAppDetail())
+            controller.navigate("picker")
+            Assert.assertFalse(controller.popAppDetail(oldPicker))
+            Assert.assertEquals("picker", controller.currentDestination?.route)
+            controller.returnToAppShell()
+            // Reproduce the pre-fix blank graph, then exercise explicit tab repair.
+            controller.popBackStack()
+            Assert.assertNull(controller.currentDestination)
+            controller.returnToAppShell()
+            Assert.assertEquals(APP_SHELL_ROUTE, controller.currentDestination?.route)
+            // An orphaned restored destination must gain a shell before a page
+            // that reads the shell-scoped Today model can be composed.
+            controller.navigate("picker") { popUpTo(APP_SHELL_ROUTE) { inclusive = true } }
+            controller.navigateWithAppShell("assistant")
+            Assert.assertNotNull(controller.getBackStackEntry(APP_SHELL_ROUTE))
+            Assert.assertEquals("assistant", controller.currentDestination?.route)
+            controller.popAppDetail(controller.currentBackStackEntry)
+            controller.popBackStack()
+            controller.navigateWithAppShell("recording")
+            Assert.assertNotNull(controller.getBackStackEntry(APP_SHELL_ROUTE))
+            Assert.assertEquals("recording", controller.currentDestination?.route)
+            controller.returnToAppShell()
+            Assert.assertNull(controller.previousBackStackEntry)
+        }
     }
 
     @Test fun searchProfileUsesIdCacheThenNetworkAndReturnsToQuery() {

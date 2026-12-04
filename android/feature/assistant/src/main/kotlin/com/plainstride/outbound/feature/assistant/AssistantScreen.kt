@@ -54,7 +54,7 @@ fun AssistantRoute(
     LaunchedEffect(state.activityCommand) {
         state.activityCommand?.let { command ->
             viewModel.consumeActivityCommand()
-            onClose()
+            // The host dismisses this destination and opens recording atomically.
             onPrepareActivity(command.sport, command.distanceMeters, command.durationSeconds)
         }
     }
