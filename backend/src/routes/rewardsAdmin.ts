@@ -12,7 +12,7 @@ import {
   rewardsAdmin,
   rewardsAdminMiddleware,
 } from "../services/rewardsAdmin.js";
-import { featureControlSummary, PAYWALL_FEATURE_CONTROL, REWARDS_CENTER_FEATURE_CONTROL } from "../services/featureControls.js";
+import { featureControlSummary, PAYWALL_FEATURE_CONTROL, PUBLIC_ROUTES_FEATURE_CONTROL, REWARDS_CENTER_FEATURE_CONTROL } from "../services/featureControls.js";
 
 const router = new Hono<AppEnv>();
 router.use("*", async (c, next) => {
@@ -57,7 +57,7 @@ const featureControlSchema = z.object({
 const telemetrySchema = z.object({
   event: z.enum(["portal_loaded", "section_viewed", "search_performed", "mutation_result"]),
   section: z.enum(["home", "rewards", "dashboard", "controls", "codes", "redemptions", "referrals", "users", "audit"]).optional(),
-  operation: z.enum(["code_issue", "code_update", "code_revoke", "code_activate", "plus_grant", "entitlement_revoke", "paywall_control_update", "rewards_center_control_update"]).optional(),
+  operation: z.enum(["code_issue", "code_update", "code_revoke", "code_activate", "plus_grant", "entitlement_revoke", "paywall_control_update", "rewards_center_control_update", "public_routes_control_update"]).optional(),
   result: z.enum(["success", "failure"]).optional(),
 }).strict().superRefine((value, context) => {
   if (value.event === "mutation_result" && (!value.operation || !value.result)) {
@@ -100,7 +100,8 @@ router.get("/feature-controls", async (c) => {
 router.put("/feature-controls/:control", zValidator("json", featureControlSchema), async (c) => {
   const name = c.req.param("control");
   const key = name === "paywall" ? PAYWALL_FEATURE_CONTROL
-    : name === "rewards-center" ? REWARDS_CENTER_FEATURE_CONTROL : null;
+    : name === "rewards-center" ? REWARDS_CENTER_FEATURE_CONTROL
+    : name === "public-routes" ? PUBLIC_ROUTES_FEATURE_CONTROL : null;
   if (!key) return c.json({ error: "Unknown feature control." }, 404);
   const body = c.req.valid("json");
   const prisma = getPrismaClient();

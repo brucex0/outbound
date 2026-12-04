@@ -10,13 +10,29 @@ import { RouteGenerationCancelled, RoutingProviderError } from "../routePlanning
 import { routePage } from "../routePlanning/pages.js";
 import { routingProvider } from "../routePlanning/hybrid.js";
 import { nearbyTrails } from "../routePlanning/waymarked.js";
+import { findPublicRoutes } from "../routePlanning/publicRoutes.js";
+import { isPublicRoutesEnabled } from "../services/featureControls.js";
+import { getPrismaClient } from "../services/prisma.js";
 import { osmNetwork } from "../routePlanning/osmNetwork.js";
 import { lineDistance } from "../routePlanning/domain.js";
 import { generateLoops } from "../routePlanning/generateLoops.js";
 const coordinate = z.object({ latitude: z.number().finite().min(-85).max(85), longitude: z.number().finite().min(-180).max(180) }).strict();
 const schema = z.object({ start: coordinate, via: coordinate.optional(), waypoints: z.array(coordinate).max(5).optional(), targetDistanceM: z.number().finite().min(1000).max(50000), activityType: z.enum(["running", "walking", "hiking", "cycling"]), variationSeed: z.number().int().min(0).max(1000000).optional(), preference: z.enum(["balanced", "less_climbing"]).optional(), shape: z.enum(["loop", "outback_allowed"]).optional(), pageToken:z.string().uuid().optional() }).strict().refine(value => !(value.via && value.waypoints), { message: "Use waypoints or via, not both." });
 const router = new Hono<AppEnv>();
-router.get("/capabilities",async c=>{if(!await getAuthenticatedAppUser(c))return c.json({error:"Authentication is required."},401);return c.json({hybridEnabled:process.env.ROUTE_HYBRID_ENABLED==="true",enrichmentEnabled:enrichmentEnabled(),policyVersion:routePolicy()});});
+router.get("/capabilities", async c => {
+  c.header("Cache-Control", "private, no-store");
+  if (!await getAuthenticatedAppUser(c)) return c.json({ error: "Authentication is required." }, 401);
+  const publicRoutesEnabled = await isPublicRoutesEnabled(getPrismaClient()).catch((error: unknown) => {
+    console.error("public_routes capability_failed", { category: error instanceof Error ? error.name : "unknown" });
+    return false;
+  });
+  return c.json({
+    hybridEnabled: process.env.ROUTE_HYBRID_ENABLED === "true",
+    enrichmentEnabled: enrichmentEnabled(),
+    publicRoutesEnabled,
+    policyVersion: routePolicy(),
+  });
+});
 router.post("/generate", bodyLimit({ maxSize: 2048 }), rateLimit({ name: "route-generation", limit: 3, windowMs: 60000, key: "identity" }), zValidator("json", schema), async c => {
   const user=await getAuthenticatedAppUser(c);
   if (!user) return c.json({ error: "Authentication is required." }, 401);
@@ -36,6 +52,19 @@ router.post("/generate", bodyLimit({ maxSize: 2048 }), rateLimit({ name: "route-
   }
 });
 const nearbySchema=z.object({start:coordinate,activityType:z.enum(["running","walking","hiking"])}).strict();
+router.post("/public-routes", bodyLimit({ maxSize: 2048 }), rateLimit({ name: "public-route-discovery", limit: 6, windowMs: 60000, key: "identity" }), zValidator("json", nearbySchema), async c => {
+  c.header("Cache-Control", "private, no-store");
+  if (!await getAuthenticatedAppUser(c)) return c.json({ error: "Authentication is required." }, 401);
+  if (c.req.raw.signal.aborted) return new Response(null, { status: 499 });
+  try {
+    if (!await isPublicRoutesEnabled(getPrismaClient())) return c.json({ code: "public_routes_disabled" }, 404);
+    return c.json(await findPublicRoutes(c.req.valid("json").start, c.req.raw.signal));
+  } catch (error) {
+    if (error instanceof RouteGenerationCancelled) return new Response(null, { status: 499 });
+    console.error("public_routes discovery_failed", { category: error instanceof Error ? error.name : "unknown" });
+    return c.json({ code: "public_routes_unavailable" }, 503);
+  }
+});
 router.post("/nearby-trails",bodyLimit({maxSize:2048}),rateLimit({name:"route-trail-discovery",limit:6,windowMs:60000,key:"identity"}),zValidator("json",nearbySchema),async c=>{
   if(!await getAuthenticatedAppUser(c))return c.json({error:"Authentication is required."},401);
   if(!enrichmentEnabled())return c.json({code:"route_enrichment_unavailable",error:"Trail discovery and crossing assessment are disabled."},503);

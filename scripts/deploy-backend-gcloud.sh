@@ -59,6 +59,7 @@ Environment overrides:
   TRAIL_ROUTER_BASE_URL       optional origin (adapter appends /ors/experimentalroutes)
   WAYMARKED_API_BASE_URL      optional approved API root; empty explicitly disables it
   ROUTE_OSM_STORE_DIR         optional mounted/container regional topology directory
+  PUBLIC_ROUTE_CATALOG_DIR   optional mounted/container compiled public route catalog directory
   ROUTE_OSM_GCS_BUCKET        optional topology bucket to mount read-only at ROUTE_OSM_STORE_DIR
   ROUTE_OSM_GCS_PREFIX        optional prefix inside topology bucket (no leading/trailing slash)
   AI_FALLBACK_MODEL           default: gemini-3.6-flash (inactive until validated)
@@ -355,7 +356,7 @@ if [[ -n "$ORS_API_BASE_URL" ]]; then
 fi
 # Hybrid settings are opt-in; unset values preserve the deployed configuration.
 # An explicitly empty endpoint disables that optional source.
-for routing_name in ROUTE_HYBRID_ENABLED ROUTE_ENRICHMENT_ENABLED TRAIL_ROUTER_BASE_URL WAYMARKED_API_BASE_URL ROUTE_OSM_STORE_DIR; do
+for routing_name in ROUTE_HYBRID_ENABLED ROUTE_ENRICHMENT_ENABLED TRAIL_ROUTER_BASE_URL WAYMARKED_API_BASE_URL ROUTE_OSM_STORE_DIR PUBLIC_ROUTE_CATALOG_DIR; do
   if [[ -n "${!routing_name+x}" ]]; then
     routing_value="${!routing_name}"
     if [[ "$routing_value" == *'|'* || "$routing_value" == *$'\n'* ]]; then

@@ -4,7 +4,7 @@ type Section = "dashboard" | "codes" | "redemptions" | "referrals" | "users" | "
 type PortalPage = "home" | "controls" | "rewards";
 type SessionResponse = { accessToken: string; refreshToken: string; user: { displayName: string | null; email: string | null } };
 type Admin = { id: string; email: string; displayName: string | null };
-type FeatureControls = { paywallEnabled: boolean; rewardsCenterEnabled: boolean };
+type FeatureControls = { paywallEnabled: boolean; rewardsCenterEnabled: boolean; publicRoutesEnabled: boolean };
 type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 type CodeItem = { id: string; label: string; bundle: string; durationDays: number; maxRedemptions: number; redemptionCount: number; status: string; expiresAt: string | null; createdAt: string; updatedAt: string };
 type UserItem = { id: string; username: string; displayName: string | null; normalizedEmail: string | null; createdAt: string; _count: { featureEntitlements: number; entitlementCodeRedemptions: number } };
@@ -294,10 +294,17 @@ async function renderFeatureControls(page: HTMLElement) {
         <div class="warning">Updated apps refresh on launch, foreground, and entry with a 60-second configuration lifetime. Older installed apps require an update before honoring this control.</div>
         <button class="button" id="change-rewards-center">${controls.rewardsCenterEnabled ? "Hide" : "Show"} Rewards Center</button>
       </article>
+      <article class="control-card">
+        <div class="control-heading"><div><p class="eyebrow">Route discovery</p><h2>Public routes</h2></div><span class="badge ${controls.publicRoutesEnabled ? "active" : "revoked"}">${controls.publicRoutesEnabled ? "Enabled" : "Disabled"}</span></div>
+        <p>Let updated apps browse established public routes from the available catalog. Coverage depends on imported regions.</p>
+        <div class="warning">Disabled by default. This control applies to public route discovery; route generation, community routes, and crossing assessments keep their own settings.</div>
+        <button class="button" id="change-public-routes">${controls.publicRoutesEnabled ? "Disable" : "Enable"} public routes</button>
+      </article>
       <article class="card"><h2>Audit requirement</h2><p>Every change requires a reason and is recorded in the immutable rewards audit history with the administrator and resulting state.</p><button class="button" id="controls-audit">Review audit history</button></article>
     </section>`;
   document.getElementById("change-paywall")?.addEventListener("click", () => openPaywallChange(enabled));
   document.getElementById("change-rewards-center")?.addEventListener("click", () => openRewardsCenterChange(controls.rewardsCenterEnabled));
+  document.getElementById("change-public-routes")?.addEventListener("click", () => openPublicRoutesChange(controls.publicRoutesEnabled));
   document.getElementById("controls-audit")?.addEventListener("click", () => void navigate("audit"));
 }
 
@@ -351,6 +358,36 @@ function openRewardsCenterChange(currentlyEnabled: boolean) {
       }
     });
   });
+}
+
+function openPublicRoutesChange(currentlyEnabled: boolean) {
+  const enabling = !currentlyEnabled;
+  const verb = enabling ? "Enable" : "Disable";
+  const confirmation = enabling ? "ENABLE" : "DISABLE";
+  const headingID = "public-routes-control-heading";
+  openDialog(`<form id="public-routes-control-form"><div class="dialog-head"><div><h2 id="${headingID}">${verb} Public routes</h2><p>This changes public route discovery for every Plainstride account.</p></div>${closeButton()}</div><div class="dialog-body"><div class="warning ${enabling ? "danger-warning" : ""}">${enabling ? "Updated apps can browse the available public route catalog after configuration refresh." : "Public route discovery will be disabled immediately on the server. Previously saved routes remain available."}</div>${textAreaField("Reason", "reason", `Why public route discovery is being ${enabling ? "enabled" : "disabled"}`, true)}${inputField(`Type “${confirmation}” to confirm`, "confirmation", "", "text", true, "wide", confirmation.length)}</div><div class="dialog-actions"><button type="button" class="button" data-close-dialog>Cancel</button><button type="submit" class="button ${enabling ? "danger" : "primary"}">${verb} Public routes</button></div></form>`, (dialog) => {
+    const dialogToasts = document.createElement("div");
+    dialogToasts.className = "toast-region";
+    dialog.append(dialogToasts);
+    form("public-routes-control-form", dialog)?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const target = event.currentTarget as HTMLFormElement;
+      const values = new FormData(target);
+      if (values.get("confirmation") !== confirmation) { toast(`Type “${confirmation}” exactly to confirm.`, true, dialogToasts); return; }
+      setSubmitting(target, true);
+      try {
+        await api<FeatureControls>("/v1/admin/rewards/feature-controls/public-routes", { method: "PUT", body: JSON.stringify({ enabled: enabling, reason: String(values.get("reason")) }) });
+        void telemetry({ event: "mutation_result", operation: "public_routes_control_update", result: "success" });
+        dialog.close();
+        toast(`Public routes ${enabling ? "enabled" : "disabled"}.`);
+        await navigatePortal("controls", false);
+      } catch (error) {
+        void telemetry({ event: "mutation_result", operation: "public_routes_control_update", result: "failure" });
+        toast(errorMessage(error), true, dialogToasts);
+        setSubmitting(target, false);
+      }
+    });
+  }, false, headingID);
 }
 
 function metric(label: string, value: number, note: string) {
@@ -518,8 +555,8 @@ function renderPageError(page: HTMLElement, error: unknown, section: Section) { 
 function renderPortalPageError(page: HTMLElement, error: unknown, portalPage: PortalPage) { page.innerHTML = `${pageHeader("Feature controls", "Plainstride administration", "", "Plainstride administration")}<div class="state-card"><div aria-hidden="true">!</div><h2>Unable to load this page</h2><p>${h(errorMessage(error))}</p><button class="button" id="retry-page">Try again</button></div>`; document.getElementById("retry-page")?.addEventListener("click", () => void navigatePortal(portalPage, false)); }
 function sectionName(section: Section) { return ({ dashboard: "Overview", codes: "Contribution codes", redemptions: "Redemptions", referrals: "Referrals", users: "Users", audit: "Audit history" })[section]; }
 
-function openDialog(markup: string, ready?: (dialog: HTMLDialogElement) => void, drawer = false) {
-  const dialog = document.createElement("dialog"); if (drawer) dialog.className = "drawer-dialog"; dialog.innerHTML = markup; document.body.append(dialog); wireDialogClose(dialog); dialog.addEventListener("close", () => dialog.remove(), { once: true }); dialog.showModal(); ready?.(dialog); return dialog;
+function openDialog(markup: string, ready?: (dialog: HTMLDialogElement) => void, drawer = false, headingID?: string) {
+  const dialog = document.createElement("dialog"); if (drawer) dialog.className = "drawer-dialog"; if (headingID) dialog.setAttribute("aria-labelledby", headingID); dialog.innerHTML = markup; document.body.append(dialog); wireDialogClose(dialog); dialog.addEventListener("close", () => dialog.remove(), { once: true }); dialog.showModal(); ready?.(dialog); return dialog;
 }
 function wireDialogClose(dialog: HTMLDialogElement) { dialog.querySelectorAll<HTMLElement>("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => dialog.close())); }
 function closeButton() { return '<button type="button" class="close-button" aria-label="Close" data-close-dialog>×</button>'; }
@@ -550,7 +587,7 @@ function clearSession() { accessToken = null; refreshToken = null; admin = null;
 async function signOut() { try { if (accessToken || refreshToken) await fetch("/v1/auth/logout", { method: "POST", headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }, body: JSON.stringify(refreshToken ? { refreshToken } : {}) }); } finally { window.google?.accounts.id.disableAutoSelect(); clearSession(); renderSignIn(); } }
 async function telemetry(payload: Record<string, string>) { try { await api("/v1/admin/rewards/telemetry", { method: "POST", body: JSON.stringify(payload) }); } catch { /* Telemetry must never block administration. */ } }
 
-function toast(message: string, error = false) { const element = document.createElement("div"); element.className = `toast${error ? " error" : ""}`; element.setAttribute("role", error ? "alert" : "status"); element.textContent = message; toastRegion.append(element); window.setTimeout(() => element.remove(), 4200); }
+function toast(message: string, error = false, region = toastRegion) { const element = document.createElement("div"); element.className = `toast${error ? " error" : ""}`; element.setAttribute("role", error ? "alert" : "status"); element.textContent = message; region.append(element); window.setTimeout(() => element.remove(), 4200); }
 function requiredElement(id: string) { const element = document.getElementById(id); if (!element) throw new Error(`Missing #${id}`); return element; }
 function errorMessage(error: unknown) { if (error instanceof ApiError && error.code === "admin_access_required") return "This Google account is authenticated but is not approved for rewards administration."; if (error instanceof ApiError && error.code === "admin_not_configured") return "Rewards administration is not enabled on this server."; return error instanceof Error ? error.message : "An unexpected error occurred."; }
 function h(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!); }

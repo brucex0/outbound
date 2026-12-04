@@ -17,8 +17,9 @@ const layer=(tags:Tags)=>`${tags.layer??"0"}:${["yes","viaduct"].includes(tags.b
 const angle=(a:Coordinate,b:Coordinate,c:Coordinate,d:Coordinate)=>{const x=(b.longitude-a.longitude)*Math.cos(a.latitude*Math.PI/180),y=b.latitude-a.latitude,u=(d.longitude-c.longitude)*Math.cos(c.latitude*Math.PI/180),v=d.latitude-c.latitude;return Math.abs(x*u+y*v)/(Math.hypot(x,y)*Math.hypot(u,v)||1);};
 export class OSMNetwork {
   readonly edges:Edge[]=[]; readonly nodes=new Map<number,OSMNode>(); readonly ways=new Map<number,OSMWay>(); private grid=new Map<string,Edge[]>();
-  constructor(readonly regions:OSMRegion[]) {
+  constructor(readonly regions:OSMRegion[], indexCrossings = true) {
     for(const region of regions) for(const e of region.elements) {if(e.type==="node")this.nodes.set(e.id,e);else if(e.type==="way")this.ways.set(e.id,e);}
+    if (!indexCrossings) return;
     for(const way of this.ways.values()) { if(!way.tags?.highway&&way.tags?.route!=="ferry")continue; for(let i=1;i<way.nodes.length;i++){const a=this.nodes.get(way.nodes[i-1]),b=this.nodes.get(way.nodes[i]);if(!a||!b)continue;const edge={a:coordinate(a),b:coordinate(b),nodeA:a.id,nodeB:b.id,way:way.id,tags:way.tags??{}};this.edges.push(edge); const west=Math.floor(Math.min(a.lon,b.lon)*500),east=Math.floor(Math.max(a.lon,b.lon)*500),south=Math.floor(Math.min(a.lat,b.lat)*500),north=Math.floor(Math.max(a.lat,b.lat)*500);if((east-west+1)*(north-south+1)>1000)continue;for(let x=west;x<=east;x++)for(let y=south;y<=north;y++){const key=`${x}:${y}`;const list=this.grid.get(key)??[];list.push(edge);this.grid.set(key,list);}}}
   }
   private nearby(p:Coordinate):Edge[]{const x=Math.floor(p.longitude*500),y=Math.floor(p.latitude*500),result=new Set<Edge>();for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(const edge of this.grid.get(`${x+dx}:${y+dy}`)??[])result.add(edge);return [...result];}
@@ -59,8 +60,8 @@ export class OSMNetwork {
     const fraction=fullLength?matched/fullLength:0,coverage=fraction>=.9&&!truncated?"complete":fraction>=.1?"partial":"unknown";
     return {policyVersion:"hybrid-v1",algorithmVersion:"osm-topology-v1",...(this.regions.length?{dataVersion:[...new Set(this.regions.map(r=>r.dataVersion))].sort().join(";").slice(0,200)}:{}),coverage,coverageFraction:Math.round(fraction*1000)/1000,confidence:coverage==="complete"?"supported":coverage==="partial"?"limited":"unknown",...(coverage!=="unknown"?{mappedCrossings:events.length,signalCrossings:events.filter(e=>e.signal).length,...(coverage==="complete"?{pathFraction:path/Math.max(1,matched),roadFraction:road/Math.max(1,matched),surfaceEvidence:"osm" as const}:{})}:{}),...(restricted?{restricted:true}:{})};
   }
-  trails(start:Coordinate,radiusM=5000,ids?:Set<string>):NearbyTrail[]{
-    const results:NearbyTrail[]=[];const seen=new Set<string>();
+  *mappedTrails(start?: Coordinate, radiusM = 5000, ids?: Set<string>): Generator<NearbyTrail> {
+    const seen=new Set<string>();
     for(const region of this.regions)for(const element of region.elements){
       if(element.type!=="relation"||seen.has(String(element.id))||!(["foot","walking","hiking"].includes(element.tags?.route??"")&&element.tags?.type==="route"))continue;
       seen.add(String(element.id)); if(ids&&!ids.has(String(element.id)))continue;
@@ -103,14 +104,18 @@ export class OSMNetwork {
         for(const next of [...adjacency.get(node)!].sort((a,b)=>a-b))if(remaining.has(edgeKey(node,next)))walk(node,next);
       const section=chains.length>1||[...adjacency.values()].some(neighbors=>neighbors.size>2);
       for(const chain of chains){
-        let points=chain.map(n=>coordinate(this.nodes.get(n)!));if(distance(start,points[0])>distance(start,points.at(-1)!))points.reverse();if(!validGeometry(points))continue;
-        const accessOffsetM=distance(start,points[0]),distanceM=lineDistance(points);if(accessOffsetM>radiusM||distanceM<100||distanceM>100000)continue;
+        const points=chain.map(n=>coordinate(this.nodes.get(n)!));if(start&&distance(start,points[0])>distance(start,points.at(-1)!))points.reverse();if(!validGeometry(points))continue;
+        const accessOffsetM=start?distance(start,points[0]):0,distanceM=lineDistance(points);if(accessOffsetM>radiusM||distanceM<100||(start&&distanceM>100000))continue;
         const id=String(element.id),name=element.tags?.name??element.tags?.ref??"",attribution="© OpenStreetMap contributors";
         const sectionId=section?createHash("sha256").update(chain.slice(1).map((n,i)=>edgeKey(chain[i],n)).sort().join(";")).digest("hex").slice(0,16):"";
-        results.push({id:`osm-relation-${id}${section?`-section-${sectionId}`:""}`,name,points,distanceM,accessOffsetM,start:points[0],shape:distance(points[0],points.at(-1)!)<=100?"loop":"point_to_point",attribution,...(section?{section:true}:{}),provenance:{provider:"osm",trailId:id,trailName:name,trailURL:`https://www.openstreetmap.org/relation/${id}`,attribution,canonical:!section},quality:this.assess(points)});
+        yield {id:`osm-relation-${id}${section?`-section-${sectionId}`:""}`,name,points,distanceM,accessOffsetM,start:points[0],shape:distance(points[0],points.at(-1)!)<=(start?100:0)?"loop":"point_to_point",attribution,...(section?{section:true}:{}),provenance:{provider:"osm",trailId:id,trailName:name,trailURL:`https://www.openstreetmap.org/relation/${id}`,attribution,canonical:!section}};
       }
     }
-    return results.sort((a,b)=>a.accessOffsetM-b.accessOffsetM||a.id.localeCompare(b.id)).slice(0,8);
+  }
+  trails(start:Coordinate,radiusM=5000,ids?:Set<string>):NearbyTrail[]{
+    return [...this.mappedTrails(start,radiusM,ids)]
+      .sort((a,b)=>a.accessOffsetM-b.accessOffsetM||a.id.localeCompare(b.id)).slice(0,8)
+      .map(trail=>({...trail,quality:this.assess(trail.points)}));
   }
 }
 let cached:{path:string;network:OSMNetwork}|undefined;
