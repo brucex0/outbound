@@ -162,6 +162,8 @@ fun PlainstrideRouteMap(
     onMarkerDragCancelled: ((String) -> Unit)? = null,
     topContentPadding: Dp = 0.dp,
     fitBoundsPoints: List<MapCoordinate>? = null,
+    // Reserve route framing independently from native logo/control placement.
+    routeFitBottomPadding: Dp = bottomContentPadding,
 ) {
     val context = LocalContext.current
     val description = stringResource(R.string.route_map_description)
@@ -220,7 +222,9 @@ fun PlainstrideRouteMap(
         onDispose { snapshotReaderCallback?.invoke(null) }
     }
     var mapLoaded by remember { mutableStateOf(false) }
-    val fitRoutePaddingPx = with(androidx.compose.ui.platform.LocalDensity.current) { fitRoutePadding.toPx().toInt() }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val fitRoutePaddingPx = with(density) { fitRoutePadding.toPx().toInt() }
+    var launchMapSize by remember { mutableStateOf(IntSize.Zero) }
     // A seeded camera already has its requested framing. Do not replace it
     // with the fallback user-location zoom when map loading finishes.
     var didFocusOnUser by remember { mutableStateOf(cameraCoordinate != null) }
@@ -247,7 +251,8 @@ fun PlainstrideRouteMap(
     }
     val boundsPoints = fitBoundsPoints ?: points
     val directDragMap = markers.any { it.directDrag }
-    val fitKey = listOf(boundsPoints, topContentPadding, bottomContentPadding, fitRoutePadding)
+    val routeFramingViewport = if (routeFitBottomPadding > bottomContentPadding) launchMapSize else IntSize.Zero
+    val fitKey = listOf(boundsPoints, topContentPadding, bottomContentPadding, routeFitBottomPadding, fitRoutePadding, routeFramingViewport)
     LaunchedEffect(restoreCameraSnapshot, mapLoaded) {
         if (mapLoaded) restoreCameraSnapshot?.let { snapshot ->
             camera.move(CameraUpdateFactory.newCameraPosition(CameraPosition.builder()
@@ -256,13 +261,20 @@ fun PlainstrideRouteMap(
         }
     }
     var lastDirectDragFitKey by remember { mutableStateOf<List<Any>?>(null) }
-    LaunchedEffect(boundsPoints, fitRouteOnChange, topContentPadding, bottomContentPadding, fitRoutePadding, mapLoaded) {
+    LaunchedEffect(boundsPoints, fitRouteOnChange, topContentPadding, bottomContentPadding, routeFitBottomPadding, fitRoutePadding, routeFramingViewport, mapLoaded) {
         if (!mapLoaded) return@LaunchedEffect
         if (fitRouteOnChange && boundsPoints.isNotEmpty() && (!directDragMap || fitKey != lastDirectDragFitKey)) {
             val isInitialRouteFocus = !didFocusRoute
             if (!isInitialRouteFocus) delay(250)
             val bounds = LatLngBounds.builder().also { builder -> boundsPoints.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }.build()
-            val update = CameraUpdateFactory.newLatLngBounds(bounds, fitRoutePaddingPx)
+            val framedBounds = routeFramingBounds(
+                bounds, routeFramingViewport,
+                with(density) { topContentPadding.toPx().toDouble() },
+                with(density) { bottomContentPadding.toPx().toDouble() },
+                with(density) { routeFitBottomPadding.toPx().toDouble() },
+                fitRoutePaddingPx.toDouble(),
+            )
+            val update = CameraUpdateFactory.newLatLngBounds(framedBounds, fitRoutePaddingPx)
             runCatching {
                 if (isInitialRouteFocus) camera.move(update) else camera.animate(update)
                 didFocusRoute = true
@@ -314,7 +326,6 @@ fun PlainstrideRouteMap(
             didFocusSelectedMarker = true
         }
     }
-    var launchMapSize by remember { mutableStateOf(IntSize.Zero) }
     val routeAction = LocalPlainstrideThemeColors.current.action
     val routeActionInk = LocalPlainstrideThemeColors.current.actionForeground
     val routeDensity = androidx.compose.ui.platform.LocalDensity.current.density
@@ -531,6 +542,34 @@ fun PlainstrideRouteMap(
         }
     }
     }
+}
+
+/** Expand southward at the fit scale so route overlays do not also lift native attribution. */
+internal fun routeFramingBounds(
+    bounds: LatLngBounds,
+    viewport: IntSize,
+    topPadding: Double,
+    nativeBottomPadding: Double,
+    routeBottomPadding: Double,
+    edgePadding: Double,
+): LatLngBounds {
+    val extraBottom = routeBottomPadding - nativeBottomPadding
+    val usableWidth = viewport.width - 2 * edgePadding
+    val usableHeight = viewport.height - topPadding - routeBottomPadding - 2 * edgePadding
+    // A fully occluded/tiny viewport has no meaningful unobstructed fit region.
+    if (extraBottom <= 0 || usableWidth <= 0 || usableHeight <= 0) return bounds
+    fun mercatorY(latitude: Double): Double {
+        val sine = kotlin.math.sin(Math.toRadians(latitude.coerceIn(-85.05112878, 85.05112878)))
+        return .5 - kotlin.math.ln((1 + sine) / (1 - sine)) / (4 * Math.PI)
+    }
+    val north = mercatorY(bounds.northeast.latitude)
+    val south = mercatorY(bounds.southwest.latitude)
+    val longitudeSpan = (bounds.northeast.longitude - bounds.southwest.longitude + 360) % 360 / 360
+    val scale = maxOf(longitudeSpan / usableWidth, (south - north) / usableHeight)
+    val expandedSouth = (south + extraBottom * scale).coerceAtMost(1.0)
+    val southLatitude = minOf(bounds.southwest.latitude,
+        Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(Math.PI * (1 - 2 * expandedSouth)))))
+    return LatLngBounds(LatLng(southLatitude, bounds.southwest.longitude), bounds.northeast)
 }
 
 /** A screen-space draft owns drag frames; only release reaches the feature's intent owner. */

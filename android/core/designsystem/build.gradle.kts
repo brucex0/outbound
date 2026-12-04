@@ -19,4 +19,5 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.maps.compose)
     implementation(libs.play.services.location)
+    testImplementation("junit:junit:4.13.2")
 }

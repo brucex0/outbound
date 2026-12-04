@@ -637,6 +637,8 @@ fun TodayScreen(
     var handledStartRequest by rememberSaveable { mutableStateOf(startRequest) }
     var mapOverlayBottomPadding by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
+    // The native Google logo stays just above the dock; cards clear its own lane.
+    val mapAttributionLaneHeight = 28.dp
     val mapTopControlInset = 16.dp
     var mapTopStartHeight by remember { mutableStateOf(0.dp) }
     var mapTopEndHeight by remember { mutableStateOf(0.dp) }
@@ -726,7 +728,8 @@ fun TodayScreen(
                 preciseLocationGranted = locationGranted,
                 focusOnUser = selectedRoute == null,
                 launchRouteStyle = true,
-                bottomContentPadding = mapOverlayBottomPadding,
+                bottomContentPadding = 0.dp,
+                routeFitBottomPadding = mapOverlayBottomPadding,
                 topContentPadding = maxOf(if (state.activeSession) 0.dp else mapTopStartHeight, mapTopEndHeight) + mapTopControlInset,
             )
             if (!state.activeSession) {
@@ -756,8 +759,9 @@ fun TodayScreen(
             }
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(bottom = mapAttributionLaneHeight)
                     .heightIn(max = maxHeight * .65f)
-                    .onSizeChanged { mapOverlayBottomPadding = with(density) { it.height.toDp() } }
+                    .onSizeChanged { mapOverlayBottomPadding = with(density) { it.height.toDp() } + mapAttributionLaneHeight }
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

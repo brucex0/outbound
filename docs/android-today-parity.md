@@ -15,6 +15,8 @@ Open this when changing Today workout cards, manual goals, selected routes or th
 | Selected route | `ActivityFlowView+GoalEditor.swift` | Compact name/distance details and Reverse/Change/Remove controls. Removal/change dismiss details first. Authoritative route distance and workout targets stay separate; distance mismatch/loop advice uses the same threshold and small units. |
 | Route plot | `ActivityMapSurface.swift`, `RouteDirectionMap.swift` | Today-only action-colored5dp line with8dp white casing, directed chevrons with a128-sample pool and12-mark/70dp-spacing cap, endpoint avoidance, green runner start and checkered finish. A loop within20m has one start/finish pin. Reversing updates geometry and marks. Route fitting accounts for both measured top control clusters plus their existing top inset and the measured bottom summaries; late user location cannot replace route framing. |
 
+- Today leaves a 28 dp attribution lane above the launch dock; native Google attribution stays at the map bottom while route fitting independently clears the measured card/goal overlay.
+
 ## Behavior preserved
 
 - Route attachment never rewrites goal values, authored workout targets or phase details. Existing accepted route snapshots and offline selection remain unchanged.
