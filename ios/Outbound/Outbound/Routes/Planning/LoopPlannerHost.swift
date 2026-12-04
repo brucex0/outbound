@@ -339,14 +339,32 @@ private struct LoopPlannerScreen: View {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
         }.accessibilityLabel(String(localized: "Close")).accessibilityIdentifier("loop.close")
     }
+    private var mapFirstTitle: String {
+        session.showingNearby
+            ? String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes")
+            : String(localized: "route.planner.generated_routes", defaultValue: "Generated routes")
+    }
+    private var mapFirstTitleLabel: some View {
+        Text(mapFirstTitle)
+            .outboundTextStyle(.sectionHeading)
+            .accessibilityAddTraits(.isHeader)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(OutboundSpacing.compact)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+    }
     private var mapFirstTopControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: OutboundSpacing.compact) {
-                mapFirstCloseButton.fixedSize(); Spacer(minLength: 0)
+                mapFirstCloseButton.fixedSize()
+                mapFirstTitleLabel.fixedSize()
+                Spacer(minLength: 0)
                 distanceButton.fixedSize(); optionsButton
             }
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                mapFirstCloseButton
+                HStack(spacing: OutboundSpacing.compact) {
+                    mapFirstCloseButton.fixedSize()
+                    mapFirstTitleLabel.frame(maxWidth: .infinity, alignment: .leading)
+                }
                 HStack(spacing: OutboundSpacing.compact) { Spacer(minLength: 0); distanceButton; optionsButton }
             }
         }
