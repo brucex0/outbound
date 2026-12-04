@@ -98,6 +98,7 @@ struct PlannedWorkoutCompletionControls: View {
                 }
             }
             .modifier(CompletionActionStyle(presentation: presentation))
+            .frame(maxWidth: presentation == .workoutDetail ? .infinity : nil, alignment: .leading)
             .disabled(busy)
             .sheet(isPresented: $choosing) { candidateSheet }
             .confirmationDialog(manualCompletionText("manual_title"), isPresented: $confirming, titleVisibility: .visible) {
@@ -108,7 +109,15 @@ struct PlannedWorkoutCompletionControls: View {
                 Button(String(localized: "Cancel"), role: .cancel) { confirming = false }
             } message: { Text(manualCompletionText("manual_message")) }
             .overlay(alignment: .top) {
-                if let toast { Text(toast).font(.subheadline).padding().background(.regularMaterial, in: Capsule()).accessibilityAddTraits(.updatesFrequently) }
+                if let toast {
+                    Text(toast)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: presentation == .workoutDetail)
+                        .padding()
+                        .background(.regularMaterial, in: Capsule())
+                        .accessibilityAddTraits(.updatesFrequently)
+                        .allowsHitTesting(presentation != .workoutDetail)
+                }
             }
             .task(id: toast) {
                 guard toast != nil else { return }
