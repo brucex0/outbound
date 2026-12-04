@@ -544,7 +544,7 @@ final class CommunityRouteStore: ObservableObject {
     }
 
     /// Bounded private snapshots for the planner; no discovery or publication mutation.
-    func plannerPersonalRoutes(matching request: LoopPlanningRequest) async -> [LoopPlanningSavedRoute] {
+    func plannerPersonalRoutes(matching request: LoopPlanningRequest, nearby: Bool = false) async -> [LoopPlanningSavedRoute] {
         var summaries = mine
         do { summaries = try await APIClient.shared.fetchMyRoutes().routes }
         catch {
@@ -555,10 +555,10 @@ final class CommunityRouteStore: ObservableObject {
         // Filter metadata before the bounded detail budget so unrelated routes
         // cannot starve matching saved routes or trigger unnecessary requests.
         let matches = summaries.filter { summary in
-            guard summary.activityType == request.activityType.rawValue, summary.routeShape == "loop",
-                  abs(summary.distanceM / request.targetDistanceM - 1) <= 0.1 else { return false }
+            guard summary.activityType == request.activityType.rawValue else { return false }
+            if !nearby && (summary.routeShape != "loop" || abs(summary.distanceM / request.targetDistanceM - 1) > 0.1) { return false }
             if let first = (cachedCommunityRoutes[summary.id] ?? summary.prepared)?.directedPoints.first {
-                return LoopPlanningCacheEntry.distance(request.start, .init(.init(latitude: first.latitude, longitude: first.longitude))) <= 2000
+                return LoopPlanningCacheEntry.distance(request.start, .init(.init(latitude: first.latitude, longitude: first.longitude))) <= (nearby ? 25000 : 2000)
             }
             return true // Summaries without geometry need a bounded detail lookup.
         }

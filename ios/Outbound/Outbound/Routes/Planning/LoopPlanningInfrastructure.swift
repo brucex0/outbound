@@ -49,6 +49,74 @@ struct LoopPlanningSavedRoute {
         try await APIClient.shared.nearbyPlanningTrails(start: start, activity: activity).trails
     }
     var personalRoutes: (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] }
+    var nearbyPersonalRoutes: (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] }
+    func nearby(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate] {
+        let saved = await nearbyPersonalRoutes(request)
+        try Task.checkCancellation()
+        var routes = saved.map { ($0.route, true) }
+        var remoteSucceeded = false
+        var lastFailure: Error?
+        do {
+            let response = try await APIClient.shared.fetchNearbyRoutes(latitude: request.start.latitude, longitude: request.start.longitude, radiusKM: 25)
+            let matches = response.routes.filter { $0.activityType == request.activityType.rawValue }
+            remoteSucceeded = matches.isEmpty
+            for summary in matches.prefix(12) {
+                try Task.checkCancellation()
+                guard !routes.contains(where: { $0.0.id == summary.id }) else { continue }
+                do {
+                    let detail = try await APIClient.shared.fetchCommunityRoute(id: summary.id)
+                    remoteSucceeded = true
+                    if let route = detail.prepared { routes.append((route, false)) }
+                } catch {
+                    try Task.checkCancellation()
+                    lastFailure = error
+                    ActivityDiagnosticLog.error(.sync, "map_first_community_detail_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                }
+            }
+        } catch {
+            try Task.checkCancellation()
+            lastFailure = error
+            ActivityDiagnosticLog.error(.sync, "map_first_community_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+        }
+        do {
+            if try await APIClient.shared.routePlanningCapabilities().publicRoutesEnabled == true {
+                let response = try await APIClient.shared.publicRoutes(start: .init(latitude: request.start.latitude, longitude: request.start.longitude), activity: request.activityType)
+                remoteSucceeded = true
+                if response.coverage == "available" {
+                    routes += response.trails.filter { $0.section != true }.compactMap { trail in
+                        PublicRoutesSession.prepare(trail, activity: ActivityType(rawValue: request.activityType.rawValue) ?? .running).map { ($0, false) }
+                    }
+                }
+            }
+        } catch {
+            try Task.checkCancellation()
+            lastFailure = error
+            ActivityDiagnosticLog.error(.sync, "map_first_public_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+        }
+        var seen = Set<String>()
+        let candidates: [LoopPlanningCandidate] = routes.compactMap { route, saved in
+            guard seen.insert(route.id).inserted, route.isUsableForGuidance,
+                  route.activityType?.rawValue == request.activityType.rawValue,
+                  route.quality?.restricted != true, let first = route.directedPoints.first else { return nil }
+            let points = route.directedPoints.map { LoopPlanningCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
+            guard Self.distance(.init(latitude: first.latitude, longitude: first.longitude), .init(latitude: request.start.latitude, longitude: request.start.longitude)) <= 25000 else { return nil }
+            let length = zip(points, points.dropFirst()).reduce(0.0) { $0 + Self.distance($1.0, $1.1) }
+            return LoopPlanningCandidate(id: route.id, name: route.name, points: points, distanceM: length,
+                elevationGainM: route.directedElevationGainM, deviationFraction: length / request.targetDistanceM - 1,
+                requestedStart: request.start, snappedStart: .init(points[0]), attribution: route.attribution ?? "",
+                source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported,
+                elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM,
+                quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: saved)
+        }.sorted {
+            func score(_ candidate: LoopPlanningCandidate) -> Double {
+                abs(candidate.distanceM - request.targetDistanceM) + 0.5 * Self.distance(candidate.points[0], .init(latitude: request.start.latitude, longitude: request.start.longitude))
+            }
+            let left = score($0), right = score($1)
+            return left == right ? $0.id < $1.id : left < right
+        }
+        if candidates.isEmpty, !remoteSucceeded, let lastFailure { throw lastFailure }
+        return candidates
+    }
     func existing(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate] {
         let saved = await personalRoutes(request)
         try Task.checkCancellation()
@@ -104,7 +172,7 @@ struct LoopPlanningSavedRoute {
             requestedStart: request.start, snappedStart: .init(first), attribution: route.attribution ?? attribution ?? "",
             source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM, quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: saved)
     }
-    private static func distance(_ a: LoopPlanningCoordinate, _ b: LoopPlanningCoordinate) -> Double {
+    nonisolated private static func distance(_ a: LoopPlanningCoordinate, _ b: LoopPlanningCoordinate) -> Double {
         CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
     }
 }
@@ -145,7 +213,7 @@ struct LoopPlanningSavedRoute {
     }
 }
 
-nonisolated struct RoutePlanningCapabilities: Decodable { let hybridEnabled: Bool; let enrichmentEnabled: Bool?; let publicRoutesEnabled: Bool? }
+nonisolated struct RoutePlanningCapabilities: Decodable { let hybridEnabled: Bool; let enrichmentEnabled: Bool?; let publicRoutesEnabled: Bool?; let mapFirstRouteFinderEnabled: Bool? }
 nonisolated struct LoopPlanningTrailResponse: Decodable { let trails: [LoopPlanningTrail] }
 nonisolated struct RoutePlanningAssessmentResponse: Decodable {
     struct Assessment: Decodable { let quality: RoutePlanningQuality }

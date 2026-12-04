@@ -11,8 +11,10 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private var requests: [(String, [String: Any])] = []
     private var rejectGeneration = false
     private let publicRoutesEnabled: Bool
+    private let mapFirstEnabled: Bool?
     private var publicRoutesOutcome = "available"
-    init(publicRoutesEnabled: Bool = false) throws {
+    init(publicRoutesEnabled: Bool = false, mapFirstEnabled: Bool? = nil) throws {
+        self.mapFirstEnabled = mapFirstEnabled
         self.publicRoutesEnabled = publicRoutesEnabled
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
@@ -89,7 +91,9 @@ final class LoopPlannerFixture: @unchecked Sendable {
 
     private func respond(method: String, path: String, target: String, body: [String: Any]) -> (Int, [String: Any]) {
         if path == "/routes/capabilities" {
-            return (200, ["hybridEnabled": false, "enrichmentEnabled": false, "publicRoutesEnabled": publicRoutesEnabled])
+            var flags: [String: Any] = ["hybridEnabled": false, "enrichmentEnabled": false, "publicRoutesEnabled": publicRoutesEnabled]
+            if let mapFirstEnabled { flags["mapFirstRouteFinderEnabled"] = mapFirstEnabled }
+            return (200, flags)
         }
         if path == "/routes/public-routes" {
             if publicRoutesOutcome == "failed" { return (503, ["error": "synthetic_failure"]) }
@@ -100,7 +104,7 @@ final class LoopPlannerFixture: @unchecked Sendable {
                            ["latitude": 47.6151, "longitude": -122.2015],
                            ["latitude": 47.6201, "longitude": -122.2010]],
                 "accessOffsetM": 25, "start": ["latitude": 47.6101, "longitude": -122.2015],
-                "attribution": "Synthetic public map source", "shape": "linear", "section": true
+                "attribution": "Synthetic public map source", "shape": "linear", "section": mapFirstEnabled != true
             ]]])
         }
         if path == "/routes/generate", rejectGeneration {

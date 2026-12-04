@@ -32,7 +32,8 @@ import Foundation
     private var requestsVisible = true
     private var suspended = false
     init(activity: ActivityType, distanceM: Double?, units: MeasurementUnitSystem, initialSelection: PreparedRoute? = nil,
-         location: (any LoopPlanningLocationProvider)? = nil, personalRoutes: @escaping (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] }) {
+         location: (any LoopPlanningLocationProvider)? = nil, personalRoutes: @escaping (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] },
+         nearbyPersonalRoutes: @escaping (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] }) {
         attachedRoute = initialSelection
         savedDraft = CommunityRouteSelectionDraft(initialSelection: initialSelection)
         let account = ActivityAccountBoundary.current
@@ -43,7 +44,7 @@ import Foundation
         }
 #endif
         session = LoopPlanningSession(activity: activity, distanceM: distanceM, units: units,
-            repository: HTTPLoopPlanningRepository(personalRoutes: personalRoutes), placeSearch: MapKitLoopPlaceSearch(), location: plannerLocation,
+            repository: HTTPLoopPlanningRepository(personalRoutes: personalRoutes, nearbyPersonalRoutes: nearbyPersonalRoutes), placeSearch: MapKitLoopPlaceSearch(), location: plannerLocation,
             cache: account.owner.hasPrefix("account:") ? DiskLoopPlanningCache.shared : nil, account: account,
             isCurrentAccount: { account == ActivityAccountBoundary.current })
         if let initialSelection { session.restoreSelection(initialSelection) }

@@ -60,7 +60,8 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
         }
         planner = LoopPlanningPresentation(activity: activity, distanceM: distanceM, units: preferences.unitSystem,
             initialSelection: selectedRoute ?? sharedSelection,
-            personalRoutes: { await store.plannerPersonalRoutes(matching: $0) })
+            personalRoutes: { await store.plannerPersonalRoutes(matching: $0) },
+            nearbyPersonalRoutes: { await store.plannerPersonalRoutes(matching: $0, nearby: true) })
         objectWillChange.send()
     }
 
@@ -69,7 +70,8 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
         let sharedSelection = ActivityLaunchPreferenceStore.selectedRoute.flatMap {
             $0.activityType == nil || $0.activityType == activity ? $0 : nil
         }
-        let opening = LoopPlanningPresentation(activity: activity, distanceM: distanceM, units: preferences.unitSystem, initialSelection: selectedRoute ?? sharedSelection, personalRoutes: { await store.plannerPersonalRoutes(matching: $0) })
+        let opening = LoopPlanningPresentation(activity: activity, distanceM: distanceM, units: preferences.unitSystem, initialSelection: selectedRoute ?? sharedSelection, personalRoutes: { await store.plannerPersonalRoutes(matching: $0) },
+            nearbyPersonalRoutes: { await store.plannerPersonalRoutes(matching: $0, nearby: true) })
         planner = opening
         let presented = plannerPresenter.present(diagnosticName: "loop_planner", fullScreen: true, onDismiss: {
             opening.cancel()

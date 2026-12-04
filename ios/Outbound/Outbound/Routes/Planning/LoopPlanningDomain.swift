@@ -51,6 +51,7 @@ nonisolated struct LoopPlanningCandidate: Identifiable, Codable {
 @MainActor protocol LoopPlanningRepository {
     func generate(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate]
     func generatePage(_ request: LoopPlanningRequest) async throws -> LoopPlanningPage
+    func nearby(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate]
     func existing(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate]
     func enrichmentEnabled() async -> Bool
     func hybridEnabled() async -> Bool
@@ -73,6 +74,7 @@ extension LoopPlanningLocationProvider {
 
 struct LoopPlanningPage { let candidates: [LoopPlanningCandidate]; let nextPageToken: String? }
 extension LoopPlanningRepository {
+    func nearby(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate] { try await existing(request) }
     func generatePage(_ request: LoopPlanningRequest) async throws -> LoopPlanningPage { .init(candidates: try await generate(request), nextPageToken: nil) }
     func enrichmentEnabled() async -> Bool { false }
     func hybridEnabled() async -> Bool { false }

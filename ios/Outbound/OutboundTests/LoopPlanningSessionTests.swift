@@ -5,6 +5,85 @@ import Testing
 @MainActor struct LoopPlanningSessionTests {
     private let origin = LoopPlanningCoordinate(latitude: 47.6101, longitude: -122.2015)
 
+    @Test func mapFirstStartsNearbyAndGenerationHasIndependentSources() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        session.enableMapFirst(); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        #expect(repository.requests.isEmpty)
+        #expect(session.showingNearby)
+        #expect(session.candidates.map(\.id) == ["saved-nearby"])
+        #expect(session.canUse(session.candidates[0]), "Whole nearby routes do not inherit strict generator intent gates")
+        session.generate(reuseExisting: true)
+        try await settle { !session.busy }
+        #expect(!session.showingNearby)
+        #expect(repository.requests.count == 1)
+        #expect(session.candidates.allSatisfy { $0.id != "saved-nearby" })
+        session.applyOptions(waypoints: [], lessClimbing: true, shape: "loop")
+        #expect(session.showingNearby)
+        #expect(session.candidates.map(\.id) == ["saved-nearby"])
+        session.generate()
+        try await settle { !session.busy }
+        #expect(!session.showingNearby)
+        session.showNearby()
+        #expect(session.showingNearby)
+        #expect(session.candidates.map(\.id) == ["saved-nearby"])
+        session.generate()
+        try await settle { !session.busy }
+        let generatedCount = repository.requests.count
+        session.applyDistance("7")
+        #expect(session.candidates.isEmpty, "A shared input commit clears generated geometry before nearby can use relaxed gates")
+        try await settle { !session.nearbyLoading }
+        #expect(repository.requests.count == generatedCount, "Committed edits refresh nearby and wait for explicit Generate")
+        session.cancel()
+    }
+
+    @Test func optionsPreserveInflightNearbyButSharedInputsRejectLateResult() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        repository.holdNearby = true
+        session.enableMapFirst(); session.setStart(origin)
+        try await settle { repository.pendingNearby != nil }
+        session.applyOptions(waypoints: [], lessClimbing: true, shape: "loop")
+        #expect(session.nearbyLoading)
+        #expect(repository.nearbyRequests.count == 1)
+        repository.finishNearby()
+        try await settle { !session.nearbyLoading }
+        #expect(session.candidates.map(\.id) == ["saved-nearby"])
+        session.setStart(origin)
+        try await settle { repository.pendingNearby != nil }
+        let old = repository.takeNearby()
+        let changed = LoopPlanningCoordinate(latitude: origin.latitude + 0.1, longitude: origin.longitude)
+        session.setStart(changed)
+        try await settle { repository.pendingNearby != nil }
+        old?.resume(returning: [])
+        await Task.yield()
+        #expect(session.nearbyLoading, "A cancelled old lookup cannot settle the new shared-input request")
+        repository.finishNearby()
+        try await settle { !session.nearbyLoading }
+        #expect(session.candidates.first?.requestedStart.latitude == changed.latitude)
+        session.cancel()
+    }
+
+    @Test func nearbyFailureOffersRetryAndAttachmentRemainsNearby() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        repository.failNearby = true
+        session.enableMapFirst(); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        #expect(session.nearbyFailed)
+        repository.failNearby = false
+        session.loadNearby()
+        try await settle { !session.nearbyLoading }
+        #expect(!session.nearbyFailed && !session.candidates.isEmpty)
+        session.cancel()
+    }
+
+    @Test func mapFirstCapabilityIsOptionalAndIndependent() throws {
+        let missing = try JSONDecoder().decode(RoutePlanningCapabilities.self, from: Data(#"{"hybridEnabled":false,"publicRoutesEnabled":true}"#.utf8))
+        #expect(missing.mapFirstRouteFinderEnabled != true)
+        let enabled = try JSONDecoder().decode(RoutePlanningCapabilities.self, from: Data(#"{"hybridEnabled":false,"publicRoutesEnabled":false,"mapFirstRouteFinderEnabled":true}"#.utf8))
+        #expect(enabled.mapFirstRouteFinderEnabled == true)
+        #expect(enabled.publicRoutesEnabled == false)
+    }
+
     @Test func allConfirmedStartsReuseNearbyActualGeometry() async throws {
         let repository = Repository(), location = Location()
         location.point = origin
@@ -268,6 +347,28 @@ import Testing
         var longitudeOffset = 0.0
         var fail = false
         var existingCount = 0
+        var nearbyRequests: [LoopPlanningRequest] = []
+        var holdNearby = false
+        var failNearby = false
+        var pendingNearby: CheckedContinuation<[LoopPlanningCandidate], Error>?
+        var heldCandidates: [LoopPlanningCandidate] = []
+        func takeNearby() -> CheckedContinuation<[LoopPlanningCandidate], Error>? {
+            let pending = pendingNearby; pendingNearby = nil; return pending
+        }
+        func finishNearby() { takeNearby()?.resume(returning: heldCandidates) }
+        func nearby(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate] {
+            nearbyRequests.append(request)
+            if failNearby { throw APIError.http(statusCode: 503, message: "fixture", code: nil) }
+            let point = LoopPlanningCoordinate(latitude: request.start.latitude, longitude: request.start.longitude)
+            let found: [LoopPlanningCandidate] = [.init(id: "saved-nearby", name: "Saved trail", points: [point, .init(latitude: point.latitude + 0.01, longitude: point.longitude)],
+                distanceM: 1113, elevationGainM: nil, deviationFraction: 0, requestedStart: request.start,
+                snappedStart: request.start, attribution: "Fixture", source: .generated, saved: true)]
+            if holdNearby {
+                heldCandidates = found
+                return try await withCheckedThrowingContinuation { pendingNearby = $0 }
+            }
+            return found
+        }
         func existing(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate] { existingCount += 1; return [] }
         func generate(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate] {
             requests.append(request)

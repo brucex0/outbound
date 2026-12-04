@@ -49,6 +49,7 @@ private extension LoopPlanningSession {
         let numbered = candidate.shape == "loop" || candidate.shape == nil
             ? String(format: String(localized: "route.planner.route_number", defaultValue: "Loop %d"), number)
             : String(format: String(localized: "route.planner.generic_number", defaultValue: "Route %d"), number)
+        if mapFirstEnabled && showingNearby, let name = candidate.name { return name }
         guard candidate.source == .generated else { return candidate.name ?? numbered }
         // Generated snapshots have no authored/renameable title. Their stored
         // slot label belongs to an older comparison, not the current map order.
@@ -72,6 +73,8 @@ private struct LoopPlannerScreen: View {
     @Environment(\.analyticsManager) private var analytics
     @ObservedObject var presentation: LoopPlanningPresentation
     @ObservedObject var session: LoopPlanningSession
+    @State private var nearbyCamera: MapCameraPosition?
+    @State private var nearbySelectedIndex = 0
     @State private var summaryHeights: [String: CGFloat] = [:]
     @State private var shapeDraft = "loop"
     private var selectedIndex: Int {
@@ -120,11 +123,16 @@ private struct LoopPlannerScreen: View {
     }
     private var plannerMapContent: some View {
             map
-                .safeAreaInset(edge: .top) { mapControls }
-                .safeAreaInset(edge: .bottom) { comparison }
+                .safeAreaInset(edge: .top) { if !session.mapFirstEnabled { mapControls } }
+                .safeAreaInset(edge: .bottom) {
+                    VStack(spacing: 0) {
+                        if session.mapFirstEnabled { mapControls }
+                        comparison
+                    }
+                }
                 .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { viewportHeight = $0 }
                 .overlay {
-                    if !session.choosingStart && (session.locating || session.busy) {
+                    if !session.choosingStart && (session.locating || session.busy || session.nearbyLoading) {
                         ProgressView(session.locating
                             ? String(localized: "route.planner.locating", defaultValue: "Finding your location…")
                             : String(localized: "route.planner.searching", defaultValue: "Finding loops…"))
@@ -198,8 +206,11 @@ private struct LoopPlannerScreen: View {
     private var plannerContent: some View {
         instrumentedPlannerContent
                 .onChange(of: session.candidates.map(\.points)) { _, _ in
-                    selectedIndex = 0
+                    selectedIndex = session.mapFirstEnabled && session.showingNearby ? min(nearbySelectedIndex, max(0, session.candidates.count - 1)) : 0
                     if needsInputFit && !session.busy { fitCandidates() }
+                }
+                .onChange(of: session.showingNearby) { _, nearby in
+                    if nearby, let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
                 }
                 .onChange(of: startSearchFocused) { _, focused in
                     if !focused, presentation.sheet == nil { session.clearSearch() }
@@ -297,9 +308,30 @@ private struct LoopPlannerScreen: View {
             LoopPlannerControlsLayout(spacing: OutboundSpacing.compact, layoutDirection: layoutDirection) {
                 startSearch
                 distanceButton.fixedSize(horizontal: true, vertical: false)
-                optionsButton
+                if !session.mapFirstEnabled { optionsButton }
             }
             .disabled(startDragActive)
+            if session.mapFirstEnabled {
+                HStack(spacing: OutboundSpacing.compact) {
+                    if !session.showingNearby {
+                        Button {
+                            session.showNearby()
+                            selectedIndex = min(nearbySelectedIndex, max(0, session.candidates.count - 1))
+                            if let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
+                        } label: {
+                            Label(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes"), systemImage: "chevron.left").outboundTapTarget()
+                        }.buttonStyle(.plain).accessibilityIdentifier("loop.nearby")
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        if session.showingNearby { nearbyCamera = camera; nearbySelectedIndex = selectedIndex }
+                        session.generate(reuseExisting: session.showingNearby)
+                    } label: { Text(String(localized: "route.mode.generate", defaultValue: "Generate")).outboundTapTarget() }
+                        .buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.canGenerate)
+                        .accessibilityIdentifier("loop.generate")
+                    optionsButton
+                }
+            }
             if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ScrollView { placeResults(asVia: false) }.frame(maxHeight: 240)
             }
@@ -340,7 +372,7 @@ private struct LoopPlannerScreen: View {
             if !choosingMapStart && !session.candidates.isEmpty {
                 ViewThatFits(in: .horizontal) {
                     HStack {
-                        moreRoutesButton.fixedSize()
+                        if !session.mapFirstEnabled || !session.showingNearby { moreRoutesButton.fixedSize() }
                         Spacer(minLength: 0)
                         comparisonNavigation
                         Spacer(minLength: 0)
@@ -348,7 +380,7 @@ private struct LoopPlannerScreen: View {
                     }
                     VStack(spacing: 0) {
                         comparisonNavigation
-                        HStack { moreRoutesButton; Spacer(minLength: 0); highlightedUseButton }
+                        HStack { if !session.mapFirstEnabled || !session.showingNearby { moreRoutesButton }; Spacer(minLength: 0); highlightedUseButton }
                     }
                 }
                 TabView(selection: $presentation.selectedIndex) {
@@ -369,13 +401,21 @@ private struct LoopPlannerScreen: View {
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
                 }
             }
-            if session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
+            if (!session.mapFirstEnabled || !session.showingNearby) && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
                 moreRoutesButton
             }
         }.padding(.horizontal, OutboundSpacing.compact).padding(.top, 4).background(.regularMaterial)
     }
     @ViewBuilder private var comparisonStatus: some View {
-        if session.locationUnavailable {
+        if session.mapFirstEnabled && session.showingNearby && !session.nearbyLoading && session.candidates.isEmpty && session.start != nil && !session.locationUnavailable {
+            Text(session.nearbyFailed
+                 ? String(localized: "route.planner.nearby_failed", defaultValue: "Nearby routes couldn’t be loaded.")
+                 : String(localized: "route.planner.nearby_empty", defaultValue: "No nearby routes. Generate a route from this start."))
+                .font(.footnote).foregroundStyle(.secondary)
+            if session.nearbyFailed {
+                Button(String(localized: "Retry")) { session.loadNearby() }.outboundTapTarget()
+            }
+        } else if session.locationUnavailable {
             Text(String(localized: "route.planner.location_unavailable", defaultValue: "Choose a start on the map or enable location access in Settings.")).font(.footnote)
             Button(String(localized: "route.planner.choose_start", defaultValue: "Choose a start")) { query = ""; presentation.sheet = .location }
         } else if session.generationUnavailable && (!session.resultsCurrent || session.candidates.isEmpty) {

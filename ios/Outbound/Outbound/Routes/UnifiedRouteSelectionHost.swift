@@ -24,9 +24,17 @@ struct UnifiedRouteSelectionHost: View {
     let onSelect: (PreparedRoute?) -> Void
     let onCancel: () -> Void
 
+    @State private var capabilityResolved = false
+    @State private var mapFirstEnabled = false
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if !capabilityResolved { ProgressView() }
+                else if mapFirstEnabled, let planner = draft.planner {
+                    LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
+                        onSavedSelection: onSelect, onCancel: onCancel, embedded: true)
+                } else {
                 modeControl
                     .padding(.horizontal, OutboundSpacing.screen)
                     .padding(.bottom, OutboundSpacing.compact)
@@ -40,9 +48,30 @@ struct UnifiedRouteSelectionHost: View {
                         .planningContext(activity: activity, distanceM: distanceM)
                         .unifiedMode(draft.routeMode == .saved ? .mine : .discover, onGenerate: { selectMode(.generate) })
                 }
+                }
             }
             .navigationTitle(String(localized: "record.setup.route", defaultValue: "Route"))
             .navigationBarTitleDisplayMode(.inline)
+            .task {
+                guard !capabilityResolved else { return }
+                let account = ActivityAccountBoundary.current
+                do { mapFirstEnabled = try await APIClient.shared.routePlanningCapabilities().mapFirstRouteFinderEnabled == true }
+                catch {
+                    if !Task.isCancelled { ActivityDiagnosticLog.error(.sync, "map_first_capabilities_failed category=\(ActivityDiagnosticLog.errorCategory(error))") }
+                }
+                guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
+#if DEBUG
+                // Process-only opt-in for device verification; never stored or compiled into Release.
+                mapFirstEnabled = mapFirstEnabled || ProcessInfo.processInfo.arguments.contains("-OutboundDebugMapFirstRouteFinder")
+#endif
+                mapFirstEnabled = mapFirstEnabled && [.running, .walking, .hiking].contains(activity)
+                if mapFirstEnabled {
+                    draft.preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store)
+                    draft.planner?.session.enableMapFirst()
+                }
+                capabilityResolved = true
+                await analytics?.track(.init(.featureExposed, properties: [.feature: .string("map_first_route_finder"), .result: .string(mapFirstEnabled ? "enabled" : "legacy")]))
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Back"), action: onCancel) }
             }
