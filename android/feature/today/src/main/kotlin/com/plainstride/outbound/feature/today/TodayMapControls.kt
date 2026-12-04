@@ -65,10 +65,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -87,7 +85,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.plainstride.outbound.core.designsystem.NotificationCenterIcon
 import com.plainstride.outbound.core.designsystem.PlainstrideIcons
@@ -103,9 +100,7 @@ private val ControlGap = 8.dp
 private val CompactControlGap = 4.dp
 private val RailTrailingInset = 8.dp
 private val RailGap = 4.dp
-private val RailScrimWidth = 82.dp
-private val RailScrimOutset = 16.dp
-private val RailScrimTail = 12.dp
+private val RailBackingDiameter = 40.dp
 private val RevealEase = CubicBezierEasing(.42f, 0f, .58f, 1f)
 private const val RevealMillis = 230
 
@@ -156,6 +151,7 @@ internal fun TodayMapControls(
     val primary = MaterialTheme.colorScheme.primary
     val glow = (if (primary.luminance() > .42f) Color.Black else Color.White)
         .copy(alpha = .44f + contrast.coerceIn(0f, 1f) * .26f)
+    val backing = MaterialTheme.colorScheme.surface.copy(alpha = .96f + contrast.coerceIn(0f, 1f) * .04f)
     val reduceMotion = rememberReducedMotion()
     val actions = buildList {
         val stretch = stringResource(R.string.today_stretch)
@@ -167,19 +163,7 @@ internal fun TodayMapControls(
     }
     val actionsHeight = ControlTarget * actions.size + RailGap * (actions.size - 1)
     val viewportHeight = minOf(actionsHeight, (availableHeight - header.actionTop).coerceAtLeast(0.dp))
-    val scrimHeight = minOf(
-        availableHeight,
-        if (expanded && viewportHeight > 0.dp) header.actionTop + viewportHeight + RailScrimTail
-        else HeaderInset + ControlTarget + RailScrimTail,
-    )
     Box(Modifier.fillMaxWidth()) {
-        if (railEligible && scrimHeight > 0.dp) {
-            RailScrim(
-                contrast,
-                Modifier.align(Alignment.TopEnd).offset(x = RailScrimOutset)
-                    .width(RailScrimWidth).height(scrimHeight),
-            )
-        }
         if (railEligible && viewportHeight > 0.dp) {
             val offset = if (reduceMotion) 0.dp else 7.dp
             val duration = if (reduceMotion) 120 else RevealMillis
@@ -191,7 +175,7 @@ internal fun TodayMapControls(
                 exit = fadeOut(tween(duration, easing = if (reduceMotion) LinearEasing else RevealEase)) +
                     slideOutVertically(tween(duration, easing = RevealEase)) { with(density) { -offset.roundToPx() } },
             ) {
-                RailActions(actions, expanded, discoveryHints, photo, viewportHeight, header.captionClearance, glow, onAction)
+                RailActions(actions, expanded, discoveryHints, photo, viewportHeight, header.captionClearance, glow, backing, onAction)
             }
         }
         TodayConditionsHeader(
@@ -205,6 +189,7 @@ internal fun TodayMapControls(
             expanded = expanded,
             reduceMotion = reduceMotion,
             halo = glow,
+            backing = backing,
             onToggle = onToggle,
             onInbox = onInbox,
             onWeather = onWeather,
@@ -226,6 +211,7 @@ private fun TodayConditionsHeader(
     expanded: Boolean,
     reduceMotion: Boolean,
     halo: Color,
+    backing: Color,
     onToggle: () -> Unit,
     onInbox: () -> Unit,
     onWeather: () -> Unit,
@@ -256,7 +242,7 @@ private fun TodayConditionsHeader(
             }
         }.single().measure(Constraints.fixed(target, target))
         val toggle = if (showToggle) subcompose("toggle") {
-            RailToggle(expanded, reduceMotion, halo, onToggle)
+            RailToggle(expanded, reduceMotion, halo, backing, onToggle)
         }.single().measure(Constraints.fixed(target, target)) else null
         val recenter = if (showRecenter) subcompose("recenter") {
             TodayRecenterButton(canRecenter, onRecenter)
@@ -380,7 +366,7 @@ private fun weatherSymbol(code: String?): ImageVector = when {
 }
 
 @Composable
-private fun RailToggle(expanded: Boolean, reduceMotion: Boolean, halo: Color, onToggle: () -> Unit) {
+private fun RailToggle(expanded: Boolean, reduceMotion: Boolean, halo: Color, backing: Color, onToggle: () -> Unit) {
     val description = stringResource(if (expanded) R.string.today_rail_collapse else R.string.today_rail_expand)
     val state = stringResource(if (expanded) R.string.today_rail_expanded else R.string.today_rail_collapsed)
     val rotation by animateFloatAsState(
@@ -390,13 +376,13 @@ private fun RailToggle(expanded: Boolean, reduceMotion: Boolean, halo: Color, on
     )
     IconButton(
         onClick = onToggle,
-        modifier = Modifier.size(ControlTarget).testTag("today.action_rail.toggle").semantics {
+        modifier = Modifier.size(ControlTarget).railButtonBacking(backing).testTag("today.action_rail.toggle").semantics {
             contentDescription = description
             stateDescription = state
         },
     ) {
         val icon = if (expanded && reduceMotion) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore
-        RailGlyph(icon, halo, Modifier.size(19.dp).rotate(rotation))
+        RailGlyph(icon, halo, Modifier.size(22.dp).rotate(rotation))
     }
 }
 
@@ -409,6 +395,7 @@ private fun RailActions(
     viewportHeight: Dp,
     captionClearance: Dp,
     halo: Color,
+    backing: Color,
     onAction: (TodayRailEvent) -> Unit,
 ) {
     val scroll = rememberScrollState()
@@ -471,7 +458,7 @@ private fun RailActions(
                 IconButton(
                     onClick = { onAction(action.event); action.onClick() },
                     enabled = expanded,
-                    modifier = Modifier.size(ControlTarget)
+                    modifier = Modifier.size(ControlTarget).railButtonBacking(backing)
                         .testTag("today.action_rail.${action.tag}")
                         .semantics {
                             contentDescription = action.title
@@ -480,7 +467,7 @@ private fun RailActions(
                     interactionSource = interactions[index],
                 ) {
                     when (action.event) {
-                        TodayRailEvent.STRETCH -> RailGlyph(PlainstrideIcons.Stretch, halo, Modifier.size(21.dp))
+                        TodayRailEvent.STRETCH -> RailGlyph(PlainstrideIcons.Stretch, halo, Modifier.size(24.dp))
                         TodayRailEvent.PHOTO -> if (photo != null) {
                             Image(photo.asImageBitmap(), null, Modifier.size(30.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                         } else RailGlyph(Icons.Filled.PhotoCamera, halo, Modifier.size(24.dp))
@@ -501,39 +488,19 @@ private fun RailGlyph(icon: ImageVector, halo: Color, modifier: Modifier) {
     Icon(icon, contentDescription = null, modifier.mapGlyphHalo(icon, halo), tint = MaterialTheme.colorScheme.primary)
 }
 
-@Composable
-private fun RailScrim(contrast: Float, modifier: Modifier) {
-    // Today uses Google's light tiles in both appearance modes.
-    val neutral = Color.White
-    Box(
-        modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithCache {
-                val peak = .27f + contrast.coerceIn(0f, 1f) * .14f
-                val rtl = layoutDirection == LayoutDirection.Rtl
-                val glyphInset = RailTrailingInset + ControlTarget / 2
-                val glyphAxis = 1f - (RailScrimOutset + glyphInset).value / RailScrimWidth.value
-                val verticalShoulder = (28.dp.toPx() / size.height).coerceAtMost(.5f)
-                val horizontal = Brush.horizontalGradient(
-                    0f to neutral.copy(alpha = 0f),
-                    .20f to neutral.copy(alpha = peak * .53f),
-                    glyphAxis to neutral.copy(alpha = peak),
-                    .57f to neutral.copy(alpha = peak * .68f),
-                    .80f to neutral.copy(alpha = 0f),
-                    1f to neutral.copy(alpha = 0f),
-                    startX = if (rtl) size.width else 0f,
-                    endX = if (rtl) 0f else size.width,
-                )
-                val mask = Brush.verticalGradient(
-                    0f to Color.Transparent, verticalShoulder to Color.White,
-                    (1f - verticalShoulder) to Color.White, 1f to Color.Transparent,
-                    endY = size.height,
-                )
-                onDrawBehind {
-                    drawRect(horizontal)
-                    drawRect(mask, blendMode = BlendMode.DstIn)
-                }
-            },
+// Local backing follows each existing target, leaving map detail visible between tools.
+// Its feather ends inside the 48 dp target and never becomes a continuous rail stripe.
+private fun Modifier.railButtonBacking(neutral: Color): Modifier = drawWithCache {
+    val radius = RailBackingDiameter.toPx() / 2
+    val brush = Brush.radialGradient(
+        0f to neutral,
+        .62f to neutral,
+        .81f to neutral.copy(alpha = neutral.alpha * .48f),
+        1f to neutral.copy(alpha = 0f),
+        center = Offset(size.width / 2, size.height / 2),
+        radius = radius,
     )
+    onDrawBehind { drawCircle(brush, radius = radius) }
 }
 
 @Composable

@@ -57,7 +57,7 @@ object PlainstrideIcons {
             }
             path(
                 stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2.3f,
+                strokeLineWidth = 2.5f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             ) {
@@ -75,7 +75,7 @@ object PlainstrideIcons {
             }
             path(
                 stroke = SolidColor(Color.Black),
-                strokeLineWidth = 3.1f,
+                strokeLineWidth = 3.3f,
                 strokeLineCap = StrokeCap.Round,
             ) {
                 moveTo(9.1f, 8.8f)
