@@ -408,6 +408,12 @@ private struct LoopPlannerScreen: View {
                 .onChange(of: selectedIndex) { _, _ in
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
                 }
+                // Public source credit stays visible even when the summary needs to scroll.
+                if let attribution = selectedPublicAttribution {
+                    Text(attribution).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, OutboundSpacing.compact)
+                }
             }
             if (!session.mapFirstEnabled || !session.showingNearby) && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
                 moreRoutesButton
@@ -434,6 +440,12 @@ private struct LoopPlannerScreen: View {
             Text(String(localized: "route.planner.no_results", defaultValue: "No loops found from this start within ±10%. Move the start onto a nearby road or path, or change the distance or waypoint.")).font(.footnote).foregroundStyle(.secondary)
             Button(String(localized: "route.planner.choose_start", defaultValue: "Choose a start")) { openStartSearch() }
         }
+    }
+    private var selectedPublicAttribution: String? {
+        guard session.mapFirstEnabled, session.showingNearby,
+              session.candidates.indices.contains(selectedIndex) else { return nil }
+        let candidate = session.candidates[selectedIndex]
+        return candidate.provenance?.canonical == true && !candidate.attribution.isEmpty ? candidate.attribution : nil
     }
     private var comparisonSummaryHeight: CGFloat {
         let contentHeight = session.candidates.indices.contains(selectedIndex)
@@ -894,10 +906,6 @@ private struct LoopPlannerScreen: View {
                 metric(symbol: "mountain.2", label: String(localized: "route.planner.climbing", defaultValue: "Climbing"),
                        value: candidate.elevationGainM.map { session.units.elevationString(meters: $0) }
                            ?? String(localized: "route.planner.unknown_elevation", defaultValue: "Unavailable"))
-            }
-            if session.mapFirstEnabled && session.showingNearby, candidate.provenance?.canonical == true,
-               !candidate.attribution.isEmpty {
-                Text(candidate.attribution).font(.caption).foregroundStyle(.secondary)
             }
             if let association = candidate.provenance?.trailName, candidate.name != association {
                 Text(association).font(.caption).foregroundStyle(.secondary)

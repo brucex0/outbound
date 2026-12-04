@@ -61,8 +61,12 @@ struct UnifiedRouteSelectionHost: View {
                 }
                 guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
 #if DEBUG
-                // Process-only opt-in for device verification; never stored or compiled into Release.
+                // Verification opt-ins are never stored or compiled into Release.
                 mapFirstEnabled = mapFirstEnabled || ProcessInfo.processInfo.arguments.contains("-OutboundDebugMapFirstRouteFinder")
+#if OUTBOUND_MAP_FIRST_PHONE_PREVIEW
+                // Explicit signed Debug build opt-in also works after a manual phone launch.
+                mapFirstEnabled = true
+#endif
 #endif
                 mapFirstEnabled = mapFirstEnabled && [.running, .walking, .hiking].contains(activity)
                 if mapFirstEnabled {
