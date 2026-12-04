@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.heading
@@ -337,15 +338,10 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                             useAction()
                         },
                     )
-                    if (highlighted != null) Row(Modifier.fillMaxWidth().then(if (state.mapFirst) Modifier.weight(1f) else Modifier), verticalAlignment = Alignment.CenterVertically) {
-                        if (state.mapFirst) IconButton(onClick = { selectOffset(-1) }, enabled = !state.busy && !state.locating && !state.accepting && index > 0) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.planner_previous)) }
-                        // Dedicated arrow gutters leave the swipe and vertical scroll surfaces unobstructed.
-                        HorizontalPager(pagerState, verticalAlignment = if (state.mapFirst) BiasAlignment.Vertical(-0.5f) else Alignment.CenterVertically, modifier = Modifier.weight(1f).then(if (state.mapFirst) Modifier.fillMaxHeight() else Modifier.heightIn(max = summaryMaxHeight)), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
-                            state.candidates.getOrNull(page)?.let { candidate -> Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, state.mapFirst, showTitle = !state.mapFirst)
-                            } }
-                        }
-                        if (state.mapFirst) IconButton(onClick = { selectOffset(1) }, enabled = !state.busy && !state.locating && !state.accepting && index < state.candidates.lastIndex) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.planner_next)) }
+                    if (highlighted != null) HorizontalPager(pagerState, verticalAlignment = if (state.mapFirst) BiasAlignment.Vertical(-0.5f) else Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().then(if (state.mapFirst) Modifier.weight(1f).testTag("route.planner.candidates") else Modifier.heightIn(max = summaryMaxHeight)), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
+                        state.candidates.getOrNull(page)?.let { candidate -> Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, state.mapFirst, showTitle = !state.mapFirst)
+                        } }
                     }
                 }
             }

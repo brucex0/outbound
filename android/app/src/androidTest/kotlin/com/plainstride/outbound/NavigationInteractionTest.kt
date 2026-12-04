@@ -427,8 +427,16 @@ class NavigationInteractionTest {
             }
         } }
         shown("Initial route")
-        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(isEnabled() and hasContentDescription("Next route")).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Next route").performClick()
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("1 of 2")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Previous route").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Next route").assertDoesNotExist()
+        ui.onNodeWithTag("route.planner.candidates").performTouchInput { swipeLeft() }
+        shown("Fixture Public Trail")
+        ui.onNodeWithContentDescription("2 of 2").assertExists()
+        ui.onNodeWithTag("route.planner.candidates").performTouchInput { swipeRight() }
+        shown("Initial route")
+        ui.onNodeWithContentDescription("1 of 2").assertExists()
+        ui.onNodeWithTag("route.planner.candidates").performTouchInput { swipeLeft() }
         shown("Fixture Public Trail")
         Assert.assertNull(accepted)
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
