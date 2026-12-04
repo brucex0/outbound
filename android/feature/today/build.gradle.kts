@@ -15,6 +15,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     api(project(":core:model"))
     implementation(project(":core:analytics"))
     implementation(project(":core:music"))

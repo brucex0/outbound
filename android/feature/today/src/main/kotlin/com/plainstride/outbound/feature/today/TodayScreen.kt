@@ -714,6 +714,11 @@ fun TodayScreen(
         !showsRacePlanner && !showsCatalog && !choosingGoalMode && !needsGoalWeight && !editingGoal &&
         !capturingPhoto && !photoPreviewVisible
     val suggestion = state.primarySuggestion
+    val companionEligible = activityChoice.isCompanionEligible(
+        suggestion?.modality,
+        plannedPreselectionAllowed = state.scheduledRestDay || state.restRecommended ||
+            (suggestion == null && state.completedPlannedWorkoutToday == null && confirmedNoPlan),
+    )
     val completionDecision = dailyRecommendation?.takeIf { it.isCurrent(zone = planning?.calendar?.zone() ?: java.time.ZoneOffset.UTC) }
         ?.decision?.reasons?.contains("planned_workout_completed_today") == true
     var plannedCalorieEstimate by remember(accountKey, suggestion?.id, suggestion?.targetCalories) { mutableStateOf<PlannedCalorieEstimate?>(null) }
@@ -964,7 +969,7 @@ fun TodayScreen(
                     LocationEnableChip(onClick = onRequestLocationAccess)
                 }
             }
-            if (companionType != null && !activityChoice.isCompanionEligible(suggestion)) {
+            if (companionType != null && !companionEligible) {
                 companionType = null
                 Toast.makeText(context, context.getString(R.string.today_companion_cleared_message), Toast.LENGTH_SHORT).show()
             }
@@ -978,6 +983,7 @@ fun TodayScreen(
                 voiceGuideEnabled = voiceGuideEnabled,
                 aiCoachEnabled = aiCoachEnabled,
                 companionType = companionType,
+                companionEligible = companionEligible,
                 onActivityChoice = {
                     if (it != activityChoice) cancelPendingGoalRequest()
                     if (it == TodayActivityChoice.PLANNED && activePlan == null) {
@@ -1685,6 +1691,7 @@ private fun ActivityLaunchDock(
     voiceGuideEnabled: Boolean,
     aiCoachEnabled: Boolean,
     companionType: com.plainstride.outbound.core.model.activity.ActivityCompanionType?,
+    companionEligible: Boolean,
     onActivityChoice: (TodayActivityChoice) -> Unit,
     autoStopAtGoal: Boolean,
     pauseAtGoalAvailable: Boolean,
@@ -1772,7 +1779,7 @@ private fun ActivityLaunchDock(
                                         onAutoStopAtGoalChanged(!autoStopAtGoal)
                                     })
                                 }
-                                if (activityChoice.isCompanionEligible(suggestion)) {
+                                if (companionEligible) {
                                     TodaySelectionMenuItem(stringResource(R.string.today_companion_dog_title), companionType != null, toggle = true, onClick = {
                                         settingsExpanded = false
                                         onCompanionChanged(companionType == null)
@@ -1909,11 +1916,6 @@ private fun TodaySelectionMenuItem(label: String, selected: Boolean, toggle: Boo
     )
 }
 
-private fun TodayActivityChoice.isCompanionEligible(suggestion: ActivitySuggestion?): Boolean = when (this) {
-    TodayActivityChoice.PLANNED -> suggestion?.modality in setOf(Modality.run, Modality.walk, Modality.bike)
-    else -> com.plainstride.outbound.core.model.activity.ActivityCompanionType.isEligibleFor(toActivityType())
-}
-
 private fun TodayActivityChoice.icon(): ImageVector = when (this) {
     TodayActivityChoice.PLANNED -> PlainstrideIcons.Plan
     TodayActivityChoice.RUN -> Icons.Default.DirectionsRun
@@ -1930,8 +1932,8 @@ private fun TodayActivityChoice.catalogSportNames(): Set<String> = when (this) {
     TodayActivityChoice.BIKE -> setOf("bike", "biking", "cycle", "cycling")
 }
 
-private fun TodayActivityChoice.toActivityType(): com.plainstride.outbound.core.model.activity.ActivityType = when (this) {
-    // PLANNED resolves through the plan; the companion control is never shown for it.
+internal fun TodayActivityChoice.toActivityType(): com.plainstride.outbound.core.model.activity.ActivityType = when (this) {
+    // PLANNED resolves its actual sport through the plan before launch.
     TodayActivityChoice.PLANNED, TodayActivityChoice.RUN -> com.plainstride.outbound.core.model.activity.ActivityType.running
     TodayActivityChoice.WALK -> com.plainstride.outbound.core.model.activity.ActivityType.walking
     TodayActivityChoice.HIKE -> com.plainstride.outbound.core.model.activity.ActivityType.hiking
