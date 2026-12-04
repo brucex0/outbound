@@ -1,15 +1,16 @@
 import XCTest
 
 final class MapFirstRoutesUITests: XCTestCase {
+    private let dismissedTips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+        .flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor func testNearbyGenerateReturnAndUsePreserveWorkout() throws {
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true)
         defer { fixture.stop() }
-        let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
         let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "map-first-ui-" + UUID().uuidString,
             "-OutboundAPIBaseURL", try fixture.start(), "-measurement_unit_system_v1", "metric",
-            "-theme_discovery_tip_dismissed_v1", "YES"] + tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] })
+            "-theme_discovery_tip_dismissed_v1", "YES"] + dismissedTips)
         XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
         selectLaunchMode("time", in: app)
         let originalGoal = app.buttons["activity.goal.edit"].label
@@ -157,7 +158,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         capture(app, "Route keyboard dismissed by downward card scrolling")
         startInput.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        app.keyboards.buttons["Search"].tap()
+        submitStartSearch(in: app)
         XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 5), "Keyboard Search retains the existing place-picker submission")
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         app.navigationBars["Start"].buttons["Close"].tap()
@@ -165,6 +166,84 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
         XCTAssertEqual(route.value as? String, "Loop 1", "Browsing Nearby and Close preserve the existing attachment")
+    }
+
+    @MainActor func testAttachedSingleRouteEmptyStartKeyboardDismissesFromSheet() throws {
+        let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundUITestPlannerCacheAccount", "attached-keyboard-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start(), "-measurement_unit_system_v1", "metric",
+            "-appearance_mode_v1", "dark", "-theme_discovery_tip_dismissed_v1", "YES"] + dismissedTips)
+        XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
+        selectLaunchMode("time", in: app)
+        let originalGoal = app.buttons["activity.goal.edit"].label
+        let route = app.buttons["Route"]
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        route.tap()
+        XCTAssertTrue(app.staticTexts["Synthetic riverside trail"].waitForExistence(timeout: 20))
+        app.buttons["loop.generate"].tap()
+        XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 20))
+        app.buttons["loop.use_route"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        route.tap()
+        XCTAssertTrue(app.staticTexts["1 of 1"].waitForExistence(timeout: 10), "Test must use the sole restored attachment before Nearby")
+        let requests = fixture.bodies("POST /routes/generate").count
+        let start = app.textFields["loop.start"]
+        let emptyDraft = start.value as? String // Native accessibility exposes the placeholder for an empty draft.
+        func focus(_ name: String) {
+            start.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name; image.lifetime = .keepAlways; add(image)
+        }
+        func assertDismissed() {
+            expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
+            waitForExpectations(timeout: 5)
+            XCTAssertEqual(start.value as? String, emptyDraft)
+            XCTAssertTrue(app.staticTexts["1 of 1"].exists)
+        }
+        func sheetPoint(_ distanceAboveKeyboard: CGFloat, x: CGFloat? = nil) -> XCUICoordinate {
+            // The summary's accessibility frame can extend through the keyboard
+            // during avoidance. Target the visible sheet above the native keys.
+            let keyboard = app.keyboards.firstMatch.frame
+            let screen = app.frame
+            XCTAssertGreaterThan(keyboard.height, 100)
+            return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                dx: (x ?? screen.midX) - screen.minX,
+                dy: keyboard.minY - screen.minY - distanceAboveKeyboard
+            ))
+        }
+        focus("Attached single route empty Start with native keyboard")
+        sheetPoint(35).tap()
+        assertDismissed()
+        focus("Attached single route before short downward summary swipe")
+        let summaryPoint = sheetPoint(55)
+        summaryPoint.press(forDuration: 0.05, thenDragTo: summaryPoint.withOffset(CGVector(dx: 0, dy: 50)))
+        assertDismissed()
+        focus("Attached single route before inactive header tap")
+        sheetPoint(77, x: app.staticTexts["1 of 1"].frame.midX).tap()
+        assertDismissed()
+        focus("Attached single route before inactive header swipe")
+        let header = sheetPoint(77, x: app.staticTexts["1 of 1"].frame.midX)
+        header.press(forDuration: 0.05, thenDragTo: header.withOffset(CGVector(dx: 0, dy: 50)))
+        assertDismissed()
+        focus("Attached single route before map dismissal")
+        app.descendants(matching: .any)["loop.map"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.3)).tap()
+        assertDismissed()
+        focus("Attached single route before native Search submit")
+        submitStartSearch(in: app)
+        XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.navigationBars["Start"].buttons["Close"].tap()
+        XCTAssertEqual(fixture.bodies("POST /routes/generate").count, requests, "Dismissal and empty Search must not generate")
+        app.buttons["loop.close"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
+        XCTAssertEqual(route.value as? String, "Loop 1")
+        capture(app, "Attached route and workout goal preserved after keyboard dismissal")
     }
 
     @MainActor private func chooseRadius(_ radius: String, in app: XCUIApplication) {
@@ -175,6 +254,14 @@ final class MapFirstRoutesUITests: XCTestCase {
         let choice = app.buttons[radius]
         XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
         choice.tap()
+    }
+
+    @MainActor private func submitStartSearch(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        let search = keyboard.buttons["Search"]
+        let submit = search.exists ? search : keyboard.buttons["Go"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5), keyboard.debugDescription)
+        submit.tap()
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {

@@ -303,6 +303,7 @@ private struct LoopPlannerScreen: View {
                       ? String(localized: "route.planner.search_start", defaultValue: "Search for a start")
                       : session.startLabel, text: $startQuery)
                 .textFieldStyle(.plain).focused($startSearchFocused).autocorrectionDisabled()
+                .keyboardType(session.mapFirstEnabled ? .webSearch : .default)
                 .frame(minHeight: 44).contentShape(Rectangle())
                 .submitLabel(.search).onSubmit { openStartSearch() }
                 .onChange(of: startQuery) { _, value in
@@ -403,7 +404,7 @@ private struct LoopPlannerScreen: View {
         .padding(.leading, session.mapFirstEnabled ? OutboundSpacing.standard : OutboundSpacing.compact)
         .padding(.trailing, session.mapFirstEnabled ? OutboundSpacing.screen : OutboundSpacing.compact)
         .padding(.bottom, 4)
-        .frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial)
+        .frame(maxWidth: .infinity, alignment: .leading).background { keyboardDismissalBackground.background(.regularMaterial) }
     }
     private func openStartSearch() {
         session.cancelChoosingPoint()
@@ -454,27 +455,22 @@ private struct LoopPlannerScreen: View {
                         .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
                         .frame(height: comparisonSummaryHeight)
                 } else {
-                    TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
-                        ForEach(Array(session.candidates.enumerated()).filter {
-                            !session.mapFirstEnabled || !session.busy || $0.offset == selectedIndex
-                        }, id: \.element.id) { index, candidate in
-                            ScrollView(.vertical) {
-                                candidateSummary(candidate, number: index + 1)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                        if abs((summaryHeights[candidate.id] ?? 0) - height) > 0.5 {
-                                            summaryHeights[candidate.id] = height
-                                        }
-                                    }
-                            }.scrollIndicators(.hidden)
-                                .scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
-                                .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
-                                .tag(index)
-                                .accessibilityIdentifier("loop.candidate.\(index)")
+                    if session.mapFirstEnabled, session.candidates.count == 1, let candidate = session.candidates.first {
+                        // A sole restored attachment has nothing to page. Avoid
+                        // a page recognizer competing with its short vertical scroll.
+                        candidatePage(candidate, index: 0)
+                            .frame(height: comparisonSummaryHeight)
+                    } else {
+                        TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
+                            ForEach(Array(session.candidates.enumerated()).filter {
+                                !session.mapFirstEnabled || !session.busy || $0.offset == selectedIndex
+                            }, id: \.element.id) { index, candidate in
+                                candidatePage(candidate, index: index).tag(index)
+                            }
+                        }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
+                        .onChange(of: selectedIndex) { _, _ in
+                            Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
                         }
-                    }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
-                    .onChange(of: selectedIndex) { _, _ in
-                        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
                     }
                 }
 
@@ -482,8 +478,40 @@ private struct LoopPlannerScreen: View {
             if !session.mapFirstEnabled && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
                 moreRoutesButton
             }
-        }.padding(.horizontal, OutboundSpacing.compact).padding(.top, 4).background(.regularMaterial)
+        }.padding(.horizontal, OutboundSpacing.compact).padding(.top, 4)
+            .background { keyboardDismissalBackground.background(.regularMaterial) }
+    }
+    private func candidatePage(_ candidate: LoopPlanningCandidate, index: Int) -> some View {
+        ScrollView(.vertical) {
+            candidateSummary(candidate, number: index + 1)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if abs((summaryHeights[candidate.id] ?? 0) - height) > 0.5 {
+                        summaryHeights[candidate.id] = height
+                    }
+                }
+                .frame(minHeight: session.mapFirstEnabled ? comparisonSummaryHeight : nil, alignment: .top)
+                .contentShape(Rectangle())
+                .simultaneousGesture(dismissSearchKeyboardOnTap)
+        }.scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
+            .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
             .simultaneousGesture(dismissSearchKeyboardOnDrag)
+            .accessibilityIdentifier("loop.candidate.\(index)")
+    }
+    private var keyboardDismissalBackground: some View {
+        // Only the surface behind controls owns these gestures. Buttons,
+        // fields and horizontal paging retain their own hit testing.
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(dismissSearchKeyboardOnTap)
+            .simultaneousGesture(dismissSearchKeyboardOnDrag)
+            .allowsHitTesting(session.mapFirstEnabled && startSearchFocused)
+    }
+    private var dismissSearchKeyboardOnTap: some Gesture {
+        TapGesture().onEnded {
+            if session.mapFirstEnabled && startSearchFocused { startSearchFocused = false }
+        }
     }
     private var dismissSearchKeyboardOnDrag: some Gesture {
         // Native interactive dismissal can snap back when the panel is shorter
@@ -539,6 +567,9 @@ private struct LoopPlannerScreen: View {
                 .disabled(selectedIndex == 0 || (session.mapFirstEnabled && session.busy))
             Text(String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), max(1, selectedIndex + 1), max(1, session.candidates.count)))
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+                .contentShape(Rectangle())
+                .simultaneousGesture(dismissSearchKeyboardOnTap)
+                .simultaneousGesture(dismissSearchKeyboardOnDrag)
             Button { selectCandidate(1) } label: { Image(systemName: "chevron.right").outboundTapTarget() }
                 .accessibilityLabel(String(localized: "route.planner.next", defaultValue: "Next route"))
                 .disabled(selectedIndex >= session.candidates.count - 1 || (session.mapFirstEnabled && session.busy))
