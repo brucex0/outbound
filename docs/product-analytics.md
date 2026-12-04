@@ -632,6 +632,11 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 
 - Android process-owned Today route setup emits `feature_exposed(feature=today_route_session,result=started_empty)` when its signed-in account/session owner starts, including account changes. Configuration recreation does not emit another owner-start event. Existing explicit attachment, direction, removal, planner location and generation events remain. No route/account identifiers, coordinates, queries, exact targets or saved snapshot data are included.
 
+### Map-first route finder
+
+- The route finder and existing planner events record bounded layout and Nearby/generation outcomes. Route names, IDs, coordinates, geometry, exact distances, and waypoint details stay out of telemetry.
+- Admin telemetry adds `map_first_route_finder_control_update` with success/failure. The audited feature-control transaction records the authoritative change.
+
 ### Active-run voice messages
 
 - iOS `live_voice_message` uses categorical `result` (`sent|failed|played|acknowledged|leader_changed`), `selection_type` (`private|broadcast`) and `source_type` (`inline`). Android emits the same event/categories through its typed analytics boundary.

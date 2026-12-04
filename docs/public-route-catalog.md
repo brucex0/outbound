@@ -2,6 +2,8 @@
 
 Today → Find a route → Nearby → Public routes lists whole established mapped routes around the current Nearby location for running, walking, and hiking. A route shows its mapped length and source. Opening a preview and going back leave the current attachment alone. **Use** attaches the previewed geometry through the existing route-selection path and preserves the workout target. Cycling and route-name search keep their existing behavior.
 
+With the independent [Map-first route finder](route-planning.md#map-first-route-finder) enabled, eligible whole public routes appear directly alongside saved and community routes on the Nearby map and swipeable card. The Public routes capability still controls catalog discovery. Existing routes stay in Nearby when Generate opens its own results.
+
 ## Source investigation
 
 The Nov 26–28 hybrid routing investigation evaluated public datasets, route APIs and web harvests. Waymarked Trails was the strongest reusable established-route service in that comparison. Its geographic listing and full-detail API work over OpenStreetMap route relations, and its backend can be self-hosted. The earlier replay found usable Sammamish River Trail geometry. The hosted service has a separate usage policy. See the retained provider setup and evidence. [Route planning](route-planning.md#regional-topology-import-and-container-setup) · [Waymarked Trails API](https://github.com/waymarkedtrails/waymarkedtrails-api)
