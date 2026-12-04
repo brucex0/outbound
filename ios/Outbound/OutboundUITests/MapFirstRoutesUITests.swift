@@ -19,6 +19,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         route.tap()
         let title = app.staticTexts["Synthetic riverside trail"]
         XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
+        assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
         XCTAssertEqual(app.staticTexts["loop.position"].label, "1 of 10", "Compact visible ordinal keeps its localized spoken position")
         XCTAssertFalse(app.buttons["More routes"].exists)
@@ -28,13 +29,19 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertLessThanOrEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "loop.nearby_marker.")).count, 8)
         capture(app, "Selected whole Nearby route with quiet capped markers")
         let stableBoundary = app.textFields["loop.start"].frame.minY
-        app.scrollViews["loop.candidate.0"].swipeLeft()
-        XCTAssertTrue(app.staticTexts["Synthetic alternative 1"].waitForExistence(timeout: 5))
+        let searchBeforeSwipe = app.textFields["loop.start"].frame
+        let pager = app.scrollViews["loop.cards"]
+        let headerY = (title.frame.midY - pager.frame.minY) / pager.frame.height
+        pager.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: headerY))
+            .press(forDuration: 0.05, thenDragTo: pager.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: headerY)))
+        assertSettledCard(in: app, position: "2 of 10", title: "Synthetic alternative 1")
+        XCTAssertEqual(app.textFields["loop.start"].frame, searchBeforeSwipe, "The pinned search row must not page with the card")
+        XCTAssertEqual(app.buttons.matching(identifier: "loop.use_route").count, 1, "Only the settled card exposes an actionable Use")
         XCTAssertEqual(app.staticTexts["loop.position"].label, "2 of 10")
         XCTAssertEqual(app.textFields["loop.start"].frame.minY, stableBoundary, accuracy: 2, "Extra start-offset detail must stay inside the stable card")
         capture(app, "Selected alternate whole route refocused")
         app.scrollViews["loop.candidate.1"].swipeRight()
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         XCTAssertEqual(app.staticTexts["loop.position"].label, "1 of 10")
         XCTAssertFalse(app.buttons["route.public.entry"].exists)
         XCTAssertTrue(app.staticTexts["Synthetic public map source"].exists)
@@ -135,13 +142,14 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["loop.nearby"].exists)
         app.buttons["loop.nearby"].tap()
         XCTAssertTrue(title.waitForExistence(timeout: 10), "Reopening an attached generated route must still discover actual Nearby routes")
+        let reopenedPosition = app.staticTexts["loop.position"]
+        XCTAssertTrue(reopenedPosition.waitForExistence(timeout: 5))
+        let reopenedTotal = try XCTUnwrap(reopenedPosition.label.split(separator: " ").last)
         capture(app, "Nearby discovery after reopening generated attachment")
         app.scrollViews["loop.candidate.0"].swipeLeft()
-        let secondPosition = NSPredicate(format: "label BEGINSWITH %@", "2 of ")
-        expectation(for: secondPosition, evaluatedWith: app.staticTexts["loop.position"])
-        waitForExpectations(timeout: 5)
+        assertSettledCard(in: app, position: "2 of \(reopenedTotal)")
         app.scrollViews["loop.candidate.1"].swipeRight()
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        assertSettledCard(in: app, position: "1 of \(reopenedTotal)", title: "Synthetic riverside trail")
         app.buttons["loop.options"].tap()
         let reopenedRadius = app.buttons["loop.nearby_radius"]
         XCTAssertTrue(reopenedRadius.waitForExistence(timeout: 5))
@@ -256,6 +264,22 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
         XCTAssertEqual(route.value as? String, "Loop 1")
         capture(app, "Attached route and workout goal preserved after keyboard dismissal")
+    }
+
+    @MainActor private func assertSettledCard(in app: XCUIApplication, position: String, title: String? = nil,
+                                            file: StaticString = #filePath, line: UInt = #line) {
+        let ordinal = app.staticTexts["loop.position"]
+        let ready = NSPredicate(format: "exists == true AND label == %@", position)
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: ordinal)], timeout: 10) == .completed,
+                      "The visible card must finish native paging", file: file, line: line)
+        let use = app.buttons["loop.use_route"]
+        let enabled = NSPredicate(format: "exists == true AND enabled == true AND hittable == true")
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: enabled, object: use)], timeout: 5) == .completed,
+                      "Only the settled card becomes usable", file: file, line: line)
+        XCTAssertEqual(app.buttons.matching(identifier: "loop.use_route").count, 1, file: file, line: line)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "loop.position").count, 1, file: file, line: line)
+        if let title { XCTAssertEqual(app.staticTexts["loop.card_title"].label, title, file: file, line: line) }
+        XCTAssertTrue(app.staticTexts["loop.card_title"].isHittable, file: file, line: line)
     }
 
     @MainActor private func chooseRadius(_ radius: String, in app: XCUIApplication) {

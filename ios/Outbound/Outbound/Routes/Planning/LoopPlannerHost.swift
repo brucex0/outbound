@@ -77,6 +77,12 @@ private struct LoopPlannerScreen: View {
     @State private var nearbyCamera: MapCameraPosition?
     @State private var nearbySelectedIndex = 0
     @State private var nearbySnapshotRevision: UUID?
+    @ScaledMetric(relativeTo: .title3) private var cardHeaderHeight: CGFloat = 48
+    @State private var cardPagingPhase: ScrollPhase = .idle
+    @State private var cardScrollTargetID: String?
+    @State private var alignedCardDeck: [LoopPlanningCardIdentity] = []
+    @State private var alignedCardID: String?
+    @State private var settledCardID: String?
     @State private var summaryHeights: [String: CGFloat] = [:]
     @State private var shapeDraft = "loop"
     private var selectedIndex: Int {
@@ -453,9 +459,10 @@ private struct LoopPlannerScreen: View {
                 comparisonStatus
             }
             if !choosingMapStart && (session.mapFirstEnabled || !session.candidates.isEmpty) {
-                if session.mapFirstEnabled {
-                    mapFirstComparisonHeader
-                } else {
+                if session.mapFirstEnabled && session.candidates.isEmpty {
+                    HStack { if !session.showingNearby { moreRoutesButton }; Spacer(minLength: 0); highlightedUseButton }
+                        .frame(height: cardHeaderHeight)
+                } else if !session.mapFirstEnabled {
                     ViewThatFits(in: .horizontal) {
                         HStack {
                             moreRoutesButton.fixedSize()
@@ -470,7 +477,8 @@ private struct LoopPlannerScreen: View {
                         }
                     }
                 }
-                comparisonPages
+                if session.mapFirstEnabled && !session.candidates.isEmpty { mapFirstComparisonPages }
+                else { comparisonPages }
 
             }
             if !session.mapFirstEnabled && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
@@ -487,51 +495,122 @@ private struct LoopPlannerScreen: View {
                 .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
                 .frame(height: comparisonSummaryHeight)
         } else {
-            if session.mapFirstEnabled, session.candidates.count == 1, let candidate = session.candidates.first {
-                // A sole restored attachment has nothing to page. Avoid
-                // a page recognizer competing with its short vertical scroll.
-                candidatePage(candidate, index: 0)
-                    .frame(height: comparisonSummaryHeight)
-            } else {
-                TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
-                    ForEach(Array(session.candidates.enumerated()).filter {
-                        !session.mapFirstEnabled || !session.busy || $0.offset == selectedIndex
-                    }, id: \.element.id) { index, candidate in
-                        candidatePage(candidate, index: index).tag(index)
-                    }
-                }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
-                .onChange(of: selectedIndex) { _, _ in
-                    Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
+            TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
+                ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
+                    candidatePage(candidate, index: index).tag(index)
                 }
+            }.tabViewStyle(.page(indexDisplayMode: .never)).frame(height: comparisonSummaryHeight)
+            .onChange(of: selectedIndex) { _, _ in
+                Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
             }
         }
     }
-    private var comparisonOrdinal: String {
-        String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), max(1, selectedIndex + 1), max(1, session.candidates.count))
+
+    private var cardDeckIdentity: [LoopPlanningCardIdentity] { session.candidates.map(LoopPlanningCardIdentity.init) }
+    private var mapFirstCardHeight: CGFloat { comparisonSummaryHeight + cardHeaderHeight }
+    private var mapFirstComparisonPages: some View {
+        let deck = cardDeckIdentity
+        return ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
+                    VStack(spacing: 0) {
+                        mapFirstComparisonHeader(candidate, index: index, deck: deck)
+                            .frame(height: cardHeaderHeight)
+                        candidatePage(candidate, index: index)
+                            .environment(\.isScrollEnabled, true)
+                            .frame(maxHeight: .infinity)
+                    }
+                    .containerRelativeFrame(.horizontal)
+                    .frame(height: mapFirstCardHeight)
+                    .id(candidate.id)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityHidden(!isSettledCard(candidate, index: index, deck: deck))
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        // Verify the actual page frame, independent of RTL content offsets.
+                        abs(geometry.frame(in: .named("loop.cards.viewport")).minX) < 0.5
+                    } action: { aligned in
+                        guard deck == cardDeckIdentity else { return }
+                        if aligned { alignedCardDeck = deck; alignedCardID = candidate.id; settleCard(candidate.id, deck: deck) }
+                        else if alignedCardID == candidate.id { alignedCardID = nil }
+                    }
+                }
+            }.scrollTargetLayout()
+        }
+        .coordinateSpace(name: "loop.cards.viewport")
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $cardScrollTargetID)
+        .scrollIndicators(.hidden)
+        .scrollDisabled(session.busy || session.locating || session.nearbyLoading)
+        .onScrollPhaseChange { _, phase in
+            guard deck == cardDeckIdentity else { return }
+            cardPagingPhase = phase
+            if phase == .idle, let alignedCardID { settleCard(alignedCardID, deck: deck) }
+        }
+        .onChange(of: cardScrollTargetID) { _, target in
+            if let target { settleCard(target, deck: deck) }
+        }
+        .onChange(of: selectedIndex) { _, index in
+            guard session.candidates.indices.contains(index) else { return }
+            let id = session.candidates[index].id
+            if cardScrollTargetID != id { settledCardID = nil; cardScrollTargetID = id }
+        }
+        .onAppear {
+            cardPagingPhase = .idle; settledCardID = nil
+            cardScrollTargetID = session.candidates.indices.contains(selectedIndex) ? session.candidates[selectedIndex].id : session.candidates.first?.id
+            if let cardScrollTargetID { settleCard(cardScrollTargetID, deck: deck) }
+        }
+        .frame(height: mapFirstCardHeight)
+        .id(deck)
+        .accessibilityIdentifier("loop.cards")
     }
-    private var compactComparisonPosition: some View {
-        Text(String(format: String(localized: "route.planner.position_compact", defaultValue: "%d/%d"), max(1, selectedIndex + 1), max(1, session.candidates.count)))
-            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
-            .accessibilityLabel(comparisonOrdinal)
-            .accessibilityIdentifier("loop.position")
-            .contentShape(Rectangle())
-            .simultaneousGesture(dismissSearchKeyboardOnTap)
-            .simultaneousGesture(dismissSearchKeyboardOnDrag)
+    private func settleCard(_ id: String, deck: [LoopPlanningCardIdentity]) {
+        guard cardPagingPhase == .idle, alignedCardDeck == deck, alignedCardID == id, cardScrollTargetID == id,
+              deck == cardDeckIdentity, let index = session.candidates.firstIndex(where: { $0.id == id }) else { return }
+        settledCardID = id
+        guard index != selectedIndex else { return }
+        selectedIndex = index
+        if isNearbyMap && session.resultsCurrent && !session.locating && !session.nearbyLoading { fitCandidates() }
+        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
     }
-    private var mapFirstComparisonHeader: some View {
-        HStack(spacing: OutboundSpacing.compact) {
-            if session.candidates.indices.contains(selectedIndex) {
-                Text(candidateTitle(session.candidates[selectedIndex], number: selectedIndex + 1))
-                    .font(.title3.weight(.semibold)).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                compactComparisonPosition
+    private func isSettledCard(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> Bool {
+        alignedCardDeck == deck && settledLoopPlanningCard(index: index, candidateID: candidate.id, selectedIndex: selectedIndex,
+            idle: cardPagingPhase == .idle, targetID: cardScrollTargetID, alignedID: alignedCardID, settledID: settledCardID,
+            renderedDeck: deck, currentDeck: cardDeckIdentity)
+    }
+    private func mapFirstComparisonHeader(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
+        let settled = isSettledCard(candidate, index: index, deck: deck)
+        return HStack(spacing: OutboundSpacing.compact) {
+            Text(candidateTitle(candidate, number: index + 1))
+                .font(.title3.weight(.semibold)).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(settled ? "loop.card_title" : "loop.card_title.inactive.\(index)")
+                .accessibilityHidden(!settled)
+            Text(String(format: String(localized: "route.planner.position_compact", defaultValue: "%d/%d"), index + 1, deck.count))
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+                .accessibilityLabel(String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), index + 1, deck.count))
+                // Native lazy paging can retain inactive accessibility descendants.
+                // Reserve shared identifiers for the physically settled page.
+                .accessibilityIdentifier(settled ? "loop.position" : "loop.position.inactive.\(index)")
+                .accessibilityHidden(!settled)
+                .contentShape(Rectangle())
+                .simultaneousGesture(dismissSearchKeyboardOnTap)
+                .simultaneousGesture(dismissSearchKeyboardOnDrag)
+            if session.nearbyFailed && !session.resultsCurrent && !session.busy {
+                Button(String(localized: "Retry")) {
+                    guard isSettledCard(candidate, index: index, deck: deck) else { return }
+                    session.loadNearby()
+                }.buttonStyle(OutboundButtonStyle(.primary))
+                    .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
+                    .disabled(!isSettledCard(candidate, index: index, deck: deck) || session.nearbyLoading || session.busy || session.locating)
+                    .accessibilityIdentifier(settled ? "loop.retry_nearby" : "loop.retry_nearby.inactive.\(index)")
+                    .accessibilityHidden(!settled)
             } else {
-                if !session.showingNearby { moreRoutesButton }
-                Spacer(minLength: 0)
+                useButton(candidate, mayUse: { isSettledCard(candidate, index: index, deck: deck) })
+                    .accessibilityIdentifier(settled ? "loop.use_route" : "loop.use_route.inactive.\(index)")
+                    .accessibilityHidden(!settled)
             }
-            highlightedUseButton.fixedSize()
         }
     }
     private func candidatePage(_ candidate: LoopPlanningCandidate, index: Int) -> some View {
@@ -1168,12 +1247,7 @@ private struct LoopPlannerScreen: View {
         }.font(.body).padding(.vertical, OutboundSpacing.compact)
     }
     @ViewBuilder private var highlightedUseButton: some View {
-        if session.mapFirstEnabled && session.nearbyFailed && !session.resultsCurrent && !session.candidates.isEmpty && !session.busy {
-            Button(String(localized: "Retry")) { session.loadNearby() }
-                .buttonStyle(OutboundButtonStyle(.primary))
-                .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
-                .disabled(session.nearbyLoading || session.busy || session.locating).accessibilityIdentifier("loop.retry_nearby")
-        } else if session.candidates.indices.contains(selectedIndex) {
+        if session.candidates.indices.contains(selectedIndex) {
             useButton(session.candidates[selectedIndex])
                 .accessibilityIdentifier("loop.use_route")
         } else if session.mapFirstEnabled {
@@ -1185,14 +1259,15 @@ private struct LoopPlannerScreen: View {
                 .hidden().disabled(true).accessibilityHidden(true)
         }
     }
-    private func useButton(_ candidate: LoopPlanningCandidate) -> some View {
+    private func useButton(_ candidate: LoopPlanningCandidate, mayUse: (() -> Bool)? = nil) -> some View {
         Button(String(localized: "route.planner.use_short", defaultValue: "Use")) {
+            guard mayUse?() ?? true else { return }
             use(candidate)
         }
         .buttonStyle(OutboundButtonStyle(.primary))
         .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
         .frame(minHeight: 44)
-        .disabled(!session.canUse(candidate))
+        .disabled(!session.canUse(candidate) || !(mayUse?() ?? true))
         .accessibilityLabel(String(localized: "route.detail.action.use_route", defaultValue: "Use route"))
     }
     private func candidateTitle(_ candidate: LoopPlanningCandidate, number: Int) -> String {
@@ -1200,9 +1275,11 @@ private struct LoopPlannerScreen: View {
     }
     private func use(_ candidate: LoopPlanningCandidate) {
         guard session.canUse(candidate),
-              let index = session.candidates.firstIndex(where: { $0.id == candidate.id }) else { return }
+              let index = session.candidates.firstIndex(where: { $0.id == candidate.id }),
+              !session.mapFirstEnabled || isSettledCard(candidate, index: index, deck: cardDeckIdentity),
+              session.candidates[index].points == candidate.points else { return }
         startSearchFocused = false; placeSearchFocused = false
-        let accepted = onUse(candidate, index + 1)
+        let accepted = onUse(session.candidates[index], index + 1)
         Task { await analytics?.track(.init(.featureExposed, properties: [
             .feature: .string("loop_planner_use"), .entrySource: .string("map"),
             .result: .string(accepted ? "success" : "failure")])) }
@@ -1226,8 +1303,10 @@ private struct LoopPlannerScreen: View {
     }
     private func selectMapCandidate(_ index: Int) {
         guard !(session.mapFirstEnabled && session.busy), session.candidates.indices.contains(index), index != selectedIndex else { return }
-        selectedIndex = index
-        if isNearbyMap && session.resultsCurrent && !session.locating && !session.nearbyLoading { fitCandidates() }
+        if session.mapFirstEnabled {
+            settledCardID = nil
+            withAnimation { cardScrollTargetID = session.candidates[index].id }
+        } else { selectedIndex = index }
     }
     private func nearestCandidate(_ point: CLLocationCoordinate2D) -> LoopPlanningCandidate? {
         guard !isNearbyMap else { return nil } // Only visible alternate markers select Nearby routes.

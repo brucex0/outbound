@@ -5,6 +5,26 @@ import Testing
 @MainActor struct LoopPlanningSessionTests {
     private let origin = LoopPlanningCoordinate(latitude: 47.6101, longitude: -122.2015)
 
+    @Test func wholeCardActionsRequireIdleAlignedCurrentDeck() {
+        let first = LoopPlanningCardIdentity(id: "first", points: [origin])
+        let second = LoopPlanningCardIdentity(id: "second", points: [.init(latitude: 48, longitude: -122)])
+        let deck = [first, second]
+        func allowed(_ index: Int = 0, selected: Int = 0, idle: Bool = true, target: String? = "first",
+                     aligned: String? = "first", settled: String? = "first", current: [LoopPlanningCardIdentity]? = nil) -> Bool {
+            settledLoopPlanningCard(index: index, candidateID: deck[index].id, selectedIndex: selected,
+                idle: idle, targetID: target, alignedID: aligned, settledID: settled, renderedDeck: deck, currentDeck: current ?? deck)
+        }
+        #expect(allowed())
+        #expect(!allowed(idle: false))
+        #expect(!allowed(target: "second")) // A programmatic target is not proof of settlement.
+        #expect(!allowed(aligned: nil))
+        #expect(!allowed(settled: "second"))
+        #expect(!allowed(current: Array(deck.reversed())))
+        #expect(!allowed(current: [.init(id: "first", points: []), second])) // Same ID, replacement geometry.
+        #expect(!allowed(1, selected: 0, target: "second", aligned: "second", settled: "second"))
+        #expect(allowed(1, selected: 1, target: "second", aligned: "second", settled: "second"))
+        #expect(allowed()) // Interrupted paging may settle back on the original card.
+    }
     @Test func mapFirstStartsNearbyAndGenerationHasIndependentSources() async throws {
         let repository = Repository(), session = makeSession(repository, Location())
         session.enableMapFirst(); session.setStart(origin)

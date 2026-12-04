@@ -303,3 +303,17 @@ nonisolated enum LoopPlanningRanking {
         return selected.map(\.0)
     }
 }
+
+/// Geometry identity prevents an old page callback from selecting a replacement deck.
+nonisolated struct LoopPlanningCardIdentity: Hashable {
+    let id: String
+    let points: [LoopPlanningCoordinate]
+    init(id: String, points: [LoopPlanningCoordinate]) { self.id = id; self.points = points }
+    init(_ candidate: LoopPlanningCandidate) { id = candidate.id; points = candidate.points }
+}
+nonisolated func settledLoopPlanningCard(index: Int, candidateID: String, selectedIndex: Int,
+    idle: Bool, targetID: String?, alignedID: String?, settledID: String?,
+    renderedDeck: [LoopPlanningCardIdentity], currentDeck: [LoopPlanningCardIdentity]) -> Bool {
+    idle && targetID == candidateID && alignedID == candidateID && settledID == candidateID &&
+        index == selectedIndex && renderedDeck == currentDeck && currentDeck.indices.contains(index) && currentDeck[index].id == candidateID
+}
