@@ -510,6 +510,80 @@ class NavigationInteractionTest {
         shown("Find routes near me")
     }
 
+    @Test fun todayRailStaysVisibleAcrossDockPopups() {
+        val preferenceNames = listOf("today_action_rail_v1_fixture-self",
+            "activity_launch_setup_v1_fixture-self", "activity_launch_setup_v1_guest")
+        val originals = preferenceNames.associateWith { context.getSharedPreferences(it, 0).all.toMap() }
+        try {
+            preferenceNames.forEach { name -> context.getSharedPreferences(name, 0).edit().clear()
+                .putString("lastSport", "RUN").putBoolean("expanded", true).commit() }
+            // Release the existing startup draw gate, then render the real Today
+            // screen without unrelated startup/network completion requirements.
+            val intent = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("debug_session_effort", true)
+            launchIntent = Intent(intent)
+            scenario = ActivityScenario.launch(intent)
+            scenario!!.onActivity { activity -> activity.setContent {
+                com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                    com.plainstride.outbound.feature.today.TodayScreen(
+                        state = com.plainstride.outbound.feature.today.TodayUiState(),
+                        weather = null, onRefresh = {}, onStart = { _, _, _ -> },
+                        onStartFreestyle = {}, onReturnToSession = {}, onSetUpPlan = {}, onBuildPlan = {},
+                        onSubmitConstraint = { _, _, _, _ -> }, onDecideAdjustment = { _, _ -> },
+                        railAccountId = "fixture-self",
+                    )
+                }
+            } }
+            waitForTag("today.action_rail.photo")
+            val photo = ui.onNodeWithTag("today.action_rail.photo")
+            val toggle = ui.onNodeWithTag("today.action_rail.toggle")
+            val initialBounds = photo.fetchSemanticsNode().boundsInRoot
+            fun assertRail() {
+                photo.assertIsDisplayed()
+                toggle.assertIsDisplayed()
+                Assert.assertEquals(initialBounds, photo.fetchSemanticsNode().boundsInRoot)
+            }
+            ui.onNodeWithContentDescription("Run").performClick()
+            shown("Walk")
+            assertRail()
+            publicScreenshot("rail-activity-popup")
+            back()
+            assertRail()
+            ui.onNodeWithContentDescription("More setup options").performClick()
+            shown("Outdoor")
+            assertRail()
+            publicScreenshot("rail-more-popup")
+            back()
+            assertRail()
+            ui.onNodeWithContentDescription("Run").performClick()
+            click("Walk")
+            assertRail()
+            toggle.performClick()
+            ui.mainClock.advanceTimeBy(500)
+            photo.assertDoesNotExist()
+            toggle.performClick()
+            ui.mainClock.advanceTimeBy(500)
+            photo.assertIsDisplayed()
+            publicScreenshot("rail-returned-expanded")
+        } finally {
+            scenario?.close()
+            scenario = null
+            originals.forEach { (name, values) ->
+                val editor = context.getSharedPreferences(name, 0).edit().clear()
+                values.forEach { (key, value) -> when (value) {
+                    is String -> editor.putString(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                } }
+                editor.commit()
+            }
+        }
+    }
+
     @Test fun companionLauncherIsOneControlAndPreviewOpensRealDestination() {
         responses["/v1/social/notifications"] = companionInboxFixture
         launch(); waitForTag("fox-companion-launcher")

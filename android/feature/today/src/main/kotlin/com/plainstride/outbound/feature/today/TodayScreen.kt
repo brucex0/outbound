@@ -113,7 +113,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -550,7 +549,6 @@ fun TodayScreen(
     val accountKey = AccountConfigurationStore.accountId
     val launchPreferences = remember(accountKey) { TodayLaunchPreferences(context, accountKey) }
     var moreMenuExpanded by remember(accountKey) { mutableStateOf(false) }
-    var morePopupPresent by remember(accountKey) { mutableStateOf(false) }
     val initialActivity = remember(accountKey) {
         if (activePlan != null || (state.suggestion as? CachedResource.Available)?.value?.planContext != null)
             TodayActivityChoice.PLANNED else launchPreferences.lastSport
@@ -710,10 +708,9 @@ fun TodayScreen(
         else cameraPermission.launch(permission)
     }
     val photoPreviewVisible = showsPhotoPreview && railPhoto != null
-    // More owns a focusable native popup. Keep tools visible through its exit
-    // animation, until the popup leaves composition and returns window focus.
-    val railWindowVisible = LocalWindowInfo.current.isWindowFocused || moreMenuExpanded || morePopupPresent
-    val railEligible = lifecycleState == Lifecycle.State.RESUMED && railWindowVisible &&
+    // Popup focus changes do not change whether Today’s tools are available.
+    // Lifecycle and the explicit covering surfaces below own visibility.
+    val railEligible = lifecycleState == Lifecycle.State.RESUMED &&
         !state.activeSession && !externalRailObscured &&
         !showsTodayWorkoutDetails && !showsPlanDetails && !planPicker.open && !showsChange && !showsWeather &&
         !showsRacePlanner && !showsCatalog && !choosingGoalMode && !needsGoalWeight && !editingGoal &&
@@ -981,7 +978,6 @@ fun TodayScreen(
             ActivityLaunchDock(
                 settingsExpanded = moreMenuExpanded,
                 onSettingsExpandedChanged = { moreMenuExpanded = it },
-                onSettingsPopupPresentChanged = { morePopupPresent = it },
                 suggestion = suggestion,
                 activeSession = state.activeSession,
                 completedToday = state.completedToday && state.completedPlannedWorkoutToday == null && suggestion?.plannedWorkoutId == null,
@@ -1692,7 +1688,6 @@ private fun WorkoutRecommendationCard(
 private fun ActivityLaunchDock(
     settingsExpanded: Boolean,
     onSettingsExpandedChanged: (Boolean) -> Unit,
-    onSettingsPopupPresentChanged: (Boolean) -> Unit,
     suggestion: ActivitySuggestion?,
     activeSession: Boolean,
     completedToday: Boolean,
@@ -1747,11 +1742,6 @@ private fun ActivityLaunchDock(
                         // Replace this popup's contents for Shoes so two focusable
                         // DropdownMenus never overlap or compete for dismissal.
                         DropdownMenu(settingsExpanded, { onSettingsExpandedChanged(false); shoesExpanded = false }) {
-                            // Material retains this content while the popup exits.
-                            DisposableEffect(Unit) {
-                                onSettingsPopupPresentChanged(true)
-                                onDispose { onSettingsPopupPresentChanged(false) }
-                            }
                             if (shoesExpanded) {
                                 orderedShoes.forEach { shoe ->
                                     TodaySelectionMenuItem(shoe.displayName, shoe.id == selectedShoeId, onClick = {
