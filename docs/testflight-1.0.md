@@ -1,4 +1,4 @@
-# TestFlight and App Store 1.7.18 Submission Sheet
+# TestFlight and App Store 1.7.20 Submission Sheet
 
 Open this for the current TestFlight upload and public App Store release. Product behavior and release mechanics remain in `docs/app-store-release.md`.
 
@@ -7,8 +7,8 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - App Store name: `Plainstride: AI Running Coach`.
 - Developer: `Plainstride Labs Inc.`
 - Bundle ID: `plainstride.outbound`
-- Version: `1.7.18`
-- Build: `72`
+- Version: `1.7.20`
+- Build: `74`
 - SKU suggestion: `plainstride-outbound-ios`
 - Primary language: English (U.S.)
 - Primary category: Health & Fitness
@@ -19,6 +19,11 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - Internal Xcode target, scheme, storage, and backend names may remain `Outbound`.
 
 ## Submission Status
+
+- Version 1.7.20 (74), release source `c38ea3addc0f7b9454a3aee34fbab97480a153ef` and product source `96b27de9`, completed unsigned Release compilation, signed archive/export, and packaged-bundle preflight. Apple accepted all 16 upload chunks at 00:25 Pacific and finished processing at 00:28 Pacific on December 4, 2026. English (U.S.) TestFlight notes and membership in `Plainstride Team` were confirmed.
+- Submitted through App Store Connect at 00:30 Pacific on December 4, 2026. Reopened the submitted version and confirmed **Waiting for Review**, attached build `74`, and automatic release after approval. Verified the approved English (U.S.) What's New and exact 157-character Promotional Text before and after submission. Version 1.7.19 (73) was confirmed Ready for Distribution on December 3, 2026 (Pacific).
+- Preserved IPA and upload checkpoint under `~/Library/Application Support/Plainstride/Releases/1.7.20-74/`. The 82,232,853-byte IPA SHA-256 is `0d5667e4dcb081c65e520cd4e21e8b06a157bee6043d87d53802aefb926ca09b`. Upload ID `aff5a706-cfee-4023-a604-dc98544ed986`.
+- The named iPhone 17 Pro simulator check for Nearby, Generate, fallback, and keyboard interaction passed. The signed preview of the same product code installed on Bruce main. The locked phone prevented launch of that preview. System keyboard geometry, narrow and large-text layouts, and physical-device interaction remain unverified.
 
 - Version 1.7.18 (72), release source `932229b3` (product source `9550610d`), completed unsigned Release compilation, signed archive/export, packaged-bundle preflight, and binary delivery on November 21, 2026 (Pacific). Apple processing completed at 07:29 Pacific; English beta notes and assignment to `Plainstride Team` were confirmed. Submitted through the signed-in App Store Connect UI on November 21, 2026 at 07:31 Pacific. Confirmed **Waiting for Review** with automatic release after approval (`AFTER_APPROVAL`); approval and public availability remain pending.
 - Preserved IPA/checkpoint: `~/Library/Application Support/Plainstride/Releases/1.7.18-72/`; the 79,413,156-byte IPA SHA-256 is `11a5a99290875d867499999acd32554c6a537a18f5eb812d783973c2b4a89b0e`; upload ID `8cb42ff8-60a0-4ae6-a42f-be2f26326983`. Binary delivery accepted all 16 chunks at 07:26 Pacific without a reported transfer error.
@@ -108,16 +113,13 @@ For this build, pay extra attention to the redesigned activity launch flow:
 
 ### Beta Release Notes
 
-- [iOS] Compact nutrition cards with natural food photos
-- [iOS] Match nutrition illustrations to food guidance
-- [iOS] Keep finish encouragement out of cooldown phases
-- [iOS] Restore completed Planned access and unmerged interaction fixes
-- [iOS] Open workout changes only on user request
-- Plus 10 more fixes and improvements
+- Check the refreshed Today controls and route map.
+- Edit completed workout details or indoor totals and link a saved activity.
+- Check activity start, completion feedback, and workout recovery after reopening.
 
 ### App Store What's New
 
-Explore Nutrition beta with workout guidance and a private food diary. Review completed workouts and plan history more easily. This update also improves workout adjustments, cooldown voice guidance, and startup stability.
+Today’s map and controls are easier to use. Review, edit, and link completed workouts with clearer feedback. You can also edit indoor workout totals, and this update improves reliability when starting and saving activities.
 
 ### App Store Promotional Text
 
