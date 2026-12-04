@@ -536,6 +536,7 @@ Android shared inbox/roster refresh emits `social_state_refresh_result` with onl
 ## Explicit planned-workout completion
 
 - iOS and Android use `feature_exposed` with `feature=manual_workout_completion`, `selection_type=link|complete|undo`, and `result=success|failure` for explicit online commands from workout details. `feature=group_workout_completion` records only `result=success|failure` for an accepted optional post-save group-recording link.
+- iOS Plan-schedule Workout detail completion choices additionally reuse `manual_workout_completion` with `selection_type=link|complete`, `result=opened`, and fixed `entry_source=plan_workout_details`. Picker and command results retain their existing events; no workout content or identifiers are included.
 - Same-day picker results emit `feature_exposed` with `feature=manual_workout_completion_picker`, `source_type=same_day`, and `result=shown|empty` on both clients.
 - These events exclude activity/workout/plan/event IDs, titles, dates, metrics, receipt data, candidate counts and user text. Pending recording upload is a retryable local presentation state, not a claimed successful link.
 

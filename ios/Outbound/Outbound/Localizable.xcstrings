@@ -606,6 +606,57 @@
       }
     }
   },
+  "plan.completion.complete_action": {
+    "comment": "Compact Workout-detail button opening native completion choices. [platform:ios]",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Complete"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "完成"
+        }
+      }
+    }
+  },
+  "plan.completion.manual_menu_action": {
+    "comment": "Native completion menu choice; opens confirmation explaining that no activity is created. [platform:ios]",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Complete without activity"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "无需活动记录，直接完成"
+        }
+      }
+    }
+  },
+  "plan.completion.view_action": {
+    "comment": "Compact Workout-detail action opening its linked completed activity. [platform:ios]",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "View activity"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "查看活动"
+        }
+      }
+    }
+  },
   "plan.completion.manual_action": {
     "comment": "Compact button opening confirmation to mark a planned workout complete without a recording. The confirmation retains the fuller wording. [platform:ios]",
     "localizations": {

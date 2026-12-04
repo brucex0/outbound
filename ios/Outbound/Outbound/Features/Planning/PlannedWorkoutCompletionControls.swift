@@ -15,7 +15,7 @@ func manualCompletionMatches(_ type: ActivityType, modality: String?) -> Bool {
 }
 
 /// Only an explicitly unrecorded completion with no recorded association can
-/// offer a first link from Today. Local hydration alone cannot establish this.
+/// offer a first link from completion surfaces. Local hydration alone cannot establish this.
 func canLinkUnrecordedWorkout(_ workout: TrainingPlanWorkout, store: TrainingPlanStore, activities: ActivityStore) -> Bool {
     workout.completionMode == "manual_unrecorded"
         && workout.status == "completed"
@@ -28,10 +28,11 @@ func canLinkUnrecordedWorkout(_ workout: TrainingPlanWorkout, store: TrainingPla
 /// Online, explicit association editing. Saving the recording remains independently durable.
 struct PlannedWorkoutCompletionControls: View {
     let workout: TrainingPlanWorkout
-    var linkOnly = false
-    /// Workout detail opts in without resizing Today or other completion surfaces.
-    var compactActions = false
-    var actionPresentation: OutboundSecondaryActionPresentation = .bordered
+    enum Presentation {
+        case workoutDetail
+        case todayFooter
+    }
+    let presentation: Presentation
     var onSuccess: (() -> Void)? = nil
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
     @EnvironmentObject private var activityStore: ActivityStore
@@ -39,20 +40,13 @@ struct PlannedWorkoutCompletionControls: View {
     @Environment(\.analyticsManager) private var analytics
     @State private var candidates: [RemoteActivityRecord] = []
     @State private var choosing = false
-    @State private var confirming: String?
+    @State private var confirming = false
     @State private var pendingAction: PendingAction?
     @State private var toast: String?
 
     private enum PendingAction {
         case loadCandidates
-        case save(String)
-
-        var button: String {
-            switch self {
-            case .loadCandidates: "link"
-            case .save(let action): action
-            }
-        }
+        case save
 
         var accessibilityValue: String {
             switch self {
@@ -64,11 +58,6 @@ struct PlannedWorkoutCompletionControls: View {
 
     private var busy: Bool { pendingAction != nil }
 
-    private func progressValue(for action: String) -> String {
-        guard let pendingAction, pendingAction.button == action else { return "" }
-        return pendingAction.accessibilityValue
-    }
-
     private var current: TrainingPlanWorkout {
         (trainingPlanStore.activePlan?.plannedSchedule ?? trainingPlanStore.currentWeek?.scheduledWorkouts ?? []).first { $0.id == workout.id } ?? workout
     }
@@ -78,26 +67,46 @@ struct PlannedWorkoutCompletionControls: View {
             && (["planned", "missed"].contains(current.status ?? "planned") || current.completionMode?.hasPrefix("manual_") == true)
     }
 
+    private var canLinkUnrecorded: Bool {
+        canLinkUnrecordedWorkout(current, store: trainingPlanStore, activities: activityStore)
+    }
+
+    private var linkedActivity: SavedActivity? {
+        guard let id = trainingPlanStore.completedPlanActivities.first(where: { $0.workoutID == current.id })?.activityID else { return nil }
+        return activityStore.activities.first { $0.id == id }
+    }
+
+    private var requiresFirstLinkEligibility: Bool {
+        presentation == .todayFooter || current.status == "completed"
+    }
+
     var body: some View {
-        if eligible && (!linkOnly || canLinkUnrecordedWorkout(current, store: trainingPlanStore, activities: activityStore)) {
+        if (presentation == .workoutDetail && current.status == "completed") || (eligible && (presentation != .todayFooter || canLinkUnrecorded)) {
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: OutboundSpacing.compact) { actions }
-                        .fixedSize(horizontal: compactActions, vertical: false)
-                    VStack(alignment: .leading) { actions }
+                switch presentation {
+                case .workoutDetail:
+                    detailActions
+                case .todayFooter:
+                    Button { Task { await loadCandidates() } } label: {
+                        Text(String(localized: "today.workout.link", defaultValue: "Link activity"))
+                            .opacity(busy ? 0 : 1)
+                    }
+                    .outboundSecondaryActionStyle(.cardText)
+                    .accessibilityLabel(manualCompletionText("link"))
+                    .accessibilityValue(pendingAction?.accessibilityValue ?? "")
+                    .overlay { progressIndicator }
                 }
             }
-            .modifier(CompletionActionStyle(compact: compactActions, presentation: actionPresentation))
+            .modifier(CompletionActionStyle(presentation: presentation))
             .disabled(busy)
             .sheet(isPresented: $choosing) { candidateSheet }
-            .confirmationDialog(manualCompletionText(confirming == "undo" ? "undo_title" : "manual_title"), isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
-                Button(manualCompletionText(confirming == "undo" ? "undo" : "manual"), role: confirming == "undo" ? .destructive : nil) {
-                    let action = confirming ?? "complete"
-                    confirming = nil
-                    Task { await apply(action) }
+            .confirmationDialog(manualCompletionText("manual_title"), isPresented: $confirming, titleVisibility: .visible) {
+                Button(manualCompletionText("manual")) {
+                    confirming = false
+                    Task { await apply("complete") }
                 }
-                Button(String(localized: "Cancel"), role: .cancel) { confirming = nil }
-            } message: { Text(manualCompletionText(confirming == "undo" ? "undo_message" : "manual_message")) }
+                Button(String(localized: "Cancel"), role: .cancel) { confirming = false }
+            } message: { Text(manualCompletionText("manual_message")) }
             .overlay(alignment: .top) {
                 if let toast { Text(toast).font(.subheadline).padding().background(.regularMaterial, in: Capsule()).accessibilityAddTraits(.updatesFrequently) }
             }
@@ -108,42 +117,74 @@ struct PlannedWorkoutCompletionControls: View {
         }
     }
 
-    @ViewBuilder private var actions: some View {
-        let linkTitle = manualCompletionText(compactActions || (!linkOnly && current.status != "completed") ? "link_action" : "link")
-        Button { Task { await loadCandidates() } } label: {
-            if linkOnly {
-                actionLabel(String(localized: "today.workout.link", defaultValue: "Link activity"), action: "link")
+    private func detailLabel(_ title: String, loading: Bool = false) -> some View {
+        Text(title)
+            .outboundTextStyle(.compactButton)
+            .fixedSize(horizontal: false, vertical: true)
+            .opacity(loading ? 0 : 1)
+            .padding(.horizontal, OutboundSpacing.standard)
+            .padding(.vertical, OutboundSpacing.compact)
+            .outboundTapTarget()
+    }
+
+    @ViewBuilder private var detailActions: some View {
+        if current.status == "completed" {
+            if let activity = linkedActivity {
+                NavigationLink {
+                    ActivityDetailView(activity: activity)
+                } label: {
+                    detailLabel(manualCompletionText("view_action"))
+                }
+                .accessibilityLabel(String(localized: "plan.workout.view_activity.accessibility", defaultValue: "View completed activity"))
+                .simultaneousGesture(TapGesture().onEnded {
+                    Task {
+                        await analytics?.track(.init(.featureExposed, properties: [.feature: .string("plan_completed_activity"), .result: .string("opened")]))
+                    }
+                })
+            } else if canLinkUnrecorded {
+                Text(manualCompletionText("unrecorded"))
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
+                Button { Task { await loadCandidates() } } label: {
+                    detailLabel(manualCompletionText("link_action"), loading: busy)
+                }
+                .accessibilityLabel(manualCompletionText("link"))
+                .accessibilityValue(pendingAction?.accessibilityValue ?? "")
+                .overlay { progressIndicator }
             } else {
-                actionLabel(linkTitle, action: "link").outboundTapTarget()
+                Button { } label: {
+                    detailLabel(manualCompletionText("view_action"))
+                }
+                .disabled(true)
+                .accessibilityLabel(String(localized: "plan.workout.view_activity.accessibility", defaultValue: "View completed activity"))
+                .accessibilityHint(String(localized: "plan.workout.activity_unavailable", defaultValue: "The linked activity is not available on this device yet."))
+                Text(String(localized: "plan.workout.activity_unavailable", defaultValue: "The linked activity is not available on this device yet."))
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
             }
-        }
-        .frame(minHeight: 44)
-        .accessibilityLabel(compactActions ? manualCompletionText("link") : linkTitle)
-        .accessibilityValue(progressValue(for: "link"))
-        .overlay { progressIndicator(for: "link") }
-        if !linkOnly && current.status != "completed" {
-            Button { confirming = "complete" } label: { actionLabel(manualCompletionText("manual_action"), action: "complete").outboundTapTarget() }
-                .accessibilityLabel(compactActions ? manualCompletionText("manual") : manualCompletionText("manual_action"))
-                .accessibilityValue(progressValue(for: "complete"))
-                .overlay { progressIndicator(for: "complete") }
-        } else if !linkOnly {
-            Button(role: .destructive) { confirming = "undo" } label: { actionLabel(compactActions ? String(localized: "Undo") : manualCompletionText("undo"), action: "undo").outboundTapTarget() }
-                .accessibilityLabel(manualCompletionText("undo"))
-                .accessibilityValue(progressValue(for: "undo"))
-                .overlay { progressIndicator(for: "undo") }
+        } else {
+            Menu {
+                Button(manualCompletionText("link_action")) {
+                    Task { await loadCandidates() }
+                }
+                Button(manualCompletionText("manual_menu_action")) {
+                    confirming = true
+                    Task { await trackDetailChoice("complete") }
+                }
+            } label: {
+                detailLabel(manualCompletionText("complete_action"), loading: busy)
+                    .foregroundStyle(Color.primary)
+                    .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+                    .opacity(busy ? 0.4 : 1)
+            }
+            .accessibilityLabel(manualCompletionText("complete_action"))
+            .accessibilityValue(pendingAction?.accessibilityValue ?? "")
+            .overlay { progressIndicator }
         }
     }
 
-    private func actionLabel(_ title: String, action: String) -> some View {
-        actionText(title)
-            // Keep the label's measurements so loading cannot reflow the action row.
-            .opacity(pendingAction?.button == action ? 0 : 1)
-            .accessibilityLabel(Text(title))
-    }
-
-    @ViewBuilder private func progressIndicator(for action: String) -> some View {
-        // The button style dims its label while disabled. Keep progress legible above it.
-        if pendingAction?.button == action {
+    @ViewBuilder private var progressIndicator: some View {
+        if busy {
             ProgressView()
                 .tint(Color.primary)
                 .allowsHitTesting(false)
@@ -151,29 +192,22 @@ struct PlannedWorkoutCompletionControls: View {
         }
     }
 
-    @ViewBuilder private func actionText(_ title: String) -> some View {
-        if compactActions {
-            Text(title)
-                .outboundTextStyle(.compactButton)
-                .padding(OutboundSpacing.compact / 2)
-        } else {
-            Text(title)
-        }
+    private func trackDetailChoice(_ action: String) async {
+        await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string(action), .result: .string("opened"), .entrySource: .string("plan_workout_details")]))
     }
 
     private struct CompletionActionStyle: ViewModifier {
-        let compact: Bool
-        let presentation: OutboundSecondaryActionPresentation
+        let presentation: Presentation
 
         @ViewBuilder
         func body(content: Content) -> some View {
-            if compact {
+            if presentation == .workoutDetail {
                 content
                     .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                     .controlSize(.small)
             } else {
-                content.outboundSecondaryActionStyle(presentation)
+                content
             }
         }
     }
@@ -204,12 +238,13 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     private func loadCandidates() async {
-        guard !busy, !linkOnly || canLinkUnrecordedWorkout(current, store: trainingPlanStore, activities: activityStore) else { return }
+        guard !busy, eligible, !requiresFirstLinkEligibility || canLinkUnrecorded else { return }
         pendingAction = .loadCandidates
         defer { pendingAction = nil }
-        if linkOnly {
+        if presentation == .todayFooter {
             await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string("link"), .result: .string("opened"), .entrySource: .string("today_complete_footer")]))
         }
+        if presentation == .workoutDetail { await trackDetailChoice("link") }
         let context = ActivityAccountBoundary.current
         do {
             try await ActivityAccountBoundary.$operation.withValue(context) {
@@ -240,9 +275,12 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     private func apply(_ action: String, activityID: String? = nil) async {
-        guard !busy, !linkOnly || canLinkUnrecordedWorkout(current, store: trainingPlanStore, activities: activityStore) else { return }
+        guard !busy, eligible else { return }
+        if requiresFirstLinkEligibility {
+            guard action == "link", canLinkUnrecorded else { return }
+        }
         do {
-            pendingAction = .save(action)
+            pendingAction = .save
             do {
                 // Only the command and its durable checkpoint block another action.
                 // Association hydration may page through the entire activity history.
