@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_recenter_map">定位到当前位置</string>
+    <string name="today_rail_expand">展开运动工具</string>
+    <string name="today_rail_collapse">收起运动工具</string>
+    <string name="today_rail_expanded">已展开</string>
+    <string name="today_rail_collapsed">已收起</string>
+    <string name="today_rail_view_photo">查看照片</string>
+    <string name="today_rail_photo_added">已添加照片</string>
+    <string name="today_rail_photo_preview">拍摄的照片</string>
+    <string name="today_rail_remove_photo">移除</string>
+    <string name="today_rail_retake_photo">重拍</string>
+    <string name="today_rail_camera_unavailable">无法打开相机。</string>
+    <string name="today_rail_camera_permission">请允许使用相机拍照。</string>
+</resources>

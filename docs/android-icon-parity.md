@@ -8,7 +8,7 @@ Use Android-native Material vectors for the same concept as iOS; do not embed SF
 
 | Role / entry point | Current iOS reference | Android choice / audit outcome |
 | --- | --- | --- |
-| Plan root tab | `text.book.closed` in `SimplifiedAppShell` | Shared `Plan` → filled `Book`; replaces open `MenuBook`. Calendars remain for dated schedules and planning actions. |
+| Plan tab and Today Planned selector | `text.book.closed` | `PlainstrideIcons.Plan` is an original outlined textbook with cover text, a spine, and a page edge. Calendars remain for dated schedules. |
 | Me root tab | `person.crop.circle` in `SimplifiedAppShell` | Outlined `AccountCircle`; replaces standalone `Person`. Person silhouettes remain for people/avatar concepts. |
 | Routes launch control | `map` in `ActivityFlowView+LaunchControls` | Shared `Routes` → outlined `Map`; replaces the path icon. Map views and route-library entry points continue using map symbols. |
 | Find a route / path geometry / generated private route | `point.topleft.down.to.point.bottomright.curvepath` in `CommunityRouteViews` | Shared `RoutePath` → outlined `Route`; replaces generic chart `Timeline` for non-loop rows. Generated private rows use path, rather than the imported-file glyph. Route previews/publishing retain Material `Route`. |
@@ -20,6 +20,8 @@ Use Android-native Material vectors for the same concept as iOS; do not embed SF
 | Goal modes | `list.bullet.clipboard`, `flame.fill`, flags and duration/distance semantics in `ActivityFlowView+GoalEditor` | Workout → `Assignment` clipboard (was `Checklist`); distance → `Straighten` ruler (was `Route`). Keep infinity/free, timer, flame/calories and flag/race. |
 | Empty activity history | `figure.run.circle.fill` in `ActivityDetailView` | Runner replaces route-path glyph; activity history includes indoor and non-route activities. |
 | Expand/collapse workout summary | Native chevron affordance | Material `ExpandMore` / `ExpandLess` replace font-dependent `⌄` / `⌃`; existing parent localized name is preserved. |
+| Today activity rail | `figure.flexibility`, `camera.fill`, twin `figure.run` | Stretch uses `PlainstrideIcons.Stretch`, an original Android vector of the iOS side-lunge pose. Photo uses `PhotoCamera` until capture, and Run together pairs two Material runner silhouettes. Social Groups retains its people glyph. |
+| Notification Center | `NotificationCenterIcon` | Shared 24 dp Material bell and red/white badge. Each tab owns its count cap and localized description. |
 
 ## Audit coverage (2026-11-28)
 

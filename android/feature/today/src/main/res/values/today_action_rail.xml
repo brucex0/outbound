@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="today_recenter_map">Center on your location</string>
+    <string name="today_rail_expand">Expand activity tools</string>
+    <string name="today_rail_collapse">Collapse activity tools</string>
+    <string name="today_rail_expanded">Expanded</string>
+    <string name="today_rail_collapsed">Collapsed</string>
+    <string name="today_rail_view_photo">View photo</string>
+    <string name="today_rail_photo_added">Photo added</string>
+    <string name="today_rail_photo_preview">Captured photo</string>
+    <string name="today_rail_remove_photo">Remove</string>
+    <string name="today_rail_retake_photo">Retake</string>
+    <string name="today_rail_camera_unavailable">Could not open the camera.</string>
+    <string name="today_rail_camera_permission">Allow camera access to take a photo.</string>
+</resources>

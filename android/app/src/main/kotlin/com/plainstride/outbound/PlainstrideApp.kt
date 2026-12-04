@@ -972,6 +972,9 @@ private fun SignedInApp(
                             onOpenCompletedActivity = { navController.navigate(AppDetailRoutes.activity(it, "today_plan")) },
                             plannedWorkoutWarmupDuration = rememberTodayWarmupDuration(),
                             onOpenStretch = { navController.navigate(AppDetailRoutes.stretch("today")) { launchSingleTop = true } },
+                            onOpenRunTogether = { navController.navigate(TODAY_RUN_TOGETHER_ROUTE) { launchSingleTop = true } },
+                            externalRailObscured = showNotificationPermissionPrimer || cheerPickerVisible ||
+                                addShoeSheetVisible || planBuilderSource != null || presentedActivityInvite != null,
                             mapLocation = startLocation,
                             onMapCameraSnapshotReader = { todayCameraReader = it },
                             accountId = requireNotNull(accountId),
@@ -1693,6 +1696,14 @@ private fun SignedInApp(
                 )
             }
             composable(SAFETY_ROUTE) { SafetyRoute(connections = integration.connections, accountId = accountId, unitSystem = measurementUnitSystem) }
+            composable(TODAY_RUN_TOGETHER_ROUTE) {
+                SafetyRoute(
+                    accountId = accountId,
+                    unitSystem = measurementUnitSystem,
+                    onBack = { navController.popBackStack() },
+                    groupSetupOnly = true,
+                )
+            }
             composable(AppDetailRoutes.Safety) { entry ->
                 SafetyRoute(targetId = entry.arguments?.getString("id"), targetKind = entry.arguments?.getString("kind") ?: "live",
                     connections = integration.connections, accountId = accountId, unitSystem = measurementUnitSystem,
@@ -1922,6 +1933,7 @@ private const val CONNECTION_SCANNER_ROUTE = "connection_scanner"
 private const val PROGRESS_ROUTE = "progress"
 private const val COMMUNITY_ROUTES_ROUTE = "community_routes"
 private const val SAFETY_ROUTE = "safety"
+private const val TODAY_RUN_TOGETHER_ROUTE = "today_run_together"
 private const val TRUSTED_CONTACTS_ROUTE = "trusted_contacts"
 private const val HEALTH_ROUTE = "health"
 private const val NOTIFICATIONS_ROUTE = "notifications"

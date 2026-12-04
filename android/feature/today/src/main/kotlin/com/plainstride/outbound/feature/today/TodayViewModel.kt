@@ -187,6 +187,8 @@ class TodayViewModel @Inject constructor(
 
     private val mutableState = MutableStateFlow(TodayUiState())
     val state = mutableState.asStateFlow()
+    private val mutableRailPhoto = MutableStateFlow<Pair<String, android.graphics.Bitmap>?>(null)
+    internal val railPhoto = mutableRailPhoto.asStateFlow()
     private var observation: kotlinx.coroutines.Job? = null
 
     init { refreshWeather() }
@@ -196,6 +198,7 @@ class TodayViewModel @Inject constructor(
         closePlanPicker()
         closePlanTabPicker()
         observation?.cancel()
+        if (mutableRailPhoto.value?.first != accountId) mutableRailPhoto.value = null
         accountScope.value = accountId to localeTag
         refreshError.value = initialState?.refreshError
         mutableState.value = initialState ?: TodayUiState()
@@ -674,6 +677,17 @@ class TodayViewModel @Inject constructor(
             else -> "half_plus"
         },
     )))
+
+    internal fun setRailPhoto(accountId: String, photo: android.graphics.Bitmap?) {
+        if (accountScope.value.first == accountId) mutableRailPhoto.value = photo?.let { accountId to it }
+    }
+
+    fun trackTodayActionRail(event: TodayRailEvent) = analytics.record(
+        AnalyticsEvent("feature_exposed", mapOf(
+            AnalyticsProperty.Feature to "today_action_rail",
+            AnalyticsProperty.Result to event.result,
+        )),
+    )
 
     fun trackLaunchFeatureExposed(feature: String) = analytics.record(
         AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to feature)),

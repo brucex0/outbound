@@ -1,6 +1,7 @@
 package com.plainstride.outbound.feature.recording
 
 import android.app.Notification
+import com.plainstride.outbound.core.data.TodayActionRailPreferences
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -51,6 +52,9 @@ class RecordingService : Service() {
             permissionState = permissionState,
             scope = serviceScope,
             analytics = analytics,
+            onRunningStartCommitted = { accountId, sessionId ->
+                TodayActionRailPreferences(applicationContext, accountId).recordRunningStart(sessionId)
+            },
             stepSource = StepDetectorSource(applicationContext),
         )
         WorkoutPresenceController(socialRepository).observe(coordinator.snapshot, serviceScope)

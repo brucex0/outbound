@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.MilitaryTech
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -46,8 +45,6 @@ import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -93,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.plainstride.outbound.core.designsystem.NotificationCenterIcon
 import com.plainstride.outbound.core.designsystem.PlainstrideThemeId
 import com.plainstride.outbound.core.designsystem.PrimaryBottomToolbarClearance
 import com.plainstride.outbound.core.designsystem.plainstrideThemeColors
@@ -278,13 +276,10 @@ private fun MeOverview(
         topBar = { TopAppBar(title = { Text(stringResource(R.string.me_title)) }, actions = {
             IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh)) }
             IconButton(onClick = onNotifications) {
-                BadgedBox(badge = {
-                    if (inboxCount > 0) Badge(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) {
-                        Text(if (inboxCount > 9) "9+" else inboxCount.toString())
-                    }
-                }) {
-                    Icon(Icons.Filled.Notifications, stringResource(SocialR.string.social_notifications))
-                }
+                NotificationCenterIcon(
+                    badgeLabel = inboxCount.takeIf { it > 0 }?.let { if (it > 9) "9+" else it.toString() },
+                    contentDescription = stringResource(SocialR.string.social_notifications),
+                )
             }
             IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, stringResource(R.string.settings_title)) }
         }) },

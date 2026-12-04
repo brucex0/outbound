@@ -21,6 +21,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.plainstride.outbound.core.designsystem.MapCoordinate
 import com.plainstride.outbound.core.designsystem.PlainstrideRouteMap
+import com.plainstride.outbound.core.designsystem.R as DesignR
 import com.plainstride.outbound.feature.social.SocialAvatar
 import com.plainstride.outbound.feature.social.SocialProfileAvatar
 import com.plainstride.outbound.feature.social.SocialPerson
@@ -169,7 +170,7 @@ fun TrustedContactsSettingsScreen(
     }
 }
 
-@Composable fun SafetySettingsScreen(contacts:List<TrustedContact>, permission:NotificationPermissionState,onRequestPermission:()->Unit,onOpenSettings:()->Unit,onAdd:()->Unit,onRemove:(TrustedContact)->Unit,onArm:()->Unit,activeShare:LiveShare?,groupRun:GroupRun?,eventRoom:com.plainstride.outbound.feature.social.SocialEvent?=null,eventInvitation:String?=null,onShareRoomMap:()->Unit={},onShare:(String)->Unit,onCreateGroup:()->Unit,onJoinGroup:(String)->Unit,onLeaveGroup:()->Unit,onEndGroupConfirmationOpened:()->Unit={}){
+@Composable fun SafetySettingsScreen(contacts:List<TrustedContact>, permission:NotificationPermissionState,onRequestPermission:()->Unit,onOpenSettings:()->Unit,onAdd:()->Unit,onRemove:(TrustedContact)->Unit,onArm:()->Unit,activeShare:LiveShare?,groupRun:GroupRun?,eventRoom:com.plainstride.outbound.feature.social.SocialEvent?=null,eventInvitation:String?=null,onShareRoomMap:()->Unit={},onShare:(String)->Unit,onCreateGroup:()->Unit,onJoinGroup:(String)->Unit,onLeaveGroup:()->Unit,onEndGroupConfirmationOpened:()->Unit={},groupSetupOnly:Boolean=false){
  var invite by rememberSaveable { mutableStateOf("") }
  var pendingEndEventId by remember { mutableStateOf<String?>(null) }
  val closeableEventId = eventRoom?.takeIf { it.isRoomOpen && it.capabilities.canClose && it.capabilities.directInvite }?.id
@@ -198,15 +199,22 @@ fun TrustedContactsSettingsScreen(
   )
  }
  LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-  item{Text(stringResource(R.string.safety_title),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)}
-  item{Text(stringResource(R.string.safety_explanation))}
-  if(permission!=NotificationPermissionState.GRANTED)item{ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(stringResource(R.string.safety_notification_title),fontWeight=FontWeight.SemiBold);Text(stringResource(R.string.safety_notification_body));Button(if(permission==NotificationPermissionState.PERMANENTLY_DENIED)onOpenSettings else onRequestPermission,Modifier.padding(top=8.dp)){Text(stringResource(if(permission==NotificationPermissionState.PERMANENTLY_DENIED)R.string.safety_settings else R.string.safety_allow))}}}}
-  item{Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.safety_contacts),style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f));IconButton(onAdd){Icon(Icons.Outlined.PersonAdd,stringResource(R.string.safety_add_contact))}}}
-  if(contacts.isEmpty())item{OutlinedCard(Modifier.fillMaxWidth()){Text(stringResource(R.string.safety_contacts_empty),Modifier.padding(16.dp))}}
-  items(contacts,key=TrustedContact::id){contact->OutlinedCard(Modifier.fillMaxWidth()){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Outlined.HealthAndSafety,null);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(contact.displayName);if(contact.isDefault)Text(stringResource(R.string.safety_default_contact),style=MaterialTheme.typography.bodySmall)};IconButton({onRemove(contact)}){Icon(Icons.Outlined.Delete,stringResource(R.string.safety_remove_contact))}}}}
-  item{Button(onArm,Modifier.fillMaxWidth(),enabled=contacts.isNotEmpty()){Text(stringResource(R.string.safety_arm))}}
-  activeShare?.shareURL?.let{url->item{OutlinedButton({onShare(url)},Modifier.fillMaxWidth()){Icon(Icons.Outlined.Share,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.safety_share_link))}}}
-  item{Text(stringResource(R.string.safety_group_title),style=MaterialTheme.typography.titleLarge)}
+  if (!groupSetupOnly) {
+   item{Text(stringResource(R.string.safety_title),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)}
+   item{Text(stringResource(R.string.safety_explanation))}
+   if(permission!=NotificationPermissionState.GRANTED)item{ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text(stringResource(R.string.safety_notification_title),fontWeight=FontWeight.SemiBold);Text(stringResource(R.string.safety_notification_body));Button(if(permission==NotificationPermissionState.PERMANENTLY_DENIED)onOpenSettings else onRequestPermission,Modifier.padding(top=8.dp)){Text(stringResource(if(permission==NotificationPermissionState.PERMANENTLY_DENIED)R.string.safety_settings else R.string.safety_allow))}}}}
+   item{Row(verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.safety_contacts),style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f));IconButton(onAdd){Icon(Icons.Outlined.PersonAdd,stringResource(R.string.safety_add_contact))}}}
+   if(contacts.isEmpty())item{OutlinedCard(Modifier.fillMaxWidth()){Text(stringResource(R.string.safety_contacts_empty),Modifier.padding(16.dp))}}
+   items(contacts,key=TrustedContact::id){contact->OutlinedCard(Modifier.fillMaxWidth()){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Outlined.HealthAndSafety,null);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(contact.displayName);if(contact.isDefault)Text(stringResource(R.string.safety_default_contact),style=MaterialTheme.typography.bodySmall)};IconButton({onRemove(contact)}){Icon(Icons.Outlined.Delete,stringResource(R.string.safety_remove_contact))}}}}
+   item{Button(onArm,Modifier.fillMaxWidth(),enabled=contacts.isNotEmpty()){Text(stringResource(R.string.safety_arm))}}
+   activeShare?.shareURL?.let{url->item{OutlinedButton({onShare(url)},Modifier.fillMaxWidth()){Icon(Icons.Outlined.Share,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.safety_share_link))}}}
+  }
+  item {
+   Text(
+    stringResource(if (groupSetupOnly) DesignR.string.group_activity_run_together else R.string.safety_group_title),
+    style = if (groupSetupOnly) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+   )
+  }
   if(eventRoom!=null && eventRoom.isRoomOpen && (groupRun==null || groupRun.activityEventId!=eventRoom.id)) item {
    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
     Text(eventRoom.name,style=MaterialTheme.typography.titleMedium)
@@ -239,7 +247,7 @@ fun TrustedContactsSettingsScreen(
    }
    item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){groupRun.inviteURL?.let{url->OutlinedButton({onShare(url)},Modifier.weight(1f)){Text(stringResource(R.string.safety_share_link))}};Button(onManageGroup,Modifier.weight(1f)){Text(stringResource(if(groupRun.capabilities.canClose&&groupRun.capabilities.directInvite)R.string.run_together_end else R.string.safety_group_leave))}}}
   }
-  item{Text(stringResource(R.string.safety_disclaimer),style=MaterialTheme.typography.bodySmall)}
+  if (!groupSetupOnly) item{Text(stringResource(R.string.safety_disclaimer),style=MaterialTheme.typography.bodySmall)}
  }
 }
 

@@ -29,6 +29,7 @@ fun SafetyRoute(
     viewModel: SafetySettingsViewModel = hiltViewModel(),
     liveCheerEntrySource: String = "notification",
     onBack: () -> Unit = {},
+    groupSetupOnly: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(viewModel) {
@@ -79,24 +80,28 @@ fun SafetyRoute(
         }
         return
     }
-    SafetySettingsScreen(
-        contacts = contacts,
-        permission = permission,
-        onRequestPermission = { requested=true;permissionPrefs.edit().putBoolean("requested",true).apply();permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-        onOpenSettings = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))) },
-        onAdd = { pickingConnection = true },
-        onRemove = viewModel::remove,
-        onArm = viewModel::arm,
-        activeShare = activeShare,
-        groupRun = groupRun,
-        eventRoom = eventRoom, eventInvitation = eventInvitation,
-        onShareRoomMap = { (eventRoom?.id ?: groupRun?.activityEventId)?.let { viewModel.joinActivityGroupRun(it) } },
-        onShare = { url -> if(url==eventInvitation || url==groupRun?.inviteURL)viewModel.trackGroupInviteShared();share(url) },
-        onCreateGroup = { viewModel.createGroup(context.getString(R.string.run_together_title)) },
-        onJoinGroup = viewModel::joinGroup,
-        onLeaveGroup = viewModel::leaveGroup,
-        onEndGroupConfirmationOpened = viewModel::trackEndGroupConfirmationOpened,
-    )
+    val settings: @Composable () -> Unit = {
+        SafetySettingsScreen(
+            contacts = contacts,
+            permission = permission,
+            onRequestPermission = { requested=true;permissionPrefs.edit().putBoolean("requested",true).apply();permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+            onOpenSettings = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))) },
+            onAdd = { pickingConnection = true },
+            onRemove = viewModel::remove,
+            onArm = viewModel::arm,
+            activeShare = activeShare,
+            groupRun = groupRun,
+            eventRoom = eventRoom, eventInvitation = eventInvitation,
+            onShareRoomMap = { (eventRoom?.id ?: groupRun?.activityEventId)?.let { viewModel.joinActivityGroupRun(it) } },
+            onShare = { url -> if(url==eventInvitation || url==groupRun?.inviteURL)viewModel.trackGroupInviteShared();share(url) },
+            onCreateGroup = { viewModel.createGroup(context.getString(R.string.run_together_title)) },
+            onJoinGroup = viewModel::joinGroup,
+            onLeaveGroup = viewModel::leaveGroup,
+            onEndGroupConfirmationOpened = viewModel::trackEndGroupConfirmationOpened,
+            groupSetupOnly = groupSetupOnly,
+        )
+    }
+    if (groupSetupOnly) SafetyDetailFrame(onBack, settings) else settings()
 }
 
 private fun notificationPermissionState(context: android.content.Context, requested:Boolean=false, rationale:Boolean=false): NotificationPermissionState =

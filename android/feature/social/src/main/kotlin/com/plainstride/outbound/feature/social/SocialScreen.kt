@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -602,9 +601,10 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
                 }
             }
             SocialIconButton(notifications, stringResource(R.string.social_notifications)) {
-                BadgedBox({ if (inboxCount > 0) Badge(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) { Text(if (inboxCount > 9) "9+" else inboxCount.toString()) } }) {
-                    Icon(Icons.Filled.Notifications, null)
-                }
+                NotificationCenterIcon(
+                    badgeLabel = inboxCount.takeIf { it > 0 }?.let { if (it > 9) "9+" else it.toString() },
+                    contentDescription = null,
+                )
             }
         }
         Row(

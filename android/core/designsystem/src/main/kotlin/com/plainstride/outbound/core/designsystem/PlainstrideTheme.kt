@@ -83,6 +83,8 @@ fun plainstrideWarningColor(): Color = if (MaterialTheme.colorScheme.surface.lum
     Color(0xFFA65200)
 }
 
+internal val NotificationBadgeRed = Color(0xFFB4232B)
+
 val LocalPlainstrideThemeColors = staticCompositionLocalOf { ThemePalettes.getValue(PlainstrideThemeId.VictoryGold).dark }
 
 fun plainstrideThemeColors(theme: PlainstrideThemeId, darkTheme: Boolean): PlainstrideThemeColors {

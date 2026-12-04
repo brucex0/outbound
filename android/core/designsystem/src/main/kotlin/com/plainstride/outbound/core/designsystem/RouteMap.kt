@@ -164,6 +164,8 @@ fun PlainstrideRouteMap(
     fitBoundsPoints: List<MapCoordinate>? = null,
     // Reserve route framing independently from native logo/control placement.
     routeFitBottomPadding: Dp = bottomContentPadding,
+    // Non-null lets a host place its own location control away from its map overlays.
+    suppliedLocationRecenterRequest: Int? = null,
 ) {
     val context = LocalContext.current
     val description = stringResource(R.string.route_map_description)
@@ -248,6 +250,18 @@ fun PlainstrideRouteMap(
                     else client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token).addOnSuccessListener(::focus)
                 }
         }
+    }
+    LaunchedEffect(suppliedLocationRecenterRequest, mapLoaded) {
+        if (!mapLoaded || !preciseLocationGranted || suppliedLocationRecenterRequest == null ||
+            suppliedLocationRecenterRequest == 0) return@LaunchedEffect
+        val location = suppliedUserLocation ?: return@LaunchedEffect
+        val update = CameraUpdateFactory.newCameraPosition(
+            CameraPosition.builder(camera.position)
+                .target(LatLng(location.latitude, location.longitude))
+                .build(),
+        )
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) camera.animate(update)
+        else camera.move(update)
     }
     val boundsPoints = fitBoundsPoints ?: points
     val directDragMap = markers.any { it.directDrag }
@@ -378,7 +392,8 @@ fun PlainstrideRouteMap(
             compassEnabled = interactive,
             indoorLevelPickerEnabled = interactive,
             mapToolbarEnabled = interactive,
-            myLocationButtonEnabled = interactive && showUserLocation && preciseLocationGranted,
+            myLocationButtonEnabled = interactive && showUserLocation && preciseLocationGranted &&
+                suppliedLocationRecenterRequest == null,
             rotationGesturesEnabled = interactive,
             scrollGesturesEnabled = interactive,
             scrollGesturesEnabledDuringRotateOrZoom = interactive,

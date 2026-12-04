@@ -1,4 +1,5 @@
 <resources>
+    <string name="group_activity_run_together">一起跑</string>
     <string name="group_activity_label">团体活动</string>
     <string name="group_activity_named">团体活动 · %s</string>
     <string name="group_activity_ran_with">与%s一起跑步</string>

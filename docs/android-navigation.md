@@ -34,10 +34,11 @@ Open when adding a destination, changing a link/notification entry point, or inv
 - The shell-scoped TodayViewModel shares canonical planning data, but owns separate recommendation presentation state for the embedded Plan tab and Today’s explicit More Plans dialog. Opening the Plan browser cannot set Today’s modal-open flag. Per-tab saveable scroll state and recommendation selection survive tab switches; explicit change-plan dialogs still return to their actual caller.
 - Manual checks: with no active plan, scroll the final Plan recommendation clear of the dock, switch to Today and back, and confirm Today has no unsolicited More Plans page. Repeat with an active plan; explicit Change plan, recommendation details, Done and system Back must retain their existing return behavior. Include gesture/three-button navigation, large fonts and a narrow screen.
 
-## Stretch Entry
+## Today Action Rail
 
 - Today’s Stretch action opens `stretch?source=today` over the shell; standalone callers use the same route with `source=standalone`. No activity ID or saved recording is required. Back/close returns to its caller, and active playback uses the shared end confirmation.
 - Routine choices, instructions and options are contextual sheets owned by the stretch destination. The editor remains a contextual full-screen dialog. Post-save stretching remains inside its recording completion owner so Share/Done retain their original saved-activity handoff.
+- Run together opens the group-run setup controls from Safety in a dedicated destination above Today. Visible and system Back both return to Today. Opening the destination does not create a room, join a room or share location.
 
 ## Diagnostics And Analytics
 

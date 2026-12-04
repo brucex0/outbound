@@ -1,7 +1,6 @@
 package com.plainstride.outbound.core.designsystem
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.ui.graphics.Color
@@ -14,9 +13,76 @@ import androidx.compose.ui.unit.dp
 
 /** Product concepts shared across entry points; callers own labels, state and tint. */
 object PlainstrideIcons {
-    val Plan: ImageVector get() = Icons.Filled.Book
+    /** Closed textbook with a marked cover, visible spine, and lower page edge. */
+    val Plan: ImageVector by lazy {
+        ImageVector.Builder("PlanBook", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(19.6f, 16.4f)
+                lineTo(19.6f, 5.1f)
+                curveTo(19.6f, 3.5f, 18.8f, 2.7f, 17.1f, 2.7f)
+                lineTo(6.9f, 2.7f)
+                curveTo(5.2f, 2.7f, 4.4f, 3.5f, 4.4f, 5.1f)
+                lineTo(4.4f, 19.0f)
+                curveTo(4.4f, 20.7f, 5.2f, 21.5f, 6.9f, 21.5f)
+                lineTo(19.9f, 21.5f)
+                curveTo(18.6f, 20.0f, 18.5f, 18.3f, 19.6f, 16.4f)
+                lineTo(6.9f, 16.4f)
+                curveTo(5.2f, 16.4f, 4.4f, 17.3f, 4.4f, 19.0f)
+                moveTo(7.7f, 2.8f)
+                lineTo(7.7f, 16.4f)
+                moveTo(10.8f, 7.5f)
+                lineTo(16.6f, 7.5f)
+                moveTo(10.8f, 10.1f)
+                lineTo(15.3f, 10.1f)
+            }
+        }.build()
+    }
+
     val Routes: ImageVector get() = Icons.Outlined.Map
     val RoutePath: ImageVector get() = Icons.Outlined.Route
+
+    /** An original Android vector of the side-lunge flexibility pose used for warm-up. */
+    val Stretch: ImageVector by lazy {
+        ImageVector.Builder("Stretch", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(11.5f, 4f)
+                curveTo(11.5f, 6.8f, 7.3f, 6.8f, 7.3f, 4f)
+                curveTo(7.3f, 1.2f, 11.5f, 1.2f, 11.5f, 4f)
+                close()
+            }
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.3f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(9.1f, 8.3f)
+                lineTo(5f, 11.9f)
+                lineTo(6.8f, 15.1f)
+                moveTo(9.1f, 8.3f)
+                lineTo(12.2f, 9.6f)
+                lineTo(11.3f, 13.4f)
+                moveTo(9.7f, 14.5f)
+                lineTo(6.6f, 16.4f)
+                lineTo(6.6f, 21.5f)
+                moveTo(9.7f, 14.5f)
+                lineTo(21.6f, 20.8f)
+            }
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 3.1f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(9.1f, 8.8f)
+                lineTo(9.7f, 14.5f)
+            }
+        }.build()
+    }
 
     // Authored side-profile dog silhouette; callers supply the companion's localized name.
     val Dog: ImageVector by lazy {

@@ -41,6 +41,7 @@ class RecordingCoordinator internal constructor(
     private val permissionState: StateFlow<LocationPermissionState>,
     private val scope: CoroutineScope,
     private val analytics: ProductAnalytics,
+    private val onRunningStartCommitted: (accountId: String, sessionId: String) -> Unit,
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val clock: RecordingClock = AndroidRecordingClock,
     private val stepSource: StepDetectorSource? = null,
@@ -193,6 +194,7 @@ class RecordingCoordinator internal constructor(
             ingest(initial)
         }
         persist(force = true)
+        if (activityKind == ActivityKind.RUNNING) onRunningStartCommitted(accountId, sessionId)
         analytics.record(
             AnalyticsEvent(
                 name = "activity_recording_started",

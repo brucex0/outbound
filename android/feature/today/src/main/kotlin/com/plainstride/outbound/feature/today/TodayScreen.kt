@@ -5,6 +5,7 @@ import com.plainstride.outbound.core.designsystem.PlainstrideIcons
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
 import com.plainstride.outbound.core.data.AccountConfigurationStore
+import com.plainstride.outbound.core.data.TodayActionRailPreferences
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -48,8 +49,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
@@ -76,9 +75,7 @@ import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Hiking
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Mail
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.CheckCircle
@@ -87,18 +84,20 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -107,12 +106,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalUriHandler
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -145,13 +146,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 import androidx.compose.foundation.rememberScrollState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.DisposableEffect
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.roundToInt
 import com.plainstride.outbound.core.model.ActivitySuggestion
 import com.plainstride.outbound.core.model.AdjustmentProposal
 import com.plainstride.outbound.core.model.Modality
@@ -159,7 +160,6 @@ import com.plainstride.outbound.core.model.StandaloneWorkout
 import com.plainstride.outbound.core.designsystem.MapCameraSnapshotReader
 import com.plainstride.outbound.core.designsystem.PlainstrideRouteMap
 import com.plainstride.outbound.core.designsystem.PrimaryBottomToolbarClearance
-import com.plainstride.outbound.core.designsystem.PlainstrideFloatingAction
 import com.plainstride.outbound.core.designsystem.LocationEnableChip
 import com.plainstride.outbound.core.designsystem.LocationPermissionEducationDialog
 import com.plainstride.outbound.core.location.LocationPermissionAccess
@@ -230,6 +230,8 @@ fun TodayRoute(
     cheerRecipientsSelected: Boolean = false,
     onOpenInbox: () -> Unit,
     onOpenStretch: () -> Unit,
+    onOpenRunTogether: () -> Unit,
+    externalRailObscured: Boolean = false,
     plannedWorkoutWarmupDuration: String? = null,
     onFindRoute: (TodayActivityChoice, Double?) -> Unit,
     selectedRoute: TodayRouteSelection? = null,
@@ -279,6 +281,7 @@ fun TodayRoute(
     LaunchedEffect(activeSession, completedToday) { viewModel.updateSessionState(activeSession, completedToday) }
     LaunchedEffect(viewModel) { viewModel.messages.collect(onMessage) }
     val raceHistory by viewModel.raceHistory.collectAsStateWithLifecycle()
+    val railPhoto by viewModel.railPhoto.collectAsStateWithLifecycle()
     // Restore navigation drafts in this process; cold launch resolves Planned afresh.
     androidx.compose.runtime.key(todayLaunchProcess, accountId) {
     TodayScreen(
@@ -356,6 +359,12 @@ fun TodayRoute(
         cheerRecipientsSelected = cheerRecipientsSelected,
         onOpenInbox = onOpenInbox,
         onOpenStretch = onOpenStretch,
+        onOpenRunTogether = onOpenRunTogether,
+        externalRailObscured = externalRailObscured || showsLocationPermission,
+        railAccountId = accountId,
+        railPhoto = railPhoto?.takeIf { it.first == accountId }?.second,
+        onRailPhotoChanged = { viewModel.setRailPhoto(accountId, it) },
+        onRailAction = viewModel::trackTodayActionRail,
         plannedWorkoutWarmupDuration = plannedWorkoutWarmupDuration,
         onOpenPlannedWorkoutWarmup = { viewModel.trackPlannedWorkoutWarmupOpened(); onOpenStretch() },
         onFindRoute = onFindRoute,
@@ -450,6 +459,12 @@ fun TodayScreen(
     cheerRecipientsSelected: Boolean = false,
     onOpenInbox: () -> Unit = {},
     onOpenStretch: () -> Unit = {},
+    onOpenRunTogether: (() -> Unit)? = null,
+    externalRailObscured: Boolean = false,
+    railAccountId: String? = null,
+    railPhoto: Bitmap? = null,
+    onRailPhotoChanged: (Bitmap?) -> Unit = {},
+    onRailAction: (TodayRailEvent) -> Unit = {},
     plannedWorkoutWarmupDuration: String? = null,
     onOpenPlannedWorkoutWarmup: () -> Unit = onOpenStretch,
     onFindRoute: (TodayActivityChoice, Double?) -> Unit = { _, _ -> },
@@ -633,19 +648,66 @@ fun TodayScreen(
         autoStopAtGoal = displayPreferences.getBoolean("auto_stop_at_goal", false)
         onDispose { displayPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var overflowExpanded by rememberSaveable { mutableStateOf(false) }
     var handledStartRequest by rememberSaveable { mutableStateOf(startRequest) }
     var mapOverlayBottomPadding by remember { mutableStateOf(0.dp) }
+    var mapHeader by remember { mutableStateOf(TodayHeaderGeometry()) }
+    var mapLoaded by remember { mutableStateOf(false) }
+    var recenterRequest by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    // The native Google logo stays just above the dock; cards clear its own lane.
+    // Leave a separate lane for native Google attribution just above the dock.
     val mapAttributionLaneHeight = 28.dp
-    val mapTopControlInset = 16.dp
-    var mapTopStartHeight by remember { mutableStateOf(0.dp) }
-    var mapTopEndHeight by remember { mutableStateOf(0.dp) }
-    var setupPhoto by remember { mutableStateOf<Bitmap?>(null) }
-    val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { photo ->
-        if (photo != null) setupPhoto = photo
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val railPreferences = remember(context, railAccountId) {
+        railAccountId?.let { TodayActionRailPreferences(context, it) }
     }
+    var railExpanded by remember(railPreferences) { mutableStateOf(railPreferences?.isExpanded ?: true) }
+    var showsPhotoPreview by rememberSaveable(railAccountId) { mutableStateOf(false) }
+    var capturingPhoto by rememberSaveable(railAccountId) { mutableStateOf(false) }
+    var returningFromRetake by rememberSaveable(railAccountId) { mutableStateOf(false) }
+    fun finishPhotoCapture() {
+        capturingPhoto = false
+        showsPhotoPreview = returningFromRetake
+        returningFromRetake = false
+    }
+    val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { photo ->
+        if (photo != null) onRailPhotoChanged(photo)
+        finishPhotoCapture()
+    }
+    fun reportCameraLaunchFailure(error: RuntimeException) {
+        android.util.Log.w("TodayPhoto", "camera_launch_failed type=${error.javaClass.simpleName}")
+        finishPhotoCapture()
+        Toast.makeText(context, R.string.today_rail_camera_unavailable, Toast.LENGTH_SHORT).show()
+    }
+    fun launchCamera() {
+        try {
+            photoLauncher.launch(null)
+        } catch (error: ActivityNotFoundException) {
+            reportCameraLaunchFailure(error)
+        } catch (error: SecurityException) {
+            reportCameraLaunchFailure(error)
+        }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCamera() else {
+            finishPhotoCapture()
+            Toast.makeText(context, R.string.today_rail_camera_permission, Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun capturePhoto(retake: Boolean) {
+        if (capturingPhoto) return
+        returningFromRetake = retake
+        showsPhotoPreview = false
+        capturingPhoto = true
+        val permission = android.Manifest.permission.CAMERA
+        if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) launchCamera()
+        else cameraPermission.launch(permission)
+    }
+    val photoPreviewVisible = showsPhotoPreview && railPhoto != null
+    val railEligible = lifecycleState == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused &&
+        !state.activeSession && !externalRailObscured &&
+        !showsTodayWorkoutDetails && !showsPlanDetails && !planPicker.open && !showsChange && !showsWeather &&
+        !showsRacePlanner && !showsCatalog && !choosingGoalMode && !needsGoalWeight && !editingGoal &&
+        !capturingPhoto && !photoPreviewVisible
     val suggestion = state.primarySuggestion
     val completionDecision = dailyRecommendation?.takeIf { it.isCurrent(zone = planning?.calendar?.zone() ?: java.time.ZoneOffset.UTC) }
         ?.decision?.reasons?.contains("planned_workout_completed_today") == true
@@ -724,43 +786,60 @@ fun TodayScreen(
                 showUserLocation = locationGranted,
                 useSuppliedUserLocation = true,
                 suppliedUserLocation = mapLocation,
+                suppliedLocationRecenterRequest = recenterRequest,
+                onMapLoadedCallback = { mapLoaded = true },
                 onCameraSnapshotReader = onMapCameraSnapshotReader,
                 preciseLocationGranted = locationGranted,
                 focusOnUser = selectedRoute == null,
                 launchRouteStyle = true,
                 bottomContentPadding = 0.dp,
                 routeFitBottomPadding = mapOverlayBottomPadding,
-                topContentPadding = maxOf(if (state.activeSession) 0.dp else mapTopStartHeight, mapTopEndHeight) + mapTopControlInset,
+                topContentPadding = mapHeader.height + 8.dp,
             )
-            if (!state.activeSession) {
-                Surface(Modifier.align(Alignment.TopStart).padding(mapTopControlInset)
-                    .onSizeChanged { mapTopStartHeight = with(density) { it.height.toDp() } }, shape = CircleShape, tonalElevation = 3.dp) {
-                    TextButton(onClick = onOpenStretch) { Text(stringResource(R.string.today_stretch)) }
-                }
-            }
-            Row(Modifier.align(Alignment.TopEnd).padding(mapTopControlInset)
-                .onSizeChanged { mapTopEndHeight = with(density) { it.height.toDp() } }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TodayTopControls(weather, useFahrenheit, inboxCount, {
+            TodayMapControls(
+                weather = weather,
+                useFahrenheit = useFahrenheit,
+                inboxCount = inboxCount,
+                showRecenter = mapLoaded && locationGranted,
+                canRecenter = mapLocation != null,
+                onRecenter = { recenterRequest++ },
+                railEligible = railEligible,
+                expanded = railExpanded,
+                discoveryHints = railPreferences?.showsDiscoveryHints ?: false,
+                photo = railPhoto,
+                availableHeight = (maxHeight - mapOverlayBottomPadding).coerceAtLeast(0.dp),
+                header = mapHeader,
+                onHeaderGeometryChanged = { mapHeader = it },
+                onToggle = {
+                    railExpanded = !railExpanded
+                    railPreferences?.setExpanded(railExpanded)
+                    onRailAction(if (railExpanded) TodayRailEvent.EXPANDED else TodayRailEvent.COLLAPSED)
+                },
+                onWeather = {
                     if (locationGranted && weather != null) {
                         onWeatherDetailsOpened()
                         showsWeather = true
                     } else onRequestLocationAccess()
-                }, onOpenInbox)
-                Box {
-                    PlainstrideFloatingAction(onClick = { overflowExpanded = true }) {
-                        setupPhoto?.let { Image(it.asImageBitmap(), stringResource(R.string.today_more), Modifier.size(48.dp).clip(CircleShape)) }
-                            ?: Icon(Icons.Default.MoreVert, stringResource(R.string.today_more), Modifier.size(22.dp))
-                    }
-                    DropdownMenu(overflowExpanded, { overflowExpanded = false }) {
-                        DropdownMenuItem({ Text(stringResource(R.string.today_take_photo)) }, { overflowExpanded = false; photoLauncher.launch(null) }, leadingIcon = { Icon(Icons.Default.PhotoCamera, null) })
-
-                    }
-                }
+                },
+                onInbox = onOpenInbox,
+                onOpenStretch = onOpenStretch,
+                onOpenPhoto = {
+                    if (railPhoto == null) capturePhoto(retake = false) else showsPhotoPreview = true
+                },
+                onOpenRunTogether = onOpenRunTogether,
+                onAction = onRailAction,
+            )
+            val summaryHeightLimit = maxHeight * .65f
+            // Preserve room to scroll the rail even when large weather and workout
+            // content share a short map. The summary already has its own scroller.
+            val summaryHeight = if (state.activeSession) summaryHeightLimit else {
+                (maxHeight - mapHeader.minimumRailBottom - mapAttributionLaneHeight)
+                    .coerceIn(minOf(88.dp, summaryHeightLimit), summaryHeightLimit)
             }
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(bottom = mapAttributionLaneHeight)
-                    .heightIn(max = maxHeight * .65f)
+                    .heightIn(max = summaryHeight)
                     .onSizeChanged { mapOverlayBottomPadding = with(density) { it.height.toDp() } + mapAttributionLaneHeight }
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1017,6 +1096,43 @@ fun TodayScreen(
         },
         onDecision = { id, accept -> showsChange = false; onDecideAdjustment(id, accept) },
     )
+    if (photoPreviewVisible && railPhoto != null) {
+        AlertDialog(
+            onDismissRequest = { showsPhotoPreview = false },
+            title = { Text(stringResource(R.string.today_rail_view_photo)) },
+            text = {
+                Image(
+                    railPhoto.asImageBitmap(),
+                    stringResource(R.string.today_rail_photo_preview),
+                    Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                    contentScale = ContentScale.Fit,
+                )
+            },
+            confirmButton = {
+                FlowRow(horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = {
+                            onRailPhotoChanged(null)
+                            showsPhotoPreview = false
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text(stringResource(R.string.today_rail_remove_photo)) }
+                    TextButton(
+                        onClick = { showsPhotoPreview = false },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                    ) { Text(stringResource(R.string.today_done)) }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { capturePhoto(retake = true) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                ) {
+                    Text(stringResource(R.string.today_rail_retake_photo))
+                }
+            },
+        )
+    }
     if (showsWeather && weather != null) {
         val uriHandler = LocalUriHandler.current
         AlertDialog(
@@ -1395,32 +1511,6 @@ private fun CuratedWorkoutSheet(workouts: List<StandaloneWorkout>, onDismiss: ()
             Spacer(Modifier.height(16.dp))
         }
     }
-}
-
-@Composable
-private fun TodayTopControls(weather: WeatherGuidance?, useFahrenheit: Boolean, inboxCount: Int, onWeather: () -> Unit, onInbox: () -> Unit) {
-    val inboxDescription = if (inboxCount > 0) stringResource(R.string.today_inbox_count, inboxCount) else stringResource(R.string.today_inbox)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Surface(onClick = onWeather, shape = CircleShape, color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.primary, tonalElevation = 8.dp, shadowElevation = 6.dp) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Cloud, null, Modifier.size(18.dp)); Spacer(Modifier.width(5.dp))
-                Text(weather?.compactLabel(useFahrenheit) ?: stringResource(R.string.today_weather), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
-        }
-        PlainstrideFloatingAction(onClick = onInbox) {
-            Box {
-                BadgedBox(badge = { if (inboxCount > 0) Badge(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) { Text(inboxCount.coerceAtMost(99).toString()) } }) {
-                    Icon(Icons.Default.Notifications, inboxDescription, Modifier.size(22.dp))
-                }
-            }
-        }
-    }
-}
-
-private fun WeatherGuidance.compactLabel(useFahrenheit: Boolean): String {
-    val temperature = if (useFahrenheit) temperatureCelsius * 9 / 5 + 32 else temperatureCelsius
-    val unit = if (useFahrenheit) "°F" else "°C"
-    return listOfNotNull(placeName?.takeIf(String::isNotBlank), "${temperature.roundToInt()}$unit").joinToString(" ")
 }
 
 private fun Context.openAppLocationSettings() {
