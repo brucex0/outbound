@@ -96,6 +96,7 @@ struct ActivityLaunchMap: View {
     @ObservedObject var locationManager: LocationManager
     let route: PreparedRoute?
     var safeZone: ActivityMapSafeZone = .zero
+    var routeViewportSize: CGSize? = nil
 
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
 
@@ -114,8 +115,16 @@ struct ActivityLaunchMap: View {
             .distance(from: CLLocation(latitude: finish.latitude, longitude: finish.longitude)) <= 20
     }
 
+    private var nativeSafeZone: ActivityMapSafeZone {
+        var result = safeZone
+        // Today accounts for its header in the route-fit rectangle. MapKit
+        // still owns bottom attribution clearance, which works independently.
+        if routeViewportSize != nil { result.topInset = 0 }
+        return result
+    }
+
     var body: some View {
-        ActivityMapSurface(safeZone: safeZone) {
+        ActivityMapSurface(safeZone: nativeSafeZone) {
             RouteDirectionMap(coordinates: routeCoordinates, color: theme.actionColor) {
                 Map(position: $position, interactionModes: [.pan, .zoom, .rotate]) {
                     if routeCoordinates.count > 1 {
@@ -159,7 +168,15 @@ struct ActivityLaunchMap: View {
             }
             .onAppear { frameRouteIfNeeded() }
             .onChange(of: routeCameraKey) { _, _ in frameRouteIfNeeded() }
+            .onChange(of: routeViewportSize) { _, _ in reframeAppOwnedRoute() }
+            .onChange(of: safeZone) { _, _ in reframeAppOwnedRoute() }
         }
+    }
+
+    private func reframeAppOwnedRoute() {
+        guard routeViewportSize != nil, routeCoordinates.count > 1,
+              !position.positionedByUser else { return }
+        frameRouteIfNeeded()
     }
 
     private func frameRouteIfNeeded() {
@@ -171,6 +188,12 @@ struct ActivityLaunchMap: View {
         let rect = routeCoordinates.reduce(MKMapRect.null) { partial, coordinate in
             partial.union(MKMapRect(origin: MKMapPoint(coordinate), size: MKMapSize(width: 1, height: 1)))
         }
-        position = .rect(rect.insetBy(dx: -max(rect.width * 0.16, 400), dy: -max(rect.height * 0.16, 400)))
+        let paddedRect = rect.insetBy(dx: -max(rect.width * 0.16, 400), dy: -max(rect.height * 0.16, 400))
+        position = .rect(ActivityLaunchRouteFraming.rect(
+            paddedRouteRect: paddedRect,
+            viewportSize: routeViewportSize,
+            topInset: safeZone.topInset,
+            bottomInset: safeZone.bottomInset
+        ))
     }
 }

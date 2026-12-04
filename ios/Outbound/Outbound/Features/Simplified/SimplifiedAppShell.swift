@@ -1041,7 +1041,8 @@ private struct SimplifiedTodayView: View {
                                             mapAttributionBottomInset,
                                             activityLaunchMapControlsHeight + activityLaunchFloatingContentHeight
                                         ) + 8
-                                    )
+                                    ),
+                                    routeViewportSize: geometry.size
                                 )
                                 // This map already has explicit bounds above the
                                 // dock. Inherited container safe areas can count
