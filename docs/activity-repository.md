@@ -12,6 +12,12 @@ Open when changing activity durability, account ownership, upload acknowledgemen
 - Guest rows remain guest. Legacy global rows become `legacy-unverified` without deleting files. They stay quarantined until an authenticated response verifies **both** their existing server ID and client UUID. Verified rows retain original local media. Unverified legacy pending work remains on disk and is not automatically uploaded or claimed; a user-facing ownership recovery workflow is not implemented.
 - Account deletion removes only that account's manifest entries and media no other owner references. It preserves guest/quarantined/other-account rows. Local history deletion retains server-confirmed completion association evidence, matching the backend's existing deletion semantics.
 
+## Workout link candidates
+
+- `ActivityStore.workoutLinkCandidates` owns the presentation-neutral candidate projection and same-account/synced identity, 30-day, scheduled account-day, modality and canonical-association rules. Walking workouts accept walking and hiking recordings.
+- The picker observes repository changes rather than retaining a private transport DTO list. A store-owned, account-fenced recent-read overlay retains eligible remote server IDs that cannot hydrate to a local UUID. Bounded read refresh publishes a summary overlay without hydrating a month of history/media, initiating synchronization or acknowledging pending mutations. Newer local canonical metadata retains precedence; normal history reads continue to own durable hydration. Legacy rows without client timestamps remain read-only candidates instead of being queued for upload.
+- Account ownership is published with the activity snapshot and checked before local reads, including the interval before account activation clears history. Successful coverage is fresh for 60 seconds; failed refresh preserves the last useful projection. `performed-workout-sync.md` owns picker presentation and eligibility semantics.
+
 ## Exact completion projection
 
 - Pending completion is derived from the same durable activity receipt and deduplicated by exact planned-workout ID. Free runs, imports without receipts, matching dates and durations never infer completion.

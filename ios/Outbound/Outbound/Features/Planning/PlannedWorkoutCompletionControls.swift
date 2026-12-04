@@ -6,12 +6,7 @@ func manualCompletionText(_ key: String) -> String {
 }
 
 func manualCompletionMatches(_ type: ActivityType, modality: String?) -> Bool {
-    switch modality {
-    case "run": return type == .running
-    case "walk": return type == .walking || type == .hiking
-    case "bike": return type == .cycling
-    default: return type.rawValue == modality
-    }
+    WorkoutLinkCandidateQuery.matches(type, modality: modality)
 }
 
 /// Only an explicitly unrecorded completion with no recorded association can
@@ -39,7 +34,15 @@ struct PlannedWorkoutCompletionControls: View {
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @Environment(\.analyticsManager) private var analytics
-    @State private var candidates: [RemoteActivityRecord] = []
+    @State private var pickerQuery: WorkoutLinkCandidateQuery?
+    @State private var pickerContext: ActivityAccountContext?
+    @State private var pickerID = UUID()
+    @State private var candidateLoadTask: Task<Void, Never>?
+
+    private var candidates: [WorkoutLinkCandidate] {
+        guard pickerContext == ActivityAccountBoundary.current, let pickerQuery else { return [] }
+        return activityStore.workoutLinkCandidates(for: pickerQuery)
+    }
     @State private var choosing = false
     @State private var confirming = false
     @State private var pendingAction: PendingAction?
@@ -88,7 +91,7 @@ struct PlannedWorkoutCompletionControls: View {
                 case .workoutDetail:
                     detailActions
                 case .todayFooter:
-                    Button { Task { await loadCandidates() } } label: {
+                    Button { startLoadingCandidates() } label: {
                         Text(String(localized: "today.workout.link", defaultValue: "Link activity"))
                             .opacity(busy ? 0 : 1)
                     }
@@ -100,7 +103,15 @@ struct PlannedWorkoutCompletionControls: View {
             }
             .modifier(CompletionActionStyle(presentation: presentation))
             .disabled(busy)
-            .sheet(isPresented: $choosing) { candidateSheet }
+            .sheet(isPresented: $choosing, onDismiss: {
+                pickerID = UUID()
+                pickerQuery = nil
+                pickerContext = nil
+            }) { candidateSheet }
+            .onDisappear { candidateLoadTask?.cancel() }
+            .onChange(of: activityStore.activityAccountContext) { _, _ in
+                if pickerContext != ActivityAccountBoundary.current { choosing = false }
+            }
             .confirmationDialog(manualCompletionText("manual_title"), isPresented: $confirming, titleVisibility: .visible) {
                 Button(manualCompletionText("manual")) {
                     confirming = false
@@ -160,7 +171,7 @@ struct PlannedWorkoutCompletionControls: View {
                 Text(manualCompletionText("unrecorded"))
                     .outboundTextStyle(.supporting)
                     .foregroundStyle(.secondary)
-                Button { Task { await loadCandidates() } } label: {
+                Button { startLoadingCandidates() } label: {
                     detailLabel(manualCompletionText("link_action"), loading: busy)
                 }
                 .accessibilityLabel(manualCompletionText("link"))
@@ -180,7 +191,7 @@ struct PlannedWorkoutCompletionControls: View {
         } else {
             Menu {
                 Button(manualCompletionText("link_action")) {
-                    Task { await loadCandidates() }
+                    startLoadingCandidates()
                 }
                 Button(manualCompletionText("manual_menu_action")) {
                     confirming = true
@@ -228,15 +239,24 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     private var candidateSheet: some View {
-        NavigationStack {
+        let displayedCandidates = candidates
+        return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
                     Text(manualCompletionText("choose_message")).font(.subheadline).foregroundStyle(.secondary)
-                    if candidates.isEmpty { Text(manualCompletionText("empty")).foregroundStyle(.secondary) }
-                    ForEach(candidates, id: \.id) { candidate in
+                    if displayedCandidates.isEmpty { Text(manualCompletionText("empty")).foregroundStyle(.secondary) }
+                    ForEach(displayedCandidates, id: \.id) { candidate in
                         Button {
+                            guard pickerContext == ActivityAccountBoundary.current,
+                                  candidates.contains(where: { $0.id == candidate.id }) else { return }
+                            let context = pickerContext
                             choosing = false
-                            Task { await apply("link", activityID: candidate.id) }
+                            Task {
+                                guard context == ActivityAccountBoundary.current else { return }
+                                await ActivityAccountBoundary.$operation.withValue(context) {
+                                    await apply("link", activityID: candidate.id)
+                                }
+                            }
                         } label: {
                             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                                 Text(candidate.title).font(.headline)
@@ -247,45 +267,63 @@ struct PlannedWorkoutCompletionControls: View {
                     }
                 }.padding()
             }
+            .task {
+                let requestID = pickerID
+                await refreshPicker(requestID: requestID, showFailure: false)
+            }
             .navigationTitle(manualCompletionText("link"))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel")) { choosing = false } } }
         }
+    }
+
+    private func startLoadingCandidates() {
+        guard !busy else { return }
+        candidateLoadTask?.cancel()
+        candidateLoadTask = Task { await loadCandidates() }
     }
 
     private func loadCandidates() async {
         guard !busy, eligible, !requiresFirstLinkEligibility || canLinkUnrecorded else { return }
         pendingAction = .loadCandidates
         defer { pendingAction = nil }
+        let requestID = UUID()
+        pickerID = requestID
+        pickerContext = ActivityAccountBoundary.current
+        let calendar = trainingPlanStore.nutritionCalendar
+        pickerQuery = .init(
+            scheduledDate: current.scheduledDateKey.flatMap { PlanningCalendarContext.logicalDate($0, calendar: calendar) } ?? current.logicalScheduledDate,
+            modality: current.modality, calendar: calendar)
         if presentation == .todayFooter {
             await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string("link"), .result: .string("opened"), .entrySource: .string("today_complete_footer")]))
         }
         if presentation == .workoutDetail { await trackDetailChoice("link") }
-        let context = ActivityAccountBoundary.current
+        guard !Task.isCancelled, pickerID == requestID, pickerContext == ActivityAccountBoundary.current else { return }
+        if candidates.isEmpty {
+            guard await refreshPicker(requestID: requestID, showFailure: true) else { return }
+        }
+        guard !Task.isCancelled, pickerID == requestID, pickerContext == ActivityAccountBoundary.current,
+              eligible, !requiresFirstLinkEligibility || canLinkUnrecorded else { return }
+        await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion_picker"), .sourceType: .string("same_day"), .result: .string(candidates.isEmpty ? "empty" : "shown")]))
+        guard !Task.isCancelled, pickerID == requestID, pickerContext == ActivityAccountBoundary.current else { return }
+        choosing = true
+    }
+
+    @discardableResult
+    private func refreshPicker(requestID: UUID, showFailure: Bool) async -> Bool {
+        guard let context = pickerContext, context == ActivityAccountBoundary.current else { return false }
         do {
             try await ActivityAccountBoundary.$operation.withValue(context) {
-                let cutoff = Date().addingTimeInterval(-30 * 86400)
-                let calendar = trainingPlanStore.nutritionCalendar
-                // Schedule keys are logical date labels, not UTC instants.
-                let workoutDate = current.scheduledDateKey.flatMap { PlanningCalendarContext.logicalDate($0, calendar: calendar) } ?? current.logicalScheduledDate
-                var cursor: String?
-                var loaded: [RemoteActivityRecord] = []
-                repeat {
-                    let response = try await APIClient.shared.fetchActivities(cursor: cursor, includeRoute: false, limit: 200)
-                    try Task.checkCancellation()
-                    try ActivityAccountBoundary.validate()
-                    loaded += response.activities.filter { candidate in candidate.deletedAt == nil && candidate.completionPolicyVersion == "manual-completion-v1" && candidate.completion == nil && candidate.clientData?.performedWorkoutReference == nil && manualCompletionMatches(candidate.activityType, modality: current.modality) && candidate.startedAt <= Date() && candidate.startedAt > cutoff && workoutDate.map { calendar.isDate(candidate.startedAt, inSameDayAs: $0) } == true }
-                    if !response.hasMore || response.activities.last.map({ $0.startedAt <= cutoff }) == true { break }
-                    guard let next = response.nextCursor, next != cursor else { throw URLError(.badServerResponse) }
-                    cursor = next
-                } while true
-                candidates = loaded
-                await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion_picker"), .sourceType: .string("same_day"), .result: .string(loaded.isEmpty ? "empty" : "shown")]))
-                choosing = true
+                try await activityStore.refreshWorkoutLinkCandidates()
             }
-        } catch is CancellationError { }
+            try Task.checkCancellation()
+            return pickerID == requestID && context == ActivityAccountBoundary.current
+        } catch is CancellationError { return false }
         catch {
+            guard pickerID == requestID, context == ActivityAccountBoundary.current, !Task.isCancelled else { return false }
             ActivityDiagnosticLog.error(.sync, "Manual workout candidate load failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-            showFeedback(manualCompletionText("failed"))
+            // A warm failure retains the useful observed history without dismissing the picker.
+            if showFailure { showFeedback(manualCompletionText("failed")) }
+            return false
         }
     }
 
@@ -301,6 +339,7 @@ struct PlannedWorkoutCompletionControls: View {
                 // Association hydration may page through the entire activity history.
                 defer { pendingAction = nil }
                 try await trainingPlanStore.setManualCompletion(workoutID: current.id, action: action, activityID: activityID)
+                if let activityID { activityStore.invalidateWorkoutLinkCandidate(serverID: activityID) }
             }
             // Today replaces Link with View as soon as the command checkpoints.
             // Let its stable page own success feedback before this control unmounts.
@@ -383,6 +422,7 @@ struct GroupWorkoutCompletionPrompt: View {
                     return
                 }
                 try await trainingPlanStore.setManualCompletion(workoutID: workout.id, action: "link", activityID: serverID)
+                activityStore.invalidateWorkoutLinkCandidate(serverID: serverID)
                 do { try await activityStore.refreshCompletionAssociations() }
                 catch is CancellationError { return }
                 catch { ActivityDiagnosticLog.error(.sync, "Group workout association refresh failed error=\(ActivityDiagnosticLog.errorCategory(error))") }

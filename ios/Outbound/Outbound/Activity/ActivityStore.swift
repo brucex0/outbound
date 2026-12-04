@@ -11,8 +11,15 @@ final class ActivityStore: ObservableObject {
         set {
             guard ActivityAccountBoundary.context == ActivityAccountBoundary.current else { return }
             activityRows = newValue
+            activityAccountContext = ActivityAccountBoundary.context
         }
     }
+    @Published private(set) var activityAccountContext = ActivityAccountBoundary.current
+    @Published private var workoutLinkRemoteRows: [RemoteActivityRecord] = []
+    private var workoutLinkRefreshContext: ActivityAccountContext?
+    private var workoutLinkRefreshedAt: Date?
+    private var workoutLinkRefreshGeneration: UInt64 = 0
+    private var invalidatedWorkoutLinkIDs: Set<String> = []
     @Published private(set) var repositoryProjection = ActivityRepositoryProjection()
     @Published private(set) var repositorySnapshot = ActivityRepositorySnapshot()
     private var uploadingActivityIDs: Set<UUID> = []
@@ -39,6 +46,10 @@ final class ActivityStore: ObservableObject {
         return await ActivityAccountBoundary.withAccount {
             activityRevision += 1
             activities = []
+            workoutLinkRemoteRows = []
+            workoutLinkRefreshContext = nil
+            workoutLinkRefreshedAt = nil
+            invalidatedWorkoutLinkIDs.removeAll()
             repositoryProjection = .init()
             repositorySnapshot = .init()
             accountStatistics = nil
@@ -645,6 +656,8 @@ final class ActivityStore: ObservableObject {
             if AuthStore.currentUserId != nil {
                 let remoteID = activity.sync?.serverActivityId ?? activity.sync?.clientActivityId ?? activity.id.uuidString
                 _ = try await api.deleteActivity(id: remoteID)
+                try ActivityAccountBoundary.validate()
+                invalidateWorkoutLinkCandidate(serverID: remoteID)
             }
             try await persistence.delete(activity)
             WatchWorkoutImportSuppression.remember(activity.recordingSession)
@@ -1333,6 +1346,94 @@ final class ActivityStore: ObservableObject {
         }
     }
 
+    /// A read-only projection of the same account-owned history used by Activity History.
+    /// Server-only rows remain candidates even when no local/client UUID can be hydrated.
+    func workoutLinkCandidates(for query: WorkoutLinkCandidateQuery, now: Date = Date()) -> [WorkoutLinkCandidate] {
+        guard activityAccountContext == ActivityAccountBoundary.current,
+              ActivityAccountBoundary.current.owner.hasPrefix("account:") else { return [] }
+        let excludedIDs = invalidatedWorkoutLinkIDs.union(repositoryProjection.confirmedCompletions.map(\.activityId))
+        let localsByID = Dictionary(activities.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let localsByServerID = Dictionary(activities.compactMap { local in
+            local.sync?.serverActivityId.map { ($0, local) }
+        }, uniquingKeysWith: { first, _ in first })
+        var rows: [String: WorkoutLinkCandidate] = [:]
+        for local in activities {
+            guard local.sync?.isSynced == true, let id = local.sync?.serverActivityId,
+                  local.performedWorkoutReference == nil, !excludedIDs.contains(id),
+                  query.includes(type: local.activityType, startedAt: local.startedAt, now: now) else { continue }
+            rows[id] = .init(id: id, title: local.title, startedAt: local.startedAt,
+                             durationSecs: local.durationSecs, distanceM: local.distanceM)
+        }
+        if workoutLinkRefreshContext == ActivityAccountBoundary.current {
+            for remote in workoutLinkRemoteRows {
+                let local = localsByServerID[remote.id]
+                    ?? remote.clientActivityId.flatMap(UUID.init(uuidString:)).flatMap { localsByID[$0] }
+                // Never replace newer canonical metadata or offer a locally pending edit.
+                if let local, local.sync?.isSynced != true { rows.removeValue(forKey: remote.id); continue }
+                if let local, (local.sync?.syncedAt ?? .distantPast) > remote.updatedAt { continue }
+                rows.removeValue(forKey: remote.id)
+                guard remote.deletedAt == nil, remote.completionPolicyVersion == "manual-completion-v1",
+                      remote.completion == nil, remote.clientData?.performedWorkoutReference == nil,
+                      local?.performedWorkoutReference == nil, !excludedIDs.contains(remote.id),
+                      query.includes(type: remote.activityType, startedAt: remote.startedAt, now: now) else { continue }
+                rows[remote.id] = .init(id: remote.id, title: remote.title, startedAt: remote.startedAt,
+                                        durationSecs: remote.durationSecs, distanceM: remote.distanceM)
+            }
+        }
+        return rows.values.sorted { $0.startedAt == $1.startedAt ? $0.id < $1.id : $0.startedAt > $1.startedAt }
+    }
+
+    /// Bounded read refresh only: opening the picker never synchronizes/uploads pending work.
+    /// Successful recent coverage is reused briefly; a durable history cache alone cannot
+    /// establish complete cross-device coverage, so it refreshes after the picker opens.
+    func refreshWorkoutLinkCandidates() async throws {
+        try await ActivityAccountBoundary.withAccount {
+            let context = ActivityAccountBoundary.context
+            try ActivityAccountBoundary.validate(context)
+            guard context.owner.hasPrefix("account:") else { throw CancellationError() }
+            if workoutLinkRefreshContext == context, let refreshedAt = workoutLinkRefreshedAt,
+               Date().timeIntervalSince(refreshedAt) < 60 { return }
+            workoutLinkRefreshGeneration &+= 1
+            let generation = workoutLinkRefreshGeneration
+            let cutoff = Date().addingTimeInterval(-30 * 86400)
+            var cursor: String?
+            var records: [RemoteActivityRecord] = []
+            repeat {
+                let response = try await api.fetchActivities(cursor: cursor, includeRoute: false, limit: 200)
+                try Task.checkCancellation()
+                try ActivityAccountBoundary.validate(context)
+                records += response.activities
+                if !response.hasMore || response.activities.last.map({ $0.startedAt <= cutoff }) == true { break }
+                guard let next = response.nextCursor, next != cursor else { throw URLError(.badServerResponse) }
+                cursor = next
+            } while true
+            // Lookup needs only server identity and summary metadata. Keep the read overlay
+            // in this store rather than hydrating a month of history/media or turning
+            // legacy rows into pending uploads. Normal history reads own durable hydration.
+            guard workoutLinkRefreshGeneration == generation else { throw CancellationError() }
+            try Task.checkCancellation()
+            try ActivityAccountBoundary.validate(context)
+            workoutLinkRefreshContext = context
+            // Retain invalidations until history catches up or server metadata confirms
+            // that the recording is once again eligible (for example, after unlinking).
+            let invalidated = invalidatedWorkoutLinkIDs
+            invalidatedWorkoutLinkIDs.subtract(records.lazy.filter {
+                invalidated.contains($0.id) && $0.deletedAt == nil
+                    && $0.completionPolicyVersion == "manual-completion-v1" && $0.completion == nil
+            }.map(\.id))
+            workoutLinkRemoteRows = records
+            workoutLinkRefreshedAt = Date()
+        }
+    }
+
+    func invalidateWorkoutLinkCandidate(serverID: String) {
+        guard ActivityAccountBoundary.context == ActivityAccountBoundary.current,
+              invalidatedWorkoutLinkIDs.insert(serverID).inserted else { return }
+        workoutLinkRemoteRows.removeAll { $0.id == serverID }
+        workoutLinkRefreshedAt = nil
+        workoutLinkRefreshGeneration &+= 1
+    }
+
     func refreshCompletionAssociations() async throws {
         try await ActivityAccountBoundary.withAccount {
             let ids = activities.compactMap { $0.sync?.serverActivityId }
@@ -1447,6 +1548,9 @@ final class ActivityStore: ObservableObject {
             var remoteCount = 0, restoredCount = 0, deletedCount = 0
             for remote in records {
                 remoteCount += 1
+                if remote.deletedAt != nil, workoutLinkRemoteRows.contains(where: { $0.id == remote.id }) {
+                    invalidateWorkoutLinkCandidate(serverID: remote.id)
+                }
                 guard let clientID = remote.clientActivityId,
                       let activityID = UUID(uuidString: clientID) else { continue }
 
