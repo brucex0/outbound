@@ -103,15 +103,22 @@ final class LoopPlannerFixture: @unchecked Sendable {
         if path == "/routes/public-routes" {
             if publicRoutesOutcome == "failed" { return (503, ["error": "synthetic_failure"]) }
             if publicRoutesOutcome != "available" { return (200, ["trails": [], "coverage": publicRoutesOutcome]) }
-            return (200, ["coverage": "available", "trails": [[
-                "id": "public-trail-fixture", "name": "Synthetic riverside trail", "distanceM": 1240,
-                "points": [["latitude": 47.6101, "longitude": -122.2015],
-                           ["latitude": 47.6151, "longitude": -122.2015],
-                           ["latitude": 47.6201, "longitude": -122.2010]],
-                "accessOffsetM": 25, "start": ["latitude": 47.6101, "longitude": -122.2015],
-                "attribution": "Synthetic public map source", "shape": "linear", "section": mapFirstEnabled != true,
-                "provenance": ["provider": "osm", "canonical": true, "attribution": "Synthetic public map source"]
-            ]]])
+            func trail(_ id: String, name: String, length: Double, longitudeOffset: Double = 0, section: Bool = false) -> [String: Any] {
+                ["id": id, "name": name, "distanceM": length,
+                 "points": [["latitude": 47.6101, "longitude": -122.2015 + longitudeOffset],
+                            ["latitude": 47.6101 + length / 222390, "longitude": -122.2015 + longitudeOffset],
+                            ["latitude": 47.6101 + length / 111195, "longitude": -122.2015 + longitudeOffset]],
+                 "accessOffsetM": 25, "start": ["latitude": 47.6101, "longitude": -122.2015 + longitudeOffset],
+                 "attribution": "Synthetic public map source", "shape": "linear", "section": section,
+                 "provenance": ["provider": "osm", "canonical": true, "attribution": "Synthetic public map source"]]
+            }
+            if mapFirstEnabled == true {
+                let alternatives = (1...9).map { trail("public-alternative-\($0)", name: "Synthetic alternative \($0)", length: 5000, longitudeOffset: Double($0) * 0.005) }
+                return (200, ["coverage": "available", "trails": [trail("public-trail-fixture", name: "Synthetic riverside trail", length: 5000)] + alternatives + [
+                    trail("public-short", name: "Out of band short trail", length: 500),
+                    trail("public-section", name: "Split trail section", length: 5000, section: true)]])
+            }
+            return (200, ["coverage": "available", "trails": [trail("public-trail-fixture", name: "Synthetic riverside trail", length: 1113, section: true)]])
         }
         if path == "/routes/generate", rejectGeneration {
             return (503, ["error": "Synthetic provider unavailable"])

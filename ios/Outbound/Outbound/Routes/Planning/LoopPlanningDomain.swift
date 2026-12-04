@@ -139,6 +139,13 @@ nonisolated struct LoopPlanningTrail: Decodable, Identifiable {
     let section: Bool?
 }
 nonisolated enum LoopPlanningRanking {
+    /// Discovery relevance only; whole routes keep their original start/shape.
+    /// Explicit attachments bypass discovery and generator validation stays strict.
+    static func matchesNearbyDistance(_ candidate: LoopPlanningCandidate, targetDistanceM: Double) -> Bool {
+        targetDistanceM.isFinite && targetDistanceM > 0 && candidate.distanceM.isFinite
+            && candidate.distanceM >= targetDistanceM * 0.7 && candidate.distanceM <= targetDistanceM * 1.3
+    }
+
     /// One comparison boundary for generated, saved, community and cached geometry.
     /// Never connect or reanchor a route to make it satisfy a changed intent.
     static func matchesIntent(_ candidate: LoopPlanningCandidate, request: LoopPlanningRequest) -> Bool {

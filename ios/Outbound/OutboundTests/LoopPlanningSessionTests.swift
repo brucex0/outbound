@@ -131,6 +131,37 @@ import Testing
         session.cancel()
     }
 
+    @Test func nearbyDiscoveryUsesGenerousLengthRelevanceAndKeepsAllMatches() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        repository.nearbyLengths = [500, 3499, 3500, 6500, 6501] + Array(repeating: 5000, count: 12)
+        session.enableMapFirst(); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        #expect(session.candidates.count == 14, "The deck retains all relevant whole routes without a map marker cap")
+        #expect(session.candidates.allSatisfy { (3500...6500).contains($0.distanceM) })
+        #expect(session.candidates.allSatisfy { session.canUse($0) }, "Discovery does not require generator loop/start matching")
+        repository.nearbyLengths = [700, 1000, 1300, 1301]
+        session.applyDistance("1")
+        try await settle { !session.nearbyLoading }
+        #expect(session.candidates.map(\.distanceM) == [700, 1000, 1300], "Whole shorter routes stay eligible for an appropriate target")
+        session.cancel()
+        let restored = makeSession(repository, Location())
+        restored.restoreSelection(.init(id: "explicit-short", name: "Attached short trail", points: [
+            .init(latitude: origin.latitude, longitude: origin.longitude),
+            .init(latitude: origin.latitude + 0.0045, longitude: origin.longitude)], source: .imported))
+        restored.enableMapFirst(); restored.resumeRequests()
+        #expect(restored.candidates.map(\.id) == ["explicit-short"])
+        #expect(restored.canUse(restored.candidates[0]), "An explicitly attached whole route previews independently of discovery relevance")
+        let lookupCount = repository.nearbyRequests.count
+        restored.showNearby()
+        #expect(!restored.canUse(restored.candidates[0]), "Explicit Nearby must fetch discovery beyond the attachment snapshot")
+        try await settle { !restored.nearbyLoading }
+        #expect(repository.nearbyRequests.count == lookupCount + 1)
+        #expect(restored.candidates.isEmpty)
+        restored.showNearby()
+        #expect(repository.nearbyRequests.count == lookupCount + 1, "Settled Nearby does not reload unnecessarily")
+        restored.cancel()
+    }
+
     @Test func optionsPreserveInflightNearbyButSharedInputsRejectLateResult() async throws {
         let repository = Repository(), session = makeSession(repository, Location())
         repository.holdNearby = true
@@ -445,6 +476,7 @@ import Testing
         var existingCount = 0
         var nearbyRequests: [LoopPlanningRequest] = []
         var holdNearby = false
+        var nearbyLengths: [Double]?
         var failNearby = false
         var pendingNearby: CheckedContinuation<[LoopPlanningCandidate], Error>?
         var heldCandidates: [LoopPlanningCandidate] = []
@@ -456,8 +488,15 @@ import Testing
             nearbyRequests.append(request)
             if failNearby { throw APIError.http(statusCode: 503, message: "fixture", code: nil) }
             let point = LoopPlanningCoordinate(latitude: request.start.latitude, longitude: request.start.longitude)
-            let found: [LoopPlanningCandidate] = [.init(id: "saved-nearby", name: "Saved trail", points: [point, .init(latitude: point.latitude + 0.01, longitude: point.longitude)],
-                distanceM: 1113, elevationGainM: nil, deviationFraction: 0, requestedStart: request.start,
+            if let nearbyLengths {
+                return nearbyLengths.enumerated().map { index, length in
+                    .init(id: "nearby-\(index)", name: "Whole route", points: [point, .init(latitude: point.latitude + length / 111195, longitude: point.longitude)],
+                          distanceM: length, elevationGainM: nil, deviationFraction: 0, requestedStart: request.start,
+                          snappedStart: request.start, attribution: "Fixture", source: .community)
+                }
+            }
+            let found: [LoopPlanningCandidate] = [.init(id: "saved-nearby", name: "Saved trail", points: [point, .init(latitude: point.latitude + request.targetDistanceM / 111195, longitude: point.longitude)],
+                distanceM: request.targetDistanceM, elevationGainM: nil, deviationFraction: 0, requestedStart: request.start,
                 snappedStart: request.start, attribution: "Fixture", source: .generated, saved: true)]
             if holdNearby {
                 heldCandidates = found

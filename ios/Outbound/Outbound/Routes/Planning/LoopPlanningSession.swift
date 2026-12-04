@@ -10,6 +10,7 @@ import Foundation
     @Published private(set) var nearbyFailed = false
     private var nearbyCandidates: [LoopPlanningCandidate] = []
     private var nearbyAttachment: PreparedRoute?
+    private var nearbyDiscoveryLoaded = false
     private var refreshingLocationPreview = false
     private var locationPreviewWasUsable = false
     private var discoveryTask: Task<Void, Never>?
@@ -27,7 +28,10 @@ import Foundation
         guard current, mapFirstEnabled else { return }
         suspendRequests(preserveNearby: true)
         showingNearby = true; restoredRoute = nearbyAttachment; candidates = nearbyCandidates; resultsCurrent = !candidates.isEmpty
-        if candidates.isEmpty && !nearbyLoading { loadNearby() }
+        if !nearbyDiscoveryLoaded && !nearbyLoading {
+            if !candidates.isEmpty { resultsCurrent = false; refreshingLocationPreview = true }
+            loadNearby()
+        }
     }
     private func refreshForIntent(trigger: GenerationTrigger = .explicit) {
         if mapFirstEnabled { if !refreshingLocationPreview { showingNearby = true }; loadNearby() }
@@ -43,11 +47,11 @@ import Foundation
         discoveryTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let found = try await repository.nearby(request)
+                let found = try await repository.nearby(request).filter { LoopPlanningRanking.matchesNearbyDistance($0, targetDistanceM: request.targetDistanceM) }
                 guard current, discoveryRevision == token, !Task.isCancelled else { return }
-                nearbyCandidates = found; nearbyLoading = false
+                nearbyCandidates = found; nearbyDiscoveryLoaded = true; nearbyAttachment = nil; nearbyLoading = false
                 if showingNearby || refreshingLocationPreview {
-                    refreshingLocationPreview = false; showingNearby = true
+                    refreshingLocationPreview = false; showingNearby = true; restoredRoute = nil
                     candidates = found; resultsCurrent = true; searched = true
                 }
                 hybridEvent = .init(result: found.isEmpty ? "nearby_empty" : "nearby_results")
@@ -199,7 +203,7 @@ import Foundation
         if clearCandidates { refreshingLocationPreview = false }
         if !preserveNearby { cancelNearby(); nearbyFailed = false }
         if mapFirstEnabled && clearCandidates && !preserveNearby {
-            nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil
+            nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil; nearbyDiscoveryLoaded = false
         }
         if clearCandidates { candidates = []; nextPageToken = nil; continuationExhausted = false }
         nearbyTask?.cancel(); nearbyTrails = []; loadingTrails = false
@@ -241,7 +245,7 @@ import Foundation
         guard current else { return }
         if refreshingLocationPreview {
             invalidate(clearCandidates: false, preserveNearby: true)
-            nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil
+            nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil; nearbyDiscoveryLoaded = false
         } else { invalidate() }
         startLabel = label ?? ((trigger == .initialLocation || trigger == .myLocation) ? String(localized: "route.planner.my_location", defaultValue: "My location") : String(localized: "route.planner.map_start", defaultValue: "Map location"))
         switch trigger {

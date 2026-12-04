@@ -19,6 +19,16 @@ final class MapFirstRoutesUITests: XCTestCase {
         let title = app.staticTexts["Synthetic riverside trail"]
         XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+        XCTAssertTrue(app.staticTexts["1 of 10"].exists, "All eligible whole routes remain in the deck; short routes and sections are excluded")
+        XCTAssertLessThanOrEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "loop.nearby_marker.")).count, 8)
+        capture(app, "Selected whole Nearby route with quiet capped markers")
+        let stableBoundary = app.textFields["loop.start"].frame.minY
+        app.buttons["Next route"].tap()
+        XCTAssertTrue(app.staticTexts["Synthetic alternative 1"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["loop.start"].frame.minY, stableBoundary, accuracy: 2, "Extra start-offset detail must stay inside the stable card")
+        capture(app, "Selected alternate whole route refocused")
+        app.buttons["Previous route"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["route.public.entry"].exists)
         XCTAssertTrue(app.staticTexts["Synthetic public map source"].exists)
         XCTAssertLessThan(app.buttons["loop.options"].frame.maxY, app.textFields["loop.start"].frame.minY)
@@ -27,6 +37,10 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertLessThan(app.textFields["loop.start"].frame.maxX, app.buttons["loop.generate"].frame.minX)
         XCTAssertFalse(app.navigationBars["Route"].exists)
         XCTAssertGreaterThanOrEqual(app.buttons["loop.generate"].frame.width, 44)
+        XCTAssertGreaterThanOrEqual(app.buttons["loop.nearby"].frame.width, 44)
+        XCTAssertTrue(app.buttons["loop.close"].exists)
+        XCTAssertEqual(app.buttons["loop.generate"].label, "Generate")
+        XCTAssertEqual(app.buttons["loop.nearby"].label, "Nearby routes")
         let card = app.scrollViews["loop.candidate.0"]
         fixture.delayPublicRoutes(3)
         let before = title.frame
@@ -46,6 +60,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.buttons["loop.generate"].tap()
         XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertFalse(title.exists)
+        XCTAssertEqual(app.textFields["loop.start"].frame.minY, stableBoundary, accuracy: 2, "Removing public attribution must not move card/control boundary")
         XCTAssertEqual(fixture.bodies("POST /routes/generate").count, 1)
         capture(app, "Generated only route comparison")
         app.buttons["loop.nearby"].tap()
@@ -57,6 +72,25 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Synthetic riverside trail,")).firstMatch.exists)
         capture(app, "Whole route attached with time workout preserved")
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        route.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        app.buttons["loop.generate"].tap()
+        XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 20))
+        app.buttons["loop.use_route"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        route.tap()
+        XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["loop.nearby"].exists)
+        app.buttons["loop.nearby"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "Reopening an attached generated route must still discover actual Nearby routes")
+        XCTAssertTrue(app.staticTexts["1 of 10"].exists)
+        capture(app, "Nearby discovery after reopening generated attachment")
+        app.buttons["loop.close"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
+        XCTAssertEqual(route.value as? String, "Loop 1", "Browsing Nearby and Close preserve the existing attachment")
     }
 
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {

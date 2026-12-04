@@ -70,6 +70,7 @@ private struct LoopPlannerScreen: View {
     @Environment(\.outboundTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.analyticsManager) private var analytics
     @ObservedObject var presentation: LoopPlanningPresentation
     @ObservedObject var session: LoopPlanningSession
@@ -310,24 +311,20 @@ private struct LoopPlannerScreen: View {
         }
             .accessibilityLabel(String(localized: "route.planner.options", defaultValue: "Route options")).accessibilityIdentifier("loop.options")
     }
-    private var mapFirstBackButton: some View {
-        Button {
-            if !session.showingNearby { returnToNearby() }
-            else { presentation.cancel(); onCancel() }
-        } label: {
-            Label(session.showingNearby ? String(localized: "Back") : String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes"), systemImage: "chevron.left")
-                .padding(.horizontal, OutboundSpacing.compact).outboundTapTarget()
+    private var mapFirstCloseButton: some View {
+        Button { presentation.cancel(); onCancel() } label: {
+            Image(systemName: "xmark").outboundTapTarget()
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
-        }.accessibilityIdentifier(session.showingNearby ? "loop.back" : "loop.nearby")
+        }.accessibilityLabel(String(localized: "Close")).accessibilityIdentifier("loop.close")
     }
     private var mapFirstTopControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: OutboundSpacing.compact) {
-                mapFirstBackButton.fixedSize(); Spacer(minLength: 0)
+                mapFirstCloseButton.fixedSize(); Spacer(minLength: 0)
                 distanceButton.fixedSize(); optionsButton
             }
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                mapFirstBackButton
+                mapFirstCloseButton
                 HStack(spacing: OutboundSpacing.compact) { Spacer(minLength: 0); distanceButton; optionsButton }
             }
         }
@@ -347,10 +344,9 @@ private struct LoopPlannerScreen: View {
             if session.showingNearby { nearbyCamera = camera; nearbySelectedIndex = selectedIndex; nearbySnapshotRevision = session.nearbyIntentRevision }
             session.generate(reuseExisting: session.showingNearby)
         } label: {
-            Text(String(localized: "route.mode.generate", defaultValue: "Generate"))
-                .padding(.horizontal, OutboundSpacing.standard).outboundTapTarget()
+            Image(systemName: "sparkles").padding(.horizontal, OutboundSpacing.compact).outboundTapTarget()
         }.buttonStyle(OutboundButtonStyle(.primary, compact: true))
-            .disabled(!session.canGenerate).accessibilityIdentifier("loop.generate")
+            .disabled(!session.canGenerate).accessibilityLabel(String(localized: "route.mode.generate", defaultValue: "Generate")).accessibilityIdentifier("loop.generate")
     }
     private var mapControls: some View {
         // A single set of controls keeps TextField focus and its draft when the
@@ -358,7 +354,12 @@ private struct LoopPlannerScreen: View {
         VStack(spacing: 0) {
             LoopPlannerControlsLayout(spacing: OutboundSpacing.compact, layoutDirection: layoutDirection, rowSpacing: session.mapFirstEnabled ? OutboundSpacing.compact : 0) {
                 startSearch
-                if session.mapFirstEnabled { generateButton.fixedSize(horizontal: true, vertical: false) }
+                if session.mapFirstEnabled {
+                    Button { returnToNearby() } label: { compactControlLabel { Image(systemName: "map") } }
+                        .accessibilityLabel(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes"))
+                        .accessibilityIdentifier("loop.nearby")
+                    generateButton.fixedSize(horizontal: true, vertical: false)
+                }
                 else { distanceButton.fixedSize(horizontal: true, vertical: false); optionsButton }
             }
             .disabled(startDragActive)
@@ -413,7 +414,7 @@ private struct LoopPlannerScreen: View {
                         HStack { if !session.mapFirstEnabled || !session.showingNearby { moreRoutesButton }; Spacer(minLength: 0); highlightedUseButton }
                     }
                 }
-                TabView(selection: $presentation.selectedIndex) {
+                TabView(selection: Binding(get: { selectedIndex }, set: { selectMapCandidate($0) })) {
                     ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
                         ScrollView(.vertical) {
                             candidateSummary(candidate, number: index + 1)
@@ -430,12 +431,7 @@ private struct LoopPlannerScreen: View {
                 .onChange(of: selectedIndex) { _, _ in
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_comparison"), .result: .string("browsed")])) }
                 }
-                // Public source credit stays visible even when the summary needs to scroll.
-                if let attribution = selectedPublicAttribution {
-                    Text(attribution).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, OutboundSpacing.compact)
-                }
+
             }
             if (!session.mapFirstEnabled || !session.showingNearby) && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
                 moreRoutesButton
@@ -463,13 +459,12 @@ private struct LoopPlannerScreen: View {
             Button(String(localized: "route.planner.choose_start", defaultValue: "Choose a start")) { openStartSearch() }
         }
     }
-    private var selectedPublicAttribution: String? {
-        guard session.mapFirstEnabled, session.showingNearby,
-              session.candidates.indices.contains(selectedIndex) else { return nil }
-        let candidate = session.candidates[selectedIndex]
-        return candidate.provenance?.canonical == true && !candidate.attribution.isEmpty ? candidate.attribution : nil
-    }
     private var comparisonSummaryHeight: CGFloat {
+        if session.mapFirstEnabled {
+            // One bounded content area across both sets. Optional details and
+            // public credit scroll within it instead of moving map controls.
+            return min(dynamicTypeSize.isAccessibilitySize ? 220 : 144, max(120, CGFloat(viewportHeight) * 0.30))
+        }
         let contentHeight = session.candidates.indices.contains(selectedIndex)
             ? summaryHeights[session.candidates[selectedIndex].id] ?? 112 : 112
         return min(max(44, contentHeight), max(80, CGFloat(viewportHeight * 0.28)))
@@ -749,8 +744,13 @@ private struct LoopPlannerScreen: View {
     }
     private func fitCandidates() {
         guard !session.choosingStart else { return }
-        let geometry = session.resultsCurrent ? session.candidates.flatMap(\.points) : []
-        let points = (geometry + [session.start].compactMap { $0 } + session.waypoints.map(\.coordinate)).map { MKMapPoint($0.locationCoordinate) }
+        if session.mapFirstEnabled && !session.resultsCurrent && !session.candidates.isEmpty { return }
+        if isNearbyMap && (!session.resultsCurrent || session.locating || session.nearbyLoading) { return }
+        let geometry = session.resultsCurrent ? (isNearbyMap
+            ? session.candidates.indices.contains(selectedIndex) ? session.candidates[selectedIndex].points : []
+            : session.candidates.flatMap(\.points)) : []
+        let context = isNearbyMap ? [] : [session.start].compactMap { $0 } + session.waypoints.map(\.coordinate)
+        let points = (geometry + context).map { MKMapPoint($0.locationCoordinate) }
         guard let first = points.first else { return }
         let rect = points.dropFirst().reduce(MKMapRect(origin: first, size: MKMapSize(width: 1, height: 1))) {
             $0.union(MKMapRect(origin: $1, size: MKMapSize(width: 1, height: 1)))
@@ -771,7 +771,7 @@ private struct LoopPlannerScreen: View {
                 }
                 // Native overlay levels remain ordered when SwiftUI reconciles an
                 // existing selection; reordering stable ForEach IDs alone does not.
-                ForEach(session.candidates.indices.filter { $0 != selectedIndex }, id: \.self) { index in
+                ForEach(session.candidates.indices.filter { !isNearbyMap && $0 != selectedIndex }, id: \.self) { index in
                     let coordinates = displayPoints(session.candidates[index])
                     MapPolyline(coordinates: coordinates)
                         .stroke(OutboundPalette.routeCasing, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
@@ -789,15 +789,21 @@ private struct LoopPlannerScreen: View {
                         .stroke(routeColor(selectedIndex), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
                         .mapOverlayLevel(level: .aboveLabels)
                 }
-                ForEach(Array(session.candidates.enumerated()), id: \.element.id) { index, candidate in
+                ForEach(mapMarkerIndices, id: \.self) { index in
+                    let candidate = session.candidates[index]
                     if let midpoint = candidate.points.dropFirst(candidate.points.count / 2).first {
                         Annotation("\(index + 1)", coordinate: midpoint.locationCoordinate) {
-                            Button { guard session.resultsCurrent else { return }; selectedIndex = index } label: {
-                                Text("\(index + 1)").font(.headline).padding(10).background(.regularMaterial, in: Circle())
-                                    .overlay(Circle().stroke(routeColor(index), lineWidth: 3))
-                                    .outboundTapTarget()
+                            Button { guard session.resultsCurrent else { return }; selectMapCandidate(index) } label: {
+                                if isNearbyMap {
+                                    Image(systemName: "circle.fill").font(.caption).foregroundStyle(OutboundPalette.alternativeRoute)
+                                        .outboundTapTarget()
+                                } else {
+                                    Text("\(index + 1)").font(.headline).padding(10).background(.regularMaterial, in: Circle())
+                                        .overlay(Circle().stroke(routeColor(index), lineWidth: 3)).outboundTapTarget()
+                                }
                             }.accessibilityLabel(candidateTitle(candidate, number: index + 1))
-                        }
+                                .accessibilityIdentifier(isNearbyMap ? "loop.nearby_marker.\(index)" : "loop.route_marker.\(index)")
+                        }.annotationTitles(isNearbyMap ? .hidden : .automatic)
                     }
                 }
                 // MapKit owns placement from the coordinate, including the first
@@ -944,6 +950,10 @@ private struct LoopPlannerScreen: View {
                 Text(String(format: String(localized: "route.planner.start_distance", defaultValue: "Route starts %@ from your chosen start"), session.units.distanceString(meters: startDistance(candidate), fractionDigits: 2)))
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if session.mapFirstEnabled && session.showingNearby && candidate.provenance?.canonical == true && !candidate.attribution.isEmpty {
+                Text(candidate.attribution).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.vertical, OutboundSpacing.compact)
+            }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private func metric(symbol: String, label: String, value: String) -> some View {
@@ -1019,7 +1029,17 @@ private struct LoopPlannerScreen: View {
         var result = stride(from: 0, to: candidate.points.count, by: step).map { candidate.points[$0].locationCoordinate }
         if let last = candidate.points.last { result.append(last.locationCoordinate) }; return result
     }
+    private var isNearbyMap: Bool { session.mapFirstEnabled && session.showingNearby }
+    private var mapMarkerIndices: [Int] {
+        isNearbyMap ? Array(session.candidates.indices.filter { $0 != selectedIndex }.prefix(8)) : Array(session.candidates.indices)
+    }
+    private func selectMapCandidate(_ index: Int) {
+        guard session.candidates.indices.contains(index), index != selectedIndex else { return }
+        selectedIndex = index
+        if isNearbyMap && session.resultsCurrent && !session.locating && !session.nearbyLoading { fitCandidates() }
+    }
     private func nearestCandidate(_ point: CLLocationCoordinate2D) -> LoopPlanningCandidate? {
+        guard !isNearbyMap else { return nil } // Only visible alternate markers select Nearby routes.
         let origin = MKMapPoint(point)
         return session.candidates.compactMap { candidate -> (LoopPlanningCandidate, Double)? in
             let points = displayPoints(candidate).map(MKMapPoint.init)
@@ -1032,7 +1052,7 @@ private struct LoopPlannerScreen: View {
         }.min(by: { $0.1 < $1.1 })?.0
     }
     private func selectCandidate(_ offset: Int) {
-        selectedIndex = min(max(0, selectedIndex + offset), session.candidates.count - 1)
+        selectMapCandidate(min(max(0, selectedIndex + offset), session.candidates.count - 1))
     }
 
     private func routeColor(_ index: Int) -> Color {
