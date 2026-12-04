@@ -62,10 +62,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -151,7 +149,7 @@ internal fun TodayMapControls(
     val primary = MaterialTheme.colorScheme.primary
     val glow = (if (primary.luminance() > .42f) Color.Black else Color.White)
         .copy(alpha = .44f + contrast.coerceIn(0f, 1f) * .26f)
-    val backing = MaterialTheme.colorScheme.surface.copy(alpha = .96f + contrast.coerceIn(0f, 1f) * .04f)
+    val backing = MaterialTheme.colorScheme.surface
     val reduceMotion = rememberReducedMotion()
     val actions = buildList {
         val stretch = stringResource(R.string.today_stretch)
@@ -488,19 +486,8 @@ private fun RailGlyph(icon: ImageVector, halo: Color, modifier: Modifier) {
     Icon(icon, contentDescription = null, modifier.mapGlyphHalo(icon, halo), tint = MaterialTheme.colorScheme.primary)
 }
 
-// Local backing follows each existing target, leaving map detail visible between tools.
-// Its feather ends inside the 48 dp target and never becomes a continuous rail stripe.
-private fun Modifier.railButtonBacking(neutral: Color): Modifier = drawWithCache {
-    val radius = RailBackingDiameter.toPx() / 2
-    val brush = Brush.radialGradient(
-        0f to neutral,
-        .62f to neutral,
-        .81f to neutral.copy(alpha = neutral.alpha * .48f),
-        1f to neutral.copy(alpha = 0f),
-        center = Offset(size.width / 2, size.height / 2),
-        radius = radius,
-    )
-    onDrawBehind { drawCircle(brush, radius = radius) }
+private fun Modifier.railButtonBacking(neutral: Color): Modifier = drawBehind {
+    drawCircle(color = neutral, radius = RailBackingDiameter.toPx() / 2)
 }
 
 @Composable
