@@ -20,6 +20,9 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
         XCTAssertFalse(app.buttons["route.public.entry"].exists)
+        XCTAssertTrue(app.staticTexts["Synthetic public map source"].exists)
+        XCTAssertLessThanOrEqual(app.buttons["loop.distance"].frame.maxY, app.buttons["loop.generate"].frame.minY + 1,
+                                 "The input row must reserve height above Generate")
         capture(app, "Map first nearby whole public route")
         app.buttons["loop.generate"].tap()
         XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 20), app.debugDescription)

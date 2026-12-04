@@ -104,7 +104,8 @@ final class LoopPlannerFixture: @unchecked Sendable {
                            ["latitude": 47.6151, "longitude": -122.2015],
                            ["latitude": 47.6201, "longitude": -122.2010]],
                 "accessOffsetM": 25, "start": ["latitude": 47.6101, "longitude": -122.2015],
-                "attribution": "Synthetic public map source", "shape": "linear", "section": mapFirstEnabled != true
+                "attribution": "Synthetic public map source", "shape": "linear", "section": mapFirstEnabled != true,
+                "provenance": ["provider": "osm", "canonical": true, "attribution": "Synthetic public map source"]
             ]]])
         }
         if path == "/routes/generate", rejectGeneration {

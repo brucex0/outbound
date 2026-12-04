@@ -18,7 +18,9 @@ import Testing
         #expect(!session.showingNearby)
         #expect(repository.requests.count == 1)
         #expect(session.candidates.allSatisfy { $0.id != "saved-nearby" })
+        let sharedIntent = session.nearbyIntentRevision
         session.applyOptions(waypoints: [], lessClimbing: true, shape: "loop")
+        #expect(session.nearbyIntentRevision == sharedIntent, "Options keep the Nearby camera and selection intent")
         #expect(session.showingNearby)
         #expect(session.candidates.map(\.id) == ["saved-nearby"])
         session.generate()
@@ -31,6 +33,7 @@ import Testing
         try await settle { !session.busy }
         let generatedCount = repository.requests.count
         session.applyDistance("7")
+        #expect(session.nearbyIntentRevision != sharedIntent, "A shared distance edit invalidates the Nearby camera and selection")
         #expect(session.candidates.isEmpty, "A shared input commit clears generated geometry before nearby can use relaxed gates")
         try await settle { !session.nearbyLoading }
         #expect(repository.requests.count == generatedCount, "Committed edits refresh nearby and wait for explicit Generate")
@@ -52,7 +55,9 @@ import Testing
         try await settle { repository.pendingNearby != nil }
         let old = repository.takeNearby()
         let changed = LoopPlanningCoordinate(latitude: origin.latitude + 0.1, longitude: origin.longitude)
+        let previousIntent = session.nearbyIntentRevision
         session.setStart(changed)
+        #expect(session.nearbyIntentRevision != previousIntent)
         try await settle { repository.pendingNearby != nil }
         old?.resume(returning: [])
         await Task.yield()
@@ -63,7 +68,7 @@ import Testing
         session.cancel()
     }
 
-    @Test func nearbyFailureOffersRetryAndAttachmentRemainsNearby() async throws {
+    @Test func nearbyFailureOffersRetry() async throws {
         let repository = Repository(), session = makeSession(repository, Location())
         repository.failNearby = true
         session.enableMapFirst(); session.setStart(origin)

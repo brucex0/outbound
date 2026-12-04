@@ -75,6 +75,7 @@ private struct LoopPlannerScreen: View {
     @ObservedObject var session: LoopPlanningSession
     @State private var nearbyCamera: MapCameraPosition?
     @State private var nearbySelectedIndex = 0
+    @State private var nearbySnapshotRevision: UUID?
     @State private var summaryHeights: [String: CGFloat] = [:]
     @State private var shapeDraft = "loop"
     private var selectedIndex: Int {
@@ -206,11 +207,16 @@ private struct LoopPlannerScreen: View {
     private var plannerContent: some View {
         instrumentedPlannerContent
                 .onChange(of: session.candidates.map(\.points)) { _, _ in
-                    selectedIndex = session.mapFirstEnabled && session.showingNearby ? min(nearbySelectedIndex, max(0, session.candidates.count - 1)) : 0
+                    selectedIndex = session.mapFirstEnabled && session.showingNearby && nearbySnapshotRevision == session.nearbyIntentRevision ? min(nearbySelectedIndex, max(0, session.candidates.count - 1)) : 0
                     if needsInputFit && !session.busy { fitCandidates() }
                 }
                 .onChange(of: session.showingNearby) { _, nearby in
-                    if nearby, let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
+                    if nearby, nearbySnapshotRevision == session.nearbyIntentRevision, let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
+                }
+                .onChange(of: session.nearbyIntentRevision) { _, _ in
+                    nearbyCamera = nil; nearbySelectedIndex = 0; nearbySnapshotRevision = nil
+                    needsInputFit = true
+                    fitCandidates()
                 }
                 .onChange(of: startSearchFocused) { _, focused in
                     if !focused, presentation.sheet == nil { session.clearSearch() }
@@ -316,18 +322,20 @@ private struct LoopPlannerScreen: View {
                     if !session.showingNearby {
                         Button {
                             session.showNearby()
-                            selectedIndex = min(nearbySelectedIndex, max(0, session.candidates.count - 1))
-                            if let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
+                            if nearbySnapshotRevision == session.nearbyIntentRevision {
+                                selectedIndex = min(nearbySelectedIndex, max(0, session.candidates.count - 1))
+                                if let nearbyCamera { camera = nearbyCamera; needsInputFit = false }
+                            }
                         } label: {
                             Label(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes"), systemImage: "chevron.left").outboundTapTarget()
                         }.buttonStyle(.plain).accessibilityIdentifier("loop.nearby")
                     }
                     Spacer(minLength: 0)
                     Button {
-                        if session.showingNearby { nearbyCamera = camera; nearbySelectedIndex = selectedIndex }
+                        if session.showingNearby { nearbyCamera = camera; nearbySelectedIndex = selectedIndex; nearbySnapshotRevision = session.nearbyIntentRevision }
                         session.generate(reuseExisting: session.showingNearby)
                     } label: { Text(String(localized: "route.mode.generate", defaultValue: "Generate")).outboundTapTarget() }
-                        .buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.canGenerate)
+                        .buttonStyle(OutboundButtonStyle(.primary, compact: true)).disabled(!session.canGenerate)
                         .accessibilityIdentifier("loop.generate")
                     optionsButton
                 }
@@ -887,6 +895,10 @@ private struct LoopPlannerScreen: View {
                        value: candidate.elevationGainM.map { session.units.elevationString(meters: $0) }
                            ?? String(localized: "route.planner.unknown_elevation", defaultValue: "Unavailable"))
             }
+            if session.mapFirstEnabled && session.showingNearby, candidate.provenance?.canonical == true,
+               !candidate.attribution.isEmpty {
+                Text(candidate.attribution).font(.caption).foregroundStyle(.secondary)
+            }
             if let association = candidate.provenance?.trailName, candidate.name != association {
                 Text(association).font(.caption).foregroundStyle(.secondary)
             }
@@ -1002,16 +1014,16 @@ private struct LoopPlannerControlsLayout: Layout {
 
     private func sizes(width: CGFloat, subviews: Subviews) -> (search: CGSize, distance: CGSize, options: CGSize, oneRow: Bool) {
         let distance = subviews[1].sizeThatFits(.unspecified)
-        let options = subviews[2].sizeThatFits(.unspecified)
-        let searchWidth = width - distance.width - options.width - 2 * spacing
+        let options = subviews.count == 3 ? subviews[2].sizeThatFits(.unspecified) : .zero
+        let searchWidth = width - distance.width - options.width - CGFloat(subviews.count - 1) * spacing
         let oneRow = searchWidth >= 140
         let search = subviews[0].sizeThatFits(.init(width: oneRow ? searchWidth : width, height: nil))
         return (search, distance, options, oneRow)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 3 else { return .zero }
-        let naturalWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +) + 2 * spacing
+        guard (2...3).contains(subviews.count) else { return .zero }
+        let naturalWidth = subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +) + CGFloat(subviews.count - 1) * spacing
         let proposedWidth = proposal.width.flatMap { $0.isFinite ? $0 : nil }
         let width = max(0, proposedWidth ?? naturalWidth)
         let measured = sizes(width: width, subviews: subviews)
@@ -1020,7 +1032,7 @@ private struct LoopPlannerControlsLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 3 else { return }
+        guard (2...3).contains(subviews.count) else { return }
         let measured = sizes(width: bounds.width, subviews: subviews)
         let actionsHeight = max(measured.distance.height, measured.options.height)
         let rowHeight = max(measured.search.height, actionsHeight)
@@ -1033,8 +1045,10 @@ private struct LoopPlannerControlsLayout: Layout {
         let actionRowHeight = measured.oneRow ? rowHeight : actionsHeight
         place(1, leading: measured.oneRow ? measured.search.width + spacing : 0,
               y: actionsY + (actionRowHeight - measured.distance.height) / 2, size: measured.distance)
-        place(2, leading: bounds.width - measured.options.width,
-              y: actionsY + (actionRowHeight - measured.options.height) / 2, size: measured.options)
+        if subviews.count == 3 {
+            place(2, leading: bounds.width - measured.options.width,
+                  y: actionsY + (actionRowHeight - measured.options.height) / 2, size: measured.options)
+        }
     }
 }
 

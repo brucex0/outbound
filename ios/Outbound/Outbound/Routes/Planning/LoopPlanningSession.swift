@@ -12,6 +12,7 @@ import Foundation
     private var nearbyAttachment: PreparedRoute?
     private var discoveryTask: Task<Void, Never>?
     private var discoveryRevision = UUID()
+    @Published private(set) var nearbyIntentRevision = UUID()
     func enableMapFirst() {
         guard current else { return }
         mapFirstEnabled = true
@@ -182,7 +183,9 @@ import Foundation
     func invalidate(clearCandidates: Bool = true, preserveNearby: Bool = false) {
         retainedCandidatesUsable = false
         if !preserveNearby { cancelNearby(); nearbyFailed = false }
-        if mapFirstEnabled && clearCandidates && !preserveNearby { nearbyCandidates = []; nearbyAttachment = nil }
+        if mapFirstEnabled && clearCandidates && !preserveNearby {
+            nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil
+        }
         if clearCandidates { candidates = []; nextPageToken = nil; continuationExhausted = false }
         nearbyTask?.cancel(); nearbyTrails = []; loadingTrails = false
         restoredRoute = nil; comparisonRestorationPending = false; revision = UUID(); task?.cancel(); task = nil
@@ -315,7 +318,7 @@ import Foundation
                 }
             }
             guard current, revision == token, !Task.isCancelled else { return }
-            let fallback = LoopPlanningCacheEntry.matching(entries, request: request, enrichmentEnabled: enrichmentEnabled).filter { !mapFirstEnabled || $0.source == .generated }
+            let fallback = LoopPlanningCacheEntry.matching(entries, request: request, enrichmentEnabled: enrichmentEnabled).filter { !self.mapFirstEnabled || $0.source == .generated }
             if (reuseExisting || mapFirstEnabled), !fallback.isEmpty {
                 candidates = fallback; resultsCurrent = true
                 cacheEvent = .init(result: "hit")
