@@ -69,6 +69,20 @@ To develop against a backend running on the Android emulator host, override the 
 
 Network diagnostics log request methods and paths, response status/request IDs, timing, and exception types under `PlainstrideNetwork`. Authentication stages use `PlainstrideAuth`, `PlainstrideGoogleAuth`, and `PlainstrideAuthRepo`. Tokens, transfer codes, account IDs, email addresses, request bodies, headers, and query values are never logged.
 
+## Development Phone Install
+
+For affected Android changes, install a suitable verified build on Bruce’s connected Android phone during the work, alongside remaining QA/review and independently of iOS. Keep fixture UI tests on an isolated emulator. Use the physical phone’s serial to target the install.
+
+```sh
+adb devices -l
+cd android
+./gradlew :app:assembleDebug
+adb -s PHONE_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s PHONE_SERIAL shell am start -W -n com.plainstride.outbound.debug/com.plainstride.outbound.MainActivity
+```
+
+Replace `PHONE_SERIAL` with the connected authorized phone’s serial. Reuse a suitable verified Debug APK from the current task revision when available. The normal development package is `com.plainstride.outbound.debug`; use its matching signing identity and `install -r` to preserve existing app data. Report build revision/variant, installation result and launch result separately. If connection/authorization, signature, version, or installation fails, report the exact blocker and preserve the existing installation and app data. Use the signed Release helper below when explicitly asked for a Release build.
+
 ## Signed Release Install
 
 Connect and authorize an Android phone, then run from the repository root:

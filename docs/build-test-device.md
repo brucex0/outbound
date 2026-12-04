@@ -360,6 +360,8 @@ The simulator ID above is the current available `iPhone 17` simulator used for s
 
 ## Device Build And Install
 
+For affected iOS changes, follow `AGENTS.md` and install a suitable verified build on connected Bruce main during the work, alongside remaining QA and review. Keep fixture UI tests on an isolated simulator and report installation and launch separately. Android development installs use [the Android runbook](android-build.md#development-phone-install).
+
 Preferred shortcut:
 
 ```sh
