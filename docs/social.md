@@ -194,6 +194,8 @@ Production schema rollout uses the Cloud Run database job documented in `docs/ba
 
 ## Android Shared Connection State
 
+- Android retains cached Social content without a saved/offline chip; the app-wide connectivity indicator remains authoritative. Only an explicit Feed pull-to-refresh shows a temporary feed-refresh failure toast. Automatic initial, tab, and mutation-follow-up refresh failures remain quiet and logged; other action feedback is unchanged.
+
 - Social and accepted-connection pickers observe the account/locale-scoped Room `social.home/current` snapshot through `SocialRepository.observeHome`. Me no longer presents a connection roster.
 - Full refresh, lightweight connection refresh, and connection pagination publish their roster/cursor to that same snapshot. ViewModels do not keep a separately refreshed roster. Repository writes are serialized, retain the loaded page range, and preserve unrelated cached feed/Group data and its expiry on roster-only updates.
 - The app shell refreshes inbox and connections on foreground entry, every 30 seconds while resumed, and on foreground push receipt, regardless of the selected tab. Social additionally refreshes active-now state while visible.

@@ -23,7 +23,7 @@ data class SocialUiState(
     val destinationLoading: Boolean = false, val destinationFailed: Boolean = false,
     val liveSessions: List<ActiveLiveSession> = emptyList(),
     val home: SocialHome = SocialHome(), val loading: Boolean = true, val refreshing: Boolean = false,
-    val offline: Boolean = false, val search: String = "", val searchResults: List<SocialPerson> = emptyList(),
+    val search: String = "", val searchResults: List<SocialPerson> = emptyList(),
     val groupDirectory: List<GroupSummary> = emptyList(), val groupDirectoryQuery: String = "",
     val groupDirectoryNextCursor: String? = null,
     val groupDirectoryLoading: Boolean = false, val groupDirectoryFailed: Boolean = false,
@@ -47,7 +47,7 @@ data class SocialUiState(
     val connectionProfileLoading: Boolean = false, val connectionProfileCode: String? = null,
     val connectionProfileIsSelf: Boolean = false,
 )
-enum class SocialMessage { ACTION_COMPLETE, ACTION_FAILED, REPORTED, BLOCKED, GROUP_CREATED, GROUP_CREATION_FAILED, GROUP_SETTINGS_SAVED, GROUP_SETTINGS_FAILED, GROUP_JOINED, GROUP_MEMBERSHIP_PENDING, GROUP_DECLINED, GROUP_INVITATION_FAILED, EVENT_JOINED, EVENT_LEFT, EVENT_RSVP_FAILED, EVENT_CANCELLATION_FAILED }
+enum class SocialMessage { ACTION_COMPLETE, ACTION_FAILED, FEED_REFRESH_FAILED, REPORTED, BLOCKED, GROUP_CREATED, GROUP_CREATION_FAILED, GROUP_SETTINGS_SAVED, GROUP_SETTINGS_FAILED, GROUP_JOINED, GROUP_MEMBERSHIP_PENDING, GROUP_DECLINED, GROUP_INVITATION_FAILED, EVENT_JOINED, EVENT_LEFT, EVENT_RSVP_FAILED, EVENT_CANCELLATION_FAILED }
 enum class ConnectionFeedback { REQUESTED, ALREADY_PENDING, INCOMING_PENDING, ALREADY_CONNECTED, SELF, UPDATED, REQUEST_FAILED, PROFILE_LOAD_FAILED, INVITE_LINK_FAILED }
 sealed interface ConnectionEffect {
     data class Feedback(val value: ConnectionFeedback, val closeScanner: Boolean) : ConnectionEffect
@@ -116,7 +116,7 @@ sealed interface ConnectionEffect {
                         home = cached.value.copy(posts = cached.value.posts.map { incoming ->
                             val pending = state.home.posts.firstOrNull { it.id == incoming.id && it.id in cheerRequests }
                             if (pending != null) incoming.copy(viewerHasCheered = pending.viewerHasCheered, cheerCount = pending.cheerCount) else incoming
-                        }), loading = false, offline = cached.stale,
+                        }), loading = false,
                         selectedActivityPost = state.selectedActivityPost?.let { selected -> cached.value.posts.firstOrNull { it.id == selected.id && it.id !in cheerRequests } ?: selected },
                         selectedPost = state.selectedPost?.let { selected -> cached.value.posts.firstOrNull { it.id == selected.id && it.id !in cheerRequests } ?: selected },
                     ) }
@@ -128,12 +128,22 @@ sealed interface ConnectionEffect {
     }
 
     fun retryGroupParticipation() = viewModelScope.launch { groups.flush() }
-    fun refresh() { val account = accountId ?: return; viewModelScope.launch {
+    fun refresh() = refresh(manual = false)
+    fun refreshFeed() = refresh(manual = true)
+
+    private fun refresh(manual: Boolean) { val account = accountId ?: return; viewModelScope.launch {
         groups.flush()
         mutableState.update { it.copy(refreshing = true) }
         connectionRefreshLock.withLock {
-            repository.refresh(account, localeTag, mutableState.value.home.let { SocialPage(it.connections, it.connectionNextCursor) })
-                .onFailure { logPresenceFailure("feed_refresh", it); mutableState.update { s -> s.copy(offline = true) }; messages.emit(SocialMessage.ACTION_FAILED) }
+            val result = repository.refresh(account, localeTag, mutableState.value.home.let { SocialPage(it.connections, it.connectionNextCursor) })
+                .onFailure {
+                    logPresenceFailure("feed_refresh", it)
+                    if (manual) messages.emit(SocialMessage.FEED_REFRESH_FAILED)
+                }
+            analytics.record(AnalyticsEvent("social_feed_refresh_result", mapOf(
+                AnalyticsProperty.SourceType to if (manual) "manual" else "automatic",
+                AnalyticsProperty.Result to if (result.isSuccess) "success" else "failure",
+            )))
         }
         refreshLiveSessions()
         mutableState.update { it.copy(refreshing = false, loading = false) }

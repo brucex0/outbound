@@ -120,7 +120,7 @@ fun SocialRoute(
         if (tab == SocialFeatureTab.ROUTES) onRoutesTabSelected()
         if (tab == SocialFeatureTab.GROUPS) { viewModel.refresh(); viewModel.refreshGroupDirectory() }
         viewModel.trackSocialTabSelected(tab.analyticsValue)
-    }, inboxCount, unitSystem, viewModel::refresh, viewModel::search,
+    }, inboxCount, unitSystem, viewModel::refreshFeed, viewModel::search,
         { person -> viewModel.prepareProfile(person) { onOpenSharedProfile(person) } },
         { onOpenConnections("social_home_preview", false) },
         { onOpenConnections("social_create_menu", true) },
@@ -193,6 +193,7 @@ private fun SocialFeedback(viewModel: SocialViewModel) {
                 SocialMessage.GROUP_CREATION_FAILED -> R.string.group_creation_failed
                 SocialMessage.GROUP_SETTINGS_SAVED -> R.string.group_toast_saved
                 SocialMessage.GROUP_SETTINGS_FAILED -> R.string.group_toast_save_failed
+                SocialMessage.FEED_REFRESH_FAILED -> R.string.social_feed_refresh_failed
                 SocialMessage.ACTION_FAILED -> R.string.social_profile_action_failed
                 else -> null
             }
@@ -636,7 +637,6 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
             }
         }
         if (!notificationAccessAvailable) SocialNotificationPermissionPrompt(onEnableNotifications)
-        if (state.offline) AssistChip({}, { Text(stringResource(R.string.social_offline)) }, Modifier.padding(horizontal = 16.dp), leadingIcon = { Icon(Icons.Outlined.CloudOff, null) })
         when (selectedTab) {
             SocialFeatureTab.FEED -> PullToRefreshBox(
                 isRefreshing = state.refreshing,

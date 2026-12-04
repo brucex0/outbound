@@ -458,6 +458,8 @@ The Watch app toggle, automatic Plainstride Watch imports, and allowlisted lap/g
 - The iOS shared photo management strip retains finish-review photo events and emits existing `photo_capture_attempted`, `photo_captured`, `photo_previewed`, `photo_removed`, and `photo_reordered` events for edit drafts with `source_type=activity_edit`. Capture events include only `location_attached` as a boolean; no images, coordinates, filenames, or user content are sent. Remove/reorder describe draft actions, with persistence confirmed by `activity_editor_saved`. Native drag drops and accessibility move actions share the same reorder event; beginning or cancelling a drag does not emit a reorder.
 
 
+Android Social home/feed refresh emits `social_feed_refresh_result` with only `source_type=manual|automatic` and `result=success|failure`, excluding account IDs, feed contents, timestamps, and raw failures. Manual means Feed pull-to-refresh; automatic covers existing initial, tab, and mutation-follow-up refreshes.
+
 Android shared inbox/roster refresh emits `social_state_refresh_result` with only `source_type=foreground|push` and `result=success|failure`. It excludes notification content, relationship/account IDs, names, and exact counts.
 
 - iOS and Android `workout_feedback_opened` record `source_type=finish_review` when the save-review Feedback entry opens the reusable editor. It includes no selections, workout identifiers, coaching text, or sensor values. Existing submission events are unchanged.

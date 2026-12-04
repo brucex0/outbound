@@ -20,6 +20,8 @@ import com.plainstride.outbound.core.model.activity.ActivityType
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.withTransaction
 import okhttp3.mockwebserver.*
@@ -767,6 +769,41 @@ class NavigationInteractionTest {
         click(label)
         ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(500);ui.onAllNodesWithContentDescription("Me").fetchSemanticsNodes().isNotEmpty()}
         Assert.assertTrue(requests.contains("$path/participants/me/leave"))
+    }
+
+    @Test fun socialFeedRefreshFailureIsManualOnlyAndRetainsCachedPosts() {
+        launch(); me()
+        ui.onNodeWithContentDescription("Social").performClick(); click("Feed")
+        shown("Fixture Morning Run")
+        lateinit var social: SocialViewModel
+        val feedback = java.util.Collections.synchronizedList(mutableListOf<SocialMessage>())
+        scenario!!.onActivity { activity ->
+            social = ViewModelProvider(activity)["shared_social_fixture-self", SocialViewModel::class.java]
+            activity.lifecycleScope.launch { social.messages.collect { feedback.add(it) } }
+        }
+        ui.waitUntil(10_000) { !social.state.value.refreshing }
+        statuses["/v1/social/home"] = 503
+        fun refreshAndWait(manual: Boolean) {
+            val previous = requestCounts["/v1/social/home"] ?: 0
+            scenario!!.onActivity { if (manual) social.refreshFeed() else social.refresh() }
+            ui.waitUntil(10_000) {
+                ui.mainClock.advanceTimeBy(100)
+                (requestCounts["/v1/social/home"] ?: 0) > previous && !social.state.value.refreshing
+            }
+        }
+        refreshAndWait(manual = false)
+        Assert.assertTrue(feedback.isEmpty())
+        Assert.assertTrue(social.state.value.home.posts.any { it.id == post.id })
+        ui.onNodeWithText("Showing saved Social activity").assertDoesNotExist()
+        refreshAndWait(manual = true)
+        ui.waitUntil(5_000) { feedback.size == 1 }
+        Assert.assertEquals(SocialMessage.FEED_REFRESH_FAILED, feedback.single())
+        shown("Fixture Morning Run")
+        publicScreenshot("social-feed-refresh-failure")
+        statuses.remove("/v1/social/home")
+        refreshAndWait(manual = true)
+        Assert.assertEquals(1, feedback.size)
+        Assert.assertTrue(social.state.value.home.posts.any { it.id == post.id })
     }
 
     @Test fun socialQuickRefreshPublishesConnectionsToMeFromTheSameCache() {
