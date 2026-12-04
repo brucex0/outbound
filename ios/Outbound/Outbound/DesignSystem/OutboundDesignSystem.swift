@@ -509,6 +509,22 @@ struct OutboundButtonStyle: PrimitiveButtonStyle {
     }
 }
 
+/// Standalone icon actions share the compact button palette and interaction states.
+struct OutboundIconButtonStyle: PrimitiveButtonStyle {
+    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 44
+    let kind: OutboundButtonKind
+
+    init(_ kind: OutboundButtonKind = .secondary) { self.kind = kind }
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(role: configuration.role, action: configuration.trigger) {
+            configuration.label.frame(width: max(44, diameter), height: max(44, diameter))
+        }
+        .buttonStyle(OutboundButtonStyle(kind, compact: true))
+        .clipShape(Circle())
+    }
+}
+
 struct OutboundPrimaryButton: View {
     @Environment(\.outboundTheme) private var theme
     let title: String

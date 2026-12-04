@@ -329,7 +329,11 @@ private struct LoopPlannerScreen: View {
         .buttonStyle(.plain)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
     }
-    private var optionsButton: some View {
+    @ViewBuilder private var optionsButton: some View {
+        if session.mapFirstEnabled { optionsActionButton.buttonStyle(OutboundIconButtonStyle(.secondary)) }
+        else { optionsActionButton }
+    }
+    private var optionsActionButton: some View {
         Button {
             startSearchFocused = false; climbingDraft = session.lessClimbing; shapeDraft = session.routeShape; waypointDraft = session.waypoints
             nearbyRadiusDraft = session.nearbyRadius
@@ -338,15 +342,16 @@ private struct LoopPlannerScreen: View {
 #endif
             presentation.sheet = .options
         } label: {
-            compactControlLabel { Image(systemName: "slider.horizontal.3") }
+            if session.mapFirstEnabled { Image(systemName: "slider.horizontal.3") }
+            else { compactControlLabel { Image(systemName: "slider.horizontal.3") } }
         }
             .accessibilityLabel(String(localized: "route.planner.options", defaultValue: "Route options")).accessibilityIdentifier("loop.options")
     }
     private var mapFirstCloseButton: some View {
         Button { presentation.cancel(); onCancel() } label: {
-            Image(systemName: "xmark").outboundTapTarget()
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
-        }.accessibilityLabel(String(localized: "Close")).accessibilityIdentifier("loop.close")
+            Image(systemName: "xmark")
+        }.buttonStyle(OutboundIconButtonStyle(.secondary))
+            .accessibilityLabel(String(localized: "Close")).accessibilityIdentifier("loop.close")
     }
     private var mapFirstTitle: String {
         session.showingNearby
@@ -396,8 +401,8 @@ private struct LoopPlannerScreen: View {
             if session.showingNearby { nearbyCamera = camera; nearbySelectedIndex = selectedIndex; nearbySnapshotRevision = session.nearbyIntentRevision }
             session.generate(reuseExisting: session.showingNearby)
         } label: {
-            Image(systemName: "sparkles").padding(.horizontal, OutboundSpacing.compact).outboundTapTarget()
-        }.buttonStyle(OutboundButtonStyle(.primary, compact: true))
+            Image(systemName: "sparkles")
+        }.buttonStyle(OutboundIconButtonStyle(.primary))
             .disabled(!session.canGenerate).accessibilityLabel(String(localized: "route.mode.generate", defaultValue: "Generate")).accessibilityIdentifier("loop.generate")
     }
     private var mapControls: some View {
@@ -407,7 +412,8 @@ private struct LoopPlannerScreen: View {
             LoopPlannerControlsLayout(spacing: OutboundSpacing.compact, layoutDirection: layoutDirection, rowSpacing: session.mapFirstEnabled ? OutboundSpacing.compact : 0) {
                 startSearch
                 if session.mapFirstEnabled {
-                    Button { returnToNearby() } label: { compactControlLabel { Image(systemName: "map") } }
+                    Button { returnToNearby() } label: { Image(systemName: "map") }
+                        .buttonStyle(OutboundIconButtonStyle(.primary))
                         .accessibilityLabel(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes"))
                         .accessibilityIdentifier("loop.nearby")
                     generateButton.fixedSize(horizontal: true, vertical: false)
