@@ -10,7 +10,10 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private let lock = NSLock()
     private var requests: [(String, [String: Any])] = []
     private var rejectGeneration = false
-    init() throws {
+    private let publicRoutesEnabled: Bool
+    private var publicRoutesOutcome = "available"
+    init(publicRoutesEnabled: Bool = false) throws {
+        self.publicRoutesEnabled = publicRoutesEnabled
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
         listener = try NWListener(using: parameters)
@@ -36,6 +39,11 @@ final class LoopPlannerFixture: @unchecked Sendable {
     func failGeneration() {
         lock.lock(); defer { lock.unlock() }
         rejectGeneration = true
+    }
+
+    func setPublicRoutesOutcome(_ outcome: String) {
+        lock.lock(); defer { lock.unlock() }
+        publicRoutesOutcome = outcome
     }
 
     func bodies(_ path: String) -> [[String: Any]] {
@@ -80,6 +88,21 @@ final class LoopPlannerFixture: @unchecked Sendable {
     }
 
     private func respond(method: String, path: String, target: String, body: [String: Any]) -> (Int, [String: Any]) {
+        if path == "/routes/capabilities" {
+            return (200, ["hybridEnabled": false, "enrichmentEnabled": false, "publicRoutesEnabled": publicRoutesEnabled])
+        }
+        if path == "/routes/public-routes" {
+            if publicRoutesOutcome == "failed" { return (503, ["error": "synthetic_failure"]) }
+            if publicRoutesOutcome != "available" { return (200, ["trails": [], "coverage": publicRoutesOutcome]) }
+            return (200, ["coverage": "available", "trails": [[
+                "id": "public-trail-fixture", "name": "Synthetic riverside trail", "distanceM": 1240,
+                "points": [["latitude": 47.6101, "longitude": -122.2015],
+                           ["latitude": 47.6151, "longitude": -122.2015],
+                           ["latitude": 47.6201, "longitude": -122.2010]],
+                "accessOffsetM": 25, "start": ["latitude": 47.6101, "longitude": -122.2015],
+                "attribution": "Synthetic public map source", "shape": "linear", "section": true
+            ]]])
+        }
         if path == "/routes/generate", rejectGeneration {
             return (503, ["error": "Synthetic provider unavailable"])
         }

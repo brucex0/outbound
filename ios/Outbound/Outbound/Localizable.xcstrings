@@ -1,6 +1,15 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "route.public.title": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Public routes"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "公共路线"}}}},
+    "route.public.help": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Explore named trails nearby. Your workout goal stays the same."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "探索附近有名称的步道。你的训练目标保持不变。"}}}},
+    "route.public.unavailable": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Public routes are unavailable here right now."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此处暂时无法提供公共路线。"}}}},
+    "route.public.location": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Location is unavailable. Go back to Nearby and try finding your location again."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法获取位置。请返回“附近”，重新尝试定位。"}}}},
+    "route.public.loading": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Finding public routes…"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在查找公共路线…"}}}},
+    "route.public.empty": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "No public routes found nearby."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "附近未找到公共路线。"}}}},
+    "route.public.failed": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Public routes could not be loaded."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法加载公共路线。"}}}},
+    "route.public.preview_help": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Follow the trail from its mapped start. Your workout goal stays the same."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "从地图标记的起点沿步道前进。你的训练目标保持不变。"}}}},
+    "route.public.use": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use this route"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "使用此路线"}}}},
     "today.action_rail.expand": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Expand activity tools"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "展开运动工具"}}}},
     "today.action_rail.collapse": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Collapse activity tools"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "收起运动工具"}}}},
     "today.action_rail.run_together": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Run together"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "一起跑步"}}}},

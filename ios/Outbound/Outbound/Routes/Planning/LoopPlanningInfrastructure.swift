@@ -145,7 +145,7 @@ struct LoopPlanningSavedRoute {
     }
 }
 
-nonisolated struct RoutePlanningCapabilities: Decodable { let hybridEnabled: Bool; let enrichmentEnabled: Bool? }
+nonisolated struct RoutePlanningCapabilities: Decodable { let hybridEnabled: Bool; let enrichmentEnabled: Bool?; let publicRoutesEnabled: Bool? }
 nonisolated struct LoopPlanningTrailResponse: Decodable { let trails: [LoopPlanningTrail] }
 nonisolated struct RoutePlanningAssessmentResponse: Decodable {
     struct Assessment: Decodable { let quality: RoutePlanningQuality }

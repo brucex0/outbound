@@ -17,6 +17,8 @@ struct CommunityRouteLibraryView: View {
     @EnvironmentObject private var store: CommunityRouteStore
     @EnvironmentObject private var authStore: AuthStore
     @StateObject private var locator = RouteDiscoveryLocator()
+    @StateObject private var publicRoutes = PublicRoutesSession()
+    @State private var showsPublicRoutes = false
 #if DEBUG
     @ObservedObject private var activityFlow = ActivityFlowStore.shared
 #endif
@@ -166,6 +168,14 @@ struct CommunityRouteLibraryView: View {
             }
             if !myRoutesOnly {
                 Section {
+                    if publicRoutes.enabled && nearbyActive && [.running, .walking, .hiking].contains(plannerActivity) {
+                        Button { showsPublicRoutes = true } label: {
+                            Label(String(localized: "route.public.title", defaultValue: "Public routes"), systemImage: "map")
+                                .outboundTapTarget()
+                        }
+                        .buttonStyle(OutboundButtonStyle(.primary))
+                        .accessibilityIdentifier("route.public.entry")
+                    }
                     Button {
                         resetDiscovery()
                     } label: {
@@ -269,6 +279,19 @@ struct CommunityRouteLibraryView: View {
         .onDisappear {
             // A preview may cover this view, but it must not keep finding location.
             discoveryTask?.cancel(); locator.cancel()
+        }
+        .task(id: authStore.user?.id) { await publicRoutes.refreshCapability() }
+        .onChange(of: authStore.user?.id) { _, _ in
+            publicRoutes.reset(); showsPublicRoutes = false
+        }
+        .navigationDestination(isPresented: $showsPublicRoutes) {
+            PublicRoutesView(session: publicRoutes, location: locator.location, activity: plannerActivity) { route in
+                guard publicRoutes.enabled else { return }
+                if onSelect != nil {
+                    selectionDraft.chooseImportedRoute(route.preservingWorkoutContext())
+                    applySelection()
+                } else { _ = store.launch(route.preservingWorkoutContext()) }
+            }
         }
         .onChange(of: importRequestID) { _, _ in
             importsFile = true

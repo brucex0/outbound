@@ -37,6 +37,7 @@ struct UnifiedRouteSelectionHost: View {
                     }
                 } else {
                     CommunityRouteLibraryView(selection: draft.selectedRoute, onClose: onCancel, onSelect: onSelect)
+                        .planningContext(activity: activity, distanceM: distanceM)
                         .unifiedMode(draft.routeMode == .saved ? .mine : .discover, onGenerate: { selectMode(.generate) })
                 }
             }

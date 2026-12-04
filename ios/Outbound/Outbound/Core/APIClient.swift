@@ -50,6 +50,11 @@ final class APIClient {
         struct Body: Encodable { let start: LoopPlanningRequest.Coordinate; let activityType: LoopPlanningActivity }
         return try await post("/routes/nearby-trails", body: Body(start: .init(start), activityType: activity))
     }
+    func publicRoutes(start: LoopPlanningCoordinate, activity: LoopPlanningActivity) async throws -> PublicRoutesResponse {
+        struct Body: Encodable { let start: LoopPlanningRequest.Coordinate; let activityType: LoopPlanningActivity }
+        return try await post("/routes/public-routes", body: Body(start: .init(start), activityType: activity))
+    }
+
     func assessPlanningRoutes(_ routes: [LoopPlanningCandidate]) async throws -> RoutePlanningAssessmentResponse {
         struct Route: Encodable { let points: [LoopPlanningRequest.Coordinate] }
         struct Body: Encodable { let routes: [Route] }
