@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private struct TrainingPlanWorkoutWeekGroup: Identifiable {
     let index: Int
@@ -926,6 +927,12 @@ private struct ScheduledPlanWorkoutDetailView: View {
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @State private var trackedOpen = false
+    @State private var completionFeedback: CompletionFeedback?
+
+    private struct CompletionFeedback: Identifiable {
+        let id = UUID()
+        let message: String
+    }
 
     let initialWorkout: TrainingPlanWorkout
     private var workout: TrainingPlanWorkout {
@@ -966,7 +973,9 @@ private struct ScheduledPlanWorkoutDetailView: View {
                     }
                 }
 
-                PlannedWorkoutCompletionControls(workout: workout, presentation: .workoutDetail)
+                PlannedWorkoutCompletionControls(workout: workout, presentation: .workoutDetail, onFeedback: { message in
+                    completionFeedback = CompletionFeedback(message: message)
+                })
                 NutritionBetaEntry(context: .scheduled(workout, display: displayWorkout, calendar: trainingPlanStore.nutritionCalendar))
 
                 if let todaySuggestion {
@@ -1024,6 +1033,27 @@ private struct ScheduledPlanWorkoutDetailView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(String(localized: "plan.details.workout_detail", defaultValue: "Workout"))
         .navigationBarTitleDisplayMode(.inline)
+        .overlay(alignment: .bottom) {
+            if let completionFeedback {
+                Text(completionFeedback.message)
+                    .outboundTextStyle(.supporting)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(OutboundSpacing.standard)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.horizontal, OutboundSpacing.screen)
+                    .padding(.bottom, OutboundSpacing.standard)
+                    .accessibilityAddTraits(.updatesFrequently)
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id: completionFeedback?.id) {
+            guard let completionFeedback else { return }
+            UIAccessibility.post(notification: .announcement, argument: completionFeedback.message)
+            do {
+                try await Task.sleep(for: .seconds(4))
+                self.completionFeedback = nil
+            } catch { /* Feedback replaced or screen dismissed. */ }
+        }
         .onAppear {
             guard !trackedOpen else { return }
             trackedOpen = true

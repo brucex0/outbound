@@ -34,6 +34,7 @@ struct PlannedWorkoutCompletionControls: View {
     }
     let presentation: Presentation
     var onSuccess: (() -> Void)? = nil
+    var onFeedback: ((String) -> Void)? = nil
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
@@ -98,7 +99,6 @@ struct PlannedWorkoutCompletionControls: View {
                 }
             }
             .modifier(CompletionActionStyle(presentation: presentation))
-            .frame(maxWidth: presentation == .workoutDetail ? .infinity : nil, alignment: .leading)
             .disabled(busy)
             .sheet(isPresented: $choosing) { candidateSheet }
             .confirmationDialog(manualCompletionText("manual_title"), isPresented: $confirming, titleVisibility: .visible) {
@@ -112,17 +112,23 @@ struct PlannedWorkoutCompletionControls: View {
                 if let toast {
                     Text(toast)
                         .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: presentation == .workoutDetail)
                         .padding()
                         .background(.regularMaterial, in: Capsule())
                         .accessibilityAddTraits(.updatesFrequently)
-                        .allowsHitTesting(presentation != .workoutDetail)
                 }
             }
             .task(id: toast) {
                 guard toast != nil else { return }
                 do { try await Task.sleep(for: .seconds(4)); toast = nil } catch { /* Toast replaced or dismissed. */ }
             }
+        }
+    }
+
+    private func showFeedback(_ message: String) {
+        if let onFeedback {
+            onFeedback(message)
+        } else {
+            toast = message
         }
     }
 
@@ -279,7 +285,7 @@ struct PlannedWorkoutCompletionControls: View {
         } catch is CancellationError { }
         catch {
             ActivityDiagnosticLog.error(.sync, "Manual workout candidate load failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-            toast = manualCompletionText("failed")
+            showFeedback(manualCompletionText("failed"))
         }
     }
 
@@ -299,7 +305,7 @@ struct PlannedWorkoutCompletionControls: View {
             // Today replaces Link with View as soon as the command checkpoints.
             // Let its stable page own success feedback before this control unmounts.
             onSuccess?()
-            if onSuccess == nil { toast = manualCompletionText("saved") }
+            if onSuccess == nil { showFeedback(manualCompletionText("saved")) }
             await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string(action), .result: .string("success")]))
             // Accepted command is already checkpointed. A metadata failure must not suggest it was rejected.
             do { try await activityStore.refreshCompletionAssociations() }
@@ -308,7 +314,7 @@ struct PlannedWorkoutCompletionControls: View {
         } catch is CancellationError { }
         catch {
             ActivityDiagnosticLog.error(.sync, "Manual workout completion failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-            toast = manualCompletionText("failed")
+            showFeedback(manualCompletionText("failed"))
             await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string(action), .result: .string("failure")]))
         }
     }
