@@ -1137,7 +1137,7 @@ struct SocialHomeView: View {
                     .font(.subheadline)
                     .padding(.horizontal, OutboundSpacing.screen)
             }
-            OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
+            OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact, centersItemsVertically: true) {
                 Button {
                     Task { await toggleCheer(on: post) }
                 } label: {
@@ -4295,7 +4295,7 @@ struct SocialActivityDetailView: View {
     }
 
     private var socialActionBar: some View {
-        OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
+        OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact, centersItemsVertically: true) {
             Button {
                 Task { await toggleCheer() }
             } label: {
@@ -4478,7 +4478,7 @@ struct SocialCheerAvatarsButton: View {
     }
 
     var body: some View {
-        OutboundWrappingFlow(horizontalSpacing: 0, verticalSpacing: 0) {
+        OutboundWrappingFlow(horizontalSpacing: 0, verticalSpacing: 0, centersItemsVertically: true) {
             ForEach(displayedCheerers) { cheerer in
                 SocialProfileAvatar(person: cheerer, entrySource: "social_cheer_preview", size: 24)
             }

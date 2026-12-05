@@ -653,6 +653,7 @@ typealias OutboundWrappingFlow = OutboundGoalPresetFlow
 struct OutboundGoalPresetFlow: Layout {
     let horizontalSpacing: CGFloat
     let verticalSpacing: CGFloat
+    var centersItemsVertically = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
@@ -665,48 +666,47 @@ struct OutboundGoalPresetFlow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var origin = bounds.origin
-        var rowHeight: CGFloat = 0
+        let rows = arrangedRows(in: bounds.width, subviews: subviews)
+        var y = bounds.minY
 
-        for subview in subviews {
-            let size = subview.sizeThatFits(ProposedViewSize(width: min(bounds.width, subview.sizeThatFits(.unspecified).width), height: nil))
-            let wouldOverflow = origin.x > bounds.minX && origin.x + size.width > bounds.maxX
-            if wouldOverflow {
-                origin.x = bounds.minX
-                origin.y += rowHeight + verticalSpacing
-                rowHeight = 0
+        for row in rows {
+            for item in row.items {
+                let verticalOffset = centersItemsVertically ? (row.height - item.size.height) / 2 : 0
+                subviews[item.index].place(
+                    at: CGPoint(x: bounds.minX + item.x, y: y + verticalOffset),
+                    proposal: ProposedViewSize(width: item.size.width, height: item.size.height)
+                )
             }
-
-            subview.place(
-                at: CGPoint(x: origin.x, y: origin.y),
-                proposal: ProposedViewSize(width: size.width, height: size.height)
-            )
-            origin.x += size.width + horizontalSpacing
-            rowHeight = max(rowHeight, size.height)
+            y += row.height + verticalSpacing
         }
     }
 
-    private func arrangedRows(in maxWidth: CGFloat, subviews: Subviews) -> [(width: CGFloat, height: CGFloat)] {
-        var rows: [(width: CGFloat, height: CGFloat)] = []
-        var rowWidth: CGFloat = 0
-        var rowHeight: CGFloat = 0
+    private struct MeasuredRow {
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        var items: [(index: Int, size: CGSize, x: CGFloat)] = []
+    }
 
-        for subview in subviews {
+    private func arrangedRows(in maxWidth: CGFloat, subviews: Subviews) -> [MeasuredRow] {
+        var rows: [MeasuredRow] = []
+        var row = MeasuredRow()
+
+        for (index, subview) in subviews.enumerated() {
             let size = subview.sizeThatFits(ProposedViewSize(width: min(maxWidth, subview.sizeThatFits(.unspecified).width), height: nil))
-            let spacing = rowWidth == 0 ? 0 : horizontalSpacing
-            let wouldOverflow = rowWidth > 0 && rowWidth + spacing + size.width > maxWidth
-            if wouldOverflow {
-                rows.append((rowWidth, rowHeight))
-                rowWidth = size.width
-                rowHeight = size.height
-            } else {
-                rowWidth += spacing + size.width
-                rowHeight = max(rowHeight, size.height)
+            var spacing = row.width == 0 ? 0 : horizontalSpacing
+            if row.width > 0 && row.width + spacing + size.width > maxWidth {
+                rows.append(row)
+                row = MeasuredRow()
+                spacing = 0
             }
+            let x = row.width + spacing
+            row.items.append((index: index, size: size, x: x))
+            row.width = x + size.width
+            row.height = max(row.height, size.height)
         }
 
-        if rowWidth > 0 {
-            rows.append((rowWidth, rowHeight))
+        if !row.items.isEmpty {
+            rows.append(row)
         }
 
         return rows
