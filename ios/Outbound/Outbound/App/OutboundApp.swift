@@ -165,7 +165,9 @@ struct OutboundApp: App {
     @ViewBuilder
     private var rootView: some View {
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugHealthImport") {
+        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminSettings") {
+            DebugGarminSettingsHarness()
+        } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugHealthImport") {
             DebugHealthImportHarness()
         } else { standardRootView }
         #else

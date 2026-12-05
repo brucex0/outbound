@@ -1212,6 +1212,18 @@ final class APIClient {
     func markLiveVoicePlayed(roomID: String, messageID: String) async throws -> LiveVoiceOKDTO { try await post("/voice/\(roomID)/messages/\(messageID)/played", body: EmptyBody()) }
     func setLiveVoiceLeader(roomID: String, userID: String, enabled: Bool) async throws -> LiveVoiceOKDTO { try await put("/voice/\(roomID)/leaders/\(userID)", body: LiveVoiceLeaderDTO(enabled: enabled)) }
 
+    func getGarminStatus() async throws -> GarminConnectionStatus {
+        try await get("/integrations/garmin/status")
+    }
+
+    func startGarminAuthorization() async throws -> GarminAuthorizationResponse {
+        try await post("/integrations/garmin/oauth/start", body: EmptyBody())
+    }
+
+    func disconnectGarmin() async throws -> GarminConnectionStatus {
+        try await delete("/integrations/garmin")
+    }
+
     // MARK: - Helpers
 
     private func get<T: Decodable>(

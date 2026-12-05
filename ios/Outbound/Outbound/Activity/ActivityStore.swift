@@ -1478,6 +1478,15 @@ final class ActivityStore: ObservableObject {
         }
     }
 
+    /// External integration delivery changes server history without a local mutation.
+    /// Reuse the canonical read/reconciliation owner; never upload pending work here.
+    func refreshImportedActivities() async {
+        await ActivityAccountBoundary.withAccount {
+            guard AuthStore.currentUserId != nil else { return }
+            _ = await pullRemoteActivities(reset: true)
+        }
+    }
+
     func loadMoreRemoteActivities() async -> Bool {
         return await ActivityAccountBoundary.withAccount {
             guard AuthStore.currentUserId != nil else { return false }

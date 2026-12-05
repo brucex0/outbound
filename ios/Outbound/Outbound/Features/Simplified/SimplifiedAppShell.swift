@@ -3592,6 +3592,12 @@ private struct SimplifiedSettingsView: View {
                 } label: {
                     Label("Apple Health", systemImage: "heart.text.square")
                 }
+                NavigationLink {
+                    GarminSettingsView()
+                } label: {
+                    Label(String(localized: "garmin.title", defaultValue: "Garmin Connect"), systemImage: "arrow.triangle.2.circlepath")
+                        .outboundTapTarget()
+                }
                 Button {
                     stravaImportStore.present()
                 } label: {
