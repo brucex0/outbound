@@ -136,6 +136,8 @@ xcodebuild -quiet -project ios/Outbound/Outbound.xcodeproj -scheme Outbound \
   OUTBOUND_APP_TEST_MODE=NO test
 ```
 
+Apple Health possible-duplicate review uses `-only-testing:OutboundTests/HealthKitStoreTests` for matching, explicit skip/account scope and exact identity recovery. Its bounded simulator UI checks use scheme `OutboundAppTests` with `-only-testing:OutboundUITests/HealthImportDuplicateUITests`; the opt-in `-OutboundDebugHealthImport` harness injects synthetic Health details through the real store/persistence path. Run it only on a dedicated simulator. It does not contact real HealthKit, test sensor/Watch delivery, or modify production activities.
+
 The following broad target/package/app-suite commands require an explicit user request:
 
 ```sh

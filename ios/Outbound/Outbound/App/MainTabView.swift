@@ -361,10 +361,15 @@ struct MainTabView: View {
     private func checkForHealthWorkouts(presentWhenFound: Bool) {
         guard activitySessionState == .idle, !healthImportStore.isReviewPresented else { return }
         Task {
+            let account = ActivityAccountBoundary.current
+            await activityStore.ensureActivitiesLoaded()
+            guard account == ActivityAccountBoundary.current else { return }
             await healthImportStore.checkForNewWorkouts(
                 existingExternalIDs: activityStore.importedHealthExternalIDs,
+                savedActivities: activityStore.healthImportReviewActivities,
                 presentWhenFound: false
             )
+            guard account == ActivityAccountBoundary.current else { return }
             // Only our session UUID proves identity. Apple and other external
             // workouts remain available through the existing import review.
             let automatic = healthImportStore.importCandidates.filter {
@@ -372,7 +377,8 @@ struct MainTabView: View {
             }
             let imported = await activityStore.importHealthWorkouts(automatic)
             await activityStore.refreshPendingHealthRoutes()
-            healthImportStore.finishImport(importedIDs: imported)
+            guard account == ActivityAccountBoundary.current else { return }
+            healthImportStore.finishImport(importedIDs: imported, closeReview: false)
             if !automatic.isEmpty {
                 await analyticsManager?.track(.init(.healthImportCompleted, properties: [
                     .sourceType: .string("apple_health"),
@@ -381,7 +387,7 @@ struct MainTabView: View {
                     .countBucket: .string(ProductAnalyticsBucket.count(imported.count))
                 ]))
             }
-            healthImportStore.isReviewPresented = presentWhenFound && !healthImportStore.importCandidates.isEmpty
+            if presentWhenFound, !healthImportStore.importCandidates.isEmpty { healthImportStore.isReviewPresented = true }
         }
     }
 

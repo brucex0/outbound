@@ -2705,10 +2705,12 @@ struct SocialNotificationsView: View {
         .buttonStyle(.plain)
         .accessibilityHint(String(localized: "health.import.notification.hint", defaultValue: "Review and choose which workouts to import."))
         .swipeActions {
-            Button(role: .destructive) {
-                healthImportStore.dismissCandidates()
-            } label: {
-                Label(String(localized: "common.dismiss", defaultValue: "Dismiss"), systemImage: "xmark")
+            if healthImportStore.hasDismissibleCandidates {
+                Button(role: .destructive) {
+                    healthImportStore.dismissCandidates()
+                } label: {
+                    Label(String(localized: "common.dismiss", defaultValue: "Dismiss"), systemImage: "xmark")
+                }
             }
         }
     }

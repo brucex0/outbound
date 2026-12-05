@@ -659,3 +659,8 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 - Manual indoor elevation confirmation additionally reuses `feature_exposed` with fixed `feature=indoor_elevation_manual`, `result=applied` only when canonical elevation changes. No exact elevation, units, activity/account identifiers or entered text are emitted; no-op Done and Cancel emit no elevation application event.
 
 - The iOS and Android Today action rail reuses `feature_exposed` with fixed `feature=today_action_rail` and bounded `result=expanded|collapsed|stretch|photo|group_run`; expanded/collapsed now represent only explicit saved chevron choices. Temporary visibility changes emit no preference decision. The moved Stretch entry adds bounded result=stretch; its existing stretch lifecycle events and Today launch context remain unchanged. Existing photo/group events retain their semantics. No run count, account/session identifier, photo contents or metadata enter analytics.
+
+### Apple Health possible-duplicate review (iOS)
+
+- Reuses `feature_exposed` with fixed `feature=health_import_duplicate_review`, bounded `result=viewed|import_anyway|unchecked|skipped`. Existing Health import completion/selection events remain unchanged.
+- No workout/account/HealthKit identifiers, titles, source app names, timestamps, sport metrics, similarity values or Health contents enter these events.

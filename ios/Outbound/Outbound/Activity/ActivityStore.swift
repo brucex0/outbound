@@ -135,6 +135,7 @@ final class ActivityStore: ObservableObject {
     private let api = APIClient.shared
     private let persistence = ActivityPersistence.shared
     private let analyticsManager: AnalyticsManager?
+    private let healthDetailsLoader: (String) async throws -> HealthWorkoutDetails
     private var activityRevision = 0
     private var elevationCorrectionIDs = Set<UUID>()
     private var healthImportInFlight = false
@@ -151,8 +152,9 @@ final class ActivityStore: ObservableObject {
         }.count
     }
 
-    init(analyticsManager: AnalyticsManager? = nil) {
+    init(analyticsManager: AnalyticsManager? = nil, healthDetailsLoader: @escaping (String) async throws -> HealthWorkoutDetails = { try await HealthKitService().workoutDetails(id: $0) }) {
         self.analyticsManager = analyticsManager
+        self.healthDetailsLoader = healthDetailsLoader
         Task { await loadActivities(); await refreshRepositoryProjection() }
     }
 
@@ -260,7 +262,7 @@ final class ActivityStore: ObservableObject {
                     canReconcileRemoteSessions = false
                 }
             }
-            var importedIDs: Set<String> = []
+            var importedIDs = importedHealthExternalIDs.intersection(workouts.map(\.id))
             for workout in workouts where !importedHealthExternalIDs.contains(workout.id) {
                 // Only an exact Plainstride session UUID proves these are the same
                 // workout. External Apple workouts use the normal import flow.
@@ -280,7 +282,7 @@ final class ActivityStore: ObservableObject {
                 // External workouts without a Plainstride session UUID can still be imported offline.
                 if workout.plainstrideSessionUUID != nil && !canReconcileRemoteSessions { continue }
                 let details: HealthWorkoutDetails
-                do { details = try await HealthKitService().workoutDetails(id: workout.id) }
+                do { details = try await healthDetailsLoader(workout.id) }
                 catch {
                     ActivityDiagnosticLog.error(.healthKit, "Health workout details failed error=\(ActivityDiagnosticLog.errorCategory(error))")
                     // Keep the candidate retryable; do not persist a silently incomplete import.
@@ -351,7 +353,7 @@ final class ActivityStore: ObservableObject {
         return await ActivityAccountBoundary.withAccount {
             defer { Task { await self.refreshRepositoryProjection() } }
             do {
-                let details = try await HealthKitService().workoutDetails(id: id)
+                let details = try await healthDetailsLoader(id)
                 guard let index = activities.firstIndex(where: { $0.recordingSession?.healthKitWorkoutExternalReference == id }) else { return }
                 let changed = activities[index].withImportedHealth(health: details.health, energy: energy,
                     route: details.route, distance: details.distanceMeters)
@@ -383,7 +385,7 @@ final class ActivityStore: ObservableObject {
             for activity in pending {
                 guard let id = activity.recordingSession?.healthKitWorkoutExternalReference ?? activity.source.externalID else { continue }
                 do {
-                    let details = try await HealthKitService().workoutDetails(id: id)
+                    let details = try await healthDetailsLoader(id)
                     guard let index = activities.firstIndex(where: { $0.id == activity.id }) else { continue }
                     let changed = activities[index].withImportedHealth(health: details.health, energy: nil,
                         route: details.route, distance: details.distanceMeters)
@@ -529,8 +531,13 @@ final class ActivityStore: ObservableObject {
         return (points, segmentStarts)
     }
 
+    /// Never expose a previous account's cached titles or identities during account activation.
+    var healthImportReviewActivities: [SavedActivity] {
+        activityAccountContext == ActivityAccountBoundary.current ? activities : []
+    }
+
     var importedHealthExternalIDs: Set<String> {
-        (knownRemoteImportIDs["appleHealth"] ?? []).union(activities.compactMap { activity in
+        (importIdentityAccountID == AuthStore.currentUserId ? (knownRemoteImportIDs["appleHealth"] ?? []) : []).union(healthImportReviewActivities.compactMap { activity in
             activity.source.kind == .appleHealth
                 ? activity.source.externalID
                 : activity.recordingSession?.healthKitWorkoutExternalReference
@@ -1009,6 +1016,7 @@ final class ActivityStore: ObservableObject {
             if importIdentityAccountID != userID { knownRemoteImportIDs.removeAll(); importIdentityAccountID = userID }
             do {
                 let known = try await api.knownImportIdentities(ids, sourceKind: sourceKind)
+                guard userID == AuthStore.currentUserId, importIdentityAccountID == userID else { return false }
                 knownRemoteImportIDs[sourceKind, default: []].formUnion(known)
                 return true
             } catch {
@@ -1053,6 +1061,11 @@ final class ActivityStore: ObservableObject {
 #if DEBUG && targetEnvironment(simulator)
     private var didSeedPhotoEditingFixtures = false
 #endif
+
+    /// Load the account-owned local cache without forcing a remote history read.
+    func ensureActivitiesLoaded() async {
+        if !hasLoadedActivities || activityAccountContext != ActivityAccountBoundary.current { await loadActivities() }
+    }
 
     private func loadActivities() async {
         return await ActivityAccountBoundary.withAccount {

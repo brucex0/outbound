@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "health.import.duplicate.multiple": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Possible duplicate of multiple saved workouts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "可能与多个已保存的运动重复"}}}},
+    "health.import.duplicate.format": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Possible duplicate of %@"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "可能与“%@”重复"}}}},
+    "health.import.duplicate.uncheck": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Don't Import"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "不导入"}}}},
+    "health.import.duplicate.override": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Import Anyway"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "仍然导入"}}}},
+    "health.import.duplicate.skip": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Skip"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "跳过"}}}},
     "route.planner.nearby_radius": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Nearby radius"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "附近路线范围"}}}},
     "route.public.title": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Public routes"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "公共路线"}}}},
     "route.public.help": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Explore named trails nearby. Your workout goal stays the same."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "探索附近有名称的步道。你的训练目标保持不变。"}}}},
@@ -48253,7 +48258,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "All five types are selected by default. Uncheck a type to exclude every matching workout."
+            "value": "Activity types select new workouts. Possible duplicates stay unchecked until you choose to import them."
           }
         },
         "es": {
@@ -48265,7 +48270,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认选中全部五种类型。取消勾选一种类型，即可排除所有对应训练。"
+            "value": "按运动类型选择新运动。可能重复的运动默认不选中，需单独选择导入。"
           }
         }
       }

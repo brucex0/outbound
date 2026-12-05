@@ -119,6 +119,7 @@ struct OutboundApp: App {
                     }
                 }
                 .onChange(of: authStore.user?.id, initial: true) { _, userID in
+                    healthImportStore.activateAccount(userID)
                     activityFlowStore.activateAccountIfNeeded()
                     togetherStore.activate(userID: userID)
                     safetyContactStore.activate(userID: userID)
@@ -163,6 +164,17 @@ struct OutboundApp: App {
 
     @ViewBuilder
     private var rootView: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugHealthImport") {
+            DebugHealthImportHarness()
+        } else { standardRootView }
+        #else
+        standardRootView
+        #endif
+    }
+
+    @ViewBuilder
+    private var standardRootView: some View {
         #if DEBUG
         if DebugInlineVoiceFixture.isEnabled {
             DebugInlineVoiceFixture()

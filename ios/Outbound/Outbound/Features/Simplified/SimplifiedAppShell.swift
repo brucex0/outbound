@@ -3116,13 +3116,18 @@ private struct SimplifiedMeView: View {
     }
 
     private func openHealthImport() async {
+        let account = ActivityAccountBoundary.current
         if healthAuthorizationStore.snapshot.requestState == .notRequested {
             await healthAuthorizationStore.requestAuthorization()
         }
+        await activityStore.ensureActivitiesLoaded()
+        guard account == ActivityAccountBoundary.current else { return }
         await healthImportStore.checkForNewWorkouts(
             existingExternalIDs: activityStore.importedHealthExternalIDs,
+            savedActivities: activityStore.healthImportReviewActivities,
             presentWhenFound: true
         )
+        guard account == ActivityAccountBoundary.current else { return }
         if healthImportStore.importCandidates.isEmpty {
             withAnimation {
                 manualWorkoutToast = healthImportStore.lastErrorMessage

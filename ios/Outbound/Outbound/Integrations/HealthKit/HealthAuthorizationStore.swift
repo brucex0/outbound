@@ -99,6 +99,7 @@ final class HealthAuthorizationStore: ObservableObject {
 @MainActor
 final class HealthImportStore: ObservableObject {
     @Published private(set) var recentWorkouts: [ImportedWorkout] = []
+    @Published private(set) var possibleDuplicates: [String: [String]] = [:]
     @Published private(set) var importCandidates: [ImportedWorkout] = []
     @Published private(set) var isLoading = false
     @Published private(set) var lastErrorMessage: String?
@@ -106,12 +107,48 @@ final class HealthImportStore: ObservableObject {
 
     private let service: HealthKitServing
     private let defaults: UserDefaults
+    private let accountProvider: @MainActor () -> String?
     private let lastCheckKey = "apple_health_import_last_check_v1"
-    private let dismissedIDsKey = "apple_health_import_dismissed_ids_v1"
+    private var accountID: String?
+    private var accountRevision = 0
+    private var scanRevision: Int?
+    private var scanWaiters: [CheckedContinuation<Void, Never>] = []
+    private var dismissedIDsKey: String { "apple_health_import_dismissed_ids_v2.\(accountID ?? "local")" }
 
-    init(service: HealthKitServing? = nil, defaults: UserDefaults = .standard) {
+    func activateAccount(_ id: String?) {
+        guard accountID != id else { return }
+        accountID = id
+        accountRevision += 1
+        importCandidates = []
+        possibleDuplicates = [:]
+        isReviewPresented = false
+    }
+
+    func updatePossibleDuplicates(savedActivities: [SavedActivity]) {
+        possibleDuplicates = Dictionary(uniqueKeysWithValues: importCandidates.compactMap { workout in
+            // A shared session UUID is exact recovery, never similarity review.
+            guard workout.plainstrideSessionUUID == nil else { return nil }
+            let matches = savedActivities.filter { HealthWorkoutDuplicateMatcher.likelyMatch(workout.duplicateEvidence, $0.duplicateEvidence) }
+            return matches.isEmpty ? nil : (workout.id, matches.map(\.title))
+        })
+    }
+
+    var hasDismissibleCandidates: Bool {
+        importCandidates.contains { possibleDuplicates[$0.id] == nil }
+    }
+
+    func skipCandidate(id: String) {
+        guard importCandidates.contains(where: { $0.id == id }) else { return }
+        let prior = Set(defaults.stringArray(forKey: dismissedIDsKey) ?? [])
+        defaults.set(Array(prior.union([id])).sorted(), forKey: dismissedIDsKey)
+        importCandidates.removeAll { $0.id == id }
+        possibleDuplicates.removeValue(forKey: id)
+    }
+
+    init(service: HealthKitServing? = nil, defaults: UserDefaults = .standard, accountProvider: @escaping @MainActor () -> String? = { AuthStore.currentUserId }) {
         self.service = service ?? HealthKitService()
         self.defaults = defaults
+        self.accountProvider = accountProvider
     }
 
     func refreshRecentWorkouts(limit: Int = 3) async {
@@ -137,16 +174,38 @@ final class HealthImportStore: ObservableObject {
         try await service.fetchPersonalizationData(since: since)
     }
 
-    func checkForNewWorkouts(existingExternalIDs: Set<String>, presentWhenFound: Bool) async {
-        guard !isLoading else { return }
+    func checkForNewWorkouts(existingExternalIDs: Set<String>, savedActivities: [SavedActivity] = [], presentWhenFound: Bool) async {
+        activateAccount(accountProvider())
+        let requestedRevision = accountRevision
+        let requestedAccount = accountProvider()
+        while let runningRevision = scanRevision {
+            await withCheckedContinuation { scanWaiters.append($0) }
+            guard !Task.isCancelled, requestedAccount == accountProvider() else { return }
+            if runningRevision == requestedRevision, requestedRevision == accountRevision, accountID == accountProvider() {
+                importCandidates.removeAll { existingExternalIDs.contains($0.id) }
+                updatePossibleDuplicates(savedActivities: savedActivities)
+                if presentWhenFound, !importCandidates.isEmpty { isReviewPresented = true }
+                return
+            }
+            guard accountID == accountProvider() else { return }
+        }
+        let revision = accountRevision
+        scanRevision = revision
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            scanRevision = nil
+            isLoading = false
+            let waiting = scanWaiters
+            scanWaiters = []
+            waiting.forEach { $0.resume() }
+        }
 
         do {
             let initialStart = Calendar.current.date(byAdding: .weekOfYear, value: -8, to: Date()) ?? .distantPast
             // A Watch can stay offline for days; its workout may arrive much
             // later than its end date. UUID filtering makes this bounded rescan safe.
             let data = try await service.fetchPersonalizationData(since: initialStart)
+            guard revision == accountRevision, accountID == accountProvider() else { return }
             let dismissedIDs = Set(defaults.stringArray(forKey: dismissedIDsKey) ?? [])
             let suppressedSessions = Set(defaults.stringArray(forKey: "watch.suppressedSessionIDs") ?? [])
             importCandidates = data.recentWorkouts.filter {
@@ -154,28 +213,32 @@ final class HealthImportStore: ObservableObject {
                     ($0.plainstrideSessionUUID.map { suppressedSessions.contains($0.uuidString) } != true) &&
                     ($0.plainstrideSessionUUID == nil || $0.plainstrideSessionUUID != PhoneWorkoutSessionCoordinator.shared.currentSessionUUID)
             }
+            updatePossibleDuplicates(savedActivities: savedActivities)
+            let legacyDismissed = Set(defaults.stringArray(forKey: "apple_health_import_dismissed_ids_v1") ?? [])
+            importCandidates.removeAll { legacyDismissed.contains($0.id) && possibleDuplicates[$0.id] == nil }
             lastErrorMessage = nil
             if presentWhenFound, !importCandidates.isEmpty {
                 isReviewPresented = true
             }
         } catch {
+            guard revision == accountRevision else { return }
+            ActivityDiagnosticLog.error(.healthKit, "Health import scan failed error=\(ActivityDiagnosticLog.errorCategory(error))")
             lastErrorMessage = Self.message(for: error)
         }
     }
 
-    func finishImport(importedIDs: Set<String>) {
+    func finishImport(importedIDs: Set<String>, closeReview: Bool = true) {
         importCandidates.removeAll { importedIDs.contains($0.id) }
+        possibleDuplicates = possibleDuplicates.filter { !importedIDs.contains($0.key) }
         if importCandidates.isEmpty {
             defaults.set(Date(), forKey: lastCheckKey)
         }
-        isReviewPresented = false
+        if closeReview { isReviewPresented = false }
     }
 
     func dismissCandidates() {
-        let prior = Set(defaults.stringArray(forKey: dismissedIDsKey) ?? [])
-        defaults.set(Array(prior.union(importCandidates.map(\.id))).sorted(), forKey: dismissedIDsKey)
-        importCandidates = []
-        defaults.set(Date(), forKey: lastCheckKey)
+        // Inbox batch dismissal must not decide possible duplicates on the user's behalf.
+        for id in importCandidates.map(\.id) where possibleDuplicates[id] == nil { skipCandidate(id: id) }
         isReviewPresented = false
     }
 
