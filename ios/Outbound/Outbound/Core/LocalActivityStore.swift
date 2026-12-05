@@ -1406,6 +1406,7 @@ nonisolated struct ActivitySourceMetadata: Codable, Hashable {
         case outbound
         case appleHealth
         case garminViaHealth
+        case garmin
         case manual
         case strava
         case importedFile

@@ -1187,7 +1187,7 @@ private struct SourceBadge: View {
         case .outbound: return "iphone"
         case .appleHealth, .garminViaHealth: return "heart.text.square.fill"
         case .manual: return "square.and.pencil"
-        case .strava, .importedFile: return "doc.badge.arrow.up"
+        case .garmin, .strava, .importedFile: return "doc.badge.arrow.up"
         }
     }
 }

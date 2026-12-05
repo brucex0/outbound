@@ -37,7 +37,9 @@ final class GuideStore: ObservableObject {
         }
         let cutoff = now.addingTimeInterval(-30 * 86_400)
         let runs = activities.filter {
-            $0.activityType == .running && $0.startedAt >= cutoff && $0.startedAt <= now
+            // Direct Garmin data and derived metrics must stay out of cloud coaching inputs.
+            $0.source.kind != .garmin
+                && $0.activityType == .running && $0.startedAt >= cutoff && $0.startedAt <= now
                 && $0.durationSecs >= 300 && $0.distanceM >= 500
         }.sorted { $0.startedAt > $1.startedAt }.prefix(10)
         let paces = runs.compactMap { activity -> Double? in

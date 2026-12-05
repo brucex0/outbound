@@ -27421,6 +27421,24 @@
         }
       }
     },
+    "activity.source.garmin": {
+      "comment": "Source of an activity imported directly from Garmin Connect, separate from Apple Health.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported from Garmin Connect"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 Garmin Connect 导入"
+          }
+        }
+      }
+    },
     "activity.source.garmin_via_health": {
       "comment": "Source of an activity that was imported from Garmin and synced with Apple Health.",
       "extractionState": "extracted_with_value",
