@@ -1,0 +1,14 @@
+# Isolated pilot project only. Set the exact deployed Cloud Run URL before deploying.
+runtime: nodejs22
+service: default
+instance_class: F1
+service_account: garmin-edge-pilot@plainstride-garmin-pilot.iam.gserviceaccount.com
+automatic_scaling:
+  min_instances: 0
+  max_instances: 1
+env_variables:
+  PILOT_ORIGIN_URL: "https://REPLACE_WITH_EXACT_PILOT_HOST.run.app/webhooks/garmin/activities"
+  PILOT_SECRET_VERSION: "projects/plainstride-garmin-pilot/secrets/garmin-pilot-ingress-v1/versions/1"
+handlers:
+  - url: /.*
+    script: auto
