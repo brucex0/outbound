@@ -923,9 +923,29 @@ struct PlanCompletedActivityLink: View {
 
 private struct ScheduledPlanWorkoutDetailView: View {
     @EnvironmentObject private var activityStore: ActivityStore
-    @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
+    let initialWorkout: TrainingPlanWorkout
+    let displayWorkout: TrainingPlanWorkout
+    let todaySuggestion: TodayTrainingSuggestion?
+    let mobility: [TrainingPlanWorkout]
+    let accentColor: Color
+
+    var body: some View {
+        ScheduledPlanWorkoutDetailContent(initialWorkout: initialWorkout, displayWorkout: displayWorkout,
+            todaySuggestion: todaySuggestion, mobility: mobility, accentColor: accentColor,
+            trainingPlanStore: trainingPlanStore, activityStore: activityStore)
+            .equatable()
+            .id(SelectedWorkoutObservation.Identity(workoutID: initialWorkout.id,
+                plan: trainingPlanStore, activities: activityStore))
+    }
+}
+
+/// The parent Plan screen may refresh; unchanged destination inputs do not
+/// invalidate the selected workout presentation or its native completion menu.
+private struct ScheduledPlanWorkoutDetailContent: View, Equatable {
+    @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
+    @StateObject private var observation: SelectedWorkoutObservation
     @State private var trackedOpen = false
     @State private var completionFeedback: CompletionFeedback?
 
@@ -935,13 +955,34 @@ private struct ScheduledPlanWorkoutDetailView: View {
     }
 
     let initialWorkout: TrainingPlanWorkout
-    private var workout: TrainingPlanWorkout {
-        (trainingPlanStore.activePlan?.plannedSchedule ?? trainingPlanStore.currentWeek?.scheduledWorkouts ?? []).first { $0.id == initialWorkout.id } ?? initialWorkout
-    }
     let displayWorkout: TrainingPlanWorkout
     let todaySuggestion: TodayTrainingSuggestion?
     let mobility: [TrainingPlanWorkout]
     let accentColor: Color
+    let trainingPlanStore: TrainingPlanStore
+    let activityStore: ActivityStore
+    private var workout: TrainingPlanWorkout { observation.snapshot.workout }
+
+    init(initialWorkout: TrainingPlanWorkout, displayWorkout: TrainingPlanWorkout,
+         todaySuggestion: TodayTrainingSuggestion?, mobility: [TrainingPlanWorkout], accentColor: Color,
+         trainingPlanStore: TrainingPlanStore, activityStore: ActivityStore) {
+        self.initialWorkout = initialWorkout
+        self.displayWorkout = displayWorkout
+        self.todaySuggestion = todaySuggestion
+        self.mobility = mobility
+        self.accentColor = accentColor
+        self.trainingPlanStore = trainingPlanStore
+        self.activityStore = activityStore
+        _observation = StateObject(wrappedValue: SelectedWorkoutObservation(workout: initialWorkout,
+            trainingPlanStore: trainingPlanStore, activityStore: activityStore))
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.initialWorkout == rhs.initialWorkout && lhs.displayWorkout == rhs.displayWorkout
+            && lhs.todaySuggestion == rhs.todaySuggestion && lhs.mobility == rhs.mobility
+            && lhs.accentColor == rhs.accentColor
+            && lhs.trainingPlanStore === rhs.trainingPlanStore && lhs.activityStore === rhs.activityStore
+    }
 
     var body: some View {
         ScrollView {
@@ -973,10 +1014,10 @@ private struct ScheduledPlanWorkoutDetailView: View {
                     }
                 }
 
-                PlannedWorkoutCompletionControls(workout: workout, presentation: .workoutDetail, onFeedback: { message in
+                SelectedWorkoutCompletionControls(observation: observation, workout: workout, presentation: .workoutDetail, onFeedback: { message in
                     completionFeedback = CompletionFeedback(message: message)
                 })
-                NutritionBetaEntry(context: .scheduled(workout, display: displayWorkout, calendar: trainingPlanStore.nutritionCalendar))
+                NutritionBetaEntry(context: .scheduled(workout, display: displayWorkout, calendar: observation.snapshot.calendar))
 
                 if let todaySuggestion {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1054,6 +1095,7 @@ private struct ScheduledPlanWorkoutDetailView: View {
                 self.completionFeedback = nil
             } catch { /* Feedback replaced or screen dismissed. */ }
         }
+        .onChange(of: initialWorkout) { _, workout in observation.updateFallback(workout) }
         .onAppear {
             guard !trackedOpen else { return }
             trackedOpen = true

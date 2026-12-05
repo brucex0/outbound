@@ -32,8 +32,54 @@ struct PlannedWorkoutCompletionControls: View {
     var onFeedback: ((String) -> Void)? = nil
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
     @EnvironmentObject private var activityStore: ActivityStore
+
+    var body: some View {
+        WorkoutCompletionObservationHost(workout: workout, presentation: presentation,
+            onSuccess: onSuccess, onFeedback: onFeedback,
+            trainingPlanStore: trainingPlanStore, activityStore: activityStore)
+            .id(SelectedWorkoutObservation.Identity(workoutID: workout.id,
+                plan: trainingPlanStore, activities: activityStore))
+    }
+}
+
+/// Today's existing environment-driven wrapper retains fresh callbacks. Detail
+/// passes its already-owned selected projection directly to the controls below.
+private struct WorkoutCompletionObservationHost: View {
+    let workout: TrainingPlanWorkout
+    let presentation: PlannedWorkoutCompletionControls.Presentation
+    var onSuccess: (() -> Void)?
+    var onFeedback: ((String) -> Void)?
+    @StateObject private var observation: SelectedWorkoutObservation
+
+    init(workout: TrainingPlanWorkout, presentation: PlannedWorkoutCompletionControls.Presentation,
+         onSuccess: (() -> Void)?, onFeedback: ((String) -> Void)?,
+         trainingPlanStore: TrainingPlanStore, activityStore: ActivityStore) {
+        self.workout = workout
+        self.presentation = presentation
+        self.onSuccess = onSuccess
+        self.onFeedback = onFeedback
+        _observation = StateObject(wrappedValue: SelectedWorkoutObservation(workout: workout,
+            trainingPlanStore: trainingPlanStore, activityStore: activityStore))
+    }
+
+    var body: some View {
+        SelectedWorkoutCompletionControls(observation: observation, workout: workout, presentation: presentation,
+            onSuccess: onSuccess, onFeedback: onFeedback)
+            .onChange(of: workout) { _, workout in observation.updateFallback(workout) }
+    }
+}
+
+struct SelectedWorkoutCompletionControls: View {
+    @ObservedObject var observation: SelectedWorkoutObservation
+    let workout: TrainingPlanWorkout
+    let presentation: PlannedWorkoutCompletionControls.Presentation
+    var onSuccess: (() -> Void)? = nil
+    var onFeedback: ((String) -> Void)? = nil
+    private var trainingPlanStore: TrainingPlanStore { observation.trainingPlanStore }
+    private var activityStore: ActivityStore { observation.activityStore }
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @Environment(\.analyticsManager) private var analytics
+
     @State private var pickerQuery: WorkoutLinkCandidateQuery?
     @State private var pickerContext: ActivityAccountContext?
     @State private var pickerID = UUID()
@@ -63,25 +109,30 @@ struct PlannedWorkoutCompletionControls: View {
     private var busy: Bool { pendingAction != nil }
 
     private var current: TrainingPlanWorkout {
+        presentation == .todayFooter ? liveWorkout : observation.snapshot.workout
+    }
+    private var liveWorkout: TrainingPlanWorkout {
         (trainingPlanStore.activePlan?.plannedSchedule ?? trainingPlanStore.currentWeek?.scheduledWorkouts ?? []).first { $0.id == workout.id } ?? workout
     }
     private var eligible: Bool {
-        guard let date = current.logicalScheduledDate else { return false }
-        return date <= trainingPlanStore.nutritionCalendar.startOfDay(for: Date())
-            && (["planned", "missed"].contains(current.status ?? "planned") || current.completionMode?.hasPrefix("manual_") == true)
+        guard observation.initialAccount == ActivityAccountBoundary.current else { return false }
+        return presentation == .todayFooter ? liveEligible : observation.snapshot.isEligible
     }
-
+    private var liveEligible: Bool {
+        observation.initialAccount == ActivityAccountBoundary.current
+            && SelectedWorkoutObservation.isEligible(liveWorkout, calendar: trainingPlanStore.nutritionCalendar)
+    }
     private var canLinkUnrecorded: Bool {
-        canLinkUnrecordedWorkout(current, store: trainingPlanStore, activities: activityStore)
+        presentation == .todayFooter ? liveCanLinkUnrecorded : observation.snapshot.canLinkUnrecorded
+    }
+    private var liveCanLinkUnrecorded: Bool {
+        canLinkUnrecordedWorkout(liveWorkout, store: trainingPlanStore, activities: activityStore)
     }
 
-    private var linkedActivity: SavedActivity? {
-        guard let id = trainingPlanStore.completedPlanActivities.first(where: { $0.workoutID == current.id })?.activityID else { return nil }
-        return activityStore.activities.first { $0.id == id }
-    }
+    private var linkedActivity: SavedActivity? { observation.snapshot.linkedActivity }
 
-    private var requiresFirstLinkEligibility: Bool {
-        presentation == .todayFooter || current.status == "completed"
+    private var liveRequiresFirstLinkEligibility: Bool {
+        presentation == .todayFooter || liveWorkout.status == "completed"
     }
 
     var body: some View {
@@ -109,8 +160,12 @@ struct PlannedWorkoutCompletionControls: View {
                 pickerContext = nil
             }) { candidateSheet }
             .onDisappear { candidateLoadTask?.cancel() }
-            .onChange(of: activityStore.activityAccountContext) { _, _ in
-                if pickerContext != ActivityAccountBoundary.current { choosing = false }
+            .onChange(of: observation.snapshot.account) { _, _ in
+                if pickerContext != ActivityAccountBoundary.current {
+                    choosing = false
+                    confirming = false
+                    candidateLoadTask?.cancel()
+                }
             }
             .confirmationDialog(manualCompletionText("manual_title"), isPresented: $confirming, titleVisibility: .visible) {
                 Button(manualCompletionText("manual")) {
@@ -229,7 +284,7 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     private struct CompletionActionStyle: ViewModifier {
-        let presentation: Presentation
+        let presentation: PlannedWorkoutCompletionControls.Presentation
 
         @ViewBuilder
         func body(content: Content) -> some View {
@@ -245,6 +300,12 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     private var candidateSheet: some View {
+        WorkoutCandidateObservation(activityStore: activityStore) {
+            candidateSheetContent
+        }
+    }
+
+    private var candidateSheetContent: some View {
         let displayedCandidates = candidates
         return NavigationStack {
             ScrollView {
@@ -289,7 +350,7 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     private func loadCandidates() async {
-        guard !busy, eligible, !requiresFirstLinkEligibility || canLinkUnrecorded else { return }
+        guard !busy, liveEligible, !liveRequiresFirstLinkEligibility || liveCanLinkUnrecorded else { return }
         pendingAction = .loadCandidates
         defer { pendingAction = nil }
         let requestID = UUID()
@@ -297,8 +358,8 @@ struct PlannedWorkoutCompletionControls: View {
         pickerContext = ActivityAccountBoundary.current
         let calendar = trainingPlanStore.nutritionCalendar
         pickerQuery = .init(
-            scheduledDate: current.scheduledDateKey.flatMap { PlanningCalendarContext.logicalDate($0, calendar: calendar) } ?? current.logicalScheduledDate,
-            modality: current.modality, calendar: calendar)
+            scheduledDate: liveWorkout.scheduledDateKey.flatMap { PlanningCalendarContext.logicalDate($0, calendar: calendar) } ?? liveWorkout.logicalScheduledDate,
+            modality: liveWorkout.modality, calendar: calendar)
         if presentation == .todayFooter {
             await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string("link"), .result: .string("opened"), .entrySource: .string("today_complete_footer")]))
         }
@@ -308,7 +369,7 @@ struct PlannedWorkoutCompletionControls: View {
             guard await refreshPicker(requestID: requestID, showFailure: true) else { return }
         }
         guard !Task.isCancelled, pickerID == requestID, pickerContext == ActivityAccountBoundary.current,
-              eligible, !requiresFirstLinkEligibility || canLinkUnrecorded else { return }
+              liveEligible, !liveRequiresFirstLinkEligibility || liveCanLinkUnrecorded else { return }
         await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion_picker"), .sourceType: .string("same_day"), .result: .string(candidates.isEmpty ? "empty" : "shown")]))
         guard !Task.isCancelled, pickerID == requestID, pickerContext == ActivityAccountBoundary.current else { return }
         choosing = true
@@ -334,9 +395,9 @@ struct PlannedWorkoutCompletionControls: View {
     }
 
     private func apply(_ action: String, activityID: String? = nil) async {
-        guard !busy, eligible else { return }
-        if requiresFirstLinkEligibility {
-            guard action == "link", canLinkUnrecorded else { return }
+        guard !busy, liveEligible else { return }
+        if liveRequiresFirstLinkEligibility {
+            guard action == "link", liveCanLinkUnrecorded else { return }
         }
         do {
             pendingAction = .save
@@ -344,7 +405,7 @@ struct PlannedWorkoutCompletionControls: View {
                 // Only the command and its durable checkpoint block another action.
                 // Association hydration may page through the entire activity history.
                 defer { pendingAction = nil }
-                try await trainingPlanStore.setManualCompletion(workoutID: current.id, action: action, activityID: activityID)
+                try await trainingPlanStore.setManualCompletion(workoutID: liveWorkout.id, action: action, activityID: activityID)
                 if let activityID { activityStore.invalidateWorkoutLinkCandidate(serverID: activityID) }
             }
             // Today replaces Link with View as soon as the command checkpoints.
@@ -363,6 +424,13 @@ struct PlannedWorkoutCompletionControls: View {
             await analytics?.track(.init(.featureExposed, properties: [.feature: .string("manual_workout_completion"), .selectionType: .string(action), .result: .string("failure")]))
         }
     }
+}
+
+/// Candidate changes are observed only while this sheet is mounted.
+private struct WorkoutCandidateObservation<Content: View>: View {
+    @ObservedObject var activityStore: ActivityStore
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }
 
 /// Optional after-save question; never holds the local Save transaction open.
