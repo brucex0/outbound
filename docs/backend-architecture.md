@@ -248,6 +248,7 @@ Implemented evolution:
 
 - `POST /v1/companion/turns` is the authenticated orchestration boundary.
 - `ContextCompiler` retrieves bounded current state, runner beliefs, episodes, conversation checkpoint, and fresh situational signals, then persists a context manifest.
+- Companion and live-coach situational context share the same activity provenance filter: same-user canonical IDs and case-insensitive client UUIDs resolve in batches, including tombstones, and direct Garmin completions are excluded at intake and replay. Old automatic `ios-today` requests with excluded or unresolved completions replace client activity prose, messages and entity IDs with server-owned intent. Automatic Today checkpoints are neither replayed nor rewritten; existing records remain stored. User-authored conversations and native/Apple Health signals retain their behavior. Suppression logs contain only operation/reason and counts, never IDs or summaries.
 - Typed candidate generation, policy validation, permission tiers, and the action ledger prevent the model from mutating plans directly.
 - `/v1/assistant/chat` remains a compatibility adapter and delegates to the companion kernel when authenticated database context is available.
 - Memory inspection, correction, forgetting, situational signal intake, action decisions, and compiled session briefs live under `/v1/companion`.

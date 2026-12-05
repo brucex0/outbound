@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { classifyActivitySignals } from "./activitySignalPrivacy.js";
 import type { SituationalSignalInput } from "./contracts.js";
 
 export async function ingestSituationalSignals(
@@ -7,7 +8,9 @@ export async function ingestSituationalSignals(
   inputs: SituationalSignalInput[]
 ) {
   const accepted = [];
-  for (const input of inputs) {
+  const { safe } = await classifyActivitySignals(prisma, userId, inputs);
+  if (safe.length < inputs.length) console.info("[companion] activity_signals_excluded", { operation: "ingest", count: inputs.length - safe.length });
+  for (const input of safe) {
     const freshUntil = new Date(input.freshUntil);
     if (freshUntil <= new Date(input.observedAt)) continue;
     accepted.push(await prisma.situationalSignal.upsert({
@@ -42,7 +45,9 @@ export async function getRelevantSituationalSignals(
     orderBy: [{ consequenceLevel: "desc" }, { observedAt: "desc" }],
     take: 24,
   });
-  return signals.map((signal) => ({
+  const { safe } = await classifyActivitySignals(prisma, userId, signals);
+  if (safe.length < signals.length) console.info("[companion] activity_signals_excluded", { operation: "context_read", count: signals.length - safe.length });
+  return safe.map((signal) => ({
     id: signal.id,
     type: signal.type,
     value: signal.value,

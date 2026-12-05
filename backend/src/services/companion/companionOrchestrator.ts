@@ -1,3 +1,4 @@
+import { isAutomaticIOSTodayRequest, sanitizeAutomaticTodayRequest } from "./activitySignalPrivacy.js";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { generateCompanionMessage } from "../ai.js";
@@ -16,6 +17,7 @@ export async function runCompanionTurn(
   request: CompanionTurnRequest,
   locale: SupportedLocale = "en"
 ) {
+  request = await sanitizeAutomaticTodayRequest(prisma, userId, request);
   if (request.signals.length > 0) await ingestSituationalSignals(prisma, userId, request.signals);
   const context = await compileCompanionContext(prisma, userId, request);
   let proposal = generateCandidateAction(request.prompt, context);
@@ -68,7 +70,8 @@ export async function runCompanionTurn(
     actionStatus: action?.status,
     locale,
   }).catch(() => fallbackMessage);
-  await updateConversationState(prisma, userId, request, message);
+  // Automatic Today turns are stateless; retain old records without replaying or rewriting them.
+  if (!isAutomaticIOSTodayRequest(request)) await updateConversationState(prisma, userId, request, message);
 
   return {
     message,

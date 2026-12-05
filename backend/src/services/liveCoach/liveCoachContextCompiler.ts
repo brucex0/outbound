@@ -1,3 +1,4 @@
+import { getRelevantSituationalSignals } from "../companion/situationalIntelligence.js";
 import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
@@ -81,12 +82,7 @@ export async function compileLiveCoachContext(
       take: 16,
     }),
     prisma.runnerModelVersion.findFirst({ where: { userId }, orderBy: { versionNumber: "desc" } }),
-    prisma.situationalSignal.findMany({
-      where: { userId, freshUntil: { gt: now } },
-      orderBy: [{ consequenceLevel: "desc" }, { observedAt: "desc" }],
-      take: 12,
-      select: { type: true, value: true, confidence: true, consequenceLevel: true, possibleEffects: true, scope: true },
-    }),
+    getRelevantSituationalSignals(prisma, userId, now).then(signals => signals.slice(0, 12)),
   ]);
 
   if (input.workoutId && !workout) {

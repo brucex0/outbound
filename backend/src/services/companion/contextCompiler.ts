@@ -1,3 +1,4 @@
+import { isAutomaticIOSTodayRequest } from "./activitySignalPrivacy.js";
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import type { CompanionTurnRequest } from "./contracts.js";
@@ -38,7 +39,7 @@ export async function compileCompanionContext(
       take: request.task === "prepare_week" ? 8 : 4,
     }),
     getRelevantSituationalSignals(prisma, userId),
-    prisma.companionConversationState.findUnique({
+    isAutomaticIOSTodayRequest(request) ? null : prisma.companionConversationState.findUnique({
       where: { userId_conversationKey: { userId, conversationKey: request.conversationKey } },
     }),
   ]);
