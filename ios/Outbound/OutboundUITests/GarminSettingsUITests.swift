@@ -11,7 +11,10 @@ final class GarminSettingsUITests: XCTestCase {
             ("offline-large-text", ["-GarminFixtureFailure", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"], "Connection status unavailable"),
         ]
         for (name, flags, title) in cases {
-            let app = launchFixtureApp(extraArguments: ["-OutboundDebugGarminSettings", "-OutboundUITestDirectWorkoutAccount", "garmin-settings-fixture"] + flags)
+            let app = launchFixtureApp(extraArguments: [
+                "-OutboundDebugGarminSettings", "-OutboundUITestDirectWorkoutAccount", "garmin-settings-fixture",
+                "-OutboundAPIBaseURL", "http://127.0.0.1:9/v1",
+            ] + flags)
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), app.debugDescription)
             if name == "disconnected" {
                 XCTAssertTrue(app.buttons["garmin.connect"].exists)

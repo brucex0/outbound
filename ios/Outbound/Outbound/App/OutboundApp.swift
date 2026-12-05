@@ -167,6 +167,8 @@ struct OutboundApp: App {
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminSettings") {
             DebugGarminSettingsHarness()
+                .environmentObject(authStore)
+                .environmentObject(activityStore)
         } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugHealthImport") {
             DebugHealthImportHarness()
         } else { standardRootView }
