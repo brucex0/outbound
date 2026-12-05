@@ -81,10 +81,40 @@ struct GarminConnectionStoreTests {
         #expect(!store.hasError)
     }
 
+    @Test func pendingDisconnectSurvivesReloadAndCanBeRetriedWithLinkingDisabled() async {
+        let pending = GarminConnectionStatus(available: false, connected: false, activityImportEnabled: false, lastImportedAt: nil, disconnectPending: true)
+        let api = Fixture(status: pending)
+        let store = GarminConnectionStore(api: api)
+        await store.activate(accountID: "synthetic-a")
+        #expect(store.status?.needsDisconnectRetry == true)
+        #expect(await store.authorize() == nil)
+        api.disconnectFails = true
+        #expect(!(await store.disconnect()))
+        #expect(store.hasError)
+        #expect(store.status?.needsDisconnectRetry == true)
+        _ = await store.refresh()
+        #expect(store.status?.needsDisconnectRetry == true)
+        let reloaded = GarminConnectionStore(api: api)
+        await reloaded.activate(accountID: "synthetic-a")
+        #expect(reloaded.status?.needsDisconnectRetry == true)
+        api.disconnectFails = false
+        api.status = disconnected
+        #expect(await reloaded.disconnect())
+        #expect(reloaded.status?.needsDisconnectRetry == false)
+        #expect(api.disconnectCalls == 2)
+    }
+
+    @Test func olderStatusWithoutPendingFieldRemainsDecodable() throws {
+        let data = Data(#"{"available":true,"connected":false,"activityImportEnabled":false,"lastImportedAt":null}"#.utf8)
+        #expect(try JSONDecoder().decode(GarminConnectionStatus.self, from: data).needsDisconnectRetry == false)
+    }
+
     private final class Fixture: GarminConnectionAPI {
         var status: GarminConnectionStatus
         var statusReads = 0
         var fail = false
+        var disconnectFails = false
+        var disconnectCalls = 0
         var suspendNext = false
         var pending: CheckedContinuation<GarminConnectionStatus, Never>?
         init(status: GarminConnectionStatus) { self.status = status }
@@ -100,6 +130,10 @@ struct GarminConnectionStoreTests {
         func startGarminAuthorization() async throws -> GarminAuthorizationResponse {
             .init(authorizationUrl: "https://connect.garmin.com/oauth2Confirm?state=synthetic")
         }
-        func disconnectGarmin() async throws -> GarminConnectionStatus { status }
+        func disconnectGarmin() async throws -> GarminConnectionStatus {
+            disconnectCalls += 1
+            if disconnectFails { throw URLError(.notConnectedToInternet) }
+            return status
+        }
     }
 }

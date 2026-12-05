@@ -42,7 +42,7 @@ struct GarminSettingsView: View {
                             }
                             .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
                         }
-                        if connection.status?.available == true && connection.status?.connected != true {
+                        if connection.status?.available == true && connection.status?.connected != true && connection.status?.needsDisconnectRetry != true {
                             Button {
                                 Task { await connect() }
                             } label: {
@@ -52,6 +52,17 @@ struct GarminSettingsView: View {
                             }
                             .buttonStyle(OutboundButtonStyle(.primary, compact: true))
                             .accessibilityIdentifier("garmin.connect")
+                        }
+                        if connection.status?.needsDisconnectRetry == true {
+                            Button {
+                                Task { await disconnect() }
+                            } label: {
+                                Text(String(localized: "garmin.disconnect.retry", defaultValue: "Retry disconnect"))
+                                    .padding(.horizontal, OutboundSpacing.standard)
+                                    .outboundTapTarget()
+                            }
+                            .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
+                            .accessibilityIdentifier("garmin.disconnect.retry")
                         }
                         if connection.status?.connected == true {
                             if let date = connection.status?.lastImportDate {
@@ -81,7 +92,7 @@ struct GarminSettingsView: View {
                             .outboundTextStyle(.sectionHeading)
                         Text(String(localized: "garmin.automatic.body", defaultValue: "After you connect and approve access on Garmin, new runs import automatically after your device syncs with Garmin Connect. Import may take a few minutes. Earlier activities are not imported."))
                             .outboundTextStyle(.supporting)
-                        Text(String(localized: "garmin.privacy.body", defaultValue: "Imported run summaries can include time, distance, pace, heart rate, calories, and elevation. Garmin data is not sent to AI services or used for Guide personalization. Disconnecting stops future imports and keeps activities already imported."))
+                        Text(String(localized: "garmin.privacy.body", defaultValue: "Imported run summaries can include time, distance, pace, heart rate, calories, and elevation. See the Garmin privacy notice and our general Privacy Policy for how Plainstride handles your data. Disconnecting stops future imports and keeps activities already imported."))
                             .outboundTextStyle(.supporting)
                         Link(String(localized: "garmin.privacy.link", defaultValue: "Garmin privacy notice"), destination: URL(string: "https://run.plainstride.com/privacy/garmin")!)
                             .outboundTapTarget()
@@ -106,9 +117,7 @@ struct GarminSettingsView: View {
         .confirmationDialog(String(localized: "garmin.disconnect.confirm", defaultValue: "Disconnect Garmin Connect?"), isPresented: $confirmsDisconnect, titleVisibility: .visible) {
             Button(String(localized: "garmin.disconnect", defaultValue: "Disconnect"), role: .destructive) {
                 Task {
-                    let success = await connection.disconnect()
-                    await track(success ? "disconnected" : "failed")
-                    if success { toast = String(localized: "garmin.disconnected.toast", defaultValue: "Garmin disconnected") }
+                    await disconnect()
                 }
             }
             Button(String(localized: "Cancel"), role: .cancel) { }
@@ -137,6 +146,7 @@ struct GarminSettingsView: View {
                 ? String(localized: "garmin.status_unknown", defaultValue: "Connection status unavailable")
                 : String(localized: "garmin.loading", defaultValue: "Checking connection…")
         }
+        if status.needsDisconnectRetry { return String(localized: "garmin.disconnect.pending.title", defaultValue: "Imports stopped · disconnect pending") }
         if !status.available { return String(localized: "garmin.unavailable.title", defaultValue: "Garmin is not available yet") }
         if status.connected {
             return status.activityImportEnabled
@@ -148,6 +158,7 @@ struct GarminSettingsView: View {
 
     private var statusDetail: String {
         if connection.awaitingAuthorization { return String(localized: "garmin.pending.body", defaultValue: "Approve access on Garmin, then return here. Pull to refresh if the connection has not updated. If you canceled, you can connect again.") }
+        if connection.status?.needsDisconnectRetry == true { return String(localized: "garmin.disconnect.pending.body", defaultValue: "Future imports have stopped. Retry to finish removing Plainstride’s access on Garmin. Activities already imported stay in Plainstride.") }
         if connection.status?.available == false { return String(localized: "garmin.unavailable.body", defaultValue: "Garmin linking is not currently enabled. Please try again later.") }
         if connection.status?.connected == true {
             return connection.status?.activityImportEnabled == true
@@ -155,6 +166,12 @@ struct GarminSettingsView: View {
                 : String(localized: "garmin.paused.body", defaultValue: "Your account is linked, but activity import is not currently enabled. Please try again later.")
         }
         return String(localized: "garmin.consent", defaultValue: "Connect your Garmin account to import new runs. You choose whether to grant access on Garmin’s consent page.")
+    }
+
+    private func disconnect() async {
+        let success = await connection.disconnect()
+        await track(success ? "disconnected" : "failed")
+        if success { toast = String(localized: "garmin.disconnected.toast", defaultValue: "Garmin disconnected") }
     }
 
     private func refresh() async {

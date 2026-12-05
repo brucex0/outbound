@@ -6,6 +6,17 @@ struct GarminConnectionStatus: Decodable, Equatable {
     let connected: Bool
     let activityImportEnabled: Bool
     let lastImportedAt: String?
+    let disconnectPending: Bool?
+
+    init(available: Bool, connected: Bool, activityImportEnabled: Bool, lastImportedAt: String?, disconnectPending: Bool = false) {
+        self.available = available
+        self.connected = connected
+        self.activityImportEnabled = activityImportEnabled
+        self.lastImportedAt = lastImportedAt
+        self.disconnectPending = disconnectPending
+    }
+
+    var needsDisconnectRetry: Bool { disconnectPending == true }
 
     var lastImportDate: Date? {
         guard let lastImportedAt else { return nil }
@@ -81,7 +92,7 @@ final class GarminConnectionStore: ObservableObject {
     }
 
     func authorize() async -> URL? {
-        guard accountID != nil, !isBusy, status?.available == true else { return nil }
+        guard accountID != nil, !isBusy, status?.available == true, status?.needsDisconnectRetry != true else { return nil }
         let revision = generation
         isBusy = true
         defer { if revision == generation { isBusy = false } }
@@ -130,6 +141,19 @@ final class GarminConnectionStore: ObservableObject {
             guard revision == generation, accountContext == ActivityAccountBoundary.current else { return false }
             hasError = true
             diagnose("disconnect", error)
+            // A failed remote revoke may already have stopped imports locally.
+            // Reconcile durable retry state while retaining failure feedback.
+            do {
+                let updated = try await api.garminStatus()
+                try Task.checkCancellation()
+                guard revision == generation, accountContext == ActivityAccountBoundary.current else { return false }
+                status = updated
+                awaitingAuthorization = false
+            } catch is CancellationError { return false }
+            catch {
+                guard revision == generation, accountContext == ActivityAccountBoundary.current else { return false }
+                diagnose("status_after_disconnect", error)
+            }
             return false
         }
     }

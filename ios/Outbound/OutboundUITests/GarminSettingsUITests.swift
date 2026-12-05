@@ -7,6 +7,7 @@ final class GarminSettingsUITests: XCTestCase {
             ("disconnected", [], "Not connected"),
             ("connected", ["-GarminFixtureConnected"], "Connected · automatic import on"),
             ("paused", ["-GarminFixtureConnected", "-GarminFixturePaused"], "Connected · import paused"),
+            ("disconnect-pending", ["-GarminFixtureDisconnectPending", "-GarminFixtureUnavailable"], "Imports stopped · disconnect pending"),
             ("unavailable", ["-GarminFixtureUnavailable"], "Garmin is not available yet"),
             ("offline-large-text", ["-GarminFixtureFailure", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"], "Connection status unavailable"),
         ]
@@ -25,6 +26,12 @@ final class GarminSettingsUITests: XCTestCase {
             shot.name = "garmin-settings-\(name)"
             shot.lifetime = .keepAlways
             add(shot)
+            if name == "disconnect-pending" {
+                XCTAssertTrue(app.buttons["garmin.disconnect.retry"].exists)
+                XCTAssertFalse(app.buttons["garmin.connect"].exists)
+                app.buttons["garmin.disconnect.retry"].tap()
+                XCTAssertTrue(app.buttons["garmin.disconnect.retry"].waitForExistence(timeout: 5))
+            }
             if name == "connected" {
                 app.buttons["garmin.disconnect"].tap()
                 let confirmation = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Disconnect", "garmin.disconnect")).firstMatch

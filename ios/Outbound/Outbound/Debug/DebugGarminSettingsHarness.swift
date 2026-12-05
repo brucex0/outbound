@@ -15,7 +15,8 @@ struct DebugGarminSettingsHarness: View {
             if args.contains("-GarminFixtureFailure") { throw URLError(.notConnectedToInternet) }
             return .init(available: !args.contains("-GarminFixtureUnavailable"),
                          connected: args.contains("-GarminFixtureConnected"),
-                         activityImportEnabled: !args.contains("-GarminFixturePaused"), lastImportedAt: nil)
+                         activityImportEnabled: !args.contains("-GarminFixturePaused"), lastImportedAt: nil,
+                         disconnectPending: args.contains("-GarminFixtureDisconnectPending"))
         }
         func startGarminAuthorization() async throws -> GarminAuthorizationResponse {
             throw URLError(.notConnectedToInternet)
