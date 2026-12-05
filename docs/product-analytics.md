@@ -1,5 +1,7 @@
 # Product Analytics
 
+- Local Garmin summary fixture: `garmin_import_result` logs only `schema_version=1` and bounded `result=created|duplicate|unsupported|identity_mismatch|invalid_payload|persistence_failed`. Failures additionally carry the fixed operation `local_activity_import`. No identifiers, activity metrics, dates, raw payloads or credentials are included. This standalone harness emits console events only; it does not send production analytics. See `garmin-integration.md` for the fixture and production prerequisites.
+
 Open this when defining product events, measuring feature adoption, changing analytics providers, or reviewing analytics privacy.
 
 ## Goal
