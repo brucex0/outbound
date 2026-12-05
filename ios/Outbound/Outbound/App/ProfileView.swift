@@ -706,7 +706,7 @@ struct AssistantView: View {
 
     private var assistantContext: AssistantContext {
         let statistics = activityStore.accountStatistics
-        let hasKnownSourceContext = statistics.map { $0.includesGarminActivities == false }
+        let hasKnownSourceContext = statistics.map { $0.includesDirectGarminActivities == false }
             ?? (AuthStore.currentUserId == nil && !activityStore.activities.contains { $0.source.kind == .garmin })
         return AssistantContext(
             guideName: guideCatalog.selectedPersona.template.displayName,

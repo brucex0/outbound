@@ -16,6 +16,7 @@ struct AccountStatisticsSnapshot: Codable {
     let weekStart: Date
     let weekEnd: Date
     let gear: [String: GearTotals]
+    let includesDirectGarminActivities: Bool?
     let includesGarminActivities: Bool?
     let outboundActivityCount: Int
     struct WeeklyRunGoal: Codable {

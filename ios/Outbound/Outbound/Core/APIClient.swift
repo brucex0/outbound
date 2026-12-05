@@ -262,7 +262,7 @@ final class APIClient {
     }
 
     func chatWithAssistant(_ request: AssistantChatRequest) async throws -> AssistantChatResponse {
-        try await post("/assistant/chat", body: request)
+        try await post("/assistant/chat", body: request, headers: Self.garminLinkHeaders)
     }
 
     func fetchLiveCoachConfig() async throws -> LiveCoachConfigDTO {
