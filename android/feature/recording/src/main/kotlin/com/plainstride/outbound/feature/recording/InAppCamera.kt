@@ -33,6 +33,7 @@ internal fun InAppCamera(
     onUnavailable: () -> Unit,
     onPending:(Boolean)->Unit,
     modifier: Modifier = Modifier,
+    captureBottomInset: androidx.compose.ui.unit.Dp? = null,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -49,7 +50,7 @@ internal fun InAppCamera(
     }
     Box(modifier) {
         AndroidView(factory = { PreviewView(it).also { view -> view.scaleType = PreviewView.ScaleType.FILL_CENTER; previewView = view } }, modifier = Modifier.fillMaxSize())
-        FilledIconButton(onClick = { onPending(true);capture(context, capture, onCaptured, onUnavailable) }, modifier = Modifier.align(Alignment.CenterEnd).padding(24.dp).size(64.dp)) {
+        FilledIconButton(onClick = { onPending(true);capture(context, capture, onCaptured, onUnavailable) }, modifier = if(captureBottomInset==null)Modifier.align(Alignment.CenterEnd).padding(24.dp).size(64.dp) else Modifier.align(Alignment.BottomEnd).padding(end=16.dp,bottom=captureBottomInset).size(48.dp)) {
             Icon(Icons.Default.CameraAlt, stringResource(R.string.recording_capture_photo))
         }
     }

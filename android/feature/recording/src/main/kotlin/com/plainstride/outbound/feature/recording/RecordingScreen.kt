@@ -129,6 +129,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.invisibleToUser
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -222,6 +225,7 @@ fun RecordingRoute(
     participantVoiceContent: @Composable () -> Unit = {},
     participantVoiceActions: @Composable ((GroupActivityPerson) -> Unit) -> Unit = { _ -> },
     cameraVoiceContent: @Composable () -> Unit = {},
+    cameraVoiceActions: @Composable () -> Unit = {},
     onToggleActivityLiveMap: () -> Unit = {},
     onStopActivityLiveMap: () -> Unit = {},
     viewModel: RecordingViewModel = hiltViewModel(),
@@ -726,6 +730,7 @@ fun RecordingRoute(
                 participantVoiceContent = participantVoiceContent,
                 participantVoiceActions = participantVoiceActions,
                 cameraVoiceContent = cameraVoiceContent,
+                cameraVoiceActions = cameraVoiceActions,
                 liveMapBusy = groupRunJoining || otherActiveGroupRun != null,
                 onToggleActivityLiveMap = onToggleActivityLiveMap,
                 locationPermission = permissionState(),
@@ -1182,6 +1187,7 @@ private fun LiveRecordingScreen(
     participantVoiceContent: @Composable () -> Unit,
     participantVoiceActions: @Composable ((GroupActivityPerson) -> Unit) -> Unit,
     cameraVoiceContent: @Composable () -> Unit,
+    cameraVoiceActions: @Composable () -> Unit,
     liveMapBusy: Boolean,
     onToggleActivityLiveMap: () -> Unit,
     locationPermission: LocationPermissionState,
@@ -1229,8 +1235,8 @@ private fun LiveRecordingScreen(
             onSpeakingPromoted()
         }
     }
-    val topCardsInset = 62.dp
-    val recenterBottomInset = 112.dp
+    val topCardsInset = if(mode==RecordingSurfaceMode.MAP)16.dp else 76.dp
+    val recenterBottomInset = 28.dp
     val recenterSize = 48.dp
     val overlayGap = 12.dp
     val locationClock = rememberGroupLocationClock(groupRun?.id)
@@ -1264,18 +1270,19 @@ private fun LiveRecordingScreen(
     )
     BoxWithConstraints(Modifier.fillMaxSize().background(if (mode == RecordingSurfaceMode.CAMERA) Color.Black else MaterialTheme.colorScheme.surface)) {
         // Let the map own its gestures, as on iOS. Switch back using the surface button.
-        if (mode == RecordingSurfaceMode.MAP) TrackMap(snapshot, configuration, Modifier.fillMaxSize(), groupRun, focusedParticipant, startLocation = startLocation, initialMapCamera = initialMapCamera, recenterRequest = recenterRequest) {
+        TrackMap(snapshot, configuration, Modifier.fillMaxSize().then(if(mode==RecordingSurfaceMode.CAMERA)Modifier.clearAndSetSemantics { invisibleToUser() } else Modifier), groupRun, focusedParticipant, startLocation = startLocation, initialMapCamera = initialMapCamera, recenterRequest = recenterRequest) {
             focusedParticipant = it
             recenterRequest++
             onParticipantFocused("map_pin")
         }
-        else CameraSurface(
+        if(mode==RecordingSurfaceMode.CAMERA) CameraSurface(
             photoPath, onPhotoCaptured, onTakePhoto, onPhotoPending,
             Modifier.fillMaxSize().pointerInput(mode) {
                 detectHorizontalDragGestures { _, amount ->
                     if (amount < -18) onMode(RecordingSurfaceMode.MAP)
                 }
             },
+            captureBottomInset=bottomControlsHeight+recenterBottomInset+recenterSize+8.dp,
         )
 
         if (!dashboardExpanded) Row(Modifier.align(Alignment.TopEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1286,17 +1293,12 @@ private fun LiveRecordingScreen(
                     Icon(Icons.Default.AutoAwesome, contentDescription = stringResource(R.string.recording_open_assistant))
                 }
             }
-            Surface(shape = CircleShape, color = controlColor, contentColor = controlContentColor, tonalElevation = 6.dp) {
-                IconButton(onClick = { onMode(if (mode == RecordingSurfaceMode.MAP) RecordingSurfaceMode.CAMERA else RecordingSurfaceMode.MAP) }) {
-                    Icon(if (mode == RecordingSurfaceMode.MAP) Icons.Default.CameraAlt else Icons.Default.Map,
-                        contentDescription = stringResource(if (mode == RecordingSurfaceMode.MAP) R.string.recording_show_camera else R.string.recording_show_map))
-                }
-            }
+
         }
         // Reserve the recenter button's entire touch target below the scrollable
         // cards, including on short screens and with an expanded Group roster.
         val maxCardsHeight = if (mode == RecordingSurfaceMode.MAP) {
-            (maxHeight - bottomControlsHeight - topCardsInset - recenterBottomInset - recenterSize - overlayGap).coerceAtLeast(0.dp)
+            (maxHeight - bottomControlsHeight - topCardsInset - recenterBottomInset - (recenterSize*2+8.dp) - overlayGap).coerceAtLeast(0.dp)
         } else {
             (maxHeight - bottomControlsHeight - 180.dp).coerceAtLeast(120.dp)
         }
@@ -1317,7 +1319,7 @@ private fun LiveRecordingScreen(
             }
             if (!dashboardExpanded && configuration.activityEventId != null) {
                 com.plainstride.outbound.core.designsystem.GroupActivityPresencePanel(configuration.activityEventTitle ?: stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_label), participants, groupRun?.participants?.any { it.userId == groupRun.currentUserId && it.status in setOf("active", "stale") } == true, liveMapBusy, onToggleActivityLiveMap,
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(end=if(mode==RecordingSurfaceMode.MAP)64.dp else 0.dp),
                     avatar = { person -> com.plainstride.outbound.feature.social.SocialProfileAvatar(com.plainstride.outbound.feature.social.SocialPerson(person.id, person.displayName, avatarUrl = person.avatarUrl), entrySource = "live_group_roster", size = 40.dp) },
                     showsParticipantRoster = mode == RecordingSurfaceMode.CAMERA)
             }
@@ -1354,9 +1356,19 @@ private fun LiveRecordingScreen(
             }
             if (mode == RecordingSurfaceMode.CAMERA && !dashboardExpanded) cameraVoiceContent()
         }
-        if (mode == RecordingSurfaceMode.MAP && !dashboardExpanded) {
-            Surface(Modifier.align(Alignment.BottomEnd).padding(bottom = bottomControlsHeight + recenterBottomInset, end = 16.dp).size(recenterSize), shape = CircleShape, tonalElevation = 6.dp) {
-                IconButton(onClick = { focusedParticipant = null; recenterRequest++; onRecenter() }) { Icon(Icons.Default.MyLocation, stringResource(R.string.recording_recenter)) }
+        if (mode==RecordingSurfaceMode.CAMERA && !dashboardExpanded) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(end=16.dp,bottom=bottomControlsHeight+recenterBottomInset+recenterSize*3+64.dp)) { cameraVoiceActions() }
+        }
+        if (!dashboardExpanded) {
+            Column(Modifier.align(Alignment.BottomEnd).padding(bottom=bottomControlsHeight+recenterBottomInset,end=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Surface(Modifier.size(recenterSize),shape=CircleShape,color=if(mode==RecordingSurfaceMode.CAMERA)MaterialTheme.colorScheme.scrim.copy(alpha=.6f) else MaterialTheme.colorScheme.surface.copy(alpha=.94f),contentColor=if(mode==RecordingSurfaceMode.CAMERA)Color.White else MaterialTheme.colorScheme.onSurface,tonalElevation=6.dp) {
+                    IconButton(onClick={onMode(if(mode==RecordingSurfaceMode.MAP)RecordingSurfaceMode.CAMERA else RecordingSurfaceMode.MAP)}) {
+                        Icon(if(mode==RecordingSurfaceMode.MAP)Icons.Default.CameraAlt else Icons.Default.Map,stringResource(if(mode==RecordingSurfaceMode.MAP)R.string.recording_show_camera else R.string.recording_show_map))
+                    }
+                }
+                if(mode==RecordingSurfaceMode.MAP)Surface(Modifier.size(recenterSize),shape=CircleShape,tonalElevation=6.dp) {
+                    IconButton(onClick={focusedParticipant=null;recenterRequest++;onRecenter()}) {Icon(Icons.Default.MyLocation,stringResource(R.string.recording_recenter))}
+                }
             }
         }
         if (configuration.activityEventId == null && groupRun != null && !dashboardExpanded) {
@@ -1620,10 +1632,10 @@ private fun TrackMap(
 
 
 @Composable
-private fun CameraSurface(photoPath: String?, onCaptured: (String) -> Unit, onTakePhoto: () -> Unit,onPending:(Boolean)->Unit, modifier: Modifier = Modifier) {
+private fun CameraSurface(photoPath: String?, onCaptured: (String) -> Unit, onTakePhoto: () -> Unit,onPending:(Boolean)->Unit, modifier: Modifier = Modifier,captureBottomInset:androidx.compose.ui.unit.Dp?=null) {
     Box(modifier) {
         val bitmap = remember(photoPath) { photoPath?.let { BitmapFactory.decodeFile(it) } }
-        InAppCamera({onPending(false);onCaptured(it)},{onPending(false);onTakePhoto()},onPending,Modifier.fillMaxSize())
+        InAppCamera({onPending(false);onCaptured(it)},{onPending(false);onTakePhoto()},onPending,Modifier.fillMaxSize(),captureBottomInset=captureBottomInset)
         if (bitmap != null) Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = stringResource(R.string.recording_activity_photo),
@@ -1658,9 +1670,9 @@ private fun SessionDashboard(
         modifier = if (expanded) {
             modifier.fillMaxSize()
         } else {
-            modifier.padding(horizontal = 16.dp, vertical = 18.dp).fillMaxWidth()
+            modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth()
         },
-        shape = if (expanded) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
+        shape = if (expanded) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart=24.dp,topEnd=24.dp,bottomStart=0.dp,bottomEnd=0.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(if (expanded) 0.dp else 10.dp),
     ) {
@@ -1745,21 +1757,15 @@ private fun CompactSessionDashboard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledIconButton(
-                    onClick = if (snapshot.status == RecordingStatus.ACTIVE) onPause else onResume,
-                    modifier = Modifier.size(48.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = actionColor, contentColor = Color.White),
-                ) {
-                    Icon(
-                        if (snapshot.status == RecordingStatus.ACTIVE) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = stringResource(if (snapshot.status == RecordingStatus.ACTIVE) R.string.recording_pause else R.string.recording_resume),
-                    )
+                if(snapshot.status==RecordingStatus.ACTIVE)HoldToPauseControl(onPause=onPause,compact=true)
+                else FilledIconButton(onClick=onResume,modifier=Modifier.size(54.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=actionColor,contentColor=LocalPlainstrideThemeColors.current.actionForeground)) {
+                    Icon(Icons.Default.PlayArrow,stringResource(R.string.recording_resume))
                 }
                 if (snapshot.status == RecordingStatus.PAUSED) FilledIconButton(
                     onClick = onFinish,
                     enabled = finishEnabled,
                     modifier = Modifier.size(48.dp).alpha(if (finishEnabled) 1f else 0.55f),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = actionColor, contentColor = Color.White),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = actionColor, contentColor = LocalPlainstrideThemeColors.current.actionForeground),
                 ) { Icon(Icons.Default.Stop, stringResource(R.string.recording_finish)) }
             }
             CompactMetric(liveDistanceText(snapshot, configuration.goal, unitSystem, energyKilocalories), Modifier.weight(1f))
@@ -1793,14 +1799,14 @@ private fun ExpandedSessionDashboard(
             Box(Modifier.size(8.dp).background(if (paused) finishColor else actionColor, CircleShape))
             Column(Modifier.weight(1f)) {
                 Text(
-                    configuration.title ?: stringResource(R.string.recording_activity_in_progress),
+                    configuration.title ?: configuration.activityEventTitle ?: stringResource(R.string.recording_activity_in_progress),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    stringResource(if (paused) R.string.recording_notification_paused else R.string.recording_activity_in_progress),
+                    stringResource(if (paused) R.string.recording_notification_paused else R.string.recording_in_progress),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1815,10 +1821,13 @@ private fun ExpandedSessionDashboard(
                 )
             }
         }
+        BoxWithConstraints(Modifier.weight(1f)) {
+        val heroLeadIn=if(LocalDensity.current.fontScale<1.3f)maxHeight*.4f else 0.dp
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            Spacer(Modifier.height(heroLeadIn))
             PrimaryGoalMetric(snapshot, configuration.goal, unitSystem, energyKilocalories)
             ExpandedMetricGrid(snapshot, unitSystem)
             WorkoutPhaseList(snapshot, configuration, unitSystem)
@@ -1832,15 +1841,17 @@ private fun ExpandedSessionDashboard(
             }
             workoutOptions()
         }
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Button(
-                onClick = if (paused) onResume else onPause,
+            if(!paused)HoldToPauseControl(onPause=onPause,compact=false,modifier=Modifier.weight(1f))
+            else Button(
+                onClick = onResume,
                 modifier = Modifier.weight(1f).height(62.dp),
                 shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = actionColor, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = actionColor, contentColor = LocalPlainstrideThemeColors.current.actionForeground),
             ) {
                 Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, null)
                 Spacer(Modifier.width(8.dp))
@@ -1851,7 +1862,7 @@ private fun ExpandedSessionDashboard(
                 enabled = finishEnabled,
                 modifier = Modifier.weight(1f).height(62.dp).alpha(if (finishEnabled) 1f else 0.55f),
                 shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = finishColor, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = actionColor, contentColor = LocalPlainstrideThemeColors.current.actionForeground),
             ) {
                 Icon(Icons.Default.Stop, null)
                 Spacer(Modifier.width(8.dp))
@@ -1880,7 +1891,7 @@ private fun PrimaryGoalMetric(
             value,
             style = MaterialTheme.typography.displayMedium,
             fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace,
+            fontSize = 54.sp,
             maxLines = 1,
         )
         Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -1896,10 +1907,10 @@ private fun ExpandedMetricGrid(snapshot: RecordingSnapshot, unitSystem: Measurem
         snapshot.movingSeconds / (snapshot.distanceMeters / 1_000.0)
     } else snapshot.currentPaceSecondsPerKilometer
     val metrics = listOf(
-        stringResource(R.string.recording_moving_time) to formatDuration(snapshot.movingSeconds),
-        stringResource(R.string.recording_distance) to formatDistance(snapshot.distanceMeters, unitSystem),
+        stringResource(R.string.recording_time) to formatDuration(snapshot.movingSeconds),
+        stringResource(R.string.recording_distance) to liveDistanceText(snapshot,RecordingGoal(),unitSystem,null),
         stringResource(if (snapshot.activityKind == ActivityKind.CYCLING) R.string.recording_speed else if (snapshot.status == RecordingStatus.PAUSED) R.string.recording_avg_pace else R.string.recording_pace) to (if (snapshot.activityKind == ActivityKind.CYCLING) formatCyclingSpeed(pace, unitSystem) else formatPace(pace, unitSystem)),
-        stringResource(R.string.recording_elevation) to formatElevation(snapshot.elevationGainMeters, unitSystem),
+        stringResource(R.string.recording_elevation_with_unit,if(unitSystem==MeasurementUnitSystem.metric)"m" else "ft") to "%.0f".format(SessionFormatting.elevation(snapshot.elevationGainMeters,unitSystem).value),
     ) + if (snapshot.activityKind == ActivityKind.RUNNING) listOf(
         stringResource(com.plainstride.outbound.core.designsystem.R.string.running_cadence_live_label) to
             (snapshot.currentCadenceStepsPerMinute?.let { "%,d".format(it) } ?: "—"),
@@ -1917,11 +1928,9 @@ private fun ExpandedMetricGrid(snapshot: RecordingSnapshot, unitSystem: Measurem
 
 @Composable
 private fun ExpandedMetric(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier.heightIn(min = 72.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
+    Column(modifier.heightIn(min=72.dp).padding(horizontal=6.dp,vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Text(value,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1)
+        Text(label,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=TextAlign.Center)
     }
 }
 
@@ -2457,8 +2466,8 @@ internal fun LiveWorkoutOptions(
     recipientCount: Int,
     onChange: (String, Boolean, Boolean) -> Unit,
 ) {
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.live_workout_options), style = MaterialTheme.typography.titleMedium)
             @Composable fun option(label: String, checked: Boolean, name: String, reached: Boolean = false) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

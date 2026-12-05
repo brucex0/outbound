@@ -191,3 +191,16 @@ adb -s emulator-5554 shell am start -n com.plainstride.outbound.debug/com.plains
 - Capability discovery gates hybrid controls and optional request fields; default loop generation remains compatible with the deployed ORS endpoint before backend activation. Strict From-here validation uses recomputed length, first/snapped/last50m, closure100m and segment-via100m on all sources. Nearby trails/sections have an explicit Adopt start + distance action; open point-to-point shape and generated source survive recording handoff/recovery without changing workout goals.
 - Both mobile clients retain provider surface/scenic evidence during partial OSM assessment, use the shared crossing/path/scenery/repetition tuple, and show partial/unknown mapped-crossing data explicitly. More consumes validated continuation; exhausted choices require an intent change. Failed continuation retains valid current previews.
 - Source/build checks cover the change. Physical Android interaction, process-death recovery, accessibility and theme/large-font rendering remain manual checks; no runtime verification was requested.
+
+## Full live recording parity fixtures
+
+Use an isolated emulator and the `navigationTest` APK (local MockWebServer only):
+
+```sh
+./gradlew :app:assembleNavigationTest :app:assembleNavigationTestAndroidTest :feature:recording:assembleDebugAndroidTest
+adb -s EMULATOR_SERIAL shell am instrument -w -r -e class com.plainstride.outbound.NavigationInteractionTest#fullLiveRecordingScreensPreserveSessionAcrossMapDashboardAndCamera com.plainstride.outbound.navigationtest.test/androidx.test.runner.AndroidJUnitRunner
+adb -s EMULATOR_SERIAL shell am instrument -w -r -e class com.plainstride.outbound.NavigationInteractionTest#acceptingRunInvitationDuringRecordingRetainsSessionAndLiveScreen com.plainstride.outbound.navigationtest.test/androidx.test.runner.AndroidJUnitRunner
+adb -s EMULATOR_SERIAL shell am instrument -w -r -e class com.plainstride.outbound.feature.recording.HoldToPauseControlTest com.plainstride.outbound.feature.recording.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Install the corresponding fixture APKs first and grant location/camera permissions to the isolated `com.plainstride.outbound.navigationtest` package. The first check seeds a synthetic recoverable recording, resumes the production service and captures full map, selected-participant, expanded-dashboard and camera surfaces. The active-invitation check exercises the app's incoming link and consent callbacks and verifies that event attachment retains the recording session, original start time and ACTIVE state. The hold checks cover brief tap, completed hold, movement cancellation and direct accessibility activation. These fixtures never write production data. The navigation variant deliberately omits the Maps key, so its screenshots establish overlay/layout behavior with the map-unavailable fallback, not actual map tiles/pins or physical GPS/audio delivery.

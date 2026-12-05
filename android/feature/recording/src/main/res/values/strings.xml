@@ -118,4 +118,8 @@
     <string name="plan_completion_failed">Could not update. Connect and try again.</string>
     <string name="plan_completion_workout_duration">Planned duration: %s</string>
     <string name="recording_group_speaking">Speaking</string>
+    <string name="recording_hold_to_pause">Hold to pause</string>
+    <string name="recording_hold_compact">HOLD</string>
+    <string name="recording_elevation_with_unit">Elev (%s)</string>
+    <string name="recording_in_progress">In progress</string>
 </resources>

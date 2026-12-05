@@ -1618,7 +1618,8 @@ private fun SignedInApp(
                     voiceBusy=groupVoiceModel.busy,
                     onParticipantSelected={ groupVoiceModel.selectParticipant(com.plainstride.outbound.feature.safety.VoicePerson(it.id,it.displayName,avatarUrl=it.avatarUrl)) },
                     onSpeakingPromoted=groupVoiceModel::trackSpeakingPromotion,
-                    cameraVoiceContent={ com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled) },
+                    cameraVoiceContent={ com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled,showActions=false) },
+                    cameraVoiceActions={ com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,showCard=false,floatingActions=true) },
                     participantVoiceActions={ onFocus -> com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,showCard=false,useParticipantCards=true,onParticipantChosen={ onFocus(com.plainstride.outbound.core.model.activity.GroupActivityPerson(it.id,it.displayName,it.avatarUrl)) }) },
                     participantVoiceContent={
                         com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled,showActions=false,useParticipantCards=true) { person ->

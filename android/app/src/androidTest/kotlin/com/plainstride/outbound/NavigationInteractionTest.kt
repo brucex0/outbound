@@ -1342,6 +1342,94 @@ class NavigationInteractionTest {
         ui.onNodeWithTag("today.action_rail.group").performClick()
     }
 
+    private fun launchFullLiveRecordingFixture(withGroup:Boolean):com.plainstride.outbound.feature.recording.RecordingViewModel {
+        runBlocking { dependencies.settings().setMeasurement(com.plainstride.outbound.feature.settings.MeasurementSystem.Metric) }
+        val now=Instant.now()
+        val eventId="fixture-direct-run"
+        directRunFixture()
+        val names=listOf("Fixture Runner","Alice Chen","Alice Lee","Maya Rivera","Jordan Park","Alex Li","Rina Test")
+        val ids=names.indices.map { if(it==0)"fixture-self" else "fixture-runner-$it" }
+        val capabilities=EventCapabilities(canInvite=true,canClose=true,mapJoin=true,directInvite=true)
+        val event=SocialEvent(id=eventId,name="Recovery group run",kind="adhoc",status="active",startsAt=now.toString(),endsAt=now.plusSeconds(7200).toString(),joined=true,attendeeCount=7,startedCount=7,capabilities=capabilities,
+            participants=names.mapIndexed { index,name -> SocialEventParticipant(SocialPerson(ids[index],name),startedAt=now.toString(),isRecording=true) })
+        val run=GroupRun("fixture-direct-map","active",title=event.name,creatorUserId="fixture-self",currentUserId="fixture-self",startedAt=event.startsAt,expiresAt=requireNotNull(event.endsAt),activityEventId=eventId,activityEventKind="adhoc",capabilities=capabilities,
+            participants=names.mapIndexed { index,name -> GroupRunParticipant("live-$index",ids[index],name,"active",now.toString(),GroupRunPoint(47.67+index*.001,-122.12,accuracyM=8.0)) })
+        responses["/v1/social/activity-events/$eventId"]=PlainstrideJson.encodeToString(event)
+        responses["/v1/live/group-runs/activity-events/$eventId"]=PlainstrideJson.encodeToString(run)
+        responses["/v1/live/group-runs/${run.id}"]=PlainstrideJson.encodeToString(run)
+        responses["/v1/live/group-runs/${run.id}/locations"]="{}"
+        responses["/v1/voice/contexts/group/$eventId"]=PlainstrideJson.encodeToString(VoiceRoom("fixture-voice","group",now.plusSeconds(7200).toString(),true,true,names.drop(1).mapIndexed { index,name -> VoicePerson(ids[index+1],name) }))
+        responses["/v1/voice/fixture-voice/messages"]="""{"messages":[],"sent":[],"completed":{"messageIds":[],"cheerIds":[]}}"""
+        val sample=com.plainstride.outbound.feature.recording.RecordedLocationSample(47.67,-122.12,10.0,8.0,null,0.0,null,now.toEpochMilli(),android.os.SystemClock.elapsedRealtimeNanos())
+        val snapshot=com.plainstride.outbound.feature.recording.RecordingSnapshot(sessionId="fixture-live-session",accountId="fixture-self",status=com.plainstride.outbound.feature.recording.RecordingStatus.PAUSED,startedAtEpochMilliseconds=now.toEpochMilli(),recordedAtEpochMilliseconds=now.toEpochMilli(),latestLocation=sample,track=listOf(sample))
+        val launch=com.plainstride.outbound.feature.recording.RecordingLaunchConfiguration(activityEventId=eventId.takeIf{withGroup},activityEventTitle=event.name.takeIf{withGroup},voiceGuideEnabled=true,aiCoachEnabled=false)
+        context.getSharedPreferences("recording_launch_fixture-self",0).edit().putString("session",snapshot.sessionId).putString("active",PlainstrideJson.encodeToString(launch)).commit()
+        runBlocking { dependencies.database().activeSessionJournalDao().upsert(ActiveSessionJournalEntity("fixture-self",requireNotNull(snapshot.sessionId),"running","paused",1,now.toEpochMilli(),now.toEpochMilli(),PlainstrideJson.encodeToString(snapshot))) }
+        dependencies.liveShare().activateAccount(null);dependencies.liveShare().activateAccount("fixture-self")
+        if(withGroup)runBlocking { dependencies.liveShare().joinActivityGroupRun(eventId).getOrThrow() }
+        launch()
+        ui.waitUntil(20_000){ui.mainClock.advanceTimeBy(250);ui.onAllNodesWithContentDescription("Resume").fetchSemanticsNodes().isNotEmpty()}
+        lateinit var model:com.plainstride.outbound.feature.recording.RecordingViewModel
+        scenario!!.onActivity { model=ViewModelProvider(it)[com.plainstride.outbound.feature.recording.RecordingViewModel::class.java] }
+        ui.onNodeWithContentDescription("Resume").performClick()
+        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(250);model.snapshot.value.status==com.plainstride.outbound.feature.recording.RecordingStatus.ACTIVE}
+        return model
+    }
+
+    @Test fun fullLiveRecordingScreensPreserveSessionAcrossMapDashboardAndCamera() {
+        val model=launchFullLiveRecordingFixture(withGroup=true)
+        val session=model.snapshot.value.sessionId
+        shown("Recovery group run")
+        publicScreenshot("full-live-map-before")
+        ui.onNodeWithContentDescription("Alice Chen").performClick()
+        shown("Alice Chen")
+        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(250);ui.onAllNodesWithContentDescription(context.getString(com.plainstride.outbound.feature.safety.R.string.voice_hold)).fetchSemanticsNodes().isNotEmpty()}
+        if(context.resources.configuration.fontScale>=1.3f) {
+            ui.mainClock.autoAdvance=true
+            try { ui.onNodeWithContentDescription(context.getString(com.plainstride.outbound.feature.safety.R.string.voice_hold)).performScrollTo().assertIsDisplayed() }
+            finally { ui.mainClock.autoAdvance=false }
+        }
+        publicScreenshot("full-live-participant-before")
+        ui.mainClock.autoAdvance=true
+        try { ui.onNodeWithContentDescription(context.getString(com.plainstride.outbound.feature.safety.R.string.voice_cancel)).performScrollTo().performClick() }
+        finally { ui.mainClock.autoAdvance=false }
+        ui.onNodeWithContentDescription("Activity in progress").performClick()
+        publicScreenshot("full-live-expanded-before")
+        ui.onNodeWithContentDescription("Activity in progress").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        ui.waitUntil(5_000){ui.mainClock.advanceTimeBy(250);ui.onAllNodesWithContentDescription("Show camera").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithContentDescription("Show camera").performClick()
+        publicScreenshot("full-live-camera-before")
+        ui.onNodeWithContentDescription("Show map").performClick()
+        Assert.assertEquals(session,model.snapshot.value.sessionId)
+        Assert.assertEquals(com.plainstride.outbound.feature.recording.RecordingStatus.ACTIVE,model.snapshot.value.status)
+        ui.onNodeWithContentDescription("Hold to pause").performTouchInput { longClick(durationMillis=1100) }
+        ui.waitUntil(5_000){ui.mainClock.advanceTimeBy(250);model.snapshot.value.status==com.plainstride.outbound.feature.recording.RecordingStatus.PAUSED}
+        publicScreenshot("full-live-paused")
+        ui.onNodeWithContentDescription("Activity in progress").performClick()
+        publicScreenshot("full-live-paused-expanded")
+        scenario!!.onActivity { it.lifecycleScope.launch { model.discard() } }
+    }
+
+    @Test fun acceptingRunInvitationDuringRecordingRetainsSessionAndLiveScreen() {
+        val model=launchFullLiveRecordingFixture(withGroup=false)
+        val session=model.snapshot.value.sessionId
+        val started=model.snapshot.value.startedAtEpochMilliseconds
+        val accept="/v1/social/invitations/token/fixture-direct-token/accept"
+        responses[accept]=PlainstrideJson.encodeToString(AcceptedEventInvitation("fixture-direct-run"))
+        context.startActivity(Intent(context,MainActivity::class.java).setData(Uri.parse("https://plainstride.ai/invite/activity/fixture-direct-token")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        shown("Join and share live map")
+        ui.onNodeWithText("Review run invitation").assertDoesNotExist()
+        Assert.assertFalse(requests.contains(accept))
+        click("Join and share live map")
+        ui.waitUntil(20_000){ui.mainClock.advanceTimeBy(250);model.state.value.launch.activityEventId=="fixture-direct-run"&&ui.onAllNodesWithContentDescription("Hold to pause").fetchSemanticsNodes().isNotEmpty()}
+        Assert.assertEquals(session,model.snapshot.value.sessionId)
+        Assert.assertEquals(started,model.snapshot.value.startedAtEpochMilliseconds)
+        Assert.assertEquals(com.plainstride.outbound.feature.recording.RecordingStatus.ACTIVE,model.snapshot.value.status)
+        Assert.assertEquals(1,requestCounts[accept])
+        publicScreenshot("active-invite-accepted")
+        scenario!!.onActivity { it.lifecycleScope.launch { model.discard() } }
+    }
+
     @Test fun acceptingRunInvitationReturnsIdleRunnerToToday() {
         // A prior fixture run may have left a restored, active group share.
         dependencies.liveShare().activateAccount(null)

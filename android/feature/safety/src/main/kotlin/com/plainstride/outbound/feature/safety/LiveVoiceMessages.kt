@@ -221,7 +221,7 @@ fun LiveVoiceAccess(contexts:List<VoiceContext>,accountId:String?,voiceEnabled:B
 
 /** Rendering is separate from lifecycle/configuration so recording can place the card above its dashboard. */
 @Composable
-fun LiveVoiceControls(model:LiveVoiceViewModel,voiceEnabled:Boolean=true,showActions:Boolean=true,showCard:Boolean=true,useParticipantCards:Boolean=false,onParticipantChosen:(VoicePerson)->Unit={},participantLocation:@Composable (VoicePerson)->Unit={}){
+fun LiveVoiceControls(model:LiveVoiceViewModel,voiceEnabled:Boolean=true,showActions:Boolean=true,showCard:Boolean=true,useParticipantCards:Boolean=false,floatingActions:Boolean=false,onParticipantChosen:(VoicePerson)->Unit={},participantLocation:@Composable (VoicePerson)->Unit={}){
  if(showCard)DisposableEffect(model){onDispose{model.cancelRecording()}}
  var menu by remember{mutableStateOf(false)};var leaders by remember{mutableStateOf(false)}
  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -231,7 +231,9 @@ fun LiveVoiceControls(model:LiveVoiceViewModel,voiceEnabled:Boolean=true,showAct
   }
   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
    if(showActions&&model.rooms.isNotEmpty())Box{
-    IconButton({leaders=false;menu=true},enabled=!model.busy){Icon(Icons.Outlined.People,stringResource(R.string.voice_choose_runner))}
+    Surface(shape=androidx.compose.foundation.shape.CircleShape,color=if(floatingActions)MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent,contentColor=if(floatingActions)MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface){
+     IconButton({leaders=false;menu=true},enabled=!model.busy){Icon(Icons.Outlined.People,stringResource(R.string.voice_choose_runner))}
+    }
     DropdownMenu(menu,{menu=false;leaders=false}){
      model.rooms.values.filter{!leaders||it.kind=="group"}.forEach{room->room.participants.forEach{person->DropdownMenuItem(text={Text(person.displayName+if(leaders&&person.isLeader)" ✓" else "")},onClick={if(leaders)model.leader(person)else if(useParticipantCards){model.selectParticipant(person);onParticipantChosen(person)}else model.choose(person,room);menu=false})}
       if(!leaders&&room.canBroadcast)DropdownMenuItem(text={Text(stringResource(R.string.voice_audience_all))},onClick={model.choose(VoicePerson("",""),room,true);menu=false})
