@@ -11,7 +11,7 @@ struct DebugGarminAttributionHarness: View {
             title: "Morning run", guideNudge: "", reflection: nil,
             createdAt: start, startedAt: start, endedAt: start.addingTimeInterval(1800),
             durationSecs: 1800, distanceM: 5_000, avgPace: 360,
-            source: .init(kind: .garmin, displayName: "Garmin Connect", deviceName: ProcessInfo.processInfo.arguments.contains("-GarminAttributionUnknown") ? "unknown" : "Forerunner 910XT", externalID: "synthetic-attribution", importedAt: start),
+            source: .init(kind: .garmin, displayName: "Garmin Connect", deviceName: ProcessInfo.processInfo.arguments.contains("-GarminAttributionLongModel") ? String(repeating: "Forerunner 965 ", count: 13) : ProcessInfo.processInfo.arguments.contains("-GarminAttributionUnknown") ? "unknown" : "Forerunner 910XT", externalID: "synthetic-attribution", importedAt: start),
             route: nil, photos: [], sync: nil)
     }()
 

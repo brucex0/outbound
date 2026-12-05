@@ -527,7 +527,7 @@ struct ActivityDetailView: View {
                                           context: showsPrivateDetails ? currentActivity.completedWorkoutDisplayContext : nil,
                                           titleFont: .caption)
                     .foregroundStyle(.secondary)
-                GarminActivityAttribution(source: currentActivity.source)
+                GarminActivityAttribution(source: currentActivity.source, lineLimit: 1)
             }
 
             Spacer(minLength: 8)
