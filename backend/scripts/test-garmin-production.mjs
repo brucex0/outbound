@@ -122,6 +122,8 @@ try {
   assert.equal(pendingStatus.connected, false);
   assert.equal(pendingStatus.disconnectPending, true, "revocation retry remains visible after service restart with linking disabled");
   assert.equal(pendingStatus.activityImportEnabled, false);
+  const excludedService = new GarminProduction(db, { ...config, canaryUserIds: ["two"] }, request, () => now);
+  assert.deepEqual(await excludedService.status("one"), { available: false, connected: false, disconnectPending: true, activityImportEnabled: false, lastImportedAt: null }, "rollout exclusion must not hide revocation retry");
   assert.ok((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink);
   await assert.rejects(() => service.start("one"));
   await delivery.process(); assert.equal(await db.activity.count(), 1, "disconnect invalidates pending deliveries");
