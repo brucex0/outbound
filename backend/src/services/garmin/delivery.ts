@@ -2,7 +2,7 @@ import { timingSafeEqual, createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
 import { GarminCipher, garminUserAllowed, type GarminConfig } from "./production.js";
-import { garminActivityEnvelope, normalizeGarminPush, persistGarminRows } from "./activityImport.js";
+import { garminActivityDetailsEnvelope, garminActivityEnvelope, normalizeGarminPush, persistGarminRows } from "./activityImport.js";
 import { lockPlanningUser } from "../planning/persistence.js";
 
 // Only a trusted source-filtering gateway may set this header. The gateway must
@@ -30,6 +30,7 @@ function diagnosticParsedType(value: string): string {
 export function garminValidationIssues(error: z.ZodError, payload?: unknown) {
   const roots: Record<string, z.ZodTypeAny> = {
     ...garminActivityEnvelope.shape,
+    ...garminActivityDetailsEnvelope.shape,
     manuallyUpdatedActivities: garminActivityEnvelope.shape.activities,
     ...permissionChanges.shape,
     ...revocations.shape,
@@ -68,8 +69,13 @@ export function garminValidationIssues(error: z.ZodError, payload?: unknown) {
     };
   });
 }
-export function normalizeGarminDeliveryEnvelope(payload: unknown, allowManual = false) {
-  if (allowManual && typeof payload === "object" && payload !== null && "manuallyUpdatedActivities" in payload) {
+export function normalizeGarminDeliveryEnvelope(payload: unknown, allowCanaryFeeds = false, allowDetails = false) {
+  if (allowCanaryFeeds && allowDetails && typeof payload === "object" && payload !== null && "activityDetails" in payload) {
+    const parsed = garminActivityDetailsEnvelope.strict().parse(payload);
+    return { activities: parsed.activityDetails.map(item => ({ ...item.summary,
+      userId: item.userId, summaryId: item.summaryId, activityId: item.activityId })) };
+  }
+  if (allowCanaryFeeds && typeof payload === "object" && payload !== null && "manuallyUpdatedActivities" in payload) {
     const parsed = z.object({ manuallyUpdatedActivities: garminActivityEnvelope.shape.activities }).strict().parse(payload);
     // Same canonical summary identity and receipt content across both feeds;
     // manual feed does not become a second source or overwrite user edits.
@@ -84,7 +90,7 @@ export class GarminDeliveryService {
     if (kind === "activities" && !this.config.importEnabled) throw new Error("garmin_import_disabled");
     const groups = new Map<string, unknown[]>();
     if (kind === "activities") {
-      for (const item of normalizeGarminDeliveryEnvelope(payload, this.config.productionCanaryImportEnabled).activities) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
+      for (const item of normalizeGarminDeliveryEnvelope(payload, this.config.productionCanaryImportEnabled, this.config.productionCanaryDetailsEnabled).activities) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
     } else if (kind === "userPermissionsChange") {
       for (const item of permissionChanges.parse(payload).userPermissionsChange) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
     } else {
@@ -158,8 +164,8 @@ export class GarminDeliveryService {
             }
             const payload = this.cipher.open(item.encryptedPayload, `delivery:${item.id}`);
             const rows = normalizeGarminPush(payload, provider.providerUserId, item.receivedAt);
-            // A delivery without activityId cannot be reconciled with later
-            // detail feeds. Import only this summaries endpoint; no other feed.
+            // Details require stable activityId; summary-only identities cannot
+            // be heuristically reconciled with a later distinct activityId.
             // HealthKit duplicates lack verified shared IDs. Quarantine the
             // candidate if an existing indirect Garmin record has the same
             // exact instant. Similarity never creates an automatic association.

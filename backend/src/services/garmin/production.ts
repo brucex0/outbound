@@ -9,7 +9,7 @@ const root = "https://apis.garmin.com/partner-gateway/rest/user/";
 const tokenEndpoint = "https://diauth.garmin.com/di-oauth2-service/oauth/token";
 const tokenSchema = z.object({ access_token: z.string().min(1).max(16384), refresh_token: z.string().min(1).max(16384),
   token_type: z.string().refine(v => v.toLowerCase() === "bearer"), expires_in: z.number().int().positive() });
-export type GarminConfig = { clientId: string; clientSecret: string; key: Buffer; importEnabled: boolean; linkEnabled?: boolean; canaryUserIds?: string[]; productionCanaryImportEnabled?: boolean };
+export type GarminConfig = { clientId: string; clientSecret: string; key: Buffer; importEnabled: boolean; linkEnabled?: boolean; canaryUserIds?: string[]; productionCanaryImportEnabled?: boolean; productionCanaryDetailsEnabled?: boolean };
 export function garminConfig(): GarminConfig | null {
   const linkEnabled = process.env.GARMIN_LINK_ENABLED === "true";
   const { GARMIN_CLIENT_ID: clientId, GARMIN_CLIENT_SECRET: clientSecret, GARMIN_STORAGE_KEY: encoded } = process.env;
@@ -26,7 +26,8 @@ export function garminConfig(): GarminConfig | null {
   }
   // Import cannot be enabled until trusted ingress and all downstream AI data
   // boundaries have been verified. A link flag alone must never imply sync.
-  return { clientId, clientSecret, key, linkEnabled, canaryUserIds, productionCanaryImportEnabled, importEnabled: ((process.env.GARMIN_ACTIVITY_IMPORT_ENABLED === "true"
+  return { clientId, clientSecret, key, linkEnabled, canaryUserIds, productionCanaryImportEnabled,
+    productionCanaryDetailsEnabled: productionCanaryImportEnabled && process.env.GARMIN_PRODUCTION_CANARY_DETAILS_ENABLED === "true", importEnabled: ((process.env.GARMIN_ACTIVITY_IMPORT_ENABLED === "true"
     && process.env.GARMIN_AI_BOUNDARY_VERIFIED === "true") || productionCanaryImportEnabled) && (process.env.GARMIN_INGRESS_SECRET?.length ?? 0) >= 32 };
 }
 export function garminUserAllowed(config: GarminConfig, userId: string): boolean {

@@ -79,7 +79,7 @@ try {
   }
   // Owner canary: auth, status, receipt, manual-feed replay and drain each
   // independently enforce one account. A pre-existing other-account backlog is untouched.
-  const ownerConfig = { ...config, productionCanaryImportEnabled: true, canaryUserIds: ["one"] };
+  const ownerConfig = { ...config, productionCanaryImportEnabled: true, productionCanaryDetailsEnabled: true, canaryUserIds: ["one"] };
   const ownerService = new GarminProduction(db, ownerConfig, request, () => now);
   const ownerDelivery = new GarminDeliveryService(db, ownerConfig);
   assert.equal((await ownerService.status("two")).available, false);
@@ -97,6 +97,18 @@ try {
   await ownerDelivery.receive({ manuallyUpdatedActivities: payload.activities }, "activities");
   await ownerDelivery.process();
   assert.equal(await db.activity.count(), 1, "manual replay retains canonical identity");
+  const detail = { userId: providerId, summaryId: "detail-replay", activityId: payload.activities[0].activityId,
+    summary: { ...payload.activities[0], startingLatitudeInDegree: 51, startingLongitudeInDegree: -114 },
+    samples: [{ latitudeInDegree: 51, longitudeInDegree: -114 }] };
+  await ownerDelivery.receive({ activityDetails: [detail] }, "activities");
+  const detailReceipt = await db.garminDelivery.findFirstOrThrow({ where: { userId: "one", status: "pending" } });
+  const retainedDetail = cipher.open(detailReceipt.encryptedPayload, `delivery:${detailReceipt.id}`);
+  assert.equal(JSON.stringify(retainedDetail).includes("samples"), false);
+  assert.equal(JSON.stringify(retainedDetail).includes("Latitude"), false);
+  await ownerDelivery.process();
+  assert.equal(await db.activity.count(), 1, "details replay uses shared stable activity identity");
+  assert.equal((await db.activity.findUniqueOrThrow({ where: { id: activity.id } })).durationSecs, activity.durationSecs);
+
   assert.equal((await db.garminDelivery.findUniqueOrThrow({ where: { id: "other-pending" } })).status, "pending");
   await db.garminDelivery.delete({ where: { id: "other-pending" } });
   await delivery.receive({ activities: [{ ...payload.activities[0], activityId: "permission-pending" }] }, "activities");
@@ -132,6 +144,21 @@ try {
   assert.equal((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink, null);
   service = new GarminProduction(db, config, request, () => now);
   await service.callback(await query("one"));
+  const freshDetails = { activityDetails: [{ ...detail, activityId: "detail-created", summary: {
+    ...detail.summary, activityId: "detail-created", durationInSeconds: 720,
+  } }] };
+  await ownerDelivery.receive(freshDetails, "activities");
+  await ownerDelivery.process();
+  assert.equal(await db.activity.count(), 2, "complete details creates canonical history");
+  const detailCreated = await db.activity.findFirstOrThrow({ where: { userId: "one", deletedAt: null } });
+  assert.equal(detailCreated.durationSecs, 720);
+  assert.equal(detailCreated.routeBlob, null);
+  assert.equal(detailCreated.routeMetadata, null);
+  await db.activity.update({ where: { id: detailCreated.id }, data: { title: "Owner edit", deletedAt: new Date() } });
+  await ownerDelivery.receive({ activities: [{ ...freshDetails.activityDetails[0].summary, userId: providerId, summaryId: "standard-replay" }] }, "activities");
+  await ownerDelivery.process();
+  assert.equal(await db.activity.count(), 2, "cross-feed replay preserves details tombstone");
+  assert.equal((await db.activity.findUniqueOrThrow({ where: { id: detailCreated.id } })).title, "Owner edit");
   await delivery.receive({ deregistrations: [{ userId: providerId }] }, "deregistrations");
   await delivery.process(); assert.equal((await service.status("one")).connected, false);
   assert.equal((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink, null);

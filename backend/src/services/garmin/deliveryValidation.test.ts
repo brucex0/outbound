@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
+import { normalizeGarminPush } from "./activityImport.js";
 import { garminValidationIssues, normalizeGarminDeliveryEnvelope } from "./delivery.js";
 
 test("validation diagnostics identify schema fields without values, messages or array positions", () => {
@@ -87,4 +88,43 @@ test("both trusted summary feeds canonicalize measured timer duration before rec
   assert.deepEqual(activities, manual);
   assert.equal(manual.activities[0].durationInSeconds, 720);
   assert.equal("timerDurationInSeconds" in manual.activities[0], false);
+});
+
+test("canary Activity Details uses outer identity and retains summary metrics only", () => {
+  const summary = { durationInSeconds: 720, startTimeInSeconds: 1700000000,
+    activityType: "RUNNING", distanceInMeters: 2000, activityId: "123", userId: "fixture-user",
+    summaryId: "nested-ignored", startingLatitudeInDegree: 51, startingLongitudeInDegree: -114 };
+  const payload = { activityDetails: [{ userId: "fixture-user", summaryId: "123-detail", activityId: 123,
+    summary, samples: [{ latitudeInDegree: 51, longitudeInDegree: -114, heartRate: 144 }], laps: [] }] };
+  assert.throws(() => normalizeGarminDeliveryEnvelope(payload));
+  assert.throws(() => normalizeGarminDeliveryEnvelope(payload, true));
+  assert.throws(() => normalizeGarminDeliveryEnvelope(payload, false, true));
+  const normalized = normalizeGarminDeliveryEnvelope(payload, true, true);
+  assert.deepEqual(normalized, { activities: [{ userId: "fixture-user", summaryId: "123-detail", activityId: "123",
+    durationInSeconds: 720, startTimeInSeconds: 1700000000, activityType: "RUNNING", distanceInMeters: 2000 }] });
+  const row = normalizeGarminPush(normalized, "fixture-user")[0]!;
+  assert.equal(row.durationSecs, 720);
+  assert.equal(row.distanceM, 2000);
+  const standard = normalizeGarminPush({ activities: [{ ...summary, summaryId: "standard" }] }, "fixture-user")[0]!;
+  assert.equal(row.clientActivityId, standard.clientActivityId);
+  assert.deepEqual(row.clientData.source.externalID, standard.clientData.source.externalID);
+  for (const changed of [{ activityId: undefined }, { userId: undefined },
+    { summary: { ...summary, activityId: "different" } }, { summary: { ...summary, userId: "different" } },
+    { summary: { ...summary, durationInSeconds: undefined } }]) {
+    assert.throws(() => normalizeGarminDeliveryEnvelope({ activityDetails: [{ ...payload.activityDetails[0], ...changed }] }, true, true));
+  }
+  assert.throws(() => normalizeGarminDeliveryEnvelope({ ...payload, activities: [] }, true, true));
+  assert.throws(() => normalizeGarminDeliveryEnvelope({ ...payload, manuallyUpdatedActivities: [] }, true, true));
+});
+
+test("detail validation diagnostics keep nested schema paths without leaking payload data", () => {
+  const payload = { activityDetails: [{ userId: "private-user", summaryId: "private-summary", activityId: "private-activity",
+    summary: { activityType: "RUNNING", startTimeInSeconds: 1700000000 } }] };
+  try {
+    normalizeGarminDeliveryEnvelope(payload, true, true);
+    assert.fail("expected duration rejection");
+  } catch (error) {
+    assert.ok(error instanceof z.ZodError);
+    assert.deepEqual(garminValidationIssues(error), [{ field: "$.activityDetails[].summary.durationInSeconds", code: "invalid_type", expected: "number", received: "undefined" }]);
+  }
 });

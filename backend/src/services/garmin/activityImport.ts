@@ -26,13 +26,28 @@ const summary = z.object({
 // Garmin Activity API §6.3: timer duration is measured timer time, excluding
 // pauses. Accept it only when the canonical summary duration is absent. Moving
 // and clock durations have different semantics and must not substitute for it.
-const timedSummary = z.preprocess(value => {
+function measuredDuration(value: unknown) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   const item = value as Record<string, unknown>;
   if (item.durationInSeconds !== undefined) return value;
   const timer = durationSeconds.safeParse(item.timerDurationInSeconds);
   return timer.success ? { ...item, durationInSeconds: timer.data } : value;
-}, summary);
+}
+const timedSummary = z.preprocess(measuredDuration, summary);
+// Activity API §6.3 places identity outside the summary. Only selected summary
+// metrics survive parsing; samples, coordinates and other detail fields do not.
+const detail = z.object({
+  userId: summary.shape.userId, summaryId: identifier, activityId: identifier,
+  summary: z.preprocess(measuredDuration, summary.omit({ userId: true, summaryId: true, activityId: true }).extend({
+    userId: summary.shape.userId.optional(), activityId: identifier.optional(),
+  })),
+}).superRefine((item, context) => {
+  if (item.summary.userId !== undefined && item.summary.userId !== item.userId)
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["summary", "userId"], message: "Provider identity mismatch" });
+  if (item.summary.activityId !== undefined && item.summary.activityId !== item.activityId)
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["summary", "activityId"], message: "Activity identity mismatch" });
+});
+export const garminActivityDetailsEnvelope = z.object({ activityDetails: z.array(detail).min(1).max(100) });
 export const garminActivityEnvelope = z.object({ activities: z.array(timedSummary).min(1).max(100) });
 
 export function normalizeGarminPush(payload: unknown, providerUserId: string, importedAt = new Date()) {
