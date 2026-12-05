@@ -1,6 +1,9 @@
 package com.plainstride.outbound
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.net.Uri
 import androidx.test.core.app.ActivityScenario
@@ -1339,6 +1342,36 @@ class NavigationInteractionTest {
         ui.onNodeWithTag("today.action_rail.group").performClick()
     }
 
+    @Test fun acceptingRunInvitationReturnsIdleRunnerToToday() {
+        // A prior fixture run may have left a restored, active group share.
+        dependencies.liveShare().activateAccount(null)
+        dependencies.liveShare().activateAccount("fixture-self")
+        directRunFixture()
+        val accept = "/v1/social/invitations/token/fixture-direct-token/accept"
+        val join = "/v1/live/group-runs/activity-events/fixture-direct-run"
+        responses[accept] = PlainstrideJson.encodeToString(AcceptedEventInvitation("fixture-direct-run"))
+
+        launch()
+        me()
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .setData(Uri.parse("https://plainstride.ai/invite/activity/fixture-direct-token"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+        click("Review run invitation")
+        Assert.assertFalse(requests.contains(accept))
+        Assert.assertFalse(requests.contains(join))
+
+        click("Join and share live map")
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodes(hasContentDescription("Start") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Review run invitation").assertDoesNotExist()
+        Assert.assertEquals(1, requestCounts[accept])
+        Assert.assertEquals(1, requestCounts[join])
+    }
+
     @Test fun todayRunTogetherPreparesOnceReopensAndClosesWithoutRecreating() {
         val base = directRunFixture()
         launch()
@@ -1571,6 +1604,29 @@ class NavigationInteractionTest {
         click("Roster"); shown("Profile")
         ui.onNodeWithContentDescription("Back").performClick(); shown("Roster")
         ui.onNodeWithContentDescription("Settings").assertExists()
+    }
+
+    @Test fun liveParticipantCardKeepsVoiceAvailableWithoutGpsAndClosesDuringCapture() {
+        launch()
+        var closed=false
+        scenario!!.onActivity { activity -> activity.setContent {
+            com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background).padding(16.dp)) {
+                    ParticipantVoiceCardContent(VoicePerson("fixture-peer","Alexandra Montgomery"),speaking=true,onClose={closed=true},
+                        location={ParticipantLocationDetails("fixture-peer",null)}) {
+                        androidx.compose.foundation.layout.Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.material3.Text("Recording…",androidx.compose.ui.Modifier.weight(1f))
+                            InlineVoiceMic(true,false,false,{"fixture-capture"},{_,_,_->},{},{})
+                        }
+                    }
+                }
+            }
+        } }
+        shown("Alexandra Montgomery");shown("Not sharing location");shown("Recording…")
+        ui.onNodeWithContentDescription("Speaking").assertIsDisplayed()
+        publicScreenshot("live-participant-card")
+        ui.onNodeWithContentDescription(context.getString(com.plainstride.outbound.feature.safety.R.string.voice_cancel)).performClick()
+        ui.runOnIdle { Assert.assertTrue(closed) }
     }
 
 }

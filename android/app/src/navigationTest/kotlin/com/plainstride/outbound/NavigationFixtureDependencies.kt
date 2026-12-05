@@ -21,4 +21,5 @@ import com.plainstride.outbound.core.data.ActivityRepository
         fun activityMediaStore(): com.plainstride.outbound.core.data.ActivityMediaStore
         fun activityPhotos(): com.plainstride.outbound.core.data.ActivityPhotoRepository
         fun analytics(): com.plainstride.outbound.core.analytics.ProductAnalytics
+        fun liveShare(): com.plainstride.outbound.feature.safety.LiveShareCoordinator
     }

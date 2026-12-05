@@ -2,6 +2,8 @@ package com.plainstride.outbound.feature.recording
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -36,8 +38,8 @@ class GroupParticipantStripTest {
 
         val accuracy = context.getString(R.string.group_activity_location_accuracy, 12)
         assertEquals("GPS accuracy ±12 m", accuracy)
-        ui.onNodeWithText(context.getString(R.string.group_activity_location_recent, formatDuration(4))).assertIsDisplayed()
-        ui.onNodeWithText(accuracy).assertIsDisplayed()
+        ui.onNode(statusContains(context.getString(R.string.group_activity_location_recent, formatDuration(4)))).assertIsDisplayed()
+        ui.onNode(statusContains(accuracy)).assertIsDisplayed()
     }
 
     @Test
@@ -45,8 +47,8 @@ class GroupParticipantStripTest {
         val alice = participant("person-2", "Alice Lee", base.minusSeconds(16), accuracy = 12.0)
         showStrip(listOf(alice to "Alice Lee"), displayedAt = base)
 
-        ui.onNodeWithText(context.getString(R.string.group_activity_location_stale, formatDuration(16))).assertIsDisplayed()
-        ui.onAllNodesWithText(context.getString(R.string.group_activity_location_recent, formatDuration(16))).assertCountEquals(0)
+        ui.onNode(statusContains(context.getString(R.string.group_activity_location_stale, formatDuration(16)))).assertIsDisplayed()
+        ui.onAllNodes(statusContains(context.getString(R.string.group_activity_location_recent, formatDuration(16)))).assertCountEquals(0)
         // The same age drives map pin opacity, which Google Maps markers cannot
         // expose through Compose semantics.
         assertEquals(0.52f, groupMarkerAlpha("active", groupLocationAgeSeconds(alice.lastLocationAt, base)))
@@ -70,19 +72,19 @@ class GroupParticipantStripTest {
             }
         }
         ui.waitForIdle()
-        ui.onNodeWithText(context.getString(R.string.group_activity_location_recent, formatDuration(4))).assertIsDisplayed()
+        ui.onNode(statusContains(context.getString(R.string.group_activity_location_recent, formatDuration(4)))).assertIsDisplayed()
 
         // Only the one-second display clock moves; the participant data is unchanged.
         // The fix is 4 seconds old, so the clock alone carries it past 15 seconds.
         ui.runOnUiThread { displayedAt.value = base.plusSeconds(10) }
         ui.waitForIdle()
-        ui.onNodeWithText(context.getString(R.string.group_activity_location_recent, formatDuration(14))).assertIsDisplayed()
+        ui.onNode(statusContains(context.getString(R.string.group_activity_location_recent, formatDuration(14)))).assertIsDisplayed()
         ui.runOnUiThread { displayedAt.value = base.plusSeconds(12) }
         ui.waitForIdle()
-        ui.onNodeWithText(context.getString(R.string.group_activity_location_stale, formatDuration(16))).assertIsDisplayed()
-        ui.onAllNodesWithText(context.getString(R.string.group_activity_location_recent, formatDuration(16))).assertCountEquals(0)
-        ui.onAllNodesWithText(context.getString(R.string.group_activity_location_accuracy, 0)).assertCountEquals(0)
-        ui.onNodeWithText(context.getString(R.string.group_activity_location_accuracy, 12)).assertIsDisplayed()
+        ui.onNode(statusContains(context.getString(R.string.group_activity_location_stale, formatDuration(16)))).assertIsDisplayed()
+        ui.onAllNodes(statusContains(context.getString(R.string.group_activity_location_recent, formatDuration(16)))).assertCountEquals(0)
+        ui.onAllNodes(statusContains(context.getString(R.string.group_activity_location_accuracy, 0))).assertCountEquals(0)
+        ui.onNode(statusContains(context.getString(R.string.group_activity_location_accuracy, 12))).assertIsDisplayed()
     }
 
     @Test
@@ -102,9 +104,30 @@ class GroupParticipantStripTest {
             }
         }
 
-        ui.onAllNodesWithText(context.getString(R.string.group_activity_location_accuracy, 0)).assertCountEquals(0)
-        ui.onNodeWithText(context.getString(R.string.group_activity_location_not_sharing)).assertIsDisplayed()
-        ui.onAllNodesWithText(context.getString(R.string.group_activity_location_recent, formatDuration(40))).assertCountEquals(0)
+        ui.onAllNodes(statusContains(context.getString(R.string.group_activity_location_accuracy, 0))).assertCountEquals(0)
+        ui.onNode(statusContains(context.getString(R.string.group_activity_location_not_sharing))).assertIsDisplayed()
+        ui.onAllNodes(statusContains(context.getString(R.string.group_activity_location_recent, formatDuration(40)))).assertCountEquals(0)
+    }
+
+    @Test
+    fun noGpsParticipantStillOpensCardAndDuplicateFirstNamesAreDistinct() {
+        var selected:String?=null
+        var unavailable=0
+        val people=listOf(GroupActivityParticipant(GroupActivityPerson("alice-one","Alice Lee")),GroupActivityParticipant(GroupActivityPerson("alice-two","Alice Chen")))
+        ui.setContent { MaterialTheme {
+            GroupParticipantStrip(people,null,base,onSelect={},onLocationUnavailable={unavailable++},onPersonSelected={selected=it.id},speakingParticipantId="alice-two",avatar={})
+        } }
+        ui.onNodeWithText("Alice L.").assertIsDisplayed()
+        ui.onNodeWithText("Alice C.").performClick()
+        ui.runOnIdle { assertEquals("alice-two",selected);assertEquals(1,unavailable) }
+        ui.onNode(statusContains(context.getString(com.plainstride.outbound.feature.recording.R.string.recording_group_speaking))).assertIsDisplayed()
+        val screenshot=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        java.io.File(context.getExternalFilesDir(null),"group-live-strip.png").outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        screenshot.recycle()
+    }
+
+    private fun statusContains(value:String)=SemanticsMatcher("participant summary contains $value") {
+        it.config.contains(SemanticsProperties.StateDescription) && it.config[SemanticsProperties.StateDescription].contains(value)
     }
 
     private fun participant(

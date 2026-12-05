@@ -1,5 +1,11 @@
 package com.plainstride.outbound.core.designsystem
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
@@ -15,9 +21,38 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.plainstride.outbound.core.model.activity.*
+
+@Composable
+fun GroupSpeakingWaveform(contentDescription: String?, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurface
+    val relativeHeights = remember { listOf(.24f, .58f, .90f, .58f, .24f) }
+    val transition = rememberInfiniteTransition(label = "Speaking")
+    val phase = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(tween(750, easing = LinearEasing)),
+        label = "Waveform",
+    )
+    Canvas(modifier.then(
+        if (contentDescription == null) Modifier else Modifier.semantics {
+            this.contentDescription = contentDescription
+        },
+    )) {
+        val currentPhase = phase.value
+        relativeHeights.forEachIndexed { index, height ->
+            val x = size.width * (index + 1) / (relativeHeights.size + 1)
+            val halfHeight = size.height * height / 2f
+            val distance = (currentPhase - index + relativeHeights.size) % relativeHeights.size
+            val alpha = .45f + .55f * (1f - distance.coerceAtMost(2f) / 2f)
+            drawLine(color.copy(alpha = alpha), Offset(x, center.y - halfHeight), Offset(x, center.y + halfHeight), 2.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
 
 @Composable fun GroupActivityAttributionRow(attribution: GroupActivityAttribution?, activityType: String, modifier: Modifier = Modifier, onOpen: (String) -> Unit = {}) {
     val eventId = attribution?.id
@@ -50,7 +85,7 @@ import com.plainstride.outbound.core.model.activity.*
     else -> R.string.group_activity_not_started
 })
 
-@Composable fun GroupActivityPresencePanel(title: String, participants: List<GroupActivityParticipant>, sharing: Boolean, busy: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, avatar: (@Composable (GroupActivityPerson) -> Unit)? = null, onSelectParticipant: ((GroupActivityParticipant) -> Unit)? = null) {
+@Composable fun GroupActivityPresencePanel(title: String, participants: List<GroupActivityParticipant>, sharing: Boolean, busy: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, avatar: (@Composable (GroupActivityPerson) -> Unit)? = null, onSelectParticipant: ((GroupActivityParticipant) -> Unit)? = null, showsParticipantRoster: Boolean = true) {
     var expanded by rememberSaveable(title) { mutableStateOf(false) }
     Surface(modifier, shape = MaterialTheme.shapes.large, tonalElevation = 4.dp) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -59,7 +94,7 @@ import com.plainstride.outbound.core.model.activity.*
                 Text(stringResource(R.string.group_activity_counts, participants.count { it.status == "going" }, participants.count { it.startedAt != null }, participants.count { it.outcome in setOf("completed", "no_recording") }), style = MaterialTheme.typography.bodySmall)
             }
             if (expanded) {
-                Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showsParticipantRoster) Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     participants.forEach { participant -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (avatar != null) avatar(participant.person)
                         Row(Modifier.weight(1f).heightIn(min = 48.dp).then(

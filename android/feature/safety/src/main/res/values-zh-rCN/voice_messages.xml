@@ -41,4 +41,5 @@
     <string name="voice_sending">正在发送…</string>
     <string name="voice_permission_pending">正在等待麦克风权限…</string>
     <string name="voice_microphone_ready">麦克风已就绪，请再次按住录音。</string>
+    <string name="voice_speaking">正在说话</string>
 </resources>

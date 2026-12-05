@@ -52,6 +52,8 @@ class LiveVoiceViewModel @Inject constructor(val coordinator:LiveShareCoordinato
  var rooms by mutableStateOf<Map<String,VoiceRoom>>(emptyMap());private set
  var current by mutableStateOf<InlineVoiceItem?>(null);private set
  var outgoing by mutableStateOf<InlineVoiceTarget?>(null);private set
+ var selectedParticipant by mutableStateOf<VoicePerson?>(null);private set
+ var speaking by mutableStateOf<InlineVoiceItem?>(null);private set
  var recording by mutableStateOf(false);private set
  var permissionPending by mutableStateOf(false);private set
  var sending by mutableStateOf(false);private set
@@ -69,6 +71,7 @@ class LiveVoiceViewModel @Inject constructor(val coordinator:LiveShareCoordinato
  private var playback:Job?=null;private var playingId:String?=null
  private val capture=VoiceClipRecorder(context);private val refreshLock=Mutex()
  private val transports=mutableMapOf<String,AblySessionTransport>()
+ val currentUserId get()=accountId
  val pinnedTarget get()=frozen
  val busy get()=frozen!=null||sending
  fun configure(values:List<VoiceContext>,account:String?,background:Boolean){
@@ -76,7 +79,7 @@ class LiveVoiceViewModel @Inject constructor(val coordinator:LiveShareCoordinato
   else if(contexts!=values){
    val removed=contexts.filter{it !in values}
    if(removed.isNotEmpty()){
-    generation++;receiptJob?.cancel();sending=false;playback?.cancel();capture.cancel();permissionLease?.let(LiveSpeechArbiter::endSocial);permissionLease=null;frozen=null;permissionPending=false;recording=false
+    generation++;receiptJob?.cancel();sending=false;playback?.cancel();speaking=null;capture.cancel();permissionLease?.let(LiveSpeechArbiter::endSocial);permissionLease=null;frozen=null;permissionPending=false;recording=false
     removed.forEach{context->
      rooms[context.kind]?.let{room->transports.remove(room.id)?.close();unavailableRooms=unavailableRooms-room.id}
      rooms=rooms-context.kind;queue=queue.filterNot{it.kind==context.kind&&it.contextId==context.id}
@@ -140,15 +143,35 @@ class LiveVoiceViewModel @Inject constructor(val coordinator:LiveShareCoordinato
     }
     if(!authorized||revision!=generation||busy||!voiceEnabled||(!foreground&&!backgroundPlayback))return@launch
     val remaining=java.time.Duration.between(Instant.now(),item.expiresAt).toMillis();if(remaining<=0)return@launch
-    val played=withTimeoutOrNull(remaining){audio.play(item.bytes){if(revision==generation&&!busy){current?.takeIf{it.id!=item.id}?.let{suppressed[it.id]=it.expiresAt};current=item;heartSelected=null}}}==true
+    val played=withTimeoutOrNull(remaining){audio.play(item.bytes){if(revision==generation&&!busy){current?.takeIf{it.id!=item.id}?.let{suppressed[it.id]=it.expiresAt};current=item;speaking=item;heartSelected=null}}}==true
     if(played&&revision==generation&&voiceEnabled){suppressed[item.id]=item.expiresAt;receiptRetries[item.id]=item;track("played",item.audience);if(item.original)analytics.record(AnalyticsEvent("live_voice_cheer_played",mapOf(AnalyticsProperty.CountBucket to "1")))}
    }catch(cancelled:CancellationException){throw cancelled}catch(error:Exception){log("play",error);if(revision==generation)handleReadFailure(VoiceContext(item.kind,item.contextId),error)}
-   finally{if(revision==generation){playingId=null;viewModelScope.launch{delay(20);refresh()}}}
+   finally{if(revision==generation){playingId=null;speaking=null;viewModelScope.launch{delay(20);refresh()}}}
   }
  }
  fun replyTarget():InlineVoiceTarget?=current?.let{InlineVoiceTarget(it.roomId,it.contextId,it.kind,it.sender.id,it.sender.displayName,"private",rooms[it.kind]?.let{room->Instant.parse(room.expiresAt)}?:it.expiresAt)}
- fun choose(person:VoicePerson,room:VoiceRoom,broadcast:Boolean=false){if(busy)return;val context=contexts.firstOrNull{it.kind==room.kind}?:return;outgoing=InlineVoiceTarget(room.id,context.id,room.kind,if(broadcast)null else person.id,if(broadcast)"" else person.displayName,if(broadcast)"broadcast" else "private",Instant.parse(room.expiresAt))}
+ fun choose(person:VoicePerson,room:VoiceRoom,broadcast:Boolean=false){if(busy)return;val context=contexts.firstOrNull{it.kind==room.kind}?:return;selectedParticipant=null;outgoing=InlineVoiceTarget(room.id,context.id,room.kind,if(broadcast)null else person.id,if(broadcast)"" else person.displayName,if(broadcast)"broadcast" else "private",Instant.parse(room.expiresAt))}
  fun defaultTarget():InlineVoiceTarget?{val room=rooms["cheer"]?.takeIf{!it.isHost}?:return null;val peer=room.participants.firstOrNull()?:return null;val context=contexts.firstOrNull{it.kind=="cheer"}?:return null;return InlineVoiceTarget(room.id,context.id,"cheer",peer.id,peer.displayName,"private",Instant.parse(room.expiresAt))}
+ fun participantTarget(userId:String):InlineVoiceTarget? {
+  if(!voiceEnabled)return null
+  val preferred=current?.takeIf{it.sender.id==userId}?.kind
+  val room=rooms.values.sortedBy { if(it.kind==preferred)0 else if(it.kind=="group")1 else 2 }
+   .firstOrNull{it.id !in unavailableRooms&&Instant.parse(it.expiresAt)>Instant.now()&&it.participants.any{person->person.id==userId}}?:return null
+  val person=room.participants.first{it.id==userId}
+  val context=contexts.firstOrNull{it.kind==room.kind}?:return null
+  return InlineVoiceTarget(room.id,context.id,room.kind,person.id,person.displayName,"private",Instant.parse(room.expiresAt)).takeIf{valid(it)}
+ }
+ fun selectParticipant(person:VoicePerson){
+  if(busy)return
+  outgoing=null;selectedParticipant=person
+  analytics.record(AnalyticsEvent("feature_exposed",mapOf(AnalyticsProperty.Feature to "group_participant_location_details",AnalyticsProperty.Result to "opened",AnalyticsProperty.SourceType to "participant_card")))
+  if(person.id==accountId)return
+  val available=participantTarget(person.id)!=null
+  analytics.record(AnalyticsEvent("feature_exposed",mapOf(AnalyticsProperty.Feature to "group_participant_voice",AnalyticsProperty.Result to if(available)"available" else "unavailable",AnalyticsProperty.SourceType to "participant_card")))
+  if(available)track("participant_selected","private")
+ }
+ fun closeParticipant(){selectedParticipant=null;cancelRecording();outgoing=null}
+ fun trackSpeakingPromotion(){analytics.record(AnalyticsEvent("feature_exposed",mapOf(AnalyticsProperty.Feature to "group_participant_speaking",AnalyticsProperty.Result to "promoted",AnalyticsProperty.SourceType to "participant_strip")))}
  fun clearOutgoing(){if(!busy)outgoing=null}
  private fun valid(target:InlineVoiceTarget):Boolean{val room=rooms[target.kind]?:return false;return room.id !in unavailableRooms&&room.id==target.roomId&&target.expiresAt>Instant.now()&&Instant.parse(room.expiresAt)>Instant.now()&&if(target.audience=="broadcast")room.canBroadcast else room.participants.any{it.id==target.peerId}}
  fun pin(target:InlineVoiceTarget?):String?{
@@ -179,35 +202,79 @@ class LiveVoiceViewModel @Inject constructor(val coordinator:LiveShareCoordinato
  fun dismiss(){current?.let{suppressed[it.id]=it.expiresAt};current=null}
  fun heart(){val item=current?.takeIf{it.original&&it.id in heartReady}?:return;val revision=generation;val owner=accountId;viewModelScope.launch{val result=coordinator.acknowledgeVoiceCheer(item.contextId,item.id,owner);if(revision!=generation)return@launch;analytics.record(AnalyticsEvent("live_voice_cheer_acknowledged",mapOf(AnalyticsProperty.Result to if(result.isSuccess)"success" else "failure")));if(result.isSuccess&&current?.id==item.id)heartSelected=item.id;else if(result.isFailure){log("heart",result.exceptionOrNull());feedback=R.string.voice_action_failed}}}
  fun leader(person:VoicePerson){val room=rooms["group"]?.takeIf{it.isHost&&!busy}?:return;val revision=generation;val owner=accountId;viewModelScope.launch{val result=coordinator.voiceLeader(room.id,person.id,!person.isLeader,owner);if(revision!=generation)return@launch;if(result.isSuccess){track("leader_changed","broadcast");refresh()}else{feedback=R.string.voice_action_failed;log("leader",result.exceptionOrNull())}}}
- fun stop(){generation++;permissionToken=UUID.randomUUID().toString();receiptJob?.cancel();contexts=emptyList();queue=emptyList();rooms=emptyMap();transports.values.forEach{it.close()};transports.clear();sending=false;playback?.cancel();capture.cancel();permissionLease?.let(LiveSpeechArbiter::endSocial);permissionLease=null;frozen=null;permissionPending=false;recording=false;contexts=emptyList();rooms=emptyMap();unavailableRooms=emptySet();queue=emptyList();current=null;outgoing=null;suppressed.clear();receiptRetries.clear();completed.clear();heartReady=emptySet();heartSelected=null}
+ fun stop(){selectedParticipant=null;speaking=null;generation++;permissionToken=UUID.randomUUID().toString();receiptJob?.cancel();contexts=emptyList();queue=emptyList();rooms=emptyMap();transports.values.forEach{it.close()};transports.clear();sending=false;playback?.cancel();capture.cancel();permissionLease?.let(LiveSpeechArbiter::endSocial);permissionLease=null;frozen=null;permissionPending=false;recording=false;contexts=emptyList();rooms=emptyMap();unavailableRooms=emptySet();queue=emptyList();current=null;outgoing=null;suppressed.clear();receiptRetries.clear();completed.clear();heartReady=emptySet();heartSelected=null}
  override fun onCleared(){stop()}
  private fun track(result:String,audience:String){analytics.record(AnalyticsEvent("live_voice_message",mapOf(AnalyticsProperty.Result to result,AnalyticsProperty.SelectionType to audience,AnalyticsProperty.SourceType to "inline")))}
  private fun log(operation:String,error:Throwable?){if(error !is CancellationException)android.util.Log.w("PlainstrideVoice","operation=$operation category=${(error as? SafetyRequestException)?.category?:error?.javaClass?.simpleName} status=${(error as? SafetyRequestException)?.status}")}
 }
 
 @Composable
-fun LiveVoiceAccess(contexts:List<VoiceContext>,accountId:String?,voiceEnabled:Boolean=true,model:LiveVoiceViewModel=hiltViewModel(),backgroundPlayback:Boolean=false){
+fun LiveVoiceAccess(contexts:List<VoiceContext>,accountId:String?,voiceEnabled:Boolean=true,model:LiveVoiceViewModel=hiltViewModel(),backgroundPlayback:Boolean=false,renderContent:Boolean=true){
  SideEffect{model.setVoice(voiceEnabled)}
  LaunchedEffect(contexts,accountId){model.configure(contexts,accountId,backgroundPlayback);var beat=0;while(isActive){model.expire();if(beat++%4==0)model.refresh();delay(1000)}}
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  DisposableEffect(model,lifecycle){val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)model.setForeground(false)else if(event==Lifecycle.Event.ON_START)model.setForeground(true)};lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer);model.stop()}}
  val context=LocalContext.current
  LaunchedEffect(model.feedback){model.feedback?.let{android.widget.Toast.makeText(context,it,android.widget.Toast.LENGTH_SHORT).show();model.feedback=null}}
+ if(renderContent)LiveVoiceControls(model,voiceEnabled)
+}
+
+/** Rendering is separate from lifecycle/configuration so recording can place the card above its dashboard. */
+@Composable
+fun LiveVoiceControls(model:LiveVoiceViewModel,voiceEnabled:Boolean=true,showActions:Boolean=true,showCard:Boolean=true,useParticipantCards:Boolean=false,onParticipantChosen:(VoicePerson)->Unit={},participantLocation:@Composable (VoicePerson)->Unit={}){
+ if(showCard)DisposableEffect(model){onDispose{model.cancelRecording()}}
  var menu by remember{mutableStateOf(false)};var leaders by remember{mutableStateOf(false)}
  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-  model.current?.let{item->InlineVoiceCard(item,model.recording,model.permissionPending,model.sending,item.id in model.heartReady,model.heartSelected==item.id,model.outgoing==null,{model.pin(model.replyTarget())},model::permissionResult,{model.finishRecording(true)},model::cancelRecording,model::heart,model::dismiss,canRecord=voiceEnabled&&item.roomId !in model.unavailableRooms)}
+  model.current?.takeIf{showCard && !useParticipantCards && model.outgoing==null}?.let{item->InlineVoiceCard(item,model.recording,model.permissionPending,model.sending,item.id in model.heartReady,model.heartSelected==item.id,model.outgoing==null,{model.pin(model.replyTarget())},model::permissionResult,{model.finishRecording(true)},model::cancelRecording,model::heart,model::dismiss,canRecord=voiceEnabled&&item.roomId !in model.unavailableRooms)}
+  model.selectedParticipant?.takeIf{showCard&&useParticipantCards}?.let{person->
+   ParticipantVoiceCard(person,model,voiceEnabled){participantLocation(person)}
+  }
   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-   if(model.rooms.isNotEmpty())Box{
+   if(showActions&&model.rooms.isNotEmpty())Box{
     IconButton({leaders=false;menu=true},enabled=!model.busy){Icon(Icons.Outlined.People,stringResource(R.string.voice_choose_runner))}
     DropdownMenu(menu,{menu=false;leaders=false}){
-     model.rooms.values.filter{!leaders||it.kind=="group"}.forEach{room->room.participants.forEach{person->DropdownMenuItem(text={Text(person.displayName+if(leaders&&person.isLeader)" ✓" else "")},onClick={if(leaders)model.leader(person)else model.choose(person,room);menu=false})}
+     model.rooms.values.filter{!leaders||it.kind=="group"}.forEach{room->room.participants.forEach{person->DropdownMenuItem(text={Text(person.displayName+if(leaders&&person.isLeader)" ✓" else "")},onClick={if(leaders)model.leader(person)else if(useParticipantCards){model.selectParticipant(person);onParticipantChosen(person)}else model.choose(person,room);menu=false})}
       if(!leaders&&room.canBroadcast)DropdownMenuItem(text={Text(stringResource(R.string.voice_audience_all))},onClick={model.choose(VoicePerson("",""),room,true);menu=false})
       if(!leaders&&room.kind=="group"&&room.isHost)DropdownMenuItem(text={Text(stringResource(R.string.voice_leaders))},onClick={leaders=true})
      }
     }
    }
-   val target=model.outgoing?:if(model.current==null)model.pinnedTarget?:model.defaultTarget()else null
-   target?.let{Column(Modifier.weight(1f)){Text(if(it.audience=="broadcast")stringResource(R.string.voice_audience_all)else it.name,style=MaterialTheme.typography.bodyMedium);if(model.busy)Text(stringResource(if(model.sending)R.string.voice_sending else if(model.permissionPending)R.string.voice_permission_pending else R.string.voice_recording),Modifier.semantics{liveRegion=LiveRegionMode.Polite},style=MaterialTheme.typography.bodySmall)};InlineVoiceMic(model.recording,model.permissionPending,model.sending,{model.pin(it)},model::permissionResult,{model.finishRecording(true)},model::cancelRecording,enabled=voiceEnabled&&it.roomId !in model.unavailableRooms);if(model.outgoing!=null)IconButton(model::clearOutgoing,enabled=!model.busy){Icon(Icons.Outlined.Close,stringResource(R.string.voice_cancel))}}
+   val target=if(!showCard||(useParticipantCards&&model.selectedParticipant!=null))null else model.outgoing?:if(model.current==null)model.pinnedTarget?:model.defaultTarget()else null
+   target?.let{Column(Modifier.weight(1f)){Text(if(it.audience=="broadcast")stringResource(R.string.voice_audience_all)else it.name,style=MaterialTheme.typography.bodyMedium);if(model.busy)Text(stringResource(if(model.sending)R.string.voice_sending else if(model.permissionPending)R.string.voice_permission_pending else R.string.voice_recording),Modifier.semantics{liveRegion=LiveRegionMode.Polite},style=MaterialTheme.typography.bodySmall)};InlineVoiceMic(model.recording,model.permissionPending,model.sending,{model.pin(it)},model::permissionResult,{model.finishRecording(true)},model::cancelRecording,enabled=voiceEnabled&&it.roomId !in model.unavailableRooms);if(model.outgoing!=null)IconButton(if(useParticipantCards)model::closeParticipant else model::clearOutgoing,enabled=useParticipantCards||!model.busy){Icon(Icons.Outlined.Close,stringResource(R.string.voice_cancel))}}
+  }
+ }
+}
+
+@Composable
+fun ParticipantVoiceCard(person:VoicePerson,model:LiveVoiceViewModel,voiceEnabled:Boolean,location:@Composable ()->Unit){
+ DisposableEffect(model){onDispose{model.cancelRecording()}}
+ val target=model.pinnedTarget?:model.participantTarget(person.id)
+ ParticipantVoiceCardContent(person,model.speaking?.sender?.id==person.id,model::closeParticipant,location) {
+  if(person.id!=model.currentUserId)Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+   if(target!=null){
+    Text(stringResource(if(model.sending)R.string.voice_sending else if(model.permissionPending)R.string.voice_permission_pending else if(model.recording)R.string.voice_recording else R.string.voice_hold),Modifier.weight(1f).semantics{liveRegion=LiveRegionMode.Polite},style=MaterialTheme.typography.bodySmall)
+    InlineVoiceMic(model.recording,model.permissionPending,model.sending,{model.pin(target)},model::permissionResult,{model.finishRecording(true)},model::cancelRecording,enabled=voiceEnabled&&model.participantTarget(person.id)!=null)
+   }else Text(stringResource(R.string.voice_unavailable),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
+   model.current?.takeIf{it.sender.id==person.id&&it.original}?.let{item->IconButton(model::heart,enabled=item.id in model.heartReady){Icon(if(model.heartSelected==item.id)Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,stringResource(R.string.voice_heart))}}
+  }
+ }
+}
+
+/** Shared production card renderer; callbacks keep synthetic UI checks free of account/network state. */
+@Composable
+fun ParticipantVoiceCardContent(person:VoicePerson,speaking:Boolean,onClose:()->Unit,location:@Composable ()->Unit,voice:@Composable ()->Unit){
+ Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainer){
+  Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    SocialAvatar(SocialPerson(person.id,person.displayName,avatarUrl=person.avatarUrl),28.dp,Modifier.clearAndSetSemantics{})
+    Text(person.displayName,Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+    if (speaking) com.plainstride.outbound.core.designsystem.GroupSpeakingWaveform(
+        stringResource(R.string.voice_speaking), Modifier.size(24.dp),
+    )
+    IconButton(onClose){Icon(Icons.Outlined.Close,stringResource(R.string.voice_cancel))}
+   }
+   location()
+   voice()
   }
  }
 }
@@ -236,3 +303,22 @@ fun InlineVoiceMic(recording:Boolean,pending:Boolean,sending:Boolean,pin:()->Str
  val cancelLabel=stringResource(R.string.voice_cancel)
  Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainerHighest,modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp).semantics(mergeDescendants=true){contentDescription=label;role=Role.Button;if(sending||!enabled)disabled();onClick{if(sending||!enabled)false else{if(recording)currentSend()else currentStart();true}};customActions=listOf(CustomAccessibilityAction(cancelLabel){currentCancel();true})}.pointerInput(sending,enabled){if(!sending&&enabled)awaitEachGesture{val down=awaitFirstDown();currentStart();var cancelled=false;while(true){val change=awaitPointerEvent().changes.firstOrNull{it.id==down.id};if(change==null){cancelled=true;break};if((change.position-down.position).getDistance()>70.dp.toPx()){cancelled=true;currentCancel();break};if(!change.pressed)break};if(cancelled)currentCancel()else currentSend()}}){Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){Icon(if(recording)Icons.Outlined.GraphicEq else Icons.Outlined.Mic,null)}}
 }
+
+/** GPS details are independent of canonical voice eligibility. */
+@Composable
+fun ParticipantLocationDetails(userId:String,run:GroupRun?){
+ var now by remember(run?.id){mutableStateOf(Instant.now())}
+ LaunchedEffect(run?.id){while(isActive){now=Instant.now();delay(1000)}}
+ val person=run?.participants?.firstOrNull{it.userId==userId&&it.status!="left"}
+ val age=person?.lastLocationAt?.let{runCatching{java.time.Duration.between(Instant.parse(it),now).seconds.coerceAtLeast(0)}.getOrNull()}
+ val status=when{
+  person==null||person.status !in setOf("active","stale")->stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_not_sharing)
+  person.lastLocation==null->stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_waiting)
+  person.status=="stale"||(age?:0)>15->stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_stale,voiceLocationAge(age?:0))
+  else->stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_recent,voiceLocationAge(age?:0))
+ }
+ val accuracy=person?.lastLocation?.accuracyM?.takeIf{it.isFinite()&&it>=0}?.let{stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_accuracy,it.toInt())}
+ Text(listOfNotNull(status,accuracy).joinToString(" · "),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private fun voiceLocationAge(seconds:Long):String = if(seconds>=3600)"%d:%02d:%02d".format(seconds/3600,(seconds%3600)/60,seconds%60) else "%d:%02d".format(seconds/60,seconds%60)

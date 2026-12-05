@@ -117,4 +117,5 @@
     <string name="plan_completion_sync_first">Your activity is saved. Let it finish syncing, then try again.</string>
     <string name="plan_completion_failed">Could not update. Connect and try again.</string>
     <string name="plan_completion_workout_duration">Planned duration: %s</string>
+    <string name="recording_group_speaking">Speaking</string>
 </resources>

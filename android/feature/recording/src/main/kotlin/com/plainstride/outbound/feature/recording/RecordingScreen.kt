@@ -108,12 +108,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import com.plainstride.outbound.core.designsystem.GroupSpeakingWaveform
+import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -204,6 +213,15 @@ fun RecordingRoute(
     routeGuidanceContent: @Composable (RecordingSnapshot, FollowedRouteConfiguration, MeasurementUnitSystem, (Boolean) -> Unit) -> Unit = { _, _, _, _ -> },
     groupRun: SharedLiveRun? = null,
     groupRunJoining: Boolean = false,
+    voiceParticipants: List<GroupActivityPerson> = emptyList(),
+    speakingParticipantId: String? = null,
+    selectedVoiceParticipantId: String? = null,
+    voiceBusy: Boolean = false,
+    onParticipantSelected: (GroupActivityPerson) -> Unit = {},
+    onSpeakingPromoted: () -> Unit = {},
+    participantVoiceContent: @Composable () -> Unit = {},
+    participantVoiceActions: @Composable ((GroupActivityPerson) -> Unit) -> Unit = { _ -> },
+    cameraVoiceContent: @Composable () -> Unit = {},
     onToggleActivityLiveMap: () -> Unit = {},
     onStopActivityLiveMap: () -> Unit = {},
     viewModel: RecordingViewModel = hiltViewModel(),
@@ -699,6 +717,15 @@ fun RecordingRoute(
                 coachingAdvice = coachingAdvice,
                 groupRun = eventGroupRun,
                 participants = ui.participants,
+                voiceParticipants = voiceParticipants,
+                speakingParticipantId = speakingParticipantId,
+                selectedVoiceParticipantId = selectedVoiceParticipantId,
+                voiceBusy = voiceBusy,
+                onParticipantSelected = onParticipantSelected,
+                onSpeakingPromoted = onSpeakingPromoted,
+                participantVoiceContent = participantVoiceContent,
+                participantVoiceActions = participantVoiceActions,
+                cameraVoiceContent = cameraVoiceContent,
                 liveMapBusy = groupRunJoining || otherActiveGroupRun != null,
                 onToggleActivityLiveMap = onToggleActivityLiveMap,
                 locationPermission = permissionState(),
@@ -1146,6 +1173,15 @@ private fun LiveRecordingScreen(
     configuration: RecordingLaunchConfiguration,
     groupRun: SharedLiveRun?,
     participants: List<com.plainstride.outbound.core.model.activity.GroupActivityParticipant>,
+    voiceParticipants: List<GroupActivityPerson>,
+    speakingParticipantId: String?,
+    selectedVoiceParticipantId: String?,
+    voiceBusy: Boolean,
+    onParticipantSelected: (GroupActivityPerson) -> Unit,
+    onSpeakingPromoted: () -> Unit,
+    participantVoiceContent: @Composable () -> Unit,
+    participantVoiceActions: @Composable ((GroupActivityPerson) -> Unit) -> Unit,
+    cameraVoiceContent: @Composable () -> Unit,
     liveMapBusy: Boolean,
     onToggleActivityLiveMap: () -> Unit,
     locationPermission: LocationPermissionState,
@@ -1182,6 +1218,17 @@ private fun LiveRecordingScreen(
     var focusedParticipant by remember { mutableStateOf<String?>(null) }
     var recenterRequest by remember { mutableIntStateOf(0) }
     var dashboardExpanded by remember { mutableStateOf(false) }
+    val participantScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    var participantStripTouched by remember { mutableStateOf(false) }
+    var promotedIds by remember(configuration.activityEventId) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(speakingParticipantId, selectedVoiceParticipantId, voiceBusy, participantScroll.isScrollInProgress, participantStripTouched) {
+        val speaker = speakingParticipantId
+        if (speaker != null && speaker != selectedVoiceParticipantId && !voiceBusy && !participantScroll.isScrollInProgress && !participantStripTouched) {
+            promotedIds = listOf(speaker) + promotedIds.filterNot { it == speaker }
+            participantScroll.scrollToItem(0)
+            onSpeakingPromoted()
+        }
+    }
     val topCardsInset = 62.dp
     val recenterBottomInset = 112.dp
     val recenterSize = 48.dp
@@ -1272,28 +1319,40 @@ private fun LiveRecordingScreen(
                 com.plainstride.outbound.core.designsystem.GroupActivityPresencePanel(configuration.activityEventTitle ?: stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_label), participants, groupRun?.participants?.any { it.userId == groupRun.currentUserId && it.status in setOf("active", "stale") } == true, liveMapBusy, onToggleActivityLiveMap,
                     Modifier.fillMaxWidth(),
                     avatar = { person -> com.plainstride.outbound.feature.social.SocialProfileAvatar(com.plainstride.outbound.feature.social.SocialPerson(person.id, person.displayName, avatarUrl = person.avatarUrl), entrySource = "live_group_roster", size = 40.dp) },
-                    onSelectParticipant = if (mode == RecordingSurfaceMode.MAP) { attendee -> focusParticipant(attendee.person.id, "group_card") } else null)
+                    showsParticipantRoster = mode == RecordingSurfaceMode.CAMERA)
             }
-        }
-        if (mode == RecordingSurfaceMode.MAP && !dashboardExpanded) {
-            val attendees = if (configuration.activityEventId != null) {
-                val eventAttendees = participants.filter { it.status in setOf("going", "participating") || it.startedAt != null || it.isRecording }
-                val attendeeIds = eventAttendees.map { it.person.id }.toSet()
-                // Live membership can arrive before the next event-roster refresh.
-                eventAttendees + liveParticipants.filter { it.userId !in attendeeIds }.map {
+            if (mode == RecordingSurfaceMode.MAP && !dashboardExpanded) {
+                participantVoiceActions { person -> focusParticipant(person.id,"voice_roster") }
+                val attendees = if (configuration.activityEventId != null) {
+                    val eventAttendees = participants.filter { it.status in setOf("going", "participating") || it.startedAt != null || it.isRecording }
+                    val attendeeIds = eventAttendees.map { it.person.id }.toSet()
+                    // Live membership can arrive before the next event-roster refresh.
+                    eventAttendees + liveParticipants.filter { it.userId !in attendeeIds }.map {
+                        GroupActivityParticipant(GroupActivityPerson(it.userId, it.displayName))
+                    }
+                } else liveParticipants.filter { it.userId != groupRun?.currentUserId }.map {
                     GroupActivityParticipant(GroupActivityPerson(it.userId, it.displayName))
                 }
-            } else liveParticipants.filter { it.userId != groupRun?.currentUserId }.map {
-                GroupActivityParticipant(GroupActivityPerson(it.userId, it.displayName))
+                val allAttendees = (attendees + voiceParticipants.filter { voice -> attendees.none { it.person.id == voice.id } }.map { GroupActivityParticipant(it) })
+                    .sortedBy { promotedIds.indexOf(it.person.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
+                if (allAttendees.isNotEmpty()) GroupParticipantStrip(
+                    attendees = allAttendees,
+                    groupRun = groupRun,
+                    displayedAt = locationClock,
+                    onSelect = { live -> focusParticipant(live.userId, "participant_pill") },
+                    onPersonSelected = onParticipantSelected,
+                    speakingParticipantId = speakingParticipantId.takeUnless { it == selectedVoiceParticipantId },
+                    scrollState = participantScroll,
+                    onTouchChanged = { participantStripTouched = it },
+                    focusedParticipantId = focusedParticipant,
+                    onLocationUnavailable = { locationUnavailable("participant_pill") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            if (attendees.isNotEmpty()) GroupParticipantStrip(
-                attendees = attendees,
-                groupRun = groupRun,
-                displayedAt = locationClock,
-                onSelect = { live -> focusParticipant(live.userId, "participant_pill") },
-                onLocationUnavailable = { locationUnavailable("participant_pill") },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomControlsHeight + 52.dp, start = 16.dp, end = 16.dp),
-            )
+            if (mode == RecordingSurfaceMode.MAP && !dashboardExpanded) {
+                participantVoiceContent()
+            }
+            if (mode == RecordingSurfaceMode.CAMERA && !dashboardExpanded) cameraVoiceContent()
         }
         if (mode == RecordingSurfaceMode.MAP && !dashboardExpanded) {
             Surface(Modifier.align(Alignment.BottomEnd).padding(bottom = bottomControlsHeight + recenterBottomInset, end = 16.dp).size(recenterSize), shape = CircleShape, tonalElevation = 6.dp) {
@@ -1441,9 +1500,22 @@ internal fun GroupParticipantStrip(
         )
     },
     onLocationUnavailable: () -> Unit = {},
+    onPersonSelected: (GroupActivityPerson) -> Unit = {},
+    speakingParticipantId: String? = null,
+    scrollState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    focusedParticipantId: String? = null,
+    onTouchChanged: (Boolean) -> Unit = {},
 ) {
-    androidx.compose.foundation.lazy.LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(attendees.size) { index ->
+    val touchChanged by rememberUpdatedState(onTouchChanged)
+    androidx.compose.foundation.lazy.LazyRow(modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+            touchChanged(true)
+            try { do { val event=awaitPointerEvent(PointerEventPass.Initial) } while(event.changes.any { it.pressed }) }
+            finally { touchChanged(false) }
+        }
+    }, state = scrollState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(attendees.size, key = { attendees[it].person.id }) { index ->
             val person = attendees[index].person
             val live = groupRun?.participants?.firstOrNull { it.userId == person.id && it.status != "left" }
             val age = groupLocationAgeSeconds(live?.lastLocationAt, displayedAt)
@@ -1453,20 +1525,38 @@ internal fun GroupParticipantStrip(
                 groupLocationIsStale(live.status, age) -> stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_stale, formatDuration(age ?: 0))
                 else -> stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_recent, formatDuration(age ?: 0))
             }
-            Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp) {
-                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    avatar(person)
-                    Column(Modifier.heightIn(min = 48.dp).clickable { if (live != null) onSelect(live) else onLocationUnavailable() }) {
-                        Text(person.displayName, style = MaterialTheme.typography.labelMedium)
-                        Text(status, style = MaterialTheme.typography.labelSmall)
-                        live?.accuracyMeters?.takeIf { it.isFinite() && it >= 0 }?.let { accuracy ->
-                            Text(stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_accuracy, accuracy.toInt()), style = MaterialTheme.typography.labelSmall)
-                        }
+            val accuracy = live?.accuracyMeters?.takeIf { it.isFinite() && it >= 0 }?.let {
+                stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_location_accuracy,it.toInt())
+            }
+            val speaking = if(speakingParticipantId==person.id)stringResource(R.string.recording_group_speaking) else null
+            val description = listOfNotNull(speaking,status,accuracy).joinToString(", ")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                avatar(person)
+                Surface(shape = CircleShape, tonalElevation = 6.dp,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if(live?.id != null && live.id==focusedParticipantId)LocalPlainstrideThemeColors.current.action else MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.heightIn(min = 48.dp).clickable {
+                        if (live != null) onSelect(live) else onLocationUnavailable()
+                        onPersonSelected(person)
+                    }.semantics(mergeDescendants = true) {
+                        contentDescription = person.displayName
+                        stateDescription = description
+                    }.padding(horizontal = 10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text(groupParticipantShortName(person,attendees.map { it.person }),Modifier.widthIn(min=48.dp,max=96.dp),style=MaterialTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        if (speaking != null) GroupSpeakingWaveform(null, Modifier.size(18.dp))
+                        Icon(if(live?.status in setOf("active","stale"))Icons.Default.LocationOn else Icons.Default.LocationOff,null,Modifier.size(14.dp),tint=if(live?.status in setOf("active","stale"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
     }
+}
+
+/** Match the shared compact roster while disambiguating duplicate first names. */
+internal fun groupParticipantShortName(person:GroupActivityPerson,people:List<GroupActivityPerson>):String {
+    val parts=person.displayName.trim().split(Regex("\\s+"))
+    val first=parts.firstOrNull().orEmpty()
+    val duplicate=people.count { it.displayName.trim().substringBefore(' ').equals(first,ignoreCase=true) }>1
+    return if(duplicate&&parts.size>1)"$first ${parts.last().first()}." else first
 }
 
 @Composable

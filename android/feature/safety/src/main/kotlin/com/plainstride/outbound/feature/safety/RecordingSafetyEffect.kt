@@ -47,6 +47,7 @@ fun RecordingSafetyEffect(
  onGroupRunState:(SharedLiveRun?)->Unit={},
  viewModel:RecordingSafetyViewModel=hiltViewModel(),
  voiceModel:LiveVoiceViewModel=hiltViewModel(),
+ renderVoiceContent:Boolean=true,
 ){
  val context=androidx.compose.ui.platform.LocalContext.current
  val coordinator=viewModel.coordinator;val share by coordinator.active.collectAsStateWithLifecycle();val prior=remember{mutableStateOf<RecordingStatus?>(null)}
@@ -85,7 +86,7 @@ fun RecordingSafetyEffect(
  if(snapshot.status in setOf(RecordingStatus.ACTIVE, RecordingStatus.PAUSED)) {
   val voiceContexts = listOfNotNull(activityEventId?.let { VoiceContext("group", it) }, share?.takeIf { it.status == "active" }?.let { VoiceContext("cheer", it.id) })
   Box(Modifier.fillMaxSize().padding(horizontal=16.dp, vertical=54.dp),contentAlignment=Alignment.TopStart) {
-   LiveVoiceAccess(voiceContexts,snapshot.accountId,voiceEnabled,voiceModel,backgroundPlayback=true)
+   LiveVoiceAccess(voiceContexts,snapshot.accountId,voiceEnabled,voiceModel,backgroundPlayback=true,renderContent=renderVoiceContent)
   }
  }
 

@@ -1542,6 +1542,7 @@ private fun SignedInApp(
                     // Keep exact canonical validation live while waiting for permission/GPS.
                     if (!recordingState.startRequested) todayViewModel.state.collect { }
                 }
+                val groupVoiceModel: com.plainstride.outbound.feature.safety.LiveVoiceViewModel = hiltViewModel()
                 val feedbackCoach: com.plainstride.outbound.feature.livecoach.LiveCoachViewModel = hiltViewModel()
                 val coachFeedback by feedbackCoach.feedback.collectAsStateWithLifecycle()
                 val coachAdvice by feedbackCoach.advice.collectAsStateWithLifecycle()
@@ -1617,6 +1618,19 @@ private fun SignedInApp(
                     },
                     groupRun=sharedLiveGroupRun?.toSharedLiveRun(),
                     groupRunJoining=groupRunJoining,
+                    voiceParticipants=groupVoiceModel.rooms.values.flatMap { it.participants }.distinctBy { it.id }.map { com.plainstride.outbound.core.model.activity.GroupActivityPerson(it.id,it.displayName,it.avatarUrl) },
+                    speakingParticipantId=groupVoiceModel.speaking?.sender?.id,
+                    selectedVoiceParticipantId=groupVoiceModel.selectedParticipant?.id,
+                    voiceBusy=groupVoiceModel.busy,
+                    onParticipantSelected={ groupVoiceModel.selectParticipant(com.plainstride.outbound.feature.safety.VoicePerson(it.id,it.displayName,avatarUrl=it.avatarUrl)) },
+                    onSpeakingPromoted=groupVoiceModel::trackSpeakingPromotion,
+                    cameraVoiceContent={ com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled) },
+                    participantVoiceActions={ onFocus -> com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,showCard=false,useParticipantCards=true,onParticipantChosen={ onFocus(com.plainstride.outbound.core.model.activity.GroupActivityPerson(it.id,it.displayName,it.avatarUrl)) }) },
+                    participantVoiceContent={
+                        com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled,showActions=false,useParticipantCards=true) { person ->
+                            com.plainstride.outbound.feature.safety.ParticipantLocationDetails(person.id,sharedLiveGroupRun?.takeIf { it.activityEventId==recordingState.launch.activityEventId })
+                        }
+                    },
                     onToggleActivityLiveMap={recordingViewModel.state.value.launch.activityEventId?.let(toggleActivityLiveMap)},
                     onStopActivityLiveMap=stopActivityLiveMap,
                     sessionEffect = { snapshot, liveLaunch ->
@@ -1624,8 +1638,10 @@ private fun SignedInApp(
                         RecordingSafetyEffect(
                             snapshot,
                             liveLaunch.activityEventId,
-                            voiceEnabled = liveLaunch.voiceGuideEnabled,
+                            voiceEnabled = snapshot.liveVoiceGuideEnabled ?: liveLaunch.voiceGuideEnabled,
                             cheerRecipientRoster = integration.cheerRecipientRoster,
+                            voiceModel = groupVoiceModel,
+                            renderVoiceContent = false,
                         )
                     },
                     saveActivityPhotosToAlbum = settingsState.preferences.saveActivityPhotosToAlbum,
@@ -1914,6 +1930,7 @@ private fun SignedInApp(
                         if(result.isSuccess) {
                             if(pendingActivityInvite==reviewedInvite)pendingActivityInvite=null
                             presentedActivityInvite=null
+                            if (recordingViewModel.snapshot.value.status == com.plainstride.outbound.feature.recording.RecordingStatus.IDLE && recordingSafetyViewModel.coordinator.eventRoom.value?.kind == "adhoc") selectTab(TopLevelDestination.Today.route)
                             integrationViewModel.refreshSocialState("foreground")
                         } else snackbar.showSnackbar(resources.getString(com.plainstride.outbound.feature.safety.R.string.run_together_join_error))
                     } finally {activityInviteSubmitting=false}
