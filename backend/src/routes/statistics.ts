@@ -1,3 +1,4 @@
+import { GARMIN_IOS_CAPABILITY } from "../services/garmin/rollout.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
@@ -16,7 +17,7 @@ router.get("/", async c => {
   if (!query.success) { console.warn("[statistics] invalid_calendar status=400"); return c.json({ error: "Invalid statistics calendar." }, 400); }
   try {
     const timeZone = await accountTimeZone(user.id, c.req.header("X-Plainstride-Time-Zone") ?? query.data.timeZone);
-    return c.json(await accountStatistics(user.id, timeZone, ACCOUNT_FIRST_WEEKDAY) as any);
+    return c.json(await accountStatistics(user.id, timeZone, ACCOUNT_FIRST_WEEKDAY, c.req.header("X-Plainstride-Garmin-Capability") === GARMIN_IOS_CAPABILITY) as any);
   }
   catch (error) { console.error("[statistics] snapshot_failed", { category: error instanceof Error ? error.name : "unknown" }); return c.json({ error: "Statistics are temporarily unavailable." }, 503); }
 });

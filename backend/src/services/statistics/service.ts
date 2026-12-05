@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere, isDirectGarminActivity } from "../aiActivityPrivacy.js";
 import { accountTimeZone, ACCOUNT_FIRST_WEEKDAY } from "../accountCalendar.js";
 import { Prisma } from "@prisma/client";
 import { getPrismaClient } from "../prisma.js";
@@ -6,7 +7,7 @@ import { statisticsSnapshot, totals } from "./engine.js";
 import { StatisticsCalendar } from "./calendar.js";
 // Bounded process cache. Revision checks happen against the database on every request.
 const cache = new Map<string, { expires: number; revision: number; goalRevision: string; value: unknown }>();
-export async function accountStatistics(userId: string, timeZone: string, firstWeekday: number) {
+export async function accountStatistics(userId: string, timeZone: string, firstWeekday: number, includeDirectGarmin = false) {
   // All callers (including assistant context) share the persisted account policy.
   timeZone = await accountTimeZone(userId);
   firstWeekday = ACCOUNT_FIRST_WEEKDAY;
@@ -17,21 +18,23 @@ export async function accountStatistics(userId: string, timeZone: string, firstW
     select: { id: true, updatedAt: true },
   });
   const goalRevision = goal ? `${goal.id}:${goal.updatedAt.toISOString()}` : "none";
-  const key = `${userId}:${timeZone}:${firstWeekday}`;
+  const key = `${userId}:${timeZone}:${firstWeekday}:${includeDirectGarmin ? "all-sources" : "without-direct-garmin"}`;
   const cached = cache.get(key);
   if (cached && cached.revision === user.statisticsRevision && cached.goalRevision === goalRevision && cached.expires > +now) return cached.value;
   const result = await db.$transaction(async tx => {
     const revision = (await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { statisticsRevision: true } })).statisticsRevision;
-    const rows = await tx.activity.findMany({ where: { userId, deletedAt: null }, select: { id: true, updatedAt: true, statisticsFacts: true }, orderBy: { startedAt: "desc" } });
+    const rows = await tx.activity.findMany({ where: { userId, deletedAt: null, ...(!includeDirectGarmin ? aiEligibleActivityWhere() : {}) }, select: { id: true, updatedAt: true, statisticsFacts: true, importSourceKey: true, clientData: true }, orderBy: { startedAt: "desc" } });
     const facts: Fact[] = [];
     for (const row of rows) {
       let fact = row.statisticsFacts as Fact | null;
       if (fact?.version !== STATISTICS_VERSION) {
         const full = await tx.activity.findUniqueOrThrow({ where: { id: row.id } });
         fact = activityFact(full);
-        await tx.activity.update({ where: { id: row.id }, data: { statisticsFacts: fact as unknown as Prisma.InputJsonValue, ...identityColumns(fact), updatedAt: row.updatedAt } });
+        if (isDirectGarminActivity(full)) fact.sourceKind = "garmin";
+        await tx.activity.update({ where: { id: row.id }, data: { statisticsFacts: fact as unknown as Prisma.InputJsonValue, ...identityColumns(fact), ...(full.importSourceKey?.startsWith("garmin:") ? { importSourceKey: full.importSourceKey } : {}), updatedAt: row.updatedAt } });
       }
-      facts.push(fact);
+      // Canonical provenance remains authoritative even for older persisted facts.
+      facts.push(isDirectGarminActivity(row) ? { ...fact, sourceKind: "garmin" } : fact);
     }
     const weekStart = calendar.start(now, "week"), weekEnd = calendar.add(weekStart, 1, "week");
     const currentWeek = facts.filter(a => Date.parse(a.startedAt) >= +weekStart && Date.parse(a.startedAt) < +weekEnd);
