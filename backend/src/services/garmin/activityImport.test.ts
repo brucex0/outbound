@@ -20,6 +20,17 @@ test("UTC instant is not shifted by device offset; metric units and optional met
 test("numeric and string activity IDs have identical identity across replay and summary revisions", () => {
   assert.equal(normalize(running).clientActivityId, normalize({ ...running, activityId: "12345", summaryId: "revised" }).clientActivityId);
 });
+test("canonical Codable health metrics retain average/max HR and explicitly count no imported samples", () => {
+  assert.deepEqual(normalize(running).clientData.healthMetrics, {
+    averageHeartRateBPM: 144, maxHeartRateBPM: null, heartRateSampleCount: 0,
+  });
+  assert.deepEqual(normalize({ ...running, maxHeartRateInBeatsPerMinute: 178 }).clientData.healthMetrics, {
+    averageHeartRateBPM: 144, maxHeartRateBPM: 178, heartRateSampleCount: 0,
+  });
+  assert.deepEqual(normalize({ ...running, averageHeartRateInBeatsPerMinute: undefined, maxHeartRateInBeatsPerMinute: 178 }).clientData.healthMetrics, {
+    averageHeartRateBPM: null, maxHeartRateBPM: 178, heartRateSampleCount: 0,
+  });
+});
 test("canonical pace derives from persisted totals even when vendor pace and speed disagree", () => {
   const row = normalize({ ...running, durationInSeconds: 1789, distanceInMeters: 4976.83,
     averagePaceInMinutesPerKilometer: 15.521924, averageSpeedInMetersPerSecond: 2.781 });

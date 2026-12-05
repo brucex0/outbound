@@ -18,6 +18,7 @@ const summary = z.object({
   averagePaceInMinutesPerKilometer: nonnegative.optional(),
   averageSpeedInMetersPerSecond: nonnegative.optional(),
   averageHeartRateInBeatsPerMinute: z.number().int().min(1).max(300).optional(),
+  maxHeartRateInBeatsPerMinute: z.number().int().min(1).max(300).optional(),
   activeKilocalories: z.number().int().nonnegative().max(2147483647).optional(),
   deviceName: z.string().max(200).optional(),
 });
@@ -51,7 +52,13 @@ export function normalizeGarminPush(payload: unknown, providerUserId: string, im
         guideNudge: "", walkingStepCount: null, goal: null, gear: null, manualEdits: null,
         indoor: null, cadence: null, heartRateZones: null, recordingSession: null,
         activityEventID: null, followedRoute: null, recognitionBadgeIDs: [],
-        healthMetrics: item.averageHeartRateInBeatsPerMinute ? { averageHeartRateBPM: item.averageHeartRateInBeatsPerMinute } : null,
+        // ActivityHealthMetrics requires a sample count even for summary-only
+        // imports. Zero means no raw samples imported, not absent average HR.
+        healthMetrics: item.averageHeartRateInBeatsPerMinute != null || item.maxHeartRateInBeatsPerMinute != null ? {
+          averageHeartRateBPM: item.averageHeartRateInBeatsPerMinute ?? null,
+          maxHeartRateBPM: item.maxHeartRateInBeatsPerMinute ?? null,
+          heartRateSampleCount: 0,
+        } : null,
         energyKilocalories: item.activeKilocalories ?? null,
         source: { kind: "garmin", displayName: "Garmin Connect", externalID, deviceName: item.deviceName ?? null, importedAt: importedAt.toISOString() },
       },
