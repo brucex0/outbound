@@ -57,9 +57,19 @@ try {
       assert.equal(snapshot.gear.shared.distanceMeters, capable ? 3000 : 1000);
       assert.equal(snapshot.gear.direct?.distanceMeters, capable ? 3000 : undefined);
       assert.equal(snapshot.includesGarminActivities, capable);
+      assert.equal(snapshot.includesDirectGarminActivities, capable);
       assert.equal(snapshot.coachingReferencePace, capable ? 300 : 600);
       assert.equal((await db.activity.findUniqueOrThrow({ where: { id: `${userId}-key` } })).importSourceKey, `garmin:${userId}`, "lazy facts preserve canonical provenance");
     }
+  }
+  await db.user.create({ data: { id: "health-only", username: "health-only", displayName: "Fixture", calendarTimeZone: "UTC" } });
+  await db.activity.create({ data: { id: "health-only-run", userId: "health-only", type: "running", startedAt: new Date(Date.now() - 1000), durationSecs: 600, distanceM: 1000, clientData: { source: { kind: "garminViaHealth" } } } });
+  for (const capable of [true, false, true, false]) {
+    const snapshot = await get("health-only", capable);
+    assert.equal(snapshot.lifetime.activityCount, 1);
+    assert.equal(snapshot.currentWeek.distanceMeters, 1000);
+    assert.equal(snapshot.includesGarminActivities, true, "Health Garmin attribution remains visible");
+    assert.equal(snapshot.includesDirectGarminActivities, false, "Health-only context stays eligible for Assistant");
   }
   // Legacy canary owner has history access, but no blended automatic-assistant stats.
   process.env.GARMIN_PRODUCTION_CANARY_IMPORT_ENABLED = "true";

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@prisma/client";
 import { companionTurnRequestSchema, situationalSignalInputSchema } from "./contracts.js";
-import { sanitizeAutomaticTodayRequest } from "./activitySignalPrivacy.js";
+import { legacyAssistantConversationKey, sanitizeAutomaticTodayRequest } from "./activitySignalPrivacy.js";
 import { getRelevantSituationalSignals, ingestSituationalSignals } from "./situationalIntelligence.js";
 import { compileCompanionContext } from "./contextCompiler.js";
 import { compileLiveCoachContext } from "../liveCoach/liveCoachContextCompiler.js";
@@ -98,4 +98,11 @@ test("unsafe automatic completions retain weather/native evidence and lookup fai
   Object.assign(prisma.activity, { findMany: async () => { throw new Error("lookup unavailable"); } });
   await assert.rejects(sanitizeAutomaticTodayRequest(prisma, "owner", request), /lookup unavailable/);
   await assert.rejects(getRelevantSituationalSignals(prisma, "owner"), /lookup unavailable/);
+});
+
+test("legacy adapter isolates current iOS capability without changing other clients", () => {
+  assert.equal(legacyAssistantConversationKey("ios-summary-import-v1"), "legacy-assistant-ios-summary-import-v1");
+  for (const capability of [undefined, "", "android-summary-import-v1", "ios-summary-import-v0"]) {
+    assert.equal(legacyAssistantConversationKey(capability), "legacy-assistant");
+  }
 });

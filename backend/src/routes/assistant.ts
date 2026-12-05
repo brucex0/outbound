@@ -1,3 +1,4 @@
+import { legacyAssistantConversationKey } from "../services/companion/activitySignalPrivacy.js";
 import { assistantInterpretRequestSchema, interpretAssistant } from "../services/assistantInterpretation.js";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -76,7 +77,7 @@ router.post(
           task,
           surface: body.context.isRecordingActive ? "live_session" : "assistant",
           prompt: body.prompt,
-          conversationKey: "legacy-assistant",
+          conversationKey: legacyAssistantConversationKey(c.req.header("X-Plainstride-Garmin-Capability")),
           recentMessages: body.messages.map((message) => ({ role: message.role, text: message.text })),
           currentEntityIds: [],
           clientCapabilities: ["legacy-message"],
