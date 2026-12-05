@@ -31,6 +31,9 @@ model User {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
+  garminConnection            GarminConnection?
+  garminOAuthStates           GarminOAuthState[]
+  garminDeliveries            GarminDelivery[]
   activities                  Activity[]
   authIdentities              AuthIdentity[]
   authSessions                AuthSession[]
@@ -2027,4 +2030,41 @@ model LiveVoiceSendCommand {
   completedMessageIds Json
   completedCheerIds Json
   @@id([roomId, senderId, clientId])
+}
+
+// Secrets and provider identity are AES-GCM encrypted by the service. Lookup
+// hashes are keyed HMACs, never raw provider IDs or bearer tokens.
+model GarminConnection {
+  userId         String @id
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation     String
+  providerHash   String? @unique
+  encryptedLink  String?
+  active         Boolean @default(false)
+  lastImportedAt DateTime?
+  updatedAt      DateTime @updatedAt
+}
+
+model GarminOAuthState {
+  stateHash         String @id
+  userId            String
+  user              User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation        String
+  encryptedVerifier String
+  expiresAt         DateTime
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model GarminDelivery {
+  id                String @id
+  userId            String
+  user              User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation        String
+  encryptedPayload  String?
+  status            String @default("pending")
+  receivedAt        DateTime @default(now())
+  processedAt       DateTime?
+  @@index([status, receivedAt])
+  @@index([userId])
 }

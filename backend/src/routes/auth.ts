@@ -1,3 +1,4 @@
+import { productionGarmin } from "./garmin.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
@@ -544,6 +545,15 @@ router.delete("/me", zValidator("json", z.union([googleDeletionCredential, apple
   }
 
   if (user) {
+    const garmin = productionGarmin();
+    // Revoke before cascade deletion removes retry credentials. This remains
+    // necessary when linking has been disabled after existing connections.
+    const hasGarmin = await prisma.garminConnection.findUnique({ where: { userId: user.id } });
+    if (hasGarmin?.encryptedLink) {
+      if (!garmin) return c.json({ error: "Garmin revocation is temporarily unavailable.", code: "garmin_disconnect_pending" }, 503);
+      try { await garmin.disconnect(user.id); }
+      catch { console.warn("[garmin] operation failed", { operation: "account_deletion", category: "revocation" }); return c.json({ error: "Garmin revocation needs a retry.", code: "garmin_disconnect_pending" }, 503); }
+    }
     try {
       await Promise.all([deleteAvatar(user.id), deleteUserActivityPhotos(user.id)]);
     } catch (error) {

@@ -1,0 +1,126 @@
+import { timingSafeEqual, createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { PrismaClient } from "@prisma/client";
+import { GarminCipher, type GarminConfig } from "./production.js";
+import { garminActivityEnvelope, normalizeGarminPush, persistGarminRows } from "./activityImport.js";
+import { lockPlanningUser } from "../planning/persistence.js";
+
+// Only a trusted source-filtering gateway may set this header. The gateway must
+// replace incoming copies and reject sources outside Garmin's documented CIDRs.
+// Never derive trust from X-Forwarded-For or any caller-supplied source address.
+export function trustedGarminIngress(header: string | undefined, secret = process.env.GARMIN_INGRESS_SECRET): boolean {
+  if (!secret || secret.length < 32 || !header || header.length > 1024) return false;
+  const a = Buffer.from(header), b = Buffer.from(secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+const permissionChanges = z.object({ userPermissionsChange: z.array(z.object({ userId: z.string().min(1).max(256), summaryId: z.union([z.string().min(1).max(256), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)]), permissions: z.array(z.string().max(100)).max(32) })).min(1).max(100) });
+const revocations = z.object({ deregistrations: z.array(z.object({ userId: z.string().min(1).max(256) })).min(1).max(100) });
+export class GarminDeliveryService {
+  private cipher: GarminCipher;
+  constructor(private db: PrismaClient, private config: GarminConfig) { this.cipher = new GarminCipher(config.key); }
+  async receive(payload: unknown, kind: "activities" | "deregistrations" | "userPermissionsChange") {
+    const groups = new Map<string, unknown[]>();
+    if (kind === "activities") {
+      for (const item of garminActivityEnvelope.parse(payload).activities) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
+    } else if (kind === "userPermissionsChange") {
+      for (const item of permissionChanges.parse(payload).userPermissionsChange) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
+    } else {
+      for (const item of revocations.parse(payload).deregistrations) groups.set(item.userId, [item]);
+    }
+    // Persist before acknowledging. No health calculations or network calls in
+    // the receiving request. An identical retry creates no extra processing.
+    await this.db.$transaction(async tx => {
+      for (const [providerId, items] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+        let link = await tx.garminConnection.findUnique({ where: { providerHash: this.cipher.hash(`provider:${providerId}`) } });
+        if (!link || (kind === "activities" && (!link.active || (this.config.canaryUserIds?.length && !this.config.canaryUserIds.includes(link.userId))))) continue; // Unknown/disconnected providers need no retained health payload.
+        await lockPlanningUser(tx, link.userId);
+        link = await tx.garminConnection.findUnique({ where: { userId: link.userId } });
+        if (!link?.encryptedLink || (kind === "activities" && !link.active)) continue;
+        const verified = this.cipher.open<{ permissions: string[] }>(link.encryptedLink, `connection:${link.userId}`);
+        if (kind === "activities" && !verified.permissions.includes("ACTIVITY_EXPORT")) continue;
+        if (kind === "userPermissionsChange") {
+          // Notifications have no authoritative monotonic timestamp. Only
+          // remove grants; a stale/reordered grant must never resume imports.
+          // Regaining permission requires a fresh OAuth/provider verification.
+          const changes = items as { permissions: string[] }[];
+          const next = { ...verified, permissions: verified.permissions.filter(permission => changes.every(change => change.permissions.includes(permission))) };
+          await tx.garminConnection.update({ where: { userId: link.userId }, data: { encryptedLink: this.cipher.seal(next, `connection:${link.userId}`) } });
+          if (!next.permissions.includes("ACTIVITY_EXPORT")) await tx.garminDelivery.updateMany({ where: { userId: link.userId, status: "pending" }, data: { status: "permission_removed", encryptedPayload: null, processedAt: new Date() } });
+          continue;
+        }
+        if (kind === "deregistrations") {
+          // Security-only mutation at receipt: stop future processing before
+          // acknowledging remote consent removal; no health processing here.
+          await tx.garminOAuthState.deleteMany({ where: { userId: link.userId } });
+          await tx.garminConnection.update({ where: { userId: link.userId }, data: { active: false,
+            encryptedLink: null, providerHash: null, generation: randomUUID() } });
+          await tx.garminDelivery.updateMany({ where: { userId: link.userId, status: { in: ["pending", "revocation"] } }, data: { status: "discarded", encryptedPayload: null, processedAt: new Date() } });
+          continue;
+        }
+        const content = { [kind]: items };
+        const id = this.cipher.hash(JSON.stringify([kind, link.userId, link.generation, content]));
+        await tx.garminDelivery.upsert({ where: { id }, create: { id, userId: link.userId, generation: link.generation,
+          status: "pending", encryptedPayload: this.cipher.seal(content, `delivery:${id}`) }, update: {} });
+      }
+    });
+    this.emit("accepted");
+  }
+  async process(limit = 20) {
+    await this.db.garminOAuthState.deleteMany({ where: { expiresAt: { lte: new Date() } } });
+    const retentionCutoff = new Date(Date.now() - 7 * 86400_000);
+    await this.db.garminDelivery.updateMany({ where: { receivedAt: { lt: retentionCutoff }, encryptedPayload: { not: null } }, data: { encryptedPayload: null, status: "expired", processedAt: new Date() } });
+    await this.db.garminDelivery.deleteMany({ where: { processedAt: { lt: new Date(Date.now() - 30 * 86400_000) } } });
+    const candidates = await this.db.garminDelivery.findMany({ where: { status: { in: ["pending", "revocation"] } }, orderBy: { receivedAt: "asc" }, take: limit });
+    for (const candidate of candidates) {
+      try {
+      await this.db.$transaction(async tx => {
+        await lockPlanningUser(tx, candidate.userId);
+        const item = await tx.garminDelivery.findUnique({ where: { id: candidate.id } });
+        if (!item || !["pending", "revocation"].includes(item.status)) return;
+        const link = await tx.garminConnection.findUnique({ where: { userId: item.userId } });
+        let status = "discarded";
+        if ((!this.config.canaryUserIds?.length || this.config.canaryUserIds.includes(item.userId)) && link?.active && link.generation === item.generation && item.encryptedPayload && link.encryptedLink) {
+          if (item.status === "revocation") {
+            await tx.garminOAuthState.deleteMany({ where: { userId: item.userId } });
+            await tx.garminConnection.update({ where: { userId: item.userId }, data: { active: false, encryptedLink: null, providerHash: null, generation: createHash("sha256").update(item.id).digest("hex") } });
+            status = "revoked";
+          } else {
+            const provider = this.cipher.open<{ providerUserId: string; permissions: string[] }>(link.encryptedLink, `connection:${item.userId}`);
+            if (!provider.permissions.includes("ACTIVITY_EXPORT")) {
+              await tx.garminDelivery.update({ where: { id: item.id }, data: { status: "permission_removed", encryptedPayload: null, processedAt: new Date() } });
+              return;
+            }
+            const payload = this.cipher.open(item.encryptedPayload, `delivery:${item.id}`);
+            const rows = normalizeGarminPush(payload, provider.providerUserId, item.receivedAt);
+            // A delivery without activityId cannot be reconciled with later
+            // detail feeds. Import only this summaries endpoint; no other feed.
+            // HealthKit duplicates lack verified shared IDs. Quarantine the
+            // candidate if an existing indirect Garmin record has the same
+            // exact instant. Similarity never creates an automatic association.
+            const conflict = await tx.activity.findFirst({ where: { userId: item.userId, deletedAt: null,
+              startedAt: { in: rows.flatMap(row => row ? [row.startedAt] : []) }, clientData: { path: ["source", "kind"], equals: "garminViaHealth" } }, select: { id: true } });
+            if (conflict) { status = "conflict"; }
+            else {
+              const results = await persistGarminRows(tx, item.userId, rows, true);
+              if (results.some(result => result.status === "created")) await tx.garminConnection.update({ where: { userId: item.userId }, data: { lastImportedAt: new Date() } });
+              status = "processed";
+            }
+          }
+        }
+        // Do not retain raw health deliveries after terminal processing.
+        await tx.garminDelivery.update({ where: { id: item.id }, data: { status, encryptedPayload: null, processedAt: new Date() } });
+        this.emit(status);
+      }, { timeout: 25_000 });
+      } catch (error) {
+        // Invalid authenticated ciphertext/schema is terminal. Database failures
+        // remain retryable; quarantined poison cannot monopolize the FIFO.
+        const retryable = typeof error === "object" && error !== null && ("code" in error || "clientVersion" in error);
+        if (!retryable) await this.db.garminDelivery.updateMany({ where: { id: candidate.id, status: "pending" }, data: { status: "invalid_payload", encryptedPayload: null, processedAt: new Date() } });
+        console.warn("[garmin] operation failed", { operation: "process_delivery", category: "persistence_or_normalization" });
+        this.emit("processing_failed");
+      }
+    }
+    return candidates.length;
+  }
+  private emit(result: string) { console.info(JSON.stringify({ event: "garmin_import_result", schema_version: 1, result })); }
+}

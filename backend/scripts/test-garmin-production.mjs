@@ -1,0 +1,112 @@
+// Explicit bounded integration test; refuses existing/production databases.
+import assert from "node:assert/strict";
+import EmbeddedPostgres from "embedded-postgres";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+if (process.env.DATABASE_URL || process.env.NODE_ENV === "production" || process.env.K_SERVICE) throw new Error("Fixture requires isolated environment");
+const fixture = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], "utf8")) : null;
+const providerId = fixture?.activities?.[0]?.userId ?? "provider";
+const backendDir = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const dir = mkdtempSync(join(tmpdir(), "garmin-production-test-"));
+const password = randomBytes(24).toString("hex");
+const postgres = new EmbeddedPostgres({ databaseDir: join(dir, "pg"), user: "fixture", password, port: 54349, persistent: false, onLog: () => {}, onError: () => {} });
+let db;
+try {
+  await postgres.initialise(); await postgres.start();
+  process.env.DATABASE_URL = `postgresql://fixture:${password}@127.0.0.1:54349/postgres?schema=public`;
+  const schema = spawnSync(join(backendDir, "node_modules/.bin/prisma"), ["db", "push", "--skip-generate"], { cwd: backendDir, env: process.env, encoding: "utf8" });
+  assert.equal(schema.status, 0, "isolated schema setup");
+  const migrationClient = postgres.getPgClient("postgres", "127.0.0.1");
+  await migrationClient.connect();
+  await migrationClient.query('DROP TABLE "GarminDelivery", "GarminOAuthState", "GarminConnection"');
+  await migrationClient.query(readFileSync(join(backendDir, "prisma/garmin-production.sql"), "utf8"));
+  await migrationClient.end();
+  const { PrismaClient } = await import("@prisma/client");
+  const { GarminProduction, GarminCipher } = await import("../dist/services/garmin/production.js");
+  const { GarminDeliveryService } = await import("../dist/services/garmin/delivery.js");
+  db = new PrismaClient();
+  for (const id of ["one", "two"]) await db.user.create({ data: { id, username: id, displayName: "Fixture", calendarTimeZone: "UTC" } });
+  let now = Date.now(), calls = 0, failRevocation = false;
+  let release, wait;
+  const request = async (url, init) => {
+    calls++;
+    if (wait) { const current = wait; wait = undefined; await current; }
+    if (url.endsWith("/oauth/token")) return Response.json({ access_token: "fake-access", refresh_token: "fake-refresh", token_type: "Bearer", expires_in: 3600 });
+    if (url.endsWith("/id")) return Response.json({ userId: providerId });
+    if (url.endsWith("/permissions")) return Response.json({ permissions: ["ACTIVITY_EXPORT"] });
+    if (url.endsWith("/registration")) return new Response(null, { status: failRevocation ? 500 : 204 });
+    throw new Error("Unexpected provider URL");
+  };
+  const config = { clientId: "test", clientSecret: "fake", key: Buffer.alloc(32, 9), importEnabled: true, canaryUserIds: ["one", "two"] };
+  let service = new GarminProduction(db, config, request, () => now);
+  const query = async user => new URLSearchParams({ state: new URL((await service.start(user)).authorizationUrl).searchParams.get("state"), code: "fake-code" });
+  let q = await query("one");
+  // Recreating the service proves PKCE/state survive process restarts.
+  service = new GarminProduction(db, config, request, () => now);
+  const linked = await Promise.all([service.callback(q), service.callback(q)]);
+  assert.deepEqual(linked.sort(), [false, true]);
+  assert.equal((await service.status("one")).connected, true);
+  assert.equal((await service.status("two")).connected, false);
+  assert.equal(await service.callback(await query("two")), false, "provider account cannot transfer users");
+  q = await query("one"); now += 601000;
+  const before = calls; assert.equal(await service.callback(q), false); assert.equal(calls, before);
+  q = await query("one");
+  wait = new Promise(resolve => { release = resolve; });
+  const inflight = service.callback(q);
+  // Let state consumption reach the fake provider without timing sleeps.
+  while (!calls || (await db.garminOAuthState.count({ where: { userId: "one" } }))) await new Promise(resolve => setTimeout(resolve, 1));
+  await service.start("one"); release();
+  assert.equal(await inflight, false, "superseding start invalidates an in-flight callback");
+  await service.callback(await query("one"));
+  const delivery = new GarminDeliveryService(db, config);
+  const payload = fixture ?? { activities: [{ userId: providerId, summaryId: "summary", activityId: "activity", activityType: "RUNNING", startTimeInSeconds: 1700000000, durationInSeconds: 1800, distanceInMeters: 5000 }] };
+  await Promise.all([delivery.receive(payload, "activities"), delivery.receive(payload, "activities")]);
+  assert.equal(await db.garminDelivery.count(), 1);
+  assert.equal(await db.activity.count(), 0, "receipt acknowledges before health processing");
+  await Promise.all([delivery.process(), delivery.process()]);
+  assert.equal(await db.activity.count(), 1);
+  const activity = await db.activity.findFirstOrThrow();
+  assert.equal(activity.syncSource, "garmin-connect");
+  if (fixture) {
+    assert.equal(activity.distanceM, 4976.83); assert.equal(activity.durationSecs, 1789);
+    assert.equal(activity.avgHeartRate, 144); assert.equal(activity.routeBlob, null); assert.equal(activity.routeMetadata, null);
+    await delivery.receive(payload, "activities"); await delivery.process(); assert.equal(await db.activity.count(), 1);
+  }
+  await delivery.receive({ activities: [{ ...payload.activities[0], activityId: "permission-pending" }] }, "activities");
+  await delivery.receive({ userPermissionsChange: [{ userId: providerId, summaryId: "withdraw", permissions: [] }] }, "userPermissionsChange");
+  assert.equal((await service.status("one")).activityImportEnabled, false);
+  await delivery.receive({ userPermissionsChange: [{ userId: providerId, summaryId: "stale-grant", permissions: ["ACTIVITY_EXPORT"] }] }, "userPermissionsChange");
+  assert.equal((await service.status("one")).activityImportEnabled, false, "reordered grant cannot resume imports");
+  await delivery.process(); assert.equal(await db.activity.count(), 1);
+  await service.callback(await query("one"));
+  assert.equal(await db.workoutCompletion.count(), 0);
+  assert.equal(await db.planningEvent.count(), 0);
+  await db.activity.update({ where: { id: activity.id }, data: { deletedAt: new Date() } });
+  await delivery.receive({ activities: [{ ...payload.activities[0], summaryId: "revision" }] }, "activities");
+  await delivery.process(); assert.equal(await db.activity.count(), 1);
+  assert.ok((await db.activity.findUniqueOrThrow({ where: { id: activity.id } })).deletedAt);
+  await delivery.receive({ activities: [{ ...payload.activities[0], activityId: "pending-before-disconnect" }] }, "activities");
+  failRevocation = true;
+  service = new GarminProduction(db, { ...config, linkEnabled: false }, request, () => now);
+  assert.equal((await service.status("one")).available, false);
+  await assert.rejects(() => service.disconnect("one"));
+  assert.equal((await service.status("one")).connected, false);
+  assert.ok((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink);
+  await assert.rejects(() => service.start("one"));
+  await delivery.process(); assert.equal(await db.activity.count(), 1, "disconnect invalidates pending deliveries");
+  failRevocation = false; await service.disconnect("one");
+  assert.equal((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink, null);
+  service = new GarminProduction(db, config, request, () => now);
+  await service.callback(await query("one"));
+  await delivery.receive({ deregistrations: [{ userId: providerId }] }, "deregistrations");
+  await delivery.process(); assert.equal((await service.status("one")).connected, false);
+  assert.equal((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink, null);
+  await db.user.delete({ where: { id: "one" } });
+  assert.equal(await db.garminDelivery.count(), 0); assert.equal(await db.garminOAuthState.count({ where: { userId: "one" } }), 0);
+  console.info("Garmin isolated production regression passed: persistence, replay, expiry, identity, races, inbox, tombstones, disconnect and revocation.");
+} catch (error) { console.error("Garmin isolated regression failed", { name: error?.name, code: error?.code, assertion: error?.actual !== undefined ? error.message : undefined }); process.exitCode = 1; }
+finally { if (db) await db.$disconnect(); await postgres.stop(); rmSync(dir, { recursive: true, force: true }); }

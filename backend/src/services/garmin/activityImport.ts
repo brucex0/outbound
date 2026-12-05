@@ -22,10 +22,10 @@ const summary = z.object({
   activeKilocalories: z.number().int().nonnegative().max(2147483647).optional(),
   deviceName: z.string().max(200).optional(),
 });
-const envelope = z.object({ activities: z.array(summary).min(1).max(100) });
+export const garminActivityEnvelope = z.object({ activities: z.array(summary).min(1).max(100) });
 
 export function normalizeGarminPush(payload: unknown, providerUserId: string, importedAt = new Date()) {
-  const parsed = envelope.parse(payload);
+  const parsed = garminActivityEnvelope.parse(payload);
   // Validate the whole batch before any write; a caller cannot associate a
   // delivery from another Garmin account with this fixture principal.
   if (parsed.activities.some(item => item.userId !== providerUserId)) throw new GarminImportError("identity_mismatch");
@@ -76,6 +76,11 @@ export async function importGarminPush(prisma: PrismaClient, userId: string, pro
   const rows = normalizeGarminPush(payload, providerUserId);
   return prisma.$transaction(async tx => {
     await lockPlanningUser(tx, userId);
+    return persistGarminRows(tx, userId, rows);
+  });
+}
+
+export async function persistGarminRows(tx: Prisma.TransactionClient, userId: string, rows: ReturnType<typeof normalizeGarminPush>, production = false) {
     const results: { status: "created" | "duplicate" | "unsupported"; id?: string }[] = [];
     for (const row of rows) {
       if (!row) { results.push({ status: "unsupported" }); continue; }
@@ -83,12 +88,11 @@ export async function importGarminPush(prisma: PrismaClient, userId: string, pro
       const existing = await tx.activity.findFirst({ where: { userId, importSourceKey } });
       // Tombstones also deduplicate: replay cannot resurrect a user deletion.
       if (existing) { results.push({ status: "duplicate", id: existing.id }); continue; }
-      const saved = await tx.activity.create({ data: { ...row, userId, importSourceKey } });
+      const saved = await tx.activity.create({ data: { ...row, syncSource: production ? "garmin-connect" : row.syncSource, userId, importSourceKey } });
       const facts = activityFact(saved);
       await tx.activity.update({ where: { id: saved.id }, data: { statisticsFacts: facts as unknown as Prisma.InputJsonValue, ...identityColumns(facts), updatedAt: saved.updatedAt } });
       await tx.user.update({ where: { id: userId }, data: { statisticsRevision: { increment: 1 } } });
       results.push({ status: "created", id: saved.id });
     }
     return results;
-  });
 }
