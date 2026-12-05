@@ -213,7 +213,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         val summaryMaxHeight = if (state.mapFirst) maxOf(160.dp, maxHeight * if (density.fontScale > 1.3f) .43f else .31f) else maxOf(80.dp, maxHeight * .28f)
         Column(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
             Row(Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
-                if (!embedded) IconButton(onClick = { if (state.mapFirst && !state.nearbyMode) session.showNearby() else cancel() }, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
+                if (!embedded) PlannerIconButton(filled = state.mapFirst, onClick = { if (state.mapFirst && !state.nearbyMode) session.showNearby() else cancel() }, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
                 FlowRow(
                     Modifier.weight(1f),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -232,7 +232,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                         ) {
                             Text(state.targetDistanceM?.let { routeDistance(it, metric, 1) } ?: stringResource(R.string.planner_distance))
                         }
-                        IconButton(onClick = { radiusDraft = state.nearbyRadiusM; climbingDraft = state.lessClimbing; shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
+                        PlannerIconButton(filled = state.mapFirst, onClick = { radiusDraft = state.nearbyRadiusM; climbingDraft = state.lessClimbing; shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
                     }
                 }
             }
@@ -264,8 +264,8 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
             )
             }
             if (state.mapFirst) {
-                IconButton(onClick = { focusManager.clearFocus(); session.showNearby() }, enabled = !state.accepting && !state.locating) { Icon(Icons.Outlined.Map, stringResource(R.string.finder_nearby)) }
-                FilledIconButton(onClick = { focusManager.clearFocus(); generateExplicitly() }, enabled = state.start != null && state.capabilitiesReady && !state.busy && !state.locating && !state.accepting && !state.choosingStart) { Icon(Icons.Outlined.AutoAwesome, stringResource(R.string.finder_generate)) }
+                PlannerIconButton(filled = true, primary = true, onClick = { focusManager.clearFocus(); session.showNearby() }, enabled = !state.accepting && !state.locating) { Icon(Icons.Outlined.Map, stringResource(R.string.finder_nearby)) }
+                PlannerIconButton(filled = true, primary = true, onClick = { focusManager.clearFocus(); generateExplicitly() }, enabled = state.start != null && state.capabilitiesReady && !state.busy && !state.locating && !state.accepting && !state.choosingStart) { Icon(Icons.Outlined.AutoAwesome, stringResource(R.string.finder_generate)) }
             }
             }
             if (searchFocused && query.isNotBlank() && searchingVia == null) Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
@@ -566,5 +566,29 @@ private fun routeDistance(meters: Double, metric: Boolean, decimals: Int = 2): S
                 useButton.placeRelative(constraints.maxWidth-useButton.width, navigation.height+(actionHeight-useButton.height)/2)
             }
         }
+    }
+}
+
+/** Filled map-first controls share a 40 dp circle and Material's minimum 48 dp target. */
+@Composable private fun PlannerIconButton(
+    filled: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    primary: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    if (filled) {
+        val theme = LocalPlainstrideThemeColors.current
+        FilledIconButton(
+            onClick = onClick,
+            enabled = enabled,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (primary) theme.action else MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = if (primary) theme.actionForeground else MaterialTheme.colorScheme.onSurface,
+            ),
+            content = content,
+        )
+    } else {
+        IconButton(onClick = onClick, enabled = enabled, content = content)
     }
 }
