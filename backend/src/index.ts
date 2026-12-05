@@ -18,6 +18,7 @@ import safety from "./routes/safety.js";
 import liveVoice from "./routes/liveVoice.js";
 import invites from "./routes/invites.js";
 import marketing from "./routes/marketing.js";
+import garminRegistration from "./routes/garminRegistration.js";
 import feedback from "./routes/feedback.js";
 import routes from "./routes/routes.js";
 import routePlanning from "./routes/routePlanning.js";
@@ -53,6 +54,8 @@ assertRewardsAdminPortalConfiguration();
 app.use("*", cors({ origin: "*" }));
 app.use("*", localeMiddleware);
 app.use("/v1/*", rateLimit({ name: "api", limit: 300, windowMs: 60_000, key: "ip" }));
+// Registration-only landing: public, but still subject to the broad API rate limit.
+app.route("/v1/integrations/garmin", garminRegistration);
 app.use("/v1/*", authMiddleware);
 app.use("/v1/auth/*", rateLimit({ name: "auth", limit: 30, windowMs: 60_000 }));
 app.use("/v1/auth/google", rateLimit({ name: "auth-google", limit: 10, windowMs: 60_000, key: "ip" }));

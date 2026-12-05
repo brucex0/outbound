@@ -8,6 +8,22 @@ Open when planning Garmin account linking, activity import, training export, or 
 - Recommended sequence: Garmin Connect activity import, then export of Plainstride training workouts. This sequence is a proposal, not an approved detailed design or a claim of partner access.
 - Bruce confirmed that Plainstride has no Garmin API access yet. Approval and credentials are outstanding; no application submission was verified. No Garmin cloud integration or Connect IQ app was implemented in this task. Existing Garmin-via-Apple-Health imports are a separate path.
 
+## Application registration and privacy preparation
+
+- Public notice source: `backend/src/routes/marketing.ts`, `/privacy/garmin`, linked from `/privacy`. It describes the **planned**, opt-in integration; deployment does not establish Garmin approval or working sync.
+- Proposed API scope includes recorded activity dates, duration, distance, pace, heart rate, elevation, routes and account identity; selected workout instructions/schedule and course names/coordinates/points for export. Confirm actual entitlement and supported fields before implementation.
+- Privacy commitments: planned Google Cloud processing; no sale, advertising, AI-provider disclosure, AI inference, or AI training/evaluation/improvement with Garmin data or Garmin-derived data. Access, correction, deletion and export requests are supported by contact. Keep Garmin-derived data out of existing AI request paths before enabling import.
+- Disconnect contract: stop future sync, invalidate pending processing and remove stored credentials. Previously imported activities remain until the user deletes them or requests deletion. Account deletion removes the connection and associated account data subject to the main privacy policy's limited retention exceptions. Disconnect does not delete copies already exported to Garmin.
+- Registration redirect URI: `https://run.plainstride.com/v1/integrations/garmin/oauth/callback`. Its current GET handler is an inert public landing mounted after the broad API IP rate limit and before account authentication. It does not parse, reflect, log, exchange or redirect OAuth query values; responses use `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+- This callback reserves an address only. Implement the portal's OAuth/PKCE contract only after credentials and approved documentation are available, including state/PKCE validation, secure credential storage, revocation and redirect validation. No account-linking analytics are emitted by the inert page because it does not attempt a link; instrument bounded real outcomes during implementation.
+- Application submission and current credentials/approval status must be recorded separately after the actual portal action; this change does not claim submission.
+
+## Separate Health Companion follow-up
+
+- Assess Garmin Health Companion SDK separately for Bruce's live heart-rate and pace use case on iPhone and Android. It is outside the planned Garmin Connect cloud integration and this privacy addendum.
+- Confirm supported devices, live metrics and sampling, phone/background behavior, consent, SDK distribution terms, and commercial or per-user costs directly with Garmin. Plainstride is free; do not assume that SDK access or production use is free, and do not commit to paid terms during the assessment.
+- No live SDK, phone implementation, live data collection, or SDK privacy promise is included here.
+
 ## Access prerequisite
 
 **First prerequisite:** apply for Garmin Connect Developer Program Business Starter access and establish the actual entitlement, user limit, delivery contract, and credentials before committing to an implementation schedule. Prepare Plainstride's activity-import and training-export use cases, privacy policy, account-linking/disconnect description, and expected initial user count for that request.
@@ -26,7 +42,7 @@ Do not invent endpoint URLs, payloads, token lifetimes, webhook authentication, 
 
 - After access, verify the approved API documentation and sandbox/sample delivery. Define supported sports and required versus optional metrics before building the adapter.
 - Implement explicit per-account consent and a connected-source surface with connection state, last sync/result, retry guidance, and disconnect. Explain which workout data is imported, how it informs guidance, and any lack of backfill.
-- Keep credentials server-side, encrypted at rest; follow Garmin's verified token refresh/revocation contract. Handle expired/revoked consent and account deletion. Disconnect must stop new processing, invalidate pending deliveries, and remove stored credentials; decide and disclose whether previously imported activities remain or are deleted.
+- Keep credentials server-side, encrypted at rest; follow Garmin's verified token refresh/revocation contract. Handle expired/revoked consent and account deletion. Disconnect must stop new processing, invalidate pending deliveries, and remove stored credentials; retain previously imported activities until user deletion or a deletion request, as disclosed in the Garmin privacy addendum.
 - Persist accepted deliveries durably before acknowledging them according to the verified contract. Retry processing independently, tolerate duplicates/out-of-order deliveries, and use stable account/provider activity identity for idempotent ingestion. Define update/deletion behavior and safe diagnostics without raw health payloads or tokens.
 - Normalize into the canonical activity pipeline rather than creating a second history store. Preserve activity/planning/statistics reconciliation and downstream consumers, including Circle contribution rules.
 - Resolve **Garmin cloud + HealthKit duplicates** before enabling both paths: the same Garmin activity can already arrive as `garminViaHealth`. Different provider identifiers cannot be assumed equal. Prefer verified shared provenance; define conservative fallback matching and conflict handling, source precedence, enrichment, and deletion behavior. Do not merge activities solely because dates or durations resemble one another.
