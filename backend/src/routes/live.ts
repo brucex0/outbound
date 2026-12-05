@@ -11,7 +11,25 @@ import { ablyChannel, publishAbly } from "../services/ably.js";
 import { eligibleActivityEvent } from "../services/activityEventParticipation.js";
 import { activityEventCapabilities } from "../services/activityEvents.js";
 
+import { coachSnapshot, GroupCoachDenied } from "../services/groupCoachAuthorization.js";
+
 const router = new Hono<AppEnv>();
+router.get("/group-runs/activity-events/:activityEventId/coach-view", async c => {
+  c.header("Cache-Control", "private, no-store");
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  try {
+    const payload = await getPrismaClient().$transaction(db => coachSnapshot(db, c.req.param("activityEventId"), user.id), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    return c.json(payload);
+  } catch (error) {
+    if (error instanceof GroupCoachDenied) {
+      console.info("group_coach_view", { result: "denied", status: error.status });
+      return c.json({ error: error.message }, error.status);
+    }
+    console.error("group_coach_view", { result: "failed", category: "snapshot_unavailable" });
+    return c.json({ error: "Coach view is unavailable." }, 503);
+  }
+});
 
 router.post("/group-runs/activity-events/:activityEventId", async (c) => {
   const unavailable = requireDatabase(c);
@@ -47,7 +65,7 @@ router.post("/group-runs/activity-events/:activityEventId", async (c) => {
     }
     await tx.liveGroupParticipant.upsert({
       where: { sessionId_userId: { sessionId: session.id, userId: user.id } },
-      update: { status: "active", leftAt: null, displayName: user.displayName || user.username, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull },
+      update: { status: "active", joinedAt: now, leftAt: null, displayName: user.displayName || user.username, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull },
       create: { sessionId: session.id, userId: user.id, displayName: user.displayName || user.username },
     });
     return tx.liveGroupSession.findUniqueOrThrow({ where: { id: session.id }, include: { participants: true, activityEvent: true } });
@@ -61,11 +79,12 @@ router.post("/group-runs/activity-events/:activityEventId", async (c) => {
 });
 
 const liveLocationSchema = z.object({
-  recordedAt: z.string(),
+  recordedAt: z.string().datetime({ offset: true }),
+  sharingStartedAt: z.string().datetime({ offset: true }).optional(),
   latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180),
   altitudeM: z.number().finite().optional().nullable(),
-  accuracyM: z.number().finite().optional().nullable(),
+  accuracyM: z.number().finite().min(0).optional().nullable(),
   elapsedSeconds: z.number().int().min(0),
   distanceM: z.number().finite().min(0),
   paceSecondsPerKM: z.number().finite().optional().nullable(),
@@ -103,6 +122,10 @@ router.patch(
 
     const body = c.req.valid("json");
     const recordedAt = new Date(body.recordedAt);
+    if (recordedAt.getTime() > Date.now() + 5_000 || recordedAt.getTime() < Date.now() - 120_000) {
+      console.info("group_live_location_update", { result: "rejected", reason: "measurement_age", status: 422 });
+      return c.json({ error: "Location measurement is outside the live window." }, 422);
+    }
     const location = {
       latitude: body.latitude,
       longitude: body.longitude,
@@ -118,7 +141,7 @@ router.patch(
     // Consent is owned by join/leave, never by a delayed location checkpoint.
     // The predicate and write must be atomic with concurrent leave/finish.
     const checkpoint = await getPrismaClient().liveGroupParticipant.updateMany({
-      where: { sessionId: session.id, userId: user.id, status: { in: ["active", "stale"] }, session: { activityEvent: { closedAt: null, status: { not: "cancelled" } } } },
+      where: { sessionId: session.id, userId: user.id, status: { in: ["active", "stale"] }, ...(body.sharingStartedAt ? { joinedAt: new Date(body.sharingStartedAt) } : { joinedAt: { lte: recordedAt } }), OR: [{ lastLocationAt: null }, { lastLocationAt: { lt: recordedAt } }], session: { status: "active", endedAt: null, expiresAt: { gt: new Date() }, activityEvent: { closedAt: null, status: { not: "cancelled" }, OR: [{ kind: { not: "adhoc" } }, { endsAt: { gt: new Date() } }] } } },
       data: {
         status: "active",
         leftAt: null,
@@ -129,6 +152,13 @@ router.patch(
     });
 
     if (checkpoint.count === 0) {
+      const current = await getPrismaClient().liveGroupParticipant.findUnique({ where: { sessionId_userId: { sessionId: session.id, userId: user.id } } });
+      // Duplicate and out-of-order checkpoints are successful no-ops within the same consent.
+      if (current && ["active", "stale"].includes(current.status) && current.lastLocationAt && current.lastLocationAt >= recordedAt
+        && (body.sharingStartedAt ? current.joinedAt.getTime() === new Date(body.sharingStartedAt).getTime() : current.joinedAt <= recordedAt)) {
+        const updated = await getPrismaClient().liveGroupSession.findUniqueOrThrow({ where: { id: session.id }, include: { participants: true, activityEvent: true } });
+        return c.json(groupRunPayload(updated, user.id));
+      }
       console.info("group_live_location_update", { result: "rejected", reason: "not_sharing", status: 409 });
       return c.json({ error: "Location sharing is off." }, 409);
     }

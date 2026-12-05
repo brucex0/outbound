@@ -1996,6 +1996,7 @@ model LiveVoiceMessage {
   room LiveVoiceRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
   senderId String
   senderStartedAt DateTime?
+  senderRole String @default("runner")
   audience String
   replyToCheerId String?
   clientId String
@@ -2012,6 +2013,7 @@ model LiveVoiceReceipt {
   message LiveVoiceMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
   userId String
   participationStartedAt DateTime?
+  role String @default("runner")
   deliveredAt DateTime?
   playedAt DateTime?
   completedAt DateTime?
@@ -2025,6 +2027,8 @@ model LiveVoiceSendCommand {
   room LiveVoiceRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
   senderId String
   clientId String
+  senderRole String @default("runner")
+  senderStartedAt DateTime?
   messageId String
   peerId String?
   completedMessageIds Json
