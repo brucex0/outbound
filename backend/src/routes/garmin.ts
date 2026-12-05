@@ -11,7 +11,7 @@ export function productionGarmin() {
 const router = new Hono<AppEnv>();
 router.get("/status", async c => {
   const service = productionGarmin();
-  if (!service) return c.json({ available: false, connected: false, activityImportEnabled: false, lastImportedAt: null });
+  if (!service) return c.json({ available: false, connected: false, disconnectPending: false, activityImportEnabled: false, lastImportedAt: null });
   const user = await getAuthenticatedAppUser(c);
   if (!user) return c.json({ error: "Authentication required." }, 401);
   try { return c.json(await service.status(user.id)); }

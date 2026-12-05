@@ -50,6 +50,7 @@ try {
   const linked = await Promise.all([service.callback(q), service.callback(q)]);
   assert.deepEqual(linked.sort(), [false, true]);
   assert.equal((await service.status("one")).connected, true);
+  assert.equal((await service.status("one")).disconnectPending, false);
   assert.equal((await service.status("two")).connected, false);
   assert.equal(await service.callback(await query("two")), false, "provider account cannot transfer users");
   q = await query("one"); now += 601000;
@@ -116,11 +117,16 @@ try {
   service = new GarminProduction(db, { ...config, linkEnabled: false }, request, () => now);
   assert.equal((await service.status("one")).available, false);
   await assert.rejects(() => service.disconnect("one"));
-  assert.equal((await service.status("one")).connected, false);
+  service = new GarminProduction(db, { ...config, linkEnabled: false }, request, () => now);
+  const pendingStatus = await service.status("one");
+  assert.equal(pendingStatus.connected, false);
+  assert.equal(pendingStatus.disconnectPending, true, "revocation retry remains visible after service restart with linking disabled");
+  assert.equal(pendingStatus.activityImportEnabled, false);
   assert.ok((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink);
   await assert.rejects(() => service.start("one"));
   await delivery.process(); assert.equal(await db.activity.count(), 1, "disconnect invalidates pending deliveries");
   failRevocation = false; await service.disconnect("one");
+  assert.equal((await service.status("one")).disconnectPending, false);
   assert.equal((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink, null);
   service = new GarminProduction(db, config, request, () => now);
   await service.callback(await query("one"));

@@ -55,10 +55,10 @@ export class GarminProduction {
   }
   allowed(userId: string) { return garminUserAllowed(this.config, userId); }
   async status(userId: string) {
-    if (!this.allowed(userId)) return { available: false, connected: false, activityImportEnabled: false, lastImportedAt: null };
+    if (!this.allowed(userId)) return { available: false, connected: false, disconnectPending: false, activityImportEnabled: false, lastImportedAt: null };
     const row = await this.db.garminConnection.findUnique({ where: { userId } });
     const permitted = row?.encryptedLink ? this.cipher.open<Link>(row.encryptedLink, `connection:${userId}`).permissions.includes("ACTIVITY_EXPORT") : false;
-    return { available: this.config.linkEnabled !== false, connected: row?.active ?? false, activityImportEnabled: Boolean(row?.active && permitted && this.config.importEnabled), lastImportedAt: row?.lastImportedAt?.toISOString() ?? null };
+    return { available: this.config.linkEnabled !== false, connected: row?.active ?? false, disconnectPending: Boolean(row && !row.active && row.encryptedLink), activityImportEnabled: Boolean(row?.active && permitted && this.config.importEnabled), lastImportedAt: row?.lastImportedAt?.toISOString() ?? null };
   }
   async start(userId: string) {
     if (this.config.linkEnabled === false || !this.allowed(userId)) throw new Error("garmin_unavailable");
