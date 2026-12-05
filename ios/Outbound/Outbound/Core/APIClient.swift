@@ -1212,12 +1212,15 @@ final class APIClient {
     func markLiveVoicePlayed(roomID: String, messageID: String) async throws -> LiveVoiceOKDTO { try await post("/voice/\(roomID)/messages/\(messageID)/played", body: EmptyBody()) }
     func setLiveVoiceLeader(roomID: String, userID: String, enabled: Bool) async throws -> LiveVoiceOKDTO { try await put("/voice/\(roomID)/leaders/\(userID)", body: LiveVoiceLeaderDTO(enabled: enabled)) }
 
+    // Sent only by builds with the current Garmin privacy notice and import UX.
+    private static let garminLinkHeaders = ["X-Plainstride-Garmin-Capability": "ios-summary-import-v1"]
+
     func getGarminStatus() async throws -> GarminConnectionStatus {
-        try await get("/integrations/garmin/status")
+        try await get("/integrations/garmin/status", headers: Self.garminLinkHeaders)
     }
 
     func startGarminAuthorization() async throws -> GarminAuthorizationResponse {
-        try await post("/integrations/garmin/oauth/start", body: EmptyBody())
+        try await post("/integrations/garmin/oauth/start", body: EmptyBody(), headers: Self.garminLinkHeaders)
     }
 
     func disconnectGarmin() async throws -> GarminConnectionStatus {
@@ -1228,12 +1231,14 @@ final class APIClient {
 
     private func get<T: Decodable>(
         _ path: String,
-        queryItems: [URLQueryItem] = []
+        queryItems: [URLQueryItem] = [],
+        headers: [String: String] = [:]
     ) async throws -> T {
         return try await ActivityAccountBoundary.withAccount {
             try ActivityAccountBoundary.validate()
             var req = URLRequest(url: url(for: path, queryItems: queryItems))
             configureLocale(on: &req)
+            for (field, value) in headers { req.setValue(value, forHTTPHeaderField: field) }
             if let token = try await resolvedAuthToken() {
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             }
@@ -1246,13 +1251,15 @@ final class APIClient {
     private func post<T: Decodable, B: Encodable>(
         _ path: String,
         body: B,
-        queryItems: [URLQueryItem] = []
+        queryItems: [URLQueryItem] = [],
+        headers: [String: String] = [:]
     ) async throws -> T {
         return try await ActivityAccountBoundary.withAccount {
             try ActivityAccountBoundary.validate()
             var req = URLRequest(url: url(for: path, queryItems: queryItems))
             req.httpMethod = "POST"
             configureLocale(on: &req)
+            for (field, value) in headers { req.setValue(value, forHTTPHeaderField: field) }
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if let token = try await resolvedAuthToken() {
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
