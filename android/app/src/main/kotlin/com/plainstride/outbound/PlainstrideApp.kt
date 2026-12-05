@@ -1771,11 +1771,10 @@ private fun SignedInApp(
             }
             composable(SAFETY_ROUTE) { entry -> SafetyRoute(connections = integration.connections, accountId = accountId, unitSystem = measurementUnitSystem) }
             composable(TODAY_RUN_TOGETHER_ROUTE) { entry ->
-                SafetyRoute(
+                RunTogetherDirectInviteRoute(
                     accountId = accountId,
-                    unitSystem = measurementUnitSystem,
                     onBack = { navController.popAppDetail(entry) },
-                    groupSetupOnly = true,
+                    preferredEventId = todayGroupEvent?.takeIf { it.kind != "adhoc" && it.id == selectedRecordingEventId }?.id,
                 )
             }
             composable(AppDetailRoutes.Safety) { entry ->

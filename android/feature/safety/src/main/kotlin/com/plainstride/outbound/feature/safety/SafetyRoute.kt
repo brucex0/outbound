@@ -29,7 +29,6 @@ fun SafetyRoute(
     viewModel: SafetySettingsViewModel = hiltViewModel(),
     liveCheerEntrySource: String = "notification",
     onBack: () -> Unit = {},
-    groupSetupOnly: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(viewModel) {
@@ -98,10 +97,9 @@ fun SafetyRoute(
             onJoinGroup = viewModel::joinGroup,
             onLeaveGroup = viewModel::leaveGroup,
             onEndGroupConfirmationOpened = viewModel::trackEndGroupConfirmationOpened,
-            groupSetupOnly = groupSetupOnly,
         )
     }
-    if (groupSetupOnly) SafetyDetailFrame(onBack, settings) else settings()
+    settings()
 }
 
 private fun notificationPermissionState(context: android.content.Context, requested:Boolean=false, rationale:Boolean=false): NotificationPermissionState =
@@ -111,3 +109,37 @@ private fun notificationPermissionState(context: android.content.Context, reques
         if(requested&&!rationale) NotificationPermissionState.PERMANENTLY_DENIED else NotificationPermissionState.DENIED
     }
 private tailrec fun android.content.Context.findActivity():android.app.Activity?=when(this){is android.app.Activity->this;is android.content.ContextWrapper->baseContext.findActivity();else->null}
+
+/** Today hosts directly, without loading Safety contacts or permission controls. */
+@Composable
+fun RunTogetherDirectInviteRoute(
+    accountId: String?,
+    preferredEventId: String? = null,
+    onBack: () -> Unit,
+    viewModel: SafetySettingsViewModel = hiltViewModel(),
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val phase by viewModel.directInvite.collectAsStateWithLifecycle()
+    val joining by viewModel.groupJoining.collectAsStateWithLifecycle()
+    val eventRoom by viewModel.eventRoom.collectAsStateWithLifecycle()
+    val groupRun by viewModel.groupRun.collectAsStateWithLifecycle()
+    val invitation by viewModel.eventInvitation.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) {
+        viewModel.roomErrors.collect { android.widget.Toast.makeText(context, R.string.run_together_error, android.widget.Toast.LENGTH_LONG).show() }
+    }
+    LaunchedEffect(accountId) {
+        if (accountId != null) viewModel.openDirectInvite(context.getString(R.string.run_together_title), preferredEventId)
+    }
+    RunTogetherDirectInviteScreen(
+        phase, eventRoom, groupRun, invitation, joining, onBack,
+        { viewModel.prepareDirectInvite(context.getString(R.string.run_together_title), preferredEventId) },
+        { url ->
+            if (url == viewModel.eventInvitation.value || url == viewModel.groupRun.value?.inviteURL) {
+                viewModel.trackGroupInviteShared()
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
+            }
+        },
+        { (eventRoom?.id ?: groupRun?.activityEventId)?.let(viewModel::shareDirectInviteMap) },
+        viewModel::leaveDirectInvite, viewModel::trackEndGroupConfirmationOpened,
+    )
+}

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import com.plainstride.outbound.core.auth.*
@@ -1298,6 +1299,129 @@ class NavigationInteractionTest {
         context.startActivity(Intent(context,MainActivity::class.java).setData(Uri.parse("plainstride://notification/event?id=fixture-event")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         shown("Warm Event"); back(); shown("Roster")
         ui.onNodeWithContentDescription("Settings").assertExists()
+    }
+
+    private fun directRunFixture(): String {
+        val base = "/v1/social/activity-events/fixture-direct-run"
+        val capabilities = EventCapabilities(canInvite = true, canClose = true, mapJoin = true, directInvite = true)
+        val event = SocialEvent(id = "fixture-direct-run", name = "Fixture Run Together", kind = "adhoc",
+            startsAt = Instant.now().toString(), endsAt = Instant.now().plusSeconds(7200).toString(),
+            joined = true, attendeeCount = 1, createdForAdhocRequest = true, capabilities = capabilities,
+            participants = listOf(SocialEventParticipant(SocialPerson("fixture-self", "Fixture Self"))))
+        responses["/v1/social/activity-events/adhoc"] = PlainstrideJson.encodeToString(event)
+        responses[base] = PlainstrideJson.encodeToString(event)
+        responses["$base/invitations"] = PlainstrideJson.encodeToString(EventInvitation("fixture-invite", "fixture-direct-token"))
+        responses["$base/close"] = "{}"
+        val run = GroupRun("fixture-direct-map", "active", title = event.name, creatorUserId = "fixture-self",
+            currentUserId = "fixture-self", startedAt = event.startsAt, expiresAt = requireNotNull(event.endsAt),
+            activityEventId = event.id, activityEventKind = "adhoc", capabilities = capabilities,
+            participants = listOf(GroupRunParticipant("fixture-direct-person", "fixture-self", "Fixture Self", "active")))
+        responses["/v1/live/group-runs/activity-events/fixture-direct-run"] = PlainstrideJson.encodeToString(run)
+        responses["/v1/live/group-runs/fixture-direct-map"] = PlainstrideJson.encodeToString(run)
+        return base
+    }
+
+    private fun openDirectRunFromToday() {
+        waitForTag("today.action_rail.group")
+        ui.onNodeWithTag("today.action_rail.group").performClick()
+    }
+
+    @Test fun todayRunTogetherPreparesOnceReopensAndClosesWithoutRecreating() {
+        val base = directRunFixture()
+        launch()
+        openDirectRunFromToday()
+        shown("Share invite link")
+        shown(context.getString(com.plainstride.outbound.feature.safety.R.string.run_together_ready))
+        ui.onAllNodesWithText(context.getString(com.plainstride.outbound.feature.safety.R.string.safety_group_invite)).assertCountEquals(0)
+        publicScreenshot("run-together-ready")
+        Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
+        click("Done")
+        openDirectRunFromToday()
+        shown("Share invite link")
+        Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
+        val endRun = hasText("End group run") and !hasAnyAncestor(isDialog())
+        ui.mainClock.autoAdvance = true
+        try {
+            ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex) and
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+                .performScrollToNode(endRun)
+        } finally {
+            ui.mainClock.autoAdvance = false
+        }
+        publicScreenshot("run-together-management")
+        ui.onNode(endRun).performClick()
+        shown("End group run?")
+        publicScreenshot("run-together-end-confirmation")
+        ui.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
+        ui.waitUntil(5_000) {
+            ui.mainClock.advanceTimeBy(250)
+            ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
+        }
+        Assert.assertFalse(requests.contains("$base/close"))
+        ui.onNode(endRun).performClick()
+        shown("End group run?")
+        ui.onNode(hasText("End group run") and hasAnyAncestor(isDialog())).performClick()
+        shown(context.getString(com.plainstride.outbound.feature.safety.R.string.run_together_invite_closed))
+        publicScreenshot("run-together-closed")
+        ui.mainClock.advanceTimeBy(2000)
+        Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
+        Assert.assertEquals(1, requestCounts["$base/close"])
+        back()
+        waitForTag("today.action_rail.group")
+    }
+
+    @Test fun todayRunTogetherFailureRequiresExplicitRetry() {
+        directRunFixture()
+        statuses["/v1/social/activity-events/adhoc"] = 503
+        launch()
+        openDirectRunFromToday()
+        shown("Retry")
+        publicScreenshot("run-together-failure")
+        ui.mainClock.advanceTimeBy(3000)
+        Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
+        statuses.remove("/v1/social/activity-events/adhoc")
+        click("Retry")
+        shown("Share invite link")
+        publicScreenshot("run-together-retry-ready")
+        Assert.assertEquals(2, requestCounts["/v1/social/activity-events/adhoc"])
+    }
+
+    @Test fun todayRunTogetherKeepsScheduledRoomOpenAfterStoppingSharing() {
+        val eventId = "fixture-scheduled-run"
+        val now = Instant.now()
+        val capabilities = EventCapabilities(mapJoin = true)
+        val event = SocialEvent(id = eventId, name = "Fixture Scheduled Run", status = "active",
+            startsAt = now.toString(), endsAt = now.plusSeconds(3600).toString(), joined = true,
+            attendeeCount = 1, capabilities = capabilities,
+            participants = listOf(SocialEventParticipant(SocialPerson("fixture-self", "Fixture Self"))))
+        responses["/v1/social/home"] = PlainstrideJson.encodeToString(home.copy(upcomingRuns = listOf(event)))
+        responses["/v1/social/activity-events/$eventId"] = PlainstrideJson.encodeToString(event)
+        context.getSharedPreferences("group_recording_fixture-self", 0).edit()
+            .putString("selected_event", eventId).putBoolean("share_default_applied_$eventId", true).commit()
+
+        val run = GroupRun("fixture-scheduled-map", "active", title = event.name, creatorUserId = "fixture-self",
+            currentUserId = "fixture-self", startedAt = event.startsAt, expiresAt = requireNotNull(event.endsAt),
+            activityEventId = eventId, activityEventKind = "scheduled", capabilities = capabilities,
+            participants = listOf(GroupRunParticipant("fixture-scheduled-person", "fixture-self", "Fixture Self", "active")))
+        val join = "/v1/live/group-runs/activity-events/$eventId"
+        val transport = "/v1/live/group-runs/${run.id}"
+        val leave = "$transport/participants/me/leave"
+        responses[join] = PlainstrideJson.encodeToString(run)
+        responses[transport] = PlainstrideJson.encodeToString(run)
+        responses[leave] = PlainstrideJson.encodeToString(run.copy(participants = run.participants.map { it.copy(status = "left") }))
+
+        launch()
+        shown(event.name)
+        openDirectRunFromToday()
+        shown("Runners with you")
+        Assert.assertFalse(requests.contains(join))
+        click("Share live location")
+        click("Stop sharing")
+        shown("Share live location")
+        shown(event.name)
+        Assert.assertEquals(1, requestCounts[join])
+        Assert.assertEquals(1, requestCounts[leave])
+        Assert.assertFalse(requests.contains("/v1/social/activity-events/adhoc"))
     }
 
     @Test fun groupRunLeaveUsesTheViewedIdAndReturnsToCaller() {

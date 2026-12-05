@@ -9,10 +9,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import com.plainstride.outbound.feature.social.SocialPerson
+import com.plainstride.outbound.feature.social.isRoomOpen
 import com.google.gson.JsonElement
 import org.json.JSONObject
 import java.time.Instant
@@ -105,6 +107,64 @@ import java.time.Instant
   return result.isSuccess
  }
  fun trackGroupInviteShared() { analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent("group_run_invite_shared",mapOf(com.plainstride.outbound.core.analytics.AnalyticsProperty.ParticipantCountBucket to when(liveShare.group.value?.participants?.size?:0){0->"0";1->"1";in 2..3->"2_3";in 4..7->"4_7";else->"8_plus"}))) }
+ // This ViewModel belongs to the navigation entry, so recomposition and account
+ // metadata hydration cannot repeat the explicit hosting action in one opening.
+ private val mutableDirectInvite=MutableStateFlow(DirectInvitePhase.Preparing)
+ val directInvite=mutableDirectInvite.asStateFlow()
+ private var directInviteOpened=false
+ private var directInviteJob:Job?=null
+ fun openDirectInvite(title:String,preferredEventId:String?=null) {
+  if(directInviteOpened)return
+  directInviteOpened=true
+  analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent("feature_exposed",mapOf(
+   com.plainstride.outbound.core.analytics.AnalyticsProperty.Feature to "run_together_direct_invite",
+   com.plainstride.outbound.core.analytics.AnalyticsProperty.Result to "opened",
+  )))
+  prepareDirectInvite(title,preferredEventId)
+ }
+ fun prepareDirectInvite(title:String,preferredEventId:String?=null) {
+  if(directInviteJob?.isActive==true || mutableDirectInvite.value==DirectInvitePhase.Closed)return
+  mutableDirectInvite.value=DirectInvitePhase.Preparing
+  directInviteJob=viewModelScope.launch {
+   // Another explicit opt-in owns any in-flight join; reuse its settled state.
+   liveShare.groupJoining.first { !it }
+   val result=liveShare.prepareDirectInvite(title,preferredEventId)
+   result.onFailure {
+    Log.w(REALTIME_TAG,"direct_invite_prepare failed type=${it.javaClass.simpleName} status=${(it as? SafetyRequestException)?.status}")
+    // A no-room failure already has a persistent explanation and Retry. Toast
+    // only when an existing invitation makes the preparation failure invisible.
+    val room=liveShare.eventRoom.value
+    if(room?.isRoomOpen==true && (liveShare.eventInvitation.value!=null || liveShare.group.value?.takeIf { it.activityEventId==room.id }?.inviteURL!=null))mutableRoomErrors.tryEmit(Unit)
+   }
+   mutableDirectInvite.value=if(result.isSuccess)DirectInvitePhase.Ready else DirectInvitePhase.Failed
+  }
+ }
+ fun leaveDirectInvite(expectedEventId:String) {
+  if(directInviteJob?.isActive==true || liveShare.groupJoining.value || mutableDirectInvite.value in setOf(DirectInvitePhase.Preparing,DirectInvitePhase.Stopping,DirectInvitePhase.Closed))return
+  val event=liveShare.eventRoom.value
+  val run=liveShare.group.value?.takeIf { event==null || it.activityEventId==event.id }
+  if((event?.id?:run?.activityEventId)!=expectedEventId)return
+  val capabilities=event?.capabilities?:run?.capabilities?:return
+  val direct=capabilities.directInvite
+  mutableDirectInvite.value=DirectInvitePhase.Stopping
+  directInviteJob=viewModelScope.launch {
+   val result=if(capabilities.canClose&&direct)liveShare.closeEventRoom()
+    else if(direct)liveShare.leaveEventRoom()
+    else liveShare.leaveGroupRun(false)
+   result.onFailure {
+    Log.w(REALTIME_TAG,"direct_invite_leave_close failed type=${it.javaClass.simpleName} status=${(it as? SafetyRequestException)?.status}")
+    mutableRoomErrors.tryEmit(Unit)
+   }
+   mutableDirectInvite.value=if(result.isSuccess&&direct)DirectInvitePhase.Closed else DirectInvitePhase.Ready
+  }
+ }
+ fun shareDirectInviteMap(expectedEventId:String) {
+  if(directInviteJob?.isActive==true || liveShare.groupJoining.value || mutableDirectInvite.value in setOf(DirectInvitePhase.Preparing,DirectInvitePhase.Stopping,DirectInvitePhase.Closed))return
+  val event=liveShare.eventRoom.value
+  val run=liveShare.group.value?.takeIf { event==null || it.activityEventId==event.id }
+  if((event?.id?:run?.activityEventId)!=expectedEventId || event?.isRoomOpen==false || (event?.capabilities?:run?.capabilities)?.mapJoin!=true)return
+  joinActivityGroupRun(expectedEventId)
+ }
  fun createGroup(title:String)=viewModelScope.launch{liveShare.createAdhocEvent(title).onFailure{Log.w(REALTIME_TAG,"adhoc_event_create failed type=${it.javaClass.simpleName}");mutableRoomErrors.tryEmit(Unit)}}
  fun joinGroup(invite:String)=viewModelScope.launch{liveShare.acceptEventInvite(invite).onFailure{Log.w(REALTIME_TAG,"event_invite_accept failed type=${it.javaClass.simpleName}");mutableRoomErrors.tryEmit(Unit)}}
  fun openGroup(id:String)=viewModelScope.launch{
@@ -280,3 +340,6 @@ import java.time.Instant
 
  private companion object { const val FOLLOWER_REFRESH_INTERVAL_MS=5_000L;const val MAX_FOLLOWER_ROUTE_POINTS=3_000;const val REALTIME_TAG="PlainstrideRealtime" }
 }
+
+/** Per-opening presentation only; room data remains owned by LiveShareCoordinator. */
+enum class DirectInvitePhase { Preparing, Ready, Failed, Stopping, Closed }

@@ -236,20 +236,56 @@ class LiveShareCoordinator @Inject constructor(
  suspend fun unregisterToken(token:String)=authenticated{apiCall{api.unregister(it,token)}}.map{Unit}
  suspend fun inbox()=authenticated{apiCall{api.inbox(it)}}
  suspend fun markInboxRead()=authenticated{apiCall{api.readAll(it)}}.map{Unit}
+ /** Reopen canonical room context before making the explicit Today hosting request.
+  * Saved participation is restored synchronously by activateAccount; metadata may
+  * still be hydrating. Never replace that scheduled/ad-hoc room with a new one.
+  */
+ suspend fun prepareDirectInvite(title:String,preferredEventId:String?=null):Result<com.plainstride.outbound.feature.social.SocialEvent> {
+  val room=mutableEventRoom.value?.takeIf { it.isRoomOpen }
+  val run=mutableGroup.value?.takeIf { it.eventClosedAt==null && it.capabilities.mapJoin && it.status=="active" }
+  if(room==null && run==null && preferredEventId==null)return createAdhocEvent(title)
+  if(room!=null && (!room.capabilities.canInvite || mutableEventInvitation.value!=null || run?.inviteURL!=null))return Result.success(room)
+  val eventId=room?.id?:run?.activityEventId?:requireNotNull(preferredEventId)
+  val revision=groupConsentRevision.get()
+  val event=room?:events.detail(eventId).getOrElse { return Result.failure(it) }
+  currentCoroutineContext().ensureActive()
+  if(groupConsentRevision.get()!=revision)return Result.failure(IllegalStateException("room_superseded"))
+  if(room==null && run==null)mutableEventRoom.value=event
+  applyEventMetadata(event)
+  ensureRoomMetadataPolling(event.id)
+  if(!event.isRoomOpen)return Result.success(event)
+  if(event.capabilities.canInvite) {
+   val url=events.invitation(event.id).getOrElse { return Result.failure(it) }
+   currentCoroutineContext().ensureActive()
+   if(groupConsentRevision.get()!=revision || mutableEventRoom.value?.id!=event.id || mutableEventRoom.value?.isRoomOpen!=true)
+    return Result.failure(IllegalStateException("room_superseded"))
+   mutableEventInvitation.value=url
+  }
+  return Result.success(event)
+ }
  suspend fun createAdhocEvent(title:String,activityType:String="running"):Result<com.plainstride.outbound.feature.social.SocialEvent> = eventActionLock.withLock {
   if(mutableGroup.value?.let(::isGroupSharingActive)==true) return@withLock Result.failure(IllegalStateException("another_group_active"))
+  val account=activeAccountId
+  val revision=groupConsentRevision.get()
   analytics.record(AnalyticsEvent("group_run_create_attempted"))
   val event=events.ensure(title,activityType).getOrElse { return@withLock Result.failure(it) }
+  currentCoroutineContext().ensureActive()
+  if(account!=activeAccountId || groupConsentRevision.get()!=revision)return@withLock Result.failure(IllegalStateException("room_superseded"))
   val url=events.invitation(event.id).getOrElse { return@withLock Result.failure(it) }
-  if(event.createdForAdhocRequest==true) {
-   joinActivityGroupRun(event.id).getOrElse { return@withLock Result.failure(it) }
-   analytics.record(AnalyticsEvent("group_run_created",mapOf(AnalyticsProperty.ParticipantCountBucket to "1")))
-  }
+  currentCoroutineContext().ensureActive()
+  if(account!=activeAccountId || groupConsentRevision.get()!=revision)return@withLock Result.failure(IllegalStateException("room_superseded"))
   if(mutableGroup.value?.activityEventId!=event.id)clearGroup()
   mutableEventRoom.value=event
   mutableEventInvitation.value=url
   ensureRoomMetadataPolling(event.id)
   mutableGroup.value?.takeIf { it.activityEventId==event.id }?.let { saveGroup(it.copy(inviteURL=url)) }
+  if(event.createdForAdhocRequest==true) {
+   // Keep a valid invitation visible even if transport opt-in fails. Membership
+   // and invitation availability do not imply successful location consent.
+   joinActivityGroupRun(event.id).getOrElse { return@withLock Result.failure(it) }
+   mutableGroup.value?.takeIf { it.activityEventId==event.id }?.let { saveGroup(it.copy(inviteURL=url)) }
+   analytics.record(AnalyticsEvent("group_run_created",mapOf(AnalyticsProperty.ParticipantCountBucket to "1")))
+  }
   if(event.joined&&event.currentUserOutcome==null)rememberEventSelection(event)
   Result.success(event)
  }
