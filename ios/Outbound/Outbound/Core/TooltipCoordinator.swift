@@ -106,11 +106,24 @@ final class TooltipCoordinator: ObservableObject {
     private let defaults: UserDefaults
     private var candidates: [String: AppTooltip] = [:]
     private var selectionTask: Task<Void, Never>?
+    private var discoverySuspensionOwners: Set<UUID> = []
     private let dailyPresentationLimit = 1
 
     init(analyticsManager: AnalyticsManager, defaults: UserDefaults = .standard) {
         self.analyticsManager = analyticsManager
         self.defaults = defaults
+    }
+
+    /// Explicit consent takes priority over optional discovery popovers. A
+    /// suspension does not mark a tip dismissed or change its learned state.
+    func setDiscoveryPresentationSuspended(_ suspended: Bool, owner: UUID) {
+        if suspended {
+            discoverySuspensionOwners.insert(owner)
+            if presentedTooltip?.budget == .discovery { presentedTooltip = nil }
+        } else {
+            discoverySuspensionOwners.remove(owner)
+            scheduleSelection()
+        }
     }
 
     func request(_ tooltip: AppTooltip) {
@@ -147,7 +160,8 @@ final class TooltipCoordinator: ObservableObject {
     private func presentNextIfPossible() {
         guard presentedTooltip == nil else { return }
         let eligibleCandidates = candidates.values.filter {
-            isEligible($0) && ($0.budget == .contextual || presentationsToday < dailyPresentationLimit)
+            isEligible($0) && ($0.budget == .contextual
+                || (discoverySuspensionOwners.isEmpty && presentationsToday < dailyPresentationLimit))
         }
         guard let next = eligibleCandidates
                 .sorted(by: tooltipOrder)

@@ -21,6 +21,7 @@ import Foundation
     }
     static let shared = ForegroundLocationSource()
     @Published private(set) var latestLocation: CLLocation?
+    @Published private(set) var isAuthorizationRequestInFlight = false
     private let manager: CLLocationManager
     private struct Request {
         let policy: Policy
@@ -44,6 +45,10 @@ import Foundation
         return latestLocation
     }
     func refreshAuthorization() {
+        if manager.authorizationStatus != .notDetermined, isAuthorizationRequestInFlight {
+            isAuthorizationRequestInFlight = false
+            ActivityDiagnosticLog.notice(.lifecycle, "foreground_location_authorization_settled")
+        }
         guard !authorized else { return }
         latestLocation = nil
         if manager.authorizationStatus != .notDetermined {
@@ -79,10 +84,19 @@ import Foundation
         }
     }
     func cancel(id: UUID) { finish(id, .failure(CancellationError())) }
+    /// One owner tracks an actual system request, including recording wrappers.
+    /// Reading this state never requests permission.
+    func requestAuthorizationIfNeeded() {
+        guard manager.authorizationStatus == .notDetermined, !isAuthorizationRequestInFlight else { return }
+        isAuthorizationRequestInFlight = true
+        ActivityDiagnosticLog.notice(.lifecycle, "foreground_location_authorization_requested")
+        manager.requestWhenInUseAuthorization()
+    }
+
     private func authorizeAndRequest() {
         guard !requests.isEmpty else { return }
         switch manager.authorizationStatus {
-        case .notDetermined: manager.requestWhenInUseAuthorization()
+        case .notDetermined: requestAuthorizationIfNeeded()
         case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
         default: refreshAuthorization()
         }

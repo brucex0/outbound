@@ -59,7 +59,9 @@ final class GroupRecoveryFixture: @unchecked Sendable {
             self.lock.unlock()
             let payload: [String: Any]
             let status: Int
-            if path == "/social/activity-events/ui-recovery-event" {
+            if path == "/social/invitations/token/ui-review-token" {
+                payload = ["kind": "adhoc"]; status = 200
+            } else if path == "/social/activity-events/ui-recovery-event" {
                 payload = Self.event(); status = 200
             } else if path.hasPrefix("/live/group-runs/") {
                 payload = Self.group(); status = 200

@@ -53,6 +53,7 @@ struct OutboundApp: App {
     @State private var startupBeganAt = Date()
     @State private var hasTrackedInitialStartup = false
     @State private var isConsumingPendingInvite = false
+    @State private var invitationAccountRevision = 0
 
     init() {
 #if DEBUG && targetEnvironment(simulator)
@@ -71,6 +72,11 @@ struct OutboundApp: App {
             }
             ActiveSessionJournal.clear(reason: .discarded)
             _ = ActiveSessionPhotoJournal.clear()
+        }
+        if ProcessInfo.processInfo.arguments.contains("-OutboundUITestSeedData"),
+           let index = ProcessInfo.processInfo.arguments.firstIndex(of: "-OutboundUITestInvitationURL"),
+           ProcessInfo.processInfo.arguments.indices.contains(index + 1) {
+            UserDefaults.standard.set(ProcessInfo.processInfo.arguments[index + 1], forKey: "pending_plainstride_invite_v1")
         }
         WatchWorkoutFlowUITestControls.resetRecordingIfRequested()
 #endif
@@ -101,6 +107,17 @@ struct OutboundApp: App {
                     await analyticsManager.setUserId(userId: authStore.user?.id)
                     subscriptionStore.activate(userID: authStore.user?.id)
                 }
+                .onChange(of: invitationAccountKey) { previous, _ in
+                    invitationAccountRevision += 1
+                    guard previous != nil else { return }
+                    // A link received before sign-in belongs to the initial authenticated
+                    // opening. Once classified for an account, it must not cross accounts.
+                    liveGroupStore.invalidateAutomaticInvitations()
+                    if let raw = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
+                       let url = URL(string: raw), PlainstrideLinks.activityEventToken(from: url) != nil {
+                        UserDefaults.standard.removeObject(forKey: "pending_plainstride_invite_v1")
+                    }
+                }
                 .onChange(of: authStore.user?.id, initial: true) { _, userID in
                     activityFlowStore.activateAccountIfNeeded()
                     togetherStore.activate(userID: userID)
@@ -126,6 +143,10 @@ struct OutboundApp: App {
                     }
                 }
         }
+    }
+
+    private var invitationAccountKey: String? {
+        authStore.isAuthenticated ? (authStore.user?.id ?? authStore.localSessionLabel ?? "local") : nil
     }
 
     private var effectiveColorScheme: ColorScheme? {
@@ -283,6 +304,7 @@ struct OutboundApp: App {
                         appNavigationStore.closeAllSharedDestinations()
                         appNavigationStore.open(AssistantNavigationTarget(destination: .today))
                     }
+                    .id(invitationAccountKey)
                 }
             }
             .environmentObject(safetyContactStore)
@@ -297,6 +319,13 @@ struct OutboundApp: App {
             .environmentObject(workoutNotificationScheduler)
             .environmentObject(communityRouteStore)
             .environmentObject(subscriptionStore)
+            .task {
+                // Invitation consent must not wait for unrelated startup refreshes.
+                if let raw = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
+                   let url = URL(string: raw), PlainstrideLinks.activityEventToken(from: url) != nil {
+                    await consumePendingInviteIfPossible()
+                }
+            }
             .task {
                 await consumePendingConnectionLinkIfPossible()
                 if let userID = authStore.user?.id {
@@ -584,15 +613,27 @@ struct OutboundApp: App {
               let rawURL = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
               let url = URL(string: rawURL) else { return }
         isConsumingPendingInvite = true
-        defer { isConsumingPendingInvite = false }
+        let accountKey = invitationAccountKey
+        let accountRevision = invitationAccountRevision
+        defer {
+            isConsumingPendingInvite = false
+            if let next = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"), next != rawURL {
+                Task { await consumePendingInviteIfPossible() }
+            }
+        }
         if let token = PlainstrideLinks.groupInviteToken(from: url) {
             guard await groupStore.consumeInvite(token: token) else { return }
         } else if let token = PlainstrideLinks.activityEventToken(from: url) {
             do {
                 let context = try await APIClient.shared.activityEventInvitationContext(token: token)
+                guard !Task.isCancelled, invitationAccountKey == accountKey,
+                      invitationAccountRevision == accountRevision, accountKey != nil else { return }
                 if context.kind == "adhoc" {
-                    // Opening/scanning only queues explicit consent.
-                    liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: token)
+                    // Present explicit consent at the authenticated app root. Duplicate
+                    // link deliveries cannot replace a review already in progress.
+                    if liveGroupStore.pendingInvitation?.invite != token, liveGroupStore.invitationUnderReview?.invite != token {
+                        liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: token, automaticallyReview: true)
+                    }
                 } else {
                     guard await togetherStore.acceptActivityEventInvitation(token: token) else { return }
                 }
@@ -620,7 +661,9 @@ struct OutboundApp: App {
         } else {
             return
         }
-        UserDefaults.standard.removeObject(forKey: "pending_plainstride_invite_v1")
+        if UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1") == rawURL {
+            UserDefaults.standard.removeObject(forKey: "pending_plainstride_invite_v1")
+        }
     }
 }
 

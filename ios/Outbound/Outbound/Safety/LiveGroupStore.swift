@@ -6,6 +6,7 @@ import Ably
 struct LiveGroupInvitation: Identifiable {
     let id = UUID()
     let invite: String
+    var automaticallyReview = false
 }
 
 struct LiveGroupSession: Identifiable, Hashable {
@@ -135,6 +136,8 @@ struct LiveGroupStartPresentation: Identifiable, Hashable {
 @MainActor
 final class LiveGroupStore: ObservableObject {
     @Published var pendingInvitation: LiveGroupInvitation?
+    // Presentation marker prevents duplicate link deliveries replacing a newer queued invite.
+    @Published var invitationUnderReview: LiveGroupInvitation?
     @Published private(set) var currentEvent: ActivityEventDetailDTO?
     @Published private(set) var currentInvitationURL: URL?
     @Published private(set) var roomClosed = false
@@ -190,6 +193,11 @@ final class LiveGroupStore: ObservableObject {
 
     var displayTitle: String {
         currentEvent?.title ?? activeSession?.displayTitle ?? String(localized: "record.group.title", defaultValue: "Group run")
+    }
+
+    func invalidateAutomaticInvitations() {
+        if pendingInvitation?.automaticallyReview == true { pendingInvitation = nil }
+        if invitationUnderReview?.automaticallyReview == true { invitationUnderReview = nil }
     }
 
     func consumePendingInvitation(id: UUID) {

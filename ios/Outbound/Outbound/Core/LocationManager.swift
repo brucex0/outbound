@@ -212,7 +212,7 @@ final class LocationManager: NSObject, ObservableObject {
     }
 
     func requestPermission() {
-        manager.requestWhenInUseAuthorization()
+        ForegroundLocationSource.shared.requestAuthorizationIfNeeded()
     }
 
     @discardableResult
@@ -255,6 +255,7 @@ final class LocationManager: NSObject, ObservableObject {
     func requestCurrentLocation() {
         guard !isIndoorTracking || !wantsTracking else { return }
         if let foregroundSource, !wantsTracking, !wantsPreparation {
+            foregroundSource.requestAuthorizationIfNeeded()
             foregroundTask?.cancel()
             foregroundTask = Task { [weak self] in
                 do {

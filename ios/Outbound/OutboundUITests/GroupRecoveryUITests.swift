@@ -2,6 +2,35 @@ import XCTest
 
 final class GroupRecoveryUITests: XCTestCase {
     @MainActor
+    func testColdRunInvitationPresentsConsentWithoutReviewPillAndDismissesOnce() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture()
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundUITestInvitationURL", "https://plainstride.ai/invite/activity/ui-review-token"
+        ])
+        let join = app.buttons["Join and share live map"]
+        XCTAssertTrue(join.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.buttons["Review run invitation"].exists)
+        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-review-token/accept"), 0)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "run-invitation-review"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["Not Now"].tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: join)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
+        XCTAssertFalse(join.exists)
+        XCTAssertFalse(app.buttons["Review run invitation"].exists)
+        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-review-token/accept"), 0)
+    }
+
+    @MainActor
     func testSingleGroupRecordingSurvivesSceneReentryAndRestarts() throws {
         continueAfterFailure = false
         let fixture = try GroupRecoveryFixture()

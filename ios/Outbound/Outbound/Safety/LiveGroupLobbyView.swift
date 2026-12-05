@@ -309,22 +309,27 @@ struct LiveGroupToast: View {
     }
 }
 
-/// Incoming links are queued, never presented automatically over setup/editors.
-/// Explicit Review uses the existing stable presenter above any current surface,
-/// retaining that surface's edits and a fixed invitation for this opening.
+/// The authenticated app root presents queued invitations directly, preserving
+/// the current surface beneath consent. Dismissal never immediately reopens it.
 struct LiveGroupInvitationInboxView: View {
     @ObservedObject var store: LiveGroupStore
     let onJoined: () -> Void
     @Environment(\.analyticsManager) private var analyticsManager
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
+    @ObservedObject private var foregroundLocation = ForegroundLocationSource.shared
+    @State private var tooltipSuspensionOwner = UUID()
     @State private var presenter = StableSheetPresenter()
     @State private var presentedInvitationID: UUID?
+    @State private var reviewedInvitationID: UUID?
+    @State private var isActive = true
+    @State private var isPresentingAutomaticInvitation = false
 
     var body: some View {
         VStack {
-            if let invitation = store.pendingInvitation, presentedInvitationID == nil {
-                Button {
-                    review(invitation)
-                } label: {
+            // Manually deferred setup invitations retain their existing Review action.
+            if let invitation = store.pendingInvitation, !invitation.automaticallyReview, presentedInvitationID == nil {
+                Button { review(invitation) } label: {
                     Label(String(localized: "run_together.review_queued", defaultValue: "Review run invitation"), systemImage: "person.2.fill")
                         .outboundTextStyle(.compactButton)
                         .padding(.horizontal, OutboundSpacing.standard)
@@ -338,16 +343,71 @@ struct LiveGroupInvitationInboxView: View {
                 .padding(.top, OutboundSpacing.compact)
             }
         }
-        .background {
-            StableSheetPresentationHost(presenter: presenter).frame(width: 0, height: 0)
-        }
+            .background {
+                StableSheetPresentationHost(presenter: presenter, onReady: reviewPendingInvitation)
+                    .frame(width: 0, height: 0)
+            }
+            .onAppear {
+                isActive = true
+                updateDiscoverySuspension()
+                reviewPendingInvitation()
+            }
+            .onDisappear {
+                isActive = false
+                // Covering the root with consent/system permission is not a
+                // decline. Account invalidation explicitly dismisses below.
+                if !isPresentingAutomaticInvitation {
+                    tooltipCoordinator.setDiscoveryPresentationSuspended(false, owner: tooltipSuspensionOwner)
+                }
+            }
+            .task(id: store.pendingInvitation?.id) {
+                updateDiscoverySuspension()
+                reviewPendingInvitation()
+            }
+            .onReceive(store.$invitationUnderReview) { invitation in
+                if invitation == nil, isPresentingAutomaticInvitation {
+                    presenter.dismiss()
+                }
+            }
+            .onChange(of: foregroundLocation.isAuthorizationRequestInFlight) { _, inFlight in
+                if !inFlight { reviewPendingInvitation() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { reviewPendingInvitation() }
+            }
+    }
+
+    private func updateDiscoverySuspension() {
+        tooltipCoordinator.setDiscoveryPresentationSuspended(
+            store.pendingInvitation?.automaticallyReview == true || isPresentingAutomaticInvitation,
+            owner: tooltipSuspensionOwner
+        )
+    }
+
+    private func reviewPendingInvitation() {
+        guard isActive, scenePhase == .active, !foregroundLocation.isAuthorizationRequestInFlight, let invitation = store.pendingInvitation, invitation.automaticallyReview,
+              invitation.id != reviewedInvitationID, presentedInvitationID == nil else { return }
+        review(invitation)
     }
 
     private func review(_ invitation: LiveGroupInvitation) {
-        guard presentedInvitationID == nil else { return }
+        guard isActive, presentedInvitationID == nil else { return }
         presentedInvitationID = invitation.id
-        let presented = presenter.present(diagnosticName: "run_invitation_review", onDismiss: {
+        isPresentingAutomaticInvitation = invitation.automaticallyReview
+        store.invitationUnderReview = invitation
+        updateDiscoverySuspension()
+        let presented = presenter.present(diagnosticName: "run_invitation_review", onPresented: {
+            ActivityDiagnosticLog.notice(.lifecycle, "run_invitation_review_presented")
+            Task { await analyticsManager?.track(.init(.featureExposed, properties: [
+                .feature: .string("run_together_invitation_review"), .result: .string("opened")
+            ])) }
+        }, whenReady: reviewPendingInvitation, onDismiss: {
+            if invitation.automaticallyReview { store.consumePendingInvitation(id: invitation.id) }
+            if store.invitationUnderReview?.id == invitation.id { store.invitationUnderReview = nil }
+            isPresentingAutomaticInvitation = false
             presentedInvitationID = nil
+            updateDiscoverySuspension()
+            reviewPendingInvitation()
         }) { dismiss in
             LiveGroupInvitationReviewView(store: store, invitation: invitation, dismiss: dismiss) {
                 onJoined()
@@ -355,12 +415,12 @@ struct LiveGroupInvitationInboxView: View {
             .environment(\.analyticsManager, analyticsManager)
         }
         guard presented else {
+            if store.invitationUnderReview?.id == invitation.id { store.invitationUnderReview = nil }
+            isPresentingAutomaticInvitation = false
             presentedInvitationID = nil
             return
         }
-        Task { await analyticsManager?.track(.init(.featureExposed, properties: [
-            .feature: .string("run_together_invitation_review"), .result: .string("opened")
-        ])) }
+        reviewedInvitationID = invitation.id
     }
 }
 
@@ -385,7 +445,7 @@ private struct LiveGroupInvitationReviewView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "common.not_now", defaultValue: "Not now")) {
-                        // Keep the invitation queued so review can be resumed.
+                        // Manual setup invitations remain queued; incoming links can be reopened.
                         dismiss()
                     }
                     .disabled(isSubmitting || store.isJoining)

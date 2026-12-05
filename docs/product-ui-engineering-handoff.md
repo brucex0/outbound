@@ -347,3 +347,9 @@ Recommended events:
 - Outcome: Android's shared activity repository decides whether recent coverage needs a read. Reuse successful complete 30-day coverage for 60 seconds, including empty results; share overlapping reads by account/credential generation. UI continues requesting candidates and reporting picker analytics per open.
 - Preserve Room-first projection, policy/association/mutation filters, read-only lookup, immediate accepted-link exclusion, warm failure presentation and account fencing. Failed/cancelled reads never establish freshness; an accepted link invalidates coverage even during a read.
 - Verification: build navigation fixture APKs; focused repository instrumentation uses an injected clock and credential context to check expiry, empty reuse, coalescing, cancellation, failure/retry and invalidation without a minute-long sleep. Root owns emulator evidence and independent review.
+
+## External run invitation cold launch — 2026-12-04
+
+- Outcome: an external activity QR opens existing group-run consent immediately after authentication; joining remains explicit and automatic links have no intermediate Review pill.
+- Cold-start correction: the shared foreground source owns actual in-flight system location authorization, including recording wrappers. Root consent waits for that request to settle without requesting permission itself, temporarily suspends discovery popovers, and never treats root disappearance as decline. Preserve manual deferred invites, account invalidation, duplicate-link fencing, and navigation underneath consent.
+- Verification: root coordinates the existing named cold-invitation UI test on a fresh isolated simulator, permission interaction, warm dismissal/reentry and screenshot inspection; compile, device installation and independent UX review remain separately reported. No full suite.

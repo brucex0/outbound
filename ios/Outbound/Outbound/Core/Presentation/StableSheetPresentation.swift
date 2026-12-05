@@ -41,7 +41,7 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
     }
 
     @discardableResult
-    func present<Content: View>(diagnosticName: String, fullScreen: Bool = false, onPresented: @escaping () -> Void = {}, onDismiss: @escaping () -> Void = {},
+    func present<Content: View>(diagnosticName: String, fullScreen: Bool = false, onPresented: @escaping () -> Void = {}, whenReady: (() -> Void)? = nil, onDismiss: @escaping () -> Void = {},
                                content: (StableSheetDismissal) -> Content) -> Bool {
         guard controller == nil else { return false }
         guard let root = anchor?.viewIfLoaded?.window?.rootViewController, let appearance, let values = latestAppearanceValues else {
@@ -50,6 +50,13 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
         }
         var presenting = root
         while let presented = presenting.presentedViewController { presenting = presented }
+        if let whenReady, presenting.isBeingDismissed || presenting.isBeingPresented {
+            presenting.transitionCoordinator?.animate(alongsideTransition: nil) { _ in
+                // Only opted-in incoming invitations retry after a transition.
+                Task { @MainActor in whenReady() }
+            }
+            return false
+        }
         guard !presenting.isBeingDismissed else {
             ActivityDiagnosticLog.error(.lifecycle, "\(diagnosticName)_present_failed reason=presenter_dismissing")
             return false
@@ -186,14 +193,31 @@ private struct StableSheetContent<Content: View>: View {
 /// Place once at the durable scene/flow owner, never in a ViewThatFits candidate.
 struct StableSheetPresentationHost: UIViewControllerRepresentable {
     let presenter: StableSheetPresenter
+    var onReady: () -> Void = {}
     func makeUIViewController(context: Context) -> UIViewController {
-        let controller = UIViewController()
+        let controller = StableSheetAnchorController()
+        controller.onReady = onReady
         controller.view.isUserInteractionEnabled = false
         controller.view.accessibilityElementsHidden = true
         presenter.attach(to: controller, values: .init(context.environment))
         return controller
     }
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        (uiViewController as? StableSheetAnchorController)?.onReady = onReady
         presenter.attach(to: uiViewController, values: .init(context.environment))
+        if uiViewController.viewIfLoaded?.window != nil {
+            // A zero-sized background anchor can already be attached before the
+            // invitation view starts observing. Reconcile on that actual update.
+            Task { @MainActor in onReady() }
+        }
+    }
+}
+
+/// The anchor has a window only after containment appears on cold launch.
+private final class StableSheetAnchorController: UIViewController {
+    var onReady: (() -> Void)?
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        onReady?()
     }
 }
