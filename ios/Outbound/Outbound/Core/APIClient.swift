@@ -138,7 +138,7 @@ final class APIClient {
         #if DEBUG
         if DebugActivityRepositoryTransport.enabled { return .init(activities: [], hasMore: false, nextCursor: nil) }
         #endif
-        return try await post("/activities/cached-changes", body: CachedActivityVersions(records: records))
+        return try await post("/activities/cached-changes", body: CachedActivityVersions(records: records), headers: Self.garminLinkHeaders)
     }
 
     func fetchActivities(offset: Int = 0, cursor: String? = nil, ids: [String]? = nil, includeRoute: Bool = true, limit: Int = 20) async throws -> ActivitySyncListResponse {
@@ -154,7 +154,7 @@ final class APIClient {
             URLQueryItem(name: "cursor", value: cursor),
             URLQueryItem(name: "ids", value: ids?.joined(separator: ",")),
             URLQueryItem(name: "includeRoute", value: ids == nil || !includeRoute ? "false" : "true")
-        ].filter { $0.value != nil })
+        ].filter { $0.value != nil }, headers: Self.garminLinkHeaders)
     }
 
     func deleteActivity(id: String) async throws -> ActivityDeleteResponse {
@@ -1212,7 +1212,7 @@ final class APIClient {
     func markLiveVoicePlayed(roomID: String, messageID: String) async throws -> LiveVoiceOKDTO { try await post("/voice/\(roomID)/messages/\(messageID)/played", body: EmptyBody()) }
     func setLiveVoiceLeader(roomID: String, userID: String, enabled: Bool) async throws -> LiveVoiceOKDTO { try await put("/voice/\(roomID)/leaders/\(userID)", body: LiveVoiceLeaderDTO(enabled: enabled)) }
 
-    // Sent only by builds with the current Garmin privacy notice and import UX.
+    // Sent by builds with the current Garmin privacy notice, import UX and safe history decoding.
     private static let garminLinkHeaders = ["X-Plainstride-Garmin-Capability": "ios-summary-import-v1"]
 
     func getGarminStatus() async throws -> GarminConnectionStatus {
