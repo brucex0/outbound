@@ -1358,7 +1358,9 @@ class NavigationInteractionTest {
                 .setData(Uri.parse("https://plainstride.ai/invite/activity/fixture-direct-token"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         )
-        click("Review run invitation")
+        shown("Join and share live map")
+        ui.onNodeWithText("Review run invitation").assertDoesNotExist()
+        publicScreenshot("run-invitation-review")
         Assert.assertFalse(requests.contains(accept))
         Assert.assertFalse(requests.contains(join))
 
@@ -1370,6 +1372,23 @@ class NavigationInteractionTest {
         ui.onNodeWithText("Review run invitation").assertDoesNotExist()
         Assert.assertEquals(1, requestCounts[accept])
         Assert.assertEquals(1, requestCounts[join])
+    }
+
+    @Test fun coldRunInvitationDeclineDoesNotJoinOrReopenAfterRecreation() {
+        directRunFixture()
+        launch("https://plainstride.ai/invite/activity/fixture-direct-token")
+        shown("Join and share live map")
+        ui.onNodeWithText("Review run invitation").assertDoesNotExist()
+        Assert.assertFalse(requests.contains("/v1/social/invitations/token/fixture-direct-token/accept"))
+        click("Decline")
+        ui.mainClock.autoAdvance = true
+        scenario!!.recreate()
+        ui.mainClock.autoAdvance = false
+        waitForTag("today.action_rail.group")
+        ui.onNodeWithText("Join and share live map").assertDoesNotExist()
+        ui.onNodeWithText("Review run invitation").assertDoesNotExist()
+        Assert.assertFalse(requests.contains("/v1/social/invitations/token/fixture-direct-token/accept"))
+        Assert.assertFalse(requests.contains("/v1/live/group-runs/activity-events/fixture-direct-run"))
     }
 
     @Test fun todayRunTogetherPreparesOnceReopensAndClosesWithoutRecreating() {

@@ -768,7 +768,10 @@ private fun SignedInApp(
     LaunchedEffect(navigationUri, accountId) {
         if (accountId == null) return@LaunchedEffect
         if (navigationUri?.scheme == "https" && navigationUri.host == "plainstride.ai" && navigationUri.pathSegments.take(2) == listOf("invite", "activity") && navigationUri.pathSegments.size == 3) {
-            pendingActivityInvite = navigationUri.toString()
+            val invitation = navigationUri.toString()
+            if (pendingActivityInvite != invitation && presentedActivityInvite != invitation) {
+                pendingActivityInvite = invitation
+            }
             onNavigationUriConsumed()
             return@LaunchedEffect
         }
@@ -838,16 +841,7 @@ private fun SignedInApp(
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = {
-            Column {
-                pendingActivityInvite?.let {
-                    OutlinedButton(onClick={presentedActivityInvite=pendingActivityInvite},modifier=Modifier.padding(horizontal=16.dp),enabled=!activityInviteSubmitting) {
-                        Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_review_queued))
-                    }
-                }
-                SnackbarHost(snackbar)
-            }
-        },
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             val primaryDestination = TopLevelDestination.entries.firstOrNull { it.route == currentRoute }
             if (primaryDestination != null) {
@@ -1917,9 +1911,19 @@ private fun SignedInApp(
             onAdd = { shoe: NewShoe -> integrationViewModel.addGearShoe(shoe); addShoeSheetVisible = false },
         )
     }
+    // One fixed invitation per dialog; a later link waits until this review ends.
+    LaunchedEffect(pendingActivityInvite, presentedActivityInvite) {
+        if (presentedActivityInvite == null) presentedActivityInvite = pendingActivityInvite
+    }
     presentedActivityInvite?.let { reviewedInvite ->
+        LaunchedEffect(reviewedInvite) { integrationViewModel.trackRunInvitationReviewOpened() }
         AlertDialog(
-            onDismissRequest={if(!activityInviteSubmitting)presentedActivityInvite=null},
+            onDismissRequest={
+                if(!activityInviteSubmitting) {
+                    if(pendingActivityInvite==reviewedInvite)pendingActivityInvite=null
+                    presentedActivityInvite=null
+                }
+            },
             title={Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_invited))},
             text={Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_consent))},
             confirmButton={TextButton(enabled=!activityInviteSubmitting&&!groupRunJoining,onClick={
