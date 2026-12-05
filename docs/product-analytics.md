@@ -664,3 +664,7 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 
 - Reuses `feature_exposed` with fixed `feature=health_import_duplicate_review`, bounded `result=viewed|import_anyway|unchecked|skipped`. Existing Health import completion/selection events remain unchanged.
 - No workout/account/HealthKit identifiers, titles, source app names, timestamps, sport metrics, similarity values or Health contents enter these events.
+
+## Garmin local OAuth linking
+
+- Garmin local OAuth emits server-only `garmin_link_result` with `schema_version=1` and closed `result=started|connected|denied|invalid_state|invalid_callback|provider_failed|identity_conflict|disconnected`. Codes, state, verifiers, tokens, URLs, provider/account identities, permissions and raw errors are excluded. This fixture does not instrument production linking.

@@ -6,7 +6,7 @@ Open when planning Garmin account linking, activity import, training export, or 
 
 - Bruce chose to document the companion options and **focus on Garmin integration first**. A Connect IQ watch app is deferred.
 - Recommended sequence: Garmin Connect activity import, then export of Plainstride training workouts. This sequence is a proposal, not an approved detailed design or a claim of partner access.
-- Bruce confirmed that Plainstride has no Garmin API access yet. Approval and credentials are outstanding; no application submission was verified. No Garmin cloud integration or Connect IQ app was implemented in this task. Existing Garmin-via-Apple-Health imports are a separate path.
+- Business Starter approval for Activity, Training and Courses was observed in Garmin’s portal in December 2026. Credentials remain local. Account linking has a local-only OAuth test harness; production linking, imports/exports, and Connect IQ remain unimplemented. Existing Garmin-via-Apple-Health imports are separate.
 
 ## Application registration and privacy preparation
 
@@ -15,8 +15,38 @@ Open when planning Garmin account linking, activity import, training export, or 
 - Privacy commitments: planned Google Cloud processing; no sale, advertising, AI-provider disclosure, AI inference, or AI training/evaluation/improvement with Garmin data or Garmin-derived data. Access, correction, deletion and export requests are supported by contact. Keep Garmin-derived data out of existing AI request paths before enabling import.
 - Disconnect contract: stop future sync, invalidate pending processing and remove stored credentials. Previously imported activities remain until the user deletes them or requests deletion. Account deletion removes the connection and associated account data subject to the main privacy policy's limited retention exceptions. Disconnect does not delete copies already exported to Garmin.
 - Registration redirect URI: `https://run.plainstride.com/v1/integrations/garmin/oauth/callback`. Its current GET handler is an inert public landing mounted after the broad API IP rate limit and before account authentication. It does not parse, reflect, log, exchange or redirect OAuth query values; responses use `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
-- This callback reserves an address only. Implement the portal's OAuth/PKCE contract only after credentials and approved documentation are available, including state/PKCE validation, secure credential storage, revocation and redirect validation. No account-linking analytics are emitted by the inert page because it does not attempt a link; instrument bounded real outcomes during implementation.
-- Application submission and current credentials/approval status must be recorded separately after the actual portal action; this change does not claim submission.
+- The production callback still reserves an address only. The local-only harness below implements the approved OAuth/PKCE contract without enabling production linking. The inert production page emits no account-linking analytics.
+- Current portal-observed status: approved Business Starter application with Activity, Training and Courses. Credentials are stored locally; no production configuration or deployment is included.
+
+## Local-only OAuth linking milestone
+
+- Engineering brief: authenticated local fixture -> one-use, 10-minute state owned by that fixture -> Garmin S256 PKCE consent -> Basic-auth code exchange -> bearer-verified provider identity and permissions -> authenticated-encrypted local connection store. Production callback and native apps remain unchanged. No database, import, training export, course export, refresh scheduler or production account association is created.
+- Contract verified against Garmin's official [OAuth2PKCE 2.0 specification](https://developerportal.garmin.com/sites/default/files/OAuth2PKCE%202.0.pdf): authorize at `https://connect.garmin.com/oauth2Confirm`; exchange at `https://diauth.garmin.com/di-oauth2-service/oauth/token` using HTTP Basic; identity, permissions and registration deletion at `https://apis.garmin.com/partner-gateway/rest/user/{id,permissions,registration}`. Permissions response wraps an array in `permissions`. Do not substitute older public PDF endpoint/auth examples.
+- `backend/src/services/garmin/oauth.ts` owns link state/provider contract; `localServer.ts` is an explicit standalone entry point, never imported by production. It refuses production environments and binds only `127.0.0.1:8787`, with no CORS or request query logging. It rejects browser Origin headers. Callback uses a fixed clean 303 result URL and no-store/no-referrer/CSP headers.
+- Prerequisites: Node 22+, backend dependencies installed, and `~/.config/plainstride/garmin.env` containing `GARMIN_CLIENT_ID`, `GARMIN_CLIENT_SECRET`, `GARMIN_REDIRECT_URI`. The harness deliberately overrides the registered production redirect **in its local authorization request only**, defaulting to `http://127.0.0.1:8787/v1/integrations/garmin/oauth/callback`. `GARMIN_LOCAL_REDIRECT_URI` permits `http://localhost:8787` with the same exact path. It never changes Garmin registration or the credential file. Garmin's acceptance of a loopback override must be confirmed during actual consent; reaching login alone does not establish acceptance.
+- Safe live topology: use the browser on this Mac with the loopback callback if Garmin accepts that explicit redirect. If Garmin refuses it, stop and request a registered test callback; never forward code/state through the inert production callback, cloud logs or a third-party tunnel. Existing port-3000 application/database are untouched.
+
+```sh
+npm run build --prefix backend
+node backend/dist/services/garmin/localServer.js
+```
+
+In another terminal, request an authorization URL using the private local bearer file (do not print tokens or codes). Open only the returned authorization URL in this Mac's browser:
+
+```sh
+python3 - <<'PYLOCAL'
+import json, pathlib, urllib.request, webbrowser
+token = (pathlib.Path.home()/'.config/plainstride/garmin-local/session.token').read_text()
+request = urllib.request.Request('http://127.0.0.1:8787/v1/integrations/garmin/oauth/start', method='POST', headers={'Authorization': 'Bearer '+token})
+with urllib.request.urlopen(request) as response:
+    webbrowser.open(json.load(response)['authorizationUrl'])
+PYLOCAL
+```
+
+- Authenticated `GET /v1/integrations/garmin/status` returns only connection presence, expired-token boolean and supported permission categories; it never returns provider identity or tokens. `DELETE /v1/integrations/garmin` revokes Garmin registration before removing credentials; failures retain credentials for retry. No automatic refresh exists in this milestone, so expiration can block revocation and require consent removal from Garmin Connect directly. An authenticated start invalidates older pending attempts; disconnect and superseding starts also invalidate callbacks already in flight.
+- The fixture uses an ephemeral signing key and a local Plainstride test principal, **not Bruce's existing production Plainstride account**. The private `session.token` is valid for this process only (maximum existing access-token lifetime, 24 hours); restarting invalidates it. The local directory is mode 0700, key/token files 0600, and `connections.enc` is AES-256-GCM encrypted including provider identity and tokens. One local process owns the store. Restart abandons pending states; encrypted connections survive. Do not copy this store/key to production. Deleting local files does not revoke Garmin consent: disconnect first, or remove consent in Garmin Connect.
+- Tests: `npm run build --prefix backend && node --test backend/dist/services/garmin/oauth.test.js backend/dist/routes/garminRegistration.test.js`. They cover S256/Basic/latest endpoints, identity verification and isolation, encrypted restart persistence, state expiry/replay/denial/malformed requests, provider failure, identity collisions, superseding start/disconnect races and revocation retry. Real consent, redirect acceptance and account linking require a separate live result; mocks do not establish them.
+- Result-only analytics: `garmin_link_result`, `schema_version=1`, `result=started|connected|denied|invalid_state|invalid_callback|provider_failed|identity_conflict|disconnected`. No codes, state, verifiers, credentials, provider/account identifiers, free-form errors or response payloads enter logs/analytics. Raw provider HTTP status is operational diagnostics only. No Garmin data enters AI paths.
 
 ## Separate Health Companion follow-up
 
@@ -26,7 +56,7 @@ Open when planning Garmin account linking, activity import, training export, or 
 
 ## Access prerequisite
 
-**First prerequisite:** apply for Garmin Connect Developer Program Business Starter access and establish the actual entitlement, user limit, delivery contract, and credentials before committing to an implementation schedule. Prepare Plainstride's activity-import and training-export use cases, privacy policy, account-linking/disconnect description, and expected initial user count for that request.
+**Access prerequisite (now satisfied for the local OAuth milestone):** Bruce confirmed Business Starter approval and local credentials. Verify actual user limits, delivery contract and export entitlements before implementing import/export. The retained public references below describe the original access research, not current application status. Prepare Plainstride's activity-import and training-export use cases, privacy policy, account-linking/disconnect description, and expected initial user count for that request.
 
 Public sources checked November 21, 2026:
 
