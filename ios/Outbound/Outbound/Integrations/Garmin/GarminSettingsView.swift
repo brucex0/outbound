@@ -64,9 +64,11 @@ struct GarminSettingsView: View {
                                 confirmsDisconnect = true
                             } label: {
                                 Text(String(localized: "garmin.disconnect", defaultValue: "Disconnect"))
+                                    .foregroundStyle(Color.red)
                                     .outboundTapTarget()
                             }
                             .buttonStyle(OutboundButtonStyle(.secondary))
+                            .tint(.red)
                             .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                             .accessibilityIdentifier("garmin.disconnect")
                         }
