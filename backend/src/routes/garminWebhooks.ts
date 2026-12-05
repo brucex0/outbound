@@ -14,13 +14,15 @@ for (const kind of ["activities", "deregistrations", "userPermissionsChange"] as
   router.post(`/${kind === "userPermissionsChange" ? "user-permissions" : kind}`, async c => {
     const config = garminConfig();
     if (!config || (kind === "activities" && !config.importEnabled)) return c.json({ error: "Garmin import unavailable" }, 503);
+    let payload: unknown;
     try {
-      await new GarminDeliveryService(getPrismaClient(), config).receive(await c.req.json(), kind);
+      payload = await c.req.json();
+      await new GarminDeliveryService(getPrismaClient(), config).receive(payload, kind);
       return c.body(null, 200);
     } catch (error) {
       const invalid = error instanceof SyntaxError || error instanceof ZodError;
       console.warn("[garmin] operation failed", { operation: "receive", category: invalid ? "invalid_payload" : "persistence",
-        ...(error instanceof ZodError ? { issues: garminValidationIssues(error) } : {}) });
+        ...(error instanceof ZodError ? { issues: garminValidationIssues(error, payload) } : {}) });
       return c.json({ error: "Garmin delivery not accepted" }, invalid ? 400 : 503);
     }
   });

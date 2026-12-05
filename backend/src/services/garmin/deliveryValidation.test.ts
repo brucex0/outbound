@@ -12,7 +12,7 @@ test("validation diagnostics identify schema fields without values, messages or 
   } catch (error) {
     assert.ok(error instanceof z.ZodError);
     assert.deepEqual(garminValidationIssues(error), [
-      { field: "$.activities[].durationInSeconds", code: "invalid_type" },
+      { field: "$.activities[].durationInSeconds", code: "invalid_type", expected: "number", received: "string" },
       { field: "$", code: "unrecognized_keys" },
     ]);
     assert.equal(JSON.stringify(garminValidationIssues(error)).includes("private"), false);
@@ -38,4 +38,42 @@ test("manual and security notification diagnostic fields use their declared sche
   assert.deepEqual(garminValidationIssues(error).map(issue => issue.field), [
     "$.manuallyUpdatedActivities[].activityId", "$.userPermissionsChange[].permissions[]", "$.deregistrations[].userId",
   ]);
+});
+
+
+test("duration diagnostics distinguish missing, null, string and fractional inputs without values", () => {
+  for (const feed of ["activities", "manuallyUpdatedActivities"]) {
+    for (const [value, received, type] of [[undefined, "undefined", "undefined"], [null, "null", "null"], ["720", "string", "string"], [720.5, "float", "float"]] as const) {
+      const item = { userId: "private-user", summaryId: "private-summary", activityType: "RUNNING",
+        startTimeInSeconds: 1700000000, ...(value === undefined ? {} : { durationInSeconds: value }),
+        elapsedTimeInSeconds: 999, movingDurationInSeconds: null, timerDurationInSeconds: "private-timer", clockDurationInSeconds: 321.5,
+        "private-field": "private-value" };
+      const payload = { [feed]: [item] };
+      try {
+        normalizeGarminDeliveryEnvelope(payload, true);
+        assert.fail("expected duration rejection");
+      } catch (error) {
+        assert.ok(error instanceof z.ZodError);
+        const issues = garminValidationIssues(error, payload);
+        assert.equal(issues.length, 1);
+        assert.equal(issues[0].received, received);
+        assert.equal(issues[0].expected, received === "float" ? "integer" : "number");
+        assert.deepEqual(issues[0].durationFields, {
+          durationInSeconds: { present: value !== undefined, type },
+          elapsedTimeInSeconds: { present: true, type: "integer" },
+          movingDurationInSeconds: { present: true, type: "null" },
+          timerDurationInSeconds: { present: true, type: "string" },
+          clockDurationInSeconds: { present: true, type: "float" },
+        });
+        assert.equal(JSON.stringify(issues).includes("private"), false);
+        assert.equal(JSON.stringify(issues).includes("999"), false);
+      }
+    }
+  }
+});
+
+test("forged issue expected and received types are allowlisted", () => {
+  const error = new z.ZodError([{ code: z.ZodIssueCode.invalid_type, path: ["activities"],
+    expected: "private-expected", received: "private-received", message: "private-message" } as unknown as z.ZodIssue]);
+  assert.deepEqual(garminValidationIssues(error), [{ field: "$.activities", code: "invalid_type", expected: "unknown", received: "unknown" }]);
 });

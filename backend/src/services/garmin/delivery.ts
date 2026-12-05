@@ -17,7 +17,17 @@ const permissionChanges = z.object({ userPermissionsChange: z.array(z.object({ u
 const revocations = z.object({ deregistrations: z.array(z.object({ userId: z.string().min(1).max(256) })).min(1).max(100) });
 // Derive diagnostic paths from our schemas, never from arbitrary vendor keys.
 // Array positions, values, issue messages and unrecognized keys are omitted.
-export function garminValidationIssues(error: z.ZodError) {
+function diagnosticType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "number") return Number.isFinite(value) ? (Number.isInteger(value) ? "integer" : "float") : "nonfinite_number";
+  return typeof value;
+}
+const diagnosticParsedTypes = new Set<string>(Object.values(z.ZodParsedType));
+function diagnosticParsedType(value: string): string {
+  return diagnosticParsedTypes.has(value) ? value : "unknown";
+}
+export function garminValidationIssues(error: z.ZodError, payload?: unknown) {
   const roots: Record<string, z.ZodTypeAny> = {
     ...garminActivityEnvelope.shape,
     manuallyUpdatedActivities: garminActivityEnvelope.shape.activities,
@@ -36,7 +46,25 @@ export function garminValidationIssues(error: z.ZodError) {
         schema = schema.shape[part];
       } else break;
     }
-    return { field, code: Object.hasOwn(z.ZodIssueCode, issue.code) ? issue.code : "unknown" };
+    let durationFields: Record<string, { present: boolean; type: string }> | undefined;
+    // Inspect only fixed duration candidates in the exact offending summary.
+    // Never enumerate raw keys or include any duration value in diagnostics.
+    if ((field === "$.activities[].durationInSeconds" || field === "$.manuallyUpdatedActivities[].durationInSeconds") && issue.path.length === 3) {
+      const [feed, index] = issue.path;
+      if (typeof payload === "object" && payload !== null && typeof feed === "string" && typeof index === "number") {
+        const summaries = (payload as Record<string, unknown>)[feed];
+        const item = Array.isArray(summaries) ? summaries[index] : undefined;
+        if (typeof item === "object" && item !== null && !Array.isArray(item)) {
+          durationFields = Object.fromEntries(["durationInSeconds", "elapsedTimeInSeconds", "movingDurationInSeconds", "timerDurationInSeconds", "clockDurationInSeconds"].map(name => [name, {
+            present: Object.hasOwn(item, name), type: diagnosticType((item as Record<string, unknown>)[name]),
+          }]));
+        }
+      }
+    }
+    return { field, code: Object.hasOwn(z.ZodIssueCode, issue.code) ? issue.code : "unknown",
+      ...(issue.code === "invalid_type" ? { expected: diagnosticParsedType(issue.expected), received: diagnosticParsedType(issue.received) } : {}),
+      ...(durationFields ? { durationFields } : {}),
+    };
   });
 }
 export function normalizeGarminDeliveryEnvelope(payload: unknown, allowManual = false) {
