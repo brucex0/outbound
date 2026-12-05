@@ -3,8 +3,9 @@ export const MAX_BYTES = 1024 * 1024;
 export class Rejection extends Error {
   constructor(status, result) { super(result); this.status = status; this.result = result; }
 }
-export function checkRequest(req) {
-  if (req.url !== PATH) throw new Rejection(404, 'route_rejected');
+export const PRODUCTION_PATHS = [PATH, "/webhooks/garmin/deregistrations", "/webhooks/garmin/user-permissions"];
+export function checkRequest(req, paths = [PATH]) {
+  if (!paths.includes(req.url)) throw new Rejection(404, 'route_rejected');
   if (req.method !== 'POST') throw new Rejection(405, 'method_rejected');
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type'] ?? '')) throw new Rejection(415, 'content_type_rejected');
   if (req.headers['content-encoding']) throw new Rejection(415, 'encoding_rejected');

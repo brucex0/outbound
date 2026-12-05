@@ -9,17 +9,29 @@ const root = "https://apis.garmin.com/partner-gateway/rest/user/";
 const tokenEndpoint = "https://diauth.garmin.com/di-oauth2-service/oauth/token";
 const tokenSchema = z.object({ access_token: z.string().min(1).max(16384), refresh_token: z.string().min(1).max(16384),
   token_type: z.string().refine(v => v.toLowerCase() === "bearer"), expires_in: z.number().int().positive() });
-export type GarminConfig = { clientId: string; clientSecret: string; key: Buffer; importEnabled: boolean; linkEnabled?: boolean; canaryUserIds?: string[] };
+export type GarminConfig = { clientId: string; clientSecret: string; key: Buffer; importEnabled: boolean; linkEnabled?: boolean; canaryUserIds?: string[]; productionCanaryImportEnabled?: boolean };
 export function garminConfig(): GarminConfig | null {
   const linkEnabled = process.env.GARMIN_LINK_ENABLED === "true";
   const { GARMIN_CLIENT_ID: clientId, GARMIN_CLIENT_SECRET: clientSecret, GARMIN_STORAGE_KEY: encoded } = process.env;
   const key = Buffer.from(encoded ?? "", "base64");
   if (!clientId && !clientSecret && !encoded && !linkEnabled) return null;
   if (!clientId || !clientSecret || key.length !== 32) throw new Error("garmin_configuration_invalid");
+  const productionCanaryImportEnabled = process.env.GARMIN_PRODUCTION_CANARY_IMPORT_ENABLED === "true";
+  const rawAllowlist = process.env.GARMIN_CANARY_USER_IDS;
+  const canaryUserIds = rawAllowlist?.split(",").map(v => v.trim()).filter(Boolean);
+  // A production canary is an explicit owner-only exception, never an assertion
+  // that the general downstream AI/privacy audit has been completed.
+  if (productionCanaryImportEnabled && (!rawAllowlist || !/^[A-Za-z0-9_-]{1,128}$/.test(rawAllowlist) || canaryUserIds?.length !== 1)) {
+    throw new Error("garmin_canary_configuration_invalid");
+  }
   // Import cannot be enabled until trusted ingress and all downstream AI data
   // boundaries have been verified. A link flag alone must never imply sync.
-  return { clientId, clientSecret, key, linkEnabled, canaryUserIds: process.env.GARMIN_CANARY_USER_IDS?.split(",").map(v => v.trim()).filter(Boolean), importEnabled: process.env.GARMIN_ACTIVITY_IMPORT_ENABLED === "true"
-    && process.env.GARMIN_AI_BOUNDARY_VERIFIED === "true" && (process.env.GARMIN_INGRESS_SECRET?.length ?? 0) >= 32 };
+  return { clientId, clientSecret, key, linkEnabled, canaryUserIds, productionCanaryImportEnabled, importEnabled: ((process.env.GARMIN_ACTIVITY_IMPORT_ENABLED === "true"
+    && process.env.GARMIN_AI_BOUNDARY_VERIFIED === "true") || productionCanaryImportEnabled) && (process.env.GARMIN_INGRESS_SECRET?.length ?? 0) >= 32 };
+}
+export function garminUserAllowed(config: GarminConfig, userId: string): boolean {
+  if (config.productionCanaryImportEnabled) return config.canaryUserIds?.length === 1 && config.canaryUserIds[0] === userId;
+  return !config.canaryUserIds?.length || config.canaryUserIds.includes(userId);
 }
 export class GarminCipher {
   constructor(private key: Buffer) { if (key.length !== 32) throw new Error("garmin_invalid_key"); }
@@ -41,7 +53,7 @@ export class GarminProduction {
   constructor(private db: PrismaClient, private config: GarminConfig, private request: typeof fetch = fetch, private now = Date.now) {
     this.cipher = new GarminCipher(config.key);
   }
-  allowed(userId: string) { return !this.config.canaryUserIds?.length || this.config.canaryUserIds.includes(userId); }
+  allowed(userId: string) { return garminUserAllowed(this.config, userId); }
   async status(userId: string) {
     if (!this.allowed(userId)) return { available: false, connected: false, activityImportEnabled: false, lastImportedAt: null };
     const row = await this.db.garminConnection.findUnique({ where: { userId } });
@@ -57,7 +69,7 @@ export class GarminProduction {
       const current = await tx.garminConnection.findUnique({ where: { userId } });
       if (current?.encryptedLink && !current.active) throw new Error("garmin_disconnect_pending");
       await tx.garminConnection.upsert({ where: { userId }, create: { userId, generation }, update: { generation } });
-      await tx.garminOAuthState.deleteMany({ where: { OR: [{ userId }, { expiresAt: { lte: new Date(this.now()) } }] } });
+      await tx.garminOAuthState.deleteMany({ where: this.config.productionCanaryImportEnabled ? { userId } : { OR: [{ userId }, { expiresAt: { lte: new Date(this.now()) } }] } });
       await tx.garminOAuthState.create({ data: { stateHash: this.cipher.hash(state), userId, generation,
         encryptedVerifier: this.cipher.seal(verifier, `oauth:${userId}:${generation}`), expiresAt: new Date(this.now() + 600_000) } });
     });

@@ -90,3 +90,23 @@ test('Secret Manager uses scoped metadata access token and pinned version, never
   assert.equal(calls[1][1].redirect, 'error');
   await assert.rejects(loadSecret('projects/p/secrets/s/versions/latest'));
 });
+
+test('production mode forwards only three source-filtered feed routes with production secret header', async t => {
+  const targets = [];
+  const url = await serve(t, gateway({origin, secret, production: true, identityToken: async () => 'synthetic', fetcher: async (target, options) => {
+    targets.push(target);
+    assert.equal(options.headers['x-plainstride-garmin-ingress'], secret);
+    assert.equal(options.headers['x-plainstride-pilot-ingress'], undefined);
+    assert.equal(options.headers.authorization, 'Bearer synthetic');
+    assert.equal(Object.keys(options.headers).length, 3);
+    return new Response(null, {status: 200});
+  }, log: () => {}}));
+  for (const path of ['activities', 'deregistrations', 'user-permissions']) {
+    assert.equal((await request(url.replace(/activities$/, path))).status, 200);
+    assert.equal(targets.at(-1), origin.replace(/activities$/, path));
+  }
+  for (const suffix of ['process', 'activities?x=1', 'activities/', 'oauth/start']) assert.equal((await request(url.replace(/activities$/, suffix))).status, 404);
+  assert.equal(targets.length, 3);
+  assert.equal((await request(url, {headers: {...headers, 'x-forwarded-for': '204.77.163.244, 203.0.113.7, 35.201.0.1'}})).status, 403);
+  assert.equal(targets.length, 3);
+});

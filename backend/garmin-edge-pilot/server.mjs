@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {isIP} from 'node:net';
 import {pathToFileURL} from 'node:url';
-import {PATH, Rejection, checkRequest, readBody, finish, fail} from './http.mjs';
+import {PATH, PRODUCTION_PATHS, Rejection, checkRequest, readBody, finish, fail} from './http.mjs';
 
 // Garmin Activity API v2.1, Push Service §4. Keep synchronized with the project firewall.
 export const GARMIN_CIDRS = ['204.77.162.0/23', '204.77.163.0/24', '98.199.124.0/23', '185.132.79.0/24', '208.65.206.0/23', '185.207.94.0/23', '198.233.176.0/24'];
@@ -39,18 +39,18 @@ export async function loadSecret(version, fetcher = fetch) {
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(secret)) throw new Error('Strong base64url ingress secret required');
   return secret;
 }
-export function gateway({origin, secret, fetcher = fetch, identityToken, log = event => console.log(JSON.stringify(event))}) {
+export function gateway({origin, secret, fetcher = fetch, identityToken, production = false, log = event => console.log(JSON.stringify(event))}) {
   const config = originConfig(origin);
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(secret)) throw new Error('Strong ingress secret required');
   return async (req, res) => {
     try {
-      checkRequest(req);
+      checkRequest(req, production ? PRODUCTION_PATHS : [PATH]);
       if (req.headers['x-forwarded-proto'] !== 'https' || !allowedSource(req.headers['x-forwarded-for'])) throw new Rejection(403, 'source_rejected');
       const body = await readBody(req);
       const token = identityToken ? await identityToken(config.audience) : await (await metadata(`identity?audience=${encodeURIComponent(config.audience)}&format=full`, fetcher)).text();
       if (!token || /\s/.test(token)) throw new Error('Invalid identity token');
       // Construct fresh headers. Never forward caller Authorization, ingress secret, XFF, tracing or cookies.
-      const response = await fetcher(config.url, {method: 'POST', headers: {'content-type': 'application/json', authorization: `Bearer ${token}`, 'x-plainstride-pilot-ingress': secret}, body, redirect: 'error', signal: AbortSignal.timeout(10000)});
+      const response = await fetcher(production ? new URL(req.url, config.audience).href : config.url, {method: 'POST', headers: {'content-type': 'application/json', authorization: `Bearer ${token}`, [production ? 'x-plainstride-garmin-ingress' : 'x-plainstride-pilot-ingress']: secret}, body, redirect: 'error', signal: AbortSignal.timeout(10000)});
       // Do not read or log origin response bodies. Exact 200 only, no redirect/202 acknowledgement.
       await response.body?.cancel();
       if (response.status !== 200) throw new Rejection(502, 'origin_rejected');
@@ -61,8 +61,10 @@ export function gateway({origin, secret, fetcher = fetch, identityToken, log = e
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     if (process.env.GAE_ENV !== 'standard') throw new Error('App Engine standard required');
-    const secret = await loadSecret(process.env.PILOT_SECRET_VERSION);
-    const server = createServer(gateway({origin: process.env.PILOT_ORIGIN_URL, secret}));
+    const production = process.env.GARMIN_PRODUCTION_GATEWAY_ENABLED === 'true';
+    if (!production && (process.env.GARMIN_PRODUCTION_ORIGIN_URL || process.env.GARMIN_PRODUCTION_SECRET_VERSION)) throw new Error('Production gateway must be explicitly enabled');
+    const secret = await loadSecret(production ? process.env.GARMIN_PRODUCTION_SECRET_VERSION : process.env.PILOT_SECRET_VERSION);
+    const server = createServer(gateway({origin: production ? process.env.GARMIN_PRODUCTION_ORIGIN_URL : process.env.PILOT_ORIGIN_URL, secret, production}));
     server.requestTimeout = 20000;
     server.headersTimeout = 10000;
     server.listen(Number(process.env.PORT ?? 8080));

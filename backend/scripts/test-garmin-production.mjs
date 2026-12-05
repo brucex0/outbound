@@ -76,6 +76,28 @@ try {
     assert.equal(activity.avgHeartRate, 144); assert.equal(activity.routeBlob, null); assert.equal(activity.routeMetadata, null);
     await delivery.receive(payload, "activities"); await delivery.process(); assert.equal(await db.activity.count(), 1);
   }
+  // Owner canary: auth, status, receipt, manual-feed replay and drain each
+  // independently enforce one account. A pre-existing other-account backlog is untouched.
+  const ownerConfig = { ...config, productionCanaryImportEnabled: true, canaryUserIds: ["one"] };
+  const ownerService = new GarminProduction(db, ownerConfig, request, () => now);
+  const ownerDelivery = new GarminDeliveryService(db, ownerConfig);
+  assert.equal((await ownerService.status("two")).available, false);
+  await assert.rejects(() => ownerService.start("two"), /unavailable/);
+  const cipher = new GarminCipher(config.key);
+  const otherPayload = { activities: [{ ...payload.activities[0], userId: "other-provider", activityId: "other-activity" }] };
+  await db.garminConnection.update({ where: { userId: "two" }, data: { active: true, providerHash: cipher.hash("provider:other-provider"), generation: "other-generation", encryptedLink: cipher.seal({ providerUserId: "other-provider", permissions: ["ACTIVITY_EXPORT"] }, "connection:two") } });
+  const countBeforeOther = await db.garminDelivery.count();
+  await ownerDelivery.receive(otherPayload, "activities");
+  await ownerDelivery.receive({ deregistrations: [{ userId: "other-provider" }] }, "deregistrations");
+  await ownerDelivery.receive({ userPermissionsChange: [{ userId: "other-provider", summaryId: "other-withdraw", permissions: [] }] }, "userPermissionsChange");
+  assert.equal(await db.garminDelivery.count(), countBeforeOther);
+  assert.equal((await db.garminConnection.findUniqueOrThrow({ where: { userId: "two" } })).active, true);
+  await db.garminDelivery.create({ data: { id: "other-pending", userId: "two", generation: "other-generation", status: "pending", encryptedPayload: cipher.seal(otherPayload, "delivery:other-pending") } });
+  await ownerDelivery.receive({ manuallyUpdatedActivities: payload.activities }, "activities");
+  await ownerDelivery.process();
+  assert.equal(await db.activity.count(), 1, "manual replay retains canonical identity");
+  assert.equal((await db.garminDelivery.findUniqueOrThrow({ where: { id: "other-pending" } })).status, "pending");
+  await db.garminDelivery.delete({ where: { id: "other-pending" } });
   await delivery.receive({ activities: [{ ...payload.activities[0], activityId: "permission-pending" }] }, "activities");
   await delivery.receive({ userPermissionsChange: [{ userId: providerId, summaryId: "withdraw", permissions: [] }] }, "userPermissionsChange");
   assert.equal((await service.status("one")).activityImportEnabled, false);

@@ -20,7 +20,6 @@ import invites from "./routes/invites.js";
 import marketing from "./routes/marketing.js";
 import garminRegistration from "./routes/garminRegistration.js";
 import garmin from "./routes/garmin.js";
-import garminWebhooks from "./routes/garminWebhooks.js";
 import feedback from "./routes/feedback.js";
 import routes from "./routes/routes.js";
 import routePlanning from "./routes/routePlanning.js";
@@ -82,7 +81,7 @@ app.get("/health", (c) => c.json({ status: "ok", version: "0.1.0" }));
 app.route("/", marketing);
 app.route("/", invites);
 app.route("/webhooks/revenuecat", revenueCatWebhooks);
-app.route("/webhooks/garmin", garminWebhooks);
+// Garmin webhooks are mounted only by the IAM-private garminReceiver entrypoint.
 app.get("/admin/", (c) => c.redirect("/admin", 308));
 app.get("/admin/rewards/", (c) => c.redirect("/admin/rewards", 308));
 app.route("/admin", rewardsAdminPortal);
