@@ -232,10 +232,10 @@ private fun TodayConditionsHeader(
         val toggle = if (showToggle) subcompose("toggle") {
             RailToggle(expanded, reduceMotion, halo, backing, onToggle)
         }.single().measure(Constraints.fixed(target, target)) else null
-        // Center within the map area to the bell's leading edge. Equal insets
-        // on both boundaries keep the pill visually balanced beside the rail.
+        // Keep weather immediately before the bell, sharing the control gap
+        // while retaining a leading screen inset for its compact fallback.
         val bellX = width - railInset - target - regularGap - bell.width
-        val weatherCapacity = (bellX - inset * 2).coerceAtLeast(0)
+        val weatherCapacity = (bellX - regularGap - inset).coerceAtLeast(0)
         val full = subcompose("full_weather") {
             WeatherPill(weather, useFahrenheit, showPlace = true, onClick = onWeather)
         }.single().measure(Constraints())
@@ -244,7 +244,7 @@ private fun TodayConditionsHeader(
                 WeatherPill(weather, useFahrenheit, showPlace = false, onClick = onWeather)
             }.single().measure(Constraints(maxWidth = weatherCapacity))
         }
-        val pillX = (bellX - pill.width) / 2
+        val pillX = bellX - regularGap - pill.width
         val rowHeight = maxOf(target, pill.height)
         val pillY = inset + (rowHeight - pill.height) / 2
         val height = inset + rowHeight

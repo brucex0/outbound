@@ -849,7 +849,7 @@ fun TodayScreen(
                     .heightIn(max = summaryHeight)
                     .onSizeChanged { mapOverlayBottomPadding = with(density) { it.height.toDp() } + mapAttributionLaneHeight }
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 TodayLaunchSummaryLayout(Modifier.fillMaxWidth()) {
