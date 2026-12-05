@@ -12,6 +12,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.offset
@@ -45,6 +46,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.LocationSource
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
@@ -378,11 +380,15 @@ fun PlainstrideRouteMap(
             }
         }
     }
-    Box(modifier.clipToBounds()) {
+    val mapBackground = MaterialTheme.colorScheme.background
+    Box(modifier.clipToBounds().background(mapBackground)) {
     GoogleMap(
         modifier = Modifier.fillMaxSize().onSizeChanged { launchMapSize = it }.semantics { contentDescription = description },
         cameraPositionState = camera,
         mapColorScheme = mapColorScheme,
+        googleMapOptionsFactory = {
+            GoogleMapOptions().mapColorScheme(mapColorScheme.value).backgroundColor(mapBackground.toArgb())
+        },
         locationSource = suppliedSource.takeIf { useSuppliedUserLocation },
         properties = MapProperties(
             isMyLocationEnabled = showUserLocation && preciseLocationGranted,
