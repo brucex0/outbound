@@ -29,7 +29,9 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class CommentsResponse(val comments:List<SocialComment> = emptyList())
 @Serializable data class CommentBody(val body:String)
 @Serializable data class AttendanceBody(val attendanceMode:String="in_person")
-@Serializable data class EventInviteBody(val recipientUserId:String?=null)
+// The API accepts an omitted recipient for share links, but rejects explicit null.
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class EventInviteBody(@EncodeDefault(EncodeDefault.Mode.NEVER) val recipientUserId:String?=null)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class CreateGroupBody(val template:String="motivation",val name:String?=null,val description:String?=null,val city:String?=null,val activityInterests:List<String> = emptyList(),val memberUserIds:List<String> = emptyList(),@EncodeDefault(EncodeDefault.Mode.NEVER) val timeZone:String?=null,@EncodeDefault(EncodeDefault.Mode.NEVER) val resetWeekday:Int?=null,@EncodeDefault(EncodeDefault.Mode.NEVER) val idempotencyKey:String?=null)
 @Serializable data class GroupInviteBody(val recipientUserIds:List<String>,val idempotencyKey:String?=null)

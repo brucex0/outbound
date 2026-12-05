@@ -31,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.withTransaction
 import okhttp3.mockwebserver.*
@@ -1311,6 +1313,17 @@ class NavigationInteractionTest {
         responses["/v1/social/activity-events/adhoc"] = PlainstrideJson.encodeToString(event)
         responses[base] = PlainstrideJson.encodeToString(event)
         responses["$base/invitations"] = PlainstrideJson.encodeToString(EventInvitation("fixture-invite", "fixture-direct-token"))
+        // Mirror production's optional string contract: omission is valid, null is not.
+        onFixtureRequest = { path, body ->
+            if (path == "$base/invitations") {
+                val valid = runCatching {
+                    val json = PlainstrideJson.parseToJsonElement(requireNotNull(body)) as JsonObject
+                    val recipient = json["recipientUserId"]
+                    recipient == null || (recipient is JsonPrimitive && recipient.isString)
+                }.getOrDefault(false)
+                statuses[path] = if (valid) 201 else 400
+            }
+        }
         responses["$base/close"] = "{}"
         val run = GroupRun("fixture-direct-map", "active", title = event.name, creatorUserId = "fixture-self",
             currentUserId = "fixture-self", startedAt = event.startsAt, expiresAt = requireNotNull(event.endsAt),
@@ -1335,6 +1348,7 @@ class NavigationInteractionTest {
         ui.onAllNodesWithText(context.getString(com.plainstride.outbound.feature.safety.R.string.safety_group_invite)).assertCountEquals(0)
         publicScreenshot("run-together-ready")
         Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
+        Assert.assertEquals("{}", requestBodies["$base/invitations"])
         click("Done")
         openDirectRunFromToday()
         shown("Share invite link")

@@ -45,6 +45,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation(libs.androidx.test.ext.junit)
