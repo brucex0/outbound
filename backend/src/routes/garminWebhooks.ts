@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { GarminDeliveryService, trustedGarminIngress } from "../services/garmin/delivery.js";
+import { ZodError } from "zod";
+import { GarminDeliveryService, garminValidationIssues, trustedGarminIngress } from "../services/garmin/delivery.js";
 import { garminConfig } from "../services/garmin/production.js";
 import { getPrismaClient } from "../services/prisma.js";
 const router = new Hono();
@@ -17,8 +18,9 @@ for (const kind of ["activities", "deregistrations", "userPermissionsChange"] as
       await new GarminDeliveryService(getPrismaClient(), config).receive(await c.req.json(), kind);
       return c.body(null, 200);
     } catch (error) {
-      const invalid = error instanceof SyntaxError || (error instanceof Error && error.name === "ZodError");
-      console.warn("[garmin] operation failed", { operation: "receive", category: invalid ? "invalid_payload" : "persistence" });
+      const invalid = error instanceof SyntaxError || error instanceof ZodError;
+      console.warn("[garmin] operation failed", { operation: "receive", category: invalid ? "invalid_payload" : "persistence",
+        ...(error instanceof ZodError ? { issues: garminValidationIssues(error) } : {}) });
       return c.json({ error: "Garmin delivery not accepted" }, invalid ? 400 : 503);
     }
   });

@@ -15,6 +15,30 @@ export function trustedGarminIngress(header: string | undefined, secret = proces
 }
 const permissionChanges = z.object({ userPermissionsChange: z.array(z.object({ userId: z.string().min(1).max(256), summaryId: z.union([z.string().min(1).max(256), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)]), permissions: z.array(z.string().max(100)).max(32) })).min(1).max(100) });
 const revocations = z.object({ deregistrations: z.array(z.object({ userId: z.string().min(1).max(256) })).min(1).max(100) });
+// Derive diagnostic paths from our schemas, never from arbitrary vendor keys.
+// Array positions, values, issue messages and unrecognized keys are omitted.
+export function garminValidationIssues(error: z.ZodError) {
+  const roots: Record<string, z.ZodTypeAny> = {
+    ...garminActivityEnvelope.shape,
+    manuallyUpdatedActivities: garminActivityEnvelope.shape.activities,
+    ...permissionChanges.shape,
+    ...revocations.shape,
+  };
+  return error.issues.slice(0, 20).map(issue => {
+    let schema: z.ZodTypeAny = z.object(roots);
+    let field = "$";
+    for (const part of issue.path) {
+      if (schema instanceof z.ZodArray && typeof part === "number") {
+        field += "[]";
+        schema = schema.element;
+      } else if (schema instanceof z.ZodObject && typeof part === "string" && Object.hasOwn(schema.shape, part)) {
+        field += `.${part}`;
+        schema = schema.shape[part];
+      } else break;
+    }
+    return { field, code: Object.hasOwn(z.ZodIssueCode, issue.code) ? issue.code : "unknown" };
+  });
+}
 export function normalizeGarminDeliveryEnvelope(payload: unknown, allowManual = false) {
   if (allowManual && typeof payload === "object" && payload !== null && "manuallyUpdatedActivities" in payload) {
     const parsed = z.object({ manuallyUpdatedActivities: garminActivityEnvelope.shape.activities }).strict().parse(payload);
