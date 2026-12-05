@@ -62,7 +62,7 @@ try {
   assert.equal(saved.clientData.performedWorkoutReference, null); assert.ok(isDirectGarminActivity(saved));
   assert.equal(await db.activity.count({ where: aiEligibleActivityWhere() }), 0);
   // Real read serialization must retain required native ActivityClientExtras fields.
-  const read = await (await app.request("/activities")).json();
+  const read = await (await app.request("/activities", { headers: { "X-Plainstride-Garmin-Capability": "ios-summary-import-v1" } })).json();
   const serialized = read.activities[0];
   assert.equal(serialized.clientActivityId, original.clientActivityId); assert.deepEqual(serialized.clientData.source, original.clientData.source);
   assert.equal(typeof serialized.clientData.guideNudge, "string"); assert.deepEqual(serialized.clientData.recognitionBadgeIDs, []);

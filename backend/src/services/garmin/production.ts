@@ -1,3 +1,4 @@
+import { GARMIN_IOS_CAPABILITY, isGarminCanaryOwner } from "./rollout.js";
 import { createCipheriv, createDecipheriv, createHmac, createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
@@ -33,7 +34,7 @@ export function garminConfig(): GarminConfig | null {
     productionCanaryDetailsEnabled: productionCanaryImportEnabled && process.env.GARMIN_PRODUCTION_CANARY_DETAILS_ENABLED === "true", importEnabled: generalImportEnabled || (productionCanaryImportEnabled && (process.env.GARMIN_INGRESS_SECRET?.length ?? 0) >= 32) };
 }
 export function garminUserAllowed(config: GarminConfig, userId: string): boolean {
-  if (config.productionCanaryImportEnabled) return config.canaryUserIds?.length === 1 && config.canaryUserIds[0] === userId;
+  if (config.productionCanaryImportEnabled) return isGarminCanaryOwner(config.productionCanaryImportEnabled, config.canaryUserIds, userId);
   return !config.canaryUserIds?.length || config.canaryUserIds.includes(userId);
 }
 export class GarminCipher {
@@ -59,8 +60,8 @@ export class GarminProduction {
   allowed(userId: string) { return garminUserAllowed(this.config, userId); }
   clientCanLink(userId: string, capability: string | undefined) {
     // Preserve the explicitly authorized singleton owner test on existing builds.
-    return (this.config.productionCanaryImportEnabled === true && this.allowed(userId))
-      || capability === "ios-summary-import-v1";
+    return isGarminCanaryOwner(this.config.productionCanaryImportEnabled, this.config.canaryUserIds, userId)
+      || capability === GARMIN_IOS_CAPABILITY;
   }
   async status(userId: string) {
     const row = await this.db.garminConnection.findUnique({ where: { userId } });

@@ -1,3 +1,4 @@
+import { garminClientCanReadActivities } from "../services/garmin/rollout.js";
 import { acceptsIndoorCorrections, retainedIndoorElevation, validIndoorElevation } from "../services/indoorCorrections.js";
 import equipmentScan from "./equipmentScan.js";
 import { orderedActivityPhotos } from "../services/activityPhotoOrder.js";
@@ -23,7 +24,13 @@ import { reconcileActivityToGroups } from "../services/groups.js";
 import { decodeStoredActivityRoute, encodeActivityRoute, legacyGeoJSONToRoute } from "../services/activityRouteCodec.js";
 
 import { activityFact, identityColumns } from "../services/statistics/facts.js";
-import { isDirectGarminActivity } from "../services/aiActivityPrivacy.js";
+import { aiEligibleActivityWhere, isDirectGarminActivity } from "../services/aiActivityPrivacy.js";
+
+// Filter in SQL before pagination, including ID hydration and changed tombstones.
+// The shared predicate recognizes both canonical import keys and JSON provenance.
+function activityReadCompatibility(userId: string, capability: string | undefined): Prisma.ActivityWhereInput {
+  return garminClientCanReadActivities(userId, capability) ? {} : aiEligibleActivityWhere();
+}
 
 const router = new Hono<AppEnv>();
 router.route("/equipment-scan", equipmentScan);
@@ -69,6 +76,7 @@ router.get("/", async (c) => {
   const rows = await prisma.activity.findMany({
     where: {
       userId: user.id,
+      ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")),
       ...(selectedIDs ? { id: { in: selectedIDs } } : {}),
       ...(boundary && !selectedIDs ? { OR: [
         { startedAt: { lt: boundary.startedAt } },
@@ -147,7 +155,7 @@ router.post("/cached-changes", zValidator("json", z.object({ records: z.array(z.
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const records = c.req.valid("json").records;
   if (!records.length) return c.json({ activities: [], hasMore: false, nextCursor: null });
-  const activities = await getPrismaClient().activity.findMany({ where: { userId: user.id, OR: records.map(record => ({ id: record.id, ...(record.updatedAt ? { updatedAt: { gt: new Date(record.updatedAt) } } : {}) })) }, include: { photos: true, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } }, take: 200 });
+  const activities = await getPrismaClient().activity.findMany({ where: { userId: user.id, ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")), OR: records.map(record => ({ id: record.id, ...(record.updatedAt ? { updatedAt: { gt: new Date(record.updatedAt) } } : {}) })) }, include: { photos: true, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } }, take: 200 });
   return c.json({ activities: activities.map(activity => serializeActivity(activity, true)), hasMore: false, nextCursor: null });
 });
 
@@ -159,7 +167,7 @@ router.get("/:id", async (c) => {
   const user = await getAuthenticatedAppUser(c);
   if (!user) return c.json({ error: "Authentication is required." }, 401);
   const activity = await prisma.activity.findFirst({
-    where: { id: c.req.param("id"), userId: user.id, deletedAt: null },
+    where: { id: c.req.param("id"), userId: user.id, deletedAt: null, ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")) },
     include: { photos: true, posts: true },
   });
   if (!activity) return c.json({ error: "Not found" }, 404);
