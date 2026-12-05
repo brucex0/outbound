@@ -174,6 +174,9 @@ try {
   const generalRow = await db.activity.findFirstOrThrow({ where: { userId: "two", deletedAt: null } });
   assert.equal(generalRow.durationSecs, 900);
   assert.equal(generalRow.routeBlob, null);
+  const { accountStatistics } = await import("../dist/services/statistics/service.js");
+  assert.equal((await accountStatistics("two", "UTC", 2)).includesGarminActivities, true, "canonical imported Garmin facts declare statistics contribution");
+  assert.equal((await accountStatistics("one", "UTC", 2)).includesGarminActivities, false, "deleted Garmin activities do not attribute current statistics");
   await generalDetails.receive(generalPayload, "activities");
   await generalDetails.process();
   assert.equal(await db.activity.count(), 3, "general details replay is idempotent");
