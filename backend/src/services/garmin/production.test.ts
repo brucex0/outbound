@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { GarminCipher, garminUserAllowed, garminConfig } from "./production.js";
+import { GarminCipher, GarminProduction, garminUserAllowed, garminConfig } from "./production.js";
 import { trustedGarminIngress, normalizeGarminDeliveryEnvelope, GarminDeliveryService } from "./delivery.js";
 import webhooks from "../../routes/garminWebhooks.js";
 
@@ -73,4 +73,32 @@ test("disabled import cannot bypass gates by calling delivery service directly",
   const service = new GarminDeliveryService({} as never, { clientId: "fixture", clientSecret: "fixture", key: Buffer.alloc(32), importEnabled: false });
   await assert.rejects(() => service.receive({}, "activities"), /import_disabled/);
   await assert.rejects(() => service.process(), /import_disabled/);
+});
+
+
+test("general details requires explicit feed, import, privacy and ingress readiness", () => {
+  const names = ["GARMIN_CLIENT_ID", "GARMIN_CLIENT_SECRET", "GARMIN_STORAGE_KEY", "GARMIN_INGRESS_SECRET", "GARMIN_PRODUCTION_CANARY_IMPORT_ENABLED", "GARMIN_ACTIVITY_IMPORT_ENABLED", "GARMIN_AI_BOUNDARY_VERIFIED", "GARMIN_ACTIVITY_DETAILS_ENABLED"];
+  const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  try {
+    Object.assign(process.env, { GARMIN_CLIENT_ID: "fixture", GARMIN_CLIENT_SECRET: "fixture", GARMIN_STORAGE_KEY: Buffer.alloc(32, 4).toString("base64"), GARMIN_INGRESS_SECRET: "a".repeat(43), GARMIN_PRODUCTION_CANARY_IMPORT_ENABLED: "false", GARMIN_ACTIVITY_IMPORT_ENABLED: "true", GARMIN_AI_BOUNDARY_VERIFIED: "true" });
+    delete process.env.GARMIN_ACTIVITY_DETAILS_ENABLED;
+    assert.equal(garminConfig()!.generalDetailsEnabled, false);
+    process.env.GARMIN_ACTIVITY_DETAILS_ENABLED = "true";
+    assert.equal(garminConfig()!.generalDetailsEnabled, true);
+    for (const [name, value] of [["GARMIN_ACTIVITY_IMPORT_ENABLED", "false"], ["GARMIN_AI_BOUNDARY_VERIFIED", "false"], ["GARMIN_INGRESS_SECRET", "short"]]) {
+      const previous = process.env[name!]; process.env[name!] = value;
+      assert.equal(garminConfig()!.generalDetailsEnabled, false, name);
+      process.env[name!] = previous;
+    }
+  } finally { for (const name of names) { if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name]; } }
+});
+
+test("new links require current iOS capability except explicit singleton owner canary", () => {
+  const config = { clientId: "fixture", clientSecret: "fixture", key: Buffer.alloc(32, 4), importEnabled: false };
+  const general = new GarminProduction({} as never, config);
+  for (const capability of [undefined, "", "android-summary-import-v1", "ios-summary-import-v0"]) assert.equal(general.clientCanLink("other", capability), false);
+  assert.equal(general.clientCanLink("other", "ios-summary-import-v1"), true);
+  const canary = new GarminProduction({} as never, { ...config, productionCanaryImportEnabled: true, canaryUserIds: ["owner"] });
+  assert.equal(canary.clientCanLink("owner", undefined), true);
+  assert.equal(canary.clientCanLink("other", undefined), false);
 });

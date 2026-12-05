@@ -159,11 +159,32 @@ try {
   await ownerDelivery.process();
   assert.equal(await db.activity.count(), 2, "cross-feed replay preserves details tombstone");
   assert.equal((await db.activity.findUniqueOrThrow({ where: { id: detailCreated.id } })).title, "Owner edit");
+  // General details admits an account outside the singleton canary, through the
+  // same authenticated identity, durable receipt and canonical importer.
+  const generalDetails = new GarminDeliveryService(db, { ...config, generalDetailsEnabled: true });
+  const generalPayload = { activityDetails: [{ ...detail, userId: "other-provider", activityId: "general-detail-created", summary: {
+    ...detail.summary, userId: "other-provider", activityId: "general-detail-created", durationInSeconds: 900,
+  } }] };
+  await assert.rejects(() => delivery.receive(generalPayload, "activities"));
+  const disabledDetails = new GarminDeliveryService(db, { ...config, generalDetailsEnabled: true, importEnabled: false });
+  await assert.rejects(() => disabledDetails.receive(generalPayload, "activities"));
+  await generalDetails.receive(generalPayload, "activities");
+  await generalDetails.process();
+  assert.equal(await db.activity.count(), 3, "general details creates canonical history outside owner-only canary mode");
+  const generalRow = await db.activity.findFirstOrThrow({ where: { userId: "two", deletedAt: null } });
+  assert.equal(generalRow.durationSecs, 900);
+  assert.equal(generalRow.routeBlob, null);
+  await generalDetails.receive(generalPayload, "activities");
+  await generalDetails.process();
+  assert.equal(await db.activity.count(), 3, "general details replay is idempotent");
   await delivery.receive({ deregistrations: [{ userId: providerId }] }, "deregistrations");
   await delivery.process(); assert.equal((await service.status("one")).connected, false);
   assert.equal((await db.garminConnection.findUniqueOrThrow({ where: { userId: "one" } })).encryptedLink, null);
   await db.user.delete({ where: { id: "one" } });
-  assert.equal(await db.garminDelivery.count(), 0); assert.equal(await db.garminOAuthState.count({ where: { userId: "one" } }), 0);
+  assert.equal(await db.garminDelivery.count({ where: { userId: "one" } }), 0); assert.equal(await db.garminOAuthState.count({ where: { userId: "one" } }), 0);
+  assert.equal(await db.activity.count({ where: { userId: "two" } }), 1, "owner deletion retains nonowner history");
+  await db.user.delete({ where: { id: "two" } });
+  assert.equal(await db.garminDelivery.count(), 0);
   console.info("Garmin isolated production regression passed: persistence, replay, expiry, identity, races, inbox, tombstones, disconnect and revocation.");
 } catch (error) { console.error("Garmin isolated regression failed", { name: error?.name, code: error?.code, assertion: error?.actual !== undefined ? error.message : undefined }); process.exitCode = 1; }
 finally { if (db) await db.$disconnect(); await postgres.stop(); rmSync(dir, { recursive: true, force: true }); }

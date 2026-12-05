@@ -100,8 +100,15 @@ test("canary Activity Details uses outer identity and retains summary metrics on
   assert.throws(() => normalizeGarminDeliveryEnvelope(payload, true));
   assert.throws(() => normalizeGarminDeliveryEnvelope(payload, false, true));
   const normalized = normalizeGarminDeliveryEnvelope(payload, true, true);
+  assert.deepEqual(normalizeGarminDeliveryEnvelope(payload, false, false, true), normalized);
+  assert.throws(() => normalizeGarminDeliveryEnvelope({ manuallyUpdatedActivities: [summary] }, false, false, true));
   assert.deepEqual(normalized, { activities: [{ userId: "fixture-user", summaryId: "123-detail", activityId: "123",
     durationInSeconds: 720, startTimeInSeconds: 1700000000, activityType: "RUNNING", distanceInMeters: 2000 }] });
+  const standardWithID = { activities: [{ ...summary, userId: "fixture-user", summaryId: "standard" }] };
+  assert.equal(normalizeGarminDeliveryEnvelope(standardWithID, false, false, true).activities[0]!.activityId, "123");
+  const summaryOnly = { activities: [{ ...standardWithID.activities[0], activityId: undefined }] };
+  assert.throws(() => normalizeGarminDeliveryEnvelope(summaryOnly, false, false, true), /garmin_activity_id_required/);
+  assert.equal(normalizeGarminDeliveryEnvelope(summaryOnly).activities[0]!.activityId, undefined);
   const row = normalizeGarminPush(normalized, "fixture-user")[0]!;
   assert.equal(row.durationSecs, 720);
   assert.equal(row.distanceM, 2000);

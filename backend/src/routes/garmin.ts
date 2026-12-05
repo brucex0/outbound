@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { AppEnv } from "../types/hono.js";
 import { getAuthenticatedAppUser } from "../services/currentUser.js";
 import { getPrismaClient } from "../services/prisma.js";
@@ -8,29 +8,44 @@ export function productionGarmin() {
   const config = garminConfig();
   return config ? new GarminProduction(getPrismaClient(), config) : null;
 }
-const router = new Hono<AppEnv>();
-router.get("/status", async c => {
-  const service = productionGarmin();
-  if (!service) return c.json({ available: false, connected: false, disconnectPending: false, activityImportEnabled: false, lastImportedAt: null });
-  const user = await getAuthenticatedAppUser(c);
-  if (!user) return c.json({ error: "Authentication required." }, 401);
-  try { return c.json(await service.status(user.id)); }
-  catch { console.warn("[garmin] operation failed", { operation: "status", category: "persistence" }); return c.json({ error: "Garmin status unavailable.", code: "garmin_unavailable" }, 503); }
-});
-router.post("/oauth/start", async c => {
-  const service = productionGarmin();
-  if (!service) return c.json({ error: "Garmin linking is unavailable.", code: "garmin_unavailable" }, 503);
-  const user = await getAuthenticatedAppUser(c);
-  if (!user) return c.json({ error: "Authentication required." }, 401);
-  try { return c.json(await service.start(user.id)); }
-  catch { console.warn("[garmin] operation failed", { operation: "oauth_start", category: "persistence_or_disconnect_pending" }); return c.json({ error: "Unable to start Garmin linking.", code: "garmin_link_failed" }, 503); }
-});
-router.delete("/", async c => {
-  const service = productionGarmin();
-  if (!service) return c.json({ error: "Garmin linking is unavailable.", code: "garmin_unavailable" }, 503);
-  const user = await getAuthenticatedAppUser(c);
-  if (!user) return c.json({ error: "Authentication required." }, 401);
-  try { return c.json(await service.disconnect(user.id)); }
-  catch { console.warn("[garmin] operation failed", { operation: "disconnect", category: "provider_or_persistence" }); return c.json({ error: "Sync stopped. Garmin revocation needs a retry.", code: "garmin_disconnect_pending" }, 503); }
-});
-export default router;
+type GarminRouteService = Pick<GarminProduction, "status" | "start" | "disconnect" | "clientCanLink">;
+export function createGarminRouter(
+  serviceProvider: () => GarminRouteService | null = productionGarmin,
+  currentUser: (c: Context<AppEnv>) => Promise<{ id: string } | null> = getAuthenticatedAppUser,
+) {
+  const router = new Hono<AppEnv>();
+  router.get("/status", async c => {
+    const service = serviceProvider();
+    if (!service) return c.json({ available: false, connected: false, disconnectPending: false, activityImportEnabled: false, lastImportedAt: null });
+    const user = await currentUser(c);
+    if (!user) return c.json({ error: "Authentication required." }, 401);
+    try {
+      const status = await service.status(user.id);
+      // Eligibility limits new linking, never visibility of existing cleanup.
+      return c.json({ ...status, available: status.available && service.clientCanLink(user.id, c.req.header("X-Plainstride-Garmin-Capability")) });
+    }
+    catch { console.warn("[garmin] operation failed", { operation: "status", category: "persistence" }); return c.json({ error: "Garmin status unavailable.", code: "garmin_unavailable" }, 503); }
+  });
+  router.post("/oauth/start", async c => {
+    const service = serviceProvider();
+    if (!service) return c.json({ error: "Garmin linking is unavailable.", code: "garmin_unavailable" }, 503);
+    const user = await currentUser(c);
+    if (!user) return c.json({ error: "Authentication required." }, 401);
+    if (!service.clientCanLink(user.id, c.req.header("X-Plainstride-Garmin-Capability"))) {
+      console.info(JSON.stringify({ event: "garmin_link_result", schema_version: 1, result: "unsupported_client" }));
+      return c.json({ error: "Garmin linking is unavailable.", code: "garmin_unavailable" }, 503);
+    }
+    try { return c.json(await service.start(user.id)); }
+    catch { console.warn("[garmin] operation failed", { operation: "oauth_start", category: "persistence_or_disconnect_pending" }); return c.json({ error: "Unable to start Garmin linking.", code: "garmin_link_failed" }, 503); }
+  });
+  router.delete("/", async c => {
+    const service = serviceProvider();
+    if (!service) return c.json({ error: "Garmin linking is unavailable.", code: "garmin_unavailable" }, 503);
+    const user = await currentUser(c);
+    if (!user) return c.json({ error: "Authentication required." }, 401);
+    try { return c.json(await service.disconnect(user.id)); }
+    catch { console.warn("[garmin] operation failed", { operation: "disconnect", category: "provider_or_persistence" }); return c.json({ error: "Sync stopped. Garmin revocation needs a retry.", code: "garmin_disconnect_pending" }, 503); }
+  });
+  return router;
+}
+export default createGarminRouter();

@@ -69,8 +69,8 @@ export function garminValidationIssues(error: z.ZodError, payload?: unknown) {
     };
   });
 }
-export function normalizeGarminDeliveryEnvelope(payload: unknown, allowCanaryFeeds = false, allowDetails = false) {
-  if (allowCanaryFeeds && allowDetails && typeof payload === "object" && payload !== null && "activityDetails" in payload) {
+export function normalizeGarminDeliveryEnvelope(payload: unknown, allowCanaryFeeds = false, allowDetails = false, allowGeneralDetails = false) {
+  if (((allowCanaryFeeds && allowDetails) || allowGeneralDetails) && typeof payload === "object" && payload !== null && "activityDetails" in payload) {
     const parsed = garminActivityDetailsEnvelope.strict().parse(payload);
     return { activities: parsed.activityDetails.map(item => ({ ...item.summary,
       userId: item.userId, summaryId: item.summaryId, activityId: item.activityId })) };
@@ -81,7 +81,13 @@ export function normalizeGarminDeliveryEnvelope(payload: unknown, allowCanaryFee
     // manual feed does not become a second source or overwrite user edits.
     return { activities: parsed.manuallyUpdatedActivities };
   }
-  return garminActivityEnvelope.strict().parse(payload);
+  const normalized = garminActivityEnvelope.strict().parse(payload);
+  // General Details and standard summaries may coexist only with a shared,
+  // stable provider activity ID. Never create a second summary-only identity.
+  if (allowGeneralDetails && normalized.activities.some(item => item.activityId === undefined)) {
+    throw new Error("garmin_activity_id_required");
+  }
+  return normalized;
 }
 export class GarminDeliveryService {
   private cipher: GarminCipher;
@@ -90,7 +96,7 @@ export class GarminDeliveryService {
     if (kind === "activities" && !this.config.importEnabled) throw new Error("garmin_import_disabled");
     const groups = new Map<string, unknown[]>();
     if (kind === "activities") {
-      for (const item of normalizeGarminDeliveryEnvelope(payload, this.config.productionCanaryImportEnabled, this.config.productionCanaryDetailsEnabled).activities) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
+      for (const item of normalizeGarminDeliveryEnvelope(payload, this.config.productionCanaryImportEnabled, this.config.productionCanaryDetailsEnabled, this.config.importEnabled && this.config.generalDetailsEnabled).activities) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
     } else if (kind === "userPermissionsChange") {
       for (const item of permissionChanges.parse(payload).userPermissionsChange) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
     } else {
