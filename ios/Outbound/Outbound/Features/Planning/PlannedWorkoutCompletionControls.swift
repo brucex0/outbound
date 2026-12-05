@@ -189,22 +189,28 @@ struct PlannedWorkoutCompletionControls: View {
                     .foregroundStyle(.secondary)
             }
         } else {
-            Menu {
-                Button(manualCompletionText("link_action")) {
-                    startLoadingCandidates()
+            StableActionMenu(
+                accessibilityLabel: manualCompletionText("complete_action"),
+                accessibilityValue: pendingAction?.accessibilityValue ?? "",
+                items: [
+                    StableLaunchMenuItem(id: "link", title: manualCompletionText("link_action")),
+                    StableLaunchMenuItem(id: "complete", title: manualCompletionText("manual_menu_action"))
+                ],
+                onAction: { action in
+                    switch action {
+                    case "link": startLoadingCandidates()
+                    case "complete":
+                        confirming = true
+                        Task { await trackDetailChoice("complete") }
+                    default: break
+                    }
                 }
-                Button(manualCompletionText("manual_menu_action")) {
-                    confirming = true
-                    Task { await trackDetailChoice("complete") }
-                }
-            } label: {
+            ) {
                 detailLabel(manualCompletionText("complete_action"), loading: busy)
                     .foregroundStyle(Color.primary)
                     .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
                     .opacity(busy ? 0.4 : 1)
             }
-            .accessibilityLabel(manualCompletionText("complete_action"))
-            .accessibilityValue(pendingAction?.accessibilityValue ?? "")
             .overlay { progressIndicator }
         }
     }

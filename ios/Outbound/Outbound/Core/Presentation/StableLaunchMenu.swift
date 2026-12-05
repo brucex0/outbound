@@ -121,3 +121,71 @@ struct StableLaunchMenu: UIViewRepresentable {
         }
     }
 }
+
+/// Retain a native menu anchor while SwiftUI owns the text button's layout and style.
+/// Only a changed value snapshot replaces the menu; refreshed callbacks stay current.
+struct StableActionMenu<Label: View>: View {
+    let accessibilityLabel: String
+    var accessibilityValue = ""
+    let items: [StableLaunchMenuItem]
+    let onAction: (String) -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var highlighted = false
+
+    var body: some View {
+        Button {} label: { label() }
+            .opacity(highlighted ? 0.6 : 1)
+            .accessibilityHidden(true)
+            .overlay {
+                Anchor(accessibilityLabel: accessibilityLabel, accessibilityValue: accessibilityValue,
+                       items: items, onAction: onAction, onHighlight: { value in
+                           // UIKit can reset highlighting during an enabled-state update.
+                           // Publish after the representable update has finished.
+                           DispatchQueue.main.async { highlighted = value }
+                       })
+            }
+    }
+
+    private struct Anchor: UIViewRepresentable {
+        let accessibilityLabel: String
+        let accessibilityValue: String
+        let items: [StableLaunchMenuItem]
+        let onAction: (String) -> Void
+        let onHighlight: (Bool) -> Void
+        @Environment(\.isEnabled) private var isEnabled
+
+        func makeCoordinator() -> StableLaunchMenu.Coordinator {
+            StableLaunchMenu.Coordinator(onOpen: {}, onAction: onAction)
+        }
+
+        func makeUIView(context: Context) -> StableMenuHighlightButton {
+            let button = StableMenuHighlightButton(type: .system)
+            button.showsMenuAsPrimaryAction = true
+            button.isAccessibilityElement = true
+            updateUIView(button, context: context)
+            return button
+        }
+
+        func updateUIView(_ button: StableMenuHighlightButton, context: Context) {
+            let coordinator = context.coordinator
+            coordinator.onAction = onAction
+            button.onHighlight = onHighlight
+            button.isEnabled = isEnabled
+            button.accessibilityLabel = accessibilityLabel
+            button.accessibilityValue = accessibilityValue
+            guard coordinator.items != items else { return }
+            coordinator.items = items
+            button.menu = UIMenu(children: items.map(coordinator.element))
+        }
+
+    }
+}
+
+private final class StableMenuHighlightButton: UIButton {
+    var onHighlight: ((Bool) -> Void)?
+    override var isHighlighted: Bool {
+        didSet {
+            if oldValue != isHighlighted { onHighlight?(isHighlighted) }
+        }
+    }
+}

@@ -71,6 +71,8 @@ Run only the durable Workout-detail lookup-failure regression with the same isol
 ./scripts/run-app-tests.sh id=SIMULATOR_UUID --workout-completion-feedback
 ```
 
+The Workout-detail Complete control uses a retained UIKit menu anchor (`StableActionMenu`) over its existing SwiftUI button label. Observable store refreshes update callbacks without replacing an unchanged native menu; actions leave the UIKit menu turn before opening the picker or confirmation. Preserve this identity guard when changing the completion controls.
+
 The failure and retry case navigates the real Plan tab and Workout Complete menu, holds a one-shot candidate-lookup 503 to inspect stationary loading, checks toast text/frame clear of Complete, Food and the dock, and retries while feedback is present. Fixture request evidence must show exactly `[503, 200]`. The cache case waits for a synced run to appear in Activity History, holds the candidate request, and verifies that the picker opens with the cached run and retains it after the request returns 503. Both cases use isolated synthetic data. Screenshots remain in the test result and `/tmp/outbound-direct-edit-ui`.
 
 The recovery UI case uses the explicit `-OutboundWorkoutEditRecoveryUITest` flag together with seeded test data in a DEBUG simulator build. It backdates only that synthetic recorder's canonical start by six minutes; the real recording, journal, finish/save path and production save threshold remain active. It removes its reset flag on relaunch and verifies the saved completion references the revision performed before a newer edit. This branch is absent from Release and physical-device builds.
