@@ -95,7 +95,6 @@ import kotlin.math.roundToInt
 private val HeaderInset = 16.dp
 private val ControlTarget = 48.dp
 private val ControlGap = 8.dp
-private val CompactControlGap = 4.dp
 private val RailTrailingInset = 8.dp
 private val RailGap = 4.dp
 private val RailBackingDiameter = 40.dp
@@ -126,9 +125,6 @@ internal fun TodayMapControls(
     weather: WeatherGuidance?,
     useFahrenheit: Boolean,
     inboxCount: Int,
-    showRecenter: Boolean,
-    canRecenter: Boolean,
-    onRecenter: () -> Unit,
     railEligible: Boolean,
     expanded: Boolean,
     discoveryHints: Boolean,
@@ -180,9 +176,6 @@ internal fun TodayMapControls(
             weather = weather,
             useFahrenheit = useFahrenheit,
             inboxCount = inboxCount,
-            showRecenter = showRecenter,
-            canRecenter = canRecenter,
-            onRecenter = onRecenter,
             showToggle = railEligible,
             expanded = expanded,
             reduceMotion = reduceMotion,
@@ -202,9 +195,6 @@ private fun TodayConditionsHeader(
     weather: WeatherGuidance?,
     useFahrenheit: Boolean,
     inboxCount: Int,
-    showRecenter: Boolean,
-    canRecenter: Boolean,
-    onRecenter: () -> Unit,
     showToggle: Boolean,
     expanded: Boolean,
     reduceMotion: Boolean,
@@ -242,46 +232,31 @@ private fun TodayConditionsHeader(
         val toggle = if (showToggle) subcompose("toggle") {
             RailToggle(expanded, reduceMotion, halo, backing, onToggle)
         }.single().measure(Constraints.fixed(target, target)) else null
-        val recenter = if (showRecenter) subcompose("recenter") {
-            TodayRecenterButton(canRecenter, onRecenter)
-        }.single().measure(Constraints.fixed(target, target)) else null
-        // Reserve the same trailing space while temporarily hiding the idle rail. This
-        // keeps the centered pill and map framing stable on permission and detail sheets.
-        val fullRowWidth = (width - inset * 2).coerceAtLeast(0)
-        val inline = subcompose("inline_weather") {
-            WeatherPill(weather, useFahrenheit, wrapped = false, onClick = onWeather)
-        }.single().measure(Constraints(maxWidth = fullRowWidth))
-        val sideSpace = (width - inline.width) / 2
-        val minimumSideSpace = railInset + target + bell.width
-        val gap = if (sideSpace >= minimumSideSpace + regularGap * 2) regularGap
-            else CompactControlGap.roundToPx()
-        val needsFullWidth = inline.width >= fullRowWidth
-        val wraps = sideSpace < minimumSideSpace + gap * 2 || inline.height > target
-        val needsStackedLabel = wraps && (needsFullWidth || fontScale >= 1.8f)
-        val pill = if (needsStackedLabel) {
-            subcompose("wrapped_weather") {
-                WeatherPill(weather, useFahrenheit, wrapped = true, onClick = onWeather)
-            }.single().measure(Constraints(maxWidth = fullRowWidth))
-        } else inline
-        val pillX = (width - pill.width) / 2
-        val rowHeight = maxOf(target, if (wraps) 0 else pill.height)
-        val pillY = if (wraps) inset + rowHeight + regularGap else inset + (rowHeight - pill.height) / 2
-        val bellX = if (wraps) width - railInset - target - regularGap - bell.width else pillX + pill.width + gap
-        val pillBottom = pillY + pill.height
-        val height = if (wraps) pillBottom else inset + rowHeight
-        val actionGap = RailGap.roundToPx()
-        val normalActionTop = inset + target + actionGap
-        val overlapsIconLane = pillX + pill.width + actionGap > width - railInset - target
-        val actionTop = if (wraps && overlapsIconLane) pillBottom + actionGap else normalActionTop
+        // Center within the map area to the bell's leading edge. Equal insets
+        // on both boundaries keep the pill visually balanced beside the rail.
+        val bellX = width - railInset - target - regularGap - bell.width
+        val weatherCapacity = (bellX - inset * 2).coerceAtLeast(0)
+        val full = subcompose("full_weather") {
+            WeatherPill(weather, useFahrenheit, showPlace = true, onClick = onWeather)
+        }.single().measure(Constraints())
+        val pill = if (full.width <= weatherCapacity) full else {
+            subcompose("compact_weather") {
+                WeatherPill(weather, useFahrenheit, showPlace = false, onClick = onWeather)
+            }.single().measure(Constraints(maxWidth = weatherCapacity))
+        }
+        val pillX = (bellX - pill.width) / 2
+        val rowHeight = maxOf(target, pill.height)
+        val pillY = inset + (rowHeight - pill.height) / 2
+        val height = inset + rowHeight
+        val actionTop = inset + rowHeight + RailGap.roundToPx()
         val geometry = TodayHeaderGeometry(
             height = height.toDp(),
             actionTop = actionTop.toDp(),
-            captionClearance = (pillBottom - actionTop).coerceAtLeast(0).toDp(),
+            captionClearance = (pillY + pill.height - actionTop).coerceAtLeast(0).toDp(),
         )
         layout(width, height) {
             pill.placeRelative(pillX, pillY)
             bell.placeRelative(bellX, inset + (rowHeight - bell.height) / 2)
-            recenter?.placeRelative(inset, inset + (rowHeight - target) / 2)
             toggle?.placeRelative(width - railInset - target, inset + (rowHeight - target) / 2)
             onGeometryChanged(geometry)
         }
@@ -289,7 +264,7 @@ private fun TodayConditionsHeader(
 }
 
 @Composable
-private fun TodayRecenterButton(enabled: Boolean, onRecenter: () -> Unit) {
+internal fun TodayRecenterButton(enabled: Boolean, onRecenter: () -> Unit) {
     val description = stringResource(R.string.today_recenter_map)
     IconButton(
         onClick = onRecenter,
@@ -316,7 +291,7 @@ private fun TodayRecenterButton(enabled: Boolean, onRecenter: () -> Unit) {
 }
 
 @Composable
-private fun WeatherPill(weather: WeatherGuidance?, useFahrenheit: Boolean, wrapped: Boolean, onClick: () -> Unit) {
+private fun WeatherPill(weather: WeatherGuidance?, useFahrenheit: Boolean, showPlace: Boolean, onClick: () -> Unit) {
     val title = weather?.placeName?.takeIf(String::isNotBlank)
     val readings = weather?.let {
         val value = if (useFahrenheit) it.temperatureCelsius * 9 / 5 + 32 else it.temperatureCelsius
@@ -327,27 +302,19 @@ private fun WeatherPill(weather: WeatherGuidance?, useFahrenheit: Boolean, wrapp
     val textStyle = MaterialTheme.typography.labelLarge
     Surface(
         onClick = onClick,
-        modifier = Modifier.testTag("today.weather"),
+        modifier = Modifier.testTag("today.weather").semantics {
+            contentDescription = listOfNotNull(title, readings).joinToString(" ")
+        },
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.primary,
         shadowElevation = 2.dp,
     ) {
         val content = Modifier.heightIn(min = ControlTarget).padding(horizontal = 12.dp, vertical = 6.dp)
-        if (wrapped && title != null) {
-            Column(content, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(title, style = textStyle, textAlign = TextAlign.Center)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(symbol, null, Modifier.size(18.dp))
-                    Text(readings, style = textStyle)
-                }
-            }
-        } else {
-            Row(content, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(symbol, null, Modifier.size(18.dp))
-                if (title != null) Text(title, style = textStyle, maxLines = 1, softWrap = false)
-                Text(readings, style = textStyle, maxLines = if (wrapped) Int.MAX_VALUE else 1, softWrap = wrapped)
-            }
+        Row(content.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(symbol, null, Modifier.size(18.dp))
+            if (showPlace && title != null) Text(title, style = textStyle, maxLines = 1, softWrap = false)
+            Text(readings, style = textStyle, maxLines = 1, softWrap = false)
         }
     }
 }

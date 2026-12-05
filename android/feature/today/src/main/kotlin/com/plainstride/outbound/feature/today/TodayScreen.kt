@@ -653,7 +653,7 @@ fun TodayScreen(
     var recenterRequest by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     // Leave a separate lane for native Google attribution just above the dock.
-    val mapAttributionLaneHeight = 28.dp
+    val mapAttributionLaneHeight = 48.dp
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val railPreferences = remember(context, railAccountId) {
         railAccountId?.let { TodayActionRailPreferences(context, it) }
@@ -805,9 +805,6 @@ fun TodayScreen(
                 weather = weather,
                 useFahrenheit = useFahrenheit,
                 inboxCount = inboxCount,
-                showRecenter = mapLoaded && locationGranted,
-                canRecenter = mapLocation != null,
-                onRecenter = { recenterRequest++ },
                 railEligible = railEligible,
                 expanded = railExpanded,
                 discoveryHints = railPreferences?.showsDiscoveryHints ?: false,
@@ -834,6 +831,11 @@ fun TodayScreen(
                 onOpenRunTogether = onOpenRunTogether,
                 onAction = onRailAction,
             )
+            if (mapLoaded && locationGranted) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp)) {
+                    TodayRecenterButton(enabled = mapLocation != null, onRecenter = { recenterRequest++ })
+                }
+            }
             val summaryHeightLimit = maxHeight * .65f
             // Preserve room to scroll the rail even when large weather and workout
             // content share a short map. The summary already has its own scroller.
