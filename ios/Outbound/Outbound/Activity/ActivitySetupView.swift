@@ -81,6 +81,8 @@ struct ActivitySetupView: View {
             VStack(spacing: 0) {
                 if showsManualGoalPills { goalPillRow.padding(.vertical, 10) }
                 if showsEnableLocationChip { enableLocationChip.padding(.bottom, 10) }
+                // Native map branding and the idle recenter target share this lane.
+                Color.clear.frame(height: ActivityLaunchLayout.mapUtilityTarget).allowsHitTesting(false)
             }
             .background {
                 GeometryReader { proxy in

@@ -101,6 +101,9 @@ struct ActivityLaunchMap: View {
     // retaining the full safe zone for route framing.
     var attributionSafeZone: ActivityMapSafeZone? = nil
 
+    var showsRecenterControl = false
+
+    @Namespace private var mapScope
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
 
     private var routeCoordinates: [CLLocationCoordinate2D] {
@@ -123,13 +126,18 @@ struct ActivityLaunchMap: View {
         // Today accounts for its header in the route-fit rectangle. MapKit
         // owns attribution clearance independently from that camera reserve.
         if routeViewportSize != nil { result.topInset = 0 }
+        // Keep MapKit's Legal link beside the bottom-trailing location target.
+        if showsRecenterControl {
+            result.trailingInset += ActivityLaunchLayout.mapUtilityTarget
+                + ActivityLaunchLayout.mapUtilityTrailingInset + ActivityLaunchLayout.mapUtilityAttributionGap
+        }
         return result
     }
 
     var body: some View {
         ActivityMapSurface(safeZone: nativeSafeZone) {
             RouteDirectionMap(coordinates: routeCoordinates, color: theme.actionColor) {
-                Map(position: $position, interactionModes: [.pan, .zoom, .rotate]) {
+                Map(position: $position, interactionModes: [.pan, .zoom, .rotate], scope: mapScope) {
                     if routeCoordinates.count > 1 {
                         MapPolyline(coordinates: routeCoordinates)
                             .stroke(.white.opacity(0.9), lineWidth: 8)
@@ -175,6 +183,20 @@ struct ActivityLaunchMap: View {
             .onChange(of: safeZone) { _, _ in reframeAppOwnedRoute() }
             .onChange(of: attributionSafeZone) { _, _ in reframeAppOwnedRoute() }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if showsRecenterControl,
+               locationManager.authorizationStatus == .authorizedAlways
+                || locationManager.authorizationStatus == .authorizedWhenInUse {
+                MapUserLocationButton(scope: mapScope)
+                    .mapControlVisibility(.visible)
+                    .frame(width: ActivityLaunchLayout.mapUtilityTarget, height: ActivityLaunchLayout.mapUtilityTarget)
+                    .disabled(locationManager.location == nil)
+                    .accessibilityLabel(String(localized: "map.action.recenter", defaultValue: "Recenter Map"))
+                    .accessibilityIdentifier("today.recenter")
+                    .padding(.trailing, ActivityLaunchLayout.mapUtilityTrailingInset)
+            }
+        }
+        .mapScope(mapScope)
     }
 
     private func reframeAppOwnedRoute() {

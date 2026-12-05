@@ -1045,7 +1045,8 @@ private struct SimplifiedTodayView: View {
                                     routeViewportSize: geometry.size,
                                     // The map ends above the dock. Leave native
                                     // branding there; reserve cards for framing only.
-                                    attributionSafeZone: .zero
+                                    attributionSafeZone: .zero,
+                                    showsRecenterControl: activitySessionState == .idle
                                 )
                                 // This map already has explicit bounds above the
                                 // dock. Inherited container safe areas can count
@@ -1337,7 +1338,7 @@ private struct SimplifiedTodayView: View {
     private var launchMapTopInset: CGFloat {
         guard launchMapFrame != .zero, conditionsToolbarFrame != .zero else { return 0 }
         // Both measurements use window coordinates, including the top safe
-        // area and any extra row used by wrapping weather at larger text sizes.
+        // area and the measured single-line weather target at larger text sizes.
         return max(0, conditionsToolbarFrame.minY + conditionsGroupHeight - launchMapFrame.minY) + 8
     }
 
@@ -2486,7 +2487,6 @@ struct GlobalConditionsButton: View {
     @EnvironmentObject private var weatherStore: SituationalWeatherStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @State private var showsDetails = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(usesCompactLabel: Bool = false, alwaysExpandedLabel: Bool = false) {
         self.usesCompactLabel = usesCompactLabel
@@ -2498,30 +2498,23 @@ struct GlobalConditionsButton: View {
             Group {
                 if let snapshot = weatherStore.snapshot {
                     if alwaysExpandedLabel {
-                        Group {
-                            if dynamicTypeSize.isAccessibilitySize {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    if let placeName = snapshot.placeName {
-                                        Text(placeName)
-                                    }
-                                    HStack(spacing: 4) {
-                                        weatherSymbol(snapshot.symbolName)
-                                        Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
-                                            .monospacedDigit()
-                                    }
-                                }
-                            } else {
-                                HStack(spacing: 4) {
-                                    weatherSymbol(snapshot.symbolName)
-                                    Text([snapshot.placeName, snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit)]
-                                        .compactMap { $0 }.joined(separator: " "))
-                                        .monospacedDigit()
-                                }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 4) {
+                                weatherSymbol(snapshot.symbolName)
+                                if let placeName = snapshot.placeName { Text(placeName) }
+                                Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
+                                    .monospacedDigit()
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            HStack(spacing: 4) {
+                                weatherSymbol(snapshot.symbolName)
+                                Text(snapshot.temperatureLabel(unit: measurementPreferences.temperatureUnit))
+                                    .monospacedDigit()
+                                    .minimumScaleFactor(0.75)
                             }
                         }
                         .font(.caption.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineLimit(nil)
+                        .lineLimit(1)
                         .frame(minHeight: 44)
                     } else {
                         ViewThatFits(in: .horizontal) {

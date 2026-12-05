@@ -252,35 +252,31 @@ struct TodayWindowFrameReader: UIViewRepresentable {
     }
 }
 
-/// Weather centers in the entire Today view, independently of trailing controls.
-/// Intrinsic content that cannot fit symmetric side reserves reflows below them.
+/// Weather centers between the map's leading edge and the fixed bell target.
+/// The label chooses its single-line full or compact presentation within that lane.
 struct TodayConditionsLayout: Layout {
     let railLeading: CGFloat
     private let gap: CGFloat = 8
     private let target: CGFloat = 44
+    private let inset: CGFloat = 16
 
-    private func metrics(width: CGFloat, subviews: Subviews) -> (weather: CGSize, bellX: CGFloat, below: Bool) {
+    private func metrics(subviews: Subviews) -> (weather: CGSize, bellX: CGFloat) {
         let bellX = max(0, railLeading - gap - target)
-        let ideal = subviews[0].sizeThatFits(.unspecified)
-        let centeredCapacity = max(0, 2 * (bellX - gap - width / 2))
-        let below = ideal.width > centeredCapacity
-        let weather = below
-            ? subviews[0].sizeThatFits(ProposedViewSize(width: max(target, width - 32), height: nil))
-            : ideal
-        return (weather, bellX, below)
+        let capacity = max(0, bellX - inset * 2)
+        let weather = subviews[0].sizeThatFits(ProposedViewSize(width: capacity, height: nil))
+        return (weather, bellX)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 0
-        let m = metrics(width: width, subviews: subviews)
-        return CGSize(width: width, height: m.below ? target + gap + m.weather.height : max(target, m.weather.height))
+        let m = metrics(subviews: subviews)
+        return CGSize(width: proposal.width ?? 0, height: max(target, m.weather.height))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let m = metrics(width: bounds.width, subviews: subviews)
-        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY + (m.below ? target + gap : 0)),
-                          anchor: .top, proposal: ProposedViewSize(m.weather))
-        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.minY),
-                          anchor: .topLeading, proposal: ProposedViewSize(width: target, height: target))
+        let m = metrics(subviews: subviews)
+        subviews[0].place(at: CGPoint(x: bounds.minX + m.bellX / 2, y: bounds.midY),
+                          anchor: .center, proposal: ProposedViewSize(m.weather))
+        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.midY),
+                          anchor: .leading, proposal: ProposedViewSize(width: target, height: target))
     }
 }
