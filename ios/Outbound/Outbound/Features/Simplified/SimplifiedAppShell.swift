@@ -2092,11 +2092,7 @@ private struct SimplifiedTodayView: View {
 
     private func loadCompanionTodayMessage(force: Bool = false) async {
         let weatherFetchDate = weatherStore.snapshot?.fetchedAt
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: currentDay)
-            ?? currentDay.addingTimeInterval(24 * 60 * 60)
-        // Display completion still uses all sources; only the cloud prompt,
-        // entity IDs and completion signal use the audited input selection.
-        let activity = ActivityCloudCoachingPolicy.completedActivity(in: activityStore.activities, from: currentDay, until: tomorrow)
+        let activity = completedActivityToday
         let didActivityChange = companionActivityID != activity?.id
         guard force
                 || companionTodayMessage == nil
