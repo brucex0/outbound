@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import type { PrismaClient } from "@prisma/client";
 import { relativeDayWindow, safeTimeZoneIdentifier, zonedDateParts } from "../assistantActivityTools.js";
 
@@ -23,13 +24,13 @@ export async function loadAuthoritativeRunnerState(
     }),
     prisma.readinessCheckIn.findFirst({ where: { userId }, orderBy: { date: "desc" } }),
     prisma.activity.findMany({
-      where: { userId },
+      where: { AND: aiEligibleActivityWhere(), userId },
       orderBy: { startedAt: "desc" },
       take: 12,
       select: { id: true, type: true, title: true, startedAt: true, durationSecs: true, distanceM: true, avgPace: true },
     }),
     prisma.activity.aggregate({
-      where: { userId, startedAt: { gte: startOfWeek } },
+      where: { AND: aiEligibleActivityWhere(), userId, startedAt: { gte: startOfWeek } },
       _sum: { distanceM: true, durationSecs: true },
       _count: true,
     }),

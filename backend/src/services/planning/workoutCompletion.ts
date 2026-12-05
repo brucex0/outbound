@@ -1,3 +1,4 @@
+import { isDirectGarminActivity } from "../aiActivityPrivacy.js";
 import { accountDateLabel, accountTimeZone } from "../accountCalendar.js";
 import { Prisma } from "@prisma/client";
 import { isOptionalWorkout } from "./persistence.js";
@@ -22,6 +23,7 @@ export async function recordWorkoutCompletion(tx: Prisma.TransactionClient, user
   if (editId && !await tx.workoutEdit.findFirst({ where: { id: editId, userId, plannedWorkoutId: workout.id,
     resultRevision: editRevision!, operation: { not: "skip" } }, select: { id: true } })) throw new PerformedWorkoutConflictError("edit_reference");
   const activity = input.activityId ? await tx.activity.findFirst({ where: { id: input.activityId, userId, deletedAt: null } }) : null;
+  if (activity && isDirectGarminActivity(activity)) throw new PerformedWorkoutConflictError("unavailable_reference");
   if (input.activityId && !activity) throw new PerformedWorkoutConflictError("unavailable_reference");
   const performedAsIssued = issued ? (performedReference as { performedAsIssued: boolean }).performedAsIssued
     && (!activity || activityMatches(activity.type, (issued.snapshot as Record<string, unknown>).modality)) : null;
@@ -67,6 +69,7 @@ export async function recordWorkoutCompletion(tx: Prisma.TransactionClient, user
 
 /** Every create/update/recording-dedup path calls this before the transaction commits. */
 export async function reconcileUploadedWorkout(tx: Prisma.TransactionClient, userId: string, activity: Activity, referenceValue: unknown) {
+  if (isDirectGarminActivity(activity)) return; // History-only imports never project completion state.
   const existing = await tx.workoutCompletion.findUnique({ where: { activityId: activity.id }, include: { prescriptionRevision: true } });
   if (referenceValue == null) {
     // Missing optional metadata never clears an already-owned canonical association.
@@ -115,6 +118,7 @@ export async function manuallyCompleteWorkout(tx: Prisma.TransactionClient, user
   if (workout.completions.some(row => row.prescriptionRevisionId != null || row.workoutEditId != null)) throw new PerformedWorkoutConflictError("reassigned_activity");
   const activity = input.manualAction === "link" && input.activityId
     ? await tx.activity.findFirst({ where: { id: input.activityId, userId, deletedAt: null } }) : null;
+  if (activity && isDirectGarminActivity(activity)) throw new PerformedWorkoutConflictError("unavailable_reference");
   if (input.manualAction === "link" && (!activity || !activityMatches(activity.type, workout.modality)
       || activity.startedAt > new Date() || activity.startedAt < new Date(Date.now() - 30 * 86400000)
       || object(activity.clientData).performedWorkoutReference != null)) throw new PerformedWorkoutConflictError("unavailable_reference");

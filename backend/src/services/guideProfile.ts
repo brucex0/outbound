@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "./aiActivityPrivacy.js";
 import { Prisma, type GuideProfile } from "@prisma/client/index.js";
 import { getPrismaClient } from "./prisma.js";
 import type { GuideProfilePayload, GoalItem, MemorySnapshot, PersonalRecords } from "../types/guide.js";
@@ -12,7 +13,7 @@ export async function rebuildGuideProfile(userId: string): Promise<GuideProfileP
       include: { guideProfile: true },
     }),
     prisma.activity.findMany({
-      where: { userId, type: "running", deletedAt: null },
+      where: { AND: aiEligibleActivityWhere(), userId, type: "running", deletedAt: null },
       orderBy: { startedAt: "desc" },
       take: 90,
     }),

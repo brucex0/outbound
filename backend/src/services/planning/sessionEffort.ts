@@ -1,3 +1,4 @@
+import { aiEligibleCompletionWhere } from "../aiActivityPrivacy.js";
 import { Prisma } from "@prisma/client";
 import type { ActivityForPlanning, ReadinessForPlanning } from "./types.js";
 
@@ -18,8 +19,10 @@ export async function withSessionEffort(db: Prisma.TransactionClient, userId: st
   const [ratings, completions] = await Promise.all([
     db.$queryRaw<Array<{ id: string; rating: unknown }>>(Prisma.sql`
       SELECT "id", "clientData" -> 'sessionEffortRating' AS rating
-      FROM "Activity" WHERE "userId" = ${userId} AND "id" IN (${Prisma.join(ids)})`),
-    db.workoutCompletion.findMany({ where: { userId, activityId: { in: ids }, perceivedEffort: { not: null } },
+      FROM "Activity" WHERE "userId" = ${userId} AND "id" IN (${Prisma.join(ids)})
+        AND ("importSourceKey" IS NULL OR "importSourceKey" NOT LIKE 'garmin:%')
+        AND ("clientData" #>> '{source,kind}') IS DISTINCT FROM 'garmin' `),
+    db.workoutCompletion.findMany({ where: { AND: aiEligibleCompletionWhere(), userId, activityId: { in: ids }, perceivedEffort: { not: null } },
       orderBy: { completedAt: "desc" }, select: { activityId: true, perceivedEffort: true } }),
   ]);
   const direct = new Map(ratings.map((row) => [row.id, reportedEffort(row.rating)]));

@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../services/aiActivityPrivacy.js";
 import { Hono } from "hono";
 import { getGuideProfile, getOrCreateGuideProfile, rebuildGuideProfile } from "../services/guideProfile.js";
 import { generateWeeklyReview } from "../services/ai.js";
@@ -87,7 +88,7 @@ router.post("/weekly-review", async (c) => {
   const [profile, activities] = await Promise.all([
     prisma.guideProfile.findUnique({ where: { userId } }),
     prisma.activity.findMany({
-      where: { userId, startedAt: { gte: oneWeekAgo } },
+      where: { AND: aiEligibleActivityWhere(), userId, startedAt: { gte: oneWeekAgo } },
       orderBy: { startedAt: "desc" },
     }),
   ]);

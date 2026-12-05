@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import { planPausedOn } from "./planAvailability.js";
 import { runningProgressionBlocked } from "./generator.js";
 import { accountTimeZone, accountDateLabel } from "../accountCalendar.js";
@@ -119,7 +120,7 @@ async function processPlanningEvent(event: PlanningEvent): Promise<PlanningEvent
 
     const [rawActivities, plannedWorkouts, readiness, profile, calibration] = await Promise.all([
       prisma.activity.findMany({
-        where: { userId: event.userId, deletedAt: null, startedAt: { gte: addDays(new Date(), -90) } },
+        where: { AND: aiEligibleActivityWhere(), userId: event.userId, deletedAt: null, startedAt: { gte: addDays(new Date(), -90) } },
         orderBy: { startedAt: "desc" },
         select: {
           id: true,

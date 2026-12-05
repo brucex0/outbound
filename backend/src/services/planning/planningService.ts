@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import { publicPlanVocabulary } from "../../data/publicPlanVocabulary.js";
 import { eventConstraints, type EventConstraintsInput } from "./eventConstraints.js";
 import { normalizeWorkoutStepTargets } from "./stepTargets.js";
@@ -751,7 +752,7 @@ function activeTemplateIdFor(plan: Awaited<ReturnType<typeof activePlanForUser>>
 async function recentActivities(userId: string): Promise<ActivityForPlanning[]> {
   const db = getPrismaClient();
   const activities = await db.activity.findMany({
-    where: { userId, deletedAt: null, startedAt: { gte: addDays(new Date(), -90) } },
+    where: { AND: aiEligibleActivityWhere(), userId, deletedAt: null, startedAt: { gte: addDays(new Date(), -90) } },
     orderBy: { startedAt: "desc" },
     select: {
       id: true,

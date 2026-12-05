@@ -1,3 +1,4 @@
+import { isDirectGarminActivity, GarminActivityAIExclusionError } from "../aiActivityPrivacy.js";
 import { adjustmentBaseline } from "../planning/adjustmentBaseline.js";
 import { resizeTimedRunningWorkout } from "../planning/runningPrescription.js";
 import type { PlannedWorkoutDraft } from "../planning/types.js";
@@ -283,6 +284,13 @@ export async function submitReadinessCheckIn(userId: string, input: ReadinessChe
 
 export async function submitWorkoutFeedback(userId: string, input: WorkoutFeedbackRequest) {
   const prisma = getPrismaClient();
+  if (input.activityId) {
+    const activity = await prisma.activity.findFirst({ where: { id: input.activityId, userId }, select: { importSourceKey: true, clientData: true } });
+    if (activity && isDirectGarminActivity(activity)) {
+      console.info("[personalization] feedback_excluded", { reason: "direct_garmin_activity" });
+      throw new GarminActivityAIExclusionError();
+    }
+  }
   const existing = await prisma.workoutFeedback.findUnique({ where: { clientRequestId: input.idempotencyKey } });
   if (existing && existing.userId !== userId) throw new Error("Idempotency key already used.");
   if (!existing) {

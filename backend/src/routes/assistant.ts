@@ -9,7 +9,8 @@ import { runAssistantActivityTools } from "../services/assistantActivityTools.js
 import type { AppEnv } from "../types/hono.js";
 import { runCompanionTurn } from "../services/companion/companionOrchestrator.js";
 
-import { accountStatistics } from "../services/statistics/service.js";
+import { aiEligibleActivityWhere } from "../services/aiActivityPrivacy.js";
+import { relativeDayWindow, zonedDateParts, safeTimeZoneIdentifier } from "../services/assistantActivityTools.js";
 const router = new Hono<AppEnv>();
 
 const assistantCapabilitySchema = z.enum([
@@ -116,8 +117,16 @@ router.post(
       const user = await getAuthenticatedAppUser(c);
       if (user) {
         try {
-          const stats = await accountStatistics(user.id, body.context.timeZoneIdentifier ?? "UTC", 1) as { lifetime: { activityCount: number }; currentWeek: { distanceMeters: number } };
-          authoritativeContext = { ...body.context, activityCount: stats.lifetime.activityCount, weeklyDistanceKilometers: stats.currentWeek.distanceMeters / 1_000 };
+          const now = new Date();
+          const timeZone = safeTimeZoneIdentifier(body.context.timeZoneIdentifier);
+          const date = zonedDateParts(now, timeZone);
+          const weekday = new Date(Date.UTC(date.year, date.month - 1, date.day)).getUTCDay();
+          const weekStart = relativeDayWindow(now, -((weekday + 6) % 7), timeZone).start;
+          const [lifetime, week] = await Promise.all([
+            getPrismaClient().activity.aggregate({ where: { userId: user.id, deletedAt: null, AND: aiEligibleActivityWhere() }, _count: true }),
+            getPrismaClient().activity.aggregate({ where: { userId: user.id, deletedAt: null, startedAt: { gte: weekStart, lte: now }, AND: aiEligibleActivityWhere() }, _sum: { distanceM: true } }),
+          ]);
+          authoritativeContext = { ...body.context, activityCount: lifetime._count, weeklyDistanceKilometers: (week._sum.distanceM ?? 0) / 1_000 };
         } catch (error) {
           console.error("[statistics] assistant_snapshot_failed", { category: error instanceof Error ? error.name : "unknown" });
           authoritativeContext = { ...body.context, activityCount: null, weeklyDistanceKilometers: null };

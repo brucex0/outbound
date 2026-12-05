@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import { planPausedOn } from "./planAvailability.js";
 import { accountTimeZone, accountDateLabel } from "../accountCalendar.js";
 import { runningPlanReview, runningConstraintReview, retainRunningPlanForReview, clearRunningPlanReview } from "./runningPlanReview.js";
@@ -72,7 +73,7 @@ async function refreshGeneratedPlanCandidate(tx: Prisma.TransactionClient, userI
   // An event plan ends at its event; phase still advances after the event without endless refill.
   if (!force && !runningPlanReview(decision) && !policyChanged && ["recovery", "maintenance"].includes(phase) && phase === plan.currentPhase) return;
   const [rawActivities, planned, readiness, profile, calibration] = await Promise.all([
-    tx.activity.findMany({ where: { userId, deletedAt: null, startedAt: { gte: addDays(today, -90) } }, orderBy: { startedAt: "desc" }, take: 1000, select: { id: true, type: true, startedAt: true, durationSecs: true, distanceM: true, avgPace: true, avgHeartRate: true } }),
+    tx.activity.findMany({ where: { AND: aiEligibleActivityWhere(), userId, deletedAt: null, startedAt: { gte: addDays(today, -90) } }, orderBy: { startedAt: "desc" }, take: 1000, select: { id: true, type: true, startedAt: true, durationSecs: true, distanceM: true, avgPace: true, avgHeartRate: true } }),
     tx.plannedWorkout.findMany({ where: { userId, scheduledDate: { gte: addDays(today, -35) } }, take: 1000, select: { id: true, scheduledDate: true, modality: true, stimulus: true, durationSeconds: true, distanceMeters: true, targetCalories: true, isKeyWorkout: true, status: true, prescription: true } }),
     tx.readinessCheckIn.findMany({ where: { userId, date: { gte: addDays(today, -14) } }, orderBy: { date: "desc" }, take: 30, select: { date: true, energy: true, soreness: true, sleepQuality: true, stress: true, motivation: true, illnessOrPain: true } }),
     tx.runnerProfile.findUnique({ where: { userId } }),

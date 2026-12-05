@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "./aiActivityPrivacy.js";
 import type { PrismaClient } from "@prisma/client/index.js";
 
 export type AssistantActivitySummary = {
@@ -43,7 +44,7 @@ export async function runAssistantActivityTools({
 }: ActivityToolInput): Promise<ActivityToolResult> {
   const resolvedTimeZone = safeTimeZoneIdentifier(timeZoneIdentifier);
   const recentActivities = await prisma.activity.findMany({
-    where: { userId },
+    where: { AND: aiEligibleActivityWhere(), userId },
     orderBy: { startedAt: "desc" },
     take: 20,
     select: {

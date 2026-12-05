@@ -1,3 +1,4 @@
+import { aiEligibleCompletionWhere } from "../aiActivityPrivacy.js";
 import { unexpectedRunningEffort } from "./sessionEffort.js";
 import { adjustmentBaseline } from "./adjustmentBaseline.js";
 import { generateStructuredAI } from "../aiReliability/structuredGeneration.js";
@@ -52,7 +53,7 @@ export async function evaluateAndProposePlanAdjustment(input: {
   const [workouts, completions, feedback, lastDecision] = await Promise.all([
     latestUpcomingWorkouts(input.userId),
     prisma.workoutCompletion.findMany({
-      where: { userId: input.userId, completedAt: { gte: addDays(new Date(), -28) } },
+      where: { AND: aiEligibleCompletionWhere(), userId: input.userId, completedAt: { gte: addDays(new Date(), -28) } },
       orderBy: { completedAt: "desc" }, take: 12,
       select: { completedAt: true, durationSeconds: true, perceivedEffort: true, completionQuality: true, plannedWorkout: { select: { durationSeconds: true, stimulus: true } } },
     }),

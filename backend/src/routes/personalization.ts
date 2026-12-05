@@ -1,3 +1,4 @@
+import { GarminActivityAIExclusionError } from "../services/aiActivityPrivacy.js";
 import { recoveryChangeMessage } from "../services/personalization/workoutAdjustmentPolicy.js";
 import { Hono, type Context } from "hono";
 import { zValidator } from "@hono/zod-validator";
@@ -136,7 +137,12 @@ router.post("/workouts/:id/feedback", zValidator("json", workoutFeedbackRequestS
   if (user instanceof Response) return user;
   const input = c.req.valid("json");
   if (input.workoutId !== c.req.param("id")) return c.json({ error: "Workout ID mismatch." }, 400);
-  return c.json(await submitWorkoutFeedback(user.id, input));
+  try {
+    return c.json(await submitWorkoutFeedback(user.id, input));
+  } catch (error) {
+    if (error instanceof GarminActivityAIExclusionError) return c.json({ error: error.message, code: "garmin_activity_ai_excluded" }, 422);
+    throw error;
+  }
 });
 
 router.post("/adjustments/:id/decision", zValidator("json", adjustmentDecisionSchema), async (c) => {

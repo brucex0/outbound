@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import type { LiveCoachCompiledContext } from "../aiProviders/types.js";
@@ -48,7 +49,7 @@ export async function compileLiveCoachContext(
     }) : null,
     prisma.readinessCheckIn.findFirst({ where: { userId }, orderBy: { date: "desc" } }),
     prisma.activity.findMany({
-      where: { userId, deletedAt: null, startedAt: { gte: twentyEightDaysAgo } },
+      where: { AND: aiEligibleActivityWhere(), userId, deletedAt: null, startedAt: { gte: twentyEightDaysAgo } },
       orderBy: { startedAt: "desc" },
       take: 50,
       select: {

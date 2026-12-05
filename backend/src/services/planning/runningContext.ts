@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere, aiEligibleCompletionWhere } from "../aiActivityPrivacy.js";
 import { accountTimeZone, accountDateLabel } from "../accountCalendar.js";
 import type { Prisma } from "@prisma/client";
 import type { GeneratePlanInput } from "./generator.js";
@@ -15,7 +16,7 @@ export async function loadRunningPlanningContext(tx: Prisma.TransactionClient, i
   const { userId, now } = input;
   const calendarDate = accountDateLabel(now, await accountTimeZone(userId, undefined, tx));
   const [rawActivities, planned, evidence, readiness, feedback] = await Promise.all([
-    tx.activity.findMany({ where: { userId, deletedAt: null, startedAt: { gte: new Date(now.getTime() - 90 * 86400000), lte: now } },
+    tx.activity.findMany({ where: { AND: aiEligibleActivityWhere(), userId, deletedAt: null, startedAt: { gte: new Date(now.getTime() - 90 * 86400000), lte: now } },
       orderBy: { startedAt: "desc" }, take: 1000,
       select: { id: true, type: true, startedAt: true, durationSecs: true, distanceM: true, avgPace: true, avgHeartRate: true } }),
     tx.plannedWorkout.findMany({ where: { userId, scheduledDate: { gte: new Date(now.getTime() - 35 * 86400000) }, status: { in: ["completed", "skipped"] } },
@@ -23,7 +24,7 @@ export async function loadRunningPlanningContext(tx: Prisma.TransactionClient, i
     tx.plannedWorkout.findMany({ where: { userId, modality: "run", status: "completed", planVersion: { planId: input.planId },
       scheduledDate: { gte: new Date(now.getTime() - 90 * 86400000) } },
       include: { blocks: { orderBy: { sortOrder: "asc" }, include: { steps: { orderBy: { sortOrder: "asc" } } } },
-        completions: { select: { completedAt: true, durationSeconds: true, completionQuality: true, perceivedEffort: true, performedAsIssued: true, prescriptionRevision: { select: { programmeExposureEligible: true, sourceExposureEligible: true, stimulus: true } } } }, edits: { select: { operation: true } } } }),
+        completions: { where: aiEligibleCompletionWhere(), select: { completedAt: true, durationSeconds: true, completionQuality: true, perceivedEffort: true, performedAsIssued: true, prescriptionRevision: { select: { programmeExposureEligible: true, sourceExposureEligible: true, stimulus: true } } } }, edits: { select: { operation: true } } } }),
     tx.readinessCheckIn.findMany({ where: { userId, date: { gte: new Date(now.getTime() - 2 * 86400000), lte: now } }, orderBy: { date: "desc" },
       select: { date: true, energy: true, soreness: true, stress: true, sleepQuality: true, motivation: true, illnessOrPain: true } }),
     tx.workoutFeedback.findMany({ where: { userId, recordedAt: { gte: new Date(now.getTime() - 7 * 86400000), lte: now } },

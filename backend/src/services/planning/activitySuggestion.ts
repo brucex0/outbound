@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import { planDateExcluded, planAvailability } from "./planAvailability.js";
 import { accountTimeZone, accountDateLabel, ACCOUNT_FIRST_WEEKDAY } from "../accountCalendar.js";
 import { StatisticsCalendar } from "../statistics/calendar.js";
@@ -99,7 +100,7 @@ export async function buildBaseActivitySuggestion(
       },
     }),
     prisma.activity.findMany({
-      where: { userId, startedAt: { gte: addDays(now, -28) } },
+      where: { AND: aiEligibleActivityWhere(), userId, startedAt: { gte: addDays(now, -28) } },
       orderBy: { startedAt: "desc" },
       select: {
         id: true,

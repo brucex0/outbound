@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { CompanionActionProposal } from "./types.js";
 import { appendRunnerEvidence } from "./evidenceService.js";
@@ -117,7 +118,7 @@ export async function decideAndExecuteAgentAction(
         tx.runnerProfile.findUnique({ where: { userId } }),
         tx.calibrationProgram.findUnique({ where: { userId } }),
         tx.activity.findMany({
-          where: { userId, type: "running", startedAt: { gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1_000) } },
+          where: { AND: aiEligibleActivityWhere(), userId, type: "running", startedAt: { gte: new Date(Date.now() - 90 * 24 * 60 * 60 * 1_000) } },
           orderBy: { startedAt: "desc" },
           select: { id: true, type: true, startedAt: true, durationSecs: true, distanceM: true, avgPace: true, avgHeartRate: true },
         }),

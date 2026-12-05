@@ -1,3 +1,4 @@
+import { aiEligibleActivityWhere } from "../aiActivityPrivacy.js";
 import { createHash } from "node:crypto";
 import { generateStructuredAI } from "../aiReliability/structuredGeneration.js";
 import { ThinkingLevel } from "@google/genai";
@@ -83,7 +84,7 @@ export async function getPlanIntakeContext(
   const [profile, activityHistory, activePlan] = await Promise.all([
     prisma.runnerProfile.findUnique({ where: { userId } }),
     prisma.activity.findMany({
-      where: { userId, deletedAt: null, startedAt: { gte: ninetyDaysAgo } },
+      where: { AND: aiEligibleActivityWhere(), userId, deletedAt: null, startedAt: { gte: ninetyDaysAgo } },
       orderBy: [{ startedAt: "desc" }, { id: "asc" }],
       select: { id: true, type: true, startedAt: true, durationSecs: true, distanceM: true },
     }),
