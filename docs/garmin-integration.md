@@ -213,3 +213,10 @@ Estimates assume one focused engineer, a narrow supported Garmin device family a
 
 - Helper content already exists in `shared/stretch/catalog.json`: 40 movements, nine templates, EN/ES/ZH instructions, durations, bilateral and equipment/floor flags. See [stretch routines](stretch-routines.md) for safety cues and timer semantics; the watch player still needs its own implementation.
 - Viewer data already exists under `/v1/planning/today` and `/v1/planning/activity-suggestion`, including title, duration, effort and steps; suggestions carry cache validity metadata. Missing work includes secure device pairing/approval, appropriately scoped watch credentials, refresh/revocation, a compact response, and watch UI/cache/error states. Existing phone sessions are not a ready-made watch-pairing flow.
+
+## iPhone import-only automatic AI boundary
+
+- Direct Garmin activities remain available to History, Progress, and ordinary account metrics. The iPhone excludes them from automatic Today completion selection and race recommendations that become cloud coaching inputs; `garminViaHealth` retains its existing behavior.
+- Assistant aggregate context is omitted when its canonical account statistics include direct Garmin or have unknown provenance. Unaffected source-known statistics remain available. The welcome message contains no activity totals, and existing seeded welcome text is replaced before any model history is prepared; a new main-Assistant conversation key avoids replaying the earlier server conversation.
+- The backend rejects unsafe direct-Garmin completion prose from older automatic iOS Today requests and filters persisted activity signals before replay. This server protection requires a separately authorized deployment; an iPhone build does not deploy it. Explicit user prompts and ordinary deterministic personalization retain their existing behavior.
+- Focused checks: `node --test backend/dist/services/companion/activitySignalPrivacy.test.js`; iOS `GarminRaceRecommendationTests` and `AssistantWelcomePrivacyTests`. No permission-enabled Garmin AI processing is introduced by this release.

@@ -471,7 +471,7 @@ struct AssistantView: View {
                         .background(.thinMaterial)
                 }
                 .task {
-                    assistantStore.ensureSeedMessage(context: assistantContext)
+                    assistantStore.ensureSeedMessage()
                 }
                 .onDisappear {
                     pendingSendTask?.cancel()
@@ -705,11 +705,14 @@ struct AssistantView: View {
     }
 
     private var assistantContext: AssistantContext {
-        AssistantContext(
+        let statistics = activityStore.accountStatistics
+        let hasKnownSourceContext = statistics.map { $0.includesGarminActivities == false }
+            ?? (AuthStore.currentUserId == nil && !activityStore.activities.contains { $0.source.kind == .garmin })
+        return AssistantContext(
             guideName: guideCatalog.selectedPersona.template.displayName,
-            activityCount: activityStore.accountStatistics?.lifetime.activityCount ?? (AuthStore.currentUserId == nil ? activityStore.activities.count : 0),
-            weeklyDistanceKilometers: weeklyDistanceKilometers,
-            currentGoalSummary: goalStore.progress?.summaryLine,
+            activityCount: hasKnownSourceContext ? (statistics?.lifetime.activityCount ?? activityStore.activities.count) : nil,
+            weeklyDistanceKilometers: hasKnownSourceContext ? weeklyDistanceKilometers : nil,
+            currentGoalSummary: hasKnownSourceContext ? goalStore.progress?.summaryLine : nil,
             currentScreen: screenName,
             isRecordingActive: isRecordingActive,
             timeZoneIdentifier: TimeZone.current.identifier,

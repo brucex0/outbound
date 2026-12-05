@@ -337,7 +337,7 @@ enum LocalIntelligence {
                 let reply = try await generate(prompt: """
                     Capability: \(capability.rawValue)
                     Current screen: \(context.currentScreen ?? "unknown"); recording: \(context.isRecordingActive)
-                    Saved activities: \(context.activityCount); weekly distance km: \(context.weeklyDistanceKilometers)
+                    Saved activities: \(context.activityCount.map { String($0) } ?? "unknown"); weekly distance km: \(context.weeklyDistanceKilometers.map { String($0) } ?? "unknown")
                     Goal: \(context.currentGoalSummary ?? "none")
                     Feature catalog:
                     \(AssistantDestinationRegistry.productContext)

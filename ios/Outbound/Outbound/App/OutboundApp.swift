@@ -2280,6 +2280,7 @@ struct AssistantMessage: Identifiable, Codable, Equatable {
     let createdAt: Date
     let capability: AssistantCapability?
     let navigationTarget: AssistantNavigationTarget?
+    let isWelcome: Bool?
 
     init(
         id: UUID = UUID(),
@@ -2287,7 +2288,8 @@ struct AssistantMessage: Identifiable, Codable, Equatable {
         text: String,
         createdAt: Date = Date(),
         capability: AssistantCapability? = nil,
-        navigationTarget: AssistantNavigationTarget? = nil
+        navigationTarget: AssistantNavigationTarget? = nil,
+        isWelcome: Bool? = nil
     ) {
         self.id = id
         self.author = author
@@ -2295,13 +2297,14 @@ struct AssistantMessage: Identifiable, Codable, Equatable {
         self.createdAt = createdAt
         self.capability = capability
         self.navigationTarget = navigationTarget
+        self.isWelcome = isWelcome
     }
 }
 
 struct AssistantContext {
     let guideName: String
-    let activityCount: Int
-    let weeklyDistanceKilometers: Double
+    let activityCount: Int?
+    let weeklyDistanceKilometers: Double?
     let currentGoalSummary: String?
     let currentScreen: String?
     let isRecordingActive: Bool
@@ -2445,37 +2448,39 @@ final class AssistantStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.messages = Self.decode([AssistantMessage].self, from: defaults.data(forKey: messagesKey)) ?? []
+        let stored = Self.decode([AssistantMessage].self, from: defaults.data(forKey: messagesKey)) ?? []
+        self.messages = Self.refreshWelcome(in: stored)
+        if messages != stored { persistMessages() }
     }
 
-    func ensureSeedMessage(context: AssistantContext) {
-        let contextFormat = context.activityCount == 1
-            ? String(localized: "assistant.welcome.context.single", defaultValue: "Your current companion is %@, you have %lld saved activity, and your week is at %.1f km.")
-            : String(localized: "assistant.welcome.context", defaultValue: "Your current companion is %@, you have %lld saved activities, and your week is at %.1f km.")
-        let welcome = String(localized: "assistant.welcome", defaultValue: "I can help with discovery, navigation, support, brainstorming, and simple planning.")
-            + "\n\n" + String(format: contextFormat, locale: .autoupdatingCurrent,
-                                context.guideName, context.activityCount, context.weeklyDistanceKilometers)
-        if let first = messages.first, first.author == .assistant,
-           first.text.hasPrefix("I can help with discovery, navigation, support, brainstorming, and simple planning.") {
-            messages[0] = AssistantMessage(
-                id: first.id,
-                author: .assistant,
-                text: welcome,
-                createdAt: first.createdAt,
-                capability: first.capability,
-                navigationTarget: first.navigationTarget
-            )
-            persistMessages()
-        }
+    func ensureSeedMessage() {
         guard messages.isEmpty else { return }
-        messages = [
-            AssistantMessage(
-                author: .assistant,
-                text: welcome,
-                capability: .discover
-            )
-        ]
+        messages = [Self.welcomeMessage()]
         persistMessages()
+    }
+
+    private static func welcomeMessage(id: UUID = UUID(), createdAt: Date = Date()) -> AssistantMessage {
+        AssistantMessage(
+            id: id,
+            author: .assistant,
+            text: String(localized: "assistant.welcome", defaultValue: "I can help with discovery, navigation, support, brainstorming, and simple planning."),
+            createdAt: createdAt,
+            capability: .discover,
+            isWelcome: true
+        )
+    }
+
+    static func refreshWelcome(in messages: [AssistantMessage]) -> [AssistantMessage] {
+        guard let first = messages.first, first.author == .assistant,
+              first.isWelcome == true || (first.capability == .discover && first.navigationTarget == nil)
+        else { return messages }
+        // Older versions always seeded an empty transcript with a discovery message
+        // before any user turn. Update it without matching localized or private text.
+        return [welcomeMessage(id: first.id, createdAt: first.createdAt)] + messages.dropFirst()
+    }
+
+    static func modelMessages(_ messages: [AssistantMessage]) -> [AssistantMessage] {
+        messages.filter { $0.isWelcome != true }
     }
 
     func interpretPrompt(_ prompt: String, context: AssistantContext,
@@ -2506,7 +2511,9 @@ final class AssistantStore: ObservableObject {
             Allowed destinations (ID: description):
             \(AssistantDestinationRegistry.destinations.map { "\($0.id.rawValue): \($0.summary)" }.joined(separator: "\n"))
             """,
-            messages: messages.suffix(4).map { .init(role: $0.author == .user ? "user" : "assistant", text: String($0.text.prefix(400))) }
+            messages: Self.modelMessages(messages).suffix(4).map {
+                .init(role: $0.author == .user ? "user" : "assistant", text: String($0.text.prefix(400)))
+            }
         ), manualDraft: manualDraft)
     }
 
@@ -2514,7 +2521,7 @@ final class AssistantStore: ObservableObject {
         messages = []
         pendingCompanionConfirmation = nil
         persistMessages()
-        ensureSeedMessage(context: context)
+        ensureSeedMessage()
     }
 
     func decidePendingCompanionAction(
@@ -2553,7 +2560,7 @@ final class AssistantStore: ObservableObject {
         intent: SessionIntent,
         context: AssistantContext
     ) {
-        ensureSeedMessage(context: context)
+        ensureSeedMessage()
         messages.append(
             AssistantMessage(
                 author: .user,
@@ -2576,7 +2583,7 @@ final class AssistantStore: ObservableObject {
         intent: SessionIntent,
         context: AssistantContext
     ) {
-        ensureSeedMessage(context: context)
+        ensureSeedMessage()
         messages.append(AssistantMessage(author: .user, text: prompt, capability: .plan))
         messages.append(
             AssistantMessage(
@@ -2611,7 +2618,7 @@ final class AssistantStore: ObservableObject {
         capability: AssistantCapability? = nil,
         context: AssistantContext
     ) async -> AssistantNavigationTarget? {
-        ensureSeedMessage(context: context)
+        ensureSeedMessage()
         let inferredCapability = capability ?? interpretation?.resolvedCapability ?? .discover
         let navigationTarget = interpretation?.navigationTarget
         messages.append(
@@ -2667,7 +2674,7 @@ final class AssistantStore: ObservableObject {
                 task: effectiveTask,
                 surface: context.isRecordingActive ? .liveSession : .assistant,
                 prompt: groundedPrompt,
-                conversationKey: "ios-main-assistant",
+                conversationKey: "ios-main-assistant-v2",
                 recentMessages: recentMessagesForAPI().map {
                     CompanionPriorMessageDTO(role: $0.role, text: $0.text)
                 },
@@ -2691,8 +2698,8 @@ final class AssistantStore: ObservableObject {
                 capability: capability.rawValue,
                 context: AssistantChatAPIContext(
                     guideName: context.guideName,
-                    activityCount: context.activityCount,
-                    weeklyDistanceKilometers: context.weeklyDistanceKilometers,
+                    activityCount: context.activityCount ?? 0,
+                    weeklyDistanceKilometers: context.weeklyDistanceKilometers ?? 0,
                     currentGoalSummary: context.currentGoalSummary,
                     currentScreen: context.currentScreen,
                     isRecordingActive: context.isRecordingActive,
@@ -2777,18 +2784,20 @@ final class AssistantStore: ObservableObject {
             What’s getting in your way most right now: boredom, time, or motivation?
             """)
         case .plan:
-            let goalLine = context.currentGoalSummary ?? String(localized: "No active weekly goal yet.")
-            let activityLine: String
-            if context.activityCount == 0 {
-                activityLine = String(localized: "You do not have saved activity yet, so the best plan is to create an easy first win.")
-            } else {
-                activityLine = String(localized: "You already have \(context.activityCount) saved activities, so the plan can build on real momentum.")
+            var contextLines: [String] = []
+            if let count = context.activityCount {
+                contextLines.append(count == 0
+                    ? String(localized: "You do not have saved activity yet, so the best plan is to create an easy first win.")
+                    : String(localized: "You already have \(count) saved activities, so the plan can build on real momentum."))
             }
+            if let goalLine = context.currentGoalSummary {
+                contextLines.append(String(localized: "Current goal: \(goalLine)"))
+            }
+            let contextText = contextLines.joined(separator: "\n")
 
             return String(localized: """
             Here’s a simple starting plan.
-            \(activityLine)
-            Current goal: \(goalLine)
+            \(contextText)
 
             Try one light session, one slightly more intentional session, and one open-ended session you can start quickly from the orange activity button. Keep the week realistic enough that repeating it still feels possible.
             """)
@@ -2818,7 +2827,7 @@ final class AssistantStore: ObservableObject {
     }
 
     private func recentMessagesForAPI() -> [AssistantChatAPIPriorMessage] {
-        messages.suffix(10).map {
+        Self.modelMessages(messages).suffix(10).map {
             AssistantChatAPIPriorMessage(
                 role: $0.author == .user ? "user" : "assistant",
                 text: $0.text,
