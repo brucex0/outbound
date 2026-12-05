@@ -21,8 +21,8 @@ for (const kind of ["activities", "deregistrations", "userPermissionsChange"] as
       return c.body(null, 200);
     } catch (error) {
       const invalid = error instanceof SyntaxError || error instanceof ZodError;
-      console.warn("[garmin] operation failed", { operation: "receive", category: invalid ? "invalid_payload" : "persistence",
-        ...(error instanceof ZodError ? { issues: garminValidationIssues(error, payload) } : {}) });
+      console.warn(JSON.stringify({ event: "garmin_operation_failed", operation: "receive", category: invalid ? "invalid_payload" : "persistence",
+        ...(error instanceof ZodError ? { issues: garminValidationIssues(error, payload) } : {}) }));
       return c.json({ error: "Garmin delivery not accepted" }, invalid ? 400 : 503);
     }
   });

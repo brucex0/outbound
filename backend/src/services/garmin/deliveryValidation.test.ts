@@ -77,3 +77,14 @@ test("forged issue expected and received types are allowlisted", () => {
     expected: "private-expected", received: "private-received", message: "private-message" } as unknown as z.ZodIssue]);
   assert.deepEqual(garminValidationIssues(error), [{ field: "$.activities", code: "invalid_type", expected: "unknown", received: "unknown" }]);
 });
+
+
+test("both trusted summary feeds canonicalize measured timer duration before receipt", () => {
+  const item = { userId: "fixture-user", summaryId: "fixture-summary", activityType: "RUNNING",
+    startTimeInSeconds: 1700000000, timerDurationInSeconds: 720 };
+  const activities = normalizeGarminDeliveryEnvelope({ activities: [item] }, true);
+  const manual = normalizeGarminDeliveryEnvelope({ manuallyUpdatedActivities: [item] }, true);
+  assert.deepEqual(activities, manual);
+  assert.equal(manual.activities[0].durationInSeconds, 720);
+  assert.equal("timerDurationInSeconds" in manual.activities[0], false);
+});

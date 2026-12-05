@@ -8,12 +8,13 @@ import { lockPlanningUser } from "../planning/persistence.js";
 // deliberately discarded rather than persisted as an unbounded health payload.
 const identifier = z.union([z.string().min(1).max(256), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)]).transform(String);
 const nonnegative = z.number().finite().nonnegative();
+const durationSeconds = z.number().int().positive().max(2147483647);
 const summary = z.object({
   userId: z.string().min(1).max(256), summaryId: identifier, activityId: identifier.optional(),
   activityType: z.string().min(1).max(100), activityName: z.string().max(500).optional(),
   startTimeInSeconds: z.number().int().min(0).max(253402214400),
   startTimeOffsetInSeconds: z.number().int().min(-86400).max(86400).optional(),
-  durationInSeconds: z.number().int().positive().max(2147483647),
+  durationInSeconds: durationSeconds,
   distanceInMeters: nonnegative.optional(), totalElevationGainInMeters: nonnegative.optional(),
   averagePaceInMinutesPerKilometer: nonnegative.optional(),
   averageSpeedInMetersPerSecond: nonnegative.optional(),
@@ -22,7 +23,17 @@ const summary = z.object({
   activeKilocalories: z.number().int().nonnegative().max(2147483647).optional(),
   deviceName: z.string().max(200).optional(),
 });
-export const garminActivityEnvelope = z.object({ activities: z.array(summary).min(1).max(100) });
+// Garmin Activity API §6.3: timer duration is measured timer time, excluding
+// pauses. Accept it only when the canonical summary duration is absent. Moving
+// and clock durations have different semantics and must not substitute for it.
+const timedSummary = z.preprocess(value => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const item = value as Record<string, unknown>;
+  if (item.durationInSeconds !== undefined) return value;
+  const timer = durationSeconds.safeParse(item.timerDurationInSeconds);
+  return timer.success ? { ...item, durationInSeconds: timer.data } : value;
+}, summary);
+export const garminActivityEnvelope = z.object({ activities: z.array(timedSummary).min(1).max(100) });
 
 export function normalizeGarminPush(payload: unknown, providerUserId: string, importedAt = new Date()) {
   const parsed = garminActivityEnvelope.parse(payload);

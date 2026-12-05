@@ -71,3 +71,20 @@ test("raw payload fields cannot introduce prescription credit or AI context", ()
   assert.equal("samples" in row.clientData, false);
   assert.equal(JSON.stringify(row).includes("secret"), false);
 });
+
+
+test("measured timer duration substitutes only for absent canonical duration", () => {
+  const { durationInSeconds: _, ...withoutDuration } = running;
+  const row = normalize({ ...withoutDuration, timerDurationInSeconds: 720 });
+  assert.equal(row.durationSecs, 720);
+  assert.equal(row.endedAt.getTime() - row.startedAt.getTime(), 720000);
+  assert.equal(row.avgPace, 720 * 1000 / running.distanceInMeters);
+  assert.equal(normalize({ ...running, timerDurationInSeconds: 720 }).durationSecs, running.durationInSeconds);
+  for (const value of [null, 0, -1, "720", 720.5, Infinity, 2147483648]) {
+    assert.throws(() => normalize({ ...withoutDuration, timerDurationInSeconds: value }));
+    assert.throws(() => normalize({ ...running, durationInSeconds: value, timerDurationInSeconds: 720 }));
+  }
+  assert.throws(() => normalize({ ...withoutDuration, movingDurationInSeconds: 720, clockDurationInSeconds: 800,
+    distanceInMeters: 5000, averagePaceInMinutesPerKilometer: 6 }));
+  assert.equal("timerDurationInSeconds" in row.clientData, false);
+});

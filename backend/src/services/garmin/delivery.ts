@@ -38,6 +38,7 @@ export function garminValidationIssues(error: z.ZodError, payload?: unknown) {
     let schema: z.ZodTypeAny = z.object(roots);
     let field = "$";
     for (const part of issue.path) {
+      while (schema instanceof z.ZodEffects) schema = schema.innerType();
       if (schema instanceof z.ZodArray && typeof part === "number") {
         field += "[]";
         schema = schema.element;
