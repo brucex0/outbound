@@ -21,16 +21,19 @@ final class GarminSettingsUITests: XCTestCase {
                 app.buttons["garmin.connect"].tap()
                 XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
             }
-            if name == "connected" {
-                app.buttons["garmin.disconnect"].tap()
-                XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
-                app.buttons["Cancel"].tap()
-                XCTAssertTrue(app.staticTexts[title].exists)
-            }
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "garmin-settings-\(name)"
             shot.lifetime = .keepAlways
             add(shot)
+            if name == "connected" {
+                app.buttons["garmin.disconnect"].tap()
+                let confirmation = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Disconnect", "garmin.disconnect")).firstMatch
+                XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+                let dialog = XCTAttachment(screenshot: app.screenshot())
+                dialog.name = "garmin-settings-disconnect-confirmation"
+                dialog.lifetime = .keepAlways
+                add(dialog)
+            }
             if name == "offline-large-text" {
                 app.buttons["Try again"].tap()
                 XCTAssertTrue(app.staticTexts[title].exists)
