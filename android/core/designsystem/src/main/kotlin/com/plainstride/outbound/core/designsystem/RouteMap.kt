@@ -192,8 +192,10 @@ fun PlainstrideRouteMap(
         Box(modifier)
         return
     }
-    val mapStyle = remember(showPointsOfInterest) {
-        if (showPointsOfInterest) null else com.google.android.gms.maps.model.MapStyleOptions(
+    val mapColorScheme = plainstrideMapColorScheme()
+    val mapStyle = remember(showPointsOfInterest, mapColorScheme) {
+        // Google native dark tiles do not support JSON styling. Prefer matching app appearance.
+        if (showPointsOfInterest || mapColorScheme == ComposeMapColorScheme.DARK) null else com.google.android.gms.maps.model.MapStyleOptions(
             """[{"featureType":"poi","stylers":[{"visibility":"off"}]}]"""
         )
     }
@@ -380,6 +382,7 @@ fun PlainstrideRouteMap(
     GoogleMap(
         modifier = Modifier.fillMaxSize().onSizeChanged { launchMapSize = it }.semantics { contentDescription = description },
         cameraPositionState = camera,
+        mapColorScheme = mapColorScheme,
         locationSource = suppliedSource.takeIf { useSuppliedUserLocation },
         properties = MapProperties(
             isMyLocationEnabled = showUserLocation && preciseLocationGranted,

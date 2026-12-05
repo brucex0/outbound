@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -39,6 +40,7 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.maps.android.compose.ComposeMapColorScheme
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapEffect
 import com.google.maps.android.compose.MapProperties
@@ -46,6 +48,7 @@ import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.plainstride.outbound.core.designsystem.MapCoordinate
+import com.plainstride.outbound.core.designsystem.plainstrideMapColorScheme
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -126,7 +129,8 @@ internal fun SocialRoutePreview(
             val mapHeightPx = with(density) { maxHeight.toPx().toInt() }.coerceAtLeast(1)
             val routePaddingPx = with(density) { 48.dp.toPx().toInt() }
             val routeKey = remember(route) { routeCacheKey(route) }
-            val mapKey = "$routeKey|${mapWidthPx}x${mapHeightPx}"
+            val mapColorScheme = plainstrideMapColorScheme()
+            val mapKey = "$routeKey|${mapWidthPx}x${mapHeightPx}|${mapColorScheme.name}"
             val cachedMap = remember(mapKey) { SocialPreviewBitmapCache.maps.get(mapKey) }
             var snapshot by remember(mapKey) { mutableStateOf(cachedMap) }
             var diskCacheLoaded by remember(mapKey) { mutableStateOf(cachedMap != null) }
@@ -148,46 +152,52 @@ internal fun SocialRoutePreview(
             } else if (!diskCacheLoaded) {
                 RoutePreviewPlaceholder(Modifier.fillMaxSize())
             } else {
-                val camera = rememberCameraPositionState()
-                val latLngs = remember(route) { route.map { LatLng(it.latitude, it.longitude) } }
-                val captureStarted = remember(mapKey) { AtomicBoolean(false) }
-                LaunchedEffect(camera, latLngs, maxWidth, maxHeight) {
-                    val bounds = LatLngBounds.builder().also { builder -> latLngs.forEach(builder::include) }.build()
-                    runCatching { camera.animate(CameraUpdateFactory.newLatLngBounds(bounds, routePaddingPx)) }
-                }
-                GoogleMap(
-                    modifier = Modifier.fillMaxSize(),
-                    cameraPositionState = camera,
-                    contentPadding = PaddingValues(bottom = maxHeight / 3),
-                    properties = MapProperties(
-                        isBuildingEnabled = false,
-                        mapStyleOptions = MapStyleOptions(
-                            """[{"featureType":"poi","elementType":"all","stylers":[{"visibility":"off"}]}]""",
+                // A new appearance needs its own native render before snapshotting into its cache.
+                key(mapKey) {
+                    val camera = rememberCameraPositionState()
+                    val latLngs = remember(route) { route.map { LatLng(it.latitude, it.longitude) } }
+                    val captureStarted = remember(mapKey) { AtomicBoolean(false) }
+                    LaunchedEffect(camera, latLngs, maxWidth, maxHeight) {
+                        val bounds = LatLngBounds.builder().also { builder -> latLngs.forEach(builder::include) }.build()
+                        runCatching { camera.animate(CameraUpdateFactory.newLatLngBounds(bounds, routePaddingPx)) }
+                    }
+                    GoogleMap(
+                        modifier = Modifier.fillMaxSize(),
+                        cameraPositionState = camera,
+                        mapColorScheme = mapColorScheme,
+                        contentPadding = PaddingValues(bottom = maxHeight / 3),
+                        properties = MapProperties(
+                            isBuildingEnabled = false,
+                            // JSON styling disables native dark tiles; retain POI suppression in light.
+                            mapStyleOptions = if (mapColorScheme == ComposeMapColorScheme.DARK) null else MapStyleOptions(
+                                """[{"featureType":"poi","elementType":"all","stylers":[{"visibility":"off"}]}]""",
+                            ),
                         ),
-                    ),
-                    uiSettings = MapUiSettings(
-                        compassEnabled = false,
-                        indoorLevelPickerEnabled = false,
-                        mapToolbarEnabled = false,
-                        myLocationButtonEnabled = false,
-                        rotationGesturesEnabled = false,
-                        scrollGesturesEnabled = false,
-                        tiltGesturesEnabled = false,
-                        zoomControlsEnabled = false,
-                        zoomGesturesEnabled = false,
-                    ),
-                ) {
-                    Polyline(points = latLngs, color = Color.White.copy(alpha = .92f), width = 14.dp.value, startCap = com.google.android.gms.maps.model.RoundCap(), endCap = com.google.android.gms.maps.model.RoundCap(), jointType = com.google.android.gms.maps.model.JointType.ROUND, zIndex = 1f)
-                    Polyline(points = latLngs, color = Color(0xFFFF9500), width = 8.dp.value, startCap = com.google.android.gms.maps.model.RoundCap(), endCap = com.google.android.gms.maps.model.RoundCap(), jointType = com.google.android.gms.maps.model.JointType.ROUND, zIndex = 2f)
-                    MapEffect(mapKey) { map ->
-                        map.setOnMapLoadedCallback {
-                            if (captureStarted.compareAndSet(false, true)) {
-                                map.snapshot { bitmap ->
-                                    if (bitmap != null) {
-                                        snapshot = bitmap
-                                        SocialPreviewBitmapCache.maps.put(mapKey, bitmap)
-                                        scope.launch(Dispatchers.IO) {
-                                            writeCachedRoutePreview(context.cacheDir, mapKey, bitmap)
+                        uiSettings = MapUiSettings(
+                            compassEnabled = false,
+                            indoorLevelPickerEnabled = false,
+                            mapToolbarEnabled = false,
+                            myLocationButtonEnabled = false,
+                            rotationGesturesEnabled = false,
+                            scrollGesturesEnabled = false,
+                            tiltGesturesEnabled = false,
+                            zoomControlsEnabled = false,
+                            zoomGesturesEnabled = false,
+                        ),
+                    ) {
+                        Polyline(points = latLngs, color = Color.White.copy(alpha = .92f), width = 14.dp.value, startCap = com.google.android.gms.maps.model.RoundCap(), endCap = com.google.android.gms.maps.model.RoundCap(), jointType = com.google.android.gms.maps.model.JointType.ROUND, zIndex = 1f)
+                        // design-system-allow: existing semantic orange route remains independent of the app accent.
+                        Polyline(points = latLngs, color = Color(0xFFFF9500), width = 8.dp.value, startCap = com.google.android.gms.maps.model.RoundCap(), endCap = com.google.android.gms.maps.model.RoundCap(), jointType = com.google.android.gms.maps.model.JointType.ROUND, zIndex = 2f)
+                        MapEffect(mapKey) { map ->
+                            map.setOnMapLoadedCallback {
+                                if (captureStarted.compareAndSet(false, true)) {
+                                    map.snapshot { bitmap ->
+                                        if (bitmap != null) {
+                                            snapshot = bitmap
+                                            SocialPreviewBitmapCache.maps.put(mapKey, bitmap)
+                                            scope.launch(Dispatchers.IO) {
+                                                writeCachedRoutePreview(context.cacheDir, mapKey, bitmap)
+                                            }
                                         }
                                     }
                                 }

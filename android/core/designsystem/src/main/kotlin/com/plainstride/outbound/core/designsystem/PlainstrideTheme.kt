@@ -85,6 +85,9 @@ fun plainstrideWarningColor(): Color = if (MaterialTheme.colorScheme.surface.lum
 
 internal val NotificationBadgeRed = Color(0xFFB4232B)
 
+/** Resolved app appearance, including explicit Light/Dark overrides of the device setting. */
+internal val LocalPlainstrideDarkTheme = staticCompositionLocalOf { false }
+
 val LocalPlainstrideThemeColors = staticCompositionLocalOf { ThemePalettes.getValue(PlainstrideThemeId.VictoryGold).dark }
 
 fun plainstrideThemeColors(theme: PlainstrideThemeId, darkTheme: Boolean): PlainstrideThemeColors {
@@ -171,7 +174,10 @@ fun PlainstrideTheme(
             surfaceContainerHighest = Color(0xFFE0E4DF),
         )
     }
-    CompositionLocalProvider(LocalPlainstrideThemeColors provides brand) {
+    CompositionLocalProvider(
+        LocalPlainstrideThemeColors provides brand,
+        LocalPlainstrideDarkTheme provides darkTheme,
+    ) {
         MaterialTheme(colorScheme = materialColors) {
             Surface(
                 modifier = Modifier.fillMaxSize(),

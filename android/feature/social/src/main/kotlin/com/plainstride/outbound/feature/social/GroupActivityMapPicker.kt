@@ -26,6 +26,7 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
+import com.plainstride.outbound.core.designsystem.plainstrideMapColorScheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -121,6 +122,7 @@ internal fun GroupActivityMapPicker(initial: LatLng?, initialQuery: String, clos
                 Text(stringResource(R.string.group_plan_map_help), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
                 Box(Modifier.weight(1f)) {
                     GoogleMap(Modifier.fillMaxSize(), cameraPositionState = camera,
+                        mapColorScheme = plainstrideMapColorScheme(),
                         uiSettings = MapUiSettings(zoomControlsEnabled = true, zoomGesturesEnabled = true, scrollGesturesEnabled = true),
                         onMapLoaded = { loaded = true },
                         onMapClick = { target ->
