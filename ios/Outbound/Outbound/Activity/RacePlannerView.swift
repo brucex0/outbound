@@ -7,7 +7,9 @@ struct RacePlanRecommendation: Equatable {
     static func make(distanceMeters: Double, activities: [SavedActivity]) -> RacePlanRecommendation {
         let eligible = activities
             .filter {
-                $0.activityType == .running && $0.distanceM >= 2_000 && $0.durationSecs >= 10 * 60
+                // Race intent is sent to cloud coaching; direct Garmin history
+                // remains excluded until the downstream AI boundary is verified.
+                ActivityCloudCoachingPolicy.permits($0) && $0.activityType == .running && $0.distanceM >= 2_000 && $0.durationSecs >= 10 * 60
                     && $0.distanceM >= distanceMeters * 0.5
                     && $0.distanceM <= distanceMeters * 1.1
             }
