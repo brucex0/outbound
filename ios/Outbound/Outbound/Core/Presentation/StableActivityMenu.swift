@@ -252,7 +252,7 @@ struct TodayWindowFrameReader: UIViewRepresentable {
     }
 }
 
-/// Weather centers between the map's leading edge and the fixed bell target.
+/// Weather trails immediately before the fixed bell target with a shared control gap.
 /// The label chooses its single-line full or compact presentation within that lane.
 struct TodayConditionsLayout: Layout {
     let railLeading: CGFloat
@@ -262,7 +262,7 @@ struct TodayConditionsLayout: Layout {
 
     private func metrics(subviews: Subviews) -> (weather: CGSize, bellX: CGFloat) {
         let bellX = max(0, railLeading - gap - target)
-        let capacity = max(0, bellX - inset * 2)
+        let capacity = max(0, bellX - gap - inset)
         let weather = subviews[0].sizeThatFits(ProposedViewSize(width: capacity, height: nil))
         return (weather, bellX)
     }
@@ -274,8 +274,8 @@ struct TodayConditionsLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let m = metrics(subviews: subviews)
-        subviews[0].place(at: CGPoint(x: bounds.minX + m.bellX / 2, y: bounds.midY),
-                          anchor: .center, proposal: ProposedViewSize(m.weather))
+        subviews[0].place(at: CGPoint(x: bounds.minX + m.bellX - gap, y: bounds.midY),
+                          anchor: .trailing, proposal: ProposedViewSize(m.weather))
         subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.midY),
                           anchor: .leading, proposal: ProposedViewSize(width: target, height: target))
     }

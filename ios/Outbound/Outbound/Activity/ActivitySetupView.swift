@@ -69,7 +69,8 @@ struct ActivitySetupView: View {
                             }
                         }
                         .padding(.horizontal, 18)
-                        .padding(.bottom, showsLaunchGoalCard ? 20 : 12)
+                        // Keep one small gap above the separate branding/recenter lane.
+                        .padding(.bottom, ActivityLaunchLayout.mapUtilityContentGap)
                         .reportsActivityLaunchFloatingContentHeight()
                         .reportsMapAttributionOcclusionHeight()
                     }

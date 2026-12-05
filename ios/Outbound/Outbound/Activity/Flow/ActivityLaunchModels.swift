@@ -31,6 +31,7 @@ enum PendingCaloriesWeightAction {
 
 enum ActivityLaunchLayout {
     static let mapUtilityTarget: CGFloat = 44
+    static let mapUtilityContentGap: CGFloat = 4
     static let mapUtilityTrailingInset: CGFloat = 12
     static let mapUtilityAttributionGap: CGFloat = 8
     static let dockHeight: CGFloat = 44 + OutboundSpacing.standard

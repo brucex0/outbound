@@ -1452,10 +1452,11 @@ private struct SimplifiedTodayView: View {
 
     private var todayPeerCardsBottomPadding: CGFloat {
         let goalPillHeight = activityLaunchMapControlsHeight
-        let hasAdjacentFloatingContent = goalPillHeight > 0 || activityLaunchFloatingContentHeight > 0
+        let hasAdjacentFloatingContent = goalPillHeight > ActivityLaunchLayout.mapUtilityTarget
+            || activityLaunchFloatingContentHeight > 0
         let gap = hasAdjacentFloatingContent
             ? ActivityLaunchLayout.peerCardGap / 2
-            : ActivityLaunchLayout.peerCardGap
+            : ActivityLaunchLayout.mapUtilityContentGap
         return goalPillHeight + activityLaunchFloatingContentHeight + gap
     }
 
