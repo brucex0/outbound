@@ -14,7 +14,10 @@ test("unsupported clients cannot offer or start linking but retain connected cle
   for (const capability of [undefined, "android-summary-import-v1", "ios-summary-import-v0"]) {
     const headers = capability ? { "X-Plainstride-Garmin-Capability": capability } : undefined;
     const response = await router.request("/status", { headers });
-    assert.deepEqual(await response.json(), { ...status, available: false });
+    assert.deepEqual(await response.json(), status);
+    status.connected = false;
+    assert.deepEqual(await (await router.request("/status", { headers })).json(), { ...status, available: false });
+    status.connected = true;
     assert.equal((await router.request("/oauth/start", { method: "POST", headers })).status, 503);
   }
   assert.equal(starts, 0);
