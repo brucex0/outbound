@@ -23,7 +23,7 @@ test('capture defaults off; partial, reused, malformed or overlong configuration
   const env = {PILOT_CAPTURE_ENABLED: 'true', PILOT_CAPTURE_PROVIDER_SHA256: providerDigest, PILOT_CAPTURE_PULL_SECRET: pullSecret, PILOT_CAPTURE_EXPIRES_AT: new Date(now + 60000).toISOString(), PILOT_INGRESS_SECRET: secret};
   assert.equal(captureConfig({}), undefined);
   assert.equal(captureConfig(env, now).providerDigest, providerDigest);
-  for (const overrides of [{PILOT_CAPTURE_ENABLED: 'false'}, {PILOT_CAPTURE_PROVIDER_SHA256: 'raw-id'}, {PILOT_CAPTURE_PULL_SECRET: secret}, {PILOT_CAPTURE_EXPIRES_AT: new Date(now - 1).toISOString()}, {PILOT_CAPTURE_EXPIRES_AT: new Date(now + 3600001).toISOString()}]) assert.throws(() => captureConfig({...env, ...overrides}, now));
+  for (const overrides of [{PILOT_CAPTURE_ENABLED: 'false'}, {PILOT_CAPTURE_PROVIDER_SHA256: 'raw-id'}, {PILOT_CAPTURE_ACTIVITY_NAME_SHA256: 'raw-name'}, {PILOT_CAPTURE_PULL_SECRET: secret}, {PILOT_CAPTURE_EXPIRES_AT: new Date(now - 1).toISOString()}, {PILOT_CAPTURE_EXPIRES_AT: new Date(now + 3600001).toISOString()}]) assert.throws(() => captureConfig({...env, ...overrides}, now));
 });
 test('one matched summary batch is filtered, cannot be overwritten, and pulled only once', async t => {
   const f = await setup(t);
@@ -61,4 +61,45 @@ test('nested values in selected fields are discarded rather than released', asyn
   await f.push([{...sample, deviceName: {private: 'nested-sensitive'}}]);
   const result = await (await f.pull()).json();
   assert.equal(Object.hasOwn(result.activities[0], 'deviceName'), false);
+});
+
+test('manual summaries are capture-only and normalize to a minimal activities envelope', async t => {
+  const f = await setup(t);
+  const manual = {...sample, Manual: true, startingLatitudeInDegree: 12, startingLongitudeInDegree: 34};
+  assert.equal((await f.push([], {body: JSON.stringify({manuallyUpdatedActivities: [manual]})})).status, 200);
+  const {samples, route, accessToken, ...expected} = sample;
+  assert.deepEqual(await (await f.pull()).json(), {activities: [expected]});
+  const disabled = await setup(t, {capture: undefined});
+  assert.equal((await disabled.push([], {body: JSON.stringify({manuallyUpdatedActivities: [manual]})})).status, 400);
+  assert.equal((await disabled.push()).status, 200);
+  assert.equal((await disabled.pull()).status, 404);
+  const serialized = JSON.stringify(f.logs);
+  for (const value of ['fixture-provider', 'Fixture run', 'private-', 'startingLatitude', 'manuallyUpdatedActivities']) assert.equal(serialized.includes(value), false);
+});
+test('manual capture still rejects wrong identity, sport, ingress and mixed or unsupported envelopes', async t => {
+  const f = await setup(t);
+  const send = (items, extra = {}) => f.push([], {body: JSON.stringify({manuallyUpdatedActivities: items}), ...extra});
+  assert.equal((await send([{...sample, userId: 'other'}, {...sample, activityType: 'CYCLING'}])).status, 200);
+  assert.equal((await f.pull()).status, 409);
+  assert.equal((await send([sample], {headers: {'content-type': 'application/json', 'x-plainstride-pilot-ingress': 'wrong'}})).status, 403);
+  for (const body of [{activities: [sample], manuallyUpdatedActivities: [sample]}, {activityDetails: [sample]}, {manuallyUpdatedActivities: []}, {manuallyUpdatedActivities: [{...sample, userId: null}]}]) {
+    assert.equal((await f.push([], {body: JSON.stringify(body)})).status, 400);
+  }
+  assert.equal((await f.pull()).status, 409);
+  await send([sample]);
+  f.advance();
+  assert.equal((await f.pull()).status, 404);
+});
+test('optional exact name digest ignores missing or differing names before one-shot capture', async t => {
+  const activityNameDigest = createHash('sha256').update(sample.activityName).digest('hex');
+  const capture = {providerDigest, pullSecret, activityNameDigest, expiresAt: Date.now() + 60000};
+  const f = await setup(t, {capture});
+  const send = items => f.push([], {body: JSON.stringify({manuallyUpdatedActivities: items})});
+  await send([{...sample, activityName: undefined}, {...sample, activityName: sample.activityName + ' changed'}]);
+  assert.equal((await f.pull()).status, 409);
+  await send([sample]);
+  await send([{...sample, summaryId: 'newer'}]);
+  assert.equal((await (await f.pull()).json()).activities[0].summaryId, sample.summaryId);
+  assert.equal((await f.pull()).status, 404);
+  assert.throws(() => probe({secret, capture: {...capture, activityNameDigest: 'invalid'}}));
 });
