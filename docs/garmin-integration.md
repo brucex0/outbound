@@ -34,7 +34,9 @@ Open when planning Garmin account linking, activity import, training export, or 
 ### Concrete production blockers
 
 - Source-authenticated edge is unprovisioned and fixed-cost infrastructure approval is outstanding. A shared header by itself cannot authenticate Garmin; keep import disabled until CIDR filtering, header overwrite and origin bypass probes pass.
-- Downstream AI filtering must cover direct Garmin reads and all derived aggregates/projections, including native/client-provided context and user edits/re-sync. The ordinary activity-upload path can trigger guidance, planning and completion orchestration for edited/restored records; direct `source.kind=garmin` is not currently in its same-source canonicalization list. Verify direct Garmin edits and resync preserve provenance, never enqueue Garmin data to AI, and cannot infer workout completion before enabling imports. New source filtering alone does not establish this.
+- Ordinary activity edit/re-sync now resolves persisted direct-Garmin provenance before client source or recording labels. It preserves canonical ID/client UUID/import key/source/sync label, accepts newer versioned history edits (title, dates, duration, distance, elevation, pace, reflection, gear, manual-edit metadata and photo order), and retains tombstones and equal/older/unversioned retries. New direct uploads and forged direct-source reassignment return `409 garmin_import_required`; trusted imports remain importer-only. Provider activity type, heart rate/calories and route data cannot be replaced through this edit branch. Required native extras remain readable. Durable acknowledgements retain the normal server timestamps and statistics watermark, read the existing planning watermark and report no completion association.
+- Direct edit/re-sync and deletion bypass workout completion, guidance/AI/planning events, referral qualification, activity-event participation, recognition and group orchestration. Existing `garminViaHealth` and native edit paths remain separate. Result-only server diagnostics `garmin_activity_edit_result` contain only `schema_version=1` and `result=updated|retained|untrusted_source`; no identifiers, metrics, dates, content or credentials.
+- Resolved locally: isolated real-PostgreSQL activity-route regression covers canonical edit/readback, source omission/relabeling, duplicate/version retention, source forgery/account isolation, tombstones, no attempted downstream model access/external requests, and native/Health edits. This does not establish the full no-AI boundary: direct reads and all derived aggregates/projections, native/client-provided context, assistant tools and every downstream consumer still require independent audit before `GARMIN_AI_BOUNDARY_VERIFIED=true`.
 - Official sample canonical import checks pass locally, but real consent, registered callback delivery, permission-removal notification, automatic Garmin push, gateway configuration and phone runtime behavior remain unverified. Use segregated canary evidence and keep flags disabled until these checks pass.
 
 ### Production rollout checklist
@@ -52,11 +54,18 @@ Focused verification:
 npm run build --prefix backend
 node --test backend/dist/services/garmin/{oauth,activityImport,production}.test.js backend/dist/routes/garminRegistration.test.js
 node backend/scripts/test-garmin-production.mjs
+node backend/scripts/test-garmin-activity-edits.mjs
 # Optional private official §6.3 sample wrapped in an activities envelope:
 node backend/scripts/test-garmin-production.mjs /private/path/official-wrapped-sample.json
 ```
 
-The explicit integration script refuses production/existing database configuration and uses an ephemeral loopback Postgres on 54349 with fake provider responses; it loads no credential file or production data.
+The explicit integration scripts refuse production/existing database configuration and use ephemeral loopback Postgres: production delivery on 54349 with fake provider responses; normal activity edit/read/delete regression on 54359 with synthetic account authentication. They load no credential file or production data.
+
+## Lower-cost source-filtered gateway candidates
+
+- Recommended candidate for a separate review: App Engine Standard F1, capped at one instance. Its [pricing](https://cloud.google.com/appengine/pricing) includes 28 free F1 instance-hours/day; ancillary services and excess usage can still cost money. This project has no App Engine app; its region choice is immutable, and provisioning remains unapproved.
+- Require a default-deny [App Engine firewall](https://docs.cloud.google.com/appengine/docs/standard/understanding-firewalls), Garmin CIDR allowlist, and application validation of the documented GFE-appended client IP in [request headers](https://docs.cloud.google.com/appengine/docs/standard/reference/request-headers). Accept only exact TLS POST webhook routes, reject internal firewall bypass and forged forwarded-header attempts, and prove direct Cloud Run requests without the origin secret fail. Strip client ingress headers and forward only the Secret Manager origin header; do not persist or log payloads. These are acceptance criteria, not implemented infrastructure or verified origin proof.
+- Cloudflare Workers is another conditional low-cost candidate; it adds a processor and requires privacy/vendor review. An eligible Free Tier e2-micro VM would still incur about $3.65/month for public IPv4, plus patching/TLS operations. No infrastructure is provisioned or changed by this task.
 
 ## Local-only OAuth linking milestone
 
@@ -156,7 +165,7 @@ Do not invent endpoint URLs, payloads, token lifetimes, webhook authentication, 
 
 ### Implementation references
 
-- `backend/src/routes/activities.ts`: existing import-source identity, transaction locking, canonical activity ingestion and reconciliation. Its current source allowlist includes `garminViaHealth`, not a verified direct-Garmin source contract; direct ingestion needs an explicit adapter/model decision.
+- `backend/src/routes/activities.ts`: ordinary import-source identity, transaction locking and reconciliation; direct-Garmin edits have a separate canonical history-only branch. New direct-Garmin ingestion belongs exclusively to the trusted importer, not the ordinary upload source allowlist.
 - `backend/prisma/schema.prisma`: canonical `Activity` and existing source/recording identity fields. Define connection, durable delivery, provider identity and export mappings only after the partner contract is known.
 - [Activity repository](activity-repository.md) and [performed-workout receipts](performed-workout-sync.md): canonical identity adoption, durable acknowledgements, revision ordering, exact completion association and transaction lock order. Reuse these guarantees for cloud ingestion; do not infer prescription credit from imported workout metrics.
 - `backend/src/routes/planning.ts`, `backend/src/services/planning/types.ts`: existing today/state/suggestion responses and structured workout blocks. [Account calendar](account-calendar.md) owns logical schedule dates and account timezone handling.

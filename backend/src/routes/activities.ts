@@ -23,6 +23,7 @@ import { reconcileActivityToGroups } from "../services/groups.js";
 import { decodeStoredActivityRoute, encodeActivityRoute, legacyGeoJSONToRoute } from "../services/activityRouteCodec.js";
 
 import { activityFact, identityColumns } from "../services/statistics/facts.js";
+import { isDirectGarminActivity } from "../services/aiActivityPrivacy.js";
 
 const router = new Hono<AppEnv>();
 router.route("/equipment-scan", equipmentScan);
@@ -415,13 +416,16 @@ router.post("/", zValidator("json", createSchema), async (c) => {
     activityId: string; plannedWorkoutId: string; planVersionId: string; status: string; prescribedDurationSeconds: number;
   } | null } | undefined;
   const reconcilePerformed = async (transaction: Prisma.TransactionClient, saved: Prisma.ActivityGetPayload<{}>) => {
-    const result = await reconcileUploadedWorkout(transaction, resolvedUserId, saved, body.clientData?.performedWorkoutReference);
+    const directGarmin = isDirectGarminActivity(saved);
+    const result = directGarmin ? null : await reconcileUploadedWorkout(transaction, resolvedUserId, saved, body.clientData?.performedWorkoutReference);
     if (result) { performedPlanId = result.planId; performedAssociationChanged ||= result.changed; }
     // Capture acceptance and its exact association before this transaction commits.
     // A later live query could accidentally acknowledge a different concurrent state.
-    const watermark = await transaction.user.update({ where: { id: resolvedUserId },
-      data: { planningStateRevision: { increment: 1 } }, select: { planningStateRevision: true, statisticsRevision: true } });
-    const completion = await transaction.workoutCompletion.findUnique({ where: { activityId: saved.id },
+    const watermark = directGarmin
+      ? await transaction.user.findUniqueOrThrow({ where: { id: resolvedUserId }, select: { planningStateRevision: true, statisticsRevision: true } })
+      : await transaction.user.update({ where: { id: resolvedUserId },
+        data: { planningStateRevision: { increment: 1 } }, select: { planningStateRevision: true, statisticsRevision: true } });
+    const completion = directGarmin ? null : await transaction.workoutCompletion.findUnique({ where: { activityId: saved.id },
       include: { plannedWorkout: true, prescriptionRevision: true } });
     const snapshot = completion?.prescriptionRevision?.snapshot as Record<string, unknown> | undefined;
     const effective = snapshot?.effectiveWorkout as { targetDurationSeconds?: number; steps?: { durationSeconds: number }[] } | undefined;
@@ -439,6 +443,21 @@ router.post("/", zValidator("json", createSchema), async (c) => {
       await lockPlanningUser(transaction, resolvedUserId);
       const persist = async () => {
       const source = body.clientData?.source as { kind?: unknown; externalID?: unknown } | undefined;
+      // Persisted provenance wins over client labels and recording identities.
+      // Garmin imports and ordinary edits share this account planning lock.
+      const byClientID = body.clientActivityId ? await transaction.activity.findUnique({
+        where: { userId_clientActivityId: { userId: resolvedUserId, clientActivityId: body.clientActivityId } },
+      }) : null;
+      if (byClientID && isDirectGarminActivity(byClientID)) {
+        return { ...await updateExistingActivity(byClientID.id, transaction), created: false };
+      }
+      if (source?.kind === "garmin") {
+        const canonical = typeof source.externalID === "string" ? await transaction.activity.findFirst({
+          where: { userId: resolvedUserId, importSourceKey: `garmin:${source.externalID}` },
+        }) : null;
+        if (!canonical || byClientID && byClientID.id !== canonical.id) throw new GarminUploadConflictError();
+        return { ...await updateExistingActivity(canonical.id, transaction), created: false };
+      }
       if (typeof source?.kind === "string" && typeof source.externalID === "string" && ["strava", "appleHealth", "garminViaHealth", "health_connect", "importedFile"].includes(source.kind)) {
         const sourceKey = `${source.kind}:${source.externalID}`;
         // Serialize same-source imports even when two offline devices chose different client IDs.
@@ -563,7 +582,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
       };
       };
       const result = await persist();
-      return { ...result, activity: await reconcilePerformed(transaction, result.activity) };
+      return { ...result, activity: isDirectGarminActivity(result.activity) ? result.activity : await reconcilePerformed(transaction, result.activity) };
     });
 
   const updateExistingActivity = (existingActivityId: string, transaction?: Prisma.TransactionClient) => {
@@ -572,6 +591,41 @@ router.post("/", zValidator("json", createSchema), async (c) => {
       const existing = await transaction.activity.findUniqueOrThrow({
         where: { id: existingActivityId },
       });
+      if (isDirectGarminActivity(existing)) {
+        // History edits may not change importer-owned identity or resurrect a
+        // tombstone. Equal/older (or unversioned) retries retain accepted data.
+        const incomingUpdatedAt = activityData.clientUpdatedAt;
+        let saved = existing;
+        if (!existing.deletedAt && (!existing.clientUpdatedAt || incomingUpdatedAt && incomingUpdatedAt > existing.clientUpdatedAt)) {
+          const prior = existing.clientData as Record<string, unknown> | null;
+          const extras = { ...prior };
+          for (const key of ["gear", "manualEdits", "photoOrder"]) {
+            if (body.clientData && key in body.clientData) extras[key] = body.clientData[key];
+          }
+          const trustedSource = prior?.source as { kind?: unknown } | undefined;
+          extras.source = trustedSource?.kind === "garmin" ? trustedSource : {
+            kind: "garmin", displayName: "Garmin Connect", externalID: existing.importSourceKey?.slice("garmin:".length),
+            deviceName: null, importedAt: existing.createdAt.toISOString(),
+          };
+          extras.guideNudge = typeof prior?.guideNudge === "string" ? prior.guideNudge : "";
+          extras.recognitionBadgeIDs = [];
+          for (const key of ["performedWorkoutReference", "plannedWorkoutCompletionQuality", "recordingSession", "activityEventID", "followedRoute"]) extras[key] = null;
+          saved = await transaction.activity.update({ where: { id: existing.id }, data: {
+            title: activityData.title, startedAt: activityData.startedAt, endedAt: activityData.endedAt,
+            durationSecs: activityData.durationSecs, distanceM: activityData.distanceM,
+            elevationM: activityData.elevationM, avgPace: activityData.avgPace, reflection: activityData.reflection,
+            clientUpdatedAt: incomingUpdatedAt, clientData: extras as Prisma.InputJsonValue,
+          } });
+          const facts = activityFact(saved);
+          await transaction.activity.update({ where: { id: saved.id }, data: {
+            statisticsFacts: facts as unknown as Prisma.InputJsonValue, updatedAt: saved.updatedAt,
+          } });
+          await transaction.user.update({ where: { id: resolvedUserId }, data: { statisticsRevision: { increment: 1 } } });
+        }
+        console.info("garmin_activity_edit_result", { schema_version: 1, result: saved === existing ? "retained" : "updated" });
+        return { activity: await reconcilePerformed(transaction, saved), routeCompletionRecorded: false };
+      }
+      if ((body.clientData?.source as { kind?: unknown } | undefined)?.kind === "garmin") throw new GarminUploadConflictError();
       if (
         existing.followedRouteId
         && resolvedFollowedRouteId
@@ -675,6 +729,10 @@ router.post("/", zValidator("json", createSchema), async (c) => {
       wasCreated = result.created;
     }
   } catch (error) {
+    if (error instanceof GarminUploadConflictError) {
+      console.info("garmin_activity_edit_result", { schema_version: 1, result: "untrusted_source" });
+      return c.json({ error: "Direct Garmin uploads require an existing imported activity.", code: "garmin_import_required" }, 409);
+    }
     if (error instanceof PerformedWorkoutConflictError) {
       console.info("[planning] performed_workout_validation", { operation: "activity_upsert", category: error.category });
       return c.json({ error: error.message, code: error.code }, 409);
@@ -685,7 +743,8 @@ router.post("/", zValidator("json", createSchema), async (c) => {
     throw error;
   }
 
-  if (wasCreated) {
+  const directGarmin = isDirectGarminActivity(activity);
+  if (!directGarmin && wasCreated) {
     await completeActivity({
       rebuildProfile: () => rebuildGuideProfile(resolvedUserId),
       enqueuePlanning: () => enqueueActivityCompletedEvent(resolvedUserId, activity.id, performedPlanId),
@@ -695,11 +754,11 @@ router.post("/", zValidator("json", createSchema), async (c) => {
     });
   }
 
-  if (!wasCreated && performedAssociationChanged) {
+  if (!directGarmin && !wasCreated && performedAssociationChanged) {
     await completeActivity({ rebuildProfile: async () => {}, enqueuePlanning: () => enqueueActivityCompletedEvent(resolvedUserId, activity.id, performedPlanId) });
   }
 
-  if (body.activityEventId && await eligibleActivityEvent(resolvedUserId, body.activityEventId)) {
+  if (!directGarmin && body.activityEventId && await eligibleActivityEvent(resolvedUserId, body.activityEventId)) {
     const existing = await prisma.activityEventParticipant.findUnique({ where: { activityEventId_userId: { activityEventId: body.activityEventId, userId: resolvedUserId } } });
     if (!existing?.startedAt) await startEventParticipation(resolvedUserId, body.activityEventId, activity.startedAt);
     await prisma.$transaction(async (transaction) => {
@@ -725,12 +784,12 @@ router.post("/", zValidator("json", createSchema), async (c) => {
     });
   }
 
-  await backfillActivityRecognitions(
+  if (!directGarmin) await backfillActivityRecognitions(
     resolvedUserId,
     body.recognitionContext?.timeZoneIdentifier,
     body.recognitionContext?.firstWeekday,
   );
-  const groupContributions = await reconcileActivityToGroups(resolvedUserId, activity.id).catch((error) => {
+  const groupContributions = directGarmin ? [] : await reconcileActivityToGroups(resolvedUserId, activity.id).catch((error) => {
     console.error("[group] activity contribution failed", { activityId: activity.id, error });
     return [];
   });
@@ -752,6 +811,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
   );
 });
 
+class GarminUploadConflictError extends Error {}
 class RouteAssociationConflictError extends Error {}
 class RouteCompletionConflictError extends Error {}
 
@@ -806,8 +866,10 @@ router.delete("/:id", async (c) => {
   await deleteActivityPhotos(photos.map((photo) => photo.storageKey));
   await prisma.photo.deleteMany({ where: { activityId: activity.id } });
 
+  const directGarmin = isDirectGarminActivity(activity);
   const deleted = await prisma.$transaction(async (transaction) => {
-    await transaction.activityEventParticipant.updateMany({
+    await lockPlanningUser(transaction, user.id);
+    if (!directGarmin) await transaction.activityEventParticipant.updateMany({
       where: { recordedActivityId: activity.id },
       data: { recordedActivityId: null, outcome: null, resolvedAt: null },
     });
@@ -817,7 +879,7 @@ router.delete("/:id", async (c) => {
       data: { deletedAt: new Date(), clientData: undefined },
     });
   });
-  await reconcileActivityToGroups(user.id, activity.id, true).catch((error) => {
+  if (!directGarmin) await reconcileActivityToGroups(user.id, activity.id, true).catch((error) => {
     console.error("[group] activity deletion reconciliation failed", { activityId: activity.id, error });
   });
   return c.json({ status: "deleted", id: deleted.id, deletedAt: deleted.deletedAt });
