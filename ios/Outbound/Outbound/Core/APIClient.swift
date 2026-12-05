@@ -113,7 +113,7 @@ final class APIClient {
         return try await get("/statistics", queryItems: [
             URLQueryItem(name: "timeZone", value: TimeZone.current.identifier),
             URLQueryItem(name: "firstWeekday", value: String(2))
-        ])
+        ], headers: Self.garminLinkHeaders)
     }
 
     func knownImportIdentities(_ externalIDs: [String], sourceKind: String) async throws -> Set<String> {
