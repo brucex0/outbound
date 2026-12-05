@@ -175,5 +175,6 @@ struct LiveGroupInviteContent: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
