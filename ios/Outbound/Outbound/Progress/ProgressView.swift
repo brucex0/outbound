@@ -49,6 +49,7 @@ struct RunnerProgressView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                GarminStatisticsAttribution(includesGarminActivities: activityStore.accountStatistics?.includesGarminActivities == true)
                 AccountStatisticsStatus(store: activityStore)
                 if AuthStore.currentUserId != nil && activityStore.accountStatistics == nil {
                     EmptyView()
@@ -860,6 +861,7 @@ struct ProgressSummaryCard: View {
                         .foregroundStyle(.tertiary)
                 }
 
+                GarminStatisticsAttribution(includesGarminActivities: activityStore.accountStatistics?.includesGarminActivities == true)
                 if AuthStore.currentUserId != nil && activityStore.accountStatistics == nil {
                     AccountStatisticsStatus(store: activityStore)
                 } else if snapshot.eligibleActivityCount == 0 {
@@ -1119,6 +1121,7 @@ private struct RecentProgressActivityRow: View {
                     Text(activity.title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                    GarminActivityAttribution(source: activity.source)
                     Text(activity.startedAt.formatted(date: .abbreviated, time: .shortened))
                         .font(.caption)
                         .foregroundStyle(.secondary)

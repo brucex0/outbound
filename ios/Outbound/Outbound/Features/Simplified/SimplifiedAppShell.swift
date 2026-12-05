@@ -2037,6 +2037,7 @@ private struct SimplifiedTodayView: View {
                                 Text(activity.title)
                                     .font(.headline)
                                     .foregroundStyle(.primary)
+                                GarminActivityAttribution(source: activity.source)
                                 if activity.activityEventID != nil {
                                     Label(String(localized: "group.activity.label", table: "GroupActivity"), systemImage: "person.2.fill")
                                         .font(.caption.weight(.semibold))
@@ -2821,6 +2822,7 @@ private struct SimplifiedMeView: View {
                                     .padding(.vertical, 6)
                                     .background(OutboundPalette.surface, in: Capsule())
                                 }
+                                GarminStatisticsAttribution(includesGarminActivities: activityStore.accountStatistics?.includesGarminActivities == true)
                                 if AuthStore.currentUserId != nil && activityStore.accountStatistics == nil {
                                     AccountStatisticsStatus(store: activityStore)
                                 } else if AuthStore.currentUserId != nil && !hasCurrentWeekStatistics {
@@ -2998,6 +3000,7 @@ private struct SimplifiedMeView: View {
                                         HStack {
                                             VStack(alignment: .leading) {
                                                 Text(activity.title).font(.subheadline.weight(.semibold))
+                                                GarminActivityAttribution(source: activity.source)
                                                 if activity.activityEventID != nil {
                                                     Label(String(localized: "group.activity.label", table: "GroupActivity"), systemImage: "person.2.fill")
                                                         .font(.caption.weight(.semibold))

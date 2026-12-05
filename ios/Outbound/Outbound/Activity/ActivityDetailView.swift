@@ -527,6 +527,7 @@ struct ActivityDetailView: View {
                                           context: showsPrivateDetails ? currentActivity.completedWorkoutDisplayContext : nil,
                                           titleFont: .caption)
                     .foregroundStyle(.secondary)
+                GarminActivityAttribution(source: currentActivity.source)
             }
 
             Spacer(minLength: 8)
@@ -706,6 +707,8 @@ struct ActivityDetailView: View {
                                           context: showsPrivateDetails ? currentActivity.completedWorkoutDisplayContext : nil,
                                           titleFont: .title3.weight(.bold), fallbackLineLimit: 2)
                     .foregroundStyle(.primary)
+                    .padding(.horizontal, 20)
+                GarminActivityAttribution(source: currentActivity.source)
                     .padding(.horizontal, 20)
 
                 if let companionType = currentActivity.companionType {

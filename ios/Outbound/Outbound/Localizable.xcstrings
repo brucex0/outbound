@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "garmin.data_source": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Garmin"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Garmin"}}}},
+    "garmin.statistics.attribution": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Account statistics include Garmin activity data."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "账号统计包含 Garmin 运动数据。"}}}},
     "garmin.disconnect.retry": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Retry disconnect"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "重试断开连接"}}}},
     "garmin.disconnect.pending.title": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Imports stopped · disconnect pending"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已停止导入 · 断开连接待完成"}}}},
     "garmin.disconnect.pending.body": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Future imports have stopped. Retry to finish removing Plainstride’s access on Garmin. Activities already imported stay in Plainstride."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已停止后续导入。请重试以完成移除 Plainstride 对 Garmin 的访问权限。已导入的运动会保留在 Plainstride 中。"}}}},

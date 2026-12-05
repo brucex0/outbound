@@ -283,6 +283,7 @@ private struct ActivityRowCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     CompletedWorkoutTitleView(title: activity.completedWorkoutDisplayTitle,
                                               context: activity.completedWorkoutDisplayContext)
+                    GarminActivityAttribution(source: activity.source)
                     Text(activity.startedAt.formatted(date: .abbreviated, time: .shortened))
                         .font(.caption)
                         .foregroundStyle(.secondary)

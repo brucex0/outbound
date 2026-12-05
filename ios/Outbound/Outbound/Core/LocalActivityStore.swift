@@ -1427,6 +1427,19 @@ nonisolated struct ActivitySourceMetadata: Codable, Hashable {
     )
 
     var isManual: Bool { kind == .manual }
+
+    /// Activity API 2.1 §6.1 identifies the generating device through deviceName.
+    /// HealthKit's source label is not this provider field; keep that path separate.
+    var garminDataAttribution: String? {
+        guard kind == .garmin else { return nil }
+        let brand = String(localized: "garmin.data_source", defaultValue: "Garmin")
+        guard let name = deviceName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name.count <= 200,
+              name.rangeOfCharacter(from: .controlCharacters) == nil,
+              !["unknown", "n/a", "garmin"].contains(name.lowercased()) else { return brand }
+        if name.lowercased().hasPrefix("garmin ") { return brand + name.dropFirst(6) }
+        return brand + " " + name
+    }
 }
 
 nonisolated struct ActivityGearAttachment: Codable, Hashable {
@@ -1784,6 +1797,7 @@ nonisolated enum RouteFileExporter {
           <metadata>
             <name>\(escapedXML(activity.title))</name>
             <time>\(formatter.string(from: activity.startedAt))</time>
+        \(activity.source.garminDataAttribution.map { "    <desc>" + escapedXML($0) + "</desc>" } ?? "")
           </metadata>
           <trk>
             <name>\(escapedXML(activity.title))</name>
@@ -1803,6 +1817,7 @@ nonisolated enum RouteFileExporter {
             "durationSecs": activity.durationSecs,
             "visibility": "private"
         ]
+        if let attribution = activity.source.garminDataAttribution { properties["dataSource"] = attribution }
         if let elevationGainM = activity.elevationGainM {
             properties["elevationGainM"] = elevationGainM
         }

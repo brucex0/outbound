@@ -99,7 +99,7 @@ enum ActivityShareCardError: LocalizedError {
     }
 }
 
-private struct ActivityShareCardView: View {
+struct ActivityShareCardView: View {
     let activity: SavedActivity
     let unitSystem: MeasurementUnitSystem
     let mapImage: UIImage?
@@ -173,6 +173,13 @@ private struct ActivityShareCardView: View {
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .minimumScaleFactor(0.72)
+
+                    if let attribution = activity.source.garminDataAttribution {
+                        Text(attribution)
+                            .font(.system(size: 30, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     if let companionType = activity.companionType {
                         Text(companionType.displayName)
