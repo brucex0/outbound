@@ -264,9 +264,15 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertEqual(join.value as? String, "0", "The Join action must commit before asserting restoration")
         XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
         fixture.setRouteDelay(2)
-        join.tap()
-        XCTAssertTrue(app.progressIndicators["today.group.route.loading"].waitForExistence(timeout: 5))
-        join.tap()
+        let previousReads = fixture.requestCount("GET /social/activity-events/ui-recovery-event")
+        tapStableElement(join, in: app)
+        XCTAssertEqual(join.value as? String, "1")
+        let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.requestCount("GET /social/activity-events/ui-recovery-event") > previousReads
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [requested], timeout: 5), .completed)
+        tapStableElement(join, in: app)
+        XCTAssertEqual(join.value as? String, "0")
         let lateRoute = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in summary.exists }, object: nil)
         lateRoute.isInverted = true
         XCTAssertEqual(XCTWaiter.wait(for: [lateRoute], timeout: 2.5), .completed)
@@ -317,11 +323,15 @@ final class GroupRecoveryUITests: XCTestCase {
         let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundTodayGroupJoinUITest", "-OutboundTodayGroupRouteUITest", "-OutboundTodayGroupRouteOwnRoute"] + routeDismissedTips)
         dismissFixturePermissionAlerts(app)
         XCTAssertTrue(app.buttons["today.group.join"].waitForExistence(timeout: 15))
-        selectLaunchSport("run", in: app)
+        selectLaunchMode("freestyle", in: app)
         let retry = app.buttons["today.group.route.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8), "A bounded timeout must preserve a visible retry")
+        let previousReads = fixture.requestCount("GET /social/activity-events/ui-recovery-event")
         retry.tap()
-        XCTAssertTrue(app.progressIndicators["today.group.route.loading"].waitForExistence(timeout: 5))
+        let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.requestCount("GET /social/activity-events/ui-recovery-event") > previousReads
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [requested], timeout: 5), .completed)
         let start = app.buttons["tab.start"]
         XCTAssertTrue(start.isEnabled, "An existing route never waits for the optional group alternative")
         start.tap()
