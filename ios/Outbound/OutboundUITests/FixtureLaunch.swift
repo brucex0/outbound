@@ -86,13 +86,14 @@ extension XCTestCase {
         let titles = ["planned": "Planned", "run": "Run", "walk": "Walk", "hike": "Hike", "bike": "Bike"]
         let title = sport == "planned" && app.launchArguments.contains("(es)") ? "Planificado" : titles[sport]!
         // Native menu rows belong to a collection view; Today workout cards can share the sport label.
-        let choices = app.collectionViews.buttons.matching(NSPredicate(format: "label == %@", title))
+        let menuTitle = sport == "planned" && !app.collectionViews.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch.waitForExistence(timeout: 1) ? "Run" : title
+        let choices = app.collectionViews.buttons.matching(NSPredicate(format: "label == %@", menuTitle))
         let choice = choices.element(boundBy: 0)
         XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(choices.count, 1, "The native menu must have one sport choice")
         tapStableElement(choice, in: app)
         let committed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            selector.label == title || (sport == "planned" && app.navigationBars["Plan setup"].exists)
+            selector.label == title || (sport == "planned" && (selector.label == "Run" || app.navigationBars["Plan setup"].exists))
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [committed], timeout: 5), .completed, app.debugDescription)
         dismissFixturePermissionAlerts(app)

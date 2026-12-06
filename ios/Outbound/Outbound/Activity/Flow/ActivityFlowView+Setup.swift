@@ -33,7 +33,7 @@ extension ActivityFlowView {
             isEmbeddedInToday: true,
             usesEmbeddedPlannedContent: model.usesEmbeddedPlannedContent,
             showsRouteCard: model.setup.plannedIntent?.preparedRoute != nil,
-            showsLaunchGoalCard: model.setup.selectedWorkoutChoice != .planned,
+            showsLaunchGoalCard: model.todayWorkoutChoice != .planned,
             showsGroupChip: showsSpontaneousGroupChip,
             groupChip: AnyView(spontaneousGroupChip),
             showsManualGoalPills: false,

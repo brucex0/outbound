@@ -75,8 +75,7 @@ extension ActivityFlowView {
     var launchModeChoices: some View {
         ScrollView {
             VStack(spacing: 4) {
-                ForEach([SessionGoalMode.freestyle, .distance, .time, .calories, .curated, .race]
-                    .filter { model.setup.availableManualGoalModes.contains($0) }, id: \.self) { mode in
+                ForEach(model.availableLaunchGoalModes, id: \.self) { mode in
                     Button {
                         model.setup.pendingLaunchMode = mode
                         model.setup.setupSheet = nil

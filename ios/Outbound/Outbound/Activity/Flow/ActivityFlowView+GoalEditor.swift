@@ -128,6 +128,7 @@ extension ActivityFlowView {
 
     func saveGoalEditorSelection() {
         guard let goal = model.setup.goalEditorGoal, model.applyGoal(goal, selectionType: model.setup.goalEditorSelection == nil ? "custom" : "preset") else { return }
+        model.setup.restoresPlannedGoalOnEditorCancel = false
         focusedCustomGoalKind = nil
         model.setup.goalEditorSelection = nil
         model.setup.setupSheet = nil

@@ -144,6 +144,48 @@ final class DirectWorkoutEditUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodayRunUsesPlanAndManualGoalKeepsScheduledCard() async throws {
+        try await control("reset")
+        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-measurement_unit_system_v1", "metric"])
+        let change = app.buttons["todayDirectEdit"]
+        XCTAssertTrue(change.waitForExistence(timeout: 30), app.debugDescription)
+        selectLaunchSport("run", in: app)
+        XCTAssertEqual(app.buttons["activity.launch.workouts"].label, "Run")
+        tapStableElement(app.buttons["activity.goal.edit"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.mode.planned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["activity.goal.mode.planned"].isSelected)
+        XCTAssertFalse(app.buttons["activity.goal.mode.race"].exists)
+        XCTAssertFalse(app.buttons["activity.goal.mode.curated"].exists)
+        tapStableElement(app.buttons["activity.goal.mode.time"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.cancel"].waitForExistence(timeout: 5))
+        tapStableElement(app.buttons["activity.goal.cancel"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.cancel"].waitForNonExistence(timeout: 5))
+        tapStableElement(app.buttons["activity.goal.edit"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.mode.planned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["activity.goal.mode.planned"].isSelected, "Cancel must preserve the planned launch")
+        tapStableElement(app.buttons["activity.goal.mode.time"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.done"].waitForExistence(timeout: 5))
+        commitLaunchGoal(in: app)
+        XCTAssertTrue(app.buttons["activity.goal.done"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(change.exists && change.isHittable, "Manual goal must preserve the scheduled workout controls")
+        capture("today-run-manual-goal-and-schedule")
+        selectLaunchMode("freestyle", in: app)
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, "Set goal")
+        XCTAssertTrue(change.exists)
+        capture("today-run-free-and-schedule")
+        selectLaunchMode("planned", in: app)
+        tapStableElement(app.buttons["activity.goal.edit"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.mode.planned"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["activity.goal.mode.planned"].isSelected)
+        tapStableElement(app.buttons["activity.goal.mode.planned"], in: app)
+        capture("today-run-planned-goal-and-schedule")
+        selectLaunchSport("walk", in: app)
+        XCTAssertFalse(change.exists, "Other sports keep their existing manual launch presentation")
+        tapStableElement(app.buttons["activity.goal.edit"], in: app)
+        XCTAssertFalse(app.buttons["activity.goal.mode.planned"].exists)
+    }
+
+    @MainActor
     func testDirectEditActualTodayFlow() async throws {
         try await control("reset")
         let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-measurement_unit_system_v1", "metric", "-outbound_theme_v1", "victoryGold", "-appearance_mode_v1", "light"])

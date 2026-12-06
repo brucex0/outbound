@@ -430,9 +430,8 @@ final class ActivityFlowCoordinator: ObservableObject {
             observeLaunchPreferences()
             setup.plannedIntent = intent ?? .freestyleRun
             setup.plannedWorkoutIntent = intent
-            let retainsPlannedContext = host.isEmbeddedInToday && dependencies.trainingPlanStore.activePlan != nil && dependencies.trainingPlanStore.shouldBlockPlannedLaunch
-            setup.selectedGoalMode = intent == nil && !retainsPlannedContext ? .freestyle : .planned
-            setup.selectedWorkoutChoice = intent == nil && !retainsPlannedContext ? .sport(.run) : .planned
+            setup.selectedGoalMode = intent == nil ? .freestyle : .planned
+            setup.selectedWorkoutChoice = intent == nil ? .sport(.run) : .planned
             setup.selectedRouteDistanceMeters = intent?.preparedRoute.map(Self.calculatePreparedRouteDistance)
             activeIntent = nil
             showCamera = false
@@ -467,6 +466,10 @@ final class ActivityFlowCoordinator: ObservableObject {
         setup.plannedWorkoutIntent = intent
         guard followsPrescription else { return }
         guard let intent else {
+            if host.isEmbeddedInToday, setup.plannedIntent?.resolvedActivityType == .running {
+                selectWorkoutChoice(.sport(.run), trackChange: false)
+                return
+            }
             // Removing/changing the prescription is data, not a mode-selection action.
             // Drop stale workout data while retaining Planned and independent route guidance.
             if let selectedRoute = setup.plannedIntent?.preparedRoute {
@@ -528,9 +531,8 @@ final class ActivityFlowCoordinator: ObservableObject {
         setup = ActivitySetupViewModel(dependencies: dependencies, preferences: preferences, launchPreferenceStore: launchPreferenceStore, shouldRestoreLaunchDefaults: initialIntent == nil)
         setup.plannedIntent = initialIntent ?? .freestyleRun
         setup.plannedWorkoutIntent = initialIntent
-        let retainsPlannedContext = host.isEmbeddedInToday && dependencies.trainingPlanStore.activePlan != nil && dependencies.trainingPlanStore.shouldBlockPlannedLaunch
-        setup.selectedGoalMode = initialIntent == nil && !retainsPlannedContext ? .freestyle : .planned
-        setup.selectedWorkoutChoice = initialIntent == nil && !retainsPlannedContext ? .sport(.run) : .planned
+        setup.selectedGoalMode = initialIntent == nil ? .freestyle : .planned
+        setup.selectedWorkoutChoice = initialIntent == nil ? .sport(.run) : .planned
         setup.selectedRouteDistanceMeters = initialIntent?.preparedRoute.map(Self.calculatePreparedRouteDistance)
         observeSetup()
         observe(live)

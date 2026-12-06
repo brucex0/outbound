@@ -91,9 +91,9 @@ extension ActivityFlowView {
                 launchVoiceGuideControl(iconDiameter: sideDiameter)
                 Spacer(minLength: 0)
                 StableLaunchMenu(
-                    symbol: model.setup.selectedWorkoutChoice.systemImage,
+                    symbol: model.todayWorkoutChoice.systemImage,
                     configured: true,
-                    accessibilityLabel: model.setup.selectedWorkoutChoice.title,
+                    accessibilityLabel: model.todayWorkoutChoice.title,
                     accessibilityValue: model.setup.selectedWorkoutChoice.accessibilityValue(
                         plannedIntent: model.setup.plannedWorkoutIntent,
                         curatedIntent: model.setup.curatedWorkoutIntent,
@@ -102,14 +102,14 @@ extension ActivityFlowView {
                         unitSystem: model.dependencies.measurementPreferences.unitSystem
                     ),
                     accessibilityIdentifier: "activity.launch.workouts",
-                    items: LaunchWorkoutChoice.allCases.map { choice in
+                    items: model.todayWorkoutChoices.map { choice in
                         StableLaunchMenuItem(id: choice.id, title: choice.title, symbol: choice.systemImage,
-                                             selected: choice == model.setup.selectedWorkoutChoice)
+                                             selected: choice == model.todayWorkoutChoice)
                     },
                     singleSelection: true,
                     onOpen: { model.trackFeatureExposure("activity_picker") },
                     onAction: { id in
-                        guard let choice = LaunchWorkoutChoice.allCases.first(where: { $0.id == id }) else { return }
+                        guard let choice = model.todayWorkoutChoices.first(where: { $0.id == id }) else { return }
                         model.selectWorkoutChoice(choice)
                     }
                 )

@@ -39,6 +39,7 @@ final class ActivitySetupViewModel: ObservableObject {
     @Published var isMusicSetupExpanded = false
     @Published var isSessionOptionsExpanded = false
     var pendingLaunchMode: SessionGoalMode?
+    var restoresPlannedGoalOnEditorCancel = false
     @Published var setupSheet: ActivitySetupSheet? = nil
     @Published var musicSearchText = ""
     @Published var musicSearchCategory: MusicSearchCategory = .songs

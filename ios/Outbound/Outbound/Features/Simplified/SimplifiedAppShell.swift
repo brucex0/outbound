@@ -972,6 +972,11 @@ private struct SimplifiedTodayView: View {
     private var activityElapsedSeconds: Int { activityFlowStore.elapsedSeconds }
     private var activeSport: SportType? { activityFlowStore.sport }
     private var launchGoalMode: SessionGoalMode { activityFlowStore.goalMode }
+
+    private var showsTodayScheduleCard: Bool {
+        launchGoalMode == .planned
+            || (activityFlowStore.sport == .run && trainingPlanStore.activePlan != nil)
+    }
     private var preActivityPhoto: UIImage? { activityFlowStore.preActivityPhoto }
     private var preActivityRoute: PreparedRoute? { activityFlowStore.route }
 
@@ -1058,7 +1063,7 @@ private struct SimplifiedTodayView: View {
                             .clipped()
                         }
 
-                        if launchGoalMode == .planned
+                        if showsTodayScheduleCard
                             || activitySessionState != .idle || activityEventToday != nil {
                             todayPeerCards
                                 .padding(.horizontal, OutboundSpacing.screen)
@@ -1427,9 +1432,9 @@ private struct SimplifiedTodayView: View {
         VStack(spacing: OutboundSpacing.compact) {
             if let activityEventToday {
                 activityEventCard(activityEventToday)
-            } else if launchGoalMode == .planned, trainingPlanStore.completedPlannedWorkoutToday != nil {
+            } else if showsTodayScheduleCard, trainingPlanStore.completedPlannedWorkoutToday != nil {
                 plannedWorkoutCard
-            } else if launchGoalMode == .planned
+            } else if showsTodayScheduleCard
                 && trainingPlanStore.shouldBlockPlannedLaunch
                 && !trainingPlanStore.isScheduledRestDay {
                 OutboundCard {
@@ -1440,7 +1445,7 @@ private struct SimplifiedTodayView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            } else if launchGoalMode == .planned {
+            } else if showsTodayScheduleCard {
                 plannedWorkoutCard
             }
 

@@ -14,6 +14,36 @@ extension ActivityFlowCoordinator {
         self.trackSetupAndFeatureExposureIfNeeded()
     }
 
+    /// Today presents sport and goal independently; the prescription remains
+    /// available when a runner overrides only this activity's launch target.
+    var hasUsablePlannedRun: Bool {
+        setup.plannedWorkoutIntent?.resolvedActivityType == .running
+            && !dependencies.trainingPlanStore.shouldBlockPlannedLaunch
+    }
+
+    var todayWorkoutChoice: LaunchWorkoutChoice {
+        host.isEmbeddedInToday && setup.selectedWorkoutChoice == .planned
+            && setup.plannedWorkoutIntent?.resolvedActivityType == .running
+            ? .sport(.run) : setup.selectedWorkoutChoice
+    }
+
+    var todayWorkoutChoices: [LaunchWorkoutChoice] {
+        let hasPrescription = setup.plannedWorkoutIntent != nil
+            && !dependencies.trainingPlanStore.shouldBlockPlannedLaunch
+        return hasPrescription ? LaunchWorkoutChoice.allCases
+            : LaunchWorkoutChoice.supportedManualSports.map(LaunchWorkoutChoice.sport)
+    }
+
+    var availableLaunchGoalModes: [SessionGoalMode] {
+        let manualOrder: [SessionGoalMode] = [.freestyle, .distance, .time, .calories, .curated, .race]
+        guard host.isEmbeddedInToday, todayWorkoutChoice == .sport(.run) else {
+            return manualOrder.filter { setup.availableManualGoalModes.contains($0) }
+        }
+        let permittedManual = setup.selectedWorkoutChoice == .planned
+            ? manualOrder.filter { $0 != .race && $0 != .curated } : manualOrder
+        return (hasUsablePlannedRun ? [.planned] : []) + permittedManual
+    }
+
     var usesEmbeddedPlannedContent: Bool {
         self.host.isEmbeddedInToday && self.setup.selectedWorkoutChoice == .planned
     }
@@ -136,9 +166,15 @@ extension ActivityFlowCoordinator {
     /// Runs only once the selector has fully dismissed, so native presentations
     /// for the catalog, race planner, weight prompt, or goal editor never overlap.
     func finishLaunchModeSelection() {
-        guard let mode = setup.pendingLaunchMode else { return }
+        guard let mode = setup.pendingLaunchMode else {
+            if setup.restoresPlannedGoalOnEditorCancel {
+                setup.restoresPlannedGoalOnEditorCancel = false
+                if hasUsablePlannedRun { selectWorkoutChoice(.planned, trackChange: false) }
+            }
+            return
+        }
         setup.pendingLaunchMode = nil
-        guard setup.availableManualGoalModes.contains(mode), setup.selectedWorkoutChoice != .planned else { return }
+        guard availableLaunchGoalModes.contains(mode) else { return }
         track(.init(.activityConfigurationChanged, properties: [
             .changeType: .string("goal_mode"),
             .selectionType: .string(mode.rawValue),
@@ -148,14 +184,28 @@ extension ActivityFlowCoordinator {
             presentCaloriesWeightPrompt(for: .selectMode(reopenGoalEditor: true))
             return
         }
+        let restoresPlanOnCancel = setup.selectedWorkoutChoice == .planned
+            && [.distance, .time, .calories].contains(mode)
         selectLaunchMode(mode)
         if [.distance, .time, .calories].contains(mode) {
+            setup.restoresPlannedGoalOnEditorCancel = restoresPlanOnCancel
             setup.setupSheet = .goal
         }
     }
 
     func selectLaunchMode(_ mode: SessionGoalMode) {
         setup.hasEditedLaunchConfiguration = true
+        if host.isEmbeddedInToday, todayWorkoutChoice == .sport(.run) {
+            if mode == .planned {
+                guard hasUsablePlannedRun else { return }
+                selectWorkoutChoice(.planned)
+                return
+            }
+            if setup.selectedWorkoutChoice == .planned {
+                // Change only this launch; the authoritative schedule is untouched.
+                selectWorkoutChoice(.sport(.run), trackChange: false, usePlannedRunDefault: false)
+            }
+        }
         guard self.setup.selectedWorkoutChoice != .planned else {
             if mode == .planned {
                 self.selectWorkoutChoice(.planned)
@@ -185,7 +235,11 @@ extension ActivityFlowCoordinator {
         self.applyGoal(self.setup.resolvedGoal(for: draft, mode: mode), trackChange: false, rememberSelection: true)
     }
 
-    func selectWorkoutChoice(_ choice: LaunchWorkoutChoice, trackChange: Bool = true) {
+    func selectWorkoutChoice(_ choice: LaunchWorkoutChoice, trackChange: Bool = true, usePlannedRunDefault: Bool = true) {
+        if host.isEmbeddedInToday, choice == .sport(.run), usePlannedRunDefault, hasUsablePlannedRun {
+            selectWorkoutChoice(.planned, trackChange: trackChange)
+            return
+        }
         if trackChange { setup.hasEditedLaunchConfiguration = true }
         if trackChange, choice == .sport(.walk) {
             let didRequestPermission = self.recorder.locationManager.requestStepMotionPermissionIfNeeded { result in
@@ -234,9 +288,12 @@ extension ActivityFlowCoordinator {
             nextBaseIntent = self.setup.routeFreeIntent(from: workoutIntent)
         case .sport(let sport):
             let draft = self.setup.resolvedManualSetupDraft(for: sport)
-            let goal = self.setup.resolvedGoal(for: draft, mode: draft.selectedMode)
+            // A Run without a usable prescription is ready to start by feel.
+            // Manual targets remain available through the existing goal editor.
+            let mode: SessionGoalMode = host.isEmbeddedInToday && sport == .run && usePlannedRunDefault ? .freestyle : draft.selectedMode
+            let goal = self.setup.resolvedGoal(for: draft, mode: mode)
             self.setup.selectedWorkoutChoice = choice
-            self.setup.selectedGoalMode = draft.selectedMode
+            self.setup.selectedGoalMode = mode
             self.setup.manualActivityGoal = goal
             nextBaseIntent = self.setup.freestyleFallback(for: sport)
             restoredManualGoal = goal
@@ -562,7 +619,11 @@ extension ActivityFlowCoordinator {
         self.setup.pendingCaloriesWeightAction = nil
         switch action {
         case .selectMode(let reopenGoalEditor):
-            if self.setup.selectedWorkoutChoice == .planned {
+            if host.isEmbeddedInToday, todayWorkoutChoice == .sport(.run) {
+                let restoresPlanOnCancel = setup.selectedWorkoutChoice == .planned
+                selectLaunchMode(.calories)
+                setup.restoresPlannedGoalOnEditorCancel = reopenGoalEditor && restoresPlanOnCancel
+            } else if self.setup.selectedWorkoutChoice == .planned {
                 self.setup.selectedGoalMode = .calories
             } else {
                 self.selectLaunchMode(.calories)
@@ -924,6 +985,7 @@ extension ActivityFlowCoordinator {
         guard self.setup.shouldRestoreLaunchDefaults, !self.setup.didApplySmartGoalDefault else { return }
         self.setup.didApplySmartGoalDefault = true
         guard let sport = self.setup.selectedManualSport,
+              !(host.isEmbeddedInToday && sport == .run),
               !self.launchPreferenceStore.hasSavedSetup(for: sport),
               self.launchPreferenceStore.preferredGoalMode(for: sport) == nil,
               self.setup.currentActivityGoal.isFreestyle,

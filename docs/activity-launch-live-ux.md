@@ -2,6 +2,12 @@
 
 Open this when changing the Today launch dock, activity goal selection, countdown, or live-run controls. The clickable reference is `docs/prototypes/activity-start-live-wireframe.html`; the production flow is implemented in `RecordView.swift`, `ActivityGoal.swift`, `LiveMapView.swift`, and `CameraHUDView.swift`.
 
+## iOS Today Run goal
+
+- Today treats the running sport and its launch goal independently. Choosing Run uses today's usable prescribed run as the Planned goal; without one it starts with no target. The existing compact goal control can restore Planned or select a manual target/Free without editing the schedule.
+- The scheduled workout card stays visible for Run when the launch goal changes, retaining Change, Nutrition, and its detail controls. Start remains in the navigation dock. Other sports and the standalone launch surface retain their existing behavior.
+- Passive prescription refresh updates the retained planned choice without replacing an explicit manual goal. If a followed running prescription disappears, Run falls back to Free while preserving its route.
+
 ## Default activity titles
 
 - Default freestyle activity titles use the localized sport name without a Freestyle prefix; the goal-mode selector still says Freestyle. Android’s generic recording fallback says Activity.

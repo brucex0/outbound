@@ -13,6 +13,28 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testRunWithoutPlanDefaultsToFreeAndKeepsStartReady() {
+        let app = launchControls()
+        selectLaunchSport("run", in: app)
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, "Set goal")
+        XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+        app.buttons["activity.launch.workouts"].tap()
+        XCTAssertFalse(app.collectionViews.buttons["Planned"].exists)
+        app.collectionViews.buttons["Run"].tap()
+        tapStableElement(app.buttons["activity.goal.edit"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.mode.freestyle"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["activity.goal.mode.freestyle"].isSelected)
+        XCTAssertFalse(app.buttons["activity.goal.mode.planned"].exists, "No empty Planned goal")
+        tapStableElement(app.buttons["activity.goal.mode.time"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.done"].waitForExistence(timeout: 5))
+        commitLaunchGoal(in: app)
+        selectLaunchSport("walk", in: app)
+        selectLaunchSport("run", in: app)
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, "Set goal", "Selecting Run again starts without a target when no plan exists")
+        capture(app, "Run without a scheduled workout remains ready to start")
+    }
+
+    @MainActor
     func testPreferencePillsToggleRepeatedlyAndSurviveNavigationAndRelaunch() {
         let app = launchControls()
         selectLaunchSport("run", in: app)
@@ -56,13 +78,9 @@ final class LaunchControlUITests: XCTestCase {
         environment.tap(); openLaunchSettings(in: app)
         let changed = app.buttons[original == "Outdoor" ? "Indoor" : "Outdoor"]
         XCTAssertTrue(changed.waitForExistence(timeout: 5)); changed.tap()
-        selectLaunchSport("planned", in: app)
-        let planBuilder = app.navigationBars["Plan setup"]
-        XCTAssertTrue(planBuilder.waitForExistence(timeout: 5), "Planned without an active plan opens setup")
-        XCTAssertEqual(planBuilder.buttons.matching(identifier: "Finish later").count, 1)
-        planBuilder.buttons["Finish later"].tap()
-        XCTAssertTrue(planBuilder.waitForNonExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["activity.launch.workouts"].label, "Bike", "Leaving setup preserves the manual workout")
+        app.buttons["activity.launch.workouts"].tap()
+        XCTAssertFalse(app.collectionViews.buttons["Planned"].exists, "A missing prescription is not a sport choice")
+        app.collectionViews.buttons["Bike"].tap()
         app.buttons["tab.plan"].tap()
         XCTAssertTrue(app.buttons["tab.plan"].isSelected)
         XCTAssertFalse(app.buttons["activity.launch.settings"].exists)
