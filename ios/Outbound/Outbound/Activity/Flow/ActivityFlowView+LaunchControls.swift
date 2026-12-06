@@ -60,15 +60,71 @@ extension ActivityFlowView {
         .overlay(alignment: .top) { Divider() }
     }
 
-    var centeredLaunchDock: some View {
-        GeometryReader { geometry in
-            centeredLaunchRow(width: geometry.size.width)
+    var showsRunEnvironmentControl: Bool {
+        guard host.isEmbeddedInToday else { return false }
+        switch model.setup.selectedWorkoutChoice {
+        case .sport(.run): return true
+        case .planned: return model.setup.plannedWorkoutIntent?.resolvedActivityType == .running
+        default: return false
         }
-        .frame(height: 44)
-        .padding(.horizontal, 6)
+    }
+
+    var runEnvironmentControl: some View {
+        HStack(spacing: 0) {
+            runEnvironmentSegment(isIndoor: false, title: String(localized: "record.environment.outdoor", defaultValue: "Outdoor"))
+            runEnvironmentSegment(isIndoor: true, title: String(localized: "record.environment.indoor", defaultValue: "Indoor"))
+        }
+        .padding(4)
+        .background(OutboundPalette.surface, in: Capsule())
+        .frame(maxWidth: 280)
+        .padding(.horizontal, OutboundSpacing.screen)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "record.environment.title", defaultValue: "Indoor / Outdoor"))
+        .accessibilityIdentifier("activity.launch.environment")
+    }
+
+    func runEnvironmentSegment(isIndoor: Bool, title: String) -> some View {
+        let selected = model.setup.isIndoorSession == isIndoor
+        return Button {
+            guard !selected else { return }
+            model.setup.isIndoorSession = isIndoor
+            model.track(.init(.activityConfigurationChanged, properties: [
+                .changeType: .string("environment"),
+                .selectionType: .string(isIndoor ? "indoor" : "outdoor")
+            ]))
+        } label: {
+            Text(title)
+                .outboundTextStyle(.compactButton)
+                .foregroundStyle(selected ? theme.actionForegroundColor : OutboundPalette.primaryText)
+                .padding(.horizontal, OutboundSpacing.compact)
+                .padding(.vertical, OutboundSpacing.compact)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if selected { Capsule().fill(theme.actionColor) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(isIndoor ? "activity.launch.environment.indoor" : "activity.launch.environment.outdoor")
+    }
+
+    var centeredLaunchDock: some View {
+        VStack(spacing: OutboundSpacing.compact) {
+            if showsRunEnvironmentControl { runEnvironmentControl }
+            GeometryReader { geometry in
+                centeredLaunchRow(width: geometry.size.width)
+            }
+            .frame(height: 44)
+            .padding(.horizontal, 6)
+        }
         .padding(.top, OutboundSpacing.standard)
-        .frame(height: ActivityLaunchLayout.dockHeight)
         .background(.ultraThickMaterial)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: ActivityLaunchDockHeightPreferenceKey.self, value: proxy.size.height)
+            }
+        }
     }
 
     func centeredLaunchRow(width: CGFloat) -> some View {
@@ -154,7 +210,9 @@ extension ActivityFlowView {
             items.append(.init(id: "companion", title: String(localized: "recording.companion.accessibility", defaultValue: "With dog"), selected: model.setup.companionType != nil))
         }
         items.append(.init(id: "watch", title: String(localized: "watch.app.toggle", defaultValue: "Watch app"), selected: model.startWatchApp))
-        items.append(.init(id: "environment", title: model.setup.indoorOutdoorLabel))
+        if !showsRunEnvironmentControl {
+            items.append(.init(id: "environment", title: model.setup.indoorOutdoorLabel))
+        }
         if model.isSetupPauseAtGoalAvailable {
             items.append(.init(id: "pause_at_goal", title: String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), selected: model.autoStopAtGoalEnabled))
         }

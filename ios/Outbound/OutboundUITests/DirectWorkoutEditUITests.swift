@@ -489,9 +489,10 @@ final class DirectWorkoutEditUITests: XCTestCase {
         let performedID = try XCTUnwrap(primary["workoutEditId"] as? String)
         let performedRevision = try XCTUnwrap(primary["workoutRevision"] as? String)
         let plannedID = try XCTUnwrap(primary["plannedWorkoutId"] as? String)
-        openLaunchSettings(in: app)
-        if app.buttons["Outdoor"].exists { app.buttons["Outdoor"].tap() }
-        else { app.tap() }
+        let environment = app.otherElements["activity.launch.environment"]
+        XCTAssertTrue(environment.waitForExistence(timeout: 5))
+        app.buttons["activity.launch.environment.indoor"].tap()
+        XCTAssertTrue(app.buttons["activity.launch.environment.indoor"].isSelected)
         let start = app.buttons["tab.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()

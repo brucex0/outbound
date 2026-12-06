@@ -75,6 +75,67 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testRunEnvironmentSegmentsSelectAndRetainModeWithoutChangingOtherSports() {
+        let app = launchControls()
+        let control = app.otherElements["activity.launch.environment"]
+        if !control.exists { selectLaunchSport("run", in: app) }
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        let outdoor = app.buttons["activity.launch.environment.outdoor"]
+        let indoor = app.buttons["activity.launch.environment.indoor"]
+        XCTAssertTrue(outdoor.isSelected, "Keep the current outdoor default")
+        XCTAssertTrue(outdoor.isHittable && indoor.isHittable)
+        XCTAssertGreaterThanOrEqual(outdoor.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(indoor.frame.height, 44)
+        let frames = XCTAttachment(string: "Outdoor: \(outdoor.frame); Indoor: \(indoor.frame); control: \(control.frame)")
+        frames.name = "Run environment native accessibility frames"
+        frames.lifetime = .keepAlways
+        add(frames)
+        indoor.tap()
+        XCTAssertTrue(indoor.isSelected)
+        XCTAssertFalse(outdoor.isSelected)
+        capture(app, "Run Indoor selected above the unchanged launch dock")
+        app.buttons["tab.me"].tap(); app.buttons["tab.today"].tap()
+        XCTAssertTrue(indoor.waitForExistence(timeout: 5))
+        XCTAssertTrue(indoor.isSelected, "Tab navigation retains the existing session mode")
+        openLaunchSettings(in: app)
+        XCTAssertFalse(app.collectionViews.buttons["Outdoor"].exists)
+        XCTAssertFalse(app.collectionViews.buttons["Indoor"].exists, "Run More has no redundant environment action")
+        dismissMenu(app)
+        outdoor.tap()
+        XCTAssertTrue(outdoor.isSelected)
+        selectLaunchSport("bike", in: app)
+        XCTAssertFalse(control.exists, "Other sports retain their existing menu")
+        openLaunchSettings(in: app)
+        XCTAssertTrue(app.buttons["Outdoor"].waitForExistence(timeout: 5))
+        app.buttons["Outdoor"].tap()
+        openLaunchSettings(in: app)
+        XCTAssertTrue(app.buttons["Indoor"].waitForExistence(timeout: 5))
+        app.buttons["Indoor"].tap()
+        selectLaunchSport("run", in: app)
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        XCTAssertTrue(outdoor.isSelected)
+        capture(app, "Run Outdoor and restored Bike environment action")
+    }
+
+    @MainActor
+    func testRunEnvironmentSegmentsRemainVisibleAtAccessibilityTextSize() {
+        let app = launchControls()
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        // Run is the fixture's retained manual choice. Do not reopen the
+        // unrelated native sport menu at the largest accessibility size.
+        let control = app.otherElements["activity.launch.environment"]
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["activity.launch.environment.outdoor"].isHittable)
+        XCTAssertTrue(app.buttons["activity.launch.environment.indoor"].isHittable)
+        app.buttons["activity.launch.environment.indoor"].tap()
+        XCTAssertTrue(app.buttons["activity.launch.environment.indoor"].isSelected)
+        XCTAssertTrue(app.buttons["tab.start"].isHittable)
+        capture(app, "Run environment at accessibility text size")
+    }
+
+    @MainActor
     func testEveryGoalEditorPresetCustomCancelDoneAndPauseAtGoal() {
         let app = launchControls()
         selectLaunchSport("run", in: app)
