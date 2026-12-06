@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 
 struct LiveMapView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.outboundTheme) private var theme
@@ -29,6 +30,13 @@ struct LiveMapView: View {
     let isFinishEnabled: Bool
     var reservesAssistantSpace = false
 
+    @StateObject private var coach = GroupCoachStore.shared
+    @State private var isCoachMode = false
+    @State private var hasFittedCoachGroup = false
+    @State private var coachSelection: String?
+    @State private var savedWorkoutCamera: MapCameraPosition?
+    @State private var savedWorkoutFollowing = true
+    @State private var savedWorkoutFocus: String?
     @State private var mapPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var indoorMapPosition: MapCameraPosition = .automatic
     @State private var isFollowingUser = true
@@ -61,11 +69,50 @@ struct LiveMapView: View {
                 }
             }
             .overlay(alignment: .top) {
-                topGroupControls
+                VStack(spacing: OutboundSpacing.compact) {
+                    if canCoach {
+                        Button(String(localized: isCoachMode ? "coach.back_workout" : "coach.title")) { toggleCoachMode() }
+                            .font(.subheadline.weight(.semibold)).padding(.horizontal, OutboundSpacing.standard)
+                            .outboundTapTarget().background(.regularMaterial, in: Capsule())
+                    }
+                    if !isCoachMode { topGroupControls }
+                }
                     .padding(.top, 62)
                     .opacity(isWorkoutPanelExpanded ? 0 : 1)
                     .allowsHitTesting(!isWorkoutPanelExpanded)
                     .accessibilityHidden(isWorkoutPanelExpanded)
+            }
+            .overlay(alignment: .bottom) {
+                if isCoachMode, let event = intent?.activityEvent, !isWorkoutPanelExpanded {
+                    GroupCoachDrawer(eventID: event.id, coach: coach, voice: voiceMessages, selectedID: $coachSelection,
+                                     onSelect: selectCoachParticipant, onFit: fitCoachGroup)
+                        .frame(maxHeight: max(160, min(360, geometry.size.height - bottomOverlayHeight - 150)))
+                        .padding(.horizontal, OutboundSpacing.standard)
+                        .padding(.bottom, bottomOverlayHeight + OutboundSpacing.compact)
+                }
+            }
+            .task(id: isCoachMode) {
+                guard isCoachMode, let eventID = intent?.activityEvent?.id else { return }
+                while !Task.isCancelled {
+                    if scenePhase == .active { await coach.refresh(eventID: eventID) }
+                    if coach.terminal { break }
+                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                }
+            }
+            .task(id: isCoachMode) {
+                guard isCoachMode, let eventID = intent?.activityEvent?.id else { return }
+                while !Task.isCancelled {
+                    coach.expire(eventID: eventID)
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                }
+            }
+            .onChange(of: coach.requestedEventID) { _, eventID in
+                if eventID == intent?.activityEvent?.id, !isCoachMode { toggleCoachMode() }
+            }
+            .onChange(of: coach.snapshot?.serverTime) { _, _ in
+                if isCoachMode, !hasFittedCoachGroup,
+                   coach.snapshot?.activityEventId == intent?.activityEvent?.id,
+                   coach.snapshot?.participants.contains(where: { $0.mapParticipant.coordinate != nil }) == true { fitCoachGroup() }
             }
             .overlay(alignment: .center) {
                 if let participantToast {
@@ -101,6 +148,7 @@ struct LiveMapView: View {
             }
             .onAppear {
                 cachePlannedRouteCoordinates()
+                if coach.requestedEventID == intent?.activityEvent?.id, canCoach, !isCoachMode { toggleCoachMode() }
                 if isIndoorSession { recenterIndoorLocation() }
                 guard !plannedRouteCoordinates.isEmpty else { return }
                 if recorder.state == .idle {
@@ -128,6 +176,44 @@ struct LiveMapView: View {
         }
     }
 
+    private var canCoach: Bool {
+        ["owner", "organizer"].contains(intent?.activityEvent?.role ?? "")
+    }
+    private func toggleCoachMode() {
+        guard canCoach, !voiceMessages.busy else { return }
+        if isCoachMode {
+            if let savedWorkoutCamera { mapPosition = savedWorkoutCamera }
+            isFollowingUser = savedWorkoutFollowing; focusedParticipantID = savedWorkoutFocus
+            voiceMessages.setCoachPresentation(false); coach.requestedEventID = nil
+        } else {
+            savedWorkoutCamera = mapPosition; savedWorkoutFollowing = isFollowingUser; savedWorkoutFocus = focusedParticipantID
+            hasFittedCoachGroup = false
+            isFollowingUser = false; focusedParticipantID = nil; coachSelection = nil
+            voiceMessages.clearOutgoing(); selectedVoiceParticipant = nil
+            coach.requestedEventID = intent?.activityEvent?.id
+            voiceMessages.setCoachPresentation(true); fitCoachGroup()
+        }
+        isCoachMode.toggle()
+        track(.init(.featureExposed, properties: [.feature: .string("group_coach_mode"), .result: .string(isCoachMode ? "opened" : "closed"), .sourceType: .string("recording_map")]))
+    }
+    private func selectCoachParticipant(_ person: GroupCoachParticipant) {
+        guard !voiceMessages.busy else { return }
+        voiceMessages.clearOutgoing(); coachSelection = person.userId
+        focusedParticipantID = person.id; isFollowingUser = false
+        if let coordinate = person.mapParticipant.coordinate {
+            mapPosition = .region(.init(center: coordinate, latitudinalMeters: 600, longitudinalMeters: 600))
+        }
+    }
+    private func fitCoachGroup() {
+        guard !voiceMessages.busy else { return }
+        voiceMessages.clearOutgoing(); coachSelection = nil; focusedParticipantID = nil; isFollowingUser = false
+        let coordinates = coach.snapshot?.participants.compactMap { $0.mapParticipant.coordinate } ?? []
+        guard coach.snapshot?.activityEventId == intent?.activityEvent?.id, let first = coordinates.first else { return }
+        hasFittedCoachGroup = true
+        let rect = coordinates.reduce(MKMapRect(origin: MKMapPoint(first), size: .init(width: 1, height: 1))) { $0.union(MKMapRect(origin: MKMapPoint($1), size: .init(width: 1, height: 1))) }
+        mapPosition = .rect(rect.insetBy(dx: -max(300, rect.width * 0.2), dy: -max(500, rect.height * 0.4)))
+    }
+
     private var mapSurface: some View {
         ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomOverlayHeight + 8)) {
             LiveSessionMapCanvas(
@@ -142,11 +228,11 @@ struct LiveMapView: View {
                 followsLocation: !isIndoorSession && isFollowingUser && !(recorder.state == .idle && !plannedRouteCoordinates.isEmpty),
                 directionCoordinates: plannedRouteCoordinates,
                 directionColor: selectedRouteColor,
-                participants: liveGroupStore.visibleParticipants,
+                participants: isCoachMode ? (coach.snapshot?.activityEventId == intent?.activityEvent?.id ? coach.snapshot?.participants.map(\.mapParticipant).filter { $0.coordinate != nil } ?? [] : []) : liveGroupStore.visibleParticipants,
                 focusedParticipantID: focusedParticipantID,
                 onSelectParticipant: { participant in
-                    focusedParticipantID = participant.id
-                    isFollowingUser = false
+                    if isCoachMode, let person = coach.snapshot?.participants.first(where: { $0.userId == participant.userId }) { selectCoachParticipant(person) }
+                    else { focusedParticipantID = participant.id; isFollowingUser = false }
                 },
                 onParticipantFocusInterrupted: { focusedParticipantID = nil }
             ) {
@@ -298,12 +384,10 @@ struct LiveMapView: View {
                 .padding(.trailing, reservesAssistantSpace ? AssistantLauncherButton.diameter + 8 : 0)
             }
 
-            if !voiceMessages.rooms.isEmpty {
-                participantVoiceActions
-                    .padding(.horizontal, 16)
-            }
-            if !participantPills.isEmpty {
-                LiveGroupRunnerStrip(
+            if !participantPills.isEmpty || !voiceMessages.rooms.isEmpty {
+                HStack(spacing: OutboundSpacing.compact) {
+                    if !voiceMessages.rooms.isEmpty { participantVoiceActions }
+                    if !participantPills.isEmpty { LiveGroupRunnerStrip(
                     participants: participantPills,
                     displayedAt: locationClock,
                     focusedParticipantID: focusedParticipantID,
@@ -312,7 +396,26 @@ struct LiveMapView: View {
                     onSelect: { participant in
                         selectParticipant(participant, source: "participant_pill")
                     }
-                )
+                    ) }
+                    if let room = voiceMessages.rooms["group"], let replyID = room.replyTargetId,
+                       let person = room.participants.first(where: { $0.id == replyID }) {
+                        Button(String(localized: "coach.reply")) {
+                            selectedVoiceParticipant = nil
+                            voiceMessages.choose(person, room: room)
+                        }
+                        .font(.caption.weight(.semibold)).outboundTapTarget()
+                        .background(.regularMaterial, in: Capsule())
+                        .disabled(voiceMessages.busy || !voiceMessages.voiceEnabled)
+                    }
+                    if let room = voiceMessages.rooms["group"], room.canBroadcast {
+                        GroupVoiceAction {
+                            selectedVoiceParticipant = nil
+                            voiceMessages.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true)
+                            track(.init(.featureExposed, properties: [.feature: .string("group_voice"), .result: .string("opened"), .sourceType: .string("participant_strip")]))
+                        }
+                        .disabled(voiceMessages.busy || !voiceMessages.voiceEnabled || voiceMessages.unavailableRooms.contains(room.id))
+                    }
+                }
                 .padding(.horizontal, 16)
             }
 
@@ -328,8 +431,7 @@ struct LiveMapView: View {
     }
 
     private var participantVoiceActions: some View {
-        HStack {
-            Menu {
+        Menu {
                 ForEach(Array(voiceMessages.rooms.values).sorted(by: { $0.kind < $1.kind }), id: \.id) { room in
                     ForEach(room.participants) { person in
                         Button(person.displayName) {
@@ -353,8 +455,6 @@ struct LiveMapView: View {
             } label: { Image(systemName: "person.2.wave.2").outboundTapTarget().background(.regularMaterial, in: Capsule()) }
             .disabled(voiceMessages.busy)
             .accessibilityLabel(String(localized: "voice.choose_runner"))
-            Spacer(minLength: 0)
-        }
     }
 
     private func closeParticipantCard() {

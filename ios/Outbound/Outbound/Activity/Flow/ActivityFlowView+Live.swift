@@ -71,7 +71,7 @@ extension ActivityFlowView {
         }
         .overlay(alignment: .topLeading) {
             if model.countdown.countdownStep == nil, !liveVoiceContexts.isEmpty {
-                LiveVoiceControls(store: model.liveVoiceMessages, contexts: liveVoiceContexts, guide: model.guide, voiceEnabled: model.voiceGuideSpeechEnabled, showsContent: model.live.activePage != .map)
+                LiveVoiceControls(store: model.liveVoiceMessages, contexts: liveVoiceContexts, guide: model.guide, voiceEnabled: model.voiceGuideSpeechEnabled, showsContent: model.live.activePage != .map, coachMode: GroupCoachStore.shared.requestedEventID != nil && GroupCoachStore.shared.requestedEventID == (model.activeIntent ?? model.setup.plannedIntent)?.activityEvent?.id)
                 .padding(.horizontal, 16)
                 .padding(.top, model.live.activePage == .map ? 62 + model.live.liveGroupTopControlsHeight + 8 : 54)
             }

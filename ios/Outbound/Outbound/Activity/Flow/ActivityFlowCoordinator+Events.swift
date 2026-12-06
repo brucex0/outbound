@@ -28,7 +28,9 @@ extension ActivityFlowCoordinator {
         case .paused:
             self.sessionController.pause()
         case .idle:
-            self.liveVoiceMessages.stop()
+            GroupCoachStore.shared.requestedEventID = nil
+            if self.liveVoiceMessages.retainsEventState { self.liveVoiceMessages.suspendEvent() }
+            else { self.liveVoiceMessages.stop() }
             if self.previousRecorderState != .idle, let eventID = (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent?.id {
                 Task { do { _ = try await APIClient.shared.endLiveVoiceParticipation(eventID: eventID) } catch { ActivityDiagnosticLog.error(.sync, "Live voice end failed error=\(ActivityDiagnosticLog.errorCategory(error))") } }
             }

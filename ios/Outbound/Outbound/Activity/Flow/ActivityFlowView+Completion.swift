@@ -39,6 +39,16 @@ extension ActivityFlowView {
                     .zIndex(0)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if model.review.postSaveCelebrationActivity != nil, model.postSaveCoachEvent != nil {
+                Button(String(localized: "coach.continue")) { model.showsPostSaveCoach = true }
+                    .padding(OutboundSpacing.standard).outboundTapTarget()
+                    .background(.regularMaterial, in: Capsule()).padding()
+            }
+        }
+        .fullScreenCover(isPresented: binding(\.showsPostSaveCoach)) {
+            if let event = model.postSaveCoachEvent { GroupCoachView(eventID: event.id, title: event.title, entrySource: "post_save") }
+        }
         .animation(model.activityCompletionAnimation, value: model.review.pendingActivity?.id)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)

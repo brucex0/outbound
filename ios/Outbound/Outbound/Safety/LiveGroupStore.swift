@@ -448,8 +448,9 @@ final class LiveGroupStore: ObservableObject {
             "distanceM": snapshot.distanceMeters,
             "paceSecondsPerKM": snapshot.currentPaceSecsPerKm as Any? ?? NSNull(),
         ])
-        guard lastCheckpointAt.map({ snapshot.recordedAt.timeIntervalSince($0) >= 60 }) ?? true else { return startsStream }
+        guard lastCheckpointAt.map({ snapshot.recordedAt.timeIntervalSince($0) >= 5 }) ?? true else { return startsStream }
         lastCheckpointAt = snapshot.recordedAt
+        let sharingStartedAt = participants.first(where: { $0.isCurrentUser })?.joinedAt
         isUpdating = true
         updateTask?.cancel()
         updateTask = Task { [api] in
@@ -457,6 +458,7 @@ final class LiveGroupStore: ObservableObject {
                 let response = try await api.updateLiveGroupLocation(
                     sessionID: session.id,
                     request: LiveGroupLocationUpdateRequest(
+                        sharingStartedAt: sharingStartedAt,
                         recordedAt: location.measuredAt,
                         latitude: location.latitude,
                         longitude: location.longitude,
@@ -468,7 +470,8 @@ final class LiveGroupStore: ObservableObject {
                     )
                 )
                 await MainActor.run {
-                    guard activeSession?.id == session.id, isSharing else { return }
+                    guard activeSession?.id == session.id, isSharing,
+                          participants.first(where: { $0.isCurrentUser })?.joinedAt == sharingStartedAt else { return }
                     apply(response)
                     isUpdating = false
                     lastErrorMessage = nil

@@ -1852,6 +1852,11 @@ struct ActivityEventDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if LiveGroupCoachEntry.canOpen(detail?.activityEvent ?? run) {
+                Section {
+                    LiveGroupCoachEntry(event: detail?.activityEvent ?? run, entrySource: "event")
+                }
+            }
             Section {
                 LabeledContent("Created by", value: run.creator.displayName)
                 LabeledContent("When", value: run.startsAt.formatted(date: .abbreviated, time: .shortened))

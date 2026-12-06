@@ -1204,6 +1204,9 @@ final class APIClient {
 
 
     func endLiveVoiceParticipation(eventID: String) async throws -> LiveVoiceOKDTO { try await post("/voice/contexts/group/\(eventID)/end", body: EmptyBody()) }
+    func groupCoachSnapshot(eventID: String) async throws -> GroupCoachSnapshot {
+        try await get("/live/group-runs/activity-events/\(eventID)/coach-view")
+    }
     func liveVoiceContext(kind: String, id: String) async throws -> LiveVoiceRoomDTO {
         try await get("/voice/contexts/\(kind)/\(id)")
     }
@@ -3200,6 +3203,7 @@ struct AdhocActivityEventRequest: Encodable {
 struct ActivityEventInvitationContext: Decodable { let kind: String }
 
 struct LiveGroupLocationUpdateRequest: Encodable {
+    var sharingStartedAt: Date? = nil
     let recordedAt: Date
     let latitude: Double
     let longitude: Double
@@ -3346,7 +3350,7 @@ private struct PlanChangeApplyResponseDTO: Decodable {
 }
 
 struct LiveVoicePersonDTO: Decodable, Identifiable { let id: String; let displayName: String; let isLeader: Bool?; let avatarUrl: URL? }
-struct LiveVoiceRoomDTO: Decodable { let id: String; let kind: String; let expiresAt: Date; let isHost: Bool; let canBroadcast: Bool; let participants: [LiveVoicePersonDTO] }
+struct LiveVoiceRoomDTO: Decodable { var coachId: String? = nil; var role: String? = nil; var replyTargetId: String? = nil; let id: String; let kind: String; let expiresAt: Date; let isHost: Bool; let canBroadcast: Bool; let participants: [LiveVoicePersonDTO] }
 struct LiveVoiceMessageDTO: Decodable, Identifiable { let id: String; let sender: LiveVoicePersonDTO; let audience: String; let audioBase64: String; let durationMs: Int; let createdAt: Date; let expiresAt: Date }
 struct LiveVoiceReceiptDTO: Decodable { let deliveredAt: Date?; let playedAt: Date? }
 struct LiveVoiceSentDTO: Decodable, Identifiable { let id: String; let audience: String; let recipients: [LiveVoiceReceiptDTO] }

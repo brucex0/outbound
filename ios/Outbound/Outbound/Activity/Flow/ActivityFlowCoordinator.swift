@@ -309,7 +309,15 @@ final class ActivityFlowCoordinator: ObservableObject {
     let launchCoordinator = ActivityLaunchCoordinator()
     let sessionController = ActivitySessionController()
     let guide = VirtualGuide()
-    let liveVoiceMessages = LiveVoiceMessageStore()
+    private let personalVoiceMessages = LiveVoiceMessageStore()
+    var liveVoiceMessages: LiveVoiceMessageStore {
+        if let event = (activeIntent ?? setup.plannedIntent)?.activityEvent {
+            return GroupCoachStore.shared.voice(for: event.id)
+        }
+        return personalVoiceMessages
+    }
+    @Published var postSaveCoachEvent: ActivityEventLaunchContext?
+    @Published var showsPostSaveCoach = false
     let liveActivityManager = SessionLiveActivityManager()
     let workoutPresence = WorkoutPresenceController()
     private(set) var launchPreferenceStore: ActivityLaunchPreferenceStore
@@ -543,6 +551,7 @@ final class ActivityFlowCoordinator: ObservableObject {
 #endif
         observe(guide)
         observe(liveVoiceMessages)
+        observe(GroupCoachStore.shared)
         observe(launchCoordinator)
         observe(workoutPresence)
         observe(sessionController)

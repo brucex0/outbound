@@ -8,6 +8,7 @@ struct LiveGroupLobbyView: View {
     @Binding var isSubmittingInvite: Bool
     @Environment(\.analyticsManager) private var analyticsManager
     @State private var inviteText = ""
+    @State private var eventDetail: ActivityEventDetailDTO?
     @State private var showsJoin = false
     @State private var showsScanner = false
     @State private var inviteToReview: String?
@@ -15,10 +16,21 @@ struct LiveGroupLobbyView: View {
     @State private var toast: String?
 
     private var eventID: String? { intent?.activityEvent?.id }
+    private var coachEvent: ActivityEventDetailDTO? {
+        if eventDetail?.id == eventID { return eventDetail }
+        if store.currentEvent?.id == eventID { return store.currentEvent }
+        return nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-            if let eventID { GroupActivityPresenceView(eventID: eventID, onEventLoaded: store.refreshEventMetadata) }
+            if let coachEvent { LiveGroupCoachEntry(event: coachEvent.activityEvent, entrySource: "planned_group_setup") }
+            if let eventID {
+                GroupActivityPresenceView(eventID: eventID, onEventLoaded: { event in
+                    eventDetail = event
+                    store.refreshEventMetadata(event)
+                })
+            }
 
             if store.hasOpenRoom {
                 Text(store.displayTitle)

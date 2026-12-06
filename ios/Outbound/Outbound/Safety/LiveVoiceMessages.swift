@@ -33,6 +33,44 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
     @Published var feedback: String?
     private var contexts: [LiveVoiceContext] = []
     private var queue: [InlineVoiceItem] = []
+    var retainsEventState = false
+    private var isPresentationFixture = false
+    private(set) var coachPresentation = false
+    private var needsCoachBaseline = false
+    private var visibilityGeneration = UUID()
+    private var manualIDs: Set<String> = []
+    @Published private(set) var missedClips: [InlineVoiceItem] = []
+
+#if DEBUG
+    func seedCoachFixture() {
+        isPresentationFixture = true
+        rooms["group"] = .init(id: "fixture", kind: "group", expiresAt: Date().addingTimeInterval(3600), isHost: true, canBroadcast: true, participants: [.init(id: "rina", displayName: "Rina", isLeader: false, avatarUrl: nil)])
+        contexts = [.init(kind: "group", id: "coach-fixture")]
+        if ProcessInfo.processInfo.arguments.contains("-CoachFixtureRecording") {
+            outgoing = .init(roomID: "fixture", kind: "group", contextID: "coach-fixture", recipientID: nil, name: String(localized: "voice.audience_all"), audience: "broadcast", cardID: nil, expiresAt: Date().addingTimeInterval(3600))
+            isRecording = true
+        }
+    }
+#endif
+    func setCoachPresentation(_ enabled: Bool) {
+        guard coachPresentation != enabled else { return }
+        cancelPlayback(); cancelRecording()
+        coachPresentation = enabled
+        if enabled { needsCoachBaseline = true; manualIDs.formUnion(queue.map(\.id)) }
+        else { needsCoachBaseline = false; manualIDs = []; missedClips = [] }
+    }
+    func suspendEvent() {
+        visibilityGeneration = UUID()
+        cancelPlayback(); cancelRecording(); foreground = false
+        transports.values.forEach { $0.close() }; transports = [:]
+        queue = []; missedClips = []; needsCoachBaseline = coachPresentation
+    }
+    func playMissed(_ item: InlineVoiceItem) {
+        guard foreground, coachPresentation, !busy, item.expiresAt > Date() else { return }
+        track("manual_play_requested", audience: item.audience)
+        manualIDs.remove(item.id); pump(preferredID: item.id)
+    }
+
     private var suppressed: [String: Date] = [:]
     private var completedIDs: [String: Date] = [:]
     private var receiptRetries: [String: InlineVoiceItem] = [:]
@@ -98,18 +136,22 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
         receiptRetries = receiptRetries.filter { $0.value.expiresAt > now }
         receipted = receipted.intersection(suppressed.keys)
         queue.removeAll { $0.expiresAt <= now || suppressed[$0.id] != nil || completedIDs[$0.id] != nil }
+        missedClips = queue.filter { manualIDs.contains($0.id) }.sorted { $0.createdAt < $1.createdAt }
         if (current?.expiresAt ?? .distantFuture) <= now, !busy { current = nil }
         if (outgoing?.expiresAt ?? .distantFuture) <= now { outgoing = nil }
         if let frozen, frozen.expiresAt <= now, !isSending { cancelRecording() }
     }
     func refresh() async {
-        guard foreground || guide != nil, !refreshing, !authorizing, accountID != nil, accountID == AuthStore.currentUserId else { return }
+        guard !isPresentationFixture else { return }
+        guard foreground || (!coachPresentation && guide != nil), !refreshing, !authorizing, accountID != nil, accountID == AuthStore.currentUserId else { return }
         refreshing = true; defer { refreshing = false }
         let token = revision
+        let visibility = visibilityGeneration
+        var establishedGroupBaseline = false
         for context in contexts {
             do {
                 let room = try await APIClient.shared.liveVoiceContext(kind: context.kind, id: context.id)
-                guard token == revision, !Task.isCancelled else { return }
+                guard token == revision, visibility == visibilityGeneration, !Task.isCancelled else { return }
                 rooms[context.kind] = room
                 unavailableRooms.remove(room.id)
                 if let outgoing, outgoing.roomID == room.id, !valid(outgoing), !busy { self.outgoing = nil }
@@ -126,7 +168,7 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
                     }
                 }
                 let feed = try await APIClient.shared.liveVoiceMessages(roomID: room.id)
-                guard token == revision, accountID == AuthStore.currentUserId, !Task.isCancelled else { return }
+                guard token == revision, visibility == visibilityGeneration, accountID == AuthStore.currentUserId, !Task.isCancelled else { return }
                 complete(feed.completed)
                 var incoming = feed.messages.compactMap { m -> InlineVoiceItem? in
                     guard let data = Data(base64Encoded: m.audioBase64) else { ActivityDiagnosticLog.error(.sync, "Inline voice operation=decode_payload category=invalid_base64"); return nil }
@@ -134,23 +176,26 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
                 }
                 if context.kind == "cheer", room.isHost {
                     let cheers = try await APIClient.shared.fetchVoiceCheers(shareID: context.id).cheers
-                    guard token == revision, accountID == AuthStore.currentUserId, !Task.isCancelled else { return }
+                    guard token == revision, visibility == visibilityGeneration, accountID == AuthStore.currentUserId, !Task.isCancelled else { return }
                     incoming += cheers.compactMap { m in
                         guard let data = m.audioData else { ActivityDiagnosticLog.error(.sync, "Inline voice operation=decode_cheer category=invalid_base64"); return nil }
                         return .init(id: m.id, roomID: room.id, contextID: context.id, kind: "cheer", senderID: m.sender.id, name: m.sender.displayName, avatarURL: m.sender.avatarUrl, audience: "private", createdAt: m.createdAt, expiresAt: min(room.expiresAt, m.createdAt.addingTimeInterval(120)), audio: data, durationMs: m.durationMs, original: true)
                     }
                 }
-                guard token == revision, !Task.isCancelled else { return }
+                guard token == revision, visibility == visibilityGeneration, !Task.isCancelled else { return }
                 if let playingID, queue.contains(where: { $0.id == playingID && $0.roomID == room.id }), !incoming.contains(where: { $0.id == playingID }) { cancelPlayback() }
+                if coachPresentation && needsCoachBaseline { manualIDs.formUnion(incoming.map(\.id)) }
                 queue.removeAll { $0.roomID == room.id }; queue += incoming
+                if context.kind == "group" { establishedGroupBaseline = true }
             } catch is CancellationError { return }
             catch {
                 log("refresh", error)
-                guard token == revision else { return }
+                guard token == revision, visibility == visibilityGeneration else { return }
                 handleReadFailure(context, error: error)
             }
         }
         retryReceipts()
+        if coachPresentation, establishedGroupBaseline { needsCoachBaseline = false }
         sweep(); refreshing = false; pump()
     }
     private func terminal(_ error: Error) -> Bool {
@@ -181,10 +226,10 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
             }
         }
     }
-    private func pump() {
-        guard !refreshing, !authorizing, !busy, voiceEnabled, (foreground || guide != nil), playingID == nil else { return }
+    private func pump(preferredID: String? = nil) {
+        guard !refreshing, !authorizing, !busy, voiceEnabled, (foreground || (!coachPresentation && guide != nil)), playingID == nil else { return }
         if let guide, !guide.canPlayVoiceCheers { return }
-        guard let item = queue.filter({ $0.expiresAt > Date() && suppressed[$0.id] == nil && completedIDs[$0.id] == nil && !unavailableRooms.contains($0.roomID) }).min(by: { $0.createdAt < $1.createdAt }) else { return }
+        guard let item = queue.filter({ $0.expiresAt > Date() && suppressed[$0.id] == nil && completedIDs[$0.id] == nil && !unavailableRooms.contains($0.roomID) && !manualIDs.contains($0.id) && (preferredID == nil || $0.id == preferredID) }).min(by: { $0.createdAt < $1.createdAt }) else { return }
         playingID = item.id; authorizing = true; let token = revision
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -203,7 +248,7 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
         }
     }
     private func startAuthorized(_ item: InlineVoiceItem, token: UUID) {
-        guard !busy, (foreground || guide != nil), voiceEnabled else { playingID = nil; return }
+        guard !busy, (foreground || (!coachPresentation && guide != nil)), voiceEnabled else { playingID = nil; return }
         if let guide, !guide.canPlayVoiceCheers { playingID = nil; return }
         let completion: () -> Void = { [weak self] in
             guard let self, self.revision == token, self.playingID == item.id, self.voiceEnabled else { return }
@@ -259,6 +304,7 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
         return target.audience == "broadcast" ? room.canBroadcast : room.participants.contains { $0.id == target.recipientID }
     }
     func beginRecording(_ target: InlineVoiceTarget?) {
+        guard !isPresentationFixture else { return }
         guard let target, !busy, foreground, voiceEnabled, valid(target) else { return }
         if let guide, !guide.canPlayVoiceCheers, playingID == nil { return }
         cancelPlayback(); frozen = target; isPermissionPending = true
@@ -329,11 +375,18 @@ final class LiveVoiceMessageStore: NSObject, ObservableObject, @preconcurrency A
         do { _ = try await APIClient.shared.setLiveVoiceLeader(roomID: room.id, userID: person.id, enabled: person.isLeader != true); guard token == revision else { return }; track("leader_changed", audience: "broadcast"); await refresh() }
         catch { log("leader", error); if token == revision { feedback = String(localized: "voice.action_failed") } }
     }
-    func setForeground(_ visible: Bool) { foreground = visible; if !visible { if !isPermissionPending { cancelRecording() }; if guide == nil { cancelPlayback() } } }
+    func setForeground(_ visible: Bool) {
+        foreground = visible
+        if !visible {
+            if coachPresentation { suspendEvent() }
+            else { if !isPermissionPending { cancelRecording() }; if guide == nil { cancelPlayback() } }
+        }
+    }
     func interrupt() { cancelPlayback(); cancelRecording() }
     func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) { guard self.recorder === recorder else { return }; if let error { log("encode_recording", error) } else { ActivityDiagnosticLog.error(.lifecycle, "Inline voice operation=encode_recording category=encoding_failure") }; feedback = String(localized: "voice.record_failed"); cancelRecording() }
     func stop() {
         revision = UUID(); contexts = []; queue = []; rooms = [:]; transports.values.forEach { $0.close() }; transports = [:]; isSending = false; cancelPlayback(); cancelRecording()
+        coachPresentation = false; needsCoachBaseline = false; manualIDs = []; missedClips = []; visibilityGeneration = UUID()
         contexts = []; rooms = [:]; unavailableRooms = []; queue = []; current = nil; outgoing = nil; suppressed = [:]; receiptRetries = [:]; completedIDs = [:]; receipted = []; acknowledgedID = nil
     }
     private func cancelPlayback() { playingID = nil; speaking = nil; guide?.stopSocialAudio(); standalonePlayer.stopSpeaking(at: .immediate); playbackDeadline?.cancel(); playbackDeadline = nil }
@@ -354,6 +407,7 @@ struct LiveVoiceControls: View {
     var guide: VirtualGuide? = nil
     var voiceEnabled = true
     var showsContent = true
+    var coachMode = false
     @Environment(\.analyticsManager) private var analyticsManager
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
@@ -383,19 +437,22 @@ struct LiveVoiceControls: View {
         }
         .task(id: contexts.map { $0.kind + $0.id }.joined() + (AuthStore.currentUserId ?? "")) {
             store.analyticsManager = analyticsManager; store.configure(contexts, guide: guide, enabled: voiceEnabled)
+            store.setCoachPresentation(coachMode)
+            store.setForeground(true)
             var beat = 0
             while !Task.isCancelled { store.expire(); if beat % 4 == 0 { await store.tick() }; beat += 1; do { try await Task.sleep(for: .seconds(1)) } catch { break } }
         }
         .onChange(of: store.isRecording) { _, active in if active && UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: String(localized: "voice.recording")) } }
         .onChange(of: store.isSending) { _, active in if active && UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: String(localized: "voice.sending")) } }
         .onChange(of: voiceEnabled) { _, enabled in store.voiceEnabled = enabled }
+        .onChange(of: coachMode) { _, enabled in store.setCoachPresentation(enabled) }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in store.interrupt() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in store.setForeground(false) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in store.cancelRecording() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in store.setForeground(true) }
         .overlay(alignment: .bottom) { if let feedback = store.feedback { Text(feedback).font(.subheadline).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control)) } }
         .task(id: store.feedback) { guard store.feedback != nil else { return }; do { try await Task.sleep(for: .seconds(3)) } catch { return }; store.feedback = nil }
-        .onDisappear { store.stop() }
+        .onDisappear { if store.retainsEventState { store.suspendEvent() } else { store.stop() } }
     }
 }
 
@@ -410,7 +467,7 @@ struct InlineVoiceComposer: View {
     var body: some View {
         HStack(spacing: OutboundSpacing.compact) {
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                Text(target.name).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                Text(target.audience == "broadcast" ? String(localized: "voice.to_group") : target.name).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 if store.busy {
                     Text(String(localized: store.isSending ? "voice.sending" : store.isPermissionPending ? "voice.permission_pending" : "voice.recording")).font(.caption)
                 }
@@ -483,5 +540,21 @@ struct LiveVoiceSpeakingWaveform: View {
         Image(systemName: "waveform")
             .symbolEffect(.variableColor.iterative, options: .repeating, isActive: !reduceMotion)
             .accessibilityLabel(String(localized: "voice.speaking"))
+    }
+}
+
+/// Compact direct group composer entry alongside the live recording participants.
+struct GroupVoiceAction: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label(String(localized: "voice.group_action"), systemImage: "mic.fill")
+                .font(.caption.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, OutboundSpacing.compact)
+                .outboundTapTarget()
+                .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

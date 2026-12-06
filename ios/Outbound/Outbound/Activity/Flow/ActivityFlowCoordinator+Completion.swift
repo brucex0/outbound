@@ -177,7 +177,20 @@ extension ActivityFlowCoordinator {
         if PostWorkoutStretchEligibility.isEligible(savedActivity.activityType), savedActivity.source.kind == .outbound {
             self.review.postSaveStretchContext = PostSavedStretchContext(activityType: savedActivity.activityType)
         }
+        let completedEvent = (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent
+        self.postSaveCoachEvent = nil
         self.review.postSaveCelebrationActivity = savedActivity
+        if let completedEvent, ["owner", "organizer"].contains(completedEvent.role) {
+            let savedAccountID = AuthStore.currentUserId
+            Task { @MainActor [weak self] in
+                guard await GroupCoachStore.shared.authorizeContinuation(eventID: completedEvent.id),
+                      let self, AuthStore.currentUserId == savedAccountID,
+                      self.review.postSaveCelebrationActivity?.id == savedActivity.id,
+                      GroupCoachStore.shared.snapshot?.activityEventId == completedEvent.id,
+                      !GroupCoachStore.shared.terminal else { return }
+                self.postSaveCoachEvent = completedEvent
+            }
+        }
         // The store owns enrichment after review is dismissed or the app is offline.
         Task { await self.dependencies.activityStore.correctElevationIfNeeded(for: savedActivity.id) }
         self.clearPending(recoveryReason: .saved)
@@ -186,6 +199,8 @@ extension ActivityFlowCoordinator {
     }
 
     func finishPostSaveCelebration() {
+        self.postSaveCoachEvent = nil
+        self.showsPostSaveCoach = false
         self.review.postSaveCelebrationActivity = nil
         self.review.postSaveStretchContext = nil
         self.sessionController.completeSave(withPostSaveFlow: false)
@@ -194,6 +209,8 @@ extension ActivityFlowCoordinator {
     }
 
     func finishPostSaveStretch() {
+        self.postSaveCoachEvent = nil
+        self.showsPostSaveCoach = false
         self.review.postSaveStretchContext = nil
         self.review.postSaveCelebrationActivity = nil
         self.sessionController.completeSave(withPostSaveFlow: false)

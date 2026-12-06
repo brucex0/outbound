@@ -18,6 +18,9 @@ struct LiveGroupDirectInviteView: View {
             if hasActiveRun {
                 Text(store.displayTitle)
                     .outboundTextStyle(.sectionHeading)
+                if let event = store.currentEvent {
+                    LiveGroupCoachEntry(event: event.activityEvent, entrySource: "run_together")
+                }
                 LiveGroupInviteContent(store: store, intent: intent)
                 Text(store.isSharing
                     ? String(localized: "run_together.ready", defaultValue: "You’re ready. Close this and tap Start whenever you want to run.")
@@ -176,5 +179,44 @@ struct LiveGroupInviteContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
+    }
+}
+
+/// The ordinary ad hoc and planned setup screens share the same organizer entry.
+/// Backend authorization remains authoritative when the coach surface opens.
+struct LiveGroupCoachEntry: View {
+    let event: ActivityEventDTO
+    let entrySource: String
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var activityFlowStore: ActivityFlowStore
+    @State private var showsCoach = false
+
+    static func canOpen(_ event: ActivityEventDTO) -> Bool {
+        let deadline = event.kind == "adhoc" ? event.endsAt : event.startsAt.addingTimeInterval(8 * 60 * 60)
+        return event.creator.id == AuthStore.currentUserId
+            && event.closedAt == nil && event.status != "cancelled"
+            && (deadline ?? .distantPast) > Date()
+    }
+
+    var body: some View {
+        if Self.canOpen(event) {
+            Button(String(localized: "coach.title")) {
+                guard Self.canOpen(event) else { return }
+                if let coordinator = activityFlowStore.coordinator,
+                   coordinator.recorder.state != .idle,
+                   (coordinator.activeIntent ?? coordinator.setup.plannedIntent)?.activityEvent?.id == event.id {
+                    coordinator.live.activePage = .map
+                    GroupCoachStore.shared.requestedEventID = event.id
+                    dismiss()
+                } else { showsCoach = true }
+            }
+            .buttonStyle(OutboundButtonStyle(.secondary))
+            .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("group.setup.coach")
+            .fullScreenCover(isPresented: $showsCoach) {
+                GroupCoachView(eventID: event.id, title: event.title, entrySource: entrySource)
+            }
+        }
     }
 }
