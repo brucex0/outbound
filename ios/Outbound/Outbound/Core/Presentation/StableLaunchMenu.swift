@@ -9,6 +9,8 @@ struct StableLaunchMenuItem: Equatable {
     var selected: Bool? = nil
     var children: [StableLaunchMenuItem] = []
     var singleSelection = false
+    var returnsToParentOnSelection = false
+    var subtitle: String? = nil
 }
 
 /// Keep the same UIKit button/menu alive across the observable Today refreshes.
@@ -26,6 +28,7 @@ struct StableLaunchMenu: UIViewRepresentable {
     let items: [StableLaunchMenuItem]
     var singleSelection = false
     var preservesItemOrder = false
+    var returnsToParentAfterSelection = false
     let onOpen: () -> Void
     let onAction: (String) -> Void
     @Environment(\.outboundTheme) private var theme
@@ -54,6 +57,8 @@ struct StableLaunchMenu: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onOpen = onOpen
         coordinator.onAction = onAction
+        coordinator.button = button
+        coordinator.returnsToParentAfterSelection = returnsToParentAfterSelection
         button.accessibilityLabel = accessibilityLabel
         button.accessibilityValue = accessibilityValue
         button.accessibilityIdentifier = accessibilityIdentifier
@@ -89,7 +94,7 @@ struct StableLaunchMenu: UIViewRepresentable {
         guard coordinator.items != items || coordinator.singleSelection != singleSelection else { return }
         coordinator.items = items
         coordinator.singleSelection = singleSelection
-        button.menu = UIMenu(options: singleSelection ? .singleSelection : [], children: items.map(coordinator.element))
+        coordinator.refreshMenu()
     }
 
     final class Coordinator: NSObject {
@@ -100,25 +105,78 @@ struct StableLaunchMenu: UIViewRepresentable {
         var verticalDots = false
         var items: [StableLaunchMenuItem] = []
         var singleSelection = false
+        weak var button: UIButton?
+        var returnsToParentAfterSelection = false
+        private var visibleParentID: String?
+
+        func refreshMenu() {
+            let children: [UIMenuElement]
+            if returnsToParentAfterSelection,
+               let parent = items.first(where: { $0.id == visibleParentID }) {
+                let back = UIAction(title: String(localized: "Back"),
+                                    image: UIImage(systemName: "chevron.backward"),
+                                    attributes: .keepsMenuPresented) { [weak self] _ in
+                    self?.visibleParentID = nil
+                    self?.refreshMenu()
+                }
+                children = [back] + parent.children.map(element)
+            } else {
+                visibleParentID = nil
+                children = items.map(element)
+            }
+            let menu = UIMenu(options: singleSelection ? .singleSelection : [], children: children)
+            button?.menu = menu
+            if returnsToParentAfterSelection {
+                // Replace content within one native page. UIKit's nested-menu
+                // stack otherwise remains on its child after a kept action.
+                button?.contextMenuInteraction?.updateVisibleMenu { _ in menu }
+            }
+        }
 
         init(onOpen: @escaping () -> Void, onAction: @escaping (String) -> Void) {
             self.onOpen = onOpen
             self.onAction = onAction
         }
 
-        @objc func menuOpened() { onOpen() }
+        @objc func menuOpened() {
+            if returnsToParentAfterSelection {
+                visibleParentID = nil
+                refreshMenu()
+            }
+            onOpen()
+        }
 
         func element(_ item: StableLaunchMenuItem) -> UIMenuElement {
             let image = item.symbol.flatMap { UIImage(systemName: $0) }
             if !item.children.isEmpty {
+                if returnsToParentAfterSelection {
+                    let title = String.localizedStringWithFormat(String(localized: "record.setup.menu.disclosure", defaultValue: "%@ ›"), item.title)
+                    let action = UIAction(title: title, image: image,
+                                          identifier: UIAction.Identifier(item.id),
+                                          attributes: .keepsMenuPresented) { [weak self] _ in
+                        self?.visibleParentID = item.id
+                        self?.refreshMenu()
+                    }
+                    action.accessibilityLabel = item.title
+                    action.subtitle = item.subtitle
+                    return action
+                }
                 return UIMenu(title: item.title, image: image, identifier: UIMenu.Identifier(item.id),
                               options: item.singleSelection ? .singleSelection : [], children: item.children.map(element))
             }
+            let returnsToParent = returnsToParentAfterSelection && item.returnsToParentOnSelection
             return UIAction(title: item.title, image: image, identifier: UIAction.Identifier(item.id),
-                            state: item.selected == true ? .on : .off) { [weak self] _ in
+                            attributes: returnsToParent ? .keepsMenuPresented : [], state: item.selected == true ? .on : .off) { [weak self] _ in
                 // Leave the UIKit menu action turn before presenting a SwiftUI
                 // sheet. Resolve through the latest dispatcher, never old state.
-                DispatchQueue.main.async { [weak self] in self?.onAction(item.id) }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.onAction(item.id)
+                    if returnsToParent {
+                        self.visibleParentID = nil
+                        self.refreshMenu()
+                    }
+                }
             }
         }
     }

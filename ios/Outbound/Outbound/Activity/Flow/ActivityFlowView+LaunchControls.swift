@@ -135,6 +135,7 @@ extension ActivityFlowView {
                 accessibilityIdentifier: "activity.launch.settings",
                 items: launchSettingsMenuItems,
                 preservesItemOrder: showsRunEnvironmentMenu,
+                returnsToParentAfterSelection: true,
                 onOpen: { model.trackFeatureExposure("launch_settings") },
                 onAction: performLaunchSettingsAction
             )
@@ -148,9 +149,9 @@ extension ActivityFlowView {
         if showsRunEnvironmentMenu {
             items.append(.init(id: "environment", title: model.setup.indoorOutdoorLabel, children: [
                 .init(id: "environment:outdoor", title: String(localized: "record.environment.outdoor", defaultValue: "Outdoor"),
-                      selected: !model.setup.isIndoorSession),
+                      selected: !model.setup.isIndoorSession, returnsToParentOnSelection: true),
                 .init(id: "environment:indoor", title: String(localized: "record.environment.indoor", defaultValue: "Indoor"),
-                      selected: model.setup.isIndoorSession)
+                      selected: model.setup.isIndoorSession, returnsToParentOnSelection: true)
             ], singleSelection: true))
         }
         if (model.setup.plannedIntent?.resolvedActivityType ?? .running) == .running {
@@ -162,10 +163,11 @@ extension ActivityFlowView {
         } else {
             var choices = shoes.map { shoe in
                 StableLaunchMenuItem(id: "shoe:\(shoe.id.uuidString)", title: shoe.displayName,
-                                     selected: shoe.id == model.setup.selectedSessionShoe?.id)
+                                     selected: shoe.id == model.setup.selectedSessionShoe?.id, returnsToParentOnSelection: true)
             }
             choices.append(.init(id: "add_shoe", title: String(localized: "record.shoes.new", defaultValue: "New Shoe"), symbol: "plus"))
-            items.append(.init(id: "shoes", title: String(localized: "record.setup.shoes", defaultValue: "Shoes"), children: choices))
+            items.append(.init(id: "shoes", title: String(localized: "record.setup.shoes", defaultValue: "Shoes"), children: choices,
+                                subtitle: model.setup.selectedSessionShoe?.displayName))
         }
         if model.setup.isCompanionControlAvailable {
             items.append(.init(id: "companion", title: String(localized: "recording.companion.accessibility", defaultValue: "With dog"), selected: model.setup.companionType != nil))

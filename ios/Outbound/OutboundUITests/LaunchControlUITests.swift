@@ -79,36 +79,72 @@ final class LaunchControlUITests: XCTestCase {
         let app = launchControls()
         XCTAssertFalse(app.otherElements["activity.launch.environment"].exists)
         openLaunchSettings(in: app)
-        let outdoor = app.buttons["Outdoor"]
-        XCTAssertTrue(outdoor.waitForExistence(timeout: 5), "Keep the current outdoor default")
-        XCTAssertFalse(outdoor.isSelected, "The parent row names the mode without a checkmark")
-        XCTAssertLessThan(outdoor.frame.minY, app.buttons["AI Coach"].frame.minY, "Environment is first in More")
+        XCTAssertTrue(environmentRoot("Outdoor", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(environmentRoot("Outdoor", in: app).isSelected)
+        XCTAssertLessThan(environmentRoot("Outdoor", in: app).frame.minY, app.buttons["AI Coach"].frame.minY)
         capture(app, "Run More with Outdoor first")
-        outdoor.tap()
-        XCTAssertTrue(app.buttons["Indoor"].waitForExistence(timeout: 5))
-        XCTAssertTrue(selectedEnvironment("Outdoor", in: app).exists)
-        XCTAssertFalse(app.buttons["Indoor"].isSelected)
-        capture(app, "Run environment choices with Outdoor checked")
-        app.buttons["Indoor"].tap()
-        XCTAssertTrue(app.buttons["tab.start"].isHittable)
+        for (current, next) in [("Outdoor", "Indoor"), ("Indoor", "Indoor"), ("Indoor", "Outdoor")] {
+            environmentRoot(current, in: app).tap()
+            XCTAssertTrue(selectedEnvironment(current, in: app).waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Back"].exists)
+            app.buttons[next].tap()
+            XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5), "Child selection returns to More")
+            XCTAssertFalse(app.buttons["Back"].exists, "The secondary page has ended")
+            XCTAssertTrue(environmentRoot(next, in: app).exists, "More shows the current mode")
+            capture(app, "More returned with \(next) selected")
+        }
+        environmentRoot("Outdoor", in: app).tap()
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5))
+        environmentRoot("Outdoor", in: app).tap()
+        dismissMenu(app)
+        openLaunchSettings(in: app)
+        XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5), "Outside dismiss then reopen starts at More")
+        XCTAssertFalse(app.buttons["Back"].exists)
+        dismissMenu(app)
         app.buttons["tab.me"].tap(); app.buttons["tab.today"].tap()
         openLaunchSettings(in: app)
-        let indoor = app.buttons["Indoor"]
-        XCTAssertTrue(indoor.waitForExistence(timeout: 5), "Tab navigation retains the session mode")
-        indoor.tap()
-        XCTAssertTrue(outdoor.waitForExistence(timeout: 5))
-        XCTAssertTrue(selectedEnvironment("Indoor", in: app).exists)
-        XCTAssertFalse(outdoor.isSelected)
-        capture(app, "Run environment choices with Indoor checked")
-        selectedEnvironment("Indoor", in: app).tap() // Selecting the current mode must leave it unchanged.
-        openLaunchSettings(in: app)
-        XCTAssertTrue(indoor.waitForExistence(timeout: 5))
-        indoor.tap()
-        outdoor.tap()
-        openLaunchSettings(in: app)
-        XCTAssertTrue(outdoor.waitForExistence(timeout: 5))
-        capture(app, "Run Outdoor restored in More")
+        XCTAssertTrue(environmentRoot("Outdoor", in: app).waitForExistence(timeout: 5))
         dismissMenu(app)
+    }
+
+    @MainActor
+    func testMoreShoeSelectionReturnsWithUpdatedNameAndNewShoeStillNavigates() {
+        let app = launchControls()
+        // A fresh fixture bootstrap can leave the simulator keyboard over the
+        // menu. Relaunch the same isolated fixture before exercising real forms.
+        app.terminate(); app.launch()
+        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
+        let shoeNames = ["Menu Shoe One", "Menu Shoe Two"]
+        for name in shoeNames {
+            openLaunchSettings(in: app)
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Shoes")).firstMatch.tap()
+            if app.buttons["New Shoe"].waitForExistence(timeout: 1) { app.buttons["New Shoe"].tap() }
+            XCTAssertTrue(app.navigationBars["Add Shoe"].waitForExistence(timeout: 5))
+            let search = app.textFields["Search brand or model"]
+            search.tap(); search.typeText(name)
+            app.navigationBars["Add Shoe"].buttons["Add"].tap()
+            XCTAssertTrue(app.navigationBars["Add Shoe"].waitForNonExistence(timeout: 5))
+        }
+        openLaunchSettings(in: app)
+        for name in shoeNames.reversed() {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Shoes")).firstMatch.tap()
+            XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 5))
+            app.buttons[name].tap()
+            XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["Back"].exists)
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.exists,
+                          "The root Shoes row includes the selected name")
+            capture(app, "More returned with \(name)")
+        }
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Shoes")).firstMatch.tap()
+        app.buttons["New Shoe"].tap()
+        XCTAssertTrue(app.navigationBars["Add Shoe"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Back"].exists)
+        app.navigationBars["Add Shoe"].buttons["Cancel"].tap()
+        openLaunchSettings(in: app)
+        app.buttons["Watch app"].tap()
+        XCTAssertTrue(app.buttons["AI Coach"].waitForNonExistence(timeout: 5), "Ordinary first-level actions still dismiss More")
     }
 
     @MainActor
@@ -120,15 +156,17 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.otherElements["activity.launch.environment"].exists)
         openLaunchSettings(in: app)
-        XCTAssertTrue(app.buttons["Outdoor"].waitForExistence(timeout: 5))
-        app.buttons["Outdoor"].tap()
+        XCTAssertTrue(environmentRoot("Outdoor", in: app).waitForExistence(timeout: 5))
+        environmentRoot("Outdoor", in: app).tap()
         XCTAssertTrue(app.buttons["Indoor"].waitForExistence(timeout: 5))
         XCTAssertTrue(selectedEnvironment("Outdoor", in: app).isHittable)
         XCTAssertTrue(app.buttons["Indoor"].isHittable)
         capture(app, "Run environment submenu at accessibility text size")
         app.buttons["Indoor"].tap()
-        XCTAssertTrue(app.buttons["tab.start"].isHittable)
-        capture(app, "Compact Run dock at accessibility text size")
+        XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Back"].exists)
+        capture(app, "More returned at accessibility text size")
+        dismissMenu(app)
     }
 
     @MainActor
@@ -198,7 +236,7 @@ final class LaunchControlUITests: XCTestCase {
         app.buttons["Cheer me on"].tap()
         app.navigationBars["Cheer me on"].buttons["Done"].tap()
         openLaunchSettings(in: app)
-        app.buttons["Shoes"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Shoes")).firstMatch.tap()
         if app.buttons["New Shoe"].waitForExistence(timeout: 1) { app.buttons["New Shoe"].tap() }
         XCTAssertTrue(app.navigationBars["Add Shoe"].waitForExistence(timeout: 5))
         app.navigationBars["Add Shoe"].buttons["Cancel"].tap()
@@ -363,6 +401,10 @@ final class LaunchControlUITests: XCTestCase {
         if original != "1" { reduceTransparency.tap() }
         settings.terminate()
         app.activate()
+    }
+
+    @MainActor private func environmentRoot(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", title, "\(title) ›")).firstMatch
     }
 
     @MainActor private func selectedEnvironment(_ title: String, in app: XCUIApplication) -> XCUIElement {
