@@ -672,3 +672,7 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 - Garmin local OAuth emits server-only `garmin_link_result` with `schema_version=1` and closed `result=started|connected|denied|invalid_state|invalid_callback|provider_failed|identity_conflict|disconnected|unsupported_client`. Codes, state, verifiers, tokens, URLs, provider/account identities, permissions and raw errors are excluded. The local fixture and production linking share these result-only diagnostics; production route eligibility rejection emits `unsupported_client`.
 
 - Direct Garmin history edits emit server-only `garmin_activity_edit_result` with `schema_version=1` and bounded `result=updated|retained|untrusted_source`. No identifiers, dates, metrics, source payloads, user-entered content or credentials are emitted. This diagnostic does not enqueue product planning/AI or social events. See `garmin-integration.md` for the history-only edit boundary.
+
+### iOS Today sport selector discovery
+
+- The one-time anchored sport callout reuses coordinated-tooltip analytics: `feature_exposed(feature=today_sport_selector_tip)` on presentation and `activity_configuration_changed(change_type=coordinated_tooltip, source_type=today_sport_selector, selection_type=opened|dismissed)` on dismissal. Existing activity-picker exposure and sport selection events remain. No sport title, goal, account identifier or user content is added.

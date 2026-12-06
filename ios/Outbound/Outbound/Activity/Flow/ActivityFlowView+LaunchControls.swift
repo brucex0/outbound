@@ -75,8 +75,17 @@ extension ActivityFlowView {
         }
         .frame(height: 44)
         .padding(.horizontal, 6)
+        .todaySportSelectorTip(
+            isEligible: host.isVisible && !model.showCamera && model.setup.setupSheet == nil,
+            text: String.localizedStringWithFormat(String(localized: "record.sport_selector.tip", defaultValue: "Tap %@ to choose a sport"), model.todayWorkoutChoice.title)
+        )
         .padding(.top, OutboundSpacing.standard)
         .background(.ultraThickMaterial)
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: ActivityLaunchDockHeightPreferenceKey.self, value: geometry.size.height)
+            }
+        }
     }
 
     func centeredLaunchRow(width: CGFloat) -> some View {
@@ -93,6 +102,8 @@ extension ActivityFlowView {
                 StableLaunchMenu(
                     symbol: model.todayWorkoutChoice.systemImage,
                     configured: true,
+                    showsChevron: true,
+                    accessibilityHint: String(localized: "record.sport_selector.hint", defaultValue: "Opens sport choices"),
                     accessibilityLabel: model.todayWorkoutChoice.title,
                     accessibilityValue: model.setup.selectedWorkoutChoice.accessibilityValue(
                         plannedIntent: model.setup.plannedWorkoutIntent,
@@ -107,7 +118,10 @@ extension ActivityFlowView {
                                              selected: choice == model.todayWorkoutChoice)
                     },
                     singleSelection: true,
-                    onOpen: { model.trackFeatureExposure("activity_picker") },
+                    onOpen: {
+                        model.dependencies.tooltipCoordinator.dismiss(.todaySportSelector, outcome: "opened")
+                        model.trackFeatureExposure("activity_picker")
+                    },
                     onAction: { id in
                         guard let choice = model.todayWorkoutChoices.first(where: { $0.id == id }) else { return }
                         model.selectWorkoutChoice(choice)

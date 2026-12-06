@@ -126,6 +126,8 @@ struct TodayActivityActionRail: View {
         .opacity(isEligible ? 1 : 0)
         .allowsHitTesting(isEligible)
         .accessibilityHidden(!isEligible)
+        .preference(key: TodayActionRailLabelsVisiblePreferenceKey.self,
+                    value: isEligible && isExpanded && ((showsDiscoveryLabels && showsTimedLabels) || pressedAction != nil))
         .task(id: labelTaskID) {
             showsTimedLabels = false
             guard isEligible, isExpanded, showsDiscoveryLabels else { return }
@@ -279,4 +281,10 @@ struct TodayConditionsLayout: Layout {
         subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.midY),
                           anchor: .leading, proposal: ProposedViewSize(width: target, height: target))
     }
+}
+
+/// Presentation-only coordination: discovery callouts wait until rail labels clear.
+struct TodayActionRailLabelsVisiblePreferenceKey: PreferenceKey {
+    static var defaultValue: Bool { false }
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }

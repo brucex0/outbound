@@ -22,6 +22,8 @@ struct StableLaunchMenu: UIViewRepresentable {
     var glyphSize: CGFloat = 20
     var visualDiameter: CGFloat = 44
     var verticalDots = false
+    var showsChevron = false
+    var accessibilityHint = ""
     let accessibilityLabel: String
     var accessibilityValue: String = ""
     let accessibilityIdentifier: String
@@ -61,6 +63,7 @@ struct StableLaunchMenu: UIViewRepresentable {
         coordinator.returnsToParentAfterSelection = returnsToParentAfterSelection
         button.accessibilityLabel = accessibilityLabel
         button.accessibilityValue = accessibilityValue
+        button.accessibilityHint = accessibilityHint
         button.accessibilityIdentifier = accessibilityIdentifier
         button.preferredMenuElementOrder = preservesItemOrder ? .fixed : .automatic
         let tint = configured ? UIColor(theme.actionForegroundColor) : UIColor.label
@@ -89,7 +92,21 @@ struct StableLaunchMenu: UIViewRepresentable {
             } else { image = source }
             button.setImage(image, for: .normal)
         }
-        button.imageView?.transform = .identity
+        // A small passive disclosure stays within the existing 44 pt target.
+        let chevron: UIImageView
+        if let existing = button.viewWithTag(2) as? UIImageView { chevron = existing }
+        else {
+            chevron = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .bold)))
+            chevron.tag = 2
+            chevron.isUserInteractionEnabled = false
+            chevron.isAccessibilityElement = false
+            button.addSubview(chevron)
+        }
+        chevron.frame = CGRect(x: 17.5, y: 34, width: 9, height: 7)
+        chevron.tintColor = tint
+        chevron.isHidden = !showsChevron
+        // Reserve a separate disclosure lane even for wide sport glyphs such as Bike.
+        button.imageView?.transform = showsChevron ? CGAffineTransform(translationX: 0, y: -4) : .identity
         if let fill = button.viewWithTag(1) { button.sendSubviewToBack(fill) }
         guard coordinator.items != items || coordinator.singleSelection != singleSelection else { return }
         coordinator.items = items

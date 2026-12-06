@@ -1004,6 +1004,7 @@ private struct SimplifiedTodayView: View {
     @EnvironmentObject private var launchLocationManager: LocationManager
     private var isActionRailExpanded: Bool { activityFlowStore.isActionRailExpanded }
     @State private var actionRailToggleFrame = CGRect.zero
+    @State private var areActionRailLabelsVisible = false
     @State private var actionRailOverlayFrame = CGRect.zero
     @State private var conditionsToolbarFrame = CGRect.zero
     @State private var conditionsGroupHeight: CGFloat = 44
@@ -1022,6 +1023,8 @@ private struct SimplifiedTodayView: View {
     @State private var mapAttributionBottomInset: CGFloat = 0
     @State private var activityLaunchFloatingContentHeight: CGFloat = 0
     @State private var activityLaunchMapControlsHeight: CGFloat = 0
+    @State private var activityLaunchDockHeight: CGFloat = 0
+    private var measuredLaunchDockHeight: CGFloat { max(ActivityLaunchLayout.dockHeight, activityLaunchDockHeight) }
     @State private var showsSocialInbox = false
     @State private var isPreparingWorkoutChange = false
     @State private var isApplyingWorkoutChange = false
@@ -1076,13 +1079,14 @@ private struct SimplifiedTodayView: View {
 
                     Color.clear
                         .frame(
-                            height: ActivityLaunchLayout.dockHeight
+                            height: measuredLaunchDockHeight
                                 + (isActivityFullscreenVisible ? 0 : FixedTabBarLayout.embeddedSetupBottomInset)
                         )
                         .allowsHitTesting(false)
                 }
 
                 activityLaunchSurface
+                    .environment(\.todayActionRailLabelsVisible, areActionRailLabelsVisible)
                     .opacity(isSelected ? 1 : 0)
                     .allowsHitTesting(isSelected)
                     .padding(.bottom, isActivityFullscreenVisible ? 0 : FixedTabBarLayout.embeddedSetupBottomInset)
@@ -1090,6 +1094,9 @@ private struct SimplifiedTodayView: View {
             }
             .onPreferenceChange(MapAttributionOcclusionHeightPreferenceKey.self) { height in
                 mapAttributionBottomInset = height
+            }
+            .onPreferenceChange(ActivityLaunchDockHeightPreferenceKey.self) { height in
+                activityLaunchDockHeight = height
             }
             .onPreferenceChange(ActivityLaunchMapControlsHeightPreferenceKey.self) { height in
                 activityLaunchMapControlsHeight = height
@@ -1188,7 +1195,7 @@ private struct SimplifiedTodayView: View {
                     actionTopClearance: max(0, conditionsGroupHeight - 44),
                     availableHeight: max(0, geometry.size.height
                         - (actionRailToggleFrame.minY - actionRailOverlayFrame.minY)
-                        - ActivityLaunchLayout.dockHeight - FixedTabBarLayout.embeddedSetupBottomInset),
+                        - measuredLaunchDockHeight - FixedTabBarLayout.embeddedSetupBottomInset),
                     onStretch: openStretchFromRail,
                     onToggle: toggleActionRail,
                     onAction: performActivityOverflowAction)
@@ -1199,6 +1206,7 @@ private struct SimplifiedTodayView: View {
             .background(TodayWindowFrameReader { actionRailOverlayFrame = $0 })
             .zIndex(20)
         }
+        .onPreferenceChange(TodayActionRailLabelsVisiblePreferenceKey.self) { areActionRailLabelsVisible = $0 }
         .fullScreenCover(isPresented: $showsStretch) {
             StretchSessionView(launch: StretchLaunchContext(entryPoint: .today), voiceProfileID: guideCatalog.selectedVoice.id) { showsStretch = false }
         }

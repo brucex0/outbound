@@ -13,6 +13,88 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testSportTipOpensSelectorImmediatelyAndStaysDismissed() {
+        let app = launchSportTipFixture()
+        let tip = app.buttons.matching(identifier: "activity.sport.tip").firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 10), app.debugDescription)
+        capture(app, "Today sport tip anchored above Run")
+        let selector = app.buttons["activity.launch.workouts"]
+        XCTAssertEqual(tip.label, "Tap \(selector.label) to choose a sport")
+        let value = selector.value as? String
+        tapStableElement(selector, in: app)
+        XCTAssertTrue(app.buttons["Walk"].waitForExistence(timeout: 5), "One tap must open sport choices while the tip is visible")
+        XCTAssertFalse(tip.exists)
+        // Bike stays visible above the simulator’s native-menu keyboard overlay.
+        tapStableElement(app.buttons["Bike"], in: app)
+        XCTAssertEqual(selector.label, "Bike")
+        XCTAssertNotNil(value, "Existing detailed accessibility state remains available")
+        capture(app, "Sport selector open and Bike selected")
+        // Remove forced initial counts so relaunch verifies actual persisted state.
+        for key in ["-tooltip.today_sport_selector.presentations.v1", "-tooltip.today_sport_selector.dismissed.v1"] {
+            if let index = app.launchArguments.firstIndex(of: key) { app.launchArguments.removeSubrange(index...index + 1) }
+        }
+        app.terminate(); app.launch(); dismissFixturePermissionAlerts(app)
+        XCTAssertTrue(selector.waitForExistence(timeout: 10))
+        // Observe past the rail-label and discovery delays to prove persistent dismissal.
+        XCTAssertFalse(app.descendants(matching: .any)["activity.sport.tip"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+    }
+
+    @MainActor
+    func testSportTipTapAwayPreservesTodayGoalAction() {
+        let app = launchSportTipFixture()
+        XCTAssertTrue(app.buttons.matching(identifier: "activity.sport.tip").firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        tapStableElement(app.buttons["activity.goal.edit"], in: app)
+        XCTAssertTrue(app.buttons["activity.goal.mode.freestyle"].waitForExistence(timeout: 5), "Tap-away must also perform the tapped Today action")
+        XCTAssertFalse(app.buttons.matching(identifier: "activity.sport.tip").firstMatch.exists)
+        capture(app, "Tip tap-away opens existing goal choices")
+    }
+
+    @MainActor
+    func testSportTipFitsLargestAccessibilityText() {
+        let app = launchSportTipFixture(largeText: true)
+        let tip = app.descendants(matching: .any)["activity.sport.tip"].firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 10), app.debugDescription)
+        let goal = app.buttons["activity.goal.edit"]
+        let selector = app.buttons["activity.launch.workouts"]
+        XCTAssertLessThanOrEqual(goal.frame.maxY, tip.frame.minY, "Tip reserves space below goal")
+        XCTAssertLessThanOrEqual(tip.frame.maxY, selector.frame.minY, "Tip remains above selector")
+        XCTAssertGreaterThanOrEqual(tip.frame.minX, 0)
+        XCTAssertLessThanOrEqual(tip.frame.maxX, app.frame.maxX)
+        XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+        capture(app, "Sport tip at largest accessibility text on narrow iPhone")
+    }
+
+    @MainActor private func launchSportTipFixture(largeText: Bool = false) -> XCUIApplication {
+        let otherTips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+        let size = largeText ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"
+        let app = launchFixtureApp(extraArguments: ["-UIPreferredContentSizeCategoryName", size] + otherTips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] } + [
+            "-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES",
+            "-OutboundUITestPlannerCacheAccount", "today-sport-tip-" + UUID().uuidString,
+            "-tooltip.today_sport_selector.dismissed.v1", "YES",
+            "-tooltip.today_sport_selector.presentations.v1", "0",
+            "-tooltip.daily.count.v1", "0"
+        ])
+        // Clear the simulator's first-keyboard tutorial while the tip is suppressed.
+        let tutorial = app.staticTexts["Speed up your typing by sliding your finger across the letters to compose a word."]
+        if tutorial.waitForExistence(timeout: 3) { app.buttons["Continue"].tap() }
+        // Settle first-launch fixture setup before exercising native menu hit targets.
+        app.terminate(); app.launch(); dismissFixturePermissionAlerts(app)
+        if tutorial.waitForExistence(timeout: 1) { app.buttons["Continue"].tap() }
+        if app.keyboards.firstMatch.exists {
+            let returnKey = app.keyboards.buttons["Return"]
+            if returnKey.exists { returnKey.tap() }
+        }
+        app.terminate()
+        let dismissedIndex = app.launchArguments.firstIndex(of: "-tooltip.today_sport_selector.dismissed.v1")!
+        app.launchArguments[dismissedIndex + 1] = "NO"
+        app.launch(); dismissFixturePermissionAlerts(app)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
+                      "Fixture keyboard must clear before Today menu interactions")
+        return app
+    }
+
+    @MainActor
     func testRunWithoutPlanDefaultsToFreeAndKeepsStartReady() {
         let app = launchControls()
         // Clear the fixture authentication keyboard before testing dock hit targets.
@@ -431,7 +513,7 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor private func launchControls() -> XCUIApplication {
-        let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+        let tips = ["today_sport_selector", "theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
         let app = launchFixtureApp(extraArguments: tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
             + ["-OutboundUITestWeather", "-OutboundUITestResetActionRailPreferences", "-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES", "-measurement_unit_system_v1", "metric"],
             overrideLaunchPreferences: false)

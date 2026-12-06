@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "record.sport_selector.tip": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tap %@ to choose a sport"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "轻点“%@”选择运动类型"}}}},
+    "record.sport_selector.hint": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Opens sport choices"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "打开运动类型选项"}}}},
     "record.setup.menu.disclosure": {"extractionState": "manual", "comment": "Title followed by a trailing disclosure chevron for an in-place native menu page.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "%@ ›"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "%@ ›"}}}},
     "garmin.data_source": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Garmin"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Garmin"}}}},
     "garmin.statistics.attribution": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Account statistics include Garmin activity data."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "账号统计包含 Garmin 运动数据。"}}}},

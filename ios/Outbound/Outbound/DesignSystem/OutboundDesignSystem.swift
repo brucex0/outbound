@@ -383,6 +383,7 @@ extension View {
 
 struct OutboundTooltip: View {
     let text: String
+    var lineLimit: Int? = 3
     let onDismiss: () -> Void
 
     var body: some View {
@@ -390,7 +391,7 @@ struct OutboundTooltip: View {
             Text(text)
                 .font(.subheadline.weight(.semibold))
                 .multilineTextAlignment(.center)
-                .lineLimit(3)
+                .lineLimit(lineLimit)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 220)
                 .padding(.horizontal, 14)

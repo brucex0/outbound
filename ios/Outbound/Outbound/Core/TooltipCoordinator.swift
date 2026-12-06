@@ -17,6 +17,16 @@ struct AppTooltip: Hashable, Sendable {
     let budget: TooltipBudget
     let legacyDismissedKey: String?
 
+    static let todaySportSelector = AppTooltip(
+        id: "today_sport_selector",
+        analyticsFeature: "today_sport_selector_tip",
+        priority: 700,
+        maximumPresentations: 1,
+        delay: .milliseconds(650),
+        budget: .discovery,
+        legacyDismissedKey: nil
+    )
+
     static let activityOverflow = AppTooltip(
         id: "activity_overflow",
         analyticsFeature: "activity_overflow_tip",
