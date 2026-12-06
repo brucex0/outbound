@@ -1679,6 +1679,8 @@ private fun WorkoutRecommendationCard(
     }
 }
 
+private enum class TodayMorePage { ROOT, ENVIRONMENT, SHOES }
+
 @Composable
 private fun ActivityLaunchDock(
     settingsExpanded: Boolean,
@@ -1719,7 +1721,7 @@ private fun ActivityLaunchDock(
         Surface(color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             var activityExpanded by remember { mutableStateOf(false) }
-            var shoesExpanded by remember { mutableStateOf(false) }
+            var morePage by remember { mutableStateOf(TodayMorePage.ROOT) }
             val selectedShoe = shoes.firstOrNull { it.id == selectedShoeId }
             val orderedShoes = remember(shoes, selectedShoeId) {
                 shoes.sortedByDescending { it.id == selectedShoeId }
@@ -1729,29 +1731,56 @@ private fun ActivityLaunchDock(
                 val sideDiameter = (34f + (availableWidth.value - 308f) * 6f / 110f).coerceIn(34f, 40f).dp
                 val supportsCoach = activityChoice == TodayActivityChoice.RUN ||
                     (activityChoice == TodayActivityChoice.PLANNED && (suggestion == null || suggestion.modality == Modality.run))
+                val usesEnvironmentChoices = activityChoice == TodayActivityChoice.RUN ||
+                    (activityChoice == TodayActivityChoice.PLANNED && suggestion?.modality == Modality.run)
                 val moreControl: @Composable () -> Unit = {
                     Box(Modifier.size(48.dp)) {
-                        IconButton(onClick = { shoesExpanded = false; onSettingsExpandedChanged(true); onFeatureExposed("launch_settings") }, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = { morePage = TodayMorePage.ROOT; onSettingsExpandedChanged(true); onFeatureExposed("launch_settings") }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.MoreVert, stringResource(R.string.today_more), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
                         }
-                        // Replace this popup's contents for Shoes so two focusable
-                        // DropdownMenus never overlap or compete for dismissal.
-                        DropdownMenu(settingsExpanded, { onSettingsExpandedChanged(false); shoesExpanded = false }) {
-                            if (shoesExpanded) {
+                        // Replace the contents of one anchored popup; selection returns
+                        // to its root without overlapping windows or losing the anchor.
+                        DropdownMenu(settingsExpanded, { onSettingsExpandedChanged(false); morePage = TodayMorePage.ROOT }) {
+                            if (morePage != TodayMorePage.ROOT) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.today_more_back)) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    onClick = { morePage = TodayMorePage.ROOT },
+                                )
+                            }
+                            if (morePage == TodayMorePage.ENVIRONMENT) {
+                                listOf(false, true).forEach { choiceIndoor ->
+                                    TodaySelectionMenuItem(
+                                        stringResource(if (choiceIndoor) R.string.today_indoor else R.string.today_outdoor),
+                                        selected = choiceIndoor == indoor,
+                                        onClick = {
+                                            if (choiceIndoor != indoor) onIndoorChanged(choiceIndoor)
+                                            morePage = TodayMorePage.ROOT
+                                        },
+                                    )
+                                }
+                            } else if (morePage == TodayMorePage.SHOES) {
                                 orderedShoes.forEach { shoe ->
                                     TodaySelectionMenuItem(shoe.displayName, shoe.id == selectedShoeId, onClick = {
-                                        onSettingsExpandedChanged(false)
-                                        shoesExpanded = false
                                         onSelectShoe(shoe)
+                                        morePage = TodayMorePage.ROOT
                                     })
                                 }
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.today_shoes_new)) },
                                     leadingIcon = { Icon(Icons.Default.Add, null) },
                                     modifier = Modifier.heightIn(min = 48.dp),
-                                    onClick = { onSettingsExpandedChanged(false); shoesExpanded = false; onAddShoe() },
+                                    onClick = { onSettingsExpandedChanged(false); morePage = TodayMorePage.ROOT; onAddShoe() },
                                 )
                             } else {
+                                if (usesEnvironmentChoices) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor)) },
+                                        trailingIcon = { Icon(Icons.Default.ChevronRight, null) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        onClick = { morePage = TodayMorePage.ENVIRONMENT },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = {
                                         Column {
@@ -1770,7 +1799,7 @@ private fun ActivityLaunchDock(
                                         if (orderedShoes.isEmpty()) {
                                             onSettingsExpandedChanged(false)
                                             onAddShoe()
-                                        } else shoesExpanded = true
+                                        } else morePage = TodayMorePage.SHOES
                                     },
                                 )
                                 if (pauseAtGoalAvailable) {
@@ -1785,14 +1814,16 @@ private fun ActivityLaunchDock(
                                         onCompanionChanged(companionType == null)
                                     })
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor)) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                    onClick = {
-                                        onSettingsExpandedChanged(false)
-                                        onIndoorChanged(!indoor)
-                                    },
-                                )
+                                if (!usesEnvironmentChoices) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(if (indoor) R.string.today_indoor else R.string.today_outdoor)) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        onClick = {
+                                            onSettingsExpandedChanged(false)
+                                            onIndoorChanged(!indoor)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

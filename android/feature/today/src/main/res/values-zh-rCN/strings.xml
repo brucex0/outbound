@@ -47,6 +47,7 @@
     <string name="today_limited_time">时间不够</string>
     <string name="today_low_energy">精力不足</string>
     <string name="today_minutes">%1$d 分钟</string>
+    <string name="today_more_back">返回</string>
     <string name="today_more">更多训练设置</string>
     <string name="today_music">音乐</string>
     <string name="today_no_curated">此活动暂时没有精选训练。</string>

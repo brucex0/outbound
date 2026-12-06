@@ -47,6 +47,7 @@
     <string name="today_limited_time">Less time</string>
     <string name="today_low_energy">Low energy</string>
     <string name="today_minutes">%1$d min</string>
+    <string name="today_more_back">Back</string>
     <string name="today_more">More setup options</string>
     <string name="today_music">Music</string>
     <string name="today_no_curated">No curated workouts are available for this activity yet.</string>

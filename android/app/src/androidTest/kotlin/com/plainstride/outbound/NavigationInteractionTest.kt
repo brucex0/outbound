@@ -590,8 +590,15 @@ class NavigationInteractionTest {
             scenario = ActivityScenario.launch(intent)
             scenario!!.onActivity { activity -> activity.setContent {
                 com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                    val selectedShoe = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("fixture-shoe-a") }
                     com.plainstride.outbound.feature.today.TodayScreen(
                         state = com.plainstride.outbound.feature.today.TodayUiState(),
+                        shoes = listOf(
+                            com.plainstride.outbound.feature.today.TodayShoeOption("fixture-shoe-a", "Daily trainers"),
+                            com.plainstride.outbound.feature.today.TodayShoeOption("fixture-shoe-b", "Race shoes"),
+                        ),
+                        selectedShoeId = selectedShoe.value,
+                        onSelectShoe = { selectedShoe.value = it.id },
                         weather = null, onRefresh = {}, onStart = { _, _, _ -> },
                         onStartFreestyle = {}, onReturnToSession = {}, onSetUpPlan = {}, onBuildPlan = {},
                         onSubmitConstraint = { _, _, _, _ -> }, onDecideAdjustment = { _, _ -> },
@@ -618,10 +625,77 @@ class NavigationInteractionTest {
             shown("Outdoor")
             assertRail()
             publicScreenshot("rail-more-popup")
+            ui.mainClock.autoAdvance = true
+            click("Outdoor")
+            shown("Back")
+            ui.onNodeWithText("Outdoor").assertIsSelected()
+            ui.onNodeWithText("Indoor").assertIsNotSelected()
+            publicScreenshot("more-environment")
+            click("Back")
+            shown("Shoes")
+            shown("Outdoor")
+            click("Outdoor")
+            click("Indoor")
+            shown("Shoes")
+            shown("Indoor")
+            click("Indoor")
+            shown("Back")
+            ui.onNodeWithText("Indoor").assertIsSelected()
+            click("Indoor") // Selecting the current value also returns to root.
+            shown("Shoes")
+            click("Shoes")
+            shown("Back")
+            ui.onNodeWithText("Daily trainers").assertIsSelected()
+            publicScreenshot("more-shoes")
+            click("Race shoes")
+            shown("Shoes")
+            shown("Race shoes")
+            publicScreenshot("more-root-updated")
+            click("Shoes")
+            shown("Back")
+            ui.onNodeWithText("Race shoes").assertIsSelected()
+            click("Race shoes")
+            shown("Shoes")
+            click("Shoes")
+            click("Back")
+            shown("Race shoes")
+            click("Indoor")
+            back() // Native dismissal closes the popup and reopening resets root.
+            ui.onNodeWithContentDescription("More setup options").performClick()
+            shown("Shoes")
+            ui.onNodeWithText("Back").assertDoesNotExist()
+            click("Indoor")
+            val touchTime = android.os.SystemClock.uptimeMillis()
+            listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP).forEach { action ->
+                val touch = android.view.MotionEvent.obtain(touchTime, touchTime, action, 10f, 500f, 0)
+                InstrumentationRegistry.getInstrumentation().sendPointerSync(touch)
+                touch.recycle()
+            }
+            ui.mainClock.advanceTimeBy(500)
+            ui.onNodeWithText("Back").assertDoesNotExist()
+            ui.onNodeWithContentDescription("More setup options").performClick()
+            shown("Shoes")
+            ui.onNodeWithText("Back").assertDoesNotExist()
             back()
             assertRail()
             ui.onNodeWithContentDescription("Run").performClick()
             click("Walk")
+            ui.mainClock.advanceTimeBy(500) // Recompose the dock for the new sport before opening More.
+            ui.onNodeWithContentDescription("Walk").assertIsDisplayed()
+            ui.onNodeWithContentDescription("More setup options").performClick()
+            shown("Shoes")
+            ui.onNodeWithText("Back").assertDoesNotExist()
+            publicScreenshot("more-walk-direct-before")
+            click("Indoor") // Walk keeps the existing immediate toggle/dismiss action.
+            ui.waitUntil(5_000) {
+                ui.mainClock.advanceTimeBy(100)
+                ui.onAllNodesWithText("Shoes").fetchSemanticsNodes().isEmpty()
+            }
+            publicScreenshot("more-walk-direct-after")
+            ui.onNodeWithContentDescription("More setup options").performClick()
+            shown("Outdoor")
+            back()
+            ui.mainClock.autoAdvance = false
             assertRail()
             toggle.performClick()
             ui.mainClock.advanceTimeBy(500)
