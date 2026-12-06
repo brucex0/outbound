@@ -207,7 +207,7 @@ struct ActivityDetailView: View {
             let interactiveSheetHeight = sheetDragHeight ?? sheetHeight
 
             ZStack(alignment: .bottom) {
-                backgroundMedia(bottomInset: interactiveSheetHeight)
+                backgroundMedia(bottomInset: interactiveSheetHeight, topInset: proxy.safeAreaInsets.top)
 
                 activitySheet(height: interactiveSheetHeight, proxy: proxy)
                     .simultaneousGesture(sheetDragGesture(in: proxy))
@@ -432,10 +432,10 @@ struct ActivityDetailView: View {
     }
 
     @ViewBuilder
-    private func backgroundMedia(bottomInset: CGFloat) -> some View {
+    private func backgroundMedia(bottomInset: CGFloat, topInset: CGFloat) -> some View {
         if let socialIndoorArea {
             ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomInset)) {
-                SocialIndoorAreaMap(area: socialIndoorArea)
+                SocialIndoorAreaMap(area: socialIndoorArea, captionTopInset: topInset)
             }.ignoresSafeArea()
         } else if showsPrivateDetails, currentActivity.indoor?.isIndoor == true, let location = currentActivity.indoor?.workoutLocation {
             ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomInset)) {

@@ -11,6 +11,7 @@ struct SocialIndoorAreaDTO: Codable, Sendable, Equatable {
 
 struct SocialIndoorAreaMap: View {
     let area: SocialIndoorAreaDTO
+    var captionTopInset: CGFloat = 0
 
     private var region: MKCoordinateRegion {
         MKCoordinateRegion(
@@ -39,6 +40,7 @@ struct SocialIndoorAreaMap: View {
                 .padding(.vertical, 7)
                 .background(.regularMaterial, in: Capsule())
                 .padding(12)
+                .padding(.top, captionTopInset)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "social.indoor.approximate_area", defaultValue: "Approximate area", table: "SocialIndoor"))
