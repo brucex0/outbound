@@ -446,7 +446,7 @@ extension ActivityFlowCoordinator {
         guard ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupRouteUITest") else { return }
         setup.isIndoorSession = true
         if ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupRouteOwnRoute") {
-            applyRoute(PreparedRoute(id: "fixture-own-route", name: "My fixture route", points: [.init(latitude: 47.6, longitude: -122.3), .init(latitude: 47.61, longitude: -122.3)], source: .imported, activityType: .running, direction: .reverse, preservesWorkoutContext: true))
+            applyRoute(PreparedRoute(id: "fixture-own-route", name: "My fixture route", points: [.init(latitude: 47.6, longitude: -122.3), .init(latitude: 47.61, longitude: -122.3)], source: .imported, activityType: .running, direction: .reverse, preservesWorkoutContext: true), persistsSelection: false)
         }
     }
 #endif
