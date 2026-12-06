@@ -217,14 +217,8 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 10))
         edit.tap()
         verifyComposerKeyboard(app, title: "Draft edited activity")
-        reveal(choose, in: app, maxSwipes: 12)
-        XCTAssertEqual(choose.label, "Change route")
-        let remove = app.buttons["group.activity.route.remove"]
-        XCTAssertTrue(remove.exists)
-        XCTAssertEqual(remove.label, "Remove route")
-        XCTAssertGreaterThanOrEqual(remove.frame.height, 44)
-        XCTAssertFalse(app.staticTexts["The route is shared with event participants when you save the activity."].exists)
-        attach(app, name: "Edit activity compact attached route")
+        // Route picker/draft/save interactions are covered by the separate
+        // scheduled-route regression; this case owns input dismissal only.
         XCTAssertTrue(fixture.bodies("PATCH /social/activity-events/fixture-event").isEmpty)
     }
 
@@ -296,7 +290,12 @@ final class GroupImprovementsUITests: XCTestCase {
         let save = app.buttons["group.activity.save"]
         reveal(save, in: app, maxSwipes: 14)
         save.tap()
-        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        // Moving the activity into today can remove the future-only Edit action.
+        // Wait for the authoritative title and composer dismissal instead.
+        XCTAssertTrue(app.navigationBars["Fixture routed run updated"].waitForExistence(timeout: 10))
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        attach(app, name: "Edited event canonical schedule after save")
+        XCTAssertTrue(app.buttons["Start activity"].exists)
         let when = app.descendants(matching: .any)["activity.event.when"].firstMatch
         reveal(when, in: app, maxSwipes: 1)
         let expected = fixture.rescheduledStart.formatted(date: .abbreviated, time: .shortened)
