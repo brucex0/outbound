@@ -122,7 +122,7 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             return (200, event())
         }
         if path == "/social/activity-events/fixture-event/cancel" { return (200, event(cancelled: true)) }
-        if path == "/routes/capabilities" { return (200, ["hybridEnabled": false, "mapFirstRouteFinderEnabled": false, "scheduledGroupRunRoutesEnabled": true]) }
+        if path == "/routes/capabilities" { return (200, ["hybridEnabled": false, "mapFirstRouteFinderEnabled": false]) }
         if path == "/routes" || path == "/routes/mine" || path == "/routes/nearby" { return (200, ["routes": []]) }
         if path == "/social/home" || path == "/social/together" {
             return (200, ["upcomingRuns": [], "pastEvents": [], "groups": [], "posts": [], "nextFeedCursor": NSNull()])

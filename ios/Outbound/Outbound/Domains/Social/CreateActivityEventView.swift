@@ -13,7 +13,6 @@ struct CreateActivityEventView: View {
     @EnvironmentObject private var routeStore: CommunityRouteStore
     @EnvironmentObject private var preferences: MeasurementPreferences
     @EnvironmentObject private var authStore: AuthStore
-    @State private var routeAuthoringEnabled = false
     @State private var selectedRoute: PreparedRoute?
     @State private var routeChanged = false
     @State private var routePresenter = StableSheetPresenter()
@@ -117,16 +116,6 @@ struct CreateActivityEventView: View {
             await analyticsManager?.track(.init(.featureExposed, properties: [
                 .feature: .string("activity_event_location_picker"),
             ]))
-            if sourceGroupID != nil || editingActivity?.group != nil {
-                let account = ActivityAccountBoundary.current
-                do {
-                    let capabilities = try await APIClient.shared.routePlanningCapabilities()
-                    guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
-                    routeAuthoringEnabled = capabilities.scheduledGroupRunRoutesEnabled == true
-                } catch {
-                    if !Task.isCancelled { ActivityDiagnosticLog.error(.sync, "event_route_capabilities_failed category=\(ActivityDiagnosticLog.errorCategory(error))") }
-                }
-            }
             if sourceGroupID == nil, socialStore.connections.isEmpty {
                 await socialStore.refreshConnections()
             }
@@ -271,35 +260,31 @@ struct CreateActivityEventView: View {
                 Text(String(localized: "social.event.meet_at", defaultValue: "Meet at"))
             }
 
-            if isScheduledGroupRun && (routeAuthoringEnabled || selectedRoute != nil) {
+            if isScheduledGroupRun {
                 Section(String(localized: "record.setup.route", defaultValue: "Route")) {
                     if let selectedRoute {
                         RoutePreviewMap(points: selectedRoute.directedPoints, showsEndpoints: true)
                             .frame(height: 180)
                             .accessibilityLabel(String(localized: "group.event.route.preview", defaultValue: "Event route preview", table: "GroupEventRoute"))
                         Text(selectedRoute.name).font(.headline)
-                        if routeAuthoringEnabled {
-                            Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: Binding(
+                        Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: Binding(
                             get: { selectedRoute.direction == .reverse },
                             set: { self.selectedRoute = selectedRoute.withDirection($0 ? .reverse : .forward); routeChanged = true }
                         ))
                         .accessibilityIdentifier("group.activity.route.reverse")
-                        }
                         if let attribution = selectedRoute.attribution { Text(attribution).font(.caption).foregroundStyle(.secondary) }
                     }
-                    if routeAuthoringEnabled {
-                        Button(action: openRoutePicker) {
-                            Label(selectedRoute == nil
-                                  ? String(localized: "group.event.route.choose", defaultValue: "Choose route", table: "GroupEventRoute")
-                                  : String(localized: "group.event.route.change", defaultValue: "Change route", table: "GroupEventRoute"), systemImage: "map")
+                    Button(action: openRoutePicker) {
+                        Label(selectedRoute == nil
+                              ? String(localized: "group.event.route.choose", defaultValue: "Choose route", table: "GroupEventRoute")
+                              : String(localized: "group.event.route.change", defaultValue: "Change route", table: "GroupEventRoute"), systemImage: "map")
+                    }
+                    .accessibilityIdentifier("group.activity.route.choose")
+                    if selectedRoute != nil {
+                        Button(String(localized: "group.event.route.remove", defaultValue: "Remove route", table: "GroupEventRoute"), role: .destructive) {
+                            selectedRoute = nil; routeChanged = true
                         }
-                        .accessibilityIdentifier("group.activity.route.choose")
-                        if selectedRoute != nil {
-                            Button(String(localized: "group.event.route.remove", defaultValue: "Remove route", table: "GroupEventRoute"), role: .destructive) {
-                                selectedRoute = nil; routeChanged = true
-                            }
-                            .accessibilityIdentifier("group.activity.route.remove")
-                        }
+                        .accessibilityIdentifier("group.activity.route.remove")
                     }
                     Text(String(localized: "group.event.route.save_hint", defaultValue: "The route is shared with event participants when you save the activity.", table: "GroupEventRoute"))
                         .font(.caption).foregroundStyle(.secondary)
@@ -481,7 +466,7 @@ struct CreateActivityEventView: View {
             participationMode: joinVirtually ? "hybrid" : "in_person",
             recurrence: recurrenceRequest,
             idempotencyKey: creationKey,
-            route: isScheduledGroupRun && routeAuthoringEnabled ? selectedRoute.map { .attach($0) } : nil
+            route: isScheduledGroupRun ? selectedRoute.map { .attach($0) } : nil
         ))
         if created == nil { submissionFeedback = String(localized: "Activity could not be saved. Try again.", table: "GroupRecurrence") }
         if created != nil { await trackRouteSave() }
@@ -498,14 +483,13 @@ struct CreateActivityEventView: View {
 
     private var routeMutation: ActivityEventRouteMutation? {
         // Editing unrelated fields must not replace or clear another client's route.
-        guard routeAuthoringEnabled else { return nil }
         guard isScheduledGroupRun else { return editingActivity?.route != nil ? .remove : nil }
         guard routeChanged else { return nil }
         return selectedRoute.map { .attach($0) } ?? .remove
     }
 
     private func openRoutePicker() {
-        guard routeAuthoringEnabled else { return }
+        guard isScheduledGroupRun else { return }
         focusedInput = nil; isLocationFieldFocused = false
         let start = selectedLocationCoordinate.map {
             LoopPlanningPlace(id: UUID(), name: locationName.locationNameForSubmission ?? String(localized: "social.event.meet_at", defaultValue: "Meet at"), coordinate: .init(latitude: $0.latitude, longitude: $0.longitude))
