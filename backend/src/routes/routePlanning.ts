@@ -36,7 +36,6 @@ router.get("/capabilities", async c => {
     enrichmentEnabled: enrichmentEnabled(),
     publicRoutesEnabled,
     mapFirstRouteFinderEnabled,
-    scheduledGroupRunRoutesEnabled: true,
     policyVersion: routePolicy(),
   });
 });
