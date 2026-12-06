@@ -682,9 +682,9 @@ private struct GroupCreatedView: View {
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     VStack(spacing: 10) {
                         NavigationLink {
-                            CreateActivityEventView(sourceGroupID: current.id) {
+                            CreateActivityEventView(sourceGroupID: current.id, onCompleted: {
                                 Task { await groupStore.refreshGroup(id: current.id) }
-                            }
+                            })
                             .environmentObject(socialStore)
                         } label: {
                             Text(String(localized: "group.created.plan_activity", defaultValue: "Plan an activity")).frame(maxWidth: .infinity, minHeight: 44)
@@ -818,10 +818,11 @@ struct GroupDetailView: View {
         }
         .sheet(isPresented: $showsPlanActivity, onDismiss: refreshAfterPlanning) {
             CreateActivityEventView(
-                sourceGroupID: current.id
-            ) {
-                track(.groupPlanActivityCompleted, [.participantCountBucket: .string(ProductAnalyticsBucket.count(current.memberCount)), .result: .string("success")])
-            }
+                sourceGroupID: current.id,
+                onCompleted: {
+                    track(.groupPlanActivityCompleted, [.participantCountBucket: .string(ProductAnalyticsBucket.count(current.memberCount)), .result: .string("success")])
+                }
+            )
             .environmentObject(socialStore)
         }
         .sheet(isPresented: $showsFocus) { NavigationStack { GroupFocusEditor(group: current) } }

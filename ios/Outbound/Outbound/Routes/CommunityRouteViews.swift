@@ -899,16 +899,16 @@ private struct PreparedRoutePreview: View {
             RoutePreviewMap(points: route.withDirection(reversed ? .reverse : .forward).directedPoints).id(reversed).frame(height: 280).clipShape(RoundedRectangle(cornerRadius: 18))
             VStack(spacing: 5) {
                 Text(route.name).font(.title2.bold())
-                Text(
-                    !selectionContext.updatesToday
-                    ? String(localized: "group.event.route.save_hint", defaultValue: "The route is shared with event participants when you save the activity.", table: "GroupEventRoute")
-                    : route.source == .generated
-                    ? String(localized: "route.planner.private_route", defaultValue: "Planned routes stay private on this device.")
-                    : String(localized: "route.import.preview.privacy", defaultValue: "Imported routes stay private on this device until you complete and save your own activity.")
-                )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                if selectionContext.updatesToday {
+                    Text(
+                        route.source == .generated
+                        ? String(localized: "route.planner.private_route", defaultValue: "Planned routes stay private on this device.")
+                        : String(localized: "route.import.preview.privacy", defaultValue: "Imported routes stay private on this device until you complete and save your own activity.")
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                }
             }
             if let distanceM {
                 Text(measurementPreferences.unitSystem.distanceString(meters: distanceM, fractionDigits: 1))

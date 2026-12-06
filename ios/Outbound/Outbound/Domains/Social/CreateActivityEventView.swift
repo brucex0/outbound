@@ -45,13 +45,15 @@ struct CreateActivityEventView: View {
     @FocusState private var isLocationFieldFocused: Bool
     let sourceGroupID: String?
     let editingActivity: ActivityEventDetailDTO?
+    let onUpdated: ((ActivityEventDetailDTO) -> Void)?
     let onCompleted: () -> Void
 
-    init(sourceGroupID: String? = nil, editingActivity: ActivityEventDetailDTO? = nil, onCompleted: @escaping () -> Void = {}) {
+    init(sourceGroupID: String? = nil, editingActivity: ActivityEventDetailDTO? = nil, onUpdated: ((ActivityEventDetailDTO) -> Void)? = nil, onCompleted: @escaping () -> Void = {}) {
         _selectedRoute = State(initialValue: editingActivity?.route)
         self.sourceGroupID = sourceGroupID
         self.editingActivity = editingActivity
         self.onCompleted = onCompleted
+        self.onUpdated = onUpdated
         let recurrence = editingActivity?.recurrence
         let zone = recurrence.flatMap { TimeZone(identifier: $0.timeZone) } ?? .current
         seriesTimeZone = zone
@@ -138,6 +140,7 @@ struct CreateActivityEventView: View {
             Section {
                 TextField(eventTitlePlaceholder, text: $title)
                     .focused($focusedInput, equals: "title")
+                    .accessibilityIdentifier("group.activity.title")
                     .submitLabel(.next)
                     .inputSubmissionAnalytics(.activityEvent)
                     .onSubmit { focusedInput = nil; isLocationFieldFocused = true }
@@ -199,6 +202,7 @@ struct CreateActivityEventView: View {
                         text: $locationName
                     )
                     .focused($isLocationFieldFocused)
+                    .accessibilityIdentifier("group.activity.location")
                     .textInputAutocapitalization(.words)
                     .submitLabel(.done)
                     .inputSubmissionAnalytics(.activityEvent)
@@ -261,7 +265,7 @@ struct CreateActivityEventView: View {
             }
 
             if isScheduledGroupRun {
-                Section(String(localized: "record.setup.route", defaultValue: "Route")) {
+                Section {
                     if let selectedRoute {
                         RoutePreviewMap(points: selectedRoute.directedPoints, showsEndpoints: true)
                             .frame(height: 180)
@@ -274,26 +278,39 @@ struct CreateActivityEventView: View {
                         .accessibilityIdentifier("group.activity.route.reverse")
                         if let attribution = selectedRoute.attribution { Text(attribution).font(.caption).foregroundStyle(.secondary) }
                     }
-                    Button(action: openRoutePicker) {
-                        Label(selectedRoute == nil
-                              ? String(localized: "group.event.route.choose", defaultValue: "Choose route", table: "GroupEventRoute")
-                              : String(localized: "group.event.route.change", defaultValue: "Change route", table: "GroupEventRoute"), systemImage: "map")
-                    }
-                    .accessibilityIdentifier("group.activity.route.choose")
-                    if selectedRoute != nil {
-                        Button(String(localized: "group.event.route.remove", defaultValue: "Remove route", table: "GroupEventRoute"), role: .destructive) {
-                            selectedRoute = nil; routeChanged = true
+                } header: {
+                    HStack {
+                        Text(String(localized: "record.setup.route", defaultValue: "Route"))
+                        Spacer()
+                        Button(action: openRoutePicker) {
+                            Image(systemName: selectedRoute == nil ? "plus" : "arrow.triangle.2.circlepath")
                         }
-                        .accessibilityIdentifier("group.activity.route.remove")
+                        .buttonStyle(OutboundIconButtonStyle())
+                        .accessibilityLabel(selectedRoute == nil
+                            ? String(localized: "group.event.route.choose", defaultValue: "Choose route", table: "GroupEventRoute")
+                            : String(localized: "group.event.route.change", defaultValue: "Change route", table: "GroupEventRoute"))
+                        .accessibilityIdentifier("group.activity.route.choose")
+                        if selectedRoute != nil {
+                            Button(role: .destructive) {
+                                selectedRoute = nil; routeChanged = true
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(OutboundIconButtonStyle())
+                            .tint(.red)
+                            .accessibilityLabel(String(localized: "group.event.route.remove", defaultValue: "Remove route", table: "GroupEventRoute"))
+                            .accessibilityIdentifier("group.activity.route.remove")
+                        }
                     }
-                    Text(String(localized: "group.event.route.save_hint", defaultValue: "The route is shared with event participants when you save the activity.", table: "GroupEventRoute"))
-                        .font(.caption).foregroundStyle(.secondary)
+                    .textCase(nil)
                 }
             }
 
             Section(noteLabel) {
                 TextField(notePlaceholder, text: $note, axis: .vertical)
                     .lineLimit(2...4)
+                    .focused($focusedInput, equals: "note")
+                    .accessibilityIdentifier("group.activity.note")
             }
 
             Section {
@@ -327,6 +344,11 @@ struct CreateActivityEventView: View {
                 .disabled(isSubmitting || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (repeatsWeekly && repeatWeekdays.isEmpty))
                 .accessibilityIdentifier("group.activity.save")
             }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .outboundDismissKeyboardOnOutsideTap {
+            focusedInput = nil
+            isLocationFieldFocused = false
         }
         .onChange(of: locationName) { _, query in
             guard isLocationFieldFocused else { return }
@@ -439,7 +461,8 @@ struct CreateActivityEventView: View {
             stopRepeating: activity.seriesId != nil && editScope != "this" && !repeatsWeekly,
             route: routeMutation
         )
-        if await socialStore.updateActivityEvent(id: activity.id, request: request) != nil {
+        if let updated = await socialStore.updateActivityEvent(id: activity.id, request: request) {
+            onUpdated?(updated)
             if activity.seriesId != nil { await analyticsManager?.track(.init(.activityEventSeriesChanged, properties: [.selectionType: .string(editScope), .result: .string("success")])) }
             await trackRouteSave()
             onCompleted()

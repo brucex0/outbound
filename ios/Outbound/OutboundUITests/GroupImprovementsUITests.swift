@@ -194,6 +194,121 @@ final class GroupImprovementsUITests: XCTestCase {
     }
 
     @MainActor
+    func testScheduledActivityCreateAndEditKeyboardDismissal() throws {
+        let fixture = try GroupImprovementsFixture(attachedRoute: true)
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        openGroup(app)
+        let plan = app.buttons["group.plan.activity"]
+        reveal(plan, in: app)
+        plan.tap()
+        verifyComposerKeyboard(app, title: "Draft planned activity")
+        let choose = app.buttons["group.activity.route.choose"]
+        reveal(choose, in: app, maxSwipes: 12)
+        XCTAssertEqual(choose.label, "Choose route")
+        XCTAssertGreaterThanOrEqual(choose.frame.height, 44)
+        XCTAssertFalse(app.buttons["group.activity.route.remove"].exists)
+        attach(app, name: "Plan activity compact empty route")
+        app.buttons["Close"].tap()
+        let event = app.staticTexts["Fixture routed run"].firstMatch
+        reveal(event, in: app)
+        event.tap()
+        let edit = app.buttons["Edit activity"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        verifyComposerKeyboard(app, title: "Draft edited activity")
+        reveal(choose, in: app, maxSwipes: 12)
+        XCTAssertEqual(choose.label, "Change route")
+        let remove = app.buttons["group.activity.route.remove"]
+        XCTAssertTrue(remove.exists)
+        XCTAssertEqual(remove.label, "Remove route")
+        XCTAssertGreaterThanOrEqual(remove.frame.height, 44)
+        XCTAssertFalse(app.staticTexts["The route is shared with event participants when you save the activity."].exists)
+        attach(app, name: "Edit activity compact attached route")
+        XCTAssertTrue(fixture.bodies("PATCH /social/activity-events/fixture-event").isEmpty)
+    }
+
+    @MainActor
+    private func verifyComposerKeyboard(_ app: XCUIApplication, title draft: String) {
+        let title = app.textFields["group.activity.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        title.tap()
+        title.typeText(draft)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+        // Tapping inside an active input must keep its keyboard and draft.
+        title.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        let nameHeader = app.staticTexts["Activity name"].exists
+            ? app.staticTexts["Activity name"].firstMatch : app.staticTexts["Run name"].firstMatch
+        nameHeader.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3), "Outside header tap dismisses input")
+        XCTAssertTrue((title.value as? String)?.contains(draft) == true)
+        let location = app.textFields["group.activity.location"]
+        reveal(location, in: app, maxSwipes: 8)
+        location.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+        // Begin above the keyboard, dragging the form downward so UIKit's
+        // interactive dismissal follows the finger instead of swiping keys.
+        let form = app.collectionViews.firstMatch
+        form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).press(
+            forDuration: 0.1,
+            thenDragTo: form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        )
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3), "Interactive scroll dismisses keyboard")
+        let note = app.descendants(matching: .any)["group.activity.note"].firstMatch
+        reveal(note, in: app, maxSwipes: 12)
+        note.tap()
+        note.typeText("Retained note")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+        let noteHeader = app.staticTexts["Plan / note"].exists
+            ? app.staticTexts["Plan / note"].firstMatch : app.staticTexts["Pace / note"].firstMatch
+        noteHeader.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(note.value as? String, "Retained note")
+        attach(app, name: "Composer note retained after outside tap")
+        for _ in 0..<10 {
+            if title.exists && title.isHittable { break }
+            app.swipeDown()
+        }
+    }
+
+    @MainActor
+    func testEditedEventUsesCanonicalScheduleImmediatelyAfterSave() throws {
+        // The server returns a rescheduled event while the navigation summary
+        // remains tomorrow, reproducing an edit on an already-open detail page.
+        let fixture = try GroupImprovementsFixture(attachedRoute: true, rescheduleOnUpdate: true)
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        openGroup(app)
+        let event = app.staticTexts["Fixture routed run"].firstMatch
+        reveal(event, in: app)
+        event.tap()
+        let edit = app.buttons["Edit activity"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let title = app.textFields["group.activity.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText(" updated")
+        let nameHeader = app.staticTexts["Activity name"].exists
+            ? app.staticTexts["Activity name"].firstMatch : app.staticTexts["Run name"].firstMatch
+        nameHeader.tap()
+        let save = app.buttons["group.activity.save"]
+        reveal(save, in: app, maxSwipes: 14)
+        save.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        let when = app.descendants(matching: .any)["activity.event.when"].firstMatch
+        reveal(when, in: app, maxSwipes: 1)
+        let expected = fixture.rescheduledStart.formatted(date: .abbreviated, time: .shortened)
+        XCTAssertTrue(when.staticTexts[expected].exists || when.label.contains(expected), app.debugDescription)
+        let duration = app.descendants(matching: .any)["activity.event.duration"].firstMatch
+        XCTAssertTrue(duration.staticTexts["1 hr"].exists || duration.label.contains("1 hr"), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Fixture routed run updated"].exists)
+        XCTAssertFalse(app.staticTexts["Fixture meetup"].exists, "Cleared canonical location must not fall back to old summary")
+        attach(app, name: "Edited event canonical today schedule and duration")
+    }
+
+    @MainActor
     private func waitFor(_ condition: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed, file: file, line: line)

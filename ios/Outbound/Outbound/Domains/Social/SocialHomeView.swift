@@ -1816,6 +1816,8 @@ struct ActivityEventDetailView: View {
     let run: ActivityEventDTO
     var entrySource = "social_upcoming"
     @State private var detail: ActivityEventDetailDTO?
+    @State private var detailRevision = 0
+    private var displayedEvent: ActivityEventDTO { detail?.activityEvent ?? run }
     @State private var isConnectionPickerPresented = false
     @State private var selectedConnectionIDs: Set<String> = []
     @State private var isInviting = false
@@ -1833,7 +1835,7 @@ struct ActivityEventDetailView: View {
     @StateObject private var startLocationManager = LocationManager()
     @State private var showAllParticipants = false
     private var results: ActivityEventResultDTO? { socialStore.resultsByActivityEventID[run.id] }
-    private var isCreator: Bool { (detail?.currentUserRole ?? run.currentUserRole) == "owner" }
+    private var isCreator: Bool { displayedEvent.currentUserRole == "owner" }
     private var participantIDs: Set<String> { Set(detail?.participants?.map(\.person.id) ?? []) }
     private var invitedUserIDs: Set<String> { Set(detail?.invitedUserIds ?? []) }
     private var visiblePendingInvitations: [ActivityEventPendingInvitationDTO] {
@@ -1844,12 +1846,12 @@ struct ActivityEventDetailView: View {
                 && !goingNames.contains($0.recipient.displayName.lowercased())
         }
     }
-    private var eventEndsAt: Date? { detail?.endsAt ?? run.endsAt }
+    private var eventEndsAt: Date? { displayedEvent.endsAt }
 
-    private var isCancelled: Bool { (detail?.status ?? run.status) == "cancelled" }
+    private var isCancelled: Bool { displayedEvent.status == "cancelled" }
     private var canCancelActivity: Bool {
-        (detail?.currentUserCanCancel ?? run.currentUserCanCancel ?? isCreator) && (detail?.status ?? run.status) == "scheduled"
-            && (detail?.startsAt ?? run.startsAt) > Date()
+        (displayedEvent.currentUserCanCancel ?? isCreator) && displayedEvent.status == "scheduled"
+            && displayedEvent.startsAt > Date()
             && (detail?.seriesId == nil || (detail?.startedCount ?? 0) == 0)
     }
 
@@ -1862,25 +1864,27 @@ struct ActivityEventDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if LiveGroupCoachEntry.canOpen(detail?.activityEvent ?? run) {
+            if LiveGroupCoachEntry.canOpen(displayedEvent) {
                 Section {
-                    LiveGroupCoachEntry(event: detail?.activityEvent ?? run, entrySource: "event")
+                    LiveGroupCoachEntry(event: displayedEvent, entrySource: "event")
                 }
             }
             Section {
-                LabeledContent("Created by", value: run.creator.displayName)
-                LabeledContent("When", value: run.startsAt.formatted(date: .abbreviated, time: .shortened))
+                LabeledContent("Created by", value: displayedEvent.creator.displayName)
+                LabeledContent("When", value: displayedEvent.startsAt.formatted(date: .abbreviated, time: .shortened))
+                    .accessibilityIdentifier("activity.event.when")
                 if let recurrence = detail?.recurrence {
                     LabeledContent(String(localized: "Repeats", table: "GroupRecurrence"), value: groupRecurrenceSummary(recurrence))
                 }
                 if let eventEndsAt {
-                    LabeledContent("Duration", value: activityDurationLabel(from: run.startsAt, to: eventEndsAt))
+                    LabeledContent("Duration", value: activityDurationLabel(from: displayedEvent.startsAt, to: eventEndsAt))
+                        .accessibilityIdentifier("activity.event.duration")
                     LabeledContent("Scheduled end", value: eventEndsAt.formatted(date: .abbreviated, time: .shortened))
                     LabeledContent("Results close", value: eventEndsAt.addingTimeInterval(ActivityEventTiming.reconciliationWindow).formatted(date: .abbreviated, time: .shortened))
                 }
-                if let pace = run.paceNote { LabeledContent("Pace / note", value: pace) }
+                if let pace = displayedEvent.paceNote { LabeledContent("Pace / note", value: pace) }
             }
-            if let location = detail?.locationName ?? run.locationName {
+            if let location = displayedEvent.locationName {
                 Section {
                     if detail?.participationMode == "hybrid" {
                         Label("Join virtually or meet at:", systemImage: "person.2.wave.2")
@@ -1889,7 +1893,7 @@ struct ActivityEventDetailView: View {
                         Label("Meet at:", systemImage: "mappin.and.ellipse")
                             .font(.headline)
                     }
-                    if let coordinate = detail?.meetupCoordinate ?? run.meetupCoordinate {
+                    if let coordinate = displayedEvent.meetupCoordinate {
                         ActivityEventMeetingPointView(
                             coordinate: coordinate,
                             locationName: location
@@ -1916,12 +1920,12 @@ struct ActivityEventDetailView: View {
                     if let attribution = route.attribution { Text(attribution).font(.caption).foregroundStyle(.secondary) }
                 }
             }
-            if let compatibility = run.compatibility {
+            if let compatibility = displayedEvent.compatibility {
                 Section("Fit") { AIExplanationView(text: compatibility.explanation) }
             }
-            if !run.groups.isEmpty {
+            if !displayedEvent.groups.isEmpty {
                 Section("Options") {
-                    ForEach(run.groups) { option in
+                    ForEach(displayedEvent.groups) { option in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(option.label).font(.headline)
                             if let distance = option.distanceMeters {
@@ -2025,7 +2029,7 @@ struct ActivityEventDetailView: View {
                 }
             }
             Section {
-                if !isCreator && ["scheduled", "active"].contains(detail?.status ?? run.status ?? "scheduled") {
+                if !isCreator && ["scheduled", "active"].contains(displayedEvent.status ?? "scheduled") {
                     Button {
                         guard let detail else { return }
                         if detail.currentUserGoing {
@@ -2065,7 +2069,7 @@ struct ActivityEventDetailView: View {
                 }
             }
         }
-        .navigationTitle(run.title)
+        .navigationTitle(displayedEvent.title)
         .overlay(alignment: .top) {
             if let cancellationToast {
                 Text(cancellationToast)
@@ -2151,14 +2155,19 @@ struct ActivityEventDetailView: View {
         }
         .sheet(isPresented: $isEditPresented) {
             if let detail {
-                CreateActivityEventView(editingActivity: detail) {
+                CreateActivityEventView(editingActivity: detail, onUpdated: { updated in
+                    detailRevision += 1
+                    self.detail = updated
+                    if updated.startsAt <= Date() {
+                        Task { await socialStore.loadActivityEventResults(id: run.id) }
+                    }
+                }) {
                     isEditPresented = false
-                    Task { self.detail = await socialStore.activityEventDetail(id: run.id) }
                 }
             }
         }
         .confirmationDialog("Choose attendance", isPresented: $isAttendanceChoicePresented, titleVisibility: .visible) {
-            Button(run.locationName ?? String(localized: "Meet in person")) {
+            Button(displayedEvent.locationName ?? String(localized: "Meet in person")) {
                 join(attendanceMode: "in_person")
             }
             if detail?.participationMode == "hybrid" {
@@ -2183,12 +2192,12 @@ struct ActivityEventDetailView: View {
             await analyticsManager?.track(.init(.activityEventDetailOpened, properties: [
                 .entrySource: .string(entrySource),
             ]))
-            detail = await socialStore.activityEventDetail(id: run.id)
-            if run.startsAt <= Date() { await socialStore.loadActivityEventResults(id: run.id) }
+            await refreshDetail()
+            if displayedEvent.startsAt <= Date() { await socialStore.loadActivityEventResults(id: run.id) }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
-                if let updated = await socialStore.activityEventDetail(id: run.id) { detail = updated }
-                if run.startsAt <= Date() { await socialStore.loadActivityEventResults(id: run.id) }
+                await refreshDetail()
+                if displayedEvent.startsAt <= Date() { await socialStore.loadActivityEventResults(id: run.id) }
             }
         }
         .sheet(isPresented: $isConnectionPickerPresented) {
@@ -2249,16 +2258,23 @@ struct ActivityEventDetailView: View {
         }
     }
 
+    private func refreshDetail() async {
+        let revision = detailRevision
+        guard let updated = await socialStore.activityEventDetail(id: run.id),
+              revision == detailRevision, !Task.isCancelled else { return }
+        detail = updated
+    }
+
     private var canParticipateInActivity: Bool {
         // Explicit server authorization wins. Older/cached payloads still carry
         // authoritative owner/RSVP state; missing capability is not a denial.
-        if let allowed = detail?.canParticipate ?? run.canParticipate { return allowed }
-        return isCreator || run.creator.id == AuthStore.currentUserId
-            || (detail?.currentUserGoing ?? run.currentUserGoing ?? false)
+        if let allowed = displayedEvent.canParticipate { return allowed }
+        return isCreator || displayedEvent.creator.id == AuthStore.currentUserId
+            || (displayedEvent.currentUserGoing ?? false)
     }
 
     private var canManageActivityLiveMap: Bool {
-        let status = detail?.status ?? run.status ?? "scheduled"
+        let status = displayedEvent.status ?? "scheduled"
         let eligible = canParticipateInActivity
         return eligible
             && ["scheduled", "active"].contains(status)
@@ -2292,9 +2308,9 @@ struct ActivityEventDetailView: View {
 
     private var canStartActivity: Bool {
         guard canParticipateInActivity else { return false }
-        let status = detail?.status ?? run.status ?? "scheduled"
+        let status = displayedEvent.status ?? "scheduled"
         return ["scheduled", "active"].contains(status)
-            && (Calendar.current.isDateInToday(run.startsAt) || status == "active")
+            && (Calendar.current.isDateInToday(displayedEvent.startsAt) || status == "active")
     }
 
     private func startActivity() {
@@ -2318,7 +2334,7 @@ struct ActivityEventDetailView: View {
         appNavigationStore.closeAllSharedDestinations()
         dismiss()
         appNavigationStore.prepareActivityEvent(
-            run, attendanceMode: detail?.currentUserAttendanceMode, startImmediately: true
+            displayedEvent, attendanceMode: detail?.currentUserAttendanceMode, startImmediately: true
         )
     }
 
@@ -2436,7 +2452,7 @@ struct ActivityEventDetailView: View {
             if detail?.seriesId != nil { await analyticsManager?.track(.init(.activityEventSeriesChanged, properties: [.selectionType: .string(scope), .result: .string(updated == nil ? "failure" : "success")])) }
             await analyticsManager?.track(.init(.activityEventCancellationResult, properties: [
                 .entrySource: .string(entrySource),
-                .groupRunEnabled: .boolean(run.group != nil),
+                .groupRunEnabled: .boolean(displayedEvent.group != nil),
                 .result: .string(updated == nil ? "failure" : "success"),
             ]))
             if let updated {
@@ -2464,7 +2480,7 @@ struct ActivityEventDetailView: View {
     private func attendanceLabel(_ mode: String?) -> String {
         switch mode {
         case "virtual": String(localized: "Join from anywhere")
-        case "in_person": run.locationName ?? String(localized: "Meet in person")
+        case "in_person": displayedEvent.locationName ?? String(localized: "Meet in person")
         default: String(localized: "Meet up or join from anywhere")
         }
     }

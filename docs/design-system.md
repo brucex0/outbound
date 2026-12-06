@@ -102,6 +102,12 @@ Use these roles for new shared/product text, retaining contextual emphasis where
 - Unselected choices use primary text on a neutral system background. Selected choices use the theme action/foreground pair plus a checkmark and selected accessibility trait. Route-distance presets retain their draft-only shortcut semantics.
 - Styling does not change goal values, conversions, draft/apply/cancel behavior, or existing analytics.
 
+## Form keyboard dismissal
+
+- Opt edited forms into `.scrollDismissesKeyboard(.interactively)` and `.outboundDismissKeyboardOnOutsideTap` together; clear every focus binding owned by that form in the callback.
+- The outside-tap observer keeps native text-field, multiline-input and control touches intact and recognizes alongside scrolling/buttons. Apply it to the form's bounds, without a tap overlay that intercepts inputs or suggestions. Verify field taps, outside taps, swipe dismissal and nearby actions on each affected entry path.
+- The scheduled activity composer uses this convention for Plan an activity and Edit activity. Other forms adopt it when their behavior is changed; this is not an app-wide retrofit. Keyboard dismissal does not introduce analytics events; existing input submission and route-selection events remain authoritative.
+
 ## UI review checklist
 
 Use these as a risk-based selection aid under `docs/ux-qa.md`, not an exhaustive matrix for every small edit. Include selected results and material unperformed checks in the completion report. Every UI change still gets independent review and the automated design check.
