@@ -787,7 +787,7 @@ extension ActivityFlowCoordinator {
             draft.cancel()
         }
         self.trackFeatureExposure("routes")
-        let draft = CommunityRouteSelectionDraft(initialSelection: setup.plannedIntent?.preparedRoute, presenter: routePlannerPresenter)
+        let draft = CommunityRouteSelectionDraft(initialSelection: setup.plannedIntent?.preparedRoute, presenter: routePlannerPresenter, usesLaunchPreferences: !owner.hasEventRouteScope)
         setup.routeSelectionDraft = draft
         draft.openRouteSelection(activity: setup.plannedIntent?.resolvedActivityType ?? .running,
                           distanceM: setup.currentActivityGoal.targetDistanceMeters,
@@ -879,8 +879,9 @@ extension ActivityFlowCoordinator {
         return formatter.string(from: Measurement(value: max(usesSmallUnit ? 1 : 0.01, distance.value), unit: distance.unit))
     }
 
-    func applyRoute(_ route: PreparedRoute?) {
-        guard ActivityLaunchPreferenceStore.selectRoute(route) else {
+    func applyRoute(_ route: PreparedRoute?, persistsSelection: Bool = true, userInitiated: Bool = true) {
+        if userInitiated { owner.groupRouteWasEdited() }
+        guard !persistsSelection || owner.hasEventRouteScope || ActivityLaunchPreferenceStore.selectRoute(route) else {
             showSetupToast(String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again.")); return
         }
 #if DEBUG
@@ -947,7 +948,8 @@ extension ActivityFlowCoordinator {
     func updateRouteDirection(_ direction: RouteDirection, for route: PreparedRoute) {
         guard direction != route.direction else { return }
         let directedRoute = route.withDirection(direction)
-        guard ActivityLaunchPreferenceStore.selectRoute(directedRoute) else {
+        owner.groupRouteWasEdited()
+        guard owner.hasEventRouteScope || ActivityLaunchPreferenceStore.selectRoute(directedRoute) else {
             showSetupToast(String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again.")); return
         }
         let currentIntent = self.setup.plannedIntent ?? .freestyleRun

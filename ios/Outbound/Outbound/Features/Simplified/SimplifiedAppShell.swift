@@ -1493,6 +1493,7 @@ private struct SimplifiedTodayView: View {
                 inProgressActivityCard
             }
         }
+        .task(id: activityEventToday?.id) { activityFlowStore.reconcileGroupRouteEligibility() }
     }
 
     private var todayPeerCardsBottomPadding: CGFloat {
@@ -1548,11 +1549,33 @@ private struct SimplifiedTodayView: View {
                     }
                     .font(.subheadline)
                 }
+                if activityFlowStore.selectedEvent?.id == event.id {
+                    if activityFlowStore.isLoadingGroupRoute {
+                        ProgressView(String(localized: "today.group.route.loading", defaultValue: "Loading group route", table: "TodayGroupRoute"))
+                            .font(.caption).accessibilityIdentifier("today.group.route.loading")
+                    } else if activityFlowStore.groupRouteSelection.failed {
+                        Button { activityFlowStore.retryGroupRoute() } label: {
+                            Text(String(localized: "today.group.route.retry", defaultValue: "Retry group route", table: "TodayGroupRoute")).outboundTapTarget()
+                        }
+                        .buttonStyle(OutboundButtonStyle(.secondary))
+                        .accessibilityIdentifier("today.group.route.retry")
+                    } else if activityFlowStore.offersGroupRoute {
+                        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                            if let route = activityFlowStore.groupRouteSelection.groupRoute { Text(route.name).font(.caption).foregroundStyle(.secondary) }
+                            Button { activityFlowStore.useGroupRoute() } label: {
+                                Text(String(localized: "today.group.route.use", defaultValue: "Use group route", table: "TodayGroupRoute")).outboundTapTarget()
+                            }
+                            .buttonStyle(OutboundButtonStyle(.secondary))
+                            .accessibilityIdentifier("today.group.route.use")
+                        }
+                    }
+                }
             }
         }
         .task(id: "\(event.id):\(event.currentUserGoing == true):\(activityFlowStore.selectedEvent?.id ?? ""):\(isSelected):\(liveGroupStore.isJoining):\(liveGroupStore.activeSession?.id ?? ""):\(liveGroupStore.isSharing)") {
             guard isSelected else { return }
             activityFlowStore.applyParticipationDefault(event)
+            activityFlowStore.ensureGroupRoute(for: event)
             guard !hasDifferentActiveLiveMap(for: event), !liveGroupStore.isJoining,
                   activityFlowStore.consumeLocationSharingDefault(event) else { return }
             if !isSharingLiveMap(for: event) { toggleTodayActivityLiveMapSharing(for: event) }

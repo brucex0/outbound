@@ -298,6 +298,7 @@ private struct ActivityLaunchRoutePill: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(name), \(distance)")
+        .accessibilityIdentifier("activity.route.summary")
         .popover(isPresented: $showsDetails) {
             details(
                 { dismissal.dismiss { showsDetails = false; onChange() } },

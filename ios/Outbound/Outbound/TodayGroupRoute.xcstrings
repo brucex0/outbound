@@ -1,0 +1,46 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "today.group.route.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group route couldn\u2019t be loaded. Your route is unchanged."
+          }
+        }
+      }
+    },
+    "today.group.route.loading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading group route"
+          }
+        }
+      }
+    },
+    "today.group.route.retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry group route"
+          }
+        }
+      }
+    },
+    "today.group.route.use": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use group route"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

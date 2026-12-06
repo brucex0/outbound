@@ -37,6 +37,9 @@ final class ActivityFlowStore: ObservableObject {
         actionRailHints.recordRunStarted(accountID: AuthStore.currentUserId)
         objectWillChange.send()
     }
+    private(set) var groupRouteSelection = TodayGroupRouteSelection()
+    private var groupRouteDeadlineTask: Task<Void, Never>?
+    private var groupRouteTask: Task<Void, Never>?
     private var coordinatorObservation: AnyCancellable?
     private var pendingImmediateStartID: UUID?
     private var launchAccountContext = ActivityAccountBoundary.current
@@ -59,6 +62,7 @@ final class ActivityFlowStore: ObservableObject {
         let context = ActivityAccountBoundary.current
         guard launchAccountContext != context, !hasUnfinishedSession else { return }
         launchAccountContext = context
+        groupRouteTask?.cancel(); groupRouteTask = nil; groupRouteDeadlineTask?.cancel(); groupRouteDeadlineTask = nil; groupRouteSelection.reset()
         clearLaunch()
         coordinator?.invalidateIdleSetupForAccountChange()
 #if DEBUG
@@ -206,7 +210,10 @@ final class ActivityFlowStore: ObservableObject {
     }
     func clearEventSelection(for eventID: String) {
         objectWillChange.send()
-        if selectedEvent?.id == eventID { UserDefaults.standard.removeObject(forKey: selectionKey) }
+        if selectedEvent?.id == eventID {
+            restoreSoloRoute()
+            UserDefaults.standard.removeObject(forKey: selectionKey)
+        }
         UserDefaults.standard.set(false, forKey: joinChoiceKey(eventID))
         if let coordinator, coordinator.recorder.state == .idle,
            var intent = coordinator.setup.plannedIntent, intent.activityEvent?.id == eventID {
@@ -224,7 +231,10 @@ final class ActivityFlowStore: ObservableObject {
         var completed = Set(UserDefaults.standard.stringArray(forKey: completedKey) ?? [])
         completed.insert(id)
         UserDefaults.standard.set(Array(completed), forKey: completedKey)
-        if selectedEvent?.id == id { UserDefaults.standard.removeObject(forKey: selectionKey) }
+        if selectedEvent?.id == id {
+            restoreSoloRoute()
+            UserDefaults.standard.removeObject(forKey: selectionKey)
+        }
     }
     private func joinChoiceKey(_ id: String) -> String { "\(selectionKey).join_choice.\(id)" }
     private func shareDefaultKey(_ id: String) -> String { "\(selectionKey).share_default_applied.\(id)" }
@@ -254,12 +264,14 @@ final class ActivityFlowStore: ObservableObject {
         let context = ActivityEventLaunchContext(id: event.id, title: event.title,
             role: event.currentUserRole ?? "participant", attendanceMode: event.currentUserAttendanceMode, organizerName: event.creator.displayName)
         if joined {
+            if groupRouteSelection.eventID != nil, groupRouteSelection.eventID != event.id { restoreSoloRoute() }
             do { UserDefaults.standard.set(try JSONEncoder().encode(context), forKey: selectionKey) }
             catch {
                 ActivityDiagnosticLog.error(.persistence, "Group recording selection encode failed error=\(ActivityDiagnosticLog.errorCategory(error))")
                 return
             }
         } else {
+            restoreSoloRoute()
             UserDefaults.standard.removeObject(forKey: selectionKey)
             if coordinator?.dependencies.liveGroupStore.activeSession?.activityEventId == event.id {
                 coordinator?.dependencies.liveGroupStore.leave()
@@ -271,9 +283,107 @@ final class ActivityFlowStore: ObservableObject {
             intent.activityEvent = joined && event.kind == "adhoc" ? context : nil
             coordinator?.setup.plannedIntent = intent
         }
+        if joined { ensureGroupRoute(for: event) }
         coordinator?.track(.init(.groupActivityRecordingSelectionChanged, properties: [
             .selectionType: .string(joined ? "joined" : "solo"), .entrySource: .string(entrySource)
         ]))
+    }
+
+    var hasEventRouteScope: Bool { groupRouteSelection.eventID != nil }
+    var isLoadingGroupRoute: Bool { groupRouteSelection.isLoading }
+    var blocksTodayStartForGroupRoute: Bool {
+        guard let coordinator, let selected = selectedEventForStart(in: coordinator.dependencies.socialStore.state.upcomingRuns),
+              coordinator.dependencies.socialStore.state.upcomingRuns.contains(where: { $0.id == selected.id && $0.kind != "adhoc" && $0.group != nil && ($0.activityType == nil || $0.activityType == "running") }) else { return false }
+        if groupRouteSelection.eventID == selected.id { return groupRouteSelection.awaitsAutomaticSelection }
+        return route == nil && currentIntent?.routeName == nil
+    }
+    var offersGroupRoute: Bool { groupRouteSelection.offersGroupRoute(currentRoute: route) }
+
+    func ensureGroupRoute(for event: ActivityEventDTO) {
+        guard !hasUnfinishedSession, selectedEvent?.id == event.id, event.kind != "adhoc",
+              event.group != nil, event.activityType == nil || event.activityType == "running",
+              coordinator != nil, groupRouteSelection.eventID != event.id else { return }
+        if groupRouteSelection.eventID != nil { restoreSoloRoute() }
+        let request = groupRouteSelection.begin(eventID: event.id, currentRoute: route, routeName: currentIntent?.routeName)
+        fetchGroupRoute(eventID: event.id, request: request)
+    }
+    func retryGroupRoute() {
+        guard !hasUnfinishedSession, let eventID = groupRouteSelection.eventID, selectedEvent?.id == eventID else { return }
+        let request = groupRouteSelection.retry()
+        fetchGroupRoute(eventID: eventID, request: request)
+    }
+    private func fetchGroupRoute(eventID: String, request: UUID) {
+        groupRouteTask?.cancel(); groupRouteDeadlineTask?.cancel()
+        objectWillChange.send()
+        let account = ActivityAccountBoundary.current
+        groupRouteTask = Task { [weak self] in
+            guard let self, let coordinator else { return }
+            let detail = await coordinator.dependencies.socialStore.activityEventDetail(id: eventID)
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current,
+                  selectedEvent?.id == eventID, groupRouteSelection.requestID == request else { return }
+            groupRouteDeadlineTask?.cancel(); groupRouteDeadlineTask = nil
+            objectWillChange.send()
+            guard let detail else {
+                groupRouteSelection.fail(request: request)
+                coordinator.showSetupToast(String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute"))
+                return
+            }
+            let selected = groupRouteSelection.receive(detail.route, request: request, currentRoute: route)
+            let appliesAutomatically = selected != nil && !hasUnfinishedSession
+            if let selected, appliesAutomatically { coordinator.applyRoute(selected.preservingWorkoutContext(), persistsSelection: false, userInitiated: false) }
+            if groupRouteSelection.groupRoute != nil { coordinator.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("today_group_route"), .selectionType: .string(appliesAutomatically ? "automatic" : "available")])) }
+        }
+        groupRouteDeadlineTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard let self, account == ActivityAccountBoundary.current, selectedEvent?.id == eventID,
+                  groupRouteSelection.requestID == request, groupRouteSelection.isLoading else { return }
+            objectWillChange.send()
+            groupRouteSelection.fail(request: request)
+            groupRouteTask?.cancel(); groupRouteTask = nil
+            ActivityDiagnosticLog.error(.sync, "today_group_route_load_failed category=deadline")
+            coordinator?.showSetupToast(String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute"))
+        }
+    }
+    func useGroupRoute() {
+        guard !hasUnfinishedSession, selectedEvent?.id == groupRouteSelection.eventID,
+              let route = groupRouteSelection.groupRoute else { return }
+        coordinator?.applyRoute(route.preservingWorkoutContext(), persistsSelection: false)
+        coordinator?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("today_group_route"), .selectionType: .string("explicit")]))
+        objectWillChange.send()
+    }
+    func reconcileGroupRouteEligibility() {
+        guard !hasUnfinishedSession, let id = groupRouteSelection.eventID,
+              let coordinator else { return }
+        if selectedEventForStart(in: coordinator.dependencies.socialStore.state.upcomingRuns)?.id != id {
+            clearEventSelection(for: id)
+        }
+    }
+    func releaseGroupRouteScopeForExternalLaunch() {
+        groupRouteTask?.cancel(); groupRouteTask = nil
+        groupRouteDeadlineTask?.cancel(); groupRouteDeadlineTask = nil
+        groupRouteSelection.reset()
+    }
+    func groupRouteRecordingStarted() {
+        groupRouteTask?.cancel(); groupRouteTask = nil
+        groupRouteDeadlineTask?.cancel(); groupRouteDeadlineTask = nil
+        groupRouteSelection.cancelPending()
+    }
+    func groupRouteWasEdited() { groupRouteSelection.userChangedRoute() }
+    private func restoreSoloRoute() {
+        guard groupRouteSelection.eventID != nil else { return }
+        groupRouteTask?.cancel(); groupRouteTask = nil
+        groupRouteDeadlineTask?.cancel(); groupRouteDeadlineTask = nil
+        let previous = groupRouteSelection.previousRoute
+        let previousName = groupRouteSelection.previousRouteName
+        groupRouteSelection.reset()
+        let unchanged = previous == route && previousName == currentIntent?.routeName
+        guard !unchanged else { return }
+        // Apply through the existing route adapter, preserving current workout edits.
+        coordinator?.applyRoute(previous, persistsSelection: false, userInitiated: false)
+        if previous == nil, let previousName, let intent = coordinator?.setup.plannedIntent {
+            coordinator?.setup.plannedIntent = intent.replacingRouteSelection(route: nil, name: previousName)
+        }
+        coordinator?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("today_group_route"), .selectionType: .string("restored")]))
     }
 
     func resolve(initialIntent: SessionIntent?, dependencies: ActivityFlowDependencies, preferences: ActivityFlowPreferences, host: ActivityFlowHost, reduceMotion: Bool, analyticsManager: AnalyticsManager?) -> ActivityFlowCoordinator {
@@ -378,6 +488,7 @@ final class ActivityFlowCoordinator: ObservableObject {
 
     var canStartRecording: Bool {
         (sessionController.phase == .setup || sessionController.phase == .preflighting)
+            && !(host.isEmbeddedInToday && owner.blocksTodayStartForGroupRoute)
             && recorder.state == .idle && review.pendingActivity == nil
             && review.postSaveCelebrationActivity == nil && review.postSaveStretchContext == nil
     }
@@ -400,6 +511,9 @@ final class ActivityFlowCoordinator: ObservableObject {
 
     func receiveLaunch(id: UUID, intent: SessionIntent?, startImmediately: Bool, activateImmediately: Bool = true) {
         guard lastLaunchID != id else { return }
+        if !host.isEmbeddedInToday { owner.releaseGroupRouteScopeForExternalLaunch() }
+        let scopedRouteIntent = owner.hasEventRouteScope ? setup.plannedIntent : nil
+        let retainsRouteScope = owner.hasEventRouteScope
         let isFirstLaunch = lastLaunchID == nil
 #if DEBUG
         StartupUIStabilityDiagnostics.emit("ui_stability component=activity_flow event=launch_received first=\(isFirstLaunch) unfinished=\(hasUnfinishedSession)")
@@ -449,6 +563,12 @@ final class ActivityFlowCoordinator: ObservableObject {
             .entrySource: .string(entrySource), .result: .string("prepared")
         ]))
         prepareSetupSurface()
+        if retainsRouteScope {
+            applyRoute(scopedRouteIntent?.preparedRoute, persistsSelection: false, userInitiated: false)
+            if let intent = setup.plannedIntent {
+                setup.plannedIntent = intent.replacingRouteSelection(route: scopedRouteIntent?.preparedRoute, name: scopedRouteIntent?.routeName)
+            }
+        }
         if startImmediately && activateImmediately { ensureLocationReadyThenStart() }
     }
 
@@ -534,6 +654,9 @@ final class ActivityFlowCoordinator: ObservableObject {
         setup.selectedGoalMode = initialIntent == nil ? .freestyle : .planned
         setup.selectedWorkoutChoice = initialIntent == nil ? .sport(.run) : .planned
         setup.selectedRouteDistanceMeters = initialIntent?.preparedRoute.map(Self.calculatePreparedRouteDistance)
+#if DEBUG && targetEnvironment(simulator)
+        configureTodayGroupRouteFixtureIfRequested()
+#endif
         observeSetup()
         observe(live)
         observe(review)

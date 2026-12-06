@@ -1363,7 +1363,7 @@ final class TogetherStore: ObservableObject {
     func activityEventDetail(id: String) async -> ActivityEventDetailDTO? {
         guard isUITestSeedData || activeUserID != nil else { return nil }
         let generation = authGeneration
-        if isUITestSeedData {
+        if isUITestSeedData && !ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupRouteUITest") {
             guard let run = state.upcomingRuns.first(where: { $0.id == id }) else { return nil }
             return Self.uiTestRunDetail(run: run, isGoing: false)
         }
@@ -1373,10 +1373,9 @@ final class TogetherStore: ObservableObject {
             errorMessage = nil
             return detail
         } catch {
-            guard generation == authGeneration else { return nil }
-            if !(error is CancellationError) {
-                Self.logger.error("Activity detail fetch failed (\(Self.networkErrorCode(error), privacy: .public))")
-            }
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { return nil }
+            Self.logger.error("Activity detail fetch failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
             return nil
         }

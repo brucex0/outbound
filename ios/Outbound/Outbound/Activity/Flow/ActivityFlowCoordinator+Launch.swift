@@ -231,6 +231,7 @@ extension ActivityFlowCoordinator {
     }
 
     func beginStartRecording() {
+        owner.reconcileGroupRouteEligibility()
         guard !self.rejectBlockedPlannedStartIfNeeded() else { return }
         guard self.canStartRecording, !self.isCountingDown, !self.isStartingActivity else { return }
         self.guide.setSpeechEnabled(self.voiceGuideSpeechEnabled)
@@ -440,13 +441,25 @@ extension ActivityFlowCoordinator {
     }
 #endif
 
+#if targetEnvironment(simulator)
+    func configureTodayGroupRouteFixtureIfRequested() {
+        guard ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupRouteUITest") else { return }
+        setup.isIndoorSession = true
+        if ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupRouteOwnRoute") {
+            applyRoute(PreparedRoute(id: "fixture-own-route", name: "My fixture route", points: [.init(latitude: 47.6, longitude: -122.3), .init(latitude: 47.61, longitude: -122.3)], source: .imported, activityType: .running, direction: .reverse, preservesWorkoutContext: true))
+        }
+    }
+#endif
+
     func configureRequestedGroupRecoveryTestIfNeeded() {
         guard self.host.isVisible, self.recorder.state == .idle, !self.didConfigureRequestedGroupRecoveryTest,
               ProcessInfo.processInfo.arguments.contains("-OutboundGroupRecoveryUITestSetup")
                 || ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupJoinUITest") else { return }
         self.didConfigureRequestedGroupRecoveryTest = true
         self.setup.isIndoorSession = true
-        if ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupJoinUITest") { return }
+        if ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupJoinUITest") {
+            return
+        }
 #if targetEnvironment(simulator)
         if self.singleFixGroupRecoveryUITestRequested {
             self.setup.isIndoorSession = false
@@ -645,6 +658,7 @@ extension ActivityFlowCoordinator {
             aiCoach: self.isAICoachEnabled
         )
         self.sessionController.beginRecording()
+        owner.groupRouteRecordingStarted()
         if (self.activeIntent?.resolvedActivityType ?? .running) == .running {
             self.owner.recordActionRailRunStarted()
         }

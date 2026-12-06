@@ -8,13 +8,20 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "GroupRecoveryFixture")
     private let lock = NSLock()
+    private let includesRoute: Bool
+    private var failsRoute: Bool
+    private var routeDelay: Double
     private var paths: [String] = []
 
-    init() throws {
+    init(includesRoute: Bool = false, failsRoute: Bool = false, routeDelay: Double = 0) throws {
+        self.includesRoute = includesRoute; self.failsRoute = failsRoute; self.routeDelay = routeDelay
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
         listener = try NWListener(using: parameters)
     }
+
+    func setRouteFailure(_ fails: Bool) { lock.lock(); defer { lock.unlock() }; failsRoute = fails }
+    func setRouteDelay(_ delay: Double) { lock.lock(); defer { lock.unlock() }; routeDelay = delay }
 
     func start() throws -> String {
         let ready = XCTestExpectation(description: "Loopback fixture is ready")
@@ -62,7 +69,10 @@ final class GroupRecoveryFixture: @unchecked Sendable {
             if path == "/social/invitations/token/ui-review-token" {
                 payload = ["kind": "adhoc"]; status = 200
             } else if path == "/social/activity-events/ui-recovery-event" {
-                payload = Self.event(); status = 200
+                self.lock.lock(); let fail = self.failsRoute; self.lock.unlock()
+                var event = Self.event()
+                if self.includesRoute { event["route"] = Self.route }
+                payload = fail ? ["error": "synthetic_route_failure"] : event; status = fail ? 503 : 200
             } else if path.hasPrefix("/live/group-runs/") {
                 payload = Self.group(); status = 200
             } else {
@@ -71,7 +81,10 @@ final class GroupRecoveryFixture: @unchecked Sendable {
             let body = try! JSONSerialization.data(withJSONObject: payload)
             var response = Data("HTTP/1.1 \(status) \(status == 200 ? "OK" : "Not Found")\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
             response.append(body)
-            connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+            self.lock.lock(); let delay = path == "/social/activity-events/ui-recovery-event" ? self.routeDelay : 0; self.lock.unlock()
+            self.queue.asyncAfter(deadline: .now() + delay) {
+                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+            }
         }
     }
 
@@ -102,5 +115,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
          "currentUserGoing": true, "compatibility": NSNull(), "status": "active", "canParticipate": true,
          "participants": people.map { ["person": $0, "status": "going", "outcome": NSNull(), "startedAt": timestamp(-30)] }]
     }
+    private static let route: [String: Any] = ["id": "fixture-group-route", "name": "Group fixture route", "source": "imported", "activityType": "running", "direction": "reverse", "preservesWorkoutContext": true,
+        "points": [["latitude": 47.6, "longitude": -122.3], ["latitude": 47.61, "longitude": -122.31]]]
     private enum FixtureError: Error { case failedToStart }
 }

@@ -1,6 +1,9 @@
 import XCTest
 
 final class GroupRecoveryUITests: XCTestCase {
+    private let routeDismissedTips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+        .flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
+
     @MainActor
     func testColdRunInvitationPresentsConsentWithoutReviewPillAndDismissesOnce() throws {
         continueAfterFailure = false
@@ -108,7 +111,7 @@ final class GroupRecoveryUITests: XCTestCase {
         let baseURL = try fixture.start()
         defer { fixture.stop() }
         let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", baseURL,
-            "-preferred_session_page_v1", "map"])
+            "-preferred_session_page_v1", "map"] + routeDismissedTips)
         app.terminate()
         app.launchArguments.append("-OutboundGroupRecoveryUITestSetup")
         app.launch()
@@ -241,6 +244,102 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertFalse(app.buttons["today.group.join"].exists)
         XCTAssertFalse(app.switches["today.group.shareLocation"].exists)
+    }
+
+    @MainActor
+    func testTodayGroupRouteAutoSelectAndUnjoinDuringFetch() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(includesRoute: true, routeDelay: 1.5)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundTodayGroupJoinUITest", "-OutboundTodayGroupRouteUITest"] + routeDismissedTips)
+        dismissFixturePermissionAlerts(app)
+        let join = app.buttons["today.group.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 15), app.debugDescription)
+        let summary = app.buttons["activity.route.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(summary.label.contains("Group fixture route"))
+        XCTAssertFalse(app.buttons["today.group.route.use"].exists)
+        captureGroupRoute(app, "Today automatically selected group route")
+        tapStableElement(join, in: app)
+        XCTAssertEqual(join.value as? String, "0", "The Join action must commit before asserting restoration")
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
+        fixture.setRouteDelay(2)
+        join.tap()
+        XCTAssertTrue(app.progressIndicators["today.group.route.loading"].waitForExistence(timeout: 5))
+        join.tap()
+        let lateRoute = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in summary.exists }, object: nil)
+        lateRoute.isInverted = true
+        XCTAssertEqual(XCTWaiter.wait(for: [lateRoute], timeout: 2.5), .completed)
+        XCTAssertEqual(join.value as? String, "0")
+        captureGroupRoute(app, "Unjoined restores route-free Today after delayed response")
+    }
+
+    @MainActor
+    func testTodayGroupRouteExplicitChoiceRestoreAndRetry() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(includesRoute: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundTodayGroupJoinUITest", "-OutboundTodayGroupRouteUITest", "-OutboundTodayGroupRouteOwnRoute"] + routeDismissedTips)
+        dismissFixturePermissionAlerts(app)
+        let join = app.buttons["today.group.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 15))
+        let use = app.buttons["today.group.route.use"]
+        XCTAssertTrue(use.waitForExistence(timeout: 15), app.debugDescription)
+        let summary = app.buttons["activity.route.summary"]
+        XCTAssertTrue(summary.label.contains("My fixture route"))
+        captureGroupRoute(app, "Today keeps own route and offers group route")
+        use.tap()
+        XCTAssertTrue(summary.label.contains("Group fixture route"))
+        XCTAssertFalse(use.exists)
+        join.tap()
+        XCTAssertTrue(summary.label.contains("My fixture route"))
+        fixture.setRouteFailure(true)
+        join.tap()
+        let retry = app.buttons["today.group.route.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(summary.label.contains("My fixture route"))
+        captureGroupRoute(app, "Route fetch failure keeps own selection and offers retry")
+        fixture.setRouteFailure(false)
+        retry.tap()
+        XCTAssertTrue(use.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.contains("My fixture route"))
+        use.tap()
+        XCTAssertTrue(summary.label.contains("Group fixture route"))
+        join.tap()
+        XCTAssertTrue(summary.label.contains("My fixture route"))
+    }
+
+    @MainActor
+    func testTodayGroupRouteCountdownCancelRetainsRetry() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(includesRoute: true, routeDelay: 8)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundTodayGroupJoinUITest", "-OutboundTodayGroupRouteUITest", "-OutboundTodayGroupRouteOwnRoute"] + routeDismissedTips)
+        dismissFixturePermissionAlerts(app)
+        XCTAssertTrue(app.buttons["today.group.join"].waitForExistence(timeout: 15))
+        selectLaunchSport("run", in: app)
+        let retry = app.buttons["today.group.route.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 8), "A bounded timeout must preserve a visible retry")
+        retry.tap()
+        XCTAssertTrue(app.progressIndicators["today.group.route.loading"].waitForExistence(timeout: 5))
+        let start = app.buttons["tab.start"]
+        XCTAssertTrue(start.isEnabled, "An existing route never waits for the optional group alternative")
+        start.tap()
+        let cancel = app.buttons["Cancel activity start"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 8), "Countdown cancellation must retain retry after the pending read times out")
+        XCTAssertTrue(app.buttons["activity.route.summary"].label.contains("My fixture route"))
+        captureGroupRoute(app, "Cancelled countdown retains own route and retry")
+        fixture.setRouteDelay(0)
+        retry.tap()
+        XCTAssertTrue(app.buttons["today.group.route.use"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func captureGroupRoute(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
     @MainActor
