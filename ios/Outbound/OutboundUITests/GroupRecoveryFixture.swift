@@ -9,11 +9,13 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private let queue = DispatchQueue(label: "GroupRecoveryFixture")
     private let lock = NSLock()
     private let includesRoute: Bool
+    private let adhocLobby: Bool
     private var failsRoute: Bool
     private var routeDelay: Double
     private var paths: [String] = []
 
-    init(includesRoute: Bool = false, failsRoute: Bool = false, routeDelay: Double = 0) throws {
+    init(includesRoute: Bool = false, failsRoute: Bool = false, routeDelay: Double = 0, adhocLobby: Bool = false) throws {
+        self.adhocLobby = adhocLobby
         self.includesRoute = includesRoute; self.failsRoute = failsRoute; self.routeDelay = routeDelay
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
@@ -68,9 +70,13 @@ final class GroupRecoveryFixture: @unchecked Sendable {
             let status: Int
             if path == "/social/invitations/token/ui-review-token" {
                 payload = ["kind": "adhoc"]; status = 200
+            } else if self.adhocLobby && path == "/social/activity-events/adhoc" {
+                payload = self.event(); status = 200
+            } else if self.adhocLobby && path == "/social/activity-events/ui-recovery-event/invitations" {
+                payload = ["id": "ui-lobby-invite", "token": "ui-local-lobby", "status": "pending"]; status = 200
             } else if path == "/social/activity-events/ui-recovery-event" {
                 self.lock.lock(); let fail = self.failsRoute; self.lock.unlock()
-                var event = Self.event()
+                var event = self.event()
                 if self.includesRoute { event["route"] = Self.route }
                 payload = fail ? ["error": "synthetic_route_failure"] : event; status = fail ? 503 : 200
             } else if path.hasPrefix("/live/group-runs/") {
@@ -86,6 +92,16 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
             }
         }
+    }
+
+    private func event() -> [String: Any] {
+        var event = Self.event()
+        if adhocLobby {
+            event["kind"] = "adhoc"
+            event["createdForAdhocRequest"] = false
+            event["capabilities"] = ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": true]
+        }
+        return event
     }
 
     private static let names = ["Fixture Runner", "Alice Chen", "Alice Lee", "Maya Rivera", "Jordan Park", "Alex Li", "Rina Test"]

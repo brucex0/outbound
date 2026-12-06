@@ -560,9 +560,13 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
-    func testTodayRunningTogetherChipReopensExistingLocalLobby() {
-        for appearance in ["light", "dark"] {
+    func testTodayRunningTogetherChipReopensExistingLocalLobby() throws {
+        let fixture = try GroupRecoveryFixture(adhocLobby: true)
+        let baseURL = try fixture.start()
+        defer { fixture.stop() }
+        for (index, appearance) in ["light", "dark"].enumerated() {
             let app = launchControls(extraArguments: [
+                "-OutboundAPIBaseURL", baseURL,
                 "-outbound_theme_v1", "electricLime",
                 "-appearance_mode_v1", appearance,
             ])
@@ -572,10 +576,8 @@ final class LaunchControlUITests: XCTestCase {
             app.buttons["today.action_rail.group"].tap()
             let lobby = app.navigationBars["Run together now"]
             XCTAssertTrue(lobby.waitForExistence(timeout: 5))
-            let localGroup = app.buttons["Start test group"]
-            XCTAssertTrue(localGroup.waitForExistence(timeout: 5))
-            localGroup.tap()
-            XCTAssertTrue(app.staticTexts["Test group run"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Recovery group run"].waitForExistence(timeout: 10))
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index + 1)
             lobby.buttons["Done"].tap()
             let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Running together ·")).firstMatch
             XCTAssertTrue(chip.waitForExistence(timeout: 5))
@@ -583,7 +585,8 @@ final class LaunchControlUITests: XCTestCase {
             capture(app, "Today opaque Running together pill Electric Lime \(appearance)")
             chip.tap()
             XCTAssertTrue(lobby.waitForExistence(timeout: 5))
-            XCTAssertTrue(app.staticTexts["Test group run"].exists, "The pill reopens the existing local lobby")
+            XCTAssertTrue(app.staticTexts["Recovery group run"].exists, "The pill reopens the existing local lobby")
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index + 1, "Reopening retains the existing room")
             lobby.buttons["Done"].tap()
             app.terminate()
         }
