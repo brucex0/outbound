@@ -84,11 +84,6 @@ extension ActivityFlowView {
             if !visible { didOpenSportSelectorThisVisit = false }
         }
         .background(.ultraThickMaterial)
-        .background {
-            GeometryReader { geometry in
-                Color.clear.preference(key: ActivityLaunchDockHeightPreferenceKey.self, value: geometry.size.height)
-            }
-        }
     }
 
     func centeredLaunchRow(width: CGFloat) -> some View {

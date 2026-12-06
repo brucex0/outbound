@@ -64,22 +64,52 @@ final class LaunchControlUITests: XCTestCase {
         let app = launchSportTipFixture(largeText: true)
         let tip = app.descendants(matching: .any)["activity.sport.tip"].firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 10), app.debugDescription)
-        let goal = app.buttons["activity.goal.edit"]
-        let selector = app.buttons["activity.launch.workouts"]
-        XCTAssertLessThanOrEqual(goal.frame.maxY, tip.frame.minY, "Tip reserves space below goal")
-        XCTAssertLessThanOrEqual(tip.frame.maxY, selector.frame.minY, "Tip remains above selector")
-        XCTAssertGreaterThanOrEqual(tip.frame.minX, 0)
-        XCTAssertLessThanOrEqual(tip.frame.maxX, app.frame.maxX)
-        XCTAssertTrue(app.buttons["tab.start"].isEnabled)
-        capture(app, "Sport tip at largest accessibility text on narrow iPhone")
+        verifySportTipOverlayGeometry(in: app, aboveGoal: true)
     }
 
-    @MainActor private func launchSportTipFixture(largeText: Bool = false) -> XCUIApplication {
+    @MainActor
+    func testSportTipOverlayPreservesTodayGeometry() {
+        let app = launchSportTipFixture()
+        verifySportTipOverlayGeometry(in: app, aboveGoal: false)
+    }
+
+    @MainActor
+    func testSportTipOverlayPreservesDarkTodayGeometry() {
+        let app = launchSportTipFixture(dark: true)
+        verifySportTipOverlayGeometry(in: app, aboveGoal: false)
+    }
+
+    @MainActor private func verifySportTipOverlayGeometry(in app: XCUIApplication, aboveGoal: Bool) {
+        let tip = app.buttons.matching(identifier: "activity.sport.tip").firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 10), app.debugDescription)
+        let goal = app.buttons["activity.goal.edit"]
+        let selector = app.buttons["activity.launch.workouts"]
+        let start = app.buttons["tab.start"]
+        let map = app.maps.firstMatch
+        let beforeGoal = goal.frame, beforeSelector = selector.frame, beforeStart = start.frame
+        let beforeMap = map.exists ? map.frame : nil
+        if aboveGoal { XCTAssertLessThanOrEqual(tip.frame.maxY, goal.frame.minY, "Large-text overlay stays above floating goal") }
+        else { XCTAssertFalse(tip.frame.intersects(goal.frame), "Overlay must leave goal unobscured") }
+        XCTAssertLessThanOrEqual(tip.frame.maxY, selector.frame.minY)
+        XCTAssertGreaterThanOrEqual(tip.frame.minX, 0)
+        XCTAssertLessThanOrEqual(tip.frame.maxX, app.frame.maxX)
+        XCTAssertTrue(start.isEnabled)
+        capture(app, aboveGoal ? "Large text tip overlays map above unchanged goal" : "Sport tip overlays unchanged Today")
+        tapStableElement(tip, in: app)
+        XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(goal.frame, beforeGoal, "Tip dismissal cannot move goal")
+        XCTAssertEqual(selector.frame, beforeSelector, "Tip dismissal cannot move launch dock")
+        XCTAssertEqual(start.frame, beforeStart, "Tip dismissal cannot move Start")
+        if let beforeMap { XCTAssertEqual(map.frame, beforeMap, "Tip dismissal cannot resize map") }
+        capture(app, aboveGoal ? "Large text after tip dismissal with identical layout" : "Today after tip dismissal with identical layout")
+    }
+
+    @MainActor private func launchSportTipFixture(largeText: Bool = false, dark: Bool = false) -> XCUIApplication {
         let otherTips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
         let size = largeText ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"
         let date = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         let todayStamp = "\(date.year!)-\(date.month!)-\(date.day!)"
-        let app = launchFixtureApp(extraArguments: ["-UIPreferredContentSizeCategoryName", size] + otherTips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] } + [
+        let app = launchFixtureApp(extraArguments: ["-UIPreferredContentSizeCategoryName", size, "-appearance_mode_v1", dark ? "dark" : "light"] + otherTips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] } + [
             "-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES",
             "-OutboundUITestPlannerCacheAccount", "today-sport-tip-" + UUID().uuidString,
             "-tooltip.today_sport_selector.presentations.v3", "3",
