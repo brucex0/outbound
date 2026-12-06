@@ -107,6 +107,47 @@ enum OutboundTheme: String, CaseIterable, Codable, Identifiable {
     /// Opaque leading hero stop for solid surfaces paired with hero foreground.
     var heroLeadingColor: Color { heroColors[0] }
 
+    /// Today map summaries need compact-text contrast across every hero stop.
+    /// Keep the celebratory Gold gradient untouched; Lime also supports black ink.
+    var mapRouteForegroundColor: Color {
+        self == .victoryGold || self == .electricLime ? .black : .white
+    }
+
+    /// Route-only contrast layer; shared hero cards retain their original palette.
+    var mapRouteContrastScrim: Color {
+        Color(uiColor: UIColor { traits in
+            let opacity: (light: CGFloat, dark: CGFloat)
+            switch self {
+            case .victoryGold, .electricLime: opacity = (0, 0)
+            case .indigo: opacity = (0.03, 0.32)
+            case .ocean: opacity = (0.24, 0.40)
+            case .forest: opacity = (0.23, 0.41)
+            case .rose: opacity = (0.23, 0.35)
+            case .neonPulse: opacity = (0.17, 0.21)
+            case .aurora: opacity = (0.29, 0.22)
+            }
+            return UIColor.black.withAlphaComponent(traits.userInterfaceStyle == .dark ? opacity.dark : opacity.light)
+        })
+    }
+
+    /// A quieter, opaque companion to the hero route pill, never a map material.
+    var mapGoalColor: Color {
+        switch self {
+        case .victoryGold: heroLeadingColor
+        case .indigo: adaptive(0.91, 0.90, 0.98, dark: 0.22, 0.20, 0.32)
+        case .ocean: adaptive(0.86, 0.94, 0.98, dark: 0.12, 0.25, 0.32)
+        case .forest: adaptive(0.89, 0.95, 0.87, dark: 0.17, 0.27, 0.20)
+        case .rose: adaptive(0.99, 0.89, 0.92, dark: 0.32, 0.18, 0.23)
+        case .aurora: adaptive(0.93, 0.89, 0.98, dark: 0.27, 0.20, 0.32)
+        case .electricLime: adaptive(0.93, 0.97, 0.80, dark: 0.24, 0.29, 0.13)
+        case .neonPulse: adaptive(0.98, 0.88, 0.96, dark: 0.31, 0.16, 0.29)
+        }
+    }
+
+    var mapGoalForegroundColor: Color {
+        self == .victoryGold ? heroForegroundColor : .primary
+    }
+
     var glowColor: Color { secondaryColor.opacity(0.34) }
 
     var heroForegroundColor: Color {

@@ -271,6 +271,7 @@ private func compactLaunchUnits(_ value: String) -> String {
 }
 
 private struct ActivityLaunchRoutePill: View {
+    @Environment(\.outboundTheme) private var theme
     let name: String
     let distance: String
     let onChange: () -> Void
@@ -289,11 +290,18 @@ private struct ActivityLaunchRoutePill: View {
                     .layoutPriority(1)
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.black)
+            .foregroundStyle(theme.mapRouteForegroundColor)
             .padding(.horizontal, 12)
             .padding(.vertical, OutboundSpacing.compact)
             .frame(minHeight: 44)
-            .background(OutboundTheme.victoryGold.heroGradient, in: RoundedRectangle(cornerRadius: OutboundRadius.card, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: OutboundRadius.card, style: .continuous)
+                    .fill(theme.heroGradient)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: OutboundRadius.card, style: .continuous)
+                            .fill(theme.mapRouteContrastScrim)
+                    }
+            }
             .outboundTapTarget()
         }
         .buttonStyle(.plain)

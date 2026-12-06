@@ -14,11 +14,11 @@ extension ActivityFlowView {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(OutboundTheme.victoryGold.heroForegroundColor)
+                .foregroundStyle(theme.mapGoalForegroundColor)
                 .padding(.horizontal, 14)
                 .padding(.vertical, OutboundSpacing.compact)
                 .frame(minHeight: 44)
-                .background(OutboundTheme.victoryGold.heroLeadingColor, in: Capsule())
+                .background(theme.mapGoalColor, in: Capsule())
                 .overlay {
                     Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
                 }
@@ -35,19 +35,19 @@ extension ActivityFlowView {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(compactGoalTitle)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(OutboundTheme.victoryGold.heroForegroundColor)
+                            .foregroundStyle(theme.mapGoalForegroundColor)
                             .fixedSize(horizontal: false, vertical: true)
                         if !compactGoalSummary.isEmpty {
                             Text(compactGoalSummary)
                                 .font(.caption)
-                                .foregroundStyle(OutboundTheme.victoryGold.heroForegroundColor.opacity(0.8))
+                                .foregroundStyle(theme.mapGoalForegroundColor.opacity(0.8))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     if model.isSetupPauseAtGoalAvailable, model.autoStopAtGoalEnabled {
                         Image(systemName: "pause.circle.fill")
                             .font(.title2)
-                            .foregroundStyle(OutboundTheme.victoryGold.heroForegroundColor.opacity(0.8))
+                            .foregroundStyle(theme.mapGoalForegroundColor.opacity(0.8))
                             .accessibilityLabel(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"))
                             .accessibilityValue(String(localized: "common.on", defaultValue: "On"))
                     }
@@ -59,7 +59,7 @@ extension ActivityFlowView {
             .buttonStyle(.plain)
             .accessibilityIdentifier("activity.goal.edit")
             .accessibilityHint(String(localized: "record.goal.mode_picker_hint", defaultValue: "Choose a goal or workout mode"))
-            .background(OutboundTheme.victoryGold.heroLeadingColor, in: RoundedRectangle(cornerRadius: OutboundRadius.card, style: .continuous))
+            .background(theme.mapGoalColor, in: RoundedRectangle(cornerRadius: OutboundRadius.card, style: .continuous))
         }
     }
 

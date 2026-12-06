@@ -63,7 +63,8 @@ The selected theme is also injected through `EnvironmentValues.outboundTheme`. A
 - Shared filled actions use `OutboundPrimaryButton`; native product buttons use `OutboundButtonStyle` for explicit neutral or action surface/foreground pairs. See the contrast rules and audit coverage in [design-system.md](design-system.md).
 - Companion explanations use `AIExplanationView`.
 - Feature-specific themed elements should read `@Environment(\.outboundTheme)` and select the appropriate contract color.
-- iOS Today map route summaries explicitly use the Victory Gold hero gradient with black ink; goal summaries use its opaque leading pale-gold stop with dark hero foreground. This requested treatment stays gold independently of the selected theme; standalone route/goal surfaces retain their existing styling.
+- iOS Today map route summaries follow the selected `heroGradient`, with `mapRouteForegroundColor` and a route-only `mapRouteContrastScrim` for at least 4.5:1 compact-text contrast across all stops. Shared hero cards retain their original gradients. Victory Gold stays exact: no scrim and black route ink.
+- Today goal summaries use the quieter opaque `mapGoalColor` and paired `mapGoalForegroundColor`, preserving Gold’s adaptive pale leading stop and dark ink. Both Today pills react immediately to theme changes; standalone route/goal surfaces retain their existing styling.
 - Today weather text/symbol, Notification Center bell and vertical action-rail glyphs use `accentColor` over neutral surfaces/scrim. Their unread badge remains semantic red/white; photo thumbnails keep their original colors.
 - Semantic colors remain semantic. Do not theme destructive actions, warnings, map meaning, health states, or accessibility status colors.
 
