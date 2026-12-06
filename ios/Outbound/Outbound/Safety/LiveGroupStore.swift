@@ -344,9 +344,9 @@ final class LiveGroupStore: ObservableObject {
         snapshot: ActiveSessionSnapshot? = nil
     ) async {
         guard activeSession == nil, !isJoining, !isCreating else { return }
-#if DEBUG
-        // This group exists only on device, so never send its synthetic ID to the API.
+        // Never send the fixture ID to the API or restore it on a physical phone.
         if sessionID == "debug-test-group-run" {
+#if DEBUG && targetEnvironment(simulator)
             let center = snapshot?.location.map {
                 CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
             }
@@ -357,9 +357,9 @@ final class LiveGroupStore: ObservableObject {
                 distanceMeters: snapshot?.distanceMeters ?? 0
             )
             ActivityDiagnosticLog.notice(.recovery, "Local test group recovery completed")
+#endif
             return
         }
-#endif
         isJoining = true
         let revision = sharingRevision
         defer { isJoining = false }
@@ -422,7 +422,7 @@ final class LiveGroupStore: ObservableObject {
     func ingest(_ snapshot: ActiveSessionSnapshot) -> Bool {
         guard let session = activeSession, isSharing, snapshot.isActive else { return false }
         guard let location = snapshot.location else { return false }
-#if DEBUG
+#if DEBUG && targetEnvironment(simulator)
         if isDebugTestGroupRun {
             participants = Self.debugParticipants(
                 centeredAt: CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude),
@@ -713,7 +713,7 @@ final class LiveGroupStore: ObservableObject {
         }
     }
 
-#if DEBUG
+#if DEBUG && targetEnvironment(simulator)
     func startDebugTestGroupRun(
         intent: SessionIntent?,
         center: CLLocationCoordinate2D?,

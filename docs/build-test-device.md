@@ -342,7 +342,7 @@ Without the launch flag, the same simulator is available in a Debug build from t
 
 ### Debug Group Run Simulation
 
-In a Debug build, open activity setup > Group run > Start test group to add three local mock runners. Start a simulated run to move their pins alongside the local run location and try the runner strip, map focus, and stop controls. The fixture bypasses the live group API and is compiled out of Release builds.
+In a simulator Debug build, open activity setup > Group run > Start test group to add three local mock runners. Start a simulated run to move their pins alongside the local run location and try the runner strip, map focus, and stop controls. The fixture bypasses the live group API. It is available only in simulator Debug builds.
 
 For a scheduled Group activity, the same setup also shows **Simulate attendees**. It seeds three nearby runners and one remote runner about 15 km away, linked to the event so the scheduled-attendee management UI is exercised. Start a simulated run, then select the remote runner in the strip to check distant-location focus. This fixture is local-only and bypasses the event live-map API.
 

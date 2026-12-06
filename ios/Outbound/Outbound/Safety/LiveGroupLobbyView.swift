@@ -93,7 +93,7 @@ struct LiveGroupLobbyView: View {
                     }
                 }
             }
-#if DEBUG
+#if DEBUG && targetEnvironment(simulator)
             if !store.isSharing && inviteToReview == nil {
                 Button(eventID == nil
                     ? String(localized: "record.group.debug.start", defaultValue: "Start test group")

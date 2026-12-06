@@ -194,7 +194,7 @@ struct OutboundApp: App {
     @ViewBuilder
     private var standardRootView: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugCoach") {
+        if GroupCoachView.isFixtureLaunch {
             GroupCoachView(eventID: "coach-fixture", title: "Saturday group run")
         } else if DebugInlineVoiceFixture.isEnabled {
             DebugInlineVoiceFixture()

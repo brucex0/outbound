@@ -20,13 +20,15 @@ struct GroupCoachView: View {
         self.eventID = eventID; self.title = title; self.entrySource = entrySource
         self.voice = GroupCoachStore.shared.voice(for: eventID)
     }
-    private var isFixture: Bool {
+    static var isFixtureLaunch: Bool {
 #if DEBUG && targetEnvironment(simulator)
         ProcessInfo.processInfo.arguments.contains("-OutboundDebugCoach")
 #else
         false
 #endif
     }
+    private var isFixture: Bool { Self.isFixtureLaunch }
+
     var body: some View {
         NavigationStack {
           GeometryReader { geometry in
