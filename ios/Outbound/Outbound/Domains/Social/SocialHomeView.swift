@@ -3483,6 +3483,12 @@ struct SocialConnectionsView: View {
             }
 
         }
+        // The search field lives above the List, so automatic dismissal is not
+        // sufficient. Keep native dragging available even for a short list.
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .onTapGesture { isSearchFocused = false }
+        .accessibilityIdentifier("social.people.connections")
         .refreshable { await socialStore.refreshConnections() }
         .overlay {
             if socialStore.isConnectionsLoading && socialStore.connections.isEmpty {

@@ -132,6 +132,83 @@ final class OutboundUITests: XCTestCase {
     }
 
     @MainActor
+    func testPeopleSearchKeyboardDismissalPreservesDraftAndActions() throws {
+        let app = launchApp(extraArguments: ["-OutboundScreenshotScreen", "social"])
+        XCTAssertTrue(app.buttons["People"].waitForExistence(timeout: 5))
+        app.buttons["People"].tap()
+        let search = app.textFields["Search name or username"]
+        let list = app.descendants(matching: .any)["social.people.connections"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+
+        func capture(_ name: String) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        func inactiveListPoint(_ distance: CGFloat) -> XCUICoordinate {
+            // The inset List gutter is outside row actions and the autocomplete panel.
+            list.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 8, dy: distance))
+        }
+        func dismissTypingTutorialIfNeeded() {
+            // Fresh simulators may present the system QuickPath introduction
+            // over an otherwise accessible keyboard.
+            let tutorial = app.staticTexts["Speed up your typing by sliding your finger across the letters to compose a word."]
+            if tutorial.waitForExistence(timeout: 1) {
+                app.buttons["Continue"].tap()
+                XCTAssertTrue(tutorial.waitForNonExistence(timeout: 5))
+            }
+        }
+
+        search.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        dismissTypingTutorialIfNeeded()
+        capture("People empty search focused above connections list")
+        let availableHeight = keyboard.frame.minY - list.frame.minY
+        XCTAssertGreaterThan(availableHeight, 100)
+        inactiveListPoint(30).press(forDuration: 0.05, thenDragTo: inactiveListPoint(availableHeight - 20))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "Search name or username")
+        capture("People native downward swipe dismissed keyboard")
+
+        search.tap()
+        search.typeText("zzzzzz")
+        XCTAssertTrue(keyboard.exists, "Typing must retain focus")
+        XCTAssertTrue(app.staticTexts["No people found"].waitForExistence(timeout: 5))
+        capture("People no matching autocomplete with keyboard")
+        inactiveListPoint(30).tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "zzzzzz")
+        XCTAssertFalse(app.navigationBars["Search people"].exists, "Dismissal must not submit search")
+        capture("People inactive space dismissed keyboard and preserved draft")
+
+        app.buttons["Clear search"].tap()
+        search.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        app.staticTexts["Maya Chen"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: 5), "List dismissal must preserve row navigation")
+        let disconnect = app.buttons["Disconnect"]
+        XCTAssertTrue(disconnect.waitForExistence(timeout: 5))
+        disconnect.tap()
+        app.alerts["Remove connection?"].buttons["Disconnect"].tap()
+        XCTAssertTrue(app.buttons["People"].waitForExistence(timeout: 5))
+        app.buttons["People"].tap()
+        let findPeople = app.buttons["Find people"]
+        XCTAssertTrue(findPeople.waitForExistence(timeout: 5))
+        findPeople.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Inactive-space dismissal must preserve Find people focus")
+        dismissTypingTutorialIfNeeded()
+        capture("People empty connections Find people retains keyboard focus")
+        search.typeText("maya")
+        keyboard.buttons["Search"].tap()
+        XCTAssertTrue(app.navigationBars["Search people"].waitForExistence(timeout: 5), "Keyboard Search must still submit")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        capture("People keyboard Search still opens submitted results")
+    }
+
+    @MainActor
     func testSeededSocialDeclinesConnectionRequest() throws {
         let app = launchApp()
 
