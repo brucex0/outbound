@@ -146,6 +146,54 @@ final class GroupImprovementsUITests: XCTestCase {
     }
 
     @MainActor
+    func testScheduledGroupRouteDraftCancelDirectionAndRemoval() throws {
+        let fixture = try GroupImprovementsFixture(attachedRoute: true)
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        openGroup(app)
+        let event = app.staticTexts["Fixture routed run"].firstMatch
+        reveal(event, in: app)
+        event.tap()
+        let edit = app.buttons["Edit activity"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), app.debugDescription)
+        edit.tap()
+        let reverse = app.switches["group.activity.route.reverse"]
+        reveal(reverse, in: app, maxSwipes: 12)
+        XCTAssertEqual(reverse.value as? String, "1", "Existing attachment retains its direction")
+        attach(app, name: "Event route draft with reverse direction")
+        let choose = app.buttons["group.activity.route.choose"]
+        reveal(choose, in: app)
+        choose.tap()
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 10), app.debugDescription)
+        waitFor { !fixture.bodies("GET /routes/nearby?latitude=47.6&longitude=-122.3&radiusKm=25.0").isEmpty }
+        XCTAssertEqual(fixture.bodies("GET /routes/nearby?latitude=47.6&longitude=-122.3&radiusKm=25.0").count, 1, "Nearby is seeded from the meetup, without GPS or external services")
+        attach(app, name: "Reused Today Route picker for event")
+        app.buttons["Back"].tap()
+        XCTAssertTrue(reverse.waitForExistence(timeout: 10))
+        XCTAssertEqual(reverse.value as? String, "1")
+        XCTAssertTrue(fixture.bodies("PATCH /social/activity-events/fixture-event").isEmpty)
+        reverse.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        let save = app.buttons["group.activity.save"]
+        reveal(save, in: app, maxSwipes: 12)
+        save.tap()
+        waitFor { fixture.bodies("PATCH /social/activity-events/fixture-event").count == 1 }
+        let route = try XCTUnwrap(fixture.bodies("PATCH /social/activity-events/fixture-event").last?["route"] as? [String: Any])
+        XCTAssertEqual(route["direction"] as? String, "forward")
+        XCTAssertEqual((route["points"] as? [[String: Any]])?.first?["latitude"] as? Double, 47.6)
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let remove = app.buttons["group.activity.route.remove"]
+        reveal(remove, in: app, maxSwipes: 12)
+        remove.tap()
+        XCTAssertFalse(app.switches["group.activity.route.reverse"].exists)
+        attach(app, name: "Removed route remains draft until save")
+        reveal(save, in: app, maxSwipes: 12)
+        save.tap()
+        waitFor { fixture.bodies("PATCH /social/activity-events/fixture-event").count == 2 }
+        XCTAssertTrue(fixture.bodies("PATCH /social/activity-events/fixture-event").last?["route"] is NSNull)
+    }
+
+    @MainActor
     private func waitFor(_ condition: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed, file: file, line: line)

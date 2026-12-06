@@ -1,0 +1,56 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "group.event.route.preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Event route preview"
+          }
+        }
+      }
+    },
+    "group.event.route.choose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose route"
+          }
+        }
+      }
+    },
+    "group.event.route.change": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change route"
+          }
+        }
+      }
+    },
+    "group.event.route.remove": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove route"
+          }
+        }
+      }
+    },
+    "group.event.route.save_hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The route is shared with event participants when you save the activity."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

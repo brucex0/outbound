@@ -18,6 +18,7 @@ import Foundation
     }
     let id = UUID()
     private let attachedRoute: PreparedRoute?
+    private let initialStart: LoopPlanningPlace?
     private(set) var savedDraft: CommunityRouteSelectionDraft
     let session: LoopPlanningSession
     @Published var sheet: Sheet? {
@@ -31,9 +32,10 @@ import Foundation
     private var started = false
     private var requestsVisible = true
     private var suspended = false
-    init(activity: ActivityType, distanceM: Double?, units: MeasurementUnitSystem, initialSelection: PreparedRoute? = nil,
+    init(activity: ActivityType, distanceM: Double?, units: MeasurementUnitSystem, initialSelection: PreparedRoute? = nil, initialStart: LoopPlanningPlace? = nil,
          location: (any LoopPlanningLocationProvider)? = nil, personalRoutes: @escaping (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] },
          nearbyPersonalRoutes: @escaping (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] }) {
+        self.initialStart = initialStart
         attachedRoute = initialSelection
         savedDraft = CommunityRouteSelectionDraft(initialSelection: initialSelection)
         let account = ActivityAccountBoundary.current
@@ -66,7 +68,10 @@ import Foundation
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-OutboundUITestDeferredPlannerLocation") { return }
 #endif
-        if session.restoredRoute == nil { session.beginInitialLocation() }
+        if session.restoredRoute == nil {
+            if let initialStart { session.setStart(initialStart.coordinate, trigger: .initialLocation, label: initialStart.name) }
+            else { session.beginInitialLocation() }
+        }
         else { session.restoreAlternatives() }
     }
     func activateRequests() { requestsVisible = true }

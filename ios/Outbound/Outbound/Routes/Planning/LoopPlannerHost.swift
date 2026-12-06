@@ -5,6 +5,7 @@ import SwiftUI
 /// Composition root: callers receive a selected canonical route, or cancellation.
 /// No workout ownership or workout mutations live inside this host.
 struct LoopPlannerHost: View {
+    @Environment(\.routeSelectionContext) private var selectionContext
     @EnvironmentObject private var routeStore: CommunityRouteStore
     @ObservedObject var activityFlow: ActivityFlowStore = .shared
     @ObservedObject var presentation: LoopPlanningPresentation
@@ -22,10 +23,13 @@ struct LoopPlannerHost: View {
                 source: PreparedRoute.Source(rawValue: candidate.source.rawValue) ?? .imported,
                 activityType: session.activity, routeShape: candidate.shape ?? "loop", attribution: candidate.attribution, preservesWorkoutContext: true, quality: candidate.quality, provenance: candidate.provenance, elevationGainM: candidate.elevationGainM, elevationLossM: candidate.elevationLossM)
             route.plannerTargetDistanceM = session.distanceM
-            guard route.isUsableForGuidance, routeStore.persistPlannerSelection(route), ActivityLaunchPreferenceStore.selectRoute(route) else { return false }
+            guard route.isUsableForGuidance else { return false }
+            if selectionContext.updatesToday {
+                guard routeStore.persistPlannerSelection(route), ActivityLaunchPreferenceStore.selectRoute(route) else { return false }
+            }
             onSelect(route); return true
         }, onSavedSelection: { route in
-            guard ActivityLaunchPreferenceStore.selectRoute(route) else {
+            guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(route) else {
                 session.showToast(String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again.")); return
             }
             // Selection policy belongs to this opening; canonical caches remain unchanged.
@@ -66,6 +70,7 @@ private extension LoopPlanningSession {
 }
 
 private struct LoopPlannerScreen: View {
+    @Environment(\.routeSelectionContext) private var selectionContext
     @ObservedObject var activityFlow: ActivityFlowStore
     @Environment(\.outboundTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -891,9 +896,11 @@ private struct LoopPlannerScreen: View {
                 }.disabled(waypointDraft.count >= 5).buttonStyle(OutboundButtonStyle(.secondary)).buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                 if waypointDraft.count >= 5 { Text(String(localized: "route.planner.waypoint_limit", defaultValue: "You can add up to 5 waypoints. Remove one to add another.")).outboundTextStyle(.supporting) }
 #if DEBUG
-                Toggle(String(localized: "route.library.test_mode", defaultValue: "Test Mode"), isOn: $testModeDraft)
+                if selectionContext.updatesToday {
+                    Toggle(String(localized: "route.library.test_mode", defaultValue: "Test Mode"), isOn: $testModeDraft)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("loop.test_mode")
+                }
 #endif
             default: EmptyView()
             }
@@ -909,7 +916,7 @@ private struct LoopPlannerScreen: View {
 #if DEBUG
             // Like the route options, this opt-in stays local until Done. The
             // shared session owner still controls simulation when a route is used.
-            if session.current, activityFlow.routeTestMode.isEnabled != testModeDraft {
+            if selectionContext.updatesToday, session.current, activityFlow.routeTestMode.isEnabled != testModeDraft {
                 activityFlow.setRouteTestMode(testModeDraft, tracksChange: true, analyticsManager: analytics)
             }
 #endif

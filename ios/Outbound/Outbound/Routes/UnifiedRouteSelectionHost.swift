@@ -1,5 +1,21 @@
 import SwiftUI
 
+/// Attachment ownership is supplied by the presenting flow. Event drafts never
+/// write Today selection, even in nested Saved or imported-route previews.
+struct RouteSelectionContext {
+    var updatesToday = true
+    var defaultStart: LoopPlanningPlace? = nil
+}
+private struct RouteSelectionContextKey: EnvironmentKey {
+    static let defaultValue = RouteSelectionContext()
+}
+extension EnvironmentValues {
+    var routeSelectionContext: RouteSelectionContext {
+        get { self[RouteSelectionContextKey.self] }
+        set { self[RouteSelectionContextKey.self] = newValue }
+    }
+}
+
 enum RouteSelectionMode: String, CaseIterable, Identifiable {
     case generate, nearby, saved
     var id: String { rawValue }

@@ -11,6 +11,8 @@ struct CommunityRouteLibraryView: View {
 #if DEBUG
     @StateObject private var stabilityDiagnostics = StartupUIStabilityDiagnostics("route_picker")
 #endif
+    @Environment(\.routeSelectionContext) private var selectionContext
+    @State private var usesDefaultStart = true
     @FocusState private var isSearchFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analyticsManager
@@ -112,12 +114,12 @@ struct CommunityRouteLibraryView: View {
     var body: some View {
         List {
 #if DEBUG
-            Section {
+            if selectionContext.updatesToday { Section {
                 Toggle(String(localized: "route.library.test_mode", defaultValue: "Test Mode"), isOn: Binding(
                     get: { activityFlow.routeTestMode.isEnabled },
                     set: { activityFlow.setRouteTestMode($0, tracksChange: true, analyticsManager: analyticsManager) }
                 ))
-            }
+            } }
 #endif
             Section {
                 if unifiedLibraryMode == nil { Picker(String(localized: "route.library.title.explore", defaultValue: "Explore Routes"), selection: Binding(
@@ -177,6 +179,7 @@ struct CommunityRouteLibraryView: View {
                         .accessibilityIdentifier("route.public.entry")
                     }
                     Button {
+                        usesDefaultStart = false
                         resetDiscovery()
                     } label: {
                         Label(
@@ -285,7 +288,7 @@ struct CommunityRouteLibraryView: View {
             publicRoutes.reset(); showsPublicRoutes = false
         }
         .navigationDestination(isPresented: $showsPublicRoutes) {
-            PublicRoutesView(session: publicRoutes, location: locator.location, activity: plannerActivity) { route in
+            PublicRoutesView(session: publicRoutes, location: discoveryLocation, activity: plannerActivity) { route in
                 guard publicRoutes.enabled else { return }
                 if onSelect != nil {
                     selectionDraft.chooseImportedRoute(route.preservingWorkoutContext())
@@ -305,7 +308,7 @@ struct CommunityRouteLibraryView: View {
                 // same intent on Back without resetting a submitted search.
                 if !myRoutesOnly && !discoveryReady {
                     if !committedDiscoveryQuery.isEmpty { submitSearch() }
-                    else if nearbyActive { locator.requestLocation(); if let location = locator.location { refreshNearby(location) } }
+                    else if nearbyActive { requestDiscoveryLocation() }
                 }
                 return
             }
@@ -391,7 +394,7 @@ struct CommunityRouteLibraryView: View {
 
     private func applySelection() {
         guard selectionDraft.canConfirm else { return }
-        guard ActivityLaunchPreferenceStore.selectRoute(selectedRoute) else {
+        guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(selectedRoute) else {
             store.errorMessage = String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again."); return
         }
         onSelect?(selectedRoute)
@@ -412,7 +415,7 @@ struct CommunityRouteLibraryView: View {
             } else if !committedDiscoveryQuery.isEmpty {
                 source = "search"
                 succeeded = await store.search(committedDiscoveryQuery)
-            } else if nearbyActive, let location = locator.location {
+            } else if nearbyActive, let location = discoveryLocation {
                 source = "nearby"
                 succeeded = await store.refreshNearby(location: location)
             } else {
@@ -468,14 +471,24 @@ struct CommunityRouteLibraryView: View {
         }
     }
 
+    private var discoveryLocation: CLLocation? {
+        if usesDefaultStart, let point = selectionContext.defaultStart?.coordinate {
+            return CLLocation(latitude: point.latitude, longitude: point.longitude)
+        }
+        return locator.location
+    }
+    private func requestDiscoveryLocation() {
+        if usesDefaultStart, let location = discoveryLocation { refreshNearby(location) }
+        else { locator.requestLocation(); if let location = locator.location { refreshNearby(location) } }
+    }
+
     private func resetDiscovery() {
         nearbyActive = true
         committedDiscoveryQuery = ""
         discoveryReady = false
         query = ""
         discoveryTask?.cancel()
-        locator.requestLocation()
-        if let location = locator.location { refreshNearby(location) }
+        requestDiscoveryLocation()
     }
 
     private func clearSearch() {
@@ -861,6 +874,7 @@ struct DebugCommunityRouteLibraryHarness: View {
 #endif
 
 private struct PreparedRoutePreview: View {
+    @Environment(\.routeSelectionContext) private var selectionContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var store: CommunityRouteStore
@@ -886,7 +900,9 @@ private struct PreparedRoutePreview: View {
             VStack(spacing: 5) {
                 Text(route.name).font(.title2.bold())
                 Text(
-                    route.source == .generated
+                    !selectionContext.updatesToday
+                    ? String(localized: "group.event.route.save_hint", defaultValue: "The route is shared with event participants when you save the activity.", table: "GroupEventRoute")
+                    : route.source == .generated
                     ? String(localized: "route.planner.private_route", defaultValue: "Planned routes stay private on this device.")
                     : String(localized: "route.import.preview.privacy", defaultValue: "Imported routes stay private on this device until you complete and save your own activity.")
                 )

@@ -283,6 +283,7 @@ struct ActivityEventRecurrenceDTO: Codable, Sendable {
 }
 
 struct ActivityEventDetailDTO: Codable, Identifiable, Sendable {
+    var route: PreparedRoute? = nil
     var createdForAdhocRequest: Bool? = nil
     var kind: String? = nil
     var closedAt: Date? = nil
@@ -371,6 +372,19 @@ struct ActivityEventAttendanceRequestDTO: Codable, Sendable {
     let attendanceMode: String
 }
 
+// Optional mutation distinguishes an untouched route from an explicit removal.
+nonisolated enum ActivityEventRouteMutation: Codable, Sendable {
+    case attach(PreparedRoute), remove
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self = container.decodeNil() ? .remove : .attach(try container.decode(PreparedRoute.self))
+    }
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self { case .attach(let route): try container.encode(route); case .remove: try container.encodeNil() }
+    }
+}
+
 struct CreateActivityEventRequestDTO: Codable, Sendable {
     let title: String
     var activityType: String = "running"
@@ -384,6 +398,7 @@ struct CreateActivityEventRequestDTO: Codable, Sendable {
     var participationMode: String = "hybrid"
     var recurrence: ActivityEventRecurrenceDTO? = nil
     var idempotencyKey: String? = nil
+    var route: ActivityEventRouteMutation? = nil
 }
 
 struct UpdateActivityEventRequestDTO: Codable, Sendable {
@@ -399,6 +414,7 @@ struct UpdateActivityEventRequestDTO: Codable, Sendable {
     var recurrence: ActivityEventRecurrenceDTO? = nil
     var scope: String = "this"
     var stopRepeating = false
+    var route: ActivityEventRouteMutation? = nil
 }
 
 struct ActivityEventInvitationBatchRequestDTO: Codable, Sendable {

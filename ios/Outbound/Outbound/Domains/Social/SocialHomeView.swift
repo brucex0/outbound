@@ -1907,6 +1907,15 @@ struct ActivityEventDetailView: View {
                         .font(.headline)
                 }
             }
+            if let route = detail?.route {
+                Section(String(localized: "record.setup.route", defaultValue: "Route")) {
+                    RoutePreviewMap(points: route.directedPoints, showsEndpoints: true)
+                        .frame(height: 200)
+                        .accessibilityLabel(String(localized: "group.event.route.preview", defaultValue: "Event route preview", table: "GroupEventRoute"))
+                    Text(route.name).font(.headline)
+                    if let attribution = route.attribution { Text(attribution).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
             if let compatibility = run.compatibility {
                 Section("Fit") { AIExplanationView(text: compatibility.explanation) }
             }

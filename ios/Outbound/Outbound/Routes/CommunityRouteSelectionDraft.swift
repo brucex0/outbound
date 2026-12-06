@@ -1,3 +1,4 @@
+import CoreLocation
 import Combine
 import Foundation
 import SwiftUI
@@ -16,7 +17,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
     /// One substantive route destination; the generator is constructed only on demand.
     func openRouteSelection(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, onCancel: @escaping () -> Void, onSelect: @escaping (PreparedRoute?) -> Void) {
         guard belongsToCurrentPresentation else { return }
-        routeMode = ActivityLaunchPreferenceStore.routeSelectionMode
+        routeMode = usesLaunchPreferences ? ActivityLaunchPreferenceStore.routeSelectionMode : .nearby
         if routeMode == .generate { preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store) }
         let presented = plannerPresenter.present(diagnosticName: "route_selection", fullScreen: true, onDismiss: {
             self.planner?.cancel(); self.planner = nil
@@ -31,6 +32,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
                 }, onCancel: { dismiss(completion: onCancel) })
                 .environmentObject(store).environmentObject(authStore).environmentObject(preferences)
                 .environment(\.analyticsManager, analytics)
+                .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: usesLaunchPreferences, defaultStart: defaultStart))
         }
         guard presented else { onCancel(); return }
         let openingMode = routeMode.rawValue
@@ -50,16 +52,16 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
         if routeMode == .generate { planner?.suspendRequests() }
         if mode == .generate { planner?.activateRequests() }
         routeMode = mode
-        ActivityLaunchPreferenceStore.routeSelectionMode = mode
+        if usesLaunchPreferences { ActivityLaunchPreferenceStore.routeSelectionMode = mode }
     }
 
     func preparePlanner(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore) {
         guard belongsToCurrentPresentation, planner == nil else { return }
-        let sharedSelection = ActivityLaunchPreferenceStore.selectedRoute.flatMap {
+        let sharedSelection = (usesLaunchPreferences ? ActivityLaunchPreferenceStore.selectedRoute : nil).flatMap {
             $0.activityType == nil || $0.activityType == activity ? $0 : nil
         }
         planner = LoopPlanningPresentation(activity: activity, distanceM: distanceM, units: preferences.unitSystem,
-            initialSelection: selectedRoute ?? sharedSelection,
+            initialSelection: selectedRoute ?? sharedSelection, initialStart: defaultStart,
             personalRoutes: { await store.plannerPersonalRoutes(matching: $0) },
             nearbyPersonalRoutes: { await store.plannerPersonalRoutes(matching: $0, nearby: true) })
         objectWillChange.send()
@@ -67,7 +69,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
 
     func openPlanner(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, onCancel: @escaping () -> Void = {}, onSelect: @escaping (PreparedRoute?) -> Void) {
         guard belongsToCurrentPresentation, planner == nil else { return }
-        let sharedSelection = ActivityLaunchPreferenceStore.selectedRoute.flatMap {
+        let sharedSelection = (usesLaunchPreferences ? ActivityLaunchPreferenceStore.selectedRoute : nil).flatMap {
             $0.activityType == nil || $0.activityType == activity ? $0 : nil
         }
         let opening = LoopPlanningPresentation(activity: activity, distanceM: distanceM, units: preferences.unitSystem, initialSelection: selectedRoute ?? sharedSelection, personalRoutes: { await store.plannerPersonalRoutes(matching: $0) },
@@ -89,6 +91,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
                 })
             }, onCancel: { dismiss(completion: onCancel) }).environmentObject(store).environmentObject(authStore)
                 .environmentObject(preferences).environment(\.analyticsManager, analytics)
+                .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: usesLaunchPreferences, defaultStart: defaultStart))
         }
         guard presented else { opening.cancel(); planner = nil; return }
         // Retain account observation with the opening, including while UIKit
@@ -102,6 +105,8 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
             }
         }
     }
+    private let usesLaunchPreferences: Bool
+    private let defaultStart: LoopPlanningPlace?
     let initialSelection: PreparedRoute?
     @Published private(set) var selectedRoute: PreparedRoute?
     @Published private(set) var preparingRouteID: String?
@@ -111,7 +116,9 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
     private var requestID: UUID?
     private var preparationTask: Task<Void, Never>?
 
-    init(initialSelection: PreparedRoute?, presenter: StableSheetPresenter? = nil) {
+    init(initialSelection: PreparedRoute?, presenter: StableSheetPresenter? = nil, usesLaunchPreferences: Bool = true, defaultStart: LoopPlanningPlace? = nil) {
+        self.usesLaunchPreferences = usesLaunchPreferences
+        self.defaultStart = defaultStart
         self.plannerPresenter = presenter ?? StableSheetPresenter()
         self.initialSelection = initialSelection
         selectedRoute = initialSelection

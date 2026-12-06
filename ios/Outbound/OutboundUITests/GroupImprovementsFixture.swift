@@ -17,7 +17,8 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private var eventBody: [String: Any]?
     private var rejectFirstActivity = true
 
-    init(viewer: String = "owner") throws {
+    init(viewer: String = "owner", attachedRoute: Bool = false) throws {
+        if attachedRoute { eventBody = ["title": "Fixture routed run", "route": Self.route, "latitude": 47.6, "longitude": -122.3, "locationName": "Fixture meetup"] }
         self.viewer = viewer
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
@@ -117,10 +118,12 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             return (201, event())
         }
         if path == "/social/activity-events/fixture-event" {
-            if method == "PATCH" { eventBody = body }
+            if method == "PATCH" { eventBody = (eventBody ?? [:]).merging(body) { _, new in new } }
             return (200, event())
         }
         if path == "/social/activity-events/fixture-event/cancel" { return (200, event(cancelled: true)) }
+        if path == "/routes/capabilities" { return (200, ["hybridEnabled": false, "mapFirstRouteFinderEnabled": false, "scheduledGroupRunRoutesEnabled": true]) }
+        if path == "/routes" || path == "/routes/mine" || path == "/routes/nearby" { return (200, ["routes": []]) }
         if path == "/social/home" || path == "/social/together" {
             return (200, ["upcomingRuns": [], "pastEvents": [], "groups": [], "posts": [], "nextFeedCursor": NSNull()])
         }
@@ -171,8 +174,10 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private func event(cancelled: Bool = false) -> [String: Any] {
         let body = eventBody ?? [:]
         let start = body["startsAt"] as? String ?? timestamp(86_400)
-        return ["id": "fixture-event", "title": body["title"] ?? "Weekly fixture activity", "activityType": "running", "startsAt": start, "endsAt": timestamp(90_000), "locationName": NSNull(), "paceNote": NSNull(), "group": ["id": "ui-test-group", "name": "Golden Gate Community"], "creator": person("fixture-owner", "Fixture Owner"), "groups": [], "attendeeCount": 1, "currentUserGoing": true, "canParticipate": !cancelled, "compatibility": NSNull(), "status": cancelled ? "cancelled" : "scheduled", "currentUserRole": "owner", "participationMode": "hybrid", "seriesId": "fixture-series", "recurrence": body["recurrence"] ?? ["timeZone": "America/Los_Angeles", "intervalWeeks": 1, "weekdays": [6]], "participants": []]
+        return ["id": "fixture-event", "title": body["title"] ?? "Weekly fixture activity", "activityType": "running", "startsAt": start, "endsAt": timestamp(90_000), "locationName": body["locationName"] ?? NSNull(), "latitude": body["latitude"] ?? NSNull(), "longitude": body["longitude"] ?? NSNull(), "route": body["route"] ?? NSNull(), "paceNote": NSNull(), "group": ["id": "ui-test-group", "name": "Golden Gate Community"], "creator": person("fixture-owner", "Fixture Owner"), "groups": [], "attendeeCount": 1, "currentUserGoing": true, "canParticipate": !cancelled, "compatibility": NSNull(), "status": cancelled ? "cancelled" : "scheduled", "currentUserRole": "owner", "participationMode": "hybrid", "seriesId": "fixture-series", "recurrence": body["recurrence"] ?? ["timeZone": "America/Los_Angeles", "intervalWeeks": 1, "weekdays": [6]], "participants": []]
     }
 
+    private static let route: [String: Any] = ["id": "fixture-route", "name": "Fixture lakeside loop", "source": "imported", "activityType": "running", "direction": "reverse", "preservesWorkoutContext": true,
+        "points": [["latitude": 47.6, "longitude": -122.3], ["latitude": 47.601, "longitude": -122.301], ["latitude": 47.602, "longitude": -122.3], ["latitude": 47.6, "longitude": -122.3]]]
     private enum FixtureError: Error { case unavailable }
 }
