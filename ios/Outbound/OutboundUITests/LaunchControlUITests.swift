@@ -559,12 +559,42 @@ final class LaunchControlUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@ AND selected == true", title)).firstMatch
     }
 
-    @MainActor private func launchControls() -> XCUIApplication {
+    @MainActor
+    func testTodayRunningTogetherChipReopensExistingLocalLobby() {
+        for appearance in ["light", "dark"] {
+            let app = launchControls(extraArguments: [
+                "-outbound_theme_v1", "electricLime",
+                "-appearance_mode_v1", appearance,
+            ])
+            let overflow = app.buttons["today.overflow"]
+            XCTAssertTrue(overflow.waitForExistence(timeout: 10))
+            if !app.buttons["today.action_rail.group"].isHittable { overflow.tap() }
+            app.buttons["today.action_rail.group"].tap()
+            let lobby = app.navigationBars["Run together now"]
+            XCTAssertTrue(lobby.waitForExistence(timeout: 5))
+            let localGroup = app.buttons["Start test group"]
+            XCTAssertTrue(localGroup.waitForExistence(timeout: 5))
+            localGroup.tap()
+            XCTAssertTrue(app.staticTexts["Test group run"].waitForExistence(timeout: 5))
+            lobby.buttons["Done"].tap()
+            let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Running together ·")).firstMatch
+            XCTAssertTrue(chip.waitForExistence(timeout: 5))
+            XCTAssertGreaterThanOrEqual(chip.frame.height, 44)
+            capture(app, "Today opaque Running together pill Electric Lime \(appearance)")
+            chip.tap()
+            XCTAssertTrue(lobby.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Test group run"].exists, "The pill reopens the existing local lobby")
+            lobby.buttons["Done"].tap()
+            app.terminate()
+        }
+    }
+
+    @MainActor private func launchControls(extraArguments: [String] = []) -> XCUIApplication {
         let tips = ["today_sport_selector", "theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
         let app = launchFixtureApp(extraArguments: tips.flatMap { $0 == "today_sport_selector"
             ? ["-tooltip.\($0).presentations.v3", "3"]
             : ["-tooltip.\($0).dismissed.v1", "YES"] }
-            + ["-OutboundUITestWeather", "-OutboundUITestResetActionRailPreferences", "-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES", "-measurement_unit_system_v1", "metric"],
+            + ["-OutboundUITestWeather", "-OutboundUITestResetActionRailPreferences", "-OutboundUITestLaunchControls", "-theme_discovery_tip_dismissed_v1", "YES", "-measurement_unit_system_v1", "metric"] + extraArguments,
             overrideLaunchPreferences: false)
         app.launchArguments.removeAll { $0 == "-OutboundUITestResetActionRailPreferences" }
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))

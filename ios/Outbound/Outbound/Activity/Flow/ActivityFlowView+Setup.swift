@@ -62,15 +62,23 @@ extension ActivityFlowView {
             ]))
             model.setup.setupSheet = .groupRun
         } label: {
-            Label(
-                String(format: String(localized: "run_together.chip", defaultValue: "Running together · %@"),
-                    (model.dependencies.liveGroupStore.currentEvent?.attendeeCount ?? model.dependencies.liveGroupStore.activeParticipantCount).formatted()),
-                systemImage: "person.2.fill"
-            )
+            Label {
+                Text(String(format: String(localized: "run_together.chip", defaultValue: "Running together · %@"),
+                    (model.dependencies.liveGroupStore.currentEvent?.attendeeCount ?? model.dependencies.liveGroupStore.activeParticipantCount).formatted()))
+            } icon: {
+                Image(systemName: "person.2.fill")
+                    .foregroundStyle(host.isEmbeddedInToday ? theme.actionColor : Color.primary)
+            }
             .outboundTextStyle(.compactButton)
             .padding(.horizontal, OutboundSpacing.standard)
             .padding(.vertical, OutboundSpacing.compact)
-            .background(.regularMaterial, in: Capsule())
+            .background {
+                if host.isEmbeddedInToday {
+                    Capsule().fill(OutboundPalette.surface)
+                } else {
+                    Capsule().fill(.regularMaterial)
+                }
+            }
             .outboundTapTarget()
         }
         .buttonStyle(.plain)
