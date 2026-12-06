@@ -1,3 +1,4 @@
+import { newSocialIndoorArea } from "../services/socialIndoorArea.js";
 import { garminClientCanReadActivities } from "../services/garmin/rollout.js";
 import { acceptsIndoorCorrections, retainedIndoorElevation, validIndoorElevation } from "../services/indoorCorrections.js";
 import equipmentScan from "./equipmentScan.js";
@@ -577,6 +578,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
         data: {
           userId: resolvedUserId,
           activityId: createdActivity.id,
+          indoorArea: newSocialIndoorArea(createdActivity.clientData),
           visibility: "connections",
         },
       });

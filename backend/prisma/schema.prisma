@@ -1404,6 +1404,8 @@ model Moment {
 }
 
 model Post {
+  // Immutable coarse area for newly shared indoor activities; null for historical posts.
+  indoorArea Json?
   id         String     @id @default(cuid())
   userId     String
   user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)

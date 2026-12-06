@@ -1,3 +1,4 @@
+import { isIndoorActivity } from "./socialIndoorArea.js";
 import { activityPhotoOrder, orderedActivityPhotos } from "./activityPhotoOrder.js";
 
 export const socialFeedPhotoMetadataLimit = 2;
@@ -35,8 +36,8 @@ export function socialFeedPhotoMetadata(
       paceAtShot: photo.paceAtShot,
       hrAtShot: photo.hrAtShot,
       distAtShot: photo.distAtShot,
-      latitude: photo.lat,
-      longitude: photo.lng,
+      latitude: isIndoorActivity(clientData) ? null : photo.lat,
+      longitude: isIndoorActivity(clientData) ? null : photo.lng,
       captureContext: photo.captureContext,
     })),
   };

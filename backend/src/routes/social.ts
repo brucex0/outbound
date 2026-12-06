@@ -1,3 +1,4 @@
+import { isIndoorActivity, newSocialIndoorArea, socialIndoorPresentation } from "../services/socialIndoorArea.js";
 import { Hono, type Context } from "hono";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -1211,7 +1212,7 @@ router.post("/activity-shares", zValidator("json", z.object({ activityId: z.stri
         include: socialPostInclude,
       })
     : await getPrismaClient().post.create({
-        data: { userId: user.id, activityId: activity.id, caption: input.caption ?? null, visibility: input.visibility },
+        data: { userId: user.id, activityId: activity.id, caption: input.caption ?? null, visibility: input.visibility, indoorArea: newSocialIndoorArea(activity.clientData) },
         include: socialPostInclude,
       });
   if (activity._count.photos > 0) {
@@ -1559,7 +1560,8 @@ async function postPayload(
   const activity = post.activity
     ? {
         ...post.activity,
-        route: socialRoutePayload(post.activity.routeBlob, post.activity.routeMetadata),
+        ...socialIndoorPresentation(post.activity.clientData, post.indoorArea),
+        route: isIndoorActivity(post.activity.clientData) ? null : socialRoutePayload(post.activity.routeBlob, post.activity.routeMetadata),
         routeBlob: undefined,
         routeMetadata: undefined,
         _count: undefined,
