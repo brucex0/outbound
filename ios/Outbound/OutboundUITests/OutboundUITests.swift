@@ -296,11 +296,12 @@ final class OutboundUITests: XCTestCase {
     func testTodayFreestyleStartOpensRecordingFlowAndCanFinish() throws {
         let app = launchApp()
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 5))
-        let environment = app.otherElements["activity.launch.environment"]
-        if !environment.exists { selectLaunchSport("run", in: app) }
-        XCTAssertTrue(environment.waitForExistence(timeout: 5))
-        app.buttons["activity.launch.environment.indoor"].tap()
-        XCTAssertTrue(app.buttons["activity.launch.environment.indoor"].isSelected)
+        XCTAssertEqual(app.buttons["activity.launch.workouts"].label, "Run")
+        openLaunchSettings(in: app)
+        XCTAssertTrue(app.buttons["Outdoor"].waitForExistence(timeout: 5))
+        app.buttons["Outdoor"].tap()
+        XCTAssertTrue(app.buttons["Indoor"].waitForExistence(timeout: 5))
+        app.buttons["Indoor"].tap()
         app.buttons["tab.start"].tap()
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 12))
         app.activeRecordingControl("Pause activity").press(forDuration: 1.1)

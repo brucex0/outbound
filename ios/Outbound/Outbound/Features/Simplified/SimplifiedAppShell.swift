@@ -1017,7 +1017,6 @@ private struct SimplifiedTodayView: View {
     @State private var mapAttributionBottomInset: CGFloat = 0
     @State private var activityLaunchFloatingContentHeight: CGFloat = 0
     @State private var activityLaunchMapControlsHeight: CGFloat = 0
-    @State private var activityLaunchDockHeight: CGFloat = ActivityLaunchLayout.dockHeight
     @State private var showsSocialInbox = false
     @State private var isPreparingWorkoutChange = false
     @State private var isApplyingWorkoutChange = false
@@ -1072,7 +1071,7 @@ private struct SimplifiedTodayView: View {
 
                     Color.clear
                         .frame(
-                            height: activityLaunchDockHeight
+                            height: ActivityLaunchLayout.dockHeight
                                 + (isActivityFullscreenVisible ? 0 : FixedTabBarLayout.embeddedSetupBottomInset)
                         )
                         .allowsHitTesting(false)
@@ -1086,9 +1085,6 @@ private struct SimplifiedTodayView: View {
             }
             .onPreferenceChange(MapAttributionOcclusionHeightPreferenceKey.self) { height in
                 mapAttributionBottomInset = height
-            }
-            .onPreferenceChange(ActivityLaunchDockHeightPreferenceKey.self) { height in
-                activityLaunchDockHeight = height
             }
             .onPreferenceChange(ActivityLaunchMapControlsHeightPreferenceKey.self) { height in
                 activityLaunchMapControlsHeight = height
@@ -1187,7 +1183,7 @@ private struct SimplifiedTodayView: View {
                     actionTopClearance: max(0, conditionsGroupHeight - 44),
                     availableHeight: max(0, geometry.size.height
                         - (actionRailToggleFrame.minY - actionRailOverlayFrame.minY)
-                        - activityLaunchDockHeight - FixedTabBarLayout.embeddedSetupBottomInset),
+                        - ActivityLaunchLayout.dockHeight - FixedTabBarLayout.embeddedSetupBottomInset),
                     onStretch: openStretchFromRail,
                     onToggle: toggleActionRail,
                     onAction: performActivityOverflowAction)

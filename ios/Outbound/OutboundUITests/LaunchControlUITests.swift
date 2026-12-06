@@ -75,64 +75,60 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
-    func testRunEnvironmentSegmentsSelectAndRetainModeWithoutChangingOtherSports() {
+    func testRunEnvironmentMoreSubmenuSelectsAndRetainsMode() {
         let app = launchControls()
-        let control = app.otherElements["activity.launch.environment"]
-        if !control.exists { selectLaunchSport("run", in: app) }
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
-        let outdoor = app.buttons["activity.launch.environment.outdoor"]
-        let indoor = app.buttons["activity.launch.environment.indoor"]
-        XCTAssertTrue(outdoor.isSelected, "Keep the current outdoor default")
-        XCTAssertTrue(outdoor.isHittable && indoor.isHittable)
-        XCTAssertGreaterThanOrEqual(outdoor.frame.height, 44)
-        XCTAssertGreaterThanOrEqual(indoor.frame.height, 44)
-        let frames = XCTAttachment(string: "Outdoor: \(outdoor.frame); Indoor: \(indoor.frame); control: \(control.frame)")
-        frames.name = "Run environment native accessibility frames"
-        frames.lifetime = .keepAlways
-        add(frames)
-        indoor.tap()
-        XCTAssertTrue(indoor.isSelected)
-        XCTAssertFalse(outdoor.isSelected)
-        capture(app, "Run Indoor selected above the unchanged launch dock")
-        app.buttons["tab.me"].tap(); app.buttons["tab.today"].tap()
-        XCTAssertTrue(indoor.waitForExistence(timeout: 5))
-        XCTAssertTrue(indoor.isSelected, "Tab navigation retains the existing session mode")
+        XCTAssertFalse(app.otherElements["activity.launch.environment"].exists)
         openLaunchSettings(in: app)
-        XCTAssertFalse(app.collectionViews.buttons["Outdoor"].exists)
-        XCTAssertFalse(app.collectionViews.buttons["Indoor"].exists, "Run More has no redundant environment action")
-        dismissMenu(app)
+        let outdoor = app.buttons["Outdoor"]
+        XCTAssertTrue(outdoor.waitForExistence(timeout: 5), "Keep the current outdoor default")
+        XCTAssertFalse(outdoor.isSelected, "The parent row names the mode without a checkmark")
+        XCTAssertLessThan(outdoor.frame.minY, app.buttons["AI Coach"].frame.minY, "Environment is first in More")
+        capture(app, "Run More with Outdoor first")
         outdoor.tap()
-        XCTAssertTrue(outdoor.isSelected)
-        selectLaunchSport("bike", in: app)
-        XCTAssertFalse(control.exists, "Other sports retain their existing menu")
-        openLaunchSettings(in: app)
-        XCTAssertTrue(app.buttons["Outdoor"].waitForExistence(timeout: 5))
-        app.buttons["Outdoor"].tap()
-        openLaunchSettings(in: app)
         XCTAssertTrue(app.buttons["Indoor"].waitForExistence(timeout: 5))
+        XCTAssertTrue(selectedEnvironment("Outdoor", in: app).exists)
+        XCTAssertFalse(app.buttons["Indoor"].isSelected)
+        capture(app, "Run environment choices with Outdoor checked")
         app.buttons["Indoor"].tap()
-        selectLaunchSport("run", in: app)
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
-        XCTAssertTrue(outdoor.isSelected)
-        capture(app, "Run Outdoor and restored Bike environment action")
+        XCTAssertTrue(app.buttons["tab.start"].isHittable)
+        app.buttons["tab.me"].tap(); app.buttons["tab.today"].tap()
+        openLaunchSettings(in: app)
+        let indoor = app.buttons["Indoor"]
+        XCTAssertTrue(indoor.waitForExistence(timeout: 5), "Tab navigation retains the session mode")
+        indoor.tap()
+        XCTAssertTrue(outdoor.waitForExistence(timeout: 5))
+        XCTAssertTrue(selectedEnvironment("Indoor", in: app).exists)
+        XCTAssertFalse(outdoor.isSelected)
+        capture(app, "Run environment choices with Indoor checked")
+        selectedEnvironment("Indoor", in: app).tap() // Selecting the current mode must leave it unchanged.
+        openLaunchSettings(in: app)
+        XCTAssertTrue(indoor.waitForExistence(timeout: 5))
+        indoor.tap()
+        outdoor.tap()
+        openLaunchSettings(in: app)
+        XCTAssertTrue(outdoor.waitForExistence(timeout: 5))
+        capture(app, "Run Outdoor restored in More")
+        dismissMenu(app)
     }
 
     @MainActor
-    func testRunEnvironmentSegmentsRemainVisibleAtAccessibilityTextSize() {
+    func testRunEnvironmentMoreSubmenuAtAccessibilityTextSize() {
         let app = launchControls()
         app.terminate()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        // Run is the fixture's retained manual choice. Do not reopen the
-        // unrelated native sport menu at the largest accessibility size.
-        let control = app.otherElements["activity.launch.environment"]
-        XCTAssertTrue(control.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["activity.launch.environment.outdoor"].isHittable)
-        XCTAssertTrue(app.buttons["activity.launch.environment.indoor"].isHittable)
-        app.buttons["activity.launch.environment.indoor"].tap()
-        XCTAssertTrue(app.buttons["activity.launch.environment.indoor"].isSelected)
+        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.otherElements["activity.launch.environment"].exists)
+        openLaunchSettings(in: app)
+        XCTAssertTrue(app.buttons["Outdoor"].waitForExistence(timeout: 5))
+        app.buttons["Outdoor"].tap()
+        XCTAssertTrue(app.buttons["Indoor"].waitForExistence(timeout: 5))
+        XCTAssertTrue(selectedEnvironment("Outdoor", in: app).isHittable)
+        XCTAssertTrue(app.buttons["Indoor"].isHittable)
+        capture(app, "Run environment submenu at accessibility text size")
+        app.buttons["Indoor"].tap()
         XCTAssertTrue(app.buttons["tab.start"].isHittable)
-        capture(app, "Run environment at accessibility text size")
+        capture(app, "Compact Run dock at accessibility text size")
     }
 
     @MainActor
@@ -367,6 +363,10 @@ final class LaunchControlUITests: XCTestCase {
         if original != "1" { reduceTransparency.tap() }
         settings.terminate()
         app.activate()
+    }
+
+    @MainActor private func selectedEnvironment(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ AND selected == true", title)).firstMatch
     }
 
     @MainActor private func launchControls() -> XCUIApplication {

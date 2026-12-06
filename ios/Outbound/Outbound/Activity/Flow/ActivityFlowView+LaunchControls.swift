@@ -60,7 +60,7 @@ extension ActivityFlowView {
         .overlay(alignment: .top) { Divider() }
     }
 
-    var showsRunEnvironmentControl: Bool {
+    var showsRunEnvironmentMenu: Bool {
         guard host.isEmbeddedInToday else { return false }
         switch model.setup.selectedWorkoutChoice {
         case .sport(.run): return true
@@ -69,62 +69,14 @@ extension ActivityFlowView {
         }
     }
 
-    var runEnvironmentControl: some View {
-        HStack(spacing: 0) {
-            runEnvironmentSegment(isIndoor: false, title: String(localized: "record.environment.outdoor", defaultValue: "Outdoor"))
-            runEnvironmentSegment(isIndoor: true, title: String(localized: "record.environment.indoor", defaultValue: "Indoor"))
-        }
-        .padding(4)
-        .background(OutboundPalette.surface, in: Capsule())
-        .frame(maxWidth: 280)
-        .padding(.horizontal, OutboundSpacing.screen)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "record.environment.title", defaultValue: "Indoor / Outdoor"))
-        .accessibilityIdentifier("activity.launch.environment")
-    }
-
-    func runEnvironmentSegment(isIndoor: Bool, title: String) -> some View {
-        let selected = model.setup.isIndoorSession == isIndoor
-        return Button {
-            guard !selected else { return }
-            model.setup.isIndoorSession = isIndoor
-            model.track(.init(.activityConfigurationChanged, properties: [
-                .changeType: .string("environment"),
-                .selectionType: .string(isIndoor ? "indoor" : "outdoor")
-            ]))
-        } label: {
-            Text(title)
-                .outboundTextStyle(.compactButton)
-                .foregroundStyle(selected ? theme.actionForegroundColor : OutboundPalette.primaryText)
-                .padding(.horizontal, OutboundSpacing.compact)
-                .padding(.vertical, OutboundSpacing.compact)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    if selected { Capsule().fill(theme.actionColor) }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(isIndoor ? "activity.launch.environment.indoor" : "activity.launch.environment.outdoor")
-    }
-
     var centeredLaunchDock: some View {
-        VStack(spacing: OutboundSpacing.compact) {
-            if showsRunEnvironmentControl { runEnvironmentControl }
-            GeometryReader { geometry in
-                centeredLaunchRow(width: geometry.size.width)
-            }
-            .frame(height: 44)
-            .padding(.horizontal, 6)
+        GeometryReader { geometry in
+            centeredLaunchRow(width: geometry.size.width)
         }
+        .frame(height: 44)
+        .padding(.horizontal, 6)
         .padding(.top, OutboundSpacing.standard)
         .background(.ultraThickMaterial)
-        .background {
-            GeometryReader { proxy in
-                Color.clear.preference(key: ActivityLaunchDockHeightPreferenceKey.self, value: proxy.size.height)
-            }
-        }
     }
 
     func centeredLaunchRow(width: CGFloat) -> some View {
@@ -182,6 +134,7 @@ extension ActivityFlowView {
                 accessibilityLabel: String(localized: "record.setup.more_options", defaultValue: "More options"),
                 accessibilityIdentifier: "activity.launch.settings",
                 items: launchSettingsMenuItems,
+                preservesItemOrder: showsRunEnvironmentMenu,
                 onOpen: { model.trackFeatureExposure("launch_settings") },
                 onAction: performLaunchSettingsAction
             )
@@ -192,6 +145,14 @@ extension ActivityFlowView {
 
     var launchSettingsMenuItems: [StableLaunchMenuItem] {
         var items: [StableLaunchMenuItem] = []
+        if showsRunEnvironmentMenu {
+            items.append(.init(id: "environment", title: model.setup.indoorOutdoorLabel, children: [
+                .init(id: "environment:outdoor", title: String(localized: "record.environment.outdoor", defaultValue: "Outdoor"),
+                      selected: !model.setup.isIndoorSession),
+                .init(id: "environment:indoor", title: String(localized: "record.environment.indoor", defaultValue: "Indoor"),
+                      selected: model.setup.isIndoorSession)
+            ], singleSelection: true))
+        }
         if (model.setup.plannedIntent?.resolvedActivityType ?? .running) == .running {
             items.append(.init(id: "ai_coach", title: String(localized: "record.ai_coach.title", defaultValue: "AI Coach"), selected: model.isAICoachEnabled))
         }
@@ -210,7 +171,7 @@ extension ActivityFlowView {
             items.append(.init(id: "companion", title: String(localized: "recording.companion.accessibility", defaultValue: "With dog"), selected: model.setup.companionType != nil))
         }
         items.append(.init(id: "watch", title: String(localized: "watch.app.toggle", defaultValue: "Watch app"), selected: model.startWatchApp))
-        if !showsRunEnvironmentControl {
+        if !showsRunEnvironmentMenu {
             items.append(.init(id: "environment", title: model.setup.indoorOutdoorLabel))
         }
         if model.isSetupPauseAtGoalAvailable {
@@ -234,7 +195,15 @@ extension ActivityFlowView {
             model.track(.init(.activityConfigurationChanged, properties: [
                 .changeType: .string("watch_app"), .selectionType: .string(model.startWatchApp ? "enabled" : "disabled")
             ]))
+        case "environment:outdoor", "environment:indoor":
+            let isIndoor = id == "environment:indoor"
+            guard model.setup.isIndoorSession != isIndoor else { return }
+            model.setup.isIndoorSession = isIndoor
+            model.track(.init(.activityConfigurationChanged, properties: [
+                .changeType: .string("environment"), .selectionType: .string(isIndoor ? "indoor" : "outdoor")
+            ]))
         case "environment":
+            guard !showsRunEnvironmentMenu else { return }
             model.setup.isIndoorSession.toggle()
             model.track(.init(.activityConfigurationChanged, properties: [
                 .changeType: .string("environment"), .selectionType: .string(model.setup.isIndoorSession ? "indoor" : "outdoor")

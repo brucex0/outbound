@@ -25,6 +25,7 @@ struct StableLaunchMenu: UIViewRepresentable {
     let accessibilityIdentifier: String
     let items: [StableLaunchMenuItem]
     var singleSelection = false
+    var preservesItemOrder = false
     let onOpen: () -> Void
     let onAction: (String) -> Void
     @Environment(\.outboundTheme) private var theme
@@ -56,6 +57,7 @@ struct StableLaunchMenu: UIViewRepresentable {
         button.accessibilityLabel = accessibilityLabel
         button.accessibilityValue = accessibilityValue
         button.accessibilityIdentifier = accessibilityIdentifier
+        button.preferredMenuElementOrder = preservesItemOrder ? .fixed : .automatic
         let tint = configured ? UIColor(theme.actionForegroundColor) : UIColor.label
         let background = showsBackground ? (configured ? UIColor(theme.actionColor) : UIColor.systemFill) : UIColor.clear
         if button.tintColor != tint { button.tintColor = tint }
