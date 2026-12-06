@@ -6,6 +6,7 @@ Open this when changing the Today launch dock, activity goal selection, countdow
 
 - Today treats the running sport and its launch goal independently. Choosing Run uses today's usable prescribed run as the Planned goal; without one it starts with no target. The existing compact goal control can restore Planned or select a manual target/Free without editing the schedule.
 - The scheduled workout card stays visible for Run when the launch goal changes, retaining Change, Nutrition, and its detail controls. Start remains in the navigation dock. Other sports and the standalone launch surface retain their existing behavior.
+- The sport picker retains Planned for a launchable workout or, without an active plan, the existing plan-setup shortcut; an active plan without a usable workout does not expose a blocked Planned launch.
 - Passive prescription refresh updates the retained planned choice without replacing an explicit manual goal. If a followed running prescription disappears, Run falls back to Free while preserving its route.
 
 ## Default activity titles

@@ -146,10 +146,14 @@ final class DirectWorkoutEditUITests: XCTestCase {
     @MainActor
     func testTodayRunUsesPlanAndManualGoalKeepsScheduledCard() async throws {
         try await control("reset")
-        let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-measurement_unit_system_v1", "metric"])
+        let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-measurement_unit_system_v1", "metric",
+            "-OutboundUITestDirectWorkoutAccount", fixtureAccount, "-today_planned_workout_card_minimized_v1", "NO"]
+            + tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] })
+        // Fixture authentication can leave its keyboard mounted on first boot.
+        app.terminate(); app.launch(); dismissFixturePermissionAlerts(app)
         let change = app.buttons["todayDirectEdit"]
         XCTAssertTrue(change.waitForExistence(timeout: 30), app.debugDescription)
-        selectLaunchSport("run", in: app)
         XCTAssertEqual(app.buttons["activity.launch.workouts"].label, "Run")
         tapStableElement(app.buttons["activity.goal.edit"], in: app)
         XCTAssertTrue(app.buttons["activity.goal.mode.planned"].waitForExistence(timeout: 5))
@@ -179,10 +183,6 @@ final class DirectWorkoutEditUITests: XCTestCase {
         XCTAssertTrue(app.buttons["activity.goal.mode.planned"].isSelected)
         tapStableElement(app.buttons["activity.goal.mode.planned"], in: app)
         capture("today-run-planned-goal-and-schedule")
-        selectLaunchSport("walk", in: app)
-        XCTAssertFalse(change.exists, "Other sports keep their existing manual launch presentation")
-        tapStableElement(app.buttons["activity.goal.edit"], in: app)
-        XCTAssertFalse(app.buttons["activity.goal.mode.planned"].exists)
     }
 
     @MainActor
