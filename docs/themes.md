@@ -46,6 +46,7 @@ The retired `sunset` and `solarFlare` persisted values decode as Victory Gold.
 - `actionColor`: readable filled-button color; it may be deeper than the accent.
 - `actionForegroundColor`: black or white chosen from the resolved action fill’s relative luminance for compact primary text. It adapts to each appearance independently and must be used for all action-filled controls, including default primary buttons.
 - `heroGradient`: three-stop gradient for prominent themed surfaces.
+- `heroLeadingColor`: opaque leading hero stop for solid surfaces paired with hero foreground.
 - `glowColor`: restrained theme-colored shadow for hero surfaces and preview swatches.
 - `heroForegroundColor`: readable content color over the actual hero gradient. Bright themes use dark foregrounds; darker themes use white.
 - Dark appearance values: every palette property uses adaptive light and dark colors rather than opacity alone.
@@ -62,6 +63,7 @@ The selected theme is also injected through `EnvironmentValues.outboundTheme`. A
 - Shared filled actions use `OutboundPrimaryButton`; native product buttons use `OutboundButtonStyle` for explicit neutral or action surface/foreground pairs. See the contrast rules and audit coverage in [design-system.md](design-system.md).
 - Companion explanations use `AIExplanationView`.
 - Feature-specific themed elements should read `@Environment(\.outboundTheme)` and select the appropriate contract color.
+- iOS Today map route summaries explicitly use the Victory Gold hero gradient with black ink; goal summaries use its opaque leading pale-gold stop with dark hero foreground. This requested treatment stays gold independently of the selected theme; standalone route/goal surfaces retain their existing styling.
 - Today weather text/symbol, Notification Center bell and vertical action-rail glyphs use `accentColor` over neutral surfaces/scrim. Their unread badge remains semantic red/white; photo thumbnails keep their original colors.
 - Semantic colors remain semantic. Do not theme destructive actions, warnings, map meaning, health states, or accessibility status colors.
 

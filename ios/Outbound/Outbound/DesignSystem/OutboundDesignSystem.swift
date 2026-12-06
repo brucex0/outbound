@@ -104,6 +104,9 @@ enum OutboundTheme: String, CaseIterable, Codable, Identifiable {
         )
     }
 
+    /// Opaque leading hero stop for solid surfaces paired with hero foreground.
+    var heroLeadingColor: Color { heroColors[0] }
+
     var glowColor: Color { secondaryColor.opacity(0.34) }
 
     var heroForegroundColor: Color {

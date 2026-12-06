@@ -289,11 +289,11 @@ private struct ActivityLaunchRoutePill: View {
                     .layoutPriority(1)
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.primary)
+            .foregroundStyle(.black)
             .padding(.horizontal, 12)
             .padding(.vertical, OutboundSpacing.compact)
             .frame(minHeight: 44)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.card, style: .continuous))
+            .background(OutboundTheme.victoryGold.heroGradient, in: RoundedRectangle(cornerRadius: OutboundRadius.card, style: .continuous))
             .outboundTapTarget()
         }
         .buttonStyle(.plain)
