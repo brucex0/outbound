@@ -464,6 +464,11 @@ struct TogetherActivityDTO: Codable, Sendable, Equatable {
     var eventAttribution: GroupActivityAttribution? = nil
     var recognitions: [TogetherActivityRecognitionDTO]? = nil
 
+    var isIndoor: Bool? = nil
+    var indoorArea: SocialIndoorAreaDTO? = nil
+
+    var isIndoorRun: Bool { isIndoor == true && (type == nil || type == "running") }
+
     var totalPhotoCount: Int { photoCount ?? photos?.count ?? 0 }
 
     init(

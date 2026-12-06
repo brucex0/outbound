@@ -1093,6 +1093,16 @@ struct SocialHomeView: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, OutboundSpacing.screen)
                 if let activity = post.activity {
+                    if activity.isIndoorRun {
+                        SocialIndoorRunLabel()
+                            .padding(.horizontal, OutboundSpacing.screen)
+                            .onAppear {
+                                track(.featureExposed, properties: [
+                                    .feature: .string(activity.indoorArea != nil && activity.totalPhotoCount == 0 ? "social_indoor_area" : "social_indoor_run"),
+                                    .sourceType: .string("social_feed"),
+                                ])
+                            }
+                    }
                     if let attribution = activity.eventAttribution {
                         GroupActivityAttributionView(activityType: activity.type ?? "running", attribution: attribution)
                             .padding(.horizontal, OutboundSpacing.screen)
@@ -4174,7 +4184,8 @@ struct SocialActivityDetailView: View {
                 bottomContent: AnyView(socialCompanionCard),
                 photoPlaceholderCount: isLoadingPhotos
                     ? max(0, activity.totalPhotoCount - (activity.photos?.count ?? 0))
-                    : 0
+                    : 0,
+                socialIndoorArea: activity.indoorArea
             )
             .environmentObject(recognitionStore)
             .environmentObject(socialRecognitionStore)
@@ -4415,7 +4426,7 @@ private extension TogetherActivityDTO {
         let duration = max(0, durationSecs ?? 0)
         let resolvedStartedAt = startedAt ?? postCreatedAt.addingTimeInterval(TimeInterval(-duration))
         let resolvedEndedAt = endedAt ?? resolvedStartedAt.addingTimeInterval(TimeInterval(duration))
-        let coordinates = route?.coordinates ?? []
+        let coordinates = isIndoor == true ? [] : route?.coordinates ?? []
         // These timestamps satisfy the map adapter only; the preview has no recorded timing.
         // Social detail must not derive splits or pace coloring from them.
         let routePoints = coordinates.enumerated().compactMap { index, coordinate -> SavedRoutePoint? in
@@ -4466,8 +4477,17 @@ private extension TogetherActivityDTO {
             avgPace: avgPace,
             elevationGainM: elevationM,
             energyKilocalories: energyKilocalories,
+            indoor: isIndoor == true ? ActivityIndoorMetadata(isIndoor: true, mode: nil) : nil,
             route: routePoints.isEmpty ? nil : SavedRoute(points: routePoints),
-            photos: localPhotosOverride ?? savedPhotos,
+            photos: (localPhotosOverride ?? savedPhotos).map { photo in
+                guard isIndoor == true else { return photo }
+                return SavedPhoto(id: photo.id, takenAt: photo.takenAt, paceAtShot: photo.paceAtShot,
+                                  hrAtShot: photo.hrAtShot, distAtShot: photo.distAtShot,
+                                  coordinate: nil, captureContext: photo.captureContext,
+                                  relativePath: photo.relativePath, remotePhotoId: photo.remotePhotoId,
+                                  remoteUploadedAt: photo.remoteUploadedAt,
+                                  remoteThumbnailURL: photo.remoteThumbnailURL, isImported: photo.isImported)
+            },
             sync: nil
         )
     }
@@ -4626,6 +4646,8 @@ private struct SocialRoutePreviewImage: View {
                         placeholder
                     }
                     .id(primaryPhotoURL)
+                } else if let area = activity.indoorArea {
+                    SocialIndoorAreaMap(area: area)
                 } else if let image {
                     Image(uiImage: image)
                         .resizable()
@@ -4639,7 +4661,7 @@ private struct SocialRoutePreviewImage: View {
         .allowsHitTesting(false)
         .accessibilityLabel(
             primaryPhotoURL == nil
-                ? String(localized: "Activity route preview")
+                ? (activity.indoorArea != nil ? String(localized: "social.indoor.approximate_area", defaultValue: "Approximate area", table: "SocialIndoor") : String(localized: "Activity route preview"))
                 : String(localized: "Activity photo preview")
         )
         // The compact server polyline is already a content identity. Hashing and

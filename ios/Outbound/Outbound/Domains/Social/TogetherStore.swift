@@ -1118,7 +1118,18 @@ final class TogetherStore: ObservableObject {
                     createdAt: Date().addingTimeInterval(-3_600),
                     isCurrentUser: false,
                     user: maya,
-                    activity: TogetherActivityDTO(id: "ui-test-social-activity", title: "Presidio Morning Run", durationSecs: 2_040, distanceM: 5_800, avgPace: 352, route: nil),
+                    activity: {
+                        var activity = TogetherActivityDTO(id: "ui-test-social-activity", title: "Presidio Morning Run", durationSecs: 2_040, distanceM: 5_800, avgPace: 352, route: nil)
+                        #if DEBUG && targetEnvironment(simulator)
+                        if ProcessInfo.processInfo.arguments.contains("-OutboundIndoorSocialUITest") {
+                            activity.isIndoor = true
+                            if !ProcessInfo.processInfo.arguments.contains("-OutboundIndoorSocialNoAreaUITest") {
+                                activity.indoorArea = SocialIndoorAreaDTO(south: 47.66, north: 47.68, west: -122.14, east: -122.11)
+                            }
+                        }
+                        #endif
+                        return activity
+                    }(),
                     reactionCount: 2,
                     cheers: [
                         SocialPersonDTO(id: "ui-test-leo", username: "leo.runs", displayName: "Leo Martinez", avatarUrl: nil),

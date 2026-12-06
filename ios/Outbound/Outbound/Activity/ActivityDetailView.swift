@@ -19,6 +19,7 @@ struct ActivityDetailView: View {
     private let explicitRoutePublicationActivityID: String?
     private let supplementalContent: AnyView?
     private let bottomContent: AnyView?
+    private let socialIndoorArea: SocialIndoorAreaDTO?
     private let photoPlaceholderCount: Int
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analyticsManager
@@ -48,6 +49,7 @@ struct ActivityDetailView: View {
     @State private var hasTrackedSaveRouteExposure = false
     @State private var hasTrackedSharedSplitsExposure = false
     @State private var hasTrackedCalorieExposure = false
+    @State private var hasTrackedSocialIndoorExposure = false
 
     init(
         activity: SavedActivity,
@@ -61,8 +63,10 @@ struct ActivityDetailView: View {
         routePublicationActivityID: String? = nil,
         supplementalContent: AnyView? = nil,
         bottomContent: AnyView? = nil,
-        photoPlaceholderCount: Int = 0
+        photoPlaceholderCount: Int = 0,
+        socialIndoorArea: SocialIndoorAreaDTO? = nil
     ) {
+        self.socialIndoorArea = socialIndoorArea
         self.activity = activity
         self.eventAttribution = eventAttribution
         self.usesStoredActivity = usesStoredActivity
@@ -392,6 +396,13 @@ struct ActivityDetailView: View {
         }
         .onAppear {
             selectFirstLocatedPhotoIfNeeded()
+            if !showsPrivateDetails, currentActivity.indoor?.isIndoor == true, !hasTrackedSocialIndoorExposure {
+                hasTrackedSocialIndoorExposure = true
+                track(.init(.featureExposed, properties: [
+                    .feature: .string(socialIndoorArea == nil ? "social_indoor_run" : "social_indoor_area"),
+                    .sourceType: .string("social_activity_detail"),
+                ]))
+            }
             if sharedRouteSplits != nil, !hasTrackedSharedSplitsExposure {
                 hasTrackedSharedSplitsExposure = true
                 track(.init(.featureExposed, properties: [
@@ -422,7 +433,11 @@ struct ActivityDetailView: View {
 
     @ViewBuilder
     private func backgroundMedia(bottomInset: CGFloat) -> some View {
-        if currentActivity.indoor?.isIndoor == true, let location = currentActivity.indoor?.workoutLocation {
+        if let socialIndoorArea {
+            ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomInset)) {
+                SocialIndoorAreaMap(area: socialIndoorArea)
+            }.ignoresSafeArea()
+        } else if showsPrivateDetails, currentActivity.indoor?.isIndoor == true, let location = currentActivity.indoor?.workoutLocation {
             ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomInset)) {
                 IndoorWorkoutLocationMap(location: location)
             }.ignoresSafeArea()
@@ -527,6 +542,9 @@ struct ActivityDetailView: View {
                                           context: showsPrivateDetails ? currentActivity.completedWorkoutDisplayContext : nil,
                                           titleFont: .caption)
                     .foregroundStyle(.secondary)
+                if !showsPrivateDetails, currentActivity.activityType == .running, currentActivity.indoor?.isIndoor == true {
+                    SocialIndoorRunLabel()
+                }
                 GarminActivityAttribution(source: currentActivity.source, lineLimit: 1)
             }
 
@@ -708,6 +726,9 @@ struct ActivityDetailView: View {
                                           titleFont: .title3.weight(.bold), fallbackLineLimit: 2)
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 20)
+                if !showsPrivateDetails, currentActivity.activityType == .running, currentActivity.indoor?.isIndoor == true {
+                    SocialIndoorRunLabel().padding(.horizontal, 20)
+                }
                 GarminActivityAttribution(source: currentActivity.source)
                     .padding(.horizontal, 20)
 
