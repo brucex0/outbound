@@ -1341,6 +1341,12 @@ final class TrainingPlanStore: ObservableObject {
         return workouts.first { !$0.isOptional && $0.status == "completed" && isToday($0) }
     }
 
+    var isPlanActivelyPaused: Bool {
+        guard let activePlan else { return false }
+        return activePlan.availability?.isActivelyPaused(at: Date(),
+            calendar: activePlan.calendar?.calendar ?? PlanningCalendarContext.accountCalendar()) == true
+    }
+
     var planAvailabilityAdvice: String? {
         guard let activePlan, let availability = activePlan.availability else { return nil }
         return availability.advice(at: Date(), calendar: activePlan.calendar?.calendar ?? PlanningCalendarContext.accountCalendar())
@@ -1355,8 +1361,25 @@ final class TrainingPlanStore: ObservableObject {
         return workout.kind == .recovery && workout.isOptional
     }
 
+    /// Plan-tab status excludes temporary unavailability and actionable recovery.
+    var isScheduledPlanDayOff: Bool {
+        guard activePlan != nil, completedPlannedWorkoutToday == nil,
+              planAvailabilityAdvice == nil, todaySuggestion == nil else { return false }
+        if let suggestion = activitySuggestion, suggestion.isValid(now: Date()) {
+            let blockingReasons = ["plan_paused", "temporarily_unavailable", "planned_workout_completed_today"]
+            guard !suggestion.decision.reasons.contains(where: blockingReasons.contains),
+                  suggestion.decision.safetyFlags.isEmpty, suggestion.primary == nil,
+                  !suggestion.recoveryAdvised, !suggestion.recoveryChangeRecommended else { return false }
+        }
+        return isScheduleRestDayFromCurrentState
+    }
+
     var isScheduledRestDay: Bool {
         if planAvailabilityAdvice != nil { return true }
+        return isScheduleRestDayFromCurrentState
+    }
+
+    private var isScheduleRestDayFromCurrentState: Bool {
         let now = Date()
         if let activitySuggestion, activitySuggestion.isValid(now: now) {
             if activitySuggestion.isScheduledRestDay { return true }

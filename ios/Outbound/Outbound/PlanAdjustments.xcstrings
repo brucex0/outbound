@@ -1817,6 +1817,40 @@
           }
         }
       }
+    },
+    "plan.tab.paused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan, paused"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计划，已暂停"
+          }
+        }
+      }
+    },
+    "plan.tab.rest_day": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan, rest day"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计划，休息日"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

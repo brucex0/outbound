@@ -10,11 +10,19 @@ struct PlanAvailabilityDTO: Codable, Equatable {
     var unavailableThrough: String?
     var availableDays: [Int]?
 
-    func advice(at date: Date, calendar: Calendar) -> String? {
+    func isActivelyPaused(at date: Date, calendar: Calendar) -> Bool {
+        paused == true && dateKey(at: date, calendar: calendar) >= (pausedOn ?? "")
+    }
+
+    private func dateKey(at date: Date, calendar: Calendar) -> String {
         let formatter = DateFormatter(); formatter.calendar = calendar; formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
-        let today = formatter.string(from: date)
-        if paused == true && today >= (pausedOn ?? "") { return planAdjustText("today_paused") }
+        return formatter.string(from: date)
+    }
+
+    func advice(at date: Date, calendar: Calendar) -> String? {
+        let today = dateKey(at: date, calendar: calendar)
+        if isActivelyPaused(at: date, calendar: calendar) { return planAdjustText("today_paused") }
         if let from = unavailableFrom, let through = unavailableThrough, today >= from, today <= through,
            !(availableDays ?? []).contains(calendar.component(.weekday, from: date)) { return planAdjustText("today_unavailable") }
         return nil

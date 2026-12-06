@@ -81,6 +81,8 @@ private struct CompactNavigationBar: View {
     let horizontalInset: CGFloat
     let selection: SimplifiedAppTab
     let showsStart: Bool
+    let isPlanPaused: Bool
+    let isPlanRestDay: Bool
     let accentColor: Color
     let onSelect: (SimplifiedAppTab) -> Void
     let onStart: () -> Void
@@ -115,7 +117,11 @@ private struct CompactNavigationBar: View {
         case .today: isStart
             ? String(localized: "record.start.short", defaultValue: "Start")
             : String(localized: "Today")
-        case .plan: String(localized: "Plan")
+        case .plan: isPlanPaused
+            ? String(localized: "plan.tab.paused", defaultValue: "Plan, paused", table: "PlanAdjustments")
+            : isPlanRestDay
+                ? String(localized: "plan.tab.rest_day", defaultValue: "Plan, rest day", table: "PlanAdjustments")
+                : String(localized: "Plan")
         case .me: String(localized: "Me")
         }
         let identifier: String = switch tab {
@@ -141,6 +147,17 @@ private struct CompactNavigationBar: View {
                 .background {
                     if isSelected {
                         Circle().fill(Color.primary.opacity(0.10))
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if tab == .plan && (isPlanPaused || isPlanRestDay) {
+                        Image(systemName: isPlanPaused ? "pause.circle.fill" : "moon.circle.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Color(.systemBackground), Color.primary)
+                            .background(Color(.systemBackground), in: Circle())
+                            .offset(x: 1, y: 1)
+                            .accessibilityHidden(true)
                     }
                 }
                 .frame(width: slotWidth, height: FixedTabBarLayout.navigationHeight)
@@ -312,6 +329,12 @@ struct SimplifiedAppShell: View {
             do { try await Task.sleep(for: .seconds(voiceOverEnabled ? 20 : 7)) } catch { return }
             guard !Task.isCancelled, companionPresence.preview?.id == previewID else { return }
             companionPresence.dismissPreview()
+        }
+        .task(id: planTabBadgeExposureFeature) {
+            guard let feature = planTabBadgeExposureFeature else { return }
+            await analyticsManager?.track(.init(.featureExposed, properties: [
+                .feature: .string(feature)
+            ]))
         }
         .tint(guideCatalog.selectedTheme.accentColor)
         .fullScreenCover(isPresented: Binding(
@@ -670,6 +693,13 @@ struct SimplifiedAppShell: View {
         appShellPresentation = .companionNotification(item.primary.id)
     }
 
+    private var planTabBadgeExposureFeature: String? {
+        guard !isActivityFullscreenVisible else { return nil }
+        if trainingPlanStore.isPlanActivelyPaused { return "plan_paused_tab_badge" }
+        if trainingPlanStore.isScheduledPlanDayOff { return "plan_rest_day_tab_badge" }
+        return nil
+    }
+
     private var bottomNavigationDock: some View {
         GeometryReader { geometry in
             // The second of four equally spaced targets stays at screen center,
@@ -687,6 +717,8 @@ struct SimplifiedAppShell: View {
                     horizontalInset: inset,
                     selection: selection,
                     showsStart: selection == .today && activitySessionState == .idle,
+                    isPlanPaused: trainingPlanStore.isPlanActivelyPaused,
+                    isPlanRestDay: trainingPlanStore.isScheduledPlanDayOff,
                     accentColor: guideCatalog.selectedTheme.accentColor,
                     onSelect: selectTabWithoutAnimation,
                     onStart: activityFlowStore.startActivity,
@@ -974,8 +1006,10 @@ private struct SimplifiedTodayView: View {
     private var launchGoalMode: SessionGoalMode { activityFlowStore.goalMode }
 
     private var showsTodayScheduleCard: Bool {
-        launchGoalMode == .planned
-            || (activityFlowStore.sport == .run && trainingPlanStore.activePlan != nil)
+        ((!trainingPlanStore.isPlanActivelyPaused && !trainingPlanStore.isScheduledPlanDayOff)
+            || trainingPlanStore.completedPlannedWorkoutToday != nil)
+            && (launchGoalMode == .planned
+                || (activityFlowStore.sport == .run && trainingPlanStore.activePlan != nil))
     }
     private var preActivityPhoto: UIImage? { activityFlowStore.preActivityPhoto }
     private var preActivityRoute: PreparedRoute? { activityFlowStore.route }

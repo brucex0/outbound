@@ -459,6 +459,28 @@ final class APIClient {
     }
 
     func fetchTrainingPlanState(readiness: DailyReadiness?) async throws -> TrainingPlanStateResponse {
+        #if DEBUG && targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-OutboundUITestSeedData"),
+           arguments.contains("-OutboundUITestPausedPlan") || arguments.contains("-OutboundUITestRestDayPlan") {
+            let availability = PlanAvailabilityDTO(paused: arguments.contains("-OutboundUITestPausedPlan"),
+                pausedOn: arguments.contains("-OutboundUITestFuturePause") ? "2099-01-01" : "2020-01-01")
+            let plan = ActiveTrainingPlan(id: "paused-plan-fixture", templateID: "fixture", focus: .consistency,
+                sport: .run, titleKey: "training_plan.focus.base", subtitle: "", durationWeeks: 8,
+                sessionsPerWeek: 3, targetWeeklyMinutes: 90, longSessionMinutes: 40,
+                createdAt: Date(), availability: availability)
+            let calendar = PlanningCalendarContext(policyVersion: "monday-v1", timeZone: TimeZone.current.identifier,
+                firstWeekday: 2, weekStart: Date().addingTimeInterval(-86400), weekEnd: Date().addingTimeInterval(6 * 86400),
+                planStartDate: nil, planWeekIndex: 1, isPartialWeek: false)
+            let week = TrainingPlanWeekSnapshot(calendar: calendar, currentWeekIndex: 1, totalWeeks: 8,
+                completedSessions: 0, targetSessions: 0, completedMinutes: 0, targetMinutes: 0,
+                progressPercent: 0, summaryLine: "", guideLine: "", focus: "", weekSummary: "",
+                scheduledWorkouts: [], notes: [])
+            return TrainingPlanStateResponse(activePlan: plan, recommendations: [],
+                currentWeek: arguments.contains("-OutboundUITestFuturePause") ? nil : week,
+                todaySuggestion: nil, activitySuggestion: nil)
+        }
+        #endif
         #if DEBUG
         if DebugActivityRepositoryTransport.enabled {
             try ActivityAccountBoundary.validate()
