@@ -7,6 +7,7 @@ struct ActivityFlowView: View {
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.outboundTheme) var theme
+    @State var didOpenSportSelectorThisVisit = false
     @State var isGroupInviteSubmitting = false
     @FocusState var isMusicSearchFocused: Bool
     @FocusState var focusedCustomGoalKind: CustomGoalKind?

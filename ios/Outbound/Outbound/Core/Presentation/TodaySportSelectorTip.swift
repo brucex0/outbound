@@ -4,6 +4,7 @@ import UIKit
 /// Nonmodal discovery: observing taps never consumes Today actions or map input.
 private struct TodaySportSelectorTip: ViewModifier {
     @EnvironmentObject private var coordinator: TooltipCoordinator
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.todayActionRailLabelsVisible) private var railLabelsVisible
     let isEligible: Bool
     let text: String
@@ -23,11 +24,12 @@ private struct TodaySportSelectorTip: ViewModifier {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 248)
                 .accessibilityIdentifier("activity.sport.tip")
+                .onAppear { coordinator.recordDisplayed(.todaySportSelector) }
                 .background(TodayTipTapObserver(onTap: dismiss))
             }
             content
         }
-        .tooltipCandidate(.todaySportSelector, isEligible: isEligible && !railLabelsVisible)
+        .tooltipCandidate(.todaySportSelector, isEligible: isEligible && scenePhase == .active && !railLabelsVisible)
     }
 
     private func dismiss() { coordinator.dismiss(.todaySportSelector) }

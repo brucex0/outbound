@@ -16,15 +16,21 @@ struct AppTooltip: Hashable, Sendable {
     let delay: Duration
     let budget: TooltipBudget
     let legacyDismissedKey: String?
+    var persistenceVersion = 1
+    var usesSessionBudget = false
+    var bypassesDailyBudget = false
 
     static let todaySportSelector = AppTooltip(
         id: "today_sport_selector",
         analyticsFeature: "today_sport_selector_tip",
         priority: 700,
-        maximumPresentations: 1,
+        maximumPresentations: 3,
         delay: .milliseconds(650),
         budget: .discovery,
-        legacyDismissedKey: nil
+        legacyDismissedKey: nil,
+        persistenceVersion: 3,
+        usesSessionBudget: true,
+        bypassesDailyBudget: true
     )
 
     static let activityOverflow = AppTooltip(
@@ -114,14 +120,19 @@ final class TooltipCoordinator: ObservableObject {
 
     private let analyticsManager: AnalyticsManager
     private let defaults: UserDefaults
+    // A launch/process is one app session; tab, scene and background changes
+    // do not start another. All app-level coordinator instances share this token.
+    private static let processSessionID = UUID().uuidString
+    private let sessionID: String
     private var candidates: [String: AppTooltip] = [:]
     private var selectionTask: Task<Void, Never>?
     private var discoverySuspensionOwners: Set<UUID> = []
     private let dailyPresentationLimit = 1
 
-    init(analyticsManager: AnalyticsManager, defaults: UserDefaults = .standard) {
+    init(analyticsManager: AnalyticsManager, defaults: UserDefaults = .standard, sessionID: String? = nil) {
         self.analyticsManager = analyticsManager
         self.defaults = defaults
+        self.sessionID = sessionID ?? Self.processSessionID
     }
 
     /// Explicit consent takes priority over optional discovery popovers. A
@@ -129,7 +140,10 @@ final class TooltipCoordinator: ObservableObject {
     func setDiscoveryPresentationSuspended(_ suspended: Bool, owner: UUID) {
         if suspended {
             discoverySuspensionOwners.insert(owner)
-            if presentedTooltip?.budget == .discovery { presentedTooltip = nil }
+            if let presentedTooltip, presentedTooltip.budget == .discovery {
+                if presentedTooltip.usesSessionBudget { candidates[presentedTooltip.id] = presentedTooltip }
+                self.presentedTooltip = nil
+            }
         } else {
             discoverySuspensionOwners.remove(owner)
             scheduleSelection()
@@ -147,16 +161,32 @@ final class TooltipCoordinator: ObservableObject {
         candidates.removeValue(forKey: tooltip.id)
         guard presentedTooltip?.id == tooltip.id else { return }
         presentedTooltip = nil
+        if candidates.values.contains(where: \.usesSessionBudget) { scheduleSelection() }
     }
 
     func dismiss(_ tooltip: AppTooltip, outcome: String = "dismissed") {
         candidates.removeValue(forKey: tooltip.id)
         let wasPresented = presentedTooltip?.id == tooltip.id
-        defaults.set(true, forKey: dismissedKey(for: tooltip))
+        // Session-budget instructions close only this presentation. Other tips
+        // retain their existing permanent-dismissal policy.
+        if !tooltip.usesSessionBudget {
+            defaults.set(true, forKey: dismissedKey(for: tooltip))
+        }
         if wasPresented {
             presentedTooltip = nil
             trackDismissal(tooltip, outcome: outcome)
+            if candidates.values.contains(where: \.usesSessionBudget) { scheduleSelection() }
         }
+    }
+
+    /// Called by the mounted callout, not by the scheduler. A pending or
+    /// consent-blocked instruction does not consume a qualifying app session.
+    func recordDisplayed(_ tooltip: AppTooltip) {
+        guard tooltip.usesSessionBudget, isPresented(tooltip),
+              defaults.string(forKey: sessionKey(for: tooltip)) != sessionID else { return }
+        defaults.set(sessionID, forKey: sessionKey(for: tooltip))
+        defaults.set(presentationCount(for: tooltip) + 1, forKey: presentationKey(for: tooltip))
+        trackExposure(tooltip)
     }
 
     func isPresented(_ tooltip: AppTooltip) -> Bool {
@@ -171,26 +201,32 @@ final class TooltipCoordinator: ObservableObject {
         guard presentedTooltip == nil else { return }
         let eligibleCandidates = candidates.values.filter {
             isEligible($0) && ($0.budget == .contextual
-                || (discoverySuspensionOwners.isEmpty && presentationsToday < dailyPresentationLimit))
+                || (discoverySuspensionOwners.isEmpty && ($0.bypassesDailyBudget || presentationsToday < dailyPresentationLimit)))
         }
         guard let next = eligibleCandidates
                 .sorted(by: tooltipOrder)
                 .first
         else { return }
 
-        // Do not cascade into a second tip when this one closes. Visible anchors
-        // will register again on a later visit or meaningful eligibility change.
-        candidates.removeAll()
+        // Preserve pending session-budget instructions until their anchor can display.
+        // Existing discovery tips still do not cascade after another closes.
+        candidates = candidates.filter { $0.key != next.id && $0.value.usesSessionBudget }
         presentedTooltip = next
-        defaults.set(presentationCount(for: next) + 1, forKey: presentationKey(for: next))
-        if next.budget == .discovery {
+        if !next.usesSessionBudget {
+            defaults.set(presentationCount(for: next) + 1, forKey: presentationKey(for: next))
+        }
+        if next.budget == .discovery && !next.bypassesDailyBudget {
             let priorDailyCount = presentationsToday
             defaults.set(todayStamp, forKey: dailyStampKey)
             defaults.set(priorDailyCount + 1, forKey: dailyCountKey)
         }
+        if !next.usesSessionBudget { trackExposure(next) }
+    }
+
+    private func trackExposure(_ tooltip: AppTooltip) {
         Task {
             await analyticsManager.track(.init(.featureExposed, properties: [
-                .feature: .string(next.analyticsFeature)
+                .feature: .string(tooltip.analyticsFeature)
             ]))
         }
     }
@@ -215,8 +251,9 @@ final class TooltipCoordinator: ObservableObject {
 #endif
         let legacyDismissed = tooltip.legacyDismissedKey.map(defaults.bool(forKey:)) ?? false
         return !legacyDismissed
-            && !defaults.bool(forKey: dismissedKey(for: tooltip))
+            && (tooltip.usesSessionBudget || !defaults.bool(forKey: dismissedKey(for: tooltip)))
             && presentationCount(for: tooltip) < tooltip.maximumPresentations
+            && (!tooltip.usesSessionBudget || defaults.string(forKey: sessionKey(for: tooltip)) != sessionID)
     }
 
     private func tooltipOrder(_ lhs: AppTooltip, _ rhs: AppTooltip) -> Bool {
@@ -249,8 +286,9 @@ final class TooltipCoordinator: ObservableObject {
             : 0
     }
 
-    private func dismissedKey(for tooltip: AppTooltip) -> String { "tooltip.\(tooltip.id).dismissed.v1" }
-    private func presentationKey(for tooltip: AppTooltip) -> String { "tooltip.\(tooltip.id).presentations.v1" }
+    private func dismissedKey(for tooltip: AppTooltip) -> String { "tooltip.\(tooltip.id).dismissed.v\(tooltip.persistenceVersion)" }
+    private func presentationKey(for tooltip: AppTooltip) -> String { "tooltip.\(tooltip.id).presentations.v\(tooltip.persistenceVersion)" }
+    private func sessionKey(for tooltip: AppTooltip) -> String { "tooltip.\(tooltip.id).last_session.v\(tooltip.persistenceVersion)" }
     private let dailyStampKey = "tooltip.daily.stamp.v1"
     private let dailyCountKey = "tooltip.daily.count.v1"
 }

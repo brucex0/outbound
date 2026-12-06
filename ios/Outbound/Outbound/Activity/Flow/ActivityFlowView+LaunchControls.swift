@@ -76,10 +76,13 @@ extension ActivityFlowView {
         .frame(height: 44)
         .padding(.horizontal, 6)
         .todaySportSelectorTip(
-            isEligible: host.isVisible && !model.showCamera && model.setup.setupSheet == nil,
-            text: String.localizedStringWithFormat(String(localized: "record.sport_selector.tip", defaultValue: "Tap %@ to choose a sport"), model.todayWorkoutChoice.title)
+            isEligible: host.isVisible && !didOpenSportSelectorThisVisit && !model.showCamera && model.setup.setupSheet == nil,
+            text: String(localized: "record.sport_selector.tip", defaultValue: "Tap to change sports")
         )
         .padding(.top, OutboundSpacing.standard)
+        .onChange(of: host.isVisible) { _, visible in
+            if !visible { didOpenSportSelectorThisVisit = false }
+        }
         .background(.ultraThickMaterial)
         .background {
             GeometryReader { geometry in
@@ -102,7 +105,6 @@ extension ActivityFlowView {
                 StableLaunchMenu(
                     symbol: model.todayWorkoutChoice.systemImage,
                     configured: true,
-                    showsChevron: true,
                     accessibilityHint: String(localized: "record.sport_selector.hint", defaultValue: "Opens sport choices"),
                     accessibilityLabel: model.todayWorkoutChoice.title,
                     accessibilityValue: model.setup.selectedWorkoutChoice.accessibilityValue(
@@ -119,6 +121,7 @@ extension ActivityFlowView {
                     },
                     singleSelection: true,
                     onOpen: {
+                        didOpenSportSelectorThisVisit = true
                         model.dependencies.tooltipCoordinator.dismiss(.todaySportSelector, outcome: "opened")
                         model.trackFeatureExposure("activity_picker")
                     },
