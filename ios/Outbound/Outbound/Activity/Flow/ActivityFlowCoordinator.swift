@@ -325,7 +325,6 @@ final class ActivityFlowStore: ObservableObject {
             objectWillChange.send()
             guard let detail else {
                 groupRouteSelection.fail(request: request)
-                coordinator.showSetupToast(String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute"))
                 return
             }
             let selected = groupRouteSelection.receive(detail.route, request: request, currentRoute: route)
@@ -341,7 +340,6 @@ final class ActivityFlowStore: ObservableObject {
             groupRouteSelection.fail(request: request)
             groupRouteTask?.cancel(); groupRouteTask = nil
             ActivityDiagnosticLog.error(.sync, "today_group_route_load_failed category=deadline")
-            coordinator?.showSetupToast(String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute"))
         }
     }
     func useGroupRoute() {

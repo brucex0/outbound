@@ -1559,6 +1559,7 @@ private struct SimplifiedTodayView: View {
                         }
                         .buttonStyle(OutboundButtonStyle(.secondary))
                         .accessibilityIdentifier("today.group.route.retry")
+                        .accessibilityHint(String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute"))
                     } else if activityFlowStore.offersGroupRoute {
                         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                             if let route = activityFlowStore.groupRouteSelection.groupRoute { Text(route.name).font(.caption).foregroundStyle(.secondary) }
