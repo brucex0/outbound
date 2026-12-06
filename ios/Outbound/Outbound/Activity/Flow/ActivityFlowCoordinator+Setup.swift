@@ -30,7 +30,7 @@ extension ActivityFlowCoordinator {
     var todayWorkoutChoices: [LaunchWorkoutChoice] {
         let hasPrescription = setup.plannedWorkoutIntent != nil
             && !dependencies.trainingPlanStore.shouldBlockPlannedLaunch
-        return hasPrescription ? LaunchWorkoutChoice.allCases
+        return hasPrescription || dependencies.trainingPlanStore.activePlan == nil ? LaunchWorkoutChoice.allCases
             : LaunchWorkoutChoice.supportedManualSports.map(LaunchWorkoutChoice.sport)
     }
 
