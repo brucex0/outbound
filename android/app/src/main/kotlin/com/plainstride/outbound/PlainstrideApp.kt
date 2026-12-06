@@ -44,6 +44,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Icon
@@ -560,6 +562,8 @@ private fun SignedInApp(
     }
 
     val groupLocale = resources.configuration.locales[0].toLanguageTag()
+    var planTabStatus by remember(accountId) { mutableStateOf(startupToday.planTabStatus) }
+
     LaunchedEffect(accountId, groupLocale) { accountId?.let { sharedSocialViewModel.start(it, groupLocale, trackOpen = false) } }
     val groupRecordingPreferences = remember(accountId) { context.getSharedPreferences("group_recording_${accountId}", android.content.Context.MODE_PRIVATE) }
     var selectedRecordingEventId by remember(accountId) { mutableStateOf(groupRecordingPreferences.getString("selected_event", null)) }
@@ -924,9 +928,24 @@ private fun SignedInApp(
                                                 TopLevelDestination.Plan -> PlainstrideIcons.Plan
                                                 TopLevelDestination.Me -> Icons.Outlined.AccountCircle
                                             },
-                                            contentDescription = stringResource(if (isStart) TodayR.string.today_start else destination.label),
+                                            contentDescription = stringResource(when {
+                                                isStart -> TodayR.string.today_start
+                                                destination == TopLevelDestination.Plan && planTabStatus == com.plainstride.outbound.feature.today.PlanTabStatus.Paused -> R.string.tab_plan_paused
+                                                destination == TopLevelDestination.Plan && planTabStatus == com.plainstride.outbound.feature.today.PlanTabStatus.RestDay -> R.string.tab_plan_rest_day
+                                                else -> destination.label
+                                            }),
                                             tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(if (isStart) 23.dp else if (destination == TopLevelDestination.Me) 27.dp else 24.dp),
+                                        )
+                                    }
+                                    if (destination == TopLevelDestination.Plan && planTabStatus != com.plainstride.outbound.feature.today.PlanTabStatus.None) {
+                                        Icon(
+                                            imageVector = if (planTabStatus == com.plainstride.outbound.feature.today.PlanTabStatus.Paused)
+                                                androidx.compose.material.icons.Icons.Filled.Pause else androidx.compose.material.icons.Icons.Filled.Bedtime,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.surface,
+                                            modifier = Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 5.dp)
+                                                .size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface).padding(2.dp),
                                         )
                                     }
                                 }
@@ -972,6 +991,16 @@ private fun SignedInApp(
                     true
                 }
                 val todayState by todayViewModel.state.collectAsStateWithLifecycle()
+                androidx.compose.runtime.SideEffect { planTabStatus = todayState.planTabStatus }
+                val dockVisible = TopLevelDestination.entries.any { it.route == currentRoute }
+                LaunchedEffect(todayState.planTabStatus, dockVisible) {
+                    if (dockVisible) when (todayState.planTabStatus) {
+                        com.plainstride.outbound.feature.today.PlanTabStatus.Paused -> todayViewModel.trackLaunchFeatureExposed("plan_paused_tab_badge")
+                        com.plainstride.outbound.feature.today.PlanTabStatus.RestDay -> todayViewModel.trackLaunchFeatureExposed("plan_rest_day_tab_badge")
+                        else -> Unit
+                    }
+                }
+
                 val mePlanSummary = todayState.planningSnapshot?.let { planning ->
                     val recommendation = (todayState.suggestion as? com.plainstride.outbound.feature.today.CachedResource.Available)
                         ?.takeUnless { it.isStale }?.value

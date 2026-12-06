@@ -574,6 +574,38 @@ class NavigationInteractionTest {
         shown("Find routes near me")
     }
 
+    @Test fun pausedPlanBadgeFreesTodayAndKeepsPlanNavigation() = planStatusFixture(true)
+    @Test fun restDayBadgeFreesTodayAndKeepsPlanNavigation() = planStatusFixture(false)
+
+    private fun planStatusFixture(paused: Boolean) {
+        val now = Instant.now()
+        val date = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+        val planning = com.plainstride.outbound.core.model.PlanningState(
+            goal = com.plainstride.outbound.core.model.TrainingGoal("fixture-goal", "consistency", listOf(com.plainstride.outbound.core.model.Modality.run),
+                constraints = com.plainstride.outbound.core.model.PlanGoalConstraints(com.plainstride.outbound.core.model.PlanAvailability(paused, date))),
+            plan = com.plainstride.outbound.core.model.TrainingPlan("fixture-status-plan", "base", "template"),
+            workouts = emptyList(), planningStatus = com.plainstride.outbound.core.model.PlanningStatus.stable)
+        val suggestion = com.plainstride.outbound.core.model.ActivitySuggestionEnvelope(
+            "restRecommended", "plan", "planned", guideLine = "Fixture rest", planningStatus = com.plainstride.outbound.core.model.PlanningStatus.stable,
+            generatedAt = now.minusSeconds(30).toString(), validForDate = date, validUntil = now.plusSeconds(3600).toString(),
+            planContext = com.plainstride.outbound.core.model.SuggestionPlanContext("fixture-status-plan"),
+            activityWatermark = com.plainstride.outbound.core.model.ActivityWatermark(),
+            decision = com.plainstride.outbound.core.model.SuggestionDecision("v1", listOf(if (paused) "plan_paused" else "scheduled_rest_day"), emptyList()))
+        responses["/v1/planning/state"] = PlainstrideJson.encodeToString(planning)
+        responses["/v1/planning/activity-suggestion"] = PlainstrideJson.encodeToString(suggestion)
+        launch()
+        val label = if (paused) "Plan, paused" else "Plan, rest day"
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithContentDescription(label).fetchSemanticsNodes().size == 1 }
+        ui.onAllNodesWithText("Your plan is paused.", substring = true).assertCountEquals(0)
+        ui.onAllNodesWithText("Rest day", substring = false).assertCountEquals(0)
+        publicScreenshot(if (paused) "paused-today" else "rest-today")
+        ui.onNodeWithContentDescription(label).performClick()
+        shown("Adjust")
+        publicScreenshot(if (paused) "paused-plan" else "rest-plan")
+        ui.onNodeWithContentDescription("Today").performClick()
+        ui.onNodeWithContentDescription(label).assertExists()
+    }
+
     @Test fun todayRailStaysVisibleAcrossDockPopups() {
         val preferenceNames = listOf("today_action_rail_v1_fixture-self",
             "activity_launch_setup_v1_fixture-self", "activity_launch_setup_v1_guest")

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_plan_paused">计划，已暂停</string>
+    <string name="tab_plan_rest_day">计划，休息日</string>
+</resources>

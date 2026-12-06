@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_plan_paused">Plan, paused</string>
+    <string name="tab_plan_rest_day">Plan, rest day</string>
+</resources>

@@ -43,6 +43,8 @@ import com.plainstride.outbound.core.model.activity.ActivityFacts
 import com.plainstride.outbound.core.model.activity.PlannedCalorieEstimate
 import com.plainstride.outbound.core.model.activity.WorkoutCalorieEstimator
 
+enum class PlanTabStatus { None, Paused, RestDay }
+
 enum class TodayConstraint(val wireValue: String) {
     LowEnergy("tired"),
     Soreness("sore"),
@@ -99,6 +101,30 @@ data class TodayUiState(
         get() = (suggestion as? CachedResource.Available)?.value?.let {
             it.isCurrentForAccount() && it.decision.reasons.contains("scheduled_rest_day")
         } == true
+    /** Same authoritative policy drives the dock and redundant-card suppression. */
+    val planTabStatus: PlanTabStatus get() = planTabStatusAt(Instant.now())
+
+    fun planTabStatusAt(now: Instant): PlanTabStatus {
+        val planning = planningSnapshot ?: return PlanTabStatus.None
+        val plan = planning.plan ?: return PlanTabStatus.None
+        val date = now.atZone(planning.calendar?.zone() ?: ZoneOffset.UTC).toLocalDate()
+        val availability = planning.goal?.constraints?.planAvailability
+        if (availability?.paused == true && date.toString() >= (availability.pausedOn ?: "")) return PlanTabStatus.Paused
+        if (availability?.blocks(date) == true) return PlanTabStatus.None
+        // Closed/current prescriptions and recovery advice retain their Today surfaces.
+        if (planning.workouts.any { !it.isOptional && it.isFor(date) }) return PlanTabStatus.None
+        val envelope = when (val resource = suggestion) {
+            is CachedResource.Available -> resource.value
+            is CachedResource.Failed -> resource.cachedValue
+            CachedResource.Loading -> null
+        } ?: return PlanTabStatus.None
+        if (!envelope.isCurrent(now, planning.calendar?.zone() ?: ZoneOffset.UTC) ||
+            envelope.planContext?.planId != plan.id || envelope.primary != null ||
+            envelope.decision.safetyFlags.isNotEmpty() ||
+            envelope.decision.reasons.any { it in setOf("plan_paused", "temporarily_unavailable", "planned_workout_completed_today", "recovery_change_recommended", "recovery_advised") } ||
+            envelope.relationship == "optionalRecovery") return PlanTabStatus.None
+        return if ("scheduled_rest_day" in envelope.decision.reasons) PlanTabStatus.RestDay else PlanTabStatus.None
+    }
     val hasConfirmedNoPlan: Boolean
         get() {
             val snapshot = planning as? CachedResource.Available ?: return false

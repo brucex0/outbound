@@ -899,6 +899,7 @@ fun TodayScreen(
                             Text(stringResource(R.string.plan_details_pending), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    state.planTabStatus == PlanTabStatus.Paused && activityChoice == TodayActivityChoice.PLANNED -> Unit
                     planning?.planUnavailableToday() == true && activityChoice == TodayActivityChoice.PLANNED -> Card {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(stringResource(if (planning.planAvailability?.paused == true) R.string.plan_adjust_today_paused else R.string.plan_adjust_today_unavailable))
@@ -930,6 +931,7 @@ fun TodayScreen(
                         plannedWorkout = planning?.issuedPlanWorkouts()?.firstOrNull { it.id == suggestion.plannedWorkoutId },
                         completedUnits = unitSystem,
                     )
+                    state.planTabStatus == PlanTabStatus.RestDay && activityChoice == TodayActivityChoice.PLANNED -> Unit
                     state.scheduledRestDay && activityChoice == TodayActivityChoice.PLANNED -> WorkoutRecommendationCard(
                         suggestion = null,
                         stale = false,
