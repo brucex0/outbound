@@ -1689,6 +1689,7 @@ model GroupNoticeRead {
 }
 
 model GroupActivitySeries {
+  route             Json?
   id                String @id @default(cuid())
   creationKey       String? @unique
   familyId          String @default(cuid())
@@ -1721,6 +1722,7 @@ model GroupActivitySeries {
 }
 
 model ActivityEvent {
+  route             Json?
   kind              String                     @default("scheduled")
   closedAt          DateTime?
   activeAdhocCreatorId String?                  @unique

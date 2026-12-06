@@ -19,6 +19,7 @@ type Database = Prisma.TransactionClient;
 export type EventInput = {
   title: string; activityType: string; startsAt: string; durationMinutes: number;
   locationName?: string | null; latitude?: number | null; longitude?: number | null;
+  route?: Prisma.InputJsonValue | null;
   note?: string | null; participationMode: string;
 };
 export class SeriesError extends Error {
@@ -81,6 +82,7 @@ export function seriesDefinition(input: EventInput, recurrence: Recurrence) {
   if (recurrence.untilDate && recurrence.untilDate < local.date) throw new SeriesError(422, "The repeat end date cannot precede the first activity.");
   return {
     title: input.title, activityType: input.activityType, locationName: input.locationName || null,
+    route: input.route ?? Prisma.DbNull,
     latitude: input.latitude ?? null, longitude: input.longitude ?? null, note: input.note || null,
     participationMode: input.participationMode, durationMinutes: input.durationMinutes,
     timeZone: recurrence.timeZone, startDate: local.date, localTime: local.time,
@@ -93,6 +95,7 @@ function eventData(series: GroupActivitySeries, date: string) {
   return {
     groupId: series.groupId, creatorId: series.creatorId, seriesId: series.id, seriesFamilyId: series.familyId, occurrenceDate: date,
     title: series.title, activityType: series.activityType, locationName: series.locationName,
+    route: series.route ?? Prisma.DbNull,
     latitude: series.latitude, longitude: series.longitude, note: series.note,
     participationMode: series.participationMode, activityPolicy: "fixed", visibility: series.visibility,
     startsAt, endsAt: new Date(startsAt.getTime() + series.durationMinutes * 60_000),
@@ -202,11 +205,11 @@ export async function updateActivitySeries(eventId: string, actorId: string, sco
       else if (!segment.untilDate || segment.untilDate >= cutoff) await tx.groupActivitySeries.update({ where: { id: segment.id }, data: { untilDate: dateAt(dateNumber(cutoff) - 1) } });
     }
     if (!recurrence) {
-      await tx.activityEvent.update({ where: { id: eventId }, data: { title: input.title, activityType: input.activityType, startsAt: new Date(input.startsAt), endsAt: new Date(Date.parse(input.startsAt) + input.durationMinutes * 60_000), locationName: input.locationName, latitude: input.latitude, longitude: input.longitude, note: input.note, participationMode: input.participationMode, seriesId: null, seriesException: true } });
+      await tx.activityEvent.update({ where: { id: eventId }, data: { title: input.title, activityType: input.activityType, startsAt: new Date(input.startsAt), endsAt: new Date(Date.parse(input.startsAt) + input.durationMinutes * 60_000), ...(input.route !== undefined ? { route: input.route ?? Prisma.DbNull } : {}), locationName: input.locationName, latitude: input.latitude, longitude: input.longitude, note: input.note, participationMode: input.participationMode, seriesId: null, seriesException: true } });
       await cancelActivityEvents(tx, events.filter((event) => event.id !== eventId), actorId);
       return;
     }
-    const definition = seriesDefinition(input, recurrence);
+    const definition = seriesDefinition({ ...input, route: input.route === undefined ? old.route as Prisma.InputJsonValue | null : input.route }, recurrence);
     const selectedDate = definition.startDate;
     const shiftDays = dateNumber(selectedDate) - dateNumber(selected.occurrenceDate!);
     const anchorDate = scope === "series" ? dateAt(dateNumber(family[0].startDate) + shiftDays) : selectedDate;
@@ -220,12 +223,12 @@ export async function updateActivitySeries(eventId: string, actorId: string, sco
     await tx.activityEvent.updateMany({ where: { id: { in: targetIDs } }, data: { occurrenceDate: null } });
     const retained = new Set<string>();
     // The selected occurrence follows an explicitly changed first date.
-    await tx.activityEvent.update({ where: { id: eventId }, data: { ...eventData(next, selectedDate), startsAt: new Date(input.startsAt), endsAt: new Date(Date.parse(input.startsAt) + input.durationMinutes * 60_000), seriesException: false } });
+    await tx.activityEvent.update({ where: { id: eventId }, data: { ...eventData(next, selectedDate), ...(input.route === undefined ? { route: selected.route ?? Prisma.DbNull } : {}), startsAt: new Date(input.startsAt), endsAt: new Date(Date.parse(input.startsAt) + input.durationMinutes * 60_000), seriesException: false } });
     retained.add(selectedDate);
     for (const event of events.filter((event) => event.id !== eventId)) {
       const date = dateAt(dateNumber(event.occurrenceDate!) + shiftDays);
       if (scheduledDate(next, date) && !retained.has(date) && eventData(next, date).startsAt > new Date()) {
-        await tx.activityEvent.update({ where: { id: event.id }, data: { ...eventData(next, date), seriesException: event.status === "cancelled" } });
+        await tx.activityEvent.update({ where: { id: event.id }, data: { ...eventData(next, date), ...(input.route === undefined ? { route: event.route ?? Prisma.DbNull } : {}), seriesException: event.status === "cancelled" } });
         retained.add(date);
       } else {
         await tx.activityEvent.update({ where: { id: event.id }, data: { occurrenceDate: date, seriesException: true } });

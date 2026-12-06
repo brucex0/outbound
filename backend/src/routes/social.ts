@@ -1,3 +1,5 @@
+import { bodyLimit } from "hono/body-limit";
+import { activityEventRouteSchema, activityEventRouteUpdate, eventRouteVisible } from "../services/activityEventRoute.js";
 import { isIndoorActivity, newSocialIndoorArea, socialIndoorPresentation } from "../services/socialIndoorArea.js";
 import { Hono, type Context } from "hono";
 import { Prisma } from "@prisma/client";
@@ -58,6 +60,7 @@ const createActivityEventSchema = z.object({
   latitude: z.number().finite().min(-90).max(90).nullable().optional(),
   longitude: z.number().finite().min(-180).max(180).nullable().optional(),
   note: z.string().trim().max(240).nullable().optional(),
+  route: activityEventRouteSchema.nullable().optional(),
   groupId: z.string().min(1).nullable().optional(),
   participationMode: z.enum(["hybrid", "in_person"]).default("hybrid"),
   recurrence: recurrenceSchema.nullable().optional(),
@@ -81,6 +84,7 @@ const updateActivityEventSchema = z.object({
   latitude: z.number().finite().min(-90).max(90).nullable().optional(),
   longitude: z.number().finite().min(-180).max(180).nullable().optional(),
   note: z.string().trim().max(240).nullable().optional(),
+  route: activityEventRouteSchema.nullable().optional(),
   participationMode: z.enum(["hybrid", "in_person"]).optional(),
   recurrence: recurrenceSchema.nullable().optional(),
   scope: occurrenceScopeSchema.default("this"),
@@ -741,10 +745,14 @@ router.delete("/connections/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+router.use("/activity-events", bodyLimit({ maxSize: 16 * 1024 * 1024 }));
+router.use("/activity-events/:id", bodyLimit({ maxSize: 16 * 1024 * 1024 }));
+
 router.post("/activity-events", zValidator("json", createActivityEventSchema), async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
   const input = c.req.valid("json");
+  if (input.route && (input.activityType !== "running" || !input.groupId)) return c.json({ error: "Routes require a scheduled Group run." }, 422);
   const startsAt = new Date(input.startsAt);
   if (startsAt <= new Date()) return c.json({ error: "Choose a future date and time." }, 422);
   let groupId: string | null = null;
@@ -775,6 +783,7 @@ router.post("/activity-events", zValidator("json", createActivityEventSchema), a
         locationName: input.locationName || null,
         latitude: input.latitude ?? null,
         longitude: input.longitude ?? null,
+        route: input.route ?? Prisma.DbNull,
         note: input.note || null,
         participationMode: input.participationMode,
         activityPolicy: "fixed",
@@ -782,7 +791,7 @@ router.post("/activity-events", zValidator("json", createActivityEventSchema), a
         visibility: groupTrustPolicy === "community" ? "public" : "connections",
   });
   const activity = await getPrismaClient().activityEvent.findUniqueOrThrow({ where: { id: created.id }, include: activityEventInclude(user.id) });
-  return c.json(activityEventPayload(activity, user.id, []), 201);
+  return c.json(activityEventPayload(activity, user.id, [], true), 201);
 });
 
 // Starts-now creation is idempotent across concurrent devices and never opts into GPS.
@@ -814,6 +823,7 @@ router.patch("/activity-events/:id", zValidator("json", updateActivityEventSchem
   const activity = await prisma.activityEvent.findFirst({ where: { id: c.req.param("id"), creatorId: user.id, status: "scheduled" } });
   if (!activity) return c.json({ error: "Only scheduled activities you created can be edited." }, 404);
   const input = c.req.valid("json");
+  if (input.route && ((input.activityType ?? activity.activityType) !== "running" || !activity.groupId)) return c.json({ error: "Routes require a scheduled Group run." }, 422);
   const startsAt = input.startsAt ? new Date(input.startsAt) : activity.startsAt;
   if (startsAt <= new Date()) return c.json({ error: "Choose a future date and time." }, 422);
   const existingDurationMinutes = Math.max(15, Math.round((activity.endsAt.getTime() - activity.startsAt.getTime()) / 60000));
@@ -828,6 +838,7 @@ router.patch("/activity-events/:id", zValidator("json", updateActivityEventSchem
         title: input.title ?? activity.title, activityType: input.activityType ?? activity.activityType ?? "running",
         startsAt: startsAt.toISOString(), durationMinutes, locationName: input.locationName === undefined ? activity.locationName : input.locationName,
         latitude: input.latitude === undefined ? activity.latitude : input.latitude, longitude: input.longitude === undefined ? activity.longitude : input.longitude,
+        route: (input.activityType ?? activity.activityType) !== "running" ? null : input.route,
         note: input.note === undefined ? activity.note : input.note, participationMode: input.participationMode ?? activity.participationMode,
       }, input.stopRepeating ? null : input.recurrence === undefined ? { timeZone: old.timeZone, intervalWeeks: old.intervalWeeks, weekdays: old.weekdays, untilDate: old.untilDate } : input.recurrence);
       const updated = await prisma.activityEvent.findUniqueOrThrow({ where: { id: activity.id }, include: activityEventInclude(user.id) });
@@ -846,6 +857,7 @@ router.patch("/activity-events/:id", zValidator("json", updateActivityEventSchem
         : {}),
       ...(input.locationName !== undefined ? { locationName: input.locationName || null } : {}),
       ...(input.latitude !== undefined ? { latitude: input.latitude, longitude: input.longitude } : {}),
+      ...activityEventRouteUpdate(input.route, input.activityType ?? activity.activityType),
       ...(input.note !== undefined ? { note: input.note || null } : {}),
       ...(input.participationMode !== undefined ? { participationMode: input.participationMode } : {}),
     },
@@ -1811,12 +1823,13 @@ function activityEventPayload(activity: any, currentUserId: string, connectionId
     capabilities: activityEventCapabilities(activity, currentUserId),
     title: activity.title,
     seriesId: activity.seriesId ?? null,
-    recurrence: activity.series ?? null,
+    recurrence: activity.series ? { timeZone: activity.series.timeZone, intervalWeeks: activity.series.intervalWeeks, weekdays: activity.series.weekdays, untilDate: activity.series.untilDate } : null,
     startsAt: activity.startsAt,
     endsAt: activity.endsAt,
     locationName: activity.locationName,
     latitude: communityPublicView || restrictedGroupMemberView ? null : activity.latitude,
     longitude: communityPublicView || restrictedGroupMemberView ? null : activity.longitude,
+    ...(eventRouteVisible(includeParticipants, participantView) ? { route: activity.route ?? null } : {}),
     paceNote: activity.note,
     note: activity.note,
     participationMode: activity.participationMode,
