@@ -70,6 +70,8 @@ final class TogetherStore: ObservableObject {
     private let connectionsCacheKeyPrefix = "social_connections_v1_account_"
     private let viewedFeedPostKeyPrefix = "social_viewed_feed_post_v1_account_"
     private var activeUserID: String?
+    private var signedInPerson: SocialPersonDTO?
+    private var cheerIdentityRevision = 0
     private var authGeneration = 0
     private var feedRevision = 0
     private var profileRelationshipRevisions: [String: Int] = [:]
@@ -94,14 +96,25 @@ final class TogetherStore: ObservableObject {
         }
     }
 
-    func activate(userID: String?) {
-        guard activeUserID != userID else { return }
+    func activate(userID: String?, user: AuthenticatedUser? = nil) {
+        let person = user.flatMap { user in
+            user.id == userID ? SocialPersonDTO(id: user.id, username: user.username,
+                displayName: user.displayName, avatarUrl: user.avatarUrl) : nil
+        }
+        if activeUserID == userID {
+            if let person, person != signedInPerson {
+                signedInPerson = person
+                cheerIdentityRevision += 1
+            }
+            return
+        }
         if let activeUserID {
             defaults.removeObject(forKey: cacheKey(for: activeUserID))
             defaults.removeObject(forKey: connectionsCacheKey(for: activeUserID))
         }
         authGeneration += 1
         activeUserID = userID
+        signedInPerson = person
         resetState()
 
         guard let userID else { return }
@@ -115,6 +128,8 @@ final class TogetherStore: ObservableObject {
             TogetherResponseDTO.self,
             from: defaults.data(forKey: cacheKey(for: userID))
         ) ?? Self.emptyState
+        state = replacingPosts(state.posts.map { SocialCheerUpdate.normalizingLegacyActor(in: $0, actor: currentCheerer) })
+        persist()
         if let cachedConnections = Self.decode(
             SocialConnectionsResponseDTO.self,
             from: defaults.data(forKey: connectionsCacheKey(for: userID))
@@ -581,7 +596,9 @@ final class TogetherStore: ObservableObject {
     }
 
     func cacheProfilePosts(_ posts: [TogetherPostDTO]) {
-        for post in posts { profilePostsByID[post.id] = post }
+        for post in posts {
+            profilePostsByID[post.id] = SocialCheerUpdate.normalizingLegacyActor(in: post, actor: currentCheerer)
+        }
     }
 
     func react(to post: TogetherPostDTO) async {
@@ -591,27 +608,76 @@ final class TogetherStore: ObservableObject {
     @discardableResult
     func toggleCheer(on post: TogetherPostDTO) async -> Bool {
         guard !isSocialMutationPending else { return false }
-        let originalState = state
+        let generation = authGeneration
+        let current = state.posts.first { $0.id == post.id } ?? profilePostsByID[post.id] ?? post
         let originalProfilePost = profilePostsByID[post.id]
-        state = replacing(post: post, cheered: !post.currentUserCheered)
-        if isUITestSeedData {
-            return true
-        }
+        guard let actor = currentCheerer else { return false }
+        let cheered = !current.currentUserCheered
+        updateCheer(on: current, actor: actor, cheered: cheered)
+        if isUITestSeedData { return true }
         isSocialMutationPending = true
-        defer { isSocialMutationPending = false }
+        defer {
+            if generation == authGeneration { isSocialMutationPending = false }
+        }
         do {
-            if post.currentUserCheered {
-                _ = try await api.removeCheerFromSocialPost(postID: post.id)
-            } else {
+            if cheered {
                 _ = try await api.cheerSocialPost(postID: post.id)
+            } else {
+                _ = try await api.removeCheerFromSocialPost(postID: post.id)
             }
+            guard generation == authGeneration else { return false }
+            let acceptedActor = currentCheerer ?? actor
+            updateCheer(on: current, actor: acceptedActor, cheered: cheered)
             persist()
+            if cheered {
+                let identityRevision = cheerIdentityRevision
+                // Optional identity reconciliation must not delay acknowledged
+                // support, unlock, or the user's next Social action.
+                Task { [weak self] in
+                    await self?.reconcileCheerActor(generation: generation, identityRevision: identityRevision,
+                        expectedActor: acceptedActor)
+                }
+            }
             return true
         } catch {
-            state = originalState
-            profilePostsByID[post.id] = originalProfilePost
-            errorMessage = error.localizedDescription
+            guard generation == authGeneration else { return false }
+            // Restore only this post's engagement; retain unrelated feed updates.
+            restoreCheer(on: current)
+            if let profilePost = profilePostsByID[post.id] {
+                profilePostsByID[post.id] = restoringCheer(in: profilePost, from: originalProfilePost ?? current)
+            }
+            if !Self.isCancellation(error) {
+                Self.logger.error("Social cheer update failed operation=\(cheered ? "add" : "remove", privacy: .public) error=\(Self.networkErrorCode(error), privacy: .public)")
+                errorMessage = error.localizedDescription
+            }
             return false
+        }
+    }
+
+    private func reconcileCheerActor(generation: Int, identityRevision: Int, expectedActor: SocialPersonDTO) async {
+        do {
+            let profile = try await api.fetchMyProfile()
+            guard generation == authGeneration,
+                  identityRevision == cheerIdentityRevision,
+                  currentCheerer == expectedActor else { return }
+            guard profile.id == activeUserID else {
+                Self.logger.error("Cheer actor refresh ignored: account identity mismatch")
+                return
+            }
+            let person = SocialPersonDTO(id: profile.id, username: profile.username,
+                displayName: profile.displayName, avatarUrl: profile.avatarUrl)
+            signedInPerson = person
+            UserAvatarPersistence.save(profile.avatarUrl, for: profile.id)
+            // Identity belongs to the account, so update all existing self entries.
+            // This never inserts a reaction or changes its count/selection state.
+            state = replacingPosts(state.posts.map { SocialCheerUpdate.replacingActor(person, in: $0) })
+            profilePostsByID = profilePostsByID.mapValues { SocialCheerUpdate.replacingActor(person, in: $0) }
+            persist()
+        } catch {
+            guard generation == authGeneration else { return }
+            if !Self.isCancellation(error) {
+                Self.logger.error("Cheer actor refresh failed (\(Self.networkErrorCode(error), privacy: .public))")
+            }
         }
     }
 
@@ -1401,29 +1467,37 @@ final class TogetherStore: ObservableObject {
         }
     }
 
-    private func replacing(post: TogetherPostDTO, cheered: Bool) -> TogetherResponseDTO {
-        let updatedPost: (TogetherPostDTO) -> TogetherPostDTO = { current in
-            return TogetherPostDTO(
-                id: current.id,
-                caption: current.caption,
-                createdAt: current.createdAt,
-                isCurrentUser: current.isCurrentUser,
-                user: current.user,
-                activity: current.activity,
-                reactionCount: max(0, current.reactionCount + (cheered ? 1 : -1)),
-                cheers: cheered
-                    ? current.cheers + [Self.currentCheerer]
-                    : current.cheers.filter { $0.id != Self.currentCheerer.id },
-                currentUserCheered: cheered,
-                commentCount: current.commentCount,
-                comments: current.comments
-            )
-        }
-        let posts = state.posts.map { $0.id == post.id ? updatedPost($0) : $0 }
+    private var currentCheerer: SocialPersonDTO? {
+        if isUITestSeedData { return Self.uiTestCheerer }
+        guard let signedInPerson, signedInPerson.id == activeUserID else { return nil }
+        return SocialPersonDTO(id: signedInPerson.id, username: signedInPerson.username,
+            displayName: signedInPerson.displayName,
+            avatarUrl: UserAvatarPersistence.resolvedURL(for: activeUserID, fallback: signedInPerson.avatarUrl))
+    }
+
+    private func replacingPosts(_ posts: [TogetherPostDTO]) -> TogetherResponseDTO {
+        TogetherResponseDTO(upcomingRuns: state.upcomingRuns, pastEvents: state.pastEvents,
+            groups: state.groups, posts: posts, nextFeedCursor: state.nextFeedCursor)
+    }
+
+    private func updateCheer(on post: TogetherPostDTO, actor: SocialPersonDTO, cheered: Bool) {
+        state = replacingPosts(state.posts.map {
+            $0.id == post.id ? SocialCheerUpdate.settingCheered(cheered, on: $0, actor: actor) : $0
+        })
         if let profilePost = profilePostsByID[post.id] {
-            profilePostsByID[post.id] = updatedPost(profilePost)
+            profilePostsByID[post.id] = SocialCheerUpdate.settingCheered(cheered, on: profilePost, actor: actor)
         }
-        return TogetherResponseDTO(upcomingRuns: state.upcomingRuns, pastEvents: state.pastEvents, groups: state.groups, posts: posts, nextFeedCursor: state.nextFeedCursor)
+    }
+
+    private func restoreCheer(on post: TogetherPostDTO) {
+        state = replacingPosts(state.posts.map {
+            $0.id == post.id ? restoringCheer(in: $0, from: post) : $0
+        })
+    }
+
+    private func restoringCheer(in current: TogetherPostDTO, from original: TogetherPostDTO) -> TogetherPostDTO {
+        SocialCheerUpdate.replacingEngagement(in: current, reactionCount: original.reactionCount,
+            cheers: original.cheers, currentUserCheered: original.currentUserCheered)
     }
 
     private func replacing(post: TogetherPostDTO, commentCountDelta: Int) -> TogetherResponseDTO {
@@ -1467,7 +1541,7 @@ final class TogetherStore: ObservableObject {
 
     private static let uiTestCheererID = "current-user"
 
-    private static var currentCheerer: SocialPersonDTO {
+    private static var uiTestCheerer: SocialPersonDTO {
         SocialPersonDTO(id: uiTestCheererID, username: "you", displayName: "You", avatarUrl: nil)
     }
 

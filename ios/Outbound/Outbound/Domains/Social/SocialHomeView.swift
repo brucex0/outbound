@@ -4506,19 +4506,26 @@ struct SocialCheerAvatarsButton: View {
 
 struct SocialCheersListView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var socialStore: TogetherStore
     let post: TogetherPostDTO
+
+    private var currentPost: TogetherPostDTO {
+        socialStore.state.posts.first { $0.id == post.id }
+            ?? socialStore.profilePostsByID[post.id]
+            ?? post
+    }
 
     var body: some View {
         NavigationStack {
             Group {
-                if post.cheers.isEmpty {
+                if currentPost.cheers.isEmpty {
                     ContentUnavailableView(
                         String(localized: "activity.social.cheer_count", defaultValue: "Cheers"),
                         systemImage: "heart",
                         description: Text(String(localized: "activity.social.cheers.empty", defaultValue: "No cheers yet. Be the first to send one."))
                     )
                 } else {
-                    List(post.cheers) { cheerer in
+                    List(currentPost.cheers) { cheerer in
                         SocialProfileLink(person: cheerer, entrySource: "social_activity_cheers") {
                             HStack(spacing: 12) {
                                 SocialAvatar(name: cheerer.displayName, avatarURL: cheerer.avatarUrl)

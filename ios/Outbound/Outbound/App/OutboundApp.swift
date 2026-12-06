@@ -121,9 +121,11 @@ struct OutboundApp: App {
                 .onChange(of: authStore.user?.id, initial: true) { _, userID in
                     healthImportStore.activateAccount(userID)
                     activityFlowStore.activateAccountIfNeeded()
-                    togetherStore.activate(userID: userID)
                     safetyContactStore.activate(userID: userID)
                     groupStore.activate(userID: authStore.isAuthenticated ? (userID ?? authStore.localSessionLabel) : nil)
+                }
+                .onChange(of: authStore.user, initial: true) { _, user in
+                    togetherStore.activate(userID: user?.id, user: user)
                 }
                 .onChange(of: authStore.isAuthenticated, initial: true) { _, isAuthenticated in
                     if !isAuthenticated {
@@ -132,7 +134,8 @@ struct OutboundApp: App {
                     togetherStore.activate(
                         userID: isAuthenticated
                             ? (authStore.user?.id ?? authStore.localSessionLabel)
-                            : nil
+                            : nil,
+                        user: authStore.user
                     )
                     safetyContactStore.activate(
                         userID: isAuthenticated

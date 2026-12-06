@@ -3107,7 +3107,9 @@ private struct SimplifiedMeView: View {
 
     private func loadProfile() async {
         profile = try? await APIClient.shared.fetchMyProfile()
-        UserAvatarPersistence.save(profile?.avatarUrl, for: AuthStore.currentUserId)
+        if let profile, profile.id == AuthStore.currentUserId {
+            UserAvatarPersistence.save(profile.avatarUrl, for: profile.id)
+        }
     }
 
     private var notificationCenterBadgeCount: Int {
@@ -4673,19 +4675,6 @@ private struct UserAvatarView: View {
     }
 }
 
-private enum UserAvatarPersistence {
-    private static let keyPrefix = "cached_user_avatar_url_v1_"
-
-    static func url(for userID: String?) -> String? {
-        guard let userID else { return nil }
-        return UserDefaults.standard.string(forKey: keyPrefix + userID)
-    }
-
-    static func save(_ url: String?, for userID: String?) {
-        guard let userID else { return }
-        UserDefaults.standard.set(url, forKey: keyPrefix + userID)
-    }
-}
 
 private extension RunnerConfidence {
     var title: String {
