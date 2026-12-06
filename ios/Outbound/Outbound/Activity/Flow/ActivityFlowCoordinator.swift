@@ -511,7 +511,7 @@ final class ActivityFlowCoordinator: ObservableObject {
 
     func receiveLaunch(id: UUID, intent: SessionIntent?, startImmediately: Bool, activateImmediately: Bool = true) {
         guard lastLaunchID != id else { return }
-        if !host.isEmbeddedInToday { owner.releaseGroupRouteScopeForExternalLaunch() }
+        if !host.isEmbeddedInToday, !hasUnfinishedSession { owner.releaseGroupRouteScopeForExternalLaunch() }
         let scopedRouteIntent = owner.hasEventRouteScope ? setup.plannedIntent : nil
         let retainsRouteScope = owner.hasEventRouteScope
         let isFirstLaunch = lastLaunchID == nil
