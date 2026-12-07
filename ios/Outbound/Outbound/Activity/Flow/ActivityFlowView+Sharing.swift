@@ -68,14 +68,17 @@ extension ActivityFlowView {
         .clipShape(RoundedRectangle(cornerRadius: model.startSetupCardCornerRadius, style: .continuous))
     }
 
+    var usesDirectGroupSetup: Bool {
+        !((model.setup.plannedIntent?.activityEvent != nil || model.dependencies.liveGroupStore.activeSession?.isActive == true)
+            && !model.dependencies.liveGroupStore.isDirectInviteEvent)
+    }
+
     var groupRunSetupSheet: some View {
-        ScrollView {
-            if (model.setup.plannedIntent?.activityEvent != nil || model.dependencies.liveGroupStore.activeSession?.isActive == true)
-                && !model.dependencies.liveGroupStore.isDirectInviteEvent {
-                liveGroupSetup.padding(OutboundSpacing.screen)
+        Group {
+            if !usesDirectGroupSetup {
+                ScrollView { liveGroupSetup.padding(OutboundSpacing.screen) }
             } else {
                 LiveGroupDirectInviteView(store: model.dependencies.liveGroupStore, intent: model.setup.plannedIntent)
-                    .padding(OutboundSpacing.screen)
             }
         }
     }

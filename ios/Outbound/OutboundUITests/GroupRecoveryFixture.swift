@@ -10,6 +10,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private let lock = NSLock()
     private let includesRoute: Bool
     private let adhocLobby: Bool
+    private var failsCreation = false
     private var failsRoute: Bool
     private var routeDelay: Double
     private var paths: [String] = []
@@ -21,6 +22,8 @@ final class GroupRecoveryFixture: @unchecked Sendable {
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
         listener = try NWListener(using: parameters)
     }
+
+    func setCreationFailure(_ fails: Bool) { lock.lock(); defer { lock.unlock() }; failsCreation = fails }
 
     func setRouteFailure(_ fails: Bool) { lock.lock(); defer { lock.unlock() }; failsRoute = fails }
     func setRouteDelay(_ delay: Double) { lock.lock(); defer { lock.unlock() }; routeDelay = delay }
@@ -71,7 +74,10 @@ final class GroupRecoveryFixture: @unchecked Sendable {
             if path == "/social/invitations/token/ui-review-token" {
                 payload = ["kind": "adhoc"]; status = 200
             } else if self.adhocLobby && path == "/social/activity-events/adhoc" {
-                payload = self.event(); status = 200
+                self.lock.lock(); let fail = self.failsCreation; self.lock.unlock()
+                payload = fail ? ["error": "synthetic_creation_failure"] : self.event(); status = fail ? 503 : 200
+            } else if self.adhocLobby && path == "/social/activity-events/ui-recovery-event/close" {
+                payload = ["ok": true]; status = 200
             } else if self.adhocLobby && path == "/social/activity-events/ui-recovery-event/invitations" {
                 payload = ["id": "ui-lobby-invite", "token": "ui-local-lobby", "status": "pending"]; status = 200
             } else if path == "/social/activity-events/ui-recovery-event" {
@@ -98,6 +104,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
         var event = Self.event()
         if adhocLobby {
             event["kind"] = "adhoc"
+            event["title"] = "Run"
             event["createdForAdhocRequest"] = false
             event["capabilities"] = ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": true]
         }

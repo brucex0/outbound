@@ -479,6 +479,7 @@ private struct LiveGroupInvitationReviewView: View {
 /// state after confirming the same open room that prompted the alert.
 struct LiveGroupEndRunButton: View {
     @ObservedObject var store: LiveGroupStore
+    var compact = false
     let onConfirm: () -> Void
     @Environment(\.analyticsManager) private var analyticsManager
     @State private var showsConfirmation = false
@@ -486,17 +487,27 @@ struct LiveGroupEndRunButton: View {
 
     private var currentEventID: String? { store.currentEvent?.id ?? store.activeSession?.activityEventId }
 
-    var body: some View {
-        Button(String(localized: "run_together.end", defaultValue: "End group run"), role: .destructive) {
+    private var confirmationButton: some View {
+        Button(compact ? String(localized: "run_together.end_short", defaultValue: "End") : String(localized: "run_together.end", defaultValue: "End group run"), role: .destructive) {
             pendingEventID = currentEventID
             showsConfirmation = true
             Task { await analyticsManager?.track(.init(.featureExposed, properties: [
                 .feature: .string("run_together_end_confirmation"), .result: .string("opened")
             ])) }
         }
-        .buttonStyle(OutboundButtonStyle(.secondary))
-        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
-        .frame(minHeight: 44)
+    }
+
+    var body: some View {
+        Group {
+            if compact {
+                confirmationButton.tint(.red)
+            } else {
+                confirmationButton
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+                    .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                    .frame(minHeight: 44)
+            }
+        }
         .alert(String(localized: "run_together.end_confirmation.title", defaultValue: "End group run?"), isPresented: $showsConfirmation) {
             Button(String(localized: "run_together.end", defaultValue: "End group run"), role: .destructive) {
                 guard let pendingEventID, pendingEventID == currentEventID,

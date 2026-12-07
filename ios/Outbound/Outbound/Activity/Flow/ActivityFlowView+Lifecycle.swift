@@ -219,6 +219,9 @@ extension ActivityFlowView {
         .onChange(of: model.dependencies.safetyContactStore.trustedConnectionIDs) { _, _ in model.applyTrustedContactDefault() }
         .onChange(of: model.dependencies.safetyContactStore.sharesWithTrustedContactsByDefault) { _, _ in model.applyTrustedContactDefault() }
         .onChange(of: model.dependencies.liveGroupStore.lastErrorMessage) { _, message in
+            // The presented direct setup owns its viewport toast. Other group
+            // entry points keep their existing Today feedback.
+            guard model.setup.setupSheet != .groupRun || !usesDirectGroupSetup else { return }
             model.showSetupToast(message)
         }
         .onChange(of: model.dependencies.musicStore.needsAttention, initial: true) { _, needsAttention in

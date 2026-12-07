@@ -569,6 +569,7 @@ final class LaunchControlUITests: XCTestCase {
                 "-OutboundAPIBaseURL", baseURL,
                 "-outbound_theme_v1", "electricLime",
                 "-appearance_mode_v1", appearance,
+                "-UIPreferredContentSizeCategoryName", index == 1 ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL",
             ])
             let overflow = app.buttons["today.overflow"]
             XCTAssertTrue(overflow.waitForExistence(timeout: 10))
@@ -576,18 +577,58 @@ final class LaunchControlUITests: XCTestCase {
             app.buttons["today.action_rail.group"].tap()
             let lobby = app.navigationBars["Run together now"]
             XCTAssertTrue(lobby.waitForExistence(timeout: 5))
-            XCTAssertTrue(app.staticTexts["Recovery group run"].waitForExistence(timeout: 10))
-            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index + 1)
-            lobby.buttons["Done"].tap()
+            let create = app.buttons["group.setup.create"]
+            XCTAssertTrue(create.waitForExistence(timeout: 5))
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index * 2)
+            capture(app, "Group setup before explicit Create \(appearance)")
+            fixture.setCreationFailure(true)
+            create.tap()
+            let errorToast = app.staticTexts.matching(NSPredicate(format: "label == %@", "Group sharing is unavailable. Please try again."))
+            XCTAssertTrue(errorToast.firstMatch.waitForExistence(timeout: 10))
+            XCTAssertEqual(errorToast.count, 1, "Only the direct sheet presents failure feedback")
+            XCTAssertTrue(create.isHittable)
+            capture(app, "Group setup Create failure \(appearance)")
+            fixture.setCreationFailure(false)
+            create.tap()
+            let invite = app.buttons["group.setup.invite"]
+            XCTAssertTrue(invite.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.staticTexts["Run"].exists, "Generic Run labels are redundant")
+            XCTAssertTrue(app.staticTexts["Participants"].exists)
+            XCTAssertFalse(app.buttons["group.setup.coach"].exists, "The fixture account is not the event creator")
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), (index + 1) * 2)
+            capture(app, "Group setup invitation \(appearance)")
+            if index == 1 {
+                let grabber = lobby.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -8))
+                grabber.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)))
+                capture(app, "Group setup expanded large text QR")
+            }
+            app.buttons["live.group.activity"].tap()
+            XCTAssertTrue(app.staticTexts["Alice Chen"].waitForExistence(timeout: 5))
+            app.buttons["live.group.activity"].tap()
+            invite.tap()
+            let shareClose = app.buttons["Close"].firstMatch
+            XCTAssertTrue(shareClose.waitForExistence(timeout: 5))
+            capture(app, "Group setup native Invite share \(appearance)")
+            shareClose.tap()
+            app.buttons["group.setup.close"].tap()
             let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Running together ·")).firstMatch
             XCTAssertTrue(chip.waitForExistence(timeout: 5))
             XCTAssertGreaterThanOrEqual(chip.frame.height, 44)
-            capture(app, "Today opaque Running together pill Electric Lime \(appearance)")
             chip.tap()
             XCTAssertTrue(lobby.waitForExistence(timeout: 5))
-            XCTAssertTrue(app.staticTexts["Recovery group run"].exists, "The pill reopens the existing local lobby")
-            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index + 1, "Reopening retains the existing room")
-            lobby.buttons["Done"].tap()
+            XCTAssertTrue(invite.waitForExistence(timeout: 5))
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), (index + 1) * 2, "Reopening retains the existing room")
+            lobby.buttons["End"].tap()
+            XCTAssertTrue(app.alerts["End group run?"].waitForExistence(timeout: 5))
+            app.alerts.buttons["Cancel"].tap()
+            XCTAssertTrue(invite.exists)
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/ui-recovery-event/close"), index)
+            lobby.buttons["End"].tap()
+            app.alerts.buttons["End group run"].tap()
+            XCTAssertTrue(app.staticTexts["This group run is closed. You can close this page and continue your activity."].waitForExistence(timeout: 5))
+            XCTAssertFalse(create.exists, "Ending cannot create another room during this opening")
+            capture(app, "Group setup ended \(appearance)")
+            app.buttons["group.setup.close"].tap()
             app.terminate()
         }
     }

@@ -111,7 +111,7 @@ extension ActivityFlowView {
             .navigationTitle(sheet.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if sheet != .goal {
+                if sheet != .goal && !(sheet == .groupRun && usesDirectGroupSetup) {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(String(localized: "common.done", defaultValue: "Done")) { model.setup.setupSheet = nil }
                             .disabled(isGroupInviteSubmitting)
