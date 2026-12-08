@@ -243,7 +243,7 @@ final class LiveGroupStore: ObservableObject {
         return LiveGroupStartPresentation(url: url, message: shareMessage(url: url, intent: intent, title: displayTitle))
     }
 
-    func createGroup(intent: SessionIntent?) async -> LiveGroupStartPresentation? {
+    func createGroup(intent: SessionIntent?, enableLocationSharing: Bool = true) async -> LiveGroupStartPresentation? {
         guard !isCreating, !isJoining else { return nil }
         if let existing = invitePresentation(intent: intent) { return existing }
         guard !isSharing else { return nil }
@@ -265,8 +265,9 @@ final class LiveGroupStore: ObservableObject {
             hasRoomMembership = event.currentUserGoing
             currentInvitationURL = url
             roomClosed = false
-            if event.createdForAdhocRequest != true {
-                // Reopening an existing room never silently restores consent.
+            if event.createdForAdhocRequest != true || !enableLocationSharing {
+                // Opening a room and selecting it for recording are independent
+                // of live-map consent. The direct setup explicitly leaves it off.
                 if event.currentUserGoing && event.currentUserOutcome == nil { selectEventForPersonalRecording(event) }
                 return invitePresentation(intent: intent)
             }

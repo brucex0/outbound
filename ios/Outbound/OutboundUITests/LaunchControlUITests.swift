@@ -482,9 +482,9 @@ final class LaunchControlUITests: XCTestCase {
         app.buttons["tab.me"].tap(); app.buttons["tab.today"].tap()
         XCTAssertTrue(photo.waitForExistence(timeout: 5))
         app.buttons["today.action_rail.group"].tap()
-        XCTAssertTrue(app.navigationBars["Run together now"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Run together"].waitForExistence(timeout: 5))
         capture(app, "Rail group action opens existing setup")
-        app.navigationBars["Run together now"].buttons["Done"].tap()
+        app.buttons["group.setup.close"].tap()
         XCTAssertTrue(photo.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? String, "Expanded")
         capture(app, "Expanded preference restored after group return")
@@ -575,27 +575,49 @@ final class LaunchControlUITests: XCTestCase {
             XCTAssertTrue(overflow.waitForExistence(timeout: 10))
             if !app.buttons["today.action_rail.group"].isHittable { overflow.tap() }
             app.buttons["today.action_rail.group"].tap()
-            let lobby = app.navigationBars["Run together now"]
+            let lobby = app.navigationBars["Run together"]
             XCTAssertTrue(lobby.waitForExistence(timeout: 5))
             let create = app.buttons["group.setup.create"]
             XCTAssertTrue(create.waitForExistence(timeout: 5))
             XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index * 2)
-            capture(app, "Group setup before explicit Create \(appearance)")
+            capture(app, "Group setup before Start now \(appearance)")
+            let planLater = app.buttons["group.setup.plan_later"]
+            for _ in 0..<6 where !planLater.isHittable { app.scrollViews["group.setup.scroll"].swipeUp() }
+            XCTAssertTrue(planLater.isHittable)
+            XCTAssertTrue(create.isHittable)
+            capture(app, "Group setup reachable actions \(appearance)")
+            planLater.tap()
+            XCTAssertTrue(app.textFields["group.activity.title"].waitForExistence(timeout: 5))
+            capture(app, "Group setup Plan for later \(appearance)")
+            app.navigationBars["Plan an activity"].buttons["Close"].tap()
+            XCTAssertTrue(create.waitForExistence(timeout: 5))
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index * 2, "Planning and cancelling do not create a spontaneous room")
             fixture.setCreationFailure(true)
             create.tap()
-            let errorToast = app.staticTexts.matching(NSPredicate(format: "label == %@", "Group sharing is unavailable. Please try again."))
+            let errorToast = app.staticTexts.matching(NSPredicate(format: "label == %@", "Couldn’t start the group run. Try again."))
             XCTAssertTrue(errorToast.firstMatch.waitForExistence(timeout: 10))
             XCTAssertEqual(errorToast.count, 1, "Only the direct sheet presents failure feedback")
+            for _ in 0..<6 where !create.isHittable || create.frame.maxY > errorToast.firstMatch.frame.minY {
+                app.scrollViews["group.setup.scroll"].swipeUp()
+            }
             XCTAssertTrue(create.isHittable)
+            XCTAssertLessThanOrEqual(create.frame.maxY, errorToast.firstMatch.frame.minY, "Retry label must remain above transient feedback")
+            XCTAssertTrue(errorToast.firstMatch.exists, "Retry remains reachable while failure feedback is visible")
             capture(app, "Group setup Create failure \(appearance)")
             fixture.setCreationFailure(false)
             create.tap()
             let invite = app.buttons["group.setup.invite"]
             XCTAssertTrue(invite.waitForExistence(timeout: 10))
+            XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), index, "Even a newly created room requires explicit live-map opt-in")
+            XCTAssertTrue(app.staticTexts["Location sharing is off. Close and tap Start to record your run."].exists)
+            XCTAssertFalse(app.buttons["HoldToPause"].exists, "Opening a room does not start the personal recorder")
             XCTAssertFalse(app.staticTexts["Run"].exists, "Generic Run labels are redundant")
             XCTAssertTrue(app.staticTexts["Participants"].exists)
             XCTAssertFalse(app.buttons["group.setup.coach"].exists, "The fixture account is not the event creator")
             XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), (index + 1) * 2)
+            let invitationQR = app.images["Run invitation QR code"]
+            XCTAssertTrue(invitationQR.isHittable, "Creation reveals the invitation rather than retaining the setup's scrolled action position")
+            XCTAssertGreaterThanOrEqual(invitationQR.frame.minY, lobby.frame.maxY)
             capture(app, "Group setup invitation \(appearance)")
             if index == 1 {
                 let grabber = lobby.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -8))
@@ -618,6 +640,14 @@ final class LaunchControlUITests: XCTestCase {
             XCTAssertTrue(lobby.waitForExistence(timeout: 5))
             XCTAssertTrue(invite.waitForExistence(timeout: 5))
             XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), (index + 1) * 2, "Reopening retains the existing room")
+            let shareMap = app.buttons["group.setup.share_map"]
+            for _ in 0..<4 where !shareMap.isHittable { app.scrollViews["group.setup.scroll"].swipeUp() }
+            XCTAssertTrue(shareMap.isHittable)
+            shareMap.tap()
+            XCTAssertTrue(app.staticTexts["You’re ready. Close this and tap Start whenever you want to run."].waitForExistence(timeout: 10))
+            XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), index + 1, "Only explicit map opt-in joins live sharing")
+            XCTAssertFalse(app.buttons["HoldToPause"].exists)
+            capture(app, "Group setup explicit map opt-in \(appearance)")
             lobby.buttons["End"].tap()
             XCTAssertTrue(app.alerts["End group run?"].waitForExistence(timeout: 5))
             app.alerts.buttons["Cancel"].tap()

@@ -223,6 +223,7 @@ enum ProductEventName: String, Sendable, CaseIterable {
     case photoRemoved = "photo_removed"
     case photoReordered = "photo_reordered"
     case photoAlbumExportCompleted = "photo_album_export_completed"
+    case groupRunSetupChoiceSelected = "group_run_setup_choice_selected"
     case groupRunCreateAttempted = "group_run_create_attempted"
     case groupRunCreated = "group_run_created"
     case groupRunJoinAttempted = "group_run_join_attempted"
@@ -615,6 +616,7 @@ enum ProductAnalyticsSchema {
         .photoRemoved: [.sourceType],
         .photoReordered: [.sourceType],
         .photoAlbumExportCompleted: [.result, .sourceType, .countBucket],
+        .groupRunSetupChoiceSelected: [.entrySource, .selectionType],
         .groupRunCreateAttempted: [],
         .groupRunCreated: [.participantCountBucket],
         .groupRunJoinAttempted: [],

@@ -516,7 +516,7 @@ struct LiveGroupEndRunButton: View {
             }
             Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) { }
         } message: {
-            Text(String(localized: "run_together.end_confirmation.message", defaultValue: "This closes the room and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout."))
+            Text(String(localized: "run_together.end_confirmation.message", defaultValue: "This ends the group run and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout."))
         }
     }
 }

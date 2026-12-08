@@ -8,6 +8,8 @@ struct LiveGroupDirectInviteView: View {
     @State private var isPreparing = false
     @State private var stoppedHere = false
     @State private var toast: String?
+    @State private var showsPlanning = false
+    @State private var scrollPosition = ScrollPosition(edge: .top)
 
     @Environment(\.dismiss) private var dismiss
 
@@ -34,7 +36,7 @@ struct LiveGroupDirectInviteView: View {
                 LiveGroupInviteContent(store: store, intent: intent, showsShareButton: false)
                 Text(store.isSharing
                     ? String(localized: "run_together.ready", defaultValue: "You’re ready. Close this and tap Start whenever you want to run.")
-                    : String(localized: "run_together.invite_only", defaultValue: "You’re not sharing your location with this run. You can still share its invitation."))
+                    : String(localized: "run_together.setup_ready_private", defaultValue: "Location sharing is off. Close and tap Start to record your run."))
                     .outboundTextStyle(.supporting)
                     .foregroundStyle(.secondary)
                 if let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
@@ -49,6 +51,7 @@ struct LiveGroupDirectInviteView: View {
                     .buttonStyle(OutboundButtonStyle(.secondary))
                     .frame(minHeight: 44)
                     .disabled(store.isJoining)
+                    .accessibilityIdentifier("group.setup.share_map")
                 }
                 if !(store.isDirectInviteEvent && store.canManageRoom),
                    store.isSharing || store.canManageRoom || store.hasRoomMembership {
@@ -63,22 +66,33 @@ struct LiveGroupDirectInviteView: View {
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                     .frame(minHeight: 44)
                 }
-            } else if isBusy {
-                ProgressView(String(localized: "run_together.preparing", defaultValue: "Preparing…"))
             } else if stoppedHere {
                 Text(String(localized: "run_together.setup_closed", defaultValue: "This group run is closed. You can close this page and continue your activity."))
                     .outboundTextStyle(.supporting)
                     .foregroundStyle(.secondary)
             } else {
-                Text(String(localized: "run_together.setup_intro", defaultValue: "Invite friends by link or QR code and see each other on the live map. Your location is shared with the group while you record, and you can stop sharing anytime."))
+                Text(String(localized: "run_together.setup_intro", defaultValue: "Start a group run and invite friends by QR code or invite link. Participants can share their live location and see each other on the map, send private voice messages. You can message the whole group and give other runners permission to do the same."))
                     .outboundTextStyle(.body)
+                setupActions
             }
         }
     }
 
     var body: some View {
-        ScrollView {
-            setupContent.padding(OutboundSpacing.screen)
+        VStack(spacing: 0) {
+            ScrollView {
+                setupContent.padding(OutboundSpacing.screen)
+            }
+            .accessibilityIdentifier("group.setup.scroll")
+            .scrollPosition($scrollPosition)
+            .defaultScrollAnchor(hasActiveRun ? .top : .bottom, for: .sizeChanges)
+            .clipped()
+            if toast != nil {
+                LiveGroupToast(message: toast)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(OutboundSpacing.screen)
+                    .accessibilityIdentifier("group.setup.toast")
+            }
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -96,23 +110,17 @@ struct LiveGroupDirectInviteView: View {
                             store.end()
                         }
                     }
-                } else if !stoppedHere {
-                    Button(String(localized: "run_together.create", defaultValue: "Create")) { beginCreation() }
-                        .disabled(isBusy)
-                        .accessibilityIdentifier("group.setup.create")
                 }
             }
         }
+        .sheet(isPresented: $showsPlanning) { CreateActivityEventView() }
         .onChange(of: store.hasOpenRoom) { wasOpen, isOpen in
             if wasOpen && !isOpen { stoppedHere = true }
+            if !wasOpen && isOpen { scrollPosition.scrollTo(edge: .top) }
         }
-        .onChange(of: store.lastErrorMessage) { _, message in toast = message }
-        .overlay(alignment: .bottom) {
-            LiveGroupToast(message: toast)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(OutboundSpacing.screen)
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("group.setup.toast")
+        .onChange(of: store.lastErrorMessage) { _, message in
+            toast = message.map { hasActiveRun || stoppedHere ? $0
+                : String(localized: "run_together.setup_create_error", defaultValue: "Couldn’t start the group run. Try again.") }
         }
         .task(id: toast) {
             guard toast != nil else { return }
@@ -127,9 +135,56 @@ struct LiveGroupDirectInviteView: View {
         }
     }
 
+    private var setupActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: OutboundSpacing.compact) { setupActionButtons }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .center, spacing: OutboundSpacing.compact) { setupActionButtons }
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .controlSize(.regular)
+        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+    }
+
+    @ViewBuilder private var setupActionButtons: some View {
+        Button { beginCreation() } label: {
+            Text(String(localized: "run_together.start_now", defaultValue: "Start now"))
+                .outboundTextStyle(.compactButton)
+                .opacity(isBusy ? 0 : 1)
+                .overlay {
+                    if isBusy { ProgressView().accessibilityHidden(true) }
+                }
+        }
+        .accessibilityLabel(isBusy
+            ? String(localized: "run_together.preparing", defaultValue: "Preparing…")
+            : String(localized: "run_together.start_now", defaultValue: "Start now"))
+        .disabled(isBusy)
+        .buttonStyle(OutboundButtonStyle(.primary))
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("group.setup.create")
+        Button {
+            trackSetupChoice("plan_for_later")
+            showsPlanning = true
+        } label: {
+            Text(String(localized: "run_together.plan_later", defaultValue: "Plan for later"))
+                .outboundTextStyle(.compactButton)
+        }
+        .buttonStyle(OutboundButtonStyle(.secondary))
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("group.setup.plan_later")
+        .disabled(isBusy)
+    }
+
+    private func trackSetupChoice(_ choice: String) {
+        Task { await analyticsManager?.track(.init(.groupRunSetupChoiceSelected, properties: [
+            .entrySource: .string("run_together_setup"), .selectionType: .string(choice)
+        ])) }
+    }
+
     private func beginCreation() {
         guard !isPreparing, !stoppedHere, !hasActiveRun, !store.isCreating, !store.isJoining else { return }
         isPreparing = true
+        trackSetupChoice("start_now")
         Task { @MainActor in
             defer { isPreparing = false }
             guard !Task.isCancelled, !hasActiveRun, !store.isCreating, !store.isJoining else {
@@ -140,7 +195,7 @@ struct LiveGroupDirectInviteView: View {
             let attemptTracking = Task {
                 await analyticsManager?.track(.init(.groupRunCreateAttempted))
             }
-            let presentation = await store.createGroup(intent: intent)
+            let presentation = await store.createGroup(intent: intent, enableLocationSharing: false)
             await attemptTracking.value
             // The returned invitation belongs to this operation. A concurrent
             // finish/end cannot turn an unrelated active run into success.

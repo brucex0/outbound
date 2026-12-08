@@ -86,7 +86,12 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 if self.includesRoute { event["route"] = Self.route }
                 payload = fail ? ["error": "synthetic_route_failure"] : event; status = fail ? 503 : 200
             } else if path.hasPrefix("/live/group-runs/") {
-                payload = Self.group(); status = 200
+                var group = Self.group()
+                if self.adhocLobby {
+                    group["activityEventKind"] = "adhoc"
+                    group["capabilities"] = ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": true]
+                }
+                payload = group; status = 200
             } else {
                 payload = ["error": "synthetic_fixture_unavailable"]; status = 404
             }
@@ -105,7 +110,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
         if adhocLobby {
             event["kind"] = "adhoc"
             event["title"] = "Run"
-            event["createdForAdhocRequest"] = false
+            event["createdForAdhocRequest"] = true
             event["capabilities"] = ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": true]
         }
         return event

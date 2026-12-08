@@ -108,7 +108,8 @@ extension ActivityFlowView {
                 }
             }
             .interactiveDismissDisabled(isGroupInviteSubmitting)
-            .navigationTitle(sheet.title)
+            .navigationTitle(sheet == .groupRun && usesDirectGroupSetup
+                ? String(localized: "run_together.setup_title", defaultValue: "Run together") : sheet.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if sheet != .goal && !(sheet == .groupRun && usesDirectGroupSetup) {
