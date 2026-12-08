@@ -407,14 +407,19 @@ struct LiveMapView: View {
                         .background(.regularMaterial, in: Capsule())
                         .disabled(voiceMessages.busy || !voiceMessages.voiceEnabled)
                     }
-                    if let room = voiceMessages.rooms["group"], room.canBroadcast {
-                        GroupVoiceAction {
-                            selectedVoiceParticipant = nil
-                            voiceMessages.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true)
-                            track(.init(.featureExposed, properties: [.feature: .string("group_voice"), .result: .string("opened"), .sourceType: .string("participant_strip")]))
-                        }
-                        .disabled(voiceMessages.busy || !voiceMessages.voiceEnabled || voiceMessages.unavailableRooms.contains(room.id))
+                }
+                .padding(.horizontal, 16)
+            }
+
+            if let room = voiceMessages.rooms["group"], room.canBroadcast {
+                HStack {
+                    GroupVoiceAction {
+                        selectedVoiceParticipant = nil
+                        voiceMessages.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true)
+                        track(.init(.featureExposed, properties: [.feature: .string("group_voice"), .result: .string("opened"), .sourceType: .string("participant_strip")]))
                     }
+                    .disabled(voiceMessages.busy || !voiceMessages.voiceEnabled || voiceMessages.unavailableRooms.contains(room.id))
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
             }
@@ -477,7 +482,7 @@ struct LiveMapView: View {
                 }
                 TimelineView(.periodic(from: .now, by: 1)) { clock in
                     let live = matchingLiveParticipants.first { $0.userId == participant.id }
-                    Text([LiveGroupLocationText.status(live, displayedAt: clock.date), LiveGroupLocationText.accuracy(live)].compactMap { $0 }.joined(separator: " · "))
+                    Text(LiveGroupLocationText.status(live, displayedAt: clock.date))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if participant.id != AuthStore.currentUserId {

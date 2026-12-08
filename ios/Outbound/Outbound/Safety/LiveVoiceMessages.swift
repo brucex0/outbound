@@ -543,7 +543,7 @@ struct LiveVoiceSpeakingWaveform: View {
     }
 }
 
-/// Compact direct group composer entry alongside the live recording participants.
+/// Compact direct group composer entry below the live recording participants.
 struct GroupVoiceAction: View {
     let action: () -> Void
     var body: some View {
@@ -553,8 +553,7 @@ struct GroupVoiceAction: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, OutboundSpacing.compact)
                 .outboundTapTarget()
-                .background(.regularMaterial, in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OutboundButtonStyle(.primary, compact: true))
     }
 }
