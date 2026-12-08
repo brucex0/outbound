@@ -35,6 +35,7 @@ struct LiveMapView: View {
     @State private var isCoachMode = false
     @State private var hasFittedCoachGroup = false
     @State private var coachSelection: String?
+    @State private var coachMapBottomInset: CGFloat?
     @State private var savedWorkoutCamera: MapCameraPosition?
     @State private var savedWorkoutFollowing = true
     @State private var savedWorkoutFocus: String?
@@ -89,7 +90,8 @@ struct LiveMapView: View {
                 if let event = intent?.activityEvent {
                     GroupCoachSheet(eventID: event.id, coach: coach, voice: voiceMessages,
                                     selectedID: $coachSelection, onSelect: selectCoachParticipant,
-                                    onFit: fitCoachGroup)
+                                    onFit: fitCoachGroup,
+                                    onMapInsetChange: { coachMapBottomInset = $0 })
                 }
             }
             .task(id: isCoachMode) {
@@ -194,6 +196,7 @@ struct LiveMapView: View {
         } else {
             savedWorkoutCamera = mapPosition; savedWorkoutFollowing = isFollowingUser; savedWorkoutFocus = focusedParticipantID
             isWorkoutPanelExpanded = false
+            coachMapBottomInset = nil
             hasFittedCoachGroup = false
             isFollowingUser = false; focusedParticipantID = nil; coachSelection = nil
             voiceMessages.clearOutgoing(); selectedVoiceParticipant = nil
@@ -222,7 +225,7 @@ struct LiveMapView: View {
     }
 
     private var mapSurface: some View {
-        ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: isCoachMode ? GroupCoachSheet.collapsedHeight(for: dynamicTypeSize) : bottomOverlayHeight + 8)) {
+        ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: isCoachMode ? (coachMapBottomInset ?? GroupCoachSheet.collapsedHeight(for: dynamicTypeSize)) : bottomOverlayHeight + 8)) {
             LiveSessionMapCanvas(
                 position: isIndoorSession ? $indoorMapPosition : $mapPosition,
                 isFollowingLocation: $isFollowingUser,

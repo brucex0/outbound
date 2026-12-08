@@ -16,6 +16,7 @@ struct GroupCoachView: View {
     @State private var followsSelection = false
     @State private var hasFittedInitialGroup = false
     @State private var showsOverview = false
+    @State private var overviewMapInset: CGFloat?
     private var snapshot: GroupCoachSnapshot? { coach.snapshot?.activityEventId == eventID ? coach.snapshot : nil }
 
     init(eventID: String, title: String, entrySource: String = "event") {
@@ -47,11 +48,12 @@ struct GroupCoachView: View {
                     }
                 }
             }
-            .safeAreaPadding(.bottom, GroupCoachSheet.collapsedHeight(for: dynamicTypeSize))
+            .safeAreaPadding(.bottom, overviewMapInset ?? GroupCoachSheet.collapsedHeight(for: dynamicTypeSize))
             .onMapCameraChange { _ in if position.positionedByUser { followsSelection = false } }
             .sheet(isPresented: $showsOverview) {
                 GroupCoachSheet(eventID: eventID, coach: coach, voice: voice, selectedID: $selectedID,
-                                onSelect: select, onFit: fitGroup)
+                                onSelect: select, onFit: fitGroup,
+                                onMapInsetChange: { overviewMapInset = $0 })
             }
             .overlay(alignment: .topLeading) {
                 Text(title).font(.headline).padding(OutboundSpacing.standard)
@@ -120,6 +122,7 @@ struct GroupCoachView: View {
 /// Native sheet keeps the map interactive while collapsed; the expanded roster and
 /// voice composer share the same observed state, with no recording controls.
 struct GroupCoachSheet: View {
+    static let minimizedHeight: CGFloat = 64
     static let collapsedHeight: CGFloat = 220
     static func collapsedHeight(for size: DynamicTypeSize) -> CGFloat {
         size.isAccessibilitySize ? 360 : collapsedHeight
@@ -130,33 +133,53 @@ struct GroupCoachSheet: View {
     @Binding var selectedID: String?
     let onSelect: (GroupCoachParticipant) -> Void
     let onFit: () -> Void
+    var onMapInsetChange: (CGFloat) -> Void = { _ in }
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var detent: PresentationDetent = .height(collapsedHeight)
 
     private var collapsedDetent: PresentationDetent { .height(Self.collapsedHeight(for: dynamicTypeSize)) }
+    private var minimizedDetent: PresentationDetent { .height(Self.minimizedHeight) }
+    private var isMinimized: Bool { detent == minimizedDetent }
     private var isExpanded: Bool { detent == .large }
+    private var mapInset: CGFloat { isMinimized ? Self.minimizedHeight : Self.collapsedHeight(for: dynamicTypeSize) }
     var body: some View {
-        VStack(spacing: OutboundSpacing.compact) {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                    overviewHeading
-                    fitButton
+        VStack(spacing: 0) {
+            if isMinimized {
+                Button { detent = collapsedDetent } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.headline)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(maxWidth: .infinity)
+                        .outboundTapTarget()
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "coach.restore"))
+                .accessibilityIdentifier("coach.overview.restore")
             } else {
-                HStack {
-                    overviewHeading
-                    Spacer(minLength: 0)
-                    fitButton
+                VStack(spacing: OutboundSpacing.compact) {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                            overviewHeading
+                            HStack { fitButton; minimizeButton }
+                        }
+                    } else {
+                        HStack {
+                            overviewHeading
+                            Spacer(minLength: 0)
+                            fitButton
+                            minimizeButton
+                        }
+                    }
+                    GroupCoachDrawer(eventID: eventID, coach: coach, voice: voice,
+                                     selectedID: $selectedID, onSelect: onSelect, onFit: onFit,
+                                     expanded: isExpanded)
                 }
+                .padding(OutboundSpacing.standard)
+                .frame(maxHeight: .infinity, alignment: .top)
             }
-            GroupCoachDrawer(eventID: eventID, coach: coach, voice: voice,
-                             selectedID: $selectedID, onSelect: onSelect, onFit: onFit,
-                             expanded: isExpanded)
         }
-        .padding(OutboundSpacing.standard)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents(voice.busy ? [.large] : [collapsedDetent, .large], selection: $detent)
+        .presentationDetents(voice.busy ? [.large] : [minimizedDetent, collapsedDetent, .large], selection: $detent)
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.enabled(upThrough: collapsedDetent))
         .interactiveDismissDisabled()
@@ -164,12 +187,16 @@ struct GroupCoachSheet: View {
             if dynamicTypeSize.isAccessibilitySize || voice.outgoing != nil || voice.busy { detent = .large }
 #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-CoachFixtureExpanded") { detent = .large }
+            if ProcessInfo.processInfo.arguments.contains("-CoachFixtureMinimized") { detent = minimizedDetent }
 #endif
+            onMapInsetChange(mapInset)
         }
         .onChange(of: detent) { _, value in
+            onMapInsetChange(mapInset)
+            let result = isMinimized ? "minimized" : value == .large ? "expanded" : "collapsed"
             Task { await analyticsManager?.track(.init(.featureExposed, properties: [
                 .feature: .string("group_coach_overview"),
-                .result: .string(value == .large ? "expanded" : "collapsed"),
+                .result: .string(result),
                 .sourceType: .string("coach")
             ])) }
         }
@@ -177,8 +204,12 @@ struct GroupCoachSheet: View {
             if busy { detent = .large }
         }
         .onChange(of: dynamicTypeSize) { _, size in
-            if size.isAccessibilitySize || voice.busy { detent = .large }
-            else if detent != .large { detent = collapsedDetent }
+            if voice.busy { detent = .large }
+            else if !isMinimized {
+                if size.isAccessibilitySize { detent = .large }
+                else if detent != .large { detent = collapsedDetent }
+            }
+            onMapInsetChange(mapInset)
         }
         .onChange(of: voice.outgoing != nil) { _, _ in
             if voice.outgoing != nil { detent = .large }
@@ -200,6 +231,13 @@ struct GroupCoachSheet: View {
             .accessibilityLabel(String(localized: isExpanded ? "coach.collapse" : "coach.expand"))
             .accessibilityIdentifier("coach.overview.expand")
         }
+    }
+    private var minimizeButton: some View {
+        Button { detent = minimizedDetent } label: { Image(systemName: "arrow.down.to.line") }
+            .buttonStyle(OutboundIconButtonStyle())
+            .accessibilityLabel(String(localized: "coach.minimize"))
+            .accessibilityIdentifier("coach.overview.minimize")
+            .disabled(voice.busy)
     }
     private var fitButton: some View {
         Button(String(localized: "coach.fit_group"), action: onFit).outboundTapTarget()
