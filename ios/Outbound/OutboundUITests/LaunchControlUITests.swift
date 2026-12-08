@@ -606,6 +606,51 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodayGroupParticipationKeepsFreeAndDistanceGoals() throws {
+        let fixture = try GroupRecoveryFixture()
+        defer { fixture.stop() }
+        let app = launchControls(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundTodayGroupJoinUITest"])
+        let join = app.buttons["today.group.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 15))
+        XCTAssertEqual(join.value as? String, "1")
+        XCTAssertEqual(join.label, "Leave")
+        let goal = app.buttons["activity.goal.edit"]
+        XCTAssertEqual(goal.label, "Set goal", "Joining an RSVP group must not create an event-title goal")
+        XCTAssertEqual(app.buttons["tab.start"].label, "Start with Recovery group run")
+        capture(app, "Joined group with independent Free goal")
+        join.tap()
+        XCTAssertEqual(join.label, "Join")
+        XCTAssertEqual(goal.label, "Set goal")
+        XCTAssertEqual(app.buttons["tab.start"].label, "Start")
+        join.tap()
+        XCTAssertEqual(goal.label, "Set goal")
+        selectLaunchMode("distance", in: app)
+        let custom = app.textFields["activity.goal.custom"]
+        tapStableElement(custom, in: app)
+        if let value = custom.value as? String {
+            custom.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+        }
+        custom.typeText("10")
+        commitLaunchGoal(in: app)
+        let distanceGoal = goal.label
+        XCTAssertTrue(distanceGoal.contains("10"), distanceGoal)
+        XCTAssertFalse(distanceGoal.contains("Recovery group run"))
+        join.tap()
+        XCTAssertEqual(goal.label, distanceGoal)
+        join.tap()
+        XCTAssertEqual(goal.label, distanceGoal)
+        app.buttons["today.group.minimize"].tap()
+        let chip = app.buttons["today.group.restore"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        XCTAssertEqual(chip.label, "Joined · Recovery group run")
+        XCTAssertEqual(goal.label, distanceGoal)
+        capture(app, "Joined group and independent 10K goal in existing dock")
+        chip.tap()
+        XCTAssertEqual(join.label, "Leave")
+        XCTAssertEqual(goal.label, distanceGoal)
+    }
+
+    @MainActor
     func testTodayGroupCardMinimizeRestoreWithCollapsedRail() throws {
         continueAfterFailure = false
         for (linked, largeText) in [(true, false), (false, false), (true, true)] {

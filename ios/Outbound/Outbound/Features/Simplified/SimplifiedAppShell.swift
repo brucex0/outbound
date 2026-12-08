@@ -81,6 +81,7 @@ private struct CompactNavigationBar: View {
     let horizontalInset: CGFloat
     let selection: SimplifiedAppTab
     let showsStart: Bool
+    let joinedEventTitle: String?
     let isPlanPaused: Bool
     let isPlanRestDay: Bool
     let accentColor: Color
@@ -115,7 +116,8 @@ private struct CompactNavigationBar: View {
         let label: String = switch tab {
         case .social: String(localized: "Social")
         case .today: isStart
-            ? String(localized: "record.start.short", defaultValue: "Start")
+            ? joinedEventTitle.map { String(format: String(localized: "today.group.start_joined", defaultValue: "Start with %@", table: "GroupActivity"), $0) }
+                ?? String(localized: "record.start.short", defaultValue: "Start")
             : String(localized: "Today")
         case .plan: isPlanPaused
             ? String(localized: "plan.tab.paused", defaultValue: "Plan, paused", table: "PlanAdjustments")
@@ -717,6 +719,7 @@ struct SimplifiedAppShell: View {
                     horizontalInset: inset,
                     selection: selection,
                     showsStart: selection == .today && activitySessionState == .idle,
+                    joinedEventTitle: activityFlowStore.selectedEventForStart(in: socialStore.state.upcomingRuns)?.title,
                     isPlanPaused: trainingPlanStore.isPlanActivelyPaused,
                     isPlanRestDay: trainingPlanStore.isScheduledPlanDayOff,
                     accentColor: guideCatalog.selectedTheme.accentColor,
@@ -1525,7 +1528,8 @@ private struct SimplifiedTodayView: View {
                 Button {
                     setGroupCardMinimized(false, event: event)
                 } label: {
-                    Label(String(localized: "today.group.restore", defaultValue: "Group run"), systemImage: "person.2.fill")
+                    Label(groupParticipationLabel(event), systemImage: "person.2.fill")
+                        .fixedSize(horizontal: false, vertical: true)
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, OutboundSpacing.standard)
                         .frame(minHeight: 44)
@@ -1625,7 +1629,9 @@ private struct SimplifiedTodayView: View {
             HStack {
                 Text(event.kind == "adhoc"
                      ? String(localized: "run_together.setup_title", defaultValue: "Run together")
-                     : String(localized: "today.group_activity", defaultValue: "TODAY'S GROUP ACTIVITY"))
+                     : activityFlowStore.selectedEvent?.id == event.id
+                        ? String(localized: "today.group.joined", defaultValue: "Joined", table: "GroupActivity")
+                        : String(localized: "today.group_activity", defaultValue: "TODAY'S GROUP ACTIVITY"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -1660,19 +1666,31 @@ private struct SimplifiedTodayView: View {
         return liveGroupStore.currentEvent?.participants?.filter { $0.status == "going" }.map(\.person) ?? []
     }
 
+    private func groupParticipationLabel(_ event: ActivityEventDTO) -> String {
+        let format = activityFlowStore.selectedEvent?.id == event.id
+            ? String(localized: "today.group.joined_named", defaultValue: "Joined · %@", table: "GroupActivity")
+            : String(localized: "today.group.available_named", defaultValue: "Group · %@", table: "GroupActivity")
+        return String(format: format, event.title)
+    }
+
+    private func todayGroupJoinActionLabel(_ event: ActivityEventDTO) -> String {
+        activityFlowStore.selectedEvent?.id == event.id
+            ? String(localized: "today.group.leave", defaultValue: "Leave", table: "GroupActivity")
+            : String(localized: "group.activity.join_short", table: "GroupActivity")
+    }
+
     private func todayGroupJoinButton(_ event: ActivityEventDTO) -> some View {
         Button {
             activityFlowStore.setJoined(event, joined: activityFlowStore.selectedEvent?.id != event.id)
         } label: {
-            Label(String(localized: "group.activity.join_short", table: "GroupActivity"),
-                  systemImage: activityFlowStore.selectedEvent?.id == event.id ? "checkmark.square.fill" : "square")
+            Label(todayGroupJoinActionLabel(event),
+                  systemImage: activityFlowStore.selectedEvent?.id == event.id ? "person.crop.circle.badge.minus" : "person.crop.circle.badge.plus")
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "group.activity.join_accessibility", table: "GroupActivity"))
+        .accessibilityLabel(todayGroupJoinActionLabel(event))
         .accessibilityIdentifier("today.group.join")
-        .accessibilityAddTraits(activityFlowStore.selectedEvent?.id == event.id ? .isSelected : [])
         .accessibilityValue(activityFlowStore.selectedEvent?.id == event.id ? "1" : "0")
         .disabled(activityFlowStore.hasUnfinishedSession)
     }

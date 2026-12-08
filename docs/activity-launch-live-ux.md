@@ -9,6 +9,12 @@ Open this when changing the Today launch dock, activity goal selection, countdow
 - The sport picker retains Planned for a launchable workout or, without an active plan, the existing plan-setup shortcut; an active plan without a usable workout does not expose a blocked Planned launch.
 - Passive prescription refresh updates the retained planned choice without replacing an explicit manual goal. If a followed running prescription disappears, Run falls back to Free while preserving its route.
 
+## iOS Today group participation
+
+- Today's personal workout/goal and scheduled group participation are separate. RSVP/Join never replaces the selected Planned, manual target, or Free choice with an event title or duration. Existing explicit Social event launch behavior is retained.
+- The existing expanded group card shows Joined with an explicit Leave action (or Join when solo). Its minimized people chip shows `Joined · <event>` or `Group · <event>` and reopens the card. The single dock Start announces `Start with <event>` when the selected event is eligible.
+- Start snapshots the personal workout, selected route, and group attribution independently. Existing workout completion and group outcome attribution remain independent; location-sharing consent/defaults and finish cleanup are unchanged. Group-route selection stays under Route, including a route distance different from the personal goal.
+
 ## Default activity titles
 
 - Default freestyle activity titles use the localized sport name without a Freestyle prefix; the goal-mode selector still says Freestyle. Android’s generic recording fallback says Activity.

@@ -474,8 +474,9 @@ struct MainTabView: View {
             return customizedTodayIntent
         }
 #endif
-        guard let event = joinedActivityEventToday else { return personalTodayIntent }
-        return (personalTodayIntent ?? .freestyleRun).paired(with: event)
+        // Participation is owned by ActivityFlowStore and snapshotted at Start.
+        // RSVP must never replace the personal prescription with an event goal.
+        return personalTodayIntent
     }
 
     private var personalTodayIntent: SessionIntent? {
@@ -491,13 +492,6 @@ struct MainTabView: View {
                 ?? .freestyleRun
         }
         return personalIntent
-    }
-
-    private var joinedActivityEventToday: ActivityEventDTO? {
-        socialStore.state.upcomingRuns.first { event in
-            guard event.kind != "adhoc", event.closedAt == nil, event.currentUserGoing == true else { return false }
-            return Calendar.current.isDateInToday(event.startsAt) || event.status == "active"
-        }
     }
 
     private var currentCalibrationIntent: SessionIntent? {
