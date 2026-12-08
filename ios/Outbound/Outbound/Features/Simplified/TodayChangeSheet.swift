@@ -217,6 +217,7 @@ struct TodayChangeSheet: View {
                         .allowsHitTesting(false)
                 }
             }
+            .outboundInputBoundary(isActive: !showsCatalog)
             .sheet(isPresented: $showsCatalog) {
                 StandaloneWorkoutPickerView(sport: original.flatMap { SportType(rawValue: $0.modality) } ?? .run,
                     recoveryMaximumSeconds: recoveryAdvised ? min(seconds, 30 * 60) : nil,
@@ -226,6 +227,7 @@ struct TodayChangeSheet: View {
                     }, onSelect: { _ in })
                     .interactiveDismissDisabled(busy || submitting)
             }
+            .outboundInputBoundary(isActive: !showsReasonPicker)
             .sheet(isPresented: $showsReasonPicker) {
                 NavigationStack {
                     ScrollView {
@@ -254,6 +256,7 @@ struct TodayChangeSheet: View {
                     }
                 }.presentationDetents([.large])
             }
+            .outboundInputBoundary(isActive: !confirmsSkip)
             .confirmationDialog(String(localized: "today.edit.skip_confirm", defaultValue: "Skip today’s workout?"), isPresented: $confirmsSkip, titleVisibility: .visible) {
                 Button(String(localized: "today.edit.skip", defaultValue: "Skip today"), role: .destructive) {
                     save(.init(baseline: baseline, reason: optionalReason, change: .init(operation: "skip")))
@@ -334,7 +337,7 @@ struct TodayChangeSheet: View {
             : AnyLayout(HStackLayout(spacing: OutboundSpacing.compact))
         return layout {
             TextField("", text: $targetText).font(.title3.monospacedDigit()).keyboardType(goalKind == "time" ? .numbersAndPunctuation : .decimalPad)
-                .focused($editingTarget).frame(width: min(targetFieldWidth, 240)).frame(minHeight: 44)
+                .outboundInputFocus($editingTarget).frame(width: min(targetFieldWidth, 240)).frame(minHeight: 44)
                 .accessibilityLabel(goalKind == "time" ? String(localized: "today.edit.time", defaultValue: "Time") : String(localized: "today.edit.distance", defaultValue: "Distance"))
                 .accessibilityIdentifier("todayEditTarget")
             Text(goalKind == "time" ? (targetText.contains(":") ? String(localized: "today.edit.minutes_seconds_unit", defaultValue: "min:sec") : String(localized: "today.change.minutes_unit", defaultValue: "min")) : distanceUnit).font(.body).foregroundStyle(.secondary)

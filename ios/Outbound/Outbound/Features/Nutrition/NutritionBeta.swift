@@ -648,9 +648,9 @@ private struct NutritionLogEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(NutritionText.value("description"), text: $entry.description, axis: .vertical).lineLimit(2...5)
-                    TextField(NutritionText.value("portion"), text: Binding(get: { entry.portion ?? "" }, set: { entry.portion = $0 }))
-                    TextField(NutritionText.value("note"), text: $entry.note, axis: .vertical).lineLimit(2...4)
+                    TextField(NutritionText.value("description"), text: $entry.description, axis: .vertical).outboundInputFocus().lineLimit(2...5)
+                    TextField(NutritionText.value("portion"), text: Binding(get: { entry.portion ?? "" }, set: { entry.portion = $0 })).outboundInputFocus()
+                    TextField(NutritionText.value("note"), text: $entry.note, axis: .vertical).outboundInputFocus().lineLimit(2...4)
                     DatePicker(NutritionText.value("consumed_at"), selection: $entry.consumedAt, in: ...Date(), displayedComponents: [.date, .hourAndMinute])
                     Picker(NutritionText.value("meal"), selection: Binding(get: { entry.meal ?? .suggested(at: entry.consumedAt, calendar: calendar) }, set: { entry.meal = $0 })) {
                         ForEach(NutritionMeal.allCases) { meal in Text(meal.title).tag(meal) }

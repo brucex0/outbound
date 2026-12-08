@@ -57,6 +57,7 @@ struct FeedbackReporterModifier: ViewModifier {
                     firstShakeAt = nil
                 }
             }
+            .outboundInputBoundary(isActive: presentation == nil)
             .sheet(item: $presentation) { presentation in
                 FeedbackForm(screenshot: presentation.screenshot, currentPage: presentation.page)
             }
@@ -155,7 +156,7 @@ private struct FeedbackForm: View {
 
                 Section(kind == .bug ? "What went wrong?" : "What would make Plainstride better?") {
                     TextField("Share as much detail as you can", text: $message, axis: .vertical)
-                        .focused($isMessageFocused)
+                        .outboundInputFocus($isMessageFocused)
                         .lineLimit(5...10)
                 }
 
@@ -194,6 +195,7 @@ private struct FeedbackForm: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .outboundInputBoundary(isActive: !isAnnotating)
             .fullScreenCover(isPresented: $isAnnotating) {
                 if let screenshot {
                     ScreenshotAnnotator(image: screenshot) { annotatedImage in

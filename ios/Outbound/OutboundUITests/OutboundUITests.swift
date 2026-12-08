@@ -281,6 +281,78 @@ final class OutboundUITests: XCTestCase {
     }
 
     @MainActor
+    func testSharedInputFocusEndsAcrossRetainedGroupsAndRoutes() throws {
+        let app = launchApp(extraArguments: [
+            "-OutboundScreenshotScreen", "social", "-KeyboardDidShowGestureTutorial", "YES",
+        ])
+        let keyboard = app.keyboards.firstMatch
+        for (tab, prompt, draft) in [
+            ("Groups", "Search Groups by name or city", "retained group query"),
+            ("Routes", "Route or location", "retained route query"),
+        ] {
+            XCTAssertTrue(app.buttons[tab].waitForExistence(timeout: 5))
+            app.buttons[tab].tap()
+            let field = app.textFields[prompt]
+            reveal(field, in: app)
+            field.tap()
+            field.typeText(draft)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            app.buttons["People"].tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "Feature-tab departure ends editing")
+            app.buttons[tab].tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            XCTAssertEqual(field.value as? String, draft)
+            XCTAssertFalse(keyboard.exists, "Returning must not restore stale focus")
+            let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            evidence.name = "Retained \(tab) query without stale keyboard"
+            evidence.lifetime = .keepAlways
+            add(evidence)
+        }
+    }
+
+    @MainActor
+    func testSharedInputBlockingSheetPreservesSourceDraftAndNewEditorAutofocus() throws {
+        let app = launchApp(extraArguments: [
+            "-OutboundScreenshotScreen", "social", "-OutboundPeopleShortListUITest",
+            "-KeyboardDidShowGestureTutorial", "YES",
+        ])
+        app.buttons["People"].tap()
+        let source = app.textFields["Search name or username"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        source.tap()
+        source.typeText("maya")
+        XCTAssertTrue(app.buttons["See all results"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "Inline autocomplete keeps editing active")
+        app.buttons["Create or add"].tap()
+        app.buttons["Add connection"].tap()
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "New editor retains intentional autofocus")
+        let visibleEditors = app.textFields.matching(identifier: "Search name or username")
+            .allElementsBoundByIndex.filter { $0.isHittable }
+        XCTAssertEqual(visibleEditors.count, 1, "Only the blocking sheet editor should be interactive")
+        let destination = try XCTUnwrap(visibleEditors.first)
+        XCTAssertEqual(destination.value as? String, "Search name or username", "The new editor must not be the retained source draft")
+        destination.typeText("new editor")
+        XCTAssertTrue((destination.value as? String)?.contains("new editor") == true)
+        let presentedEvidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        presentedEvidence.name = "Blocking sheet new editor intentionally focused"
+        presentedEvidence.lifetime = .keepAlways
+        add(presentedEvidence)
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertEqual(source.value as? String, "maya")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Source cannot regain focus after sheet dismissal")
+        let returnedEvidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        returnedEvidence.name = "Source draft retained without stale keyboard after sheet"
+        returnedEvidence.lifetime = .keepAlways
+        add(returnedEvidence)
+        source.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testSeededSocialDeclinesConnectionRequest() throws {
         let app = launchApp()
 

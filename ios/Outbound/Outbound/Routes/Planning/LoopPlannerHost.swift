@@ -184,6 +184,7 @@ private struct LoopPlannerScreen: View {
                 .overlay(alignment: .top) {
                     if !session.mapFirstEnabled, let toast = session.toast { RouteToast(message: toast) }
                 }
+                .outboundInputBoundary(isActive: presentation.sheet == nil)
                 .sheet(item: $presentation.sheet) { sheet in
                     sheetContent(sheet)
                         // A nested sheet is its own appearance boundary. Reapply
@@ -316,7 +317,7 @@ private struct LoopPlannerScreen: View {
             TextField(session.start == nil
                       ? String(localized: "route.planner.search_start", defaultValue: "Search for a start")
                       : session.startLabel, text: $startQuery)
-                .textFieldStyle(.plain).focused($startSearchFocused).autocorrectionDisabled()
+                .textFieldStyle(.plain).outboundInputFocus($startSearchFocused).autocorrectionDisabled()
                 .keyboardType(session.mapFirstEnabled ? .webSearch : .default)
                 .frame(minHeight: 44).contentShape(Rectangle())
                 .submitLabel(.search).onSubmit { openStartSearch() }
@@ -822,7 +823,7 @@ private struct LoopPlannerScreen: View {
             switch sheet {
             case .distance:
                 HStack {
-                    TextField(session.units.distanceUnit, text: $distanceDraft).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                    TextField(session.units.distanceUnit, text: $distanceDraft).outboundInputFocus().keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
                         .accessibilityLabel(String(localized: "route.planner.distance", defaultValue: "Distance"))
                     Text(session.units.distanceUnit)
                 }
@@ -930,7 +931,7 @@ private struct LoopPlannerScreen: View {
         HStack(spacing: OutboundSpacing.compact) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField(String(localized: "route.planner.search_places", defaultValue: "Search places"), text: $query)
-                .textFieldStyle(.plain).focused($placeSearchFocused).autocorrectionDisabled()
+                .textFieldStyle(.plain).outboundInputFocus($placeSearchFocused).autocorrectionDisabled()
                 .frame(minHeight: 44)
                 .submitLabel(.search).onSubmit { submitPlaceSearch() }
                 .onChange(of: query) { _, value in session.queryChanged(value) }

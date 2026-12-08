@@ -1184,7 +1184,7 @@ private struct PublishRouteSheet: View {
                         ),
                         text: $name
                     )
-                    .focused($focusedInput, equals: "name")
+                    .outboundInputFocus($focusedInput, equals: "name")
                     .submitLabel(.done)
                     .inputSubmissionAnalytics(.routePublish)
                     .onSubmit { focusedInput = nil }
@@ -2266,7 +2266,7 @@ private struct EditActivityView: View {
                     editorCard("Activity") {
                         LabeledContent("Title") {
                             TextField("Title", text: $title)
-                                .focused($focusedInput, equals: "title")
+                                .outboundInputFocus($focusedInput, equals: "title")
                                 .submitLabel(.done)
                                 .inputSubmissionAnalytics(.activityEdit)
                                 .onSubmit { focusedInput = nil }
@@ -2298,7 +2298,7 @@ private struct EditActivityView: View {
                             TextField("Distance", text: $distanceText)
                                 .submitLabel(.done)
                                 .onSubmit { focusedInput = nil }
-                                .focused($focusedInput, equals: "distanceText")
+                                .outboundInputFocus($focusedInput, equals: "distanceText")
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                             Text(units.distanceUnit).foregroundStyle(.secondary)
@@ -2363,6 +2363,7 @@ private struct EditActivityView: View {
                 .feature: .string("activity_editor")
             ])) }
         }
+        .outboundInputBoundary(isActive: !confirmDiscard)
         .confirmationDialog("activity.edit.discard", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("activity.edit.discard.action", role: .destructive) { dismiss() }
             Button("Cancel", role: .cancel) {}
@@ -2382,6 +2383,7 @@ private struct EditActivityView: View {
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             saveError = nil
         }
+        .outboundInputBoundary(isActive: !isCameraPresented && previewedPhotoID == nil)
         .fullScreenCover(isPresented: $isCameraPresented) {
             PostRunCameraView { image in
                 draftPhotos.append(.added(PostRunPhoto(image: image, metadata: photoMetadata)))
@@ -2521,7 +2523,7 @@ private struct EditActivityView: View {
             TextField(label, text: text)
                 .submitLabel(.done)
                 .onSubmit { focusedInput = nil }
-                .focused($focusedInput, equals: focusID)
+                .outboundInputFocus($focusedInput, equals: focusID)
                 .keyboardType(.numberPad)
                 .textFieldStyle(.roundedBorder)
         }

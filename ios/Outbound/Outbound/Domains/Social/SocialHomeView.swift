@@ -126,6 +126,7 @@ struct SocialHomeView: View {
                 }
                 socialTabContent
             }
+            .outboundInputBoundary(isActive: !showsNotifications && !showsConnections && !showsAddConnectionSheet && !isGroupCreationPresented && !isCreateActivityEventPresented && selectedCommentPost == nil && selectedCheersPost == nil && postPendingReport == nil && postPendingBlock == nil && postPendingDeletion == nil)
             .background(OutboundPalette.background)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -380,6 +381,7 @@ struct SocialHomeView: View {
         // Unvisited tabs should not start requests or lay out hidden lists/maps.
         if selectedFeatureTab == tab || visitedFeatureTabs.contains(tab) {
             content()
+                .outboundInputBoundary(isActive: isSelected && selectedFeatureTab == tab)
                 .opacity(selectedFeatureTab == tab ? 1 : 0)
                 .allowsHitTesting(selectedFeatureTab == tab)
                 .accessibilityHidden(selectedFeatureTab != tab)
@@ -1574,7 +1576,7 @@ private struct SocialGroupsView: View {
                     .socialSectionLabel()
 
                 TextField(String(localized: "social.groups.search", defaultValue: "Search Groups by name or city"), text: $groupSearch)
-                    .focused($focusedInput, equals: "groupSearch")
+                    .outboundInputFocus($focusedInput, equals: "groupSearch")
                     .submitLabel(.search)
                     .inputSubmissionAnalytics(.groups)
                     .textFieldStyle(.roundedBorder)
@@ -3139,7 +3141,7 @@ struct SocialCommentsView: View {
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     TextField(String(localized: "Add a comment…"), text: $draft)
-                        .focused($focusedInput, equals: "draft")
+                        .outboundInputFocus($focusedInput, equals: "draft")
                         .submitLabel(.send)
                         .inputSubmissionAnalytics(.comments)
                         .onSubmit { sendComment() }
@@ -3294,12 +3296,15 @@ struct SocialConnectionsView: View {
             await socialStore.refreshConnections()
             await socialStore.refreshBlocks()
         }
+        .outboundInputBoundary(isActive: !showsQRCode)
         .navigationDestination(isPresented: $showsQRCode) {
             SocialConnectionQRCodeView()
         }
+        .outboundInputBoundary(isActive: !showsSearchResults)
         .navigationDestination(isPresented: $showsSearchResults) {
             SocialPeopleSearchResultsView(initialQuery: submittedSearchQuery)
         }
+        .outboundInputBoundary(isActive: !showsScanner)
         .fullScreenCover(isPresented: $showsScanner) {
             SocialConnectionQRScannerView()
         }
@@ -3341,7 +3346,7 @@ struct SocialConnectionsView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
             TextField("Search name or username", text: $searchQuery)
-                .focused($isSearchFocused)
+                .outboundInputFocus($isSearchFocused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -3697,6 +3702,7 @@ struct SocialConnectionsView: View {
 
     private func inviteByLink() async {
         guard let url = await socialStore.referralInvitationURL() else { return }
+        isSearchFocused = false
         await SystemSharePresenter.present(activityItems: [
             String(localized: "Join me for a run on Plainstride: \(url.absoluteString)"),
         ])
@@ -3747,7 +3753,7 @@ private struct SocialPeopleSearchResultsView: View {
             HStack(spacing: OutboundSpacing.compact) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search name or username", text: $query)
-                    .focused($isSearchFocused)
+                    .outboundInputFocus($isSearchFocused)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)

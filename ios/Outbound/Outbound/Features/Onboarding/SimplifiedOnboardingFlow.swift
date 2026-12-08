@@ -94,6 +94,7 @@ struct SimplifiedOnboardingFlow: View {
             .toolbar { toolbar }
         }
         .interactiveDismissDisabled(isFirstUse)
+        .outboundInputBoundary(isActive: !isEventDatePickerPresented)
         .sheet(isPresented: $isEventDatePickerPresented) { eventDatePickerSheet }
         .onAppear { configure() }
         .onChange(of: draft) { old, value in
@@ -212,7 +213,7 @@ struct SimplifiedOnboardingFlow: View {
                     )
                     .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
-                    .focused($isGoalInputFocused)
+                    .outboundInputFocus($isGoalInputFocused)
                     Button {
                         interpretGoal()
                     } label: {
@@ -287,7 +288,7 @@ struct SimplifiedOnboardingFlow: View {
                             text: $draft.constraints,
                             axis: .vertical
                         )
-                        .focused($focusedInput, equals: "draft_constraints")
+                        .outboundInputFocus($focusedInput, equals: "draft_constraints")
                         .textFieldStyle(.roundedBorder)
                         VStack(spacing: 8) {
                             Button {
@@ -426,7 +427,7 @@ struct SimplifiedOnboardingFlow: View {
             if draft.availableMinutes < (draft.shortRunSessions == true ? 10 : 25) || draft.availableMinutes > 1440 || (draft.weekdaySessionMinutes ?? [:]).values.contains(where: { $0 < (draft.shortRunSessions == true ? 10 : 25) || $0 > 1440 }) { Text(eventText("invalid_limit")).font(.caption).foregroundStyle(.red) }
             longRunDaysPicker
             TextField(String(localized: "plan_builder.week.constraints", defaultValue: "Injury, illness, travel, or schedule constraints (optional)"), text: $draft.constraints, axis: .vertical)
-                .focused($focusedInput, equals: "draft_constraints")
+                .outboundInputFocus($focusedInput, equals: "draft_constraints")
                 .textFieldStyle(.roundedBorder)
         }
     }
@@ -904,7 +905,7 @@ struct SimplifiedOnboardingFlow: View {
                 get: { draft.recentWeeklyRunMinutes.map(String.init) ?? "" },
                 set: { draft.recentWeeklyRunMinutes = Int($0) }
             ))
-            .focused($focusedInput, equals: "recentWeeklyRunningTime")
+            .outboundInputFocus($focusedInput, equals: "recentWeeklyRunningTime")
             .keyboardType(.numberPad)
             .submitLabel(.done)
             .onSubmit { focusedInput = nil }
@@ -984,20 +985,20 @@ struct SimplifiedOnboardingFlow: View {
         VStack(alignment: .leading, spacing: 14) {
             heading(String(localized: "onboarding.identity.heading", defaultValue: "Finish your profile"), String(localized: "onboarding.identity.subtitle", defaultValue: "Your identity stays separate from plan setup."))
             TextField(String(localized: "onboarding.identity.display_name", defaultValue: "Display name"), text: $displayName)
-                .focused($focusedInput, equals: "displayName")
+                .outboundInputFocus($focusedInput, equals: "displayName")
                 .submitLabel(.next)
                 .inputSubmissionAnalytics(.onboarding)
                 .onSubmit { focusedInput = "username" }
                 .textFieldStyle(.roundedBorder)
             TextField(String(localized: "onboarding.identity.username", defaultValue: "Username"), text: $username)
-                .focused($focusedInput, equals: "username")
+                .outboundInputFocus($focusedInput, equals: "username")
                 .submitLabel(validEmail ? .done : .next)
                 .inputSubmissionAnalytics(.onboarding)
                 .onSubmit { focusedInput = validEmail ? nil : "email" }
                 .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
             if !validEmail {
                 TextField(String(localized: "onboarding.identity.email", defaultValue: "Email"), text: $email)
-                    .focused($focusedInput, equals: "email")
+                    .outboundInputFocus($focusedInput, equals: "email")
                     .submitLabel(.done)
                     .inputSubmissionAnalytics(.onboarding)
                     .onSubmit { focusedInput = nil }
@@ -1527,7 +1528,7 @@ struct SimplifiedOnboardingFlow: View {
                 text: Binding(get: { draft.successSignal ?? "" }, set: { draft.successSignal = $0 }),
                 axis: .vertical
             )
-            .focused($focusedInput, equals: "successSignal")
+            .outboundInputFocus($focusedInput, equals: "successSignal")
             .lineLimit(2...4)
             .textFieldStyle(.roundedBorder)
             .padding(.leading, 48)
@@ -2086,7 +2087,7 @@ struct SimplifiedOnboardingFlow: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             TextField(title, text: text)
-                .focused($focusedInput, equals: title)
+                .outboundInputFocus($focusedInput, equals: title)
                 .keyboardType(.decimalPad)
                 .submitLabel(.done)
                 .onSubmit { focusedInput = nil }

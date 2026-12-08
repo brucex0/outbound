@@ -125,6 +125,7 @@ struct CreateActivityEventView: View {
                 await socialStore.loadRemainingConnections()
             }
         }
+        .outboundInputBoundary(isActive: !showsMapPicker)
         .sheet(isPresented: $showsMapPicker) {
             ActivityEventMapPicker(
                 initialCoordinate: selectedLocationCoordinate,
@@ -139,7 +140,7 @@ struct CreateActivityEventView: View {
         Form {
             Section {
                 TextField(eventTitlePlaceholder, text: $title)
-                    .focused($focusedInput, equals: "title")
+                    .outboundInputFocus($focusedInput, equals: "title")
                     .accessibilityIdentifier("group.activity.title")
                     .submitLabel(.next)
                     .inputSubmissionAnalytics(.activityEvent)
@@ -201,7 +202,7 @@ struct CreateActivityEventView: View {
                         ),
                         text: $locationName
                     )
-                    .focused($isLocationFieldFocused)
+                    .outboundInputFocus($isLocationFieldFocused)
                     .accessibilityIdentifier("group.activity.location")
                     .textInputAutocapitalization(.words)
                     .submitLabel(.done)
@@ -309,7 +310,7 @@ struct CreateActivityEventView: View {
             Section(noteLabel) {
                 TextField(notePlaceholder, text: $note, axis: .vertical)
                     .lineLimit(2...4)
-                    .focused($focusedInput, equals: "note")
+                    .outboundInputFocus($focusedInput, equals: "note")
                     .accessibilityIdentifier("group.activity.note")
             }
 

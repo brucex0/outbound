@@ -154,7 +154,7 @@ struct CompanionMemoryView: View {
                 Form {
                     Section(memory.label) {
                         TextField(String(localized: "personalization.memory.correct.placeholder", defaultValue: "What should Plainstride remember?"), text: $editedSummary, axis: .vertical)
-                            .focused($isSummaryFocused)
+                            .outboundInputFocus($isSummaryFocused)
                             .lineLimit(2...6)
                     }
                     Section {

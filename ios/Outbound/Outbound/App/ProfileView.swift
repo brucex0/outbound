@@ -270,7 +270,7 @@ struct AddShoeView: View {
                 .pickerStyle(.menu)
 
                 TextField("Search brand or model", text: $shoeQuery)
-                    .focused($focusedInput, equals: "shoeQuery")
+                    .outboundInputFocus($focusedInput, equals: "shoeQuery")
                     .submitLabel(.next)
                     .inputSubmissionAnalytics(.shoes)
                     .onSubmit { focusedInput = "limitText" }
@@ -305,7 +305,7 @@ struct AddShoeView: View {
                     TextField("", text: $limitText)
                         .submitLabel(.done)
                         .onSubmit { focusedInput = nil }
-                        .focused($focusedInput, equals: "limitText")
+                        .outboundInputFocus($focusedInput, equals: "limitText")
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: 72)
@@ -483,6 +483,7 @@ struct AssistantView: View {
                         proxy.scrollTo(lastID, anchor: .bottom)
                     }
                 }
+                .outboundInputBoundary(isActive: !showsManualWorkoutEntry)
                 .sheet(isPresented: $showsManualWorkoutEntry) {
                     ManualWorkoutEntryView(draft: pendingManualWorkoutDraft ?? ManualWorkoutDraft()) { activity in
                         assistantStore.recordManualWorkoutSaved(title: activity.title)
@@ -675,7 +676,7 @@ struct AssistantView: View {
 
             HStack(alignment: .bottom, spacing: 12) {
                 TextField("Ask for help", text: $assistantStore.draft, axis: .vertical)
-                    .focused($focusedInput, equals: "assistantStore_draft")
+                    .outboundInputFocus($focusedInput, equals: "assistantStore_draft")
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
 

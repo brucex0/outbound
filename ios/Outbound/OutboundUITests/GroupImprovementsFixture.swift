@@ -11,6 +11,8 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private let viewer: String
     private var requests: [(String, [String: Any])] = []
     private var holdsHomeResponses = false
+    private var holdsIdentityResponses = false
+    private var heldIdentityResponses: [(NWConnection, Data)] = []
     private var homeHasUpcomingActivity = false
     private var heldHomeResponses: [(NWConnection, Data)] = []
     private var approvalRequired = true
@@ -49,6 +51,7 @@ final class GroupImprovementsFixture: @unchecked Sendable {
 
     func stop() {
         releaseHomeResponses()
+        releaseIdentityResponses()
         listener.cancel()
     }
 
@@ -69,6 +72,22 @@ final class GroupImprovementsFixture: @unchecked Sendable {
         holdsHomeResponses = false
         let responses = heldHomeResponses
         heldHomeResponses = []
+        lock.unlock()
+        for (connection, response) in responses {
+            connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
+
+    func holdIdentityResponses() {
+        lock.lock(); defer { lock.unlock() }
+        holdsIdentityResponses = true
+    }
+
+    func releaseIdentityResponses() {
+        lock.lock()
+        holdsIdentityResponses = false
+        let responses = heldIdentityResponses
+        heldIdentityResponses = []
         lock.unlock()
         for (connection, response) in responses {
             connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
@@ -109,15 +128,23 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             var response = Data("HTTP/1.1 \(status) \(status < 400 ? "OK" : "Rejected")\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n".utf8)
             response.append(json)
             let holdsResponse = self.holdsHomeResponses && ["/social/home", "/social/together"].contains(path)
+            let holdsIdentity = self.holdsIdentityResponses && path == "/auth/me"
             if holdsResponse { self.heldHomeResponses.append((connection, response)) }
+            if holdsIdentity { self.heldIdentityResponses.append((connection, response)) }
             self.lock.unlock()
-            if !holdsResponse {
+            if !holdsResponse && !holdsIdentity {
                 connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
             }
         }
     }
 
     private func respond(method: String, path: String, target: String, body: [String: Any]) -> (Int, [String: Any]) {
+        if path == "/auth/me" {
+            return (200, ["id": "ui-test-user", "username": "fixture-athlete", "displayName": "Fixture Athlete"])
+        }
+        if path == "/personalization/profile/training" {
+            return (200, ["primaryMotivation": "generalFitness", "preferredRunGoalType": "time"])
+        }
         if path == "/social/groups/invitations/inbox" {
             return (200, ["invitations": viewer == "invitee" && ["pending", "awaiting_approval"].contains(invitationStatus) ? [invitation()] : []])
         }

@@ -243,6 +243,7 @@ struct SimplifiedAppShell: View {
             tabRoot {
                 SocialHomeView(isSelected: selection == .social)
             }
+            .outboundInputBoundary(isActive: selection == .social)
             .tag(SimplifiedAppTab.social)
             .tabItem {
                 Image(systemName: "person.2.fill")
@@ -260,6 +261,7 @@ struct SimplifiedAppShell: View {
                 )
                 .assistantHighlightAnchor("today.primary-action")
             }
+            .outboundInputBoundary(isActive: selection == .today)
             .tag(SimplifiedAppTab.today)
             .tabItem {
                 Image(systemName: "sparkles")
@@ -277,6 +279,7 @@ struct SimplifiedAppShell: View {
                     }
                 }
             }
+            .outboundInputBoundary(isActive: selection == .plan)
             .tag(SimplifiedAppTab.plan)
             .tabItem { Image(systemName: "text.book.closed").accessibilityIdentifier("tab.plan") }
             .toolbar(.hidden, for: .tabBar)
@@ -286,6 +289,7 @@ struct SimplifiedAppShell: View {
                     onOpenPlan: { openPlanManagement(from: "me_current_focus") }
                 )
             }
+            .outboundInputBoundary(isActive: selection == .me)
             .tag(SimplifiedAppTab.me)
             .tabItem {
                 Image(systemName: "person.crop.circle")
@@ -293,6 +297,7 @@ struct SimplifiedAppShell: View {
             }
             .toolbar(.hidden, for: .tabBar)
         }
+        .outboundInputBoundary(isActive: !isActivityFullscreenVisible && appNavigationStore.sharedDestinations.isEmpty && appShellPresentation == nil && connectionProfilePresentation == nil && !showsAssistant && !showsHomeWidgetOnboarding && !showsPlanPicker && selectedPlanRecommendation == nil)
         .overlay {
             if !isActivityFullscreenVisible {
                 // Only the dock ignores the keyboard; tab content keeps native avoidance.
@@ -2660,6 +2665,7 @@ struct GlobalConditionsButton: View {
     @EnvironmentObject private var weatherStore: SituationalWeatherStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @State private var showsDetails = false
+    @Environment(\.outboundEndInputEditing) private var endInputEditing
 
     init(usesCompactLabel: Bool = false, alwaysExpandedLabel: Bool = false) {
         self.usesCompactLabel = usesCompactLabel
@@ -2667,7 +2673,7 @@ struct GlobalConditionsButton: View {
     }
 
     var body: some View {
-        Button { showsDetails = true } label: {
+        Button { endInputEditing(); showsDetails = true } label: {
             Group {
                 if let snapshot = weatherStore.snapshot {
                     if alwaysExpandedLabel {
@@ -3226,6 +3232,7 @@ private struct SimplifiedMeView: View {
                     .environmentObject(gearStore)
                     .environmentObject(measurementPreferences)
             }
+            .outboundInputBoundary(isActive: !showsProfilePhotoPreview)
             .sheet(isPresented: $showsProfilePhotoPreview) {
                 ProfilePhotoPreviewView(
                     avatarURL: profile?.avatarUrl,
@@ -4001,6 +4008,9 @@ private struct SimplifiedProfileEditorView: View {
     @State private var savedUsername = ""
     @State private var avatarUrl = UserAvatarPersistence.url(for: AuthStore.currentUserId)
     @State private var isLoading = true
+    @State private var editedIdentityFields: Set<String> = []
+    @State private var hasLoadedIdentityDraft = false
+    @State private var hasLoadedTrainingDraft = false
     @State private var isSaving = false
     @State private var sexAtBirth: TrainingProfileSex?
     @State private var hasBirthDate = false
@@ -4067,17 +4077,17 @@ private struct SimplifiedProfileEditorView: View {
                 }
             }
             Section {
-                TextField("Display name", text: $displayName)
-                    .focused($focusedInput, equals: "displayName")
+                TextField("Display name", text: identityDraftBinding($displayName, field: "displayName"))
+                    .outboundInputFocus($focusedInput, equals: "displayName")
                     .submitLabel(.next)
                     .inputSubmissionAnalytics(.profile)
                     .onSubmit { focusedInput = "username" }
                     .textInputAutocapitalization(.words)
                 TextField(
                     String(localized: "profile.username.label", defaultValue: "Username"),
-                    text: $username
+                    text: identityDraftBinding($username, field: "username")
                 )
-                .focused($focusedInput, equals: "username")
+                .outboundInputFocus($focusedInput, equals: "username")
                 .submitLabel(.next)
                 .inputSubmissionAnalytics(.profile)
                 .onSubmit { focusedInput = "bio" }
@@ -4088,8 +4098,8 @@ private struct SimplifiedProfileEditorView: View {
                     let normalized = value.lowercased()
                     if normalized != value { username = normalized }
                 }
-                TextField("Running bio", text: $bio, axis: .vertical)
-                    .focused($focusedInput, equals: "bio")
+                TextField("Running bio", text: identityDraftBinding($bio, field: "bio"), axis: .vertical)
+                    .outboundInputFocus($focusedInput, equals: "bio")
                     .lineLimit(2...4)
                 Picker("Sex assigned at birth", selection: $sexAtBirth) {
                     Text("Not provided").tag(nil as TrainingProfileSex?)
@@ -4112,17 +4122,17 @@ private struct SimplifiedProfileEditorView: View {
                 TextField(heightLabel, text: $heightText)
                     .submitLabel(.done)
                     .onSubmit { focusedInput = nil }
-                    .focused($focusedInput, equals: "heightText")
+                    .outboundInputFocus($focusedInput, equals: "heightText")
                     .keyboardType(.decimalPad)
                     .disabled(preservedTrainingProfile == nil)
                 TextField(weightLabel, text: $weightText)
                     .submitLabel(.done)
                     .onSubmit { focusedInput = nil }
-                    .focused($focusedInput, equals: "weightText")
+                    .outboundInputFocus($focusedInput, equals: "weightText")
                     .keyboardType(.decimalPad)
                     .disabled(preservedTrainingProfile == nil)
-                TextField("Email", text: $contactEmail)
-                    .focused($focusedInput, equals: "contactEmail")
+                TextField("Email", text: identityDraftBinding($contactEmail, field: "contactEmail"))
+                    .outboundInputFocus($focusedInput, equals: "contactEmail")
                     .submitLabel(.next)
                     .inputSubmissionAnalytics(.profile)
                     .onSubmit { focusedInput = "contactPhone" }
@@ -4130,10 +4140,10 @@ private struct SimplifiedProfileEditorView: View {
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
                     .autocorrectionDisabled()
-                TextField("Phone number", text: $contactPhone)
+                TextField("Phone number", text: identityDraftBinding($contactPhone, field: "contactPhone"))
                     .submitLabel(.done)
                     .onSubmit { focusedInput = nil }
-                    .focused($focusedInput, equals: "contactPhone")
+                    .outboundInputFocus($focusedInput, equals: "contactPhone")
                     .keyboardType(.phonePad)
                     .textContentType(.telephoneNumber)
             } header: {
@@ -4184,6 +4194,7 @@ private struct SimplifiedProfileEditorView: View {
         .navigationDestination(isPresented: $showsQRCode) {
             InvitationCodeView(entrySource: "profile_editor")
         }
+        .outboundInputBoundary(isActive: !showsProfilePhotoPreview)
         .sheet(isPresented: $showsProfilePhotoPreview) {
             ProfilePhotoPreviewView(
                 avatarURL: avatarUrl,
@@ -4222,33 +4233,54 @@ private struct SimplifiedProfileEditorView: View {
             guard !Task.isCancelled else { return }
             toast = nil
         }
+        // A deeper destination may restart this task; keep the editor draft.
         .task { await load() }
+    }
+
+    private func identityDraftBinding(_ value: Binding<String>, field: String) -> Binding<String> {
+        Binding(get: { value.wrappedValue }, set: { edited in
+            editedIdentityFields.insert(field)
+            value.wrappedValue = edited
+        })
     }
 
     private func load() async {
         defer { isLoading = false }
-        do {
-            let profile = try await APIClient.shared.fetchMyProfile()
-            displayName = profile.displayName
-            bio = profile.bio ?? ""
-            contactEmail = profile.contactEmail ?? ""
-            contactPhone = profile.contactPhone ?? ""
-            username = profile.username
-            savedUsername = profile.username
-            avatarUrl = profile.avatarUrl
-            UserAvatarPersistence.save(profile.avatarUrl, for: AuthStore.currentUserId)
-        } catch {
-            displayName = authStore.currentLoginLabel ?? ""
-            showToast(String(localized: "Profile could not be loaded."), style: .error)
+        if !hasLoadedIdentityDraft {
+            do {
+                let profile = try await APIClient.shared.fetchMyProfile()
+                guard !Task.isCancelled else { return }
+                if !editedIdentityFields.contains("displayName") { displayName = profile.displayName }
+                if !editedIdentityFields.contains("bio") { bio = profile.bio ?? "" }
+                if !editedIdentityFields.contains("contactEmail") { contactEmail = profile.contactEmail ?? "" }
+                if !editedIdentityFields.contains("contactPhone") { contactPhone = profile.contactPhone ?? "" }
+                if !editedIdentityFields.contains("username") { username = profile.username }
+                savedUsername = profile.username
+                avatarUrl = profile.avatarUrl
+                UserAvatarPersistence.save(profile.avatarUrl, for: AuthStore.currentUserId)
+                hasLoadedIdentityDraft = true
+            } catch {
+                guard !Task.isCancelled else { return }
+                ActivityDiagnosticLog.error(.lifecycle, "profile_editor_identity_load_failed error_type=\(String(reflecting: type(of: error)))")
+                if !editedIdentityFields.contains("displayName") { displayName = authStore.currentLoginLabel ?? "" }
+                hasLoadedIdentityDraft = true
+                showToast(String(localized: "Profile could not be loaded."), style: .error)
+            }
         }
-        do {
-            let trainingProfile = try await APIClient.shared.fetchTrainingProfile()
-            applyTrainingProfile(trainingProfile)
-        } catch {
-            showToast(String(
-                localized: "profile.training_details.load_error",
-                defaultValue: "Training details could not be loaded."
-            ), style: .error)
+        if !hasLoadedTrainingDraft {
+            do {
+                let trainingProfile = try await APIClient.shared.fetchTrainingProfile()
+                guard !Task.isCancelled else { return }
+                applyTrainingProfile(trainingProfile)
+                hasLoadedTrainingDraft = true
+            } catch {
+                guard !Task.isCancelled else { return }
+                ActivityDiagnosticLog.error(.lifecycle, "profile_editor_training_load_failed error_type=\(String(reflecting: type(of: error)))")
+                showToast(String(
+                    localized: "profile.training_details.load_error",
+                    defaultValue: "Training details could not be loaded."
+                ), style: .error)
+            }
         }
     }
 

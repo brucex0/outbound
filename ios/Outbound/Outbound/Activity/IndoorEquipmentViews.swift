@@ -69,6 +69,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         .padding(.horizontal, OutboundSpacing.screen)
         .padding(.top, OutboundSpacing.screen)
         .scrollDismissesKeyboard(.interactively)
+        .outboundInputBoundary(isActive: photoSource == nil)
         .fullScreenCover(item: $photoSource) { source in
             EquipmentPhotoFlow(scan: scan, initialSource: source, onReceive: receive, onSuccess: { result, source in
                 guard isActive, isEditing, editor.isCurrentAccount else { return }
@@ -151,7 +152,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                 if isEditing {
                     distanceInputLayout {
                         TextField(String(localized: "indoor.metric.distance", defaultValue: "Distance"), text: Binding(get: { editor.distance }, set: editor.editDistance))
-                            .keyboardType(.decimalPad).focused($focusedField, equals: .distance).font(.title2.weight(.semibold).monospacedDigit())
+                            .keyboardType(.decimalPad).outboundInputFocus($focusedField, equals: .distance).font(.title2.weight(.semibold).monospacedDigit())
                             .textFieldStyle(.roundedBorder).frame(minWidth: 80, minHeight: 44).layoutPriority(1)
                             .accessibilityLabel(String(localized: "indoor.metric.distance", defaultValue: "Distance"))
                         Picker(String(localized: "indoor.distance.unit", defaultValue: "Distance unit"), selection: Binding(get: { editor.unit }, set: editor.editUnit)) {
@@ -171,7 +172,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             metric(String(localized: "indoor.metric.duration", defaultValue: "Workout time")) {
                 if isEditing {
                     TextField(String(localized: "indoor.duration.input", defaultValue: "Minutes:seconds or hours:minutes:seconds"), text: Binding(get: { editor.duration }, set: editor.editDuration))
-                        .keyboardType(.numbersAndPunctuation).focused($focusedField, equals: .duration).font(.title2.weight(.semibold).monospacedDigit())
+                        .keyboardType(.numbersAndPunctuation).outboundInputFocus($focusedField, equals: .duration).font(.title2.weight(.semibold).monospacedDigit())
                         .textFieldStyle(.roundedBorder).frame(minHeight: 44)
                         .accessibilityLabel(String(localized: "indoor.metric.duration", defaultValue: "Workout time"))
                         .accessibilityHint(String(localized: "indoor.duration.input", defaultValue: "Minutes:seconds or hours:minutes:seconds"))
@@ -195,7 +196,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                 if isEditing {
                     HStack(spacing: OutboundSpacing.compact / 2) {
                         TextField("", text: Binding(get: { editor.elevation }, set: editor.editElevation))
-                            .keyboardType(.decimalPad).focused($focusedField, equals: .elevation).font(.title2.weight(.semibold).monospacedDigit())
+                            .keyboardType(.decimalPad).outboundInputFocus($focusedField, equals: .elevation).font(.title2.weight(.semibold).monospacedDigit())
                             .textFieldStyle(.roundedBorder).frame(minHeight: 44)
                             .accessibilityLabel(String(localized: "indoor.metric.elevation", defaultValue: "Elevation gain"))
                         Text(editor.elevationUnit).font(.footnote).foregroundStyle(.secondary)
@@ -215,7 +216,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             if isEditing {
                 HStack(spacing: OutboundSpacing.compact / 2) {
                     TextField("", text: Binding(get: { editor.calories }, set: editor.editCalories))
-                        .keyboardType(.numberPad).focused($focusedField, equals: .calories).font(.title2.weight(.semibold).monospacedDigit())
+                        .keyboardType(.numberPad).outboundInputFocus($focusedField, equals: .calories).font(.title2.weight(.semibold).monospacedDigit())
                         .textFieldStyle(.roundedBorder).frame(minHeight: 44)
                         .accessibilityLabel(String(localized: "indoor.metric.calories", defaultValue: "Calories (kcal)"))
                     calorieUnit

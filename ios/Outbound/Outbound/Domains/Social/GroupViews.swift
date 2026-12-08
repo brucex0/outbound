@@ -449,7 +449,7 @@ struct GroupCreateView: View {
                             Text(String(localized: "group.create.name", defaultValue: "Name your Group · Optional"))
                                 .font(.headline)
                             TextField(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…"), text: $name)
-                                .focused($focusedInput, equals: "name")
+                                .outboundInputFocus($focusedInput, equals: "name")
                                 .submitLabel(.done)
                                 .inputSubmissionAnalytics(.groups)
                                 .onSubmit { focusedInput = nil }
@@ -546,7 +546,7 @@ struct GroupCreateView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(String(localized: "group.create.community.required", defaultValue: "Name your community" )).font(.headline)
             TextField(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers"), text: $name)
-                .focused($focusedInput, equals: "name")
+                .outboundInputFocus($focusedInput, equals: "name")
                 .submitLabel(.next)
                 .inputSubmissionAnalytics(.groups)
                 .onSubmit { focusedInput = "description" }
@@ -554,12 +554,12 @@ struct GroupCreateView: View {
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             TextField(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?"), text: $description, axis: .vertical)
-                .focused($focusedInput, equals: "description")
+                .outboundInputFocus($focusedInput, equals: "description")
                 .lineLimit(3...6)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             TextField(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)"), text: $city)
-                .focused($focusedInput, equals: "city")
+                .outboundInputFocus($focusedInput, equals: "city")
                 .submitLabel(.done)
                 .inputSubmissionAnalytics(.groups)
                 .onSubmit { focusedInput = nil }
@@ -1547,13 +1547,13 @@ struct GroupFocusEditor: View {
                 if selectedThemeKey == "custom" {
                     Section(String(localized: "group.theme.custom.section", defaultValue: "Custom theme")) {
                         TextField(String(localized: "group.theme.custom.title", defaultValue: "Theme title"), text: $customTitle)
-                            .focused($focusedInput, equals: "customTitle")
+                            .outboundInputFocus($focusedInput, equals: "customTitle")
                             .submitLabel(.next)
                             .inputSubmissionAnalytics(.groups)
                             .onSubmit { focusedInput = "customNote" }
                             .onChange(of: customTitle) { _, value in customTitle = String(value.prefix(50)) }
                         TextField(String(localized: "group.theme.custom.note", defaultValue: "Supporting note · Optional"), text: $customNote, axis: .vertical)
-                            .focused($focusedInput, equals: "customNote")
+                            .outboundInputFocus($focusedInput, equals: "customNote")
                             .lineLimit(2...4)
                             .onChange(of: customNote) { _, value in customNote = String(value.prefix(120)) }
                         if customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1721,12 +1721,12 @@ private struct CommunityNoticeComposer: View {
     var form: some View {
         Form {
             TextField(String(localized: "group.notice.title", defaultValue: "Title (optional)"), text: $title)
-                .focused($focusedInput, equals: "title")
+                .outboundInputFocus($focusedInput, equals: "title")
                 .submitLabel(.next)
                 .inputSubmissionAnalytics(.groups)
                 .onSubmit { focusedInput = "noticeBody" }
             TextField(String(localized: "group.notice.body", defaultValue: "Write an update"), text: $noticeBody, axis: .vertical)
-                .focused($focusedInput, equals: "noticeBody")
+                .outboundInputFocus($focusedInput, equals: "noticeBody")
                 .lineLimit(5...10)
             Toggle(String(localized: "group.notice.pin", defaultValue: "Pin this notice"), isOn: $pinned)
         }
@@ -1818,12 +1818,12 @@ struct GroupManagementView: View {
                 }
                 Section(String(localized: "group.management.owner", defaultValue: "Owner controls")) {
                     TextField(String(localized: "group.create.name", defaultValue: "Name"), text: $name)
-                        .focused($focusedInput, equals: "name")
+                        .outboundInputFocus($focusedInput, equals: "name")
                         .submitLabel(.next)
                         .inputSubmissionAnalytics(.groups)
                         .onSubmit { focusedInput = "city" }
                     TextField(String(localized: "group.base_location", defaultValue: "Base location"), text: $city)
-                        .focused($focusedInput, equals: "city")
+                        .outboundInputFocus($focusedInput, equals: "city")
                         .submitLabel(.done)
                         .inputSubmissionAnalytics(.groups)
                         .onSubmit { focusedInput = nil }
@@ -1834,7 +1834,7 @@ struct GroupManagementView: View {
                         ForEach(1...7, id: \.self) { Text(isoWeekdayName($0)).tag($0) }
                     }
                     TextField(String(localized: "group.timezone", defaultValue: "Time zone"), text: $timeZone)
-                        .focused($focusedInput, equals: "timeZone")
+                        .outboundInputFocus($focusedInput, equals: "timeZone")
                         .submitLabel(.done)
                         .inputSubmissionAnalytics(.groups)
                         .onSubmit { focusedInput = nil }
@@ -1863,6 +1863,7 @@ struct GroupManagementView: View {
                 .disabled(isSaving || !hasUnsavedChanges)
             }
         }
+        .outboundInputBoundary(isActive: !showsArchiveConfirmation)
         .confirmationDialog(String(localized: "Archive this Group?", table: "GroupMembership"), isPresented: $showsArchiveConfirmation, titleVisibility: .visible) {
             Button(String(localized: "group.archive", defaultValue: "Archive Group"), role: .destructive) {
                 Task { if await groupStore.archive(current) { track(.groupArchived, [.participantCountBucket: .string(ProductAnalyticsBucket.count(current.memberCount))]) } }

@@ -143,7 +143,7 @@ struct CommunityRouteLibraryView: View {
                                 }
                             )
                         )
-                        .focused($isSearchFocused)
+                        .outboundInputFocus($isSearchFocused)
                         .submitLabel(.search)
                         .inputSubmissionAnalytics(.routes)
                         .onSubmit { submitSearch() }
@@ -347,6 +347,7 @@ struct CommunityRouteLibraryView: View {
             guard let location, nearbyActive else { return }
             refreshNearby(location)
         }
+        .outboundInputBoundary(isActive: !importsFile)
         .fileImporter(isPresented: $importsFile, allowedContentTypes: [.xml, .json, .data]) { result in
             do {
                 let url = try result.get(); guard url.startAccessingSecurityScopedResource() else { throw RouteImportError.invalid }; defer { url.stopAccessingSecurityScopedResource() }

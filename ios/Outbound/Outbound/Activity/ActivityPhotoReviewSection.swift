@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 /// Save and edit share the same photo management layout and drag gestures.
 /// Callers retain image loading, draft ownership, preview, persistence and analytics.
 struct ActivityPhotoReviewSection<Photo: Identifiable, Thumbnail: View>: View where Photo.ID == UUID {
+    @Environment(\.outboundEndInputEditing) private var endInputEditing
+    @State private var showsPhotoLibrary = false
     let photos: [Photo]
     @Binding var selectedPhotoIDs: Set<UUID>
     @Binding var importedPhotoItems: [PhotosPickerItem]
@@ -61,12 +63,10 @@ struct ActivityPhotoReviewSection<Photo: Identifiable, Thumbnail: View>: View wh
                     .accessibilityLabel(String(localized: "summary.photos.take", defaultValue: "Take Photo"))
                     .accessibilityIdentifier(identifierPrefix == "Finish" ? "TakeFinishPhotoButton" : "\(identifierPrefix)TakePhotoButton")
 
-                    PhotosPicker(
-                        selection: $importedPhotoItems,
-                        matching: .images,
-                        preferredItemEncoding: .current,
-                        photoLibrary: .shared()
-                    ) {
+                    Button {
+                        endInputEditing()
+                        showsPhotoLibrary = true
+                    } label: {
                         Image(systemName: "photo.on.rectangle.angled")
                             .frame(width: 32, height: 32)
                     }
@@ -74,6 +74,8 @@ struct ActivityPhotoReviewSection<Photo: Identifiable, Thumbnail: View>: View wh
                     .foregroundStyle(.orange)
                     .accessibilityLabel(String(localized: "summary.photos.import", defaultValue: "Import Photo"))
                     .accessibilityIdentifier(identifierPrefix == "Finish" ? "ImportFinishPhotoButton" : "\(identifierPrefix)ImportPhotoButton")
+                    .photosPicker(isPresented: $showsPhotoLibrary, selection: $importedPhotoItems,
+                                  matching: .images, preferredItemEncoding: .current, photoLibrary: .shared())
                 }
             }
             .coordinatedTooltip(

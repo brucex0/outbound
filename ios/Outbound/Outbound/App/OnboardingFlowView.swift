@@ -538,7 +538,7 @@ private struct IntakeTextEditor: View {
                     .allowsHitTesting(false)
             }
 
-            TextEditor(text: $text)
+            TextEditor(text: $text).outboundInputFocus()
                 .font(.body)
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: minHeight)
@@ -568,7 +568,7 @@ private struct NumberField: View {
             Spacer(minLength: 12)
 
             TextField("Required", text: $text)
-                .focused($isNumberFocused)
+                .outboundInputFocus($isNumberFocused)
                 .submitLabel(.done)
                 .onSubmit { isNumberFocused = false }
                 .keyboardType(.decimalPad)

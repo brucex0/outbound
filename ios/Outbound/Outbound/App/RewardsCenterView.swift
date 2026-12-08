@@ -298,7 +298,7 @@ private struct RewardRedemptionView: View {
                 Section {
                     if status?.referral.claimStatus == nil {
                         TextField(text("rewards.invitation_placeholder"), text: $invitationCode)
-                            .focused($focusedInput, equals: "invitationCode")
+                            .outboundInputFocus($focusedInput, equals: "invitationCode")
                             .submitLabel(.go)
                             .inputSubmissionAnalytics(.rewards)
                             .onSubmit { Task { await redeem(invitation: true) } }
@@ -308,7 +308,7 @@ private struct RewardRedemptionView: View {
                             .disabled(isWorking || invitationCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     TextField(text("rewards.entitlement_placeholder"), text: $entitlementCode)
-                        .focused($focusedInput, equals: "entitlementCode")
+                        .outboundInputFocus($focusedInput, equals: "entitlementCode")
                         .submitLabel(.go)
                         .inputSubmissionAnalytics(.rewards)
                         .onSubmit { Task { await redeem(invitation: false) } }

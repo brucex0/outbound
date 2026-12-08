@@ -251,6 +251,75 @@ final class GroupImprovementsUITests: XCTestCase {
     }
 
     @MainActor
+    func testProfileDraftSurvivesQRCodePushAndReturnWithoutRestoringFocus() throws {
+        let fixture = try GroupImprovementsFixture()
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        app.buttons["tab.me"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let openProfile = app.buttons["Open profile"].firstMatch
+        XCTAssertTrue(openProfile.waitForExistence(timeout: 10), app.debugDescription)
+        openProfile.tap()
+        let name = app.textFields["Display name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), app.debugDescription)
+        waitFor { (name.value as? String) == "Fixture Athlete" }
+        name.tap()
+        name.typeText(" draft")
+        let expectedDraft = name.value as? String
+        XCTAssertTrue(expectedDraft?.contains("draft") == true)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        // This visible push target keeps the keyboard active until navigation;
+        // swiping toward a distant Form row would first dismiss the keyboard.
+        let showQRCode = app.buttons["Show my QR code"]
+        XCTAssertTrue(showQRCode.isHittable, app.debugDescription)
+        attach(app, name: "Profile draft and focused keyboard before QR push")
+        showQRCode.tap()
+        let qrNavigation = app.navigationBars["My invite"]
+        XCTAssertTrue(qrNavigation.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        attach(app, name: "QR destination without source keyboard")
+        qrNavigation.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: 5))
+        for _ in 0..<12 {
+            if name.isHittable { break }
+            app.swipeDown()
+        }
+        XCTAssertEqual(name.value as? String, expectedDraft, "Returning cannot reload saved identity over an unsaved draft")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        attach(app, name: "Profile draft retained after QR push and return")
+        name.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(fixture.bodies("PATCH /auth/me").isEmpty, "Navigation must not save the draft")
+    }
+
+    @MainActor
+    func testProfileInitialRefreshPreservesAlreadyTypedIdentityDraft() throws {
+        let fixture = try GroupImprovementsFixture()
+        defer { fixture.stop() }
+        fixture.holdIdentityResponses()
+        let app = try launch(fixture)
+        app.buttons["tab.me"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let openProfile = app.buttons["Open profile"].firstMatch
+        XCTAssertTrue(openProfile.waitForExistence(timeout: 10), app.debugDescription)
+        openProfile.tap()
+        let name = app.textFields["Display name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), app.debugDescription)
+        name.tap()
+        name.typeText("Early draft")
+        let expectedDraft = name.value as? String
+        XCTAssertTrue(expectedDraft?.contains("Early draft") == true)
+        let username = app.textFields["Username"]
+        XCTAssertTrue(username.exists, app.debugDescription)
+        XCTAssertNotEqual(username.value as? String, "fixture-athlete")
+        fixture.releaseIdentityResponses()
+        // An untouched visible identity field proves the held server response
+        // was applied without scrolling away from the actively edited name.
+        waitFor { (username.value as? String) == "fixture-athlete" }
+        XCTAssertEqual(name.value as? String, expectedDraft)
+        XCTAssertTrue(fixture.bodies("PATCH /auth/me").isEmpty)
+        attach(app, name: "Typed identity draft survived initial profile response")
+    }
+
+    @MainActor
     private func verifyComposerKeyboard(_ app: XCUIApplication, title draft: String) {
         let title = app.textFields["group.activity.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)

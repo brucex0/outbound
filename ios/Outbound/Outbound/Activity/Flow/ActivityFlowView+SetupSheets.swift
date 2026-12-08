@@ -193,7 +193,7 @@ extension ActivityFlowView {
                     TextField(String(localized: "record.music.search", defaultValue: "Search Apple Music"), text: binding(\.setup.musicSearchText))
                         .textFieldStyle(.roundedBorder)
                         .submitLabel(.search)
-                        .focused($isMusicSearchFocused)
+                        .outboundInputFocus($isMusicSearchFocused)
                         .onSubmit { submitMusicSearch(action: "keyboard_search") }
                     Button { submitMusicSearch(action: "search_icon") } label: {
                         if model.dependencies.musicStore.isSearching { ProgressView() } else { Image(systemName: "magnifyingglass") }

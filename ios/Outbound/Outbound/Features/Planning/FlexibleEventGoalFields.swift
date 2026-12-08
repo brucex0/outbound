@@ -69,7 +69,7 @@ struct EventDistanceInput: View {
     private var parsed: Double? { eventNumber(text).map { $0 * (miles ? 1609.344 : 1000) }.flatMap { $0 > 0 && $0 <= 2_000_000 ? $0 : nil } }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField(eventText("custom_distance"), text: $text).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+            TextField(eventText("custom_distance"), text: $text).outboundInputFocus().keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
             Picker(eventText("distance_unit"), selection: $miles) { Text("km").tag(false); Text("mi").tag(true) }.pickerStyle(.segmented)
             Text(eventText("distance_help")).font(.caption).foregroundStyle(.secondary)
             if let onConfirm { Button(eventText("use_distance"), action: onConfirm).buttonStyle(OutboundButtonStyle(.primary)).disabled(parsed == nil) }
@@ -96,7 +96,7 @@ struct EventTargetInput: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Picker(eventText("goal_input"), selection: $pace) { Text(eventText("finish_time")).tag(false); Text(eventText("pace")).tag(true) }.pickerStyle(.segmented)
-            TextField(eventText(pace ? "pace_input" : "time_input"), text: $input).keyboardType(.numbersAndPunctuation).textFieldStyle(.roundedBorder)
+            TextField(eventText(pace ? "pace_input" : "time_input"), text: $input).outboundInputFocus().keyboardType(.numbersAndPunctuation).textFieldStyle(.roundedBorder)
             if pace { Picker(eventText("pace_unit"), selection: $miles) { Text("/km").tag(false); Text("/mi").tag(true) }.pickerStyle(.segmented) }
             Text(eventText("time_help")).font(.caption).foregroundStyle(.secondary)
         }
@@ -169,12 +169,12 @@ struct EnduranceContextInput: View {
                 DisclosureGroup(eventText("course_details")) {
                     VStack(alignment: .leading, spacing: 10) {
                         Picker(eventText("terrain"), selection: $draft.terrain) { ForEach(["unknown", "smooth", "mixed", "technical"], id: \.self) { Text(eventText($0)).tag($0) } }
-                        VStack(alignment: .leading, spacing: 4) { Text(eventText("total_ascent")).font(.caption); TextField(eventText("total_ascent"), text: $draft.totalAscent).textFieldStyle(.roundedBorder).accessibilityLabel(eventText("total_ascent")) }.keyboardType(.decimalPad)
-                        VStack(alignment: .leading, spacing: 4) { Text(eventText("longest_ascent")).font(.caption); TextField(eventText("longest_ascent"), text: $draft.longestAscent).textFieldStyle(.roundedBorder).accessibilityLabel(eventText("longest_ascent")) }.keyboardType(.decimalPad)
+                        VStack(alignment: .leading, spacing: 4) { Text(eventText("total_ascent")).font(.caption); TextField(eventText("total_ascent"), text: $draft.totalAscent).outboundInputFocus().textFieldStyle(.roundedBorder).accessibilityLabel(eventText("total_ascent")) }.keyboardType(.decimalPad)
+                        VStack(alignment: .leading, spacing: 4) { Text(eventText("longest_ascent")).font(.caption); TextField(eventText("longest_ascent"), text: $draft.longestAscent).outboundInputFocus().textFieldStyle(.roundedBorder).accessibilityLabel(eventText("longest_ascent")) }.keyboardType(.decimalPad)
                         Toggle(eventText("altitude"), isOn: $draft.altitude)
                         Toggle(eventText("heat"), isOn: $draft.heat)
-                        VStack(alignment: .leading, spacing: 4) { Text(eventText("cutoff")).font(.caption); TextField(eventText("cutoff"), text: $draft.cutoff).textFieldStyle(.roundedBorder).accessibilityLabel(eventText("cutoff")) }.keyboardType(.numbersAndPunctuation)
-                        VStack(alignment: .leading, spacing: 4) { Text(eventText("longest_outing")).font(.caption); TextField(eventText("longest_outing"), text: $draft.longestOuting).textFieldStyle(.roundedBorder).accessibilityLabel(eventText("longest_outing")) }.keyboardType(.numbersAndPunctuation)
+                        VStack(alignment: .leading, spacing: 4) { Text(eventText("cutoff")).font(.caption); TextField(eventText("cutoff"), text: $draft.cutoff).outboundInputFocus().textFieldStyle(.roundedBorder).accessibilityLabel(eventText("cutoff")) }.keyboardType(.numbersAndPunctuation)
+                        VStack(alignment: .leading, spacing: 4) { Text(eventText("longest_outing")).font(.caption); TextField(eventText("longest_outing"), text: $draft.longestOuting).outboundInputFocus().textFieldStyle(.roundedBorder).accessibilityLabel(eventText("longest_outing")) }.keyboardType(.numbersAndPunctuation)
                         Picker(eventText("experience"), selection: $draft.experience) { ForEach(["unknown", "first", "some", "experienced"], id: \.self) { Text(eventText($0)).tag($0) } }
                         Text(eventText("context_help")).font(.caption).foregroundStyle(.secondary)
                     }

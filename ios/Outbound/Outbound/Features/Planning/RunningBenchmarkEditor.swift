@@ -121,8 +121,8 @@ struct RunningBenchmarkEditor: View {
                     Text(benchmarkText("race")).tag("race")
                     Text(benchmarkText("time_trial")).tag("timeTrial")
                 }
-                TextField(benchmarkText("distance"), text: $distance).keyboardType(.decimalPad)
-                TextField(benchmarkText("duration"), text: $duration).keyboardType(.numbersAndPunctuation)
+                TextField(benchmarkText("distance"), text: $distance).outboundInputFocus().keyboardType(.decimalPad)
+                TextField(benchmarkText("duration"), text: $duration).outboundInputFocus().keyboardType(.numbersAndPunctuation)
                 DatePicker(benchmarkText("date"), selection: $date, in: ...Date(), displayedComponents: .date)
                     .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
                 Toggle(benchmarkText("maximal"), isOn: $maximal)
@@ -142,6 +142,7 @@ struct RunningBenchmarkEditor: View {
             }
         }
         .onDisappear { toastTask?.cancel() }
+        .outboundInputBoundary(isActive: !removes)
         .confirmationDialog(benchmarkText("remove_title"), isPresented: $removes, titleVisibility: .visible) {
             Button(benchmarkText("remove"), role: .destructive) { submit(nil) }
             Button(String(localized: "today.race_goal.cancel"), role: .cancel) {}

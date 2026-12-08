@@ -77,7 +77,7 @@ extension ActivityFlowView {
                     .accessibilityLabel(model.setup.customGoalAlertTitle(for: kind))
                     .keyboardType(kind == .distance ? .decimalPad : .numberPad)
                     .font(.body.monospacedDigit().weight(.semibold))
-                    .focused($focusedCustomGoalKind, equals: kind)
+                    .outboundInputFocus($focusedCustomGoalKind, equals: kind)
 
                     Text(model.setup.customGoalUnitLabel(for: kind))
                         .font(.subheadline.weight(.semibold))

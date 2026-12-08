@@ -17,7 +17,7 @@ struct CalorieWeightInputView: View {
                     TextField(weightLabel, text: $weightText)
                         .submitLabel(.done)
                         .onSubmit { isWeightFocused = false }
-                        .focused($isWeightFocused)
+                        .outboundInputFocus($isWeightFocused)
                         .keyboardType(.decimalPad)
                 } header: {
                     Text(String(localized: "activity.calories.weight.title", defaultValue: "Weight"))

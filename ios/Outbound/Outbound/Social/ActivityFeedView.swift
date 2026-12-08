@@ -919,7 +919,7 @@ private struct CommentThreadSheet: View {
 
                 HStack(spacing: 10) {
                     TextField(String(localized: "social.add_comment", defaultValue: "Add a comment"), text: $draft)
-                        .focused($focusedInput, equals: "draft")
+                        .outboundInputFocus($focusedInput, equals: "draft")
                         .submitLabel(.send)
                         .inputSubmissionAnalytics(.comments)
                         .onSubmit { sendComment() }

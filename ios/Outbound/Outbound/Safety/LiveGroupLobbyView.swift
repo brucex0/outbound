@@ -81,7 +81,7 @@ struct LiveGroupLobbyView: View {
                         .buttonStyle(OutboundButtonStyle(.secondary))
             .frame(minHeight: 44)
                     if showsJoin {
-                        TextField(String(localized: "record.group.invite.placeholder", defaultValue: "Invite link or token"), text: $inviteText)
+                        TextField(String(localized: "record.group.invite.placeholder", defaultValue: "Invite link or token"), text: $inviteText).outboundInputFocus()
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()

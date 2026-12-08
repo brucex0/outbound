@@ -72,7 +72,7 @@ struct ManualWorkoutEntryView: View {
                         }
                     }
                     TextField("Title (optional)", text: $draft.title)
-                        .focused($focusedInput, equals: "draft_title")
+                        .outboundInputFocus($focusedInput, equals: "draft_title")
                         .submitLabel(.next)
                         .inputSubmissionAnalytics(.activityEntry)
                         .onSubmit { focusedInput = "durationText" }
@@ -86,7 +86,7 @@ struct ManualWorkoutEntryView: View {
                             TextField("30", text: $durationText)
                                 .submitLabel(.done)
                                 .onSubmit { focusedInput = nil }
-                                .focused($focusedInput, equals: "durationText")
+                                .outboundInputFocus($focusedInput, equals: "durationText")
                                 .keyboardType(.numberPad)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 72)
@@ -98,7 +98,7 @@ struct ManualWorkoutEntryView: View {
                             TextField("Optional", text: $distanceText)
                                 .submitLabel(.done)
                                 .onSubmit { focusedInput = nil }
-                                .focused($focusedInput, equals: "distanceText")
+                                .outboundInputFocus($focusedInput, equals: "distanceText")
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 92)

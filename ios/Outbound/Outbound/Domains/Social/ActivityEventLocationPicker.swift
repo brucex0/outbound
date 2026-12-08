@@ -275,7 +275,7 @@ struct ActivityEventMapPicker: View {
             )
             .textInputAutocapitalization(.words)
             .autocorrectionDisabled()
-            .focused($searchFocused)
+            .outboundInputFocus($searchFocused)
             .submitLabel(.search)
             .onSubmit {
                 if let completion = search.completions.first {
