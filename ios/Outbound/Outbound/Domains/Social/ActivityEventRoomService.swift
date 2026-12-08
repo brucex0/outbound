@@ -8,7 +8,7 @@ struct ActivityEventRoomService {
 
     func ensureAdhoc(intent: SessionIntent?) async throws -> ActivityEventDetailDTO {
         try await api.ensureAdhocActivityEvent(.init(
-            title: intent?.title ?? String(localized: "run_together.title", defaultValue: "Run together now"),
+            title: "Run together", // Canonical event data; independent of the personal workout and UI locale.
             activityType: intent?.resolvedActivityType.rawValue ?? "running"
         ))
     }

@@ -759,6 +759,16 @@ final class LaunchControlUITests: XCTestCase {
             app.navigationBars["Plan an activity"].buttons["Close"].tap()
             XCTAssertTrue(create.waitForExistence(timeout: 5))
             XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index * 2, "Planning and cancelling do not create a spontaneous room")
+            let locationChoice = app.buttons["group.setup.share_map"]
+            XCTAssertEqual(locationChoice.value as? String, "On", "Sharing defaults checked before explicit Start now")
+            for _ in 0..<8 where !locationChoice.isHittable || locationChoice.frame.minY < lobby.frame.maxY {
+                app.scrollViews["group.setup.scroll"].swipeDown()
+            }
+            XCTAssertTrue(locationChoice.isHittable)
+            XCTAssertGreaterThanOrEqual(locationChoice.frame.minY, lobby.frame.maxY)
+            capture(app, "Group setup default location checked \(appearance)")
+            locationChoice.tap()
+            XCTAssertEqual(locationChoice.value as? String, "Off")
             fixture.setCreationFailure(true)
             create.tap()
             let errorToast = app.staticTexts.matching(NSPredicate(format: "label == %@", "Couldn’t start the group run. Try again."))
@@ -778,7 +788,7 @@ final class LaunchControlUITests: XCTestCase {
             XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), index, "Even a newly created room requires explicit live-map opt-in")
             XCTAssertTrue(app.staticTexts["Location sharing is off. Close and tap Start to record your run."].exists)
             XCTAssertFalse(app.buttons["HoldToPause"].exists, "Opening a room does not start the personal recorder")
-            XCTAssertFalse(app.staticTexts["Run"].exists, "Generic Run labels are redundant")
+            XCTAssertTrue(app.scrollViews["group.setup.scroll"].staticTexts["Run together"].exists, "The saved canonical room title is visible")
             XCTAssertTrue(app.staticTexts["Participants"].exists)
             XCTAssertFalse(app.buttons["group.setup.coach"].exists, "The fixture account is not the event creator")
             XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), (index + 1) * 2)

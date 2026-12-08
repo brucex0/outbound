@@ -109,7 +109,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
         var event = Self.event()
         if adhocLobby {
             event["kind"] = "adhoc"
-            event["title"] = "Run"
+            event["title"] = "Run together"
             event["createdForAdhocRequest"] = true
             event["capabilities"] = ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": true]
         }

@@ -6,6 +6,7 @@ struct LiveGroupDirectInviteView: View {
     let intent: SessionIntent?
     @Environment(\.analyticsManager) private var analyticsManager
     @State private var isPreparing = false
+    @State private var sharesLocation = true
     @State private var stoppedHere = false
     @State private var toast: String?
     @State private var showsPlanning = false
@@ -44,7 +45,9 @@ struct LiveGroupDirectInviteView: View {
                 } else {
                     LiveGroupParticipantRoster(participants: store.participants)
                 }
-                if !store.isSharing, let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
+                if store.isDirectInviteEvent {
+                    locationCheckbox
+                } else if !store.isSharing, let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
                     Button(String(localized: "record.group.event.share", defaultValue: "Share live map with attendees")) {
                         Task { await store.joinActivityEvent(eventID) }
                     }
@@ -73,6 +76,10 @@ struct LiveGroupDirectInviteView: View {
             } else {
                 Text(String(localized: "run_together.setup_intro", defaultValue: "Start a group run and invite friends by QR code or invite link. Participants can share their live location and see each other on the map, send private voice messages. You can message the whole group and give other runners permission to do the same."))
                     .outboundTextStyle(.body)
+                locationCheckbox
+                Text(String(localized: "run_together.setup_location_consent", defaultValue: "With Share location selected, Start now enables your live map. Your personal recording starts separately."))
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
                 setupActions
             }
         }
@@ -135,6 +142,31 @@ struct LiveGroupDirectInviteView: View {
         }
     }
 
+    private var locationCheckbox: some View {
+        let enabled = hasActiveRun ? store.isSharing : sharesLocation
+        return Button {
+            let next = !enabled
+            trackSetupChoice(next ? "share_location_on" : "share_location_off")
+            if hasActiveRun {
+                if next, let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
+                    Task { await store.joinActivityEvent(eventID) }
+                } else { store.leave() }
+            } else { sharesLocation = next }
+        } label: {
+            Label(String(localized: "group.activity.share_location_short", table: "GroupActivity"),
+                  systemImage: enabled ? "checkmark.square.fill" : "square")
+                .outboundTextStyle(.body)
+                .outboundTapTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(enabled ? [.isSelected] : [])
+        .accessibilityValue(enabled
+            ? String(localized: "common.on", defaultValue: "On")
+            : String(localized: "common.off", defaultValue: "Off"))
+        .accessibilityIdentifier("group.setup.share_map")
+        .disabled(isBusy)
+    }
+
     private var setupActions: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: OutboundSpacing.compact) { setupActionButtons }
@@ -185,6 +217,7 @@ struct LiveGroupDirectInviteView: View {
         guard !isPreparing, !stoppedHere, !hasActiveRun, !store.isCreating, !store.isJoining else { return }
         isPreparing = true
         trackSetupChoice("start_now")
+        trackSetupChoice(sharesLocation ? "share_location_on" : "share_location_off")
         Task { @MainActor in
             defer { isPreparing = false }
             guard !Task.isCancelled, !hasActiveRun, !store.isCreating, !store.isJoining else {
@@ -196,6 +229,10 @@ struct LiveGroupDirectInviteView: View {
                 await analyticsManager?.track(.init(.groupRunCreateAttempted))
             }
             let presentation = await store.createGroup(intent: intent, enableLocationSharing: false)
+            if sharesLocation, presentation != nil, store.hasOpenRoom,
+               !store.isSharing, let eventID = store.currentEvent?.id {
+                await store.joinActivityEvent(eventID)
+            }
             await attemptTracking.value
             // The returned invitation belongs to this operation. A concurrent
             // finish/end cannot turn an unrelated active run into success.
