@@ -1023,6 +1023,7 @@ private struct SimplifiedTodayView: View {
     private var preActivityPhoto: UIImage? { activityFlowStore.preActivityPhoto }
     private var preActivityRoute: PreparedRoute? { activityFlowStore.route }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.outboundTheme) private var theme
     @Environment(\.analyticsManager) private var analyticsManager
@@ -1047,6 +1048,8 @@ private struct SimplifiedTodayView: View {
     @EnvironmentObject private var launchLocationManager: LocationManager
     private var isActionRailExpanded: Bool { activityFlowStore.isActionRailExpanded }
     @State private var minimizedGroupEventID: String?
+    @State private var showsPlannedGroupControls = false
+    @State private var pendingGroupDetails: ActivityEventDTO?
     @State private var actionRailToggleFrame = CGRect.zero
     @State private var areActionRailLabelsVisible = false
     @State private var actionRailOverlayFrame = CGRect.zero
@@ -1252,6 +1255,21 @@ private struct SimplifiedTodayView: View {
         .onPreferenceChange(TodayActionRailLabelsVisiblePreferenceKey.self) { areActionRailLabelsVisible = $0 }
         .fullScreenCover(isPresented: $showsStretch) {
             StretchSessionView(launch: StretchLaunchContext(entryPoint: .today), voiceProfileID: guideCatalog.selectedVoice.id) { showsStretch = false }
+        }
+        .sheet(isPresented: $showsPlannedGroupControls, onDismiss: {
+            guard let event = pendingGroupDetails else { return }
+            pendingGroupDetails = nil
+            if event.kind == "adhoc" { openTodayRoom() }
+            else { appNavigationStore.openSharedDestination(.plannedActivity(event, entrySource: "today_primary")) }
+        }) {
+            if let event = activityEventToday {
+                ScrollView {
+                    activityEventCard(event, opensAfterDismissal: true)
+                        .padding(OutboundSpacing.screen)
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
         }
         .sheet(isPresented: $showsPlannedWorkoutDetails) {
             plannedWorkoutDetailsSheet
@@ -1490,9 +1508,10 @@ private struct SimplifiedTodayView: View {
     @ViewBuilder
     private var todayPeerCards: some View {
         VStack(spacing: OutboundSpacing.compact) {
-            if let activityEventToday {
+            if let activityEventToday, !showsTodayScheduleCard {
                 todayGroupEventPresentation(activityEventToday)
-            } else if showsTodayScheduleCard, trainingPlanStore.completedPlannedWorkoutToday != nil {
+            }
+            if showsTodayScheduleCard, trainingPlanStore.completedPlannedWorkoutToday != nil {
                 plannedWorkoutCard
             } else if showsTodayScheduleCard
                 && trainingPlanStore.shouldBlockPlannedLaunch
@@ -1507,6 +1526,10 @@ private struct SimplifiedTodayView: View {
                 }
             } else if showsTodayScheduleCard {
                 plannedWorkoutCard
+            }
+
+            if let activityEventToday, showsTodayScheduleCard {
+                todayGroupEventPresentation(activityEventToday)
             }
 
             if activitySessionState != .idle {
@@ -1529,11 +1552,16 @@ private struct SimplifiedTodayView: View {
     private func todayGroupEventPresentation(_ event: ActivityEventDTO) -> some View {
         // Keep reconciliation on a stable container when only presentation changes.
         VStack(spacing: 0) {
-            if minimizedGroupEventID == event.id {
+            if showsTodayScheduleCard || minimizedGroupEventID == event.id {
                 Button {
-                    setGroupCardMinimized(false, event: event)
+                    if showsTodayScheduleCard {
+                        showsPlannedGroupControls = true
+                        trackTodayCardDisplay(sourceType: "group_run", isMinimized: false)
+                    } else {
+                        setGroupCardMinimized(false, event: event)
+                    }
                 } label: {
-                    Label(groupParticipationLabel(event), systemImage: "person.2.fill")
+                    Label(groupChipVisibleLabel(event), systemImage: "person.2.fill")
                         .fixedSize(horizontal: false, vertical: true)
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, OutboundSpacing.standard)
@@ -1542,6 +1570,7 @@ private struct SimplifiedTodayView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.primary)
+                .accessibilityLabel(groupParticipationLabel(event))
                 .accessibilityIdentifier("today.group.restore")
                 .accessibilityHint(String(localized: "today.group.restore_hint", defaultValue: "Shows the group run card"))
             } else {
@@ -1559,11 +1588,12 @@ private struct SimplifiedTodayView: View {
     }
 
     private func setGroupCardMinimized(_ minimized: Bool, event: ActivityEventDTO) {
+        if minimized { showsPlannedGroupControls = false }
         withAnimation(.snappy) { minimizedGroupEventID = minimized ? event.id : nil }
         trackTodayCardDisplay(sourceType: "group_run", isMinimized: minimized)
     }
 
-    private func activityEventCard(_ event: ActivityEventDTO) -> some View {
+    private func activityEventCard(_ event: ActivityEventDTO, opensAfterDismissal: Bool = false) -> some View {
         OutboundCard(style: .companion) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: OutboundSpacing.compact) {
@@ -1585,7 +1615,15 @@ private struct SimplifiedTodayView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 }
-                if event.kind == "adhoc" {
+                if opensAfterDismissal {
+                    Button {
+                        pendingGroupDetails = event
+                        showsPlannedGroupControls = false
+                    } label: { todayActivitySummary(event) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today.group.card")
+                    .accessibilityHint(String(localized: "social.event.open_details", defaultValue: "Opens activity details"))
+                } else if event.kind == "adhoc" {
                     Button { openTodayRoom() } label: { todayActivitySummary(event) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("today.group.card")
@@ -1599,7 +1637,12 @@ private struct SimplifiedTodayView: View {
                     .accessibilityHint(String(localized: "social.event.open_details", defaultValue: "Opens activity details"))
                 }
                 if event.kind == "adhoc", event.capabilities?.canInvite == true {
-                    Button { openTodayRoom() } label: {
+                    Button {
+                        if opensAfterDismissal {
+                            pendingGroupDetails = event
+                            showsPlannedGroupControls = false
+                        } else { openTodayRoom() }
+                    } label: {
                         Label(String(localized: "common.invite", defaultValue: "Invite"), systemImage: "qrcode")
                             .outboundTapTarget()
                     }
@@ -1673,6 +1716,13 @@ private struct SimplifiedTodayView: View {
         if let preview = event.attendeePreview, !preview.isEmpty { return preview }
         guard liveGroupStore.currentEvent?.id == event.id else { return [] }
         return liveGroupStore.currentEvent?.participants?.filter { $0.status == "going" }.map(\.person) ?? []
+    }
+
+    private func groupChipVisibleLabel(_ event: ActivityEventDTO) -> String {
+        guard showsTodayScheduleCard, dynamicTypeSize.isAccessibilitySize else { return groupParticipationLabel(event) }
+        return activityFlowStore.selectedEvent?.id == event.id
+            ? String(localized: "today.group.joined", defaultValue: "Joined", table: "GroupActivity")
+            : String(localized: "today.group.available_short", defaultValue: "Group", table: "GroupActivity")
     }
 
     private func groupParticipationLabel(_ event: ActivityEventDTO) -> String {

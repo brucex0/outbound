@@ -513,6 +513,141 @@ final class DirectWorkoutEditUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodayJoinedGroupSaveCompletesPlannedWorkout() async throws {
+        try await verifyTodayJoinedGroupSave(recoverBeforeSave: false)
+    }
+
+    @MainActor
+    func testTodayJoinedGroupRecoverySaveCompletesPlannedWorkout() async throws {
+        try await verifyTodayJoinedGroupSave(recoverBeforeSave: true)
+    }
+
+    @MainActor
+    private func verifyTodayJoinedGroupSave(recoverBeforeSave: Bool) async throws {
+        try await control("reset")
+        try await control("seed-group-event")
+        let original = try await fixtureJSON("/v1/planning/activity-suggestion")
+        let primary = try XCTUnwrap(original["primary"] as? [String: Any])
+        let context = try XCTUnwrap(original["editContext"] as? [String: Any])
+        let plannedID = try XCTUnwrap(primary["plannedWorkoutId"] as? String)
+        _ = try await fixtureJSON("/v1/planning/workout-edits/apply", body: [
+            "plannedWorkoutId": plannedID, "suggestionId": primary["id"]!, "validForDate": original["validForDate"]!,
+            "baseRevision": context["baseRevision"]!, "idempotencyKey": UUID().uuidString,
+            "change": ["operation": "edit", "edits": ["target": ["kind": "time", "seconds": 1530]]]])
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1",
+            "-OutboundUITestDirectWorkoutAccount", fixtureAccount, "-OutboundTodayGroupJoinUITest",
+            "-OutboundWorkoutEditRecoveryUITest", "-measurement_unit_system_v1", "metric",
+            "-tooltip.today_sport_selector.presentations.v3", "3"]
+            + ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"].flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] })
+        let chip = app.buttons["today.group.restore"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(chip.label.contains("Recovery group run"))
+        XCTAssertTrue(app.buttons["todayPlannedWorkoutDetails"].exists, app.debugDescription)
+        capture("group-plan-00-planned-with-joined-chip")
+        chip.tap()
+        let joined = app.buttons["today.group.join"]
+        XCTAssertTrue(joined.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(joined.value as? String, "1")
+        capture("group-plan-00-group-controls")
+        app.buttons["today.group.minimize"].tap()
+        XCTAssertEqual(app.buttons["tab.start"].label, "Start with Recovery group run")
+        let goal = app.buttons["activity.goal.edit"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 20))
+        XCTAssertTrue(goal.label.contains("Easy run"), goal.label)
+        XCTAssertFalse(goal.label.contains("Recovery group run"))
+        capture("group-plan-01-joined-with-planned-goal")
+        tapStableElement(app.buttons["tab.start"], in: app)
+        let pause = app.activeRecordingControl("Pause activity")
+        XCTAssertTrue(pause.waitForExistence(timeout: 25), app.debugDescription)
+        pause.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 8))
+        capture("group-plan-02-recording")
+        app.activeRecordingControl("Finish activity").tap()
+        if recoverBeforeSave {
+            app.terminate()
+            app.launchArguments.removeAll { $0 == "-OutboundUITestResetRecording" }
+            app.launch()
+            dismissFixturePermissionAlerts(app)
+        }
+        let save = app.buttons["SavePostRunSummaryButton"]
+        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        XCTAssertTrue(save.isEnabled, "Synthetic canonical start supplies six minutes")
+        if recoverBeforeSave {
+            capture("group-plan-recovered-review")
+            // Exercise padded ink-free space inside the complete Save control.
+            save.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.85)).tap()
+        } else { save.tap() }
+        XCTAssertTrue(app.staticTexts["You made time for this today."].waitForExistence(timeout: 20), app.debugDescription)
+        capture("group-plan-03-saved")
+        var evidence = try await fixtureJSON("/__fixture/evidence")
+        for _ in 0..<30 where (evidence["completions"] as? [[String: Any]])?.isEmpty != false {
+            try await Task.sleep(for: .milliseconds(500))
+            evidence = try await fixtureJSON("/__fixture/evidence")
+        }
+        let completions = try XCTUnwrap(evidence["completions"] as? [[String: Any]])
+        XCTAssertEqual(completions.count, 1)
+        let completion = try XCTUnwrap(completions.first)
+        XCTAssertEqual(completion["plannedWorkoutId"] as? String, plannedID)
+        let activities = try XCTUnwrap(evidence["activities"] as? [[String: Any]])
+        let activity = try XCTUnwrap(activities.first { $0["id"] as? String == completion["activityId"] as? String })
+        let clientData = try XCTUnwrap(activity["clientData"] as? [String: Any])
+        XCTAssertEqual(clientData["activityEventID"] as? String, "ui-recovery-event")
+        let reference = try XCTUnwrap(clientData["performedWorkoutReference"] as? [String: Any])
+        XCTAssertEqual(reference["plannedWorkoutId"] as? String, plannedID)
+        let workout = try XCTUnwrap((evidence["workouts"] as? [[String: Any]])?.first { $0["id"] as? String == plannedID })
+        XCTAssertEqual(workout["status"] as? String, "completed")
+        let participant = try XCTUnwrap((evidence["participants"] as? [[String: Any]])?.first { $0["activityEventId"] as? String == "ui-recovery-event" })
+        XCTAssertEqual(participant["outcome"] as? String, "completed")
+        XCTAssertEqual(participant["recordedActivityId"] as? String, activity["id"] as? String)
+        try JSONSerialization.data(withJSONObject: evidence, options: [.prettyPrinted, .sortedKeys])
+            .write(to: URL(fileURLWithPath: "/tmp/outbound-direct-edit-ui/group-plan-completion-proof.json"))
+    }
+
+    @MainActor
+    func testTodayPlannedGroupControlsKeepGoalAndOpenDetailsAtLargeText() async throws {
+        try await control("reset")
+        try await control("seed-group-event")
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1",
+            "-OutboundUITestDirectWorkoutAccount", fixtureAccount, "-today_planned_workout_card_minimized_v1", "NO",
+            "-OutboundTodayGroupJoinUITest", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            "-tooltip.today_sport_selector.presentations.v3", "3"]
+            + ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"].flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] })
+        let chip = app.buttons["today.group.restore"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 30), app.debugDescription)
+        let goal = app.buttons["activity.goal.edit"].label
+        let route = app.buttons["activity.launch.route"].value as? String
+        let rail = app.buttons["today.overflow"]
+        if rail.value as? String == "Expanded" { rail.tap() }
+        // Inspect steady layout after the isolated failed-sharing toast clears.
+        try await Task.sleep(for: .seconds(5))
+        capture("group-plan-large-01-planned-with-chip")
+        chip.tap()
+        let join = app.buttons["today.group.join"]
+        reveal(join, in: app)
+        XCTAssertEqual(join.value as? String, "1")
+        capture("group-plan-large-02-controls")
+        join.tap()
+        XCTAssertEqual(join.value as? String, "0")
+        XCTAssertFalse(app.switches["today.group.shareLocation"].isEnabled)
+        join.tap()
+        XCTAssertEqual(join.value as? String, "1")
+        let details = app.buttons["today.group.card"]
+        for _ in 0..<5 where !details.isHittable { app.scrollViews.firstMatch.swipeDown() }
+        XCTAssertTrue(details.isHittable, app.debugDescription)
+        details.tap()
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Recovery group run"].exists, app.debugDescription)
+        capture("group-plan-large-03-details")
+        back.tap()
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(chip.label.contains("Joined"))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, goal)
+        XCTAssertEqual(app.buttons["activity.launch.route"].value as? String, route)
+        capture("group-plan-large-04-restored-today")
+    }
+
+    @MainActor
     func testEditedWorkoutRecoveryKeepsPerformedRevision() async throws {
         try await control("reset")
         let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-OutboundWorkoutEditRecoveryUITest"])

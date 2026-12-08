@@ -12,7 +12,7 @@ Open this when changing the Today launch dock, activity goal selection, countdow
 ## iOS Today group participation
 
 - Today's personal workout/goal and scheduled group participation are separate. RSVP/Join never replaces the selected Planned, manual target, or Free choice with an event title or duration. Existing explicit Social event launch behavior is retained.
-- The existing expanded group card shows Joined with an explicit Leave action (or Join when solo). Its minimized people chip shows `Joined · <event>` or `Group · <event>` and reopens the card. The single dock Start announces `Start with <event>` when the selected event is eligible.
+- With a planned-workout card, keep that original card visible and show participation as a compact `Joined · <event>` (or `Group · <event>`) chip. At accessibility text sizes its visible label is Joined/Group, while its accessibility label and sheet retain the full event name. The chip opens the existing event summary, Join/Leave and location-sharing controls in a scrollable medium/large sheet. Event details and room invitations open after the sheet dismisses. Without a planned card, the standalone event card keeps its minimize/restore behavior. The single dock Start announces `Start with <event>` when the selected event is eligible.
 - Start snapshots the personal workout, selected route, and group attribution independently. Existing workout completion and group outcome attribution remain independent; location-sharing consent/defaults and finish cleanup are unchanged. Group-route selection stays under Route, including a route distance different from the personal goal.
 
 ## Default activity titles

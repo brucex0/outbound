@@ -819,6 +819,13 @@
         }
       }
     },
+    "today.group.available_short": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Group"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "群组"}}
+      }
+    },
     "today.group.joined": {
       "localizations": {
         "en": {

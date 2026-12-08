@@ -696,6 +696,7 @@ struct PostRunSummaryView: View {
             .frame(minWidth: 44)
             .padding(.horizontal, 12)
             .frame(height: 44)
+            .contentShape(Capsule())
         }
         .disabled(isSubmitting || isIndoorTotalsEditing || !isSaveEligible)
         .buttonStyle(.plain)

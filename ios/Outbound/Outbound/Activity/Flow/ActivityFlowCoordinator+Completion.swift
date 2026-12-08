@@ -11,8 +11,14 @@ extension ActivityFlowCoordinator {
         sessionEffortRating: Int?,
         completionQuality: String? = nil
     ) async -> Bool {
-        guard self.review.pendingActivity?.id == activity.id,
-              self.sessionController.beginSaving() else { return false }
+        guard self.review.pendingActivity?.id == activity.id else {
+            ActivityDiagnosticLog.error(.persistence, "Post-run save rejected reason=pending_activity_changed")
+            return false
+        }
+        guard self.sessionController.beginSaving() else {
+            ActivityDiagnosticLog.error(.persistence, "Post-run save rejected reason=invalid_phase phase=\(String(describing: self.sessionController.phase))")
+            return false
+        }
         // Persist the best result already available; never wait for the network.
         let rawSummary = self.review.pendingActivity.flatMap {
             $0.id == activity.id ? $0.summary : nil
