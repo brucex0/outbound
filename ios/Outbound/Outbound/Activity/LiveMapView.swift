@@ -5,6 +5,7 @@ import UIKit
 
 struct LiveMapView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.outboundTheme) private var theme
@@ -62,9 +63,11 @@ struct LiveMapView: View {
                 mapSurface
                     .allowsHitTesting(activePage == .map)
                     .accessibilityHidden(activePage != .map)
-                bottomControls(expandedHeight: geometry.size.height)
-                    .zIndex(1)
-                if !isWorkoutPanelExpanded {
+                if !isCoachMode {
+                    bottomControls(expandedHeight: geometry.size.height)
+                        .zIndex(1)
+                }
+                if !isWorkoutPanelExpanded, !isCoachMode {
                     rightControls
                 }
             }
@@ -82,13 +85,11 @@ struct LiveMapView: View {
                     .allowsHitTesting(!isWorkoutPanelExpanded)
                     .accessibilityHidden(isWorkoutPanelExpanded)
             }
-            .overlay(alignment: .bottom) {
-                if isCoachMode, let event = intent?.activityEvent, !isWorkoutPanelExpanded {
-                    GroupCoachDrawer(eventID: event.id, coach: coach, voice: voiceMessages, selectedID: $coachSelection,
-                                     onSelect: selectCoachParticipant, onFit: fitCoachGroup)
-                        .frame(maxHeight: max(160, min(360, geometry.size.height - bottomOverlayHeight - 150)))
-                        .padding(.horizontal, OutboundSpacing.standard)
-                        .padding(.bottom, bottomOverlayHeight + OutboundSpacing.compact)
+            .sheet(isPresented: $isCoachMode) {
+                if let event = intent?.activityEvent {
+                    GroupCoachSheet(eventID: event.id, coach: coach, voice: voiceMessages,
+                                    selectedID: $coachSelection, onSelect: selectCoachParticipant,
+                                    onFit: fitCoachGroup)
                 }
             }
             .task(id: isCoachMode) {
@@ -105,6 +106,11 @@ struct LiveMapView: View {
                     coach.expire(eventID: eventID)
                     do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 }
+            }
+            .onChange(of: activePage) { _, page in
+                guard isCoachMode, page != .map else { return }
+                if voiceMessages.busy { activePage = .map }
+                else { toggleCoachMode() }
             }
             .onChange(of: coach.requestedEventID) { _, eventID in
                 if eventID == intent?.activityEvent?.id, !isCoachMode { toggleCoachMode() }
@@ -187,6 +193,7 @@ struct LiveMapView: View {
             voiceMessages.setCoachPresentation(false); coach.requestedEventID = nil
         } else {
             savedWorkoutCamera = mapPosition; savedWorkoutFollowing = isFollowingUser; savedWorkoutFocus = focusedParticipantID
+            isWorkoutPanelExpanded = false
             hasFittedCoachGroup = false
             isFollowingUser = false; focusedParticipantID = nil; coachSelection = nil
             voiceMessages.clearOutgoing(); selectedVoiceParticipant = nil
@@ -215,7 +222,7 @@ struct LiveMapView: View {
     }
 
     private var mapSurface: some View {
-        ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomOverlayHeight + 8)) {
+        ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: isCoachMode ? GroupCoachSheet.collapsedHeight(for: dynamicTypeSize) : bottomOverlayHeight + 8)) {
             LiveSessionMapCanvas(
                 position: isIndoorSession ? $indoorMapPosition : $mapPosition,
                 isFollowingLocation: $isFollowingUser,

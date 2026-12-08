@@ -8,12 +8,14 @@ struct GroupCoachView: View {
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var coach = GroupCoachStore.shared
     @ObservedObject private var voice: LiveVoiceMessageStore
     @State private var position: MapCameraPosition = .automatic
     @State private var selectedID: String?
     @State private var followsSelection = false
     @State private var hasFittedInitialGroup = false
+    @State private var showsOverview = false
     private var snapshot: GroupCoachSnapshot? { coach.snapshot?.activityEventId == eventID ? coach.snapshot : nil }
 
     init(eventID: String, title: String, entrySource: String = "event") {
@@ -45,12 +47,11 @@ struct GroupCoachView: View {
                     }
                 }
             }
+            .safeAreaPadding(.bottom, GroupCoachSheet.collapsedHeight(for: dynamicTypeSize))
             .onMapCameraChange { _ in if position.positionedByUser { followsSelection = false } }
-            .safeAreaInset(edge: .bottom) {
-                GroupCoachDrawer(eventID: eventID, coach: coach, voice: voice, selectedID: $selectedID,
-                                 onSelect: select, onFit: fitGroup)
-                .frame(maxHeight: geometry.size.height * 0.45)
-                .padding(OutboundSpacing.standard)
+            .sheet(isPresented: $showsOverview) {
+                GroupCoachSheet(eventID: eventID, coach: coach, voice: voice, selectedID: $selectedID,
+                                onSelect: select, onFit: fitGroup)
             }
             .overlay(alignment: .topLeading) {
                 Text(title).font(.headline).padding(OutboundSpacing.standard)
@@ -63,6 +64,7 @@ struct GroupCoachView: View {
                 if !isFixture { LiveVoiceControls(store: voice, contexts: [.init(kind: "group", id: eventID)], showsContent: false, coachMode: true) }
             }
             .task {
+                showsOverview = true
 #if DEBUG
                 if isFixture {
                     coach.seedCoachFixture(); voice.seedCoachFixture()
@@ -115,6 +117,97 @@ struct GroupCoachView: View {
     }
 }
 
+/// Native sheet keeps the map interactive while collapsed; the expanded roster and
+/// voice composer share the same observed state, with no recording controls.
+struct GroupCoachSheet: View {
+    static let collapsedHeight: CGFloat = 220
+    static func collapsedHeight(for size: DynamicTypeSize) -> CGFloat {
+        size.isAccessibilitySize ? 360 : collapsedHeight
+    }
+    let eventID: String
+    @ObservedObject var coach: GroupCoachStore
+    @ObservedObject var voice: LiveVoiceMessageStore
+    @Binding var selectedID: String?
+    let onSelect: (GroupCoachParticipant) -> Void
+    let onFit: () -> Void
+    @Environment(\.analyticsManager) private var analyticsManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var detent: PresentationDetent = .height(collapsedHeight)
+
+    private var collapsedDetent: PresentationDetent { .height(Self.collapsedHeight(for: dynamicTypeSize)) }
+    private var isExpanded: Bool { detent == .large }
+    var body: some View {
+        VStack(spacing: OutboundSpacing.compact) {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                    overviewHeading
+                    fitButton
+                }
+            } else {
+                HStack {
+                    overviewHeading
+                    Spacer(minLength: 0)
+                    fitButton
+                }
+            }
+            GroupCoachDrawer(eventID: eventID, coach: coach, voice: voice,
+                             selectedID: $selectedID, onSelect: onSelect, onFit: onFit,
+                             expanded: isExpanded)
+        }
+        .padding(OutboundSpacing.standard)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .presentationDetents(voice.busy ? [.large] : [collapsedDetent, .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .presentationBackgroundInteraction(.enabled(upThrough: collapsedDetent))
+        .interactiveDismissDisabled()
+        .onAppear {
+            if dynamicTypeSize.isAccessibilitySize || voice.outgoing != nil || voice.busy { detent = .large }
+#if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-CoachFixtureExpanded") { detent = .large }
+#endif
+        }
+        .onChange(of: detent) { _, value in
+            Task { await analyticsManager?.track(.init(.featureExposed, properties: [
+                .feature: .string("group_coach_overview"),
+                .result: .string(value == .large ? "expanded" : "collapsed"),
+                .sourceType: .string("coach")
+            ])) }
+        }
+        .onChange(of: voice.busy) { _, busy in
+            if busy { detent = .large }
+        }
+        .onChange(of: dynamicTypeSize) { _, size in
+            if size.isAccessibilitySize || voice.busy { detent = .large }
+            else if detent != .large { detent = collapsedDetent }
+        }
+        .onChange(of: voice.outgoing != nil) { _, _ in
+            if voice.outgoing != nil { detent = .large }
+        }
+    }
+    @ViewBuilder private var overviewHeading: some View {
+        if voice.busy {
+            Text(String(localized: "coach.group")).font(.headline)
+        } else {
+            Button { detent = isExpanded ? collapsedDetent : .large } label: {
+                HStack {
+                    Text(String(localized: "coach.group")).font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.up")
+                        .font(.caption.weight(.semibold))
+                }.outboundTapTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: isExpanded ? "coach.collapse" : "coach.expand"))
+            .accessibilityIdentifier("coach.overview.expand")
+        }
+    }
+    private var fitButton: some View {
+        Button(String(localized: "coach.fit_group"), action: onFit).outboundTapTarget()
+            .disabled(voice.busy)
+    }
+
+}
+
 /// Shared drawer for Coach mode and remote/post-save coaching. Camera remains owned by the map.
 struct GroupCoachDrawer: View {
     let eventID: String
@@ -123,26 +216,17 @@ struct GroupCoachDrawer: View {
     @Binding var selectedID: String?
     let onSelect: (GroupCoachParticipant) -> Void
     let onFit: () -> Void
+    var expanded = true
     @Environment(\.analyticsManager) private var analyticsManager
 
     private var snapshot: GroupCoachSnapshot? { coach.snapshot?.activityEventId == eventID ? coach.snapshot : nil }
     private var selected: GroupCoachParticipant? { snapshot?.participants.first { $0.userId == selectedID } }
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            content.fixedSize(horizontal: false, vertical: true)
-            ScrollView { content }
-        }
-        .padding(OutboundSpacing.standard)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.card))
+        ScrollView { content }
+            .accessibilityIdentifier("coach.overview.content")
     }
     private var content: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            HStack {
-                Text(selected?.displayName ?? String(localized: "coach.group"))
-                    .font(.headline).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button(String(localized: "coach.fit_group"), action: onFit).outboundTapTarget()
-            }
             if coach.terminal {
                 Text(String(localized: "coach.unavailable")).font(.subheadline)
             } else if let snapshot {
@@ -151,23 +235,23 @@ struct GroupCoachDrawer: View {
                 if let selected {
                     TimelineView(.periodic(from: .now, by: 1)) { clock in
                         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                            Text(selected.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                             Text(selected.locationState == "finished" ? String(localized: "coach.finished") : LiveGroupLocationText.status(selected.mapParticipant, displayedAt: clock.date))
                             if let accuracy = LiveGroupLocationText.accuracy(selected.mapParticipant) { Text(accuracy) }
                         }
                         .font(.caption).foregroundStyle(.secondary)
                     }
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: OutboundSpacing.compact) {
-                            ForEach(snapshot.participants) { person in
-                                Button { onSelect(person) } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(person.displayName).font(.subheadline.weight(.semibold))
-                                        TimelineView(.periodic(from: .now, by: 1)) { clock in
-                                            Text(person.locationState == "finished" ? String(localized: "coach.finished") : LiveGroupLocationText.status(person.mapParticipant, displayedAt: clock.date)).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }.outboundTapTarget()
-                                }.buttonStyle(.plain).disabled(voice.busy)
+                    Group {
+                        if expanded {
+                            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                                ForEach(snapshot.participants) { person in participantButton(person) }
+                            }
+                        } else {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: OutboundSpacing.standard) {
+                                    ForEach(snapshot.participants) { person in participantButton(person) }
+                                }
                             }
                         }
                     }
@@ -209,6 +293,17 @@ struct GroupCoachDrawer: View {
                 }.disabled(voice.busy)
             }
         }
+    }
+    private func participantButton(_ person: GroupCoachParticipant) -> some View {
+        Button { onSelect(person) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(person.displayName).font(.subheadline.weight(.semibold))
+                TimelineView(.periodic(from: .now, by: 1)) { clock in
+                    Text(person.locationState == "finished" ? String(localized: "coach.finished") : LiveGroupLocationText.status(person.mapParticipant, displayedAt: clock.date))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth: expanded ? .infinity : nil, alignment: .leading).outboundTapTarget()
+        }.buttonStyle(.plain).disabled(voice.busy)
     }
     private func track(_ audience: String) {
         Task { await analyticsManager?.track(.init(.liveVoiceMessage, properties: [.result: .string("participant_selected"), .selectionType: .string(audience), .sourceType: .string("coach")])) }
