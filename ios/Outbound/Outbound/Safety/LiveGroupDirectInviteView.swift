@@ -70,11 +70,8 @@ struct LiveGroupDirectInviteView: View {
                     .outboundTextStyle(.supporting)
                     .foregroundStyle(.secondary)
             } else {
-                Text(String(localized: "run_together.setup", defaultValue: "Invite friends and see each other on the live map. Everyone starts and finishes their own recording."))
-                    .outboundTextStyle(.supporting)
-                Text(String(localized: "run_together.create_consent", defaultValue: "Creating a run enables live location sharing with its participants while you record. You can stop sharing at any time."))
-                    .outboundTextStyle(.supporting)
-                    .foregroundStyle(.secondary)
+                Text(String(localized: "run_together.setup_intro", defaultValue: "Invite friends by link or QR code and see each other on the live map. Your location is shared with the group while you record, and you can stop sharing anytime."))
+                    .outboundTextStyle(.body)
             }
         }
     }

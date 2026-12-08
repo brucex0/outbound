@@ -1,7 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "run_together.create_consent": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Creating a run enables live location sharing with its participants while you record. You can stop sharing at any time."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "创建跑步后，录制运动时会与参与者共享你的实时位置。你可以随时停止共享。"}}}},
+    "run_together.setup_intro": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Invite friends by link or QR code and see each other on the live map. Your location is shared with the group while you record, and you can stop sharing anytime."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "通过链接或二维码邀请朋友，在实时地图上查看彼此的位置。记录跑步时，你的实时位置会与同跑伙伴共享，你可以随时停止共享。"}}}},
     "run_together.setup_scan_help": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Friends can scan this code to join your run."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "朋友可以扫描此二维码加入你的跑步。"}}}},
     "run_together.create": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Create"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "创建"}}}},
     "run_together.end_short": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "End"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "结束"}}}},
