@@ -257,7 +257,7 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertTrue(join.waitForExistence(timeout: 15), app.debugDescription)
         let summary = app.buttons["activity.route.summary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(summary.label.contains("Group fixture route"))
+        XCTAssertTrue(summary.label.contains("Group route: Group fixture route"))
         XCTAssertFalse(app.buttons["today.group.route.use"].exists)
         captureGroupRoute(app, "Today automatically selected group route")
         tapStableElement(join, in: app)
@@ -289,28 +289,43 @@ final class GroupRecoveryUITests: XCTestCase {
         dismissFixturePermissionAlerts(app)
         let join = app.buttons["today.group.join"]
         XCTAssertTrue(join.waitForExistence(timeout: 15))
-        let use = app.buttons["today.group.route.use"]
+        let use = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Use group route")).firstMatch
+        openGroupRouteMenu(app)
         XCTAssertTrue(use.waitForExistence(timeout: 15), app.debugDescription)
         let summary = app.buttons["activity.route.summary"]
         XCTAssertTrue(summary.label.contains("My fixture route"))
         captureGroupRoute(app, "Today keeps own route and offers group route")
         use.tap()
-        XCTAssertTrue(summary.label.contains("Group fixture route"))
+        XCTAssertTrue(summary.label.contains("Group route: Group fixture route"))
         XCTAssertFalse(use.exists)
+        captureGroupRoute(app, "Selected group route label on Today")
+        tapStableElement(summary, in: app)
+        let remove = app.buttons["Remove route"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), app.debugDescription)
+        remove.tap()
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
+        openGroupRouteMenu(app)
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        captureGroupRoute(app, "Empty route slot offers group route restore in Route menu")
+        use.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.label.contains("Group route: Group fixture route"))
         join.tap()
         XCTAssertTrue(summary.label.contains("My fixture route"))
         fixture.setRouteFailure(true)
         join.tap()
-        let retry = app.buttons["today.group.route.retry"]
+        let retry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Retry group route")).firstMatch
+        openGroupRouteMenu(app)
         XCTAssertTrue(retry.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(summary.label.contains("My fixture route"))
         captureGroupRoute(app, "Route fetch failure keeps own selection and offers retry")
         fixture.setRouteFailure(false)
         retry.tap()
+        openGroupRouteMenu(app)
         XCTAssertTrue(use.waitForExistence(timeout: 10))
         XCTAssertTrue(summary.label.contains("My fixture route"))
         use.tap()
-        XCTAssertTrue(summary.label.contains("Group fixture route"))
+        XCTAssertTrue(summary.label.contains("Group route: Group fixture route"))
         join.tap()
         XCTAssertTrue(summary.label.contains("My fixture route"))
     }
@@ -324,7 +339,8 @@ final class GroupRecoveryUITests: XCTestCase {
         dismissFixturePermissionAlerts(app)
         XCTAssertTrue(app.buttons["today.group.join"].waitForExistence(timeout: 15))
         selectLaunchMode("freestyle", in: app)
-        let retry = app.buttons["today.group.route.retry"]
+        let retry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Retry group route")).firstMatch
+        openGroupRouteMenu(app)
         XCTAssertTrue(retry.waitForExistence(timeout: 8), "A bounded timeout must preserve a visible retry")
         let previousReads = fixture.requestCount("GET /social/activity-events/ui-recovery-event")
         retry.tap()
@@ -338,12 +354,23 @@ final class GroupRecoveryUITests: XCTestCase {
         let cancel = app.buttons["Cancel activity start"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
         cancel.tap()
+        openGroupRouteMenu(app)
         XCTAssertTrue(retry.waitForExistence(timeout: 8), "Countdown cancellation must retain retry after the pending read times out")
         XCTAssertTrue(app.buttons["activity.route.summary"].label.contains("My fixture route"))
         captureGroupRoute(app, "Cancelled countdown retains own route and retry")
         fixture.setRouteDelay(0)
         retry.tap()
-        XCTAssertTrue(app.buttons["today.group.route.use"].waitForExistence(timeout: 8))
+        openGroupRouteMenu(app)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Use group route")).firstMatch.waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    private func openGroupRouteMenu(_ app: XCUIApplication) {
+        let route = app.buttons["activity.launch.route"]
+        XCTAssertTrue(route.waitForExistence(timeout: 10), app.debugDescription)
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "Loading group route"), object: route)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
+        tapStableElement(route, in: app)
     }
 
     @MainActor

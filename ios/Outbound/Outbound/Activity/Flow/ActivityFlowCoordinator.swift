@@ -298,6 +298,12 @@ final class ActivityFlowStore: ObservableObject {
         return route == nil && currentIntent?.routeName == nil
     }
     var offersGroupRoute: Bool { groupRouteSelection.offersGroupRoute(currentRoute: route) }
+    func routeDisplayName(_ route: PreparedRoute) -> String {
+        guard let group = groupRouteSelection.groupRoute,
+              TodayGroupRouteSelection.sameSelection(group, route) else { return route.name }
+        return String.localizedStringWithFormat(
+            String(localized: "today.group.route.selected", defaultValue: "Group route: %@", table: "TodayGroupRoute"), route.name)
+    }
 
     func ensureGroupRoute(for event: ActivityEventDTO) {
         guard !hasUnfinishedSession, selectedEvent?.id == event.id, event.kind != "adhoc",

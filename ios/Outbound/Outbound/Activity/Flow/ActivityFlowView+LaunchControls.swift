@@ -127,15 +127,7 @@ extension ActivityFlowView {
                 )
                 .frame(width: 44, height: 44)
                 Spacer(minLength: 0)
-                setupUtilityButton(
-                    title: String(localized: "record.setup.route", defaultValue: "Route"),
-                    value: model.setup.plannedIntent?.preparedRoute?.name ?? String(localized: "common.none", defaultValue: "None"),
-                    isConfigured: model.setup.plannedIntent?.preparedRoute != nil,
-                    systemImage: "map", iconDiameter: sideDiameter
-                ) {
-                    model.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("route_entry"), .selectionType: .string("launch_dock")]))
-                    model.openRouteLibrary()
-                }
+                todayRouteControl(iconDiameter: sideDiameter)
                 Spacer(minLength: 0)
                 launchCheerMeOnControl(iconDiameter: sideDiameter)
             }
@@ -154,6 +146,61 @@ extension ActivityFlowView {
             .frame(width: 44, height: 44)
         }
         .frame(width: width, height: 44)
+    }
+
+    @ViewBuilder
+    func todayRouteControl(iconDiameter: CGFloat) -> some View {
+        let title = String(localized: "record.setup.route", defaultValue: "Route")
+        let route = model.setup.plannedIntent?.preparedRoute
+        let value = model.owner.isLoadingGroupRoute
+            ? String(localized: "today.group.route.loading", defaultValue: "Loading group route", table: "TodayGroupRoute")
+            : route.map { model.owner.routeDisplayName($0) } ?? String(localized: "common.none", defaultValue: "None")
+        if model.owner.offersGroupRoute || model.owner.groupRouteSelection.failed {
+            ActivityLaunchRouteMenu(title: title, value: value, items: todayRouteMenuItems,
+                onOpen: trackTodayRouteEntry,
+                onAction: { id in
+                    switch id {
+                    case "group": model.owner.useGroupRoute()
+                    case "retry": model.owner.retryGroupRoute()
+                    default: model.openRouteLibrary()
+                    }
+                }) {
+                    utilityButtonLabel(title, isConfigured: route != nil,
+                                       systemImage: "map", iconDiameter: iconDiameter)
+                }
+        } else {
+            setupUtilityButton(title: title, value: value, isConfigured: route != nil,
+                               systemImage: "map", iconDiameter: iconDiameter) {
+                trackTodayRouteEntry()
+                model.openRouteLibrary()
+            }
+            .accessibilityIdentifier("activity.launch.route")
+            .overlay {
+                if model.owner.isLoadingGroupRoute {
+                    ProgressView()
+                        .padding(OutboundSpacing.compact)
+                        .background(OutboundPalette.surface, in: Circle())
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
+    var todayRouteMenuItems: [StableLaunchMenuItem] {
+        var items: [StableLaunchMenuItem] = []
+        if model.owner.offersGroupRoute {
+            items.append(.init(id: "group", title: String(localized: "today.group.route.use", defaultValue: "Use group route", table: "TodayGroupRoute"), symbol: "person.2", subtitle: model.owner.groupRouteSelection.groupRoute?.name))
+        }
+        if model.owner.groupRouteSelection.failed {
+            items.append(.init(id: "retry", title: String(localized: "today.group.route.retry", defaultValue: "Retry group route", table: "TodayGroupRoute"), symbol: "arrow.clockwise", subtitle: String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute")))
+        }
+        items.append(.init(id: "choose", title: String(localized: "record.route.choose", defaultValue: "Choose route"), symbol: "map"))
+        return items
+    }
+
+    func trackTodayRouteEntry() {
+        model.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("route_entry"), .selectionType: .string("launch_dock")]))
     }
 
     var launchSettingsMenuItems: [StableLaunchMenuItem] {

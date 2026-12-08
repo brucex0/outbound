@@ -6,7 +6,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Group route couldn\u2019t be loaded. Your route is unchanged."
+            "value": "Group route couldn’t be loaded. Your route is unchanged."
           }
         }
       }
@@ -37,6 +37,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use group route"
+          }
+        }
+      }
+    },
+    "today.group.route.selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group route: %@"
           }
         }
       }

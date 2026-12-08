@@ -91,7 +91,7 @@ extension ActivityFlowView {
         if let route = model.setup.plannedIntent?.preparedRoute {
             if host.isEmbeddedInToday {
                 ActivityLaunchRoutePill(
-                    name: route.name,
+                    name: model.owner.routeDisplayName(route),
                     distance: compactLaunchUnits(model.routeDistanceLabel(route)),
                     onChange: model.openRouteLibrary,
                     onRemove: { model.removeSelectedRoute(route) }
@@ -320,6 +320,69 @@ private struct ActivityLaunchRoutePill: View {
                 { dismissal.dismiss { showsDetails = false; onChange() } },
                 { dismissal.dismiss { showsDetails = false; onRemove() } }
             )
+            .background(ActivityLaunchRouteDismissalAnchor(dismissal: dismissal).frame(width: 0, height: 0))
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// This short route choice uses the same completion-safe popover as route details.
+/// It avoids the native menu / shake-responder conflict without changing global focus.
+struct ActivityLaunchRouteMenu<Label: View>: View {
+    let title: String
+    let value: String
+    let items: [StableLaunchMenuItem]
+    let onOpen: () -> Void
+    let onAction: (String) -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var showsMenu = false
+    @StateObject private var dismissal = ActivityLaunchRouteDismissal()
+
+    var body: some View {
+        Button {
+            onOpen()
+            showsMenu = true
+        } label: { label() }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityIdentifier("activity.launch.route")
+        .popover(isPresented: $showsMenu) {
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                ForEach(items, id: \.id) { item in
+                    Button {
+                        dismissal.dismiss {
+                            showsMenu = false
+                            onAction(item.id)
+                        }
+                    } label: {
+                        HStack(spacing: OutboundSpacing.standard) {
+                            if let symbol = item.symbol {
+                                Image(systemName: symbol)
+                                    .frame(width: 24)
+                                    .accessibilityHidden(true)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.title).font(.body)
+                                if let subtitle = item.subtitle {
+                                    Text(subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(OutboundSpacing.compact)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .outboundTapTarget()
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(OutboundSpacing.compact)
+            .frame(idealWidth: 280, maxWidth: 320)
             .background(ActivityLaunchRouteDismissalAnchor(dismissal: dismissal).frame(width: 0, height: 0))
             .presentationCompactAdaptation(.popover)
         }
