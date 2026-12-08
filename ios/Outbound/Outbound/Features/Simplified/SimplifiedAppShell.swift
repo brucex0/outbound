@@ -1006,7 +1006,6 @@ struct SharedActivityEventButton<Label: View>: View {
 }
 
 private struct SimplifiedTodayView: View {
-    @ScaledMetric(relativeTo: .caption) private var attendeeAvatarSize: CGFloat = 28
     @EnvironmentObject private var activityFlowStore: ActivityFlowStore
     private var activitySessionState: ActivitySessionPortalState { activityFlowStore.sessionState }
     private var isActivityFullscreenVisible: Bool { activityFlowStore.isFullscreenVisible }
@@ -1594,80 +1593,24 @@ private struct SimplifiedTodayView: View {
     }
 
     private func activityEventCard(_ event: ActivityEventDTO, opensAfterDismissal: Bool = false) -> some View {
-        OutboundCard(style: .companion) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: OutboundSpacing.compact) {
-                    Button {
-                        setGroupCardMinimized(true, event: event)
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(OutboundIconButtonStyle())
-                    .accessibilityLabel(String(localized: "today.group.minimize", defaultValue: "Minimize"))
-                    .accessibilityIdentifier("today.group.minimize")
-                    Text(event.kind == "adhoc"
-                         ? String(localized: "run_together.setup_title", defaultValue: "Run together")
-                         : activityFlowStore.selectedEvent?.id == event.id
-                            ? String(localized: "today.group.joined", defaultValue: "Joined", table: "GroupActivity")
-                            : String(localized: "today.group_activity", defaultValue: "TODAY'S GROUP ACTIVITY"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                }
-                if opensAfterDismissal {
-                    Button {
-                        pendingGroupDetails = event
-                        showsPlannedGroupControls = false
-                    } label: { todayActivitySummary(event) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("today.group.card")
-                    .accessibilityHint(String(localized: "social.event.open_details", defaultValue: "Opens activity details"))
-                } else if event.kind == "adhoc" {
-                    Button { openTodayRoom() } label: { todayActivitySummary(event) }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("today.group.card")
-                        .accessibilityHint(String(localized: "run_together.chip_hint", defaultValue: "Opens the run lobby and invitations"))
-                } else {
-                    SharedActivityEventButton(event: event, entrySource: "today_primary") {
-                        todayActivitySummary(event)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("today.group.card")
-                    .accessibilityHint(String(localized: "social.event.open_details", defaultValue: "Opens activity details"))
-                }
-                if event.kind == "adhoc", event.capabilities?.canInvite == true {
-                    Button {
-                        if opensAfterDismissal {
-                            pendingGroupDetails = event
-                            showsPlannedGroupControls = false
-                        } else { openTodayRoom() }
-                    } label: {
-                        Label(String(localized: "common.invite", defaultValue: "Invite"), systemImage: "qrcode")
-                            .outboundTapTarget()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("today.group.invite")
-                }
-
-                if event.kind != "adhoc", event.canParticipate == true || event.currentUserGoing == true {
-                    Divider()
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 20) {
-                            todayGroupJoinButton(event)
-                            Spacer(minLength: 0)
-                            todayGroupLocationToggle(event, compact: true)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        VStack(alignment: .leading, spacing: 0) {
-                            todayGroupJoinButton(event)
-                            todayGroupLocationToggle(event)
-                        }
-                    }
-                    .font(.subheadline)
-                }
-            }
-        }
+        TodayGroupActivityCard(event: event, attendees: todayAttendeePreview(event),
+            isJoined: activityFlowStore.selectedEvent?.id == event.id,
+            opensAfterDismissal: opensAfterDismissal,
+            joinLabel: todayGroupJoinActionLabel(event),
+            hasUnfinishedSession: activityFlowStore.hasUnfinishedSession,
+            isSharing: isSharingLiveMap(for: event),
+            isLocationDisabled: liveGroupStore.isJoining || hasDifferentActiveLiveMap(for: event)
+                || activityFlowStore.selectedEvent?.id != event.id,
+            onMinimize: { setGroupCardMinimized(true, event: event) },
+            onOpenRoom: openTodayRoom,
+            onDeferredOpen: {
+                pendingGroupDetails = event
+                showsPlannedGroupControls = false
+            },
+            onJoin: { activityFlowStore.setJoined(event, joined: activityFlowStore.selectedEvent?.id != event.id) },
+            onSharingChange: { enabled in
+                if enabled != isSharingLiveMap(for: event) { toggleTodayActivityLiveMapSharing(for: event) }
+            })
     }
 
     private func openTodayRoom() {
@@ -1677,39 +1620,6 @@ private struct SimplifiedTodayView: View {
             ]))
         }
         activityFlowStore.openGroupRun()
-    }
-
-    private func todayActivitySummary(_ event: ActivityEventDTO) -> some View {
-        HStack(alignment: .top, spacing: OutboundSpacing.compact) {
-            todayActivitySummaryContent(event)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-        }
-        .outboundTapTarget()
-    }
-
-    private func todayActivitySummaryContent(_ event: ActivityEventDTO) -> some View {
-        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            ActivityEventSummaryContent(showsAttendanceIcon: false, title: event.title,
-                startsAt: event.startsAt, locationName: event.locationName, note: event.paceNote)
-            if let group = event.group {
-                Text(group.name).font(.subheadline).foregroundStyle(.primary)
-            }
-            HStack(spacing: OutboundSpacing.compact) {
-                HStack(spacing: -6) {
-                    ForEach(Array(todayAttendeePreview(event).prefix(3))) { person in
-                        SocialAvatar(name: person.displayName, avatarURL: person.avatarUrl, size: attendeeAvatarSize)
-                    }
-                }
-                if let count = event.attendeeCount {
-                    Label(String(localized: "social.upcoming.attendees", defaultValue: "\(count) going"), systemImage: "person.2")
-                        .font(.caption).foregroundStyle(.primary)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .outboundTapTarget()
     }
 
     private func todayAttendeePreview(_ event: ActivityEventDTO) -> [TogetherPersonDTO] {
@@ -1736,35 +1646,6 @@ private struct SimplifiedTodayView: View {
         activityFlowStore.selectedEvent?.id == event.id
             ? String(localized: "today.group.leave", defaultValue: "Leave", table: "GroupActivity")
             : String(localized: "group.activity.join_short", table: "GroupActivity")
-    }
-
-    private func todayGroupJoinButton(_ event: ActivityEventDTO) -> some View {
-        Button {
-            activityFlowStore.setJoined(event, joined: activityFlowStore.selectedEvent?.id != event.id)
-        } label: {
-            Label(todayGroupJoinActionLabel(event),
-                  systemImage: activityFlowStore.selectedEvent?.id == event.id ? "person.crop.circle.badge.minus" : "person.crop.circle.badge.plus")
-                .frame(minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(todayGroupJoinActionLabel(event))
-        .accessibilityIdentifier("today.group.join")
-        .accessibilityValue(activityFlowStore.selectedEvent?.id == event.id ? "1" : "0")
-        .disabled(activityFlowStore.hasUnfinishedSession)
-    }
-
-    private func todayGroupLocationToggle(_ event: ActivityEventDTO, compact: Bool = false) -> some View {
-        Toggle(String(localized: "group.activity.share_location_short", table: "GroupActivity"),
-               isOn: Binding(get: { isSharingLiveMap(for: event) }, set: { enabled in
-            if enabled != isSharingLiveMap(for: event) { toggleTodayActivityLiveMapSharing(for: event) }
-        }))
-        .fixedSize(horizontal: compact, vertical: true)
-        .frame(minHeight: 44)
-        .accessibilityLabel(String(localized: "group.activity.share_location", table: "GroupActivity"))
-        .accessibilityIdentifier("today.group.shareLocation")
-        .disabled(liveGroupStore.isJoining || hasDifferentActiveLiveMap(for: event)
-                  || activityFlowStore.selectedEvent?.id != event.id)
     }
 
     private func isSharingLiveMap(for event: ActivityEventDTO) -> Bool {

@@ -22,6 +22,11 @@ final class GroupRecoveryUITests: XCTestCase {
             let card = app.buttons["today.group.card"]
             XCTAssertTrue(card.waitForExistence(timeout: 20), app.debugDescription)
             XCTAssertFalse(app.buttons["today.group.join"].exists)
+            // Rendering the restored Today card after scene reentry must not
+            // overflow Swift's generic metadata stack on a physical device.
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
             let todayScreenshot = XCTAttachment(screenshot: app.screenshot())
             todayScreenshot.name = "Cold open room Today \(restart)"
             todayScreenshot.lifetime = .keepAlways
