@@ -998,6 +998,7 @@ struct SharedActivityEventButton<Label: View>: View {
 }
 
 private struct SimplifiedTodayView: View {
+    @ScaledMetric(relativeTo: .caption) private var attendeeAvatarSize: CGFloat = 28
     @EnvironmentObject private var activityFlowStore: ActivityFlowStore
     private var activitySessionState: ActivitySessionPortalState { activityFlowStore.sessionState }
     private var isActivityFullscreenVisible: Bool { activityFlowStore.isFullscreenVisible }
@@ -1628,17 +1629,17 @@ private struct SimplifiedTodayView: View {
             ActivityEventSummaryContent(showsAttendanceIcon: false, title: event.title,
                 startsAt: event.startsAt, locationName: event.locationName, note: event.paceNote)
             if let group = event.group {
-                Text(group.name).font(.subheadline).foregroundStyle(.secondary)
+                Text(group.name).font(.subheadline).foregroundStyle(.primary)
             }
             HStack(spacing: OutboundSpacing.compact) {
                 HStack(spacing: -6) {
                     ForEach(Array(todayAttendeePreview(event).prefix(3))) { person in
-                        SocialAvatar(name: person.displayName, avatarURL: person.avatarUrl, size: 28)
+                        SocialAvatar(name: person.displayName, avatarURL: person.avatarUrl, size: attendeeAvatarSize)
                     }
                 }
                 if let count = event.attendeeCount {
                     Label(String(localized: "social.upcoming.attendees", defaultValue: "\(count) going"), systemImage: "person.2")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.primary)
                 }
             }
         }
