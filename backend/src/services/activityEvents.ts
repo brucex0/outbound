@@ -23,7 +23,7 @@ export async function createActivityEvent(data: Prisma.ActivityEventUncheckedCre
   });
 }
 
-export async function ensureAdhocActivityEvent(creatorId: string, title: string, activityType: string) {
+export async function ensureAdhocActivityEvent(creatorId: string, _requestedTitle: string, activityType: string) {
   const prisma = getPrismaClient();
   // The unique open slot is the concurrency guard across all server instances.
   const existing = await prisma.activityEvent.findUnique({ where: { activeAdhocCreatorId: creatorId } });
@@ -31,7 +31,7 @@ export async function ensureAdhocActivityEvent(creatorId: string, title: string,
   if (existing) await closeActivityEvent(existing.id, creatorId);
   const now = new Date();
   try {
-    const event = await createActivityEvent({ creatorId, activeAdhocCreatorId: creatorId, kind: "adhoc", title,
+    const event = await createActivityEvent({ creatorId, activeAdhocCreatorId: creatorId, kind: "adhoc", title: "Run together",
       activityType, startsAt: now, endsAt: new Date(now.getTime() + 4 * 60 * 60_000),
       visibility: "private", participationMode: "hybrid", status: "active" });
     return { event, created: true };
