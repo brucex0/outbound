@@ -1561,30 +1561,37 @@ private struct SimplifiedTodayView: View {
     private func activityEventCard(_ event: ActivityEventDTO) -> some View {
         OutboundCard(style: .companion) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .bottom, spacing: OutboundSpacing.compact) {
-                    if event.kind == "adhoc" {
-                        Button { openTodayRoom() } label: { todayActivitySummary(event) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("today.group.card")
-                            .accessibilityHint(String(localized: "run_together.chip_hint", defaultValue: "Opens the run lobby and invitations"))
-                    } else {
-                        SharedActivityEventButton(event: event, entrySource: "today_primary") {
-                            todayActivitySummary(event)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("today.group.card")
-                        .accessibilityHint(String(localized: "social.event.open_details", defaultValue: "Opens activity details"))
-                    }
+                HStack(spacing: OutboundSpacing.compact) {
                     Button {
                         setGroupCardMinimized(true, event: event)
                     } label: {
-                        Image(systemName: "minus")
+                        Image(systemName: "chevron.down")
                             .font(.subheadline.weight(.semibold))
-                            .outboundTapTarget()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(OutboundIconButtonStyle())
                     .accessibilityLabel(String(localized: "today.group.minimize", defaultValue: "Minimize"))
                     .accessibilityIdentifier("today.group.minimize")
+                    Text(event.kind == "adhoc"
+                         ? String(localized: "run_together.setup_title", defaultValue: "Run together")
+                         : activityFlowStore.selectedEvent?.id == event.id
+                            ? String(localized: "today.group.joined", defaultValue: "Joined", table: "GroupActivity")
+                            : String(localized: "today.group_activity", defaultValue: "TODAY'S GROUP ACTIVITY"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                if event.kind == "adhoc" {
+                    Button { openTodayRoom() } label: { todayActivitySummary(event) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("today.group.card")
+                        .accessibilityHint(String(localized: "run_together.chip_hint", defaultValue: "Opens the run lobby and invitations"))
+                } else {
+                    SharedActivityEventButton(event: event, entrySource: "today_primary") {
+                        todayActivitySummary(event)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today.group.card")
+                    .accessibilityHint(String(localized: "social.event.open_details", defaultValue: "Opens activity details"))
                 }
                 if event.kind == "adhoc", event.capabilities?.canInvite == true {
                     Button { openTodayRoom() } label: {
@@ -1625,20 +1632,17 @@ private struct SimplifiedTodayView: View {
     }
 
     private func todayActivitySummary(_ event: ActivityEventDTO) -> some View {
+        HStack(alignment: .top, spacing: OutboundSpacing.compact) {
+            todayActivitySummaryContent(event)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .outboundTapTarget()
+    }
+
+    private func todayActivitySummaryContent(_ event: ActivityEventDTO) -> some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            HStack {
-                Text(event.kind == "adhoc"
-                     ? String(localized: "run_together.setup_title", defaultValue: "Run together")
-                     : activityFlowStore.selectedEvent?.id == event.id
-                        ? String(localized: "today.group.joined", defaultValue: "Joined", table: "GroupActivity")
-                        : String(localized: "today.group_activity", defaultValue: "TODAY'S GROUP ACTIVITY"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
             ActivityEventSummaryContent(showsAttendanceIcon: false, title: event.title,
                 startsAt: event.startsAt, locationName: event.locationName, note: event.paceNote)
             if let group = event.group {
