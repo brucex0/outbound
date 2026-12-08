@@ -146,6 +146,7 @@ final class LiveGroupStore: ObservableObject {
     @Published private(set) var participants: [LiveGroupParticipant] = []
     @Published private(set) var lastErrorMessage: String?
     @Published private(set) var isRestoringRoom = false
+    @Published private(set) var invitationLookupFailed = false
     @Published private(set) var isCreating = false
     @Published private(set) var isJoining = false
     @Published private(set) var isUpdating = false
@@ -174,7 +175,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     private var roomCacheKey: String? { accountID.map { "group.open_room.v1.\($0)" } }
-    private struct SavedRoom: Codable { let id: String; let invitationURL: URL? }
+    private struct SavedRoom: Codable { let id: String }
 
     func activateAccount(_ userID: String?) {
         guard accountID != userID else { return }
@@ -186,6 +187,7 @@ final class LiveGroupStore: ObservableObject {
         hasRoomMembership = false
         roomClosed = false
         isRestoringRoom = false
+        invitationLookupFailed = false
         accountID = userID
 #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-OutboundUITestResetRecording"), let key = roomCacheKey {
@@ -204,30 +206,39 @@ final class LiveGroupStore: ObservableObject {
 
     private func rememberRoom() {
         guard let key = roomCacheKey, let event = currentEvent, event.kind == "adhoc" else { return }
-        do { defaults.set(try JSONEncoder().encode(SavedRoom(id: event.id, invitationURL: currentInvitationURL)), forKey: key) }
+        do { defaults.set(try JSONEncoder().encode(SavedRoom(id: event.id)), forKey: key) }
         catch { ActivityDiagnosticLog.error(.persistence, "Open room cache encode failed error=\(ActivityDiagnosticLog.errorCategory(error))") }
     }
 
     /// Hydration reads membership only. It never opts into GPS, creates a room,
     /// issues an invitation, or attaches an unfinished personal recording.
-    func restoreOpenRoom(from events: [ActivityEventDTO]) async {
+    func restoreOpenRoom(from events: [ActivityEventDTO], allowDiscoveryFallback: Bool = true) async {
         guard let key = roomCacheKey, !isCreating, !isJoining else { return }
         // Leave/close revoke membership locally before their request completes.
         // A refresh must not undo that explicit intent using a still-going read.
         guard currentEvent == nil || (hasRoomMembership && !roomClosed) else { return }
         let saved = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(SavedRoom.self, from: $0) }
         let eligible = events.first { Self.canRestoreRoom($0, completed: ActivityFlowStore.shared.hasCompletedEvent($0.id)) }
-        guard let id = currentEvent?.id ?? saved?.id ?? eligible?.id else { return }
         // An active scheduled map and unfinished recording retain their owner.
-        guard currentEvent == nil || currentEvent?.kind == "adhoc",
-              activeSession == nil || activeSession?.activityEventId == id else { return }
+        guard currentEvent == nil || currentEvent?.kind == "adhoc" else { return }
         restorationRevision += 1
         let revision = restorationRevision
         let sharing = sharingRevision
         let account = accountID
         isRestoringRoom = true
         defer { if revision == restorationRevision { isRestoringRoom = false } }
+        var id = currentEvent?.id ?? saved?.id ?? eligible?.id
+        var attemptedDiscovery = false
         do {
+            var discovered: OpenRoomInvitationResponse.Room?
+            if id == nil {
+                attemptedDiscovery = true
+                discovered = try await api.fetchOpenRoomInvitation().room
+                try Task.checkCancellation()
+                guard revision == restorationRevision, sharing == sharingRevision, account == accountID else { return }
+                id = discovered?.activityEventId
+            }
+            guard let id, activeSession == nil || activeSession?.activityEventId == id else { return }
             let event = try await api.fetchActivityEvent(id: id)
             try Task.checkCancellation()
             guard revision == restorationRevision, sharing == sharingRevision, account == accountID else { return }
@@ -240,21 +251,52 @@ final class LiveGroupStore: ObservableObject {
                 }
                 ActivityFlowStore.shared.clearEventSelection(for: id)
                 defaults.removeObject(forKey: key)
-                if let eligible, eligible.id != id { await restoreOpenRoom(from: [eligible]) }
+                if let eligible, eligible.id != id {
+                    await restoreOpenRoom(from: [eligible], allowDiscoveryFallback: false)
+                } else if allowDiscoveryFallback && !attemptedDiscovery {
+                    // One fresh owner-slot discovery replaces a stale remembered ID,
+                    // including when the capped Social summary has no matching row.
+                    await restoreOpenRoom(from: [], allowDiscoveryFallback: false)
+                }
                 return
             }
+            if currentEvent?.id != event.id { currentInvitationURL = nil }
             currentEvent = event
             hasRoomMembership = true
             roomClosed = false
-            if currentInvitationURL == nil, saved?.id == id { currentInvitationURL = saved?.invitationURL }
+            // Retain an in-memory validated URL during refresh; no bearer link is persisted.
+            invitationLookupFailed = false
             rememberRoom()
             ActivityFlowStore.shared.applyParticipationDefault(event.activityEvent)
             trackRoomOperation("restore", result: "success")
+            if event.capabilities?.canInvite == true {
+                do {
+                    let room: OpenRoomInvitationResponse.Room?
+                    if let discovered { room = discovered }
+                    else { room = try await api.fetchOpenRoomInvitation(eventID: id).room }
+                    try Task.checkCancellation()
+                    guard revision == restorationRevision, sharing == sharingRevision, account == accountID,
+                          currentEvent?.id == id, hasOpenRoom, !isCreating else { return }
+                    currentInvitationURL = room?.activityEventId == id ? room?.invitationURL : nil
+                    invitationLookupFailed = false
+                    rememberRoom()
+                    trackRoomOperation("invitation_restore", result: "success")
+                } catch {
+                    guard revision == restorationRevision, sharing == sharingRevision, account == accountID,
+                          !Task.isCancelled, (error as NSError).code != NSURLErrorCancelled else { return }
+                    if case let APIError.http(status, _, _) = error, [403, 404, 409].contains(status) {
+                        currentInvitationURL = nil
+                    }
+                    invitationLookupFailed = true
+                    ActivityDiagnosticLog.error(.recovery, "Room invitation lookup failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                    trackRoomOperation("invitation_restore", result: "failure")
+                }
+            }
         } catch {
             guard revision == restorationRevision, sharing == sharingRevision, account == accountID,
                   !Task.isCancelled, (error as NSError).code != NSURLErrorCancelled else { return }
             ActivityDiagnosticLog.error(.recovery, "Open room restore failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-            if case let APIError.http(status, _, _) = error, status == 404 || status == 403 {
+            if let id, case let APIError.http(status, _, _) = error, status == 404 || status == 403 {
                 if currentEvent?.id == id {
                     stopLocalState(markEnded: false)
                     currentEvent = nil
@@ -263,7 +305,13 @@ final class LiveGroupStore: ObservableObject {
                 }
                 ActivityFlowStore.shared.clearEventSelection(for: id)
                 defaults.removeObject(forKey: key)
-                if let eligible, eligible.id != id { await restoreOpenRoom(from: [eligible]) }
+                if let eligible, eligible.id != id {
+                    await restoreOpenRoom(from: [eligible], allowDiscoveryFallback: false)
+                } else if allowDiscoveryFallback && !attemptedDiscovery {
+                    // One fresh owner-slot discovery replaces a stale remembered ID,
+                    // including when the capped Social summary has no matching row.
+                    await restoreOpenRoom(from: [], allowDiscoveryFallback: false)
+                }
             }
         }
     }
@@ -272,6 +320,9 @@ final class LiveGroupStore: ObservableObject {
     func prepareRoomInvitation() async {
         guard hasOpenRoom, let event = currentEvent, event.capabilities?.canInvite == true,
               currentInvitationURL == nil, !isCreating, !isJoining else { return }
+        restorationRevision += 1 // Explicit Invite supersedes in-flight restoration.
+        isRestoringRoom = false
+        invitationLookupFailed = false
         let revision = sharingRevision
         isCreating = true
         defer { isCreating = false }

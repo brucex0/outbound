@@ -70,6 +70,62 @@ final class GroupRecoveryUITests: XCTestCase {
     }
 
     @MainActor
+    func testOrganizerRestoresServerInvitationWithoutIssuingAnother() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(adhocLobby: true, existingInvitation: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start()
+        ] + routeDismissedTips)
+        for restart in 0...1 {
+            if restart > 0 {
+                app.terminate()
+                app.launchArguments.removeAll { $0 == "-OutboundUITestResetRecording" || $0 == "-OutboundOpenRoomRestoreUITest" }
+                app.launch()
+                dismissFixturePermissionAlerts(app)
+            }
+            XCTAssertTrue(app.buttons["today.group.card"].waitForExistence(timeout: 20), app.debugDescription)
+            tapStableElement(app.buttons["today.group.card"], in: app)
+            XCTAssertTrue(app.images["Run invitation QR code"].waitForExistence(timeout: 12), app.debugDescription)
+            XCTAssertFalse(app.buttons["group.setup.prepare_invite"].exists)
+            XCTAssertEqual(app.buttons["group.setup.share_map"].value as? String, "Off")
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Server invitation restored without POST \(restart)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/ui-recovery-event/invitations"), 0)
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), 0)
+            XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+            app.buttons["group.setup.close"].tap()
+        }
+    }
+
+    @MainActor
+    func testInvitationLookupFailureKeepsRoomAndOffersRetry() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(adhocLobby: true, existingInvitation: true)
+        fixture.setInvitationLookupFailure(true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundOpenRoomRestoreUITest"
+        ] + routeDismissedTips)
+        XCTAssertTrue(app.buttons["today.group.card"].waitForExistence(timeout: 20))
+        tapStableElement(app.buttons["today.group.card"], in: app)
+        let retry = app.buttons["group.setup.retry_invite"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(app.buttons["group.setup.prepare_invite"].exists)
+        XCTAssertEqual(app.buttons["group.setup.share_map"].value as? String, "Off")
+        captureGroupRoute(app, "Invitation lookup failed with room retained")
+        fixture.setInvitationLookupFailure(false)
+        retry.tap()
+        XCTAssertTrue(app.images["Run invitation QR code"].waitForExistence(timeout: 12))
+        XCTAssertFalse(retry.exists)
+        XCTAssertEqual(fixture.requestCount("POST /social/activity-events/ui-recovery-event/invitations"), 0)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        captureGroupRoute(app, "Invitation lookup retry restores QR")
+    }
+
+    @MainActor
     func testColdRunInvitationPresentsConsentWithoutReviewPillAndDismissesOnce() throws {
         continueAfterFailure = false
         let fixture = try GroupRecoveryFixture()

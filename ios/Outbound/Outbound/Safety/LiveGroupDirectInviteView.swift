@@ -37,7 +37,20 @@ struct LiveGroupDirectInviteView: View {
                 if let event = store.currentEvent, LiveGroupCoachEntry.canOpen(event.activityEvent) {
                     LiveGroupCoachEntry(event: event.activityEvent, entrySource: "run_together")
                 }
-                if !canPrepareInvitation {
+                if store.invitationLookupFailed && store.currentInvitationURL == nil {
+                    Text(String(localized: "run_together.invite_lookup_failed", defaultValue: "Your room is open. The invitation couldn’t be loaded."))
+                        .outboundTextStyle(.supporting)
+                    Button(String(localized: "common.retry", defaultValue: "Retry")) {
+                        Task { await store.restoreOpenRoom(from: []) }
+                    }
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+                    .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                    .frame(minHeight: 44)
+                    .disabled(isBusy)
+                    .accessibilityIdentifier("group.setup.retry_invite")
+                } else if store.isRestoringRoom && store.currentInvitationURL == nil {
+                    ProgressView()
+                } else if !canPrepareInvitation {
                     LiveGroupInviteContent(store: store, intent: intent, showsShareButton: false)
                 }
                 Text(store.isSharing

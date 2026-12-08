@@ -39,3 +39,11 @@ struct ActivityEventRoomService {
         return try await api.fetchActivityEvent(id: id)
     }
 }
+
+struct OpenRoomInvitationResponse: Decodable {
+    struct Room: Decodable {
+        let activityEventId: String
+        let invitationURL: URL?
+    }
+    let room: Room?
+}

@@ -11,18 +11,23 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private let includesRoute: Bool
     private let adhocLobby: Bool
     private var roomClosed = false
+    private var existingInvitation: Bool
+    private var failsInvitationLookup = false
     private var failsCreation = false
     private var failsRoute: Bool
     private var routeDelay: Double
     private var paths: [String] = []
 
-    init(includesRoute: Bool = false, failsRoute: Bool = false, routeDelay: Double = 0, adhocLobby: Bool = false) throws {
+    init(includesRoute: Bool = false, failsRoute: Bool = false, routeDelay: Double = 0, adhocLobby: Bool = false, existingInvitation: Bool = false) throws {
         self.adhocLobby = adhocLobby
+        self.existingInvitation = existingInvitation
         self.includesRoute = includesRoute; self.failsRoute = failsRoute; self.routeDelay = routeDelay
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
         listener = try NWListener(using: parameters)
     }
+
+    func setInvitationLookupFailure(_ fails: Bool) { lock.lock(); defer { lock.unlock() }; failsInvitationLookup = fails }
 
     func setRoomClosed(_ closed: Bool) { lock.lock(); defer { lock.unlock() }; roomClosed = closed }
 
@@ -74,7 +79,13 @@ final class GroupRecoveryFixture: @unchecked Sendable {
             self.lock.unlock()
             let payload: [String: Any]
             let status: Int
-            if path == "/social/invitations/token/ui-review-token" {
+            if path == "/social/activity-events/open-room" {
+                self.lock.lock(); let fail = self.failsInvitationLookup; let hasInvite = self.existingInvitation; let closed = self.roomClosed; self.lock.unlock()
+                var room: [String: Any] = ["activityEventId": "ui-recovery-event", "invitationURL": NSNull()]
+                if hasInvite { room["invitationURL"] = "https://plainstride.ai/invite/activity/ui-local-lobby" }
+                payload = fail ? ["error": "synthetic_invitation_lookup_failure"] : closed ? ["room": NSNull()] : ["room": room]
+                status = fail ? 503 : 200
+            } else if path == "/social/invitations/token/ui-review-token" {
                 payload = ["kind": "adhoc"]; status = 200
             } else if self.adhocLobby && path == "/social/activity-events/adhoc" {
                 self.lock.lock(); let fail = self.failsCreation; self.lock.unlock()
@@ -82,6 +93,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
             } else if self.adhocLobby && path == "/social/activity-events/ui-recovery-event/close" {
                 payload = ["ok": true]; status = 200
             } else if self.adhocLobby && path == "/social/activity-events/ui-recovery-event/invitations" {
+                self.lock.lock(); self.existingInvitation = true; self.lock.unlock()
                 payload = ["id": "ui-lobby-invite", "token": "ui-local-lobby", "status": "pending"]; status = 200
             } else if path == "/social/activity-events/ui-recovery-event" {
                 self.lock.lock(); let fail = self.failsRoute; self.lock.unlock()

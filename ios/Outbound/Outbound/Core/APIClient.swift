@@ -1039,6 +1039,10 @@ final class APIClient {
         try await post("/social/groups/\(id)/leave", body: EmptyBody())
     }
 
+    func fetchOpenRoomInvitation(eventID: String? = nil) async throws -> OpenRoomInvitationResponse {
+        try await get("/social/activity-events/open-room", queryItems: eventID.map { [URLQueryItem(name: "activityEventId", value: $0)] } ?? [], headers: ["Cache-Control": "no-cache"])
+    }
+
     func fetchActivityEvent(id: String) async throws -> ActivityEventDetailDTO {
         try await get("/social/activity-events/\(id)")
     }
