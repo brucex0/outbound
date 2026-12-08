@@ -133,9 +133,23 @@ final class OutboundUITests: XCTestCase {
 
     @MainActor
     func testPeopleSearchKeyboardDismissalPreservesDraftAndActions() throws {
-        let app = launchApp(extraArguments: ["-OutboundScreenshotScreen", "social"])
+        let app = launchApp(extraArguments: [
+            "-OutboundScreenshotScreen", "social", "-OutboundPeopleShortListUITest",
+            "-KeyboardDidShowGestureTutorial", "YES",
+        ])
         XCTAssertTrue(app.buttons["People"].waitForExistence(timeout: 5))
         app.buttons["People"].tap()
+        // Remove the first-run notification primer through its real permission
+        // flow so this short-list fixture has room for a genuine blank-space drag.
+        let enableNotifications = app.buttons["Turn on notifications"]
+        if enableNotifications.waitForExistence(timeout: 3) {
+            enableNotifications.tap()
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let allowNotifications = springboard.alerts.buttons["Allow"]
+            XCTAssertTrue(allowNotifications.waitForExistence(timeout: 5))
+            allowNotifications.tap()
+            XCTAssertTrue(enableNotifications.waitForNonExistence(timeout: 5))
+        }
         let search = app.textFields["Search name or username"]
         let list = app.descendants(matching: .any)["social.people.connections"].firstMatch
         let keyboard = app.keyboards.firstMatch
@@ -148,9 +162,20 @@ final class OutboundUITests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        func inactiveListPoint(_ distance: CGFloat) -> XCUICoordinate {
-            // The inset List gutter is outside row actions and the autocomplete panel.
-            list.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 8, dy: distance))
+        func blankListPoint(nearBottom: Bool = false) -> XCUICoordinate {
+            // Target the center of actual blank space BELOW the sole row and
+            // autocomplete panel, rather than a header or narrow List gutter.
+            let lastRowBottom = app.staticTexts["Maya Chen"].firstMatch.frame.maxY
+            let autocomplete = app.staticTexts["No people found"]
+            let panelBottom = autocomplete.exists ? autocomplete.frame.maxY : lastRowBottom
+            let top = max(lastRowBottom, panelBottom) + 40
+            // Floating keyboard chrome extends above its accessibility frame.
+            // Keep both gestures and taps clear of that visible glass region.
+            let bottom = min(list.frame.maxY - 30, keyboard.frame.minY - 65)
+            XCTAssertGreaterThan(bottom - top, 55, "Fixture must expose real blank space below its last row")
+            return app.coordinate(withNormalizedOffset: .zero).withOffset(
+                CGVector(dx: list.frame.midX, dy: nearBottom ? bottom : (top + bottom) / 2)
+            )
         }
         func dismissTypingTutorialIfNeeded() {
             // Fresh simulators may present the system QuickPath introduction
@@ -166,9 +191,7 @@ final class OutboundUITests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         dismissTypingTutorialIfNeeded()
         capture("People empty search focused above connections list")
-        let availableHeight = keyboard.frame.minY - list.frame.minY
-        XCTAssertGreaterThan(availableHeight, 100)
-        inactiveListPoint(30).press(forDuration: 0.05, thenDragTo: inactiveListPoint(availableHeight - 20))
+        blankListPoint().press(forDuration: 0.05, thenDragTo: blankListPoint(nearBottom: true))
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "Search name or username")
         capture("People native downward swipe dismissed keyboard")
@@ -178,11 +201,23 @@ final class OutboundUITests: XCTestCase {
         XCTAssertTrue(keyboard.exists, "Typing must retain focus")
         XCTAssertTrue(app.staticTexts["No people found"].waitForExistence(timeout: 5))
         capture("People no matching autocomplete with keyboard")
-        inactiveListPoint(30).tap()
+        blankListPoint().tap()
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "zzzzzz")
         XCTAssertFalse(app.navigationBars["Search people"].exists, "Dismissal must not submit search")
         capture("People inactive space dismissed keyboard and preserved draft")
+
+        app.buttons["Clear search"].tap()
+        search.tap()
+        search.typeText("maya")
+        let seeAll = app.buttons["See all results"]
+        XCTAssertTrue(seeAll.waitForExistence(timeout: 5))
+        seeAll.tap()
+        XCTAssertTrue(app.navigationBars["Search people"].waitForExistence(timeout: 5), "Overlapping autocomplete action must retain its tap")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        capture("People autocomplete See all results action remains usable")
+        app.navigationBars["Search people"].buttons.firstMatch.tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
 
         app.buttons["Clear search"].tap()
         search.tap()
@@ -201,11 +236,48 @@ final class OutboundUITests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Inactive-space dismissal must preserve Find people focus")
         dismissTypingTutorialIfNeeded()
         capture("People empty connections Find people retains keyboard focus")
+        // The empty-state card has a gutter independent of its Find people action.
+        let emptyGutterY = min(list.frame.minY + 80, keyboard.frame.minY - 100)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: list.frame.minX + 8, dy: emptyGutterY)
+        ).tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        findPeople.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         search.typeText("maya")
         keyboard.buttons["Search"].tap()
         XCTAssertTrue(app.navigationBars["Search people"].waitForExistence(timeout: 5), "Keyboard Search must still submit")
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         capture("People keyboard Search still opens submitted results")
+    }
+
+    @MainActor
+    func testPeopleSearchFocusEndsWhenLeavingRetainedTab() throws {
+        let app = launchApp(extraArguments: [
+            "-OutboundScreenshotScreen", "social", "-OutboundPeopleShortListUITest",
+            "-KeyboardDidShowGestureTutorial", "YES",
+        ])
+        XCTAssertTrue(app.buttons["People"].waitForExistence(timeout: 5))
+        app.buttons["People"].tap()
+        let search = app.textFields["Search name or username"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("zzzzzz")
+        for destination in ["Groups", "Routes", "Feed"] {
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            app.buttons[destination].tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "Leaving People for \(destination) must end focus")
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "People focus ended on \(destination)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.buttons["People"].tap()
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            XCTAssertEqual(search.value as? String, "zzzzzz")
+            XCTAssertFalse(keyboard.exists, "Returning must not restore stale search focus")
+            search.tap()
+        }
     }
 
     @MainActor

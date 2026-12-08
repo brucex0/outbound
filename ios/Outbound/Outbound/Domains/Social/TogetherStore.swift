@@ -760,7 +760,9 @@ final class TogetherStore: ObservableObject {
         guard isUITestSeedData || activeUserID != nil else { return }
         let generation = authGeneration
         if isUITestSeedData {
-            connections = connections.isEmpty ? Self.uiTestConnections : connections
+            if !hasShortPeopleUITestFixture {
+                connections = connections.isEmpty ? Self.uiTestConnections : connections
+            }
             hasLoadedConnections = true
             nextConnectionsCursor = nil
             return
@@ -1054,11 +1056,13 @@ final class TogetherStore: ObservableObject {
     }
 
     private func loadUITestState() {
-        connections = Self.uiTestConnections
+        connections = hasShortPeopleUITestFixture
+            ? Self.uiTestConnections.filter { $0.status == "accepted" }
+            : Self.uiTestConnections
         hasLoadedConnections = true
         notifications = Self.uiTestNotifications
         discoverableGroups = Self.uiTestGroups
-        blocks = Self.uiTestBlocks
+        blocks = hasShortPeopleUITestFixture ? [] : Self.uiTestBlocks
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, from data: Data?) -> T? {
@@ -1070,6 +1074,14 @@ final class TogetherStore: ObservableObject {
 
     private static var emptyState: TogetherResponseDTO {
         TogetherResponseDTO(upcomingRuns: [], groups: [], posts: [])
+    }
+
+    private var hasShortPeopleUITestFixture: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return ProcessInfo.processInfo.arguments.contains("-OutboundPeopleShortListUITest")
+        #else
+        return false
+        #endif
     }
 
     private var isUITestSeedData: Bool {
@@ -1456,7 +1468,7 @@ final class TogetherStore: ObservableObject {
 
     func refreshBlocks() async {
         if isUITestSeedData {
-            blocks = blocks.isEmpty ? Self.uiTestBlocks : blocks
+            blocks = hasShortPeopleUITestFixture ? [] : (blocks.isEmpty ? Self.uiTestBlocks : blocks)
             return
         }
         do {

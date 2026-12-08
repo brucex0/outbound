@@ -357,7 +357,8 @@ struct SocialHomeView: View {
             tabLayer(.feed) { feedTab }
             tabLayer(.people) {
                 SocialConnectionsView(
-                    embedded: true
+                    embedded: true,
+                    isActive: isSelected && selectedFeatureTab == .people
                 )
             }
             tabLayer(.groups) { groupsTab }
@@ -3190,11 +3191,13 @@ struct SocialConnectionsView: View {
     @Environment(\.analyticsManager) private var analyticsManager
     let startsAdding: Bool
     let embedded: Bool
+    let isActive: Bool
     @State private var searchQuery = ""
     @State private var paginationToast: String?
     @State private var searchToast: String?
     @State private var lastRequestedSearchQuery: String?
     @State private var autocompleteResults: [SocialPersonSearchResultDTO] = []
+    @State private var autocompleteFrame: CGRect = .null
     @State private var isAutocompleteLoading = false
     @State private var autocompleteFailed = false
     @State private var submittedSearchQuery = ""
@@ -3205,10 +3208,12 @@ struct SocialConnectionsView: View {
 
     init(
         startsAdding: Bool = false,
-        embedded: Bool = false
+        embedded: Bool = false,
+        isActive: Bool = true
     ) {
         self.startsAdding = startsAdding
         self.embedded = embedded
+        self.isActive = isActive
     }
 
     private static let pageSize = 20
@@ -3235,10 +3240,20 @@ struct SocialConnectionsView: View {
                 connectionsList
                 if showsAutocomplete {
                     autocompleteDropdown
+                        .onGeometryChange(for: CGRect.self) {
+                            $0.frame(in: .named("social.people.listBounds"))
+                        } action: { autocompleteFrame = $0 }
                         .zIndex(1)
                 }
             }
+            // The List fills this container from the same top-leading origin;
+            // its observer and the floating panel therefore share local bounds.
+            .coordinateSpace(name: "social.people.listBounds")
         }
+        .onChange(of: isActive) { _, active in
+            if !active { isSearchFocused = false }
+        }
+        .onDisappear { isSearchFocused = false }
         .navigationTitle(embedded ? "" : startsAdding
             ? String(localized: "social.create.person", defaultValue: "Add connection")
             : String(localized: "Connections"))
@@ -3540,7 +3555,13 @@ struct SocialConnectionsView: View {
         // sufficient. Keep native dragging available even for a short list.
         .scrollDismissesKeyboard(.interactively)
         .scrollBounceBehavior(.always, axes: .vertical)
-        .onTapGesture { isSearchFocused = false }
+        // Observe the full List bounds, including blank collection-view space,
+        // without competing with native rows, refresh or autocomplete controls.
+        .outboundDismissKeyboardOnOutsideTap(
+            isEnabled: isActive && isSearchFocused,
+            dismissOnDownwardDrag: true,
+            excludingFrame: showsAutocomplete ? autocompleteFrame : .null
+        ) { isSearchFocused = false }
         .accessibilityIdentifier("social.people.connections")
         .refreshable { await socialStore.refreshConnections() }
         .overlay {
