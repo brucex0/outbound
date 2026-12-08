@@ -31,7 +31,7 @@ import {
   RewardCodeError,
 } from "../services/entitlements.js";
 
-import { activityEventCapabilities, closeExpiredAdhocEvents, eligibleEventInvitation, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
+import { existingOpenRoomInvitation, activityEventCapabilities, closeExpiredAdhocEvents, eligibleEventInvitation, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
 import { eligibleActivityEvent, startEventParticipation } from "../services/activityEventParticipation.js";
 
 import { recurrenceSchema, occurrenceScopeSchema, createActivitySeries, ensureGroupActivityOccurrences, updateActivitySeries, cancelActivitySeries, SeriesError } from "../services/groupActivitySeries.js";
@@ -919,6 +919,22 @@ router.post("/activity-events/:id/cancel", async (c) => {
   if (outcome === "too_late") return c.json({ error: "Only activities that have not started can be cancelled." }, 409);
   const activity = await prisma.activityEvent.findUniqueOrThrow({ where: { id }, include: activityEventInclude(user.id) });
   return c.json(activityEventPayload(activity, user.id, await acceptedConnectionIDs(user.id), true));
+});
+
+// Sensitive organizer-only link lookup. Reads never renew/create rooms or invitations.
+router.get("/activity-events/open-room", async (c) => {
+  c.header("Cache-Control", "no-store");
+  const user = await requireSocialUser(c);
+  if (user instanceof Response) return user;
+  const eventId = c.req.query("activityEventId");
+  if (eventId !== undefined && !eventId.trim()) return c.json({ error: "Activity event ID is required." }, 400);
+  const result = await existingOpenRoomInvitation(user.id, eventId);
+  if (result.status === "not_found") {
+    if (!eventId) return c.json({ room: null });
+    return c.json({ error: "Activity event not found." }, 404);
+  }
+  if (result.status === "unavailable") return c.json({ error: "Activity unavailable." }, 409);
+  return c.json({ room: { activityEventId: result.activityEventId, invitationURL: result.invitationURL } });
 });
 
 router.get("/activity-events/:id", async (c) => {

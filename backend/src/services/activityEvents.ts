@@ -41,6 +41,29 @@ export async function ensureAdhocActivityEvent(creatorId: string, _requestedTitl
   }
 }
 
+// One canonical filter serves explicit creation reuse and read-only redisplay.
+export function reusableEventInvitationWhere(eventId: string, senderId: string): Prisma.InvitationWhereInput {
+  return { activityEventId: eventId, senderId, kind: "activityEvent", recipientId: null,
+    shareToken: { not: null }, status: "pending", expiresAt: { gt: new Date() } };
+}
+
+export async function existingOpenRoomInvitation(userId: string, eventId?: string) {
+  const prisma = getPrismaClient();
+  const event = await prisma.activityEvent.findUnique({ where: eventId ? { id: eventId } : { activeAdhocCreatorId: userId } });
+  if (!event || event.creatorId !== userId) return { status: "not_found" as const };
+  if (event.kind !== "adhoc" || !["active", "scheduled"].includes(event.status) || !activityEventCapabilities(event, userId).canInvite) {
+    return { status: "unavailable" as const };
+  }
+  const participant = await prisma.activityEventParticipant.findUnique({ where: { activityEventId_userId: { activityEventId: event.id, userId } } });
+  if (!participant || participant.status !== "going" || participant.outcome) return { status: "unavailable" as const };
+  const invitation = await prisma.invitation.findFirst({ where: { ...reusableEventInvitationWhere(event.id, userId), activityEvent: {
+    creatorId: userId, kind: "adhoc", closedAt: null, status: { in: ["active", "scheduled"] }, endsAt: { gt: new Date() },
+    participants: { some: { userId, status: "going", outcome: null } },
+  } }, orderBy: { createdAt: "desc" } });
+  return { status: "found" as const, activityEventId: event.id,
+    invitationURL: invitation?.shareToken ? activityEventInviteURL(invitation.shareToken) : null };
+}
+
 export async function createEventInvitation(eventId: string, senderId: string, recipientId?: string, message?: string) {
   const prisma = getPrismaClient();
   return prisma.$transaction(async (tx) => {
@@ -60,7 +83,7 @@ export async function createEventInvitation(eventId: string, senderId: string, r
     const gate = await tx.activityEvent.updateMany({ where: { id: eventId, closedAt: null, status: event.status }, data: { updatedAt: new Date() } });
     if (!gate.count) return null;
     if (!recipientId) {
-      const existing = await tx.invitation.findFirst({ where: { activityEventId: eventId, senderId, recipientId: null, shareToken: { not: null }, status: "pending", expiresAt: { gt: new Date() } } });
+      const existing = await tx.invitation.findFirst({ where: reusableEventInvitationWhere(eventId, senderId), orderBy: { createdAt: "desc" } });
       if (existing?.shareToken) return { ...existing, token: existing.shareToken, url: activityEventInviteURL(existing.shareToken) };
     }
     const token = randomBytes(24).toString("base64url");
