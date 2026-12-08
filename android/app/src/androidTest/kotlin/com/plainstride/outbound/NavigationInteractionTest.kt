@@ -1415,7 +1415,7 @@ class NavigationInteractionTest {
     private fun directRunFixture(): String {
         val base = "/v1/social/activity-events/fixture-direct-run"
         val capabilities = EventCapabilities(canInvite = true, canClose = true, mapJoin = true, directInvite = true)
-        val event = SocialEvent(id = "fixture-direct-run", name = "Fixture Run Together", kind = "adhoc",
+        val event = SocialEvent(id = "fixture-direct-run", name = "Run together", kind = "adhoc",
             startsAt = Instant.now().toString(), endsAt = Instant.now().plusSeconds(7200).toString(),
             joined = true, attendeeCount = 1, createdForAdhocRequest = true, capabilities = capabilities,
             participants = listOf(SocialEventParticipant(SocialPerson("fixture-self", "Fixture Self"))))
@@ -1589,6 +1589,10 @@ class NavigationInteractionTest {
         val base = directRunFixture()
         launch()
         openDirectRunFromToday()
+        shown("Start now")
+        Assert.assertFalse(requests.contains("/v1/social/activity-events/adhoc"))
+        ui.onNode(hasText("Share location") and isToggleable()).assertIsOn()
+        click("Start now")
         shown("Share invite link")
         shown(context.getString(com.plainstride.outbound.feature.safety.R.string.run_together_ready))
         ui.onAllNodesWithText(context.getString(com.plainstride.outbound.feature.safety.R.string.safety_group_invite)).assertCountEquals(0)
@@ -1630,11 +1634,28 @@ class NavigationInteractionTest {
         waitForTag("today.action_rail.group")
     }
 
+    @Test fun todayRunTogetherUncheckedStartDoesNotEnableMapSharing() {
+        directRunFixture()
+        launch()
+        openDirectRunFromToday()
+        shown("Start now")
+        ui.onNode(hasText("Share location") and isToggleable()).assertIsOn().performClick()
+        click("Start now")
+        shown("Share invite link")
+        Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
+        Assert.assertFalse(requests.contains("/v1/live/group-runs/activity-events/fixture-direct-run"))
+        val preferences = context.getSharedPreferences("group_recording_fixture-self", android.content.Context.MODE_PRIVATE)
+        Assert.assertTrue(preferences.getBoolean("share_default_applied_fixture-direct-run", false))
+        ui.onNode(hasText("Share location") and isToggleable()).assertIsOff()
+        publicScreenshot("run-together-unchecked")
+    }
+
     @Test fun todayRunTogetherFailureRequiresExplicitRetry() {
         directRunFixture()
         statuses["/v1/social/activity-events/adhoc"] = 503
         launch()
         openDirectRunFromToday()
+        click("Start now")
         shown("Retry")
         publicScreenshot("run-together-failure")
         ui.mainClock.advanceTimeBy(3000)

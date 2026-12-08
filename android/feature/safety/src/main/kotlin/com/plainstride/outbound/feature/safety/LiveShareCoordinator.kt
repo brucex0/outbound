@@ -240,10 +240,16 @@ class LiveShareCoordinator @Inject constructor(
   * Saved participation is restored synchronously by activateAccount; metadata may
   * still be hydrating. Never replace that scheduled/ad-hoc room with a new one.
   */
- suspend fun prepareDirectInvite(title:String,preferredEventId:String?=null):Result<com.plainstride.outbound.feature.social.SocialEvent> {
+ suspend fun prepareDirectInvite(title:String,preferredEventId:String?=null,enableLocationSharing:Boolean=true,allowCreate:Boolean=true):Result<com.plainstride.outbound.feature.social.SocialEvent> {
   val room=mutableEventRoom.value?.takeIf { it.isRoomOpen }
   val run=mutableGroup.value?.takeIf { it.eventClosedAt==null && it.capabilities.mapJoin && it.status=="active" }
-  if(room==null && run==null && preferredEventId==null)return createAdhocEvent(title)
+  if(room==null && run==null && preferredEventId==null) {
+   if(!allowCreate)return Result.failure(IllegalStateException("room_unavailable"))
+   val result=createAdhocEvent(title,enableLocationSharing=false)
+   val event=result.getOrElse { return result }
+   if(enableLocationSharing) joinActivityGroupRun(event.id).getOrElse { return Result.failure(it) }
+   return result
+  }
   if(room!=null && (!room.capabilities.canInvite || mutableEventInvitation.value!=null || run?.inviteURL!=null))return Result.success(room)
   val eventId=room?.id?:run?.activityEventId?:requireNotNull(preferredEventId)
   val revision=groupConsentRevision.get()
@@ -263,7 +269,7 @@ class LiveShareCoordinator @Inject constructor(
   }
   return Result.success(event)
  }
- suspend fun createAdhocEvent(title:String,activityType:String="running"):Result<com.plainstride.outbound.feature.social.SocialEvent> = eventActionLock.withLock {
+ suspend fun createAdhocEvent(title:String,activityType:String="running",enableLocationSharing:Boolean=true):Result<com.plainstride.outbound.feature.social.SocialEvent> = eventActionLock.withLock {
   if(mutableGroup.value?.let(::isGroupSharingActive)==true) return@withLock Result.failure(IllegalStateException("another_group_active"))
   val account=activeAccountId
   val revision=groupConsentRevision.get()
@@ -282,7 +288,7 @@ class LiveShareCoordinator @Inject constructor(
   if(event.createdForAdhocRequest==true) {
    // Keep a valid invitation visible even if transport opt-in fails. Membership
    // and invitation availability do not imply successful location consent.
-   joinActivityGroupRun(event.id).getOrElse { return@withLock Result.failure(it) }
+   if(enableLocationSharing) joinActivityGroupRun(event.id).getOrElse { return@withLock Result.failure(it) }
    mutableGroup.value?.takeIf { it.activityEventId==event.id }?.let { saveGroup(it.copy(inviteURL=url)) }
    analytics.record(AnalyticsEvent("group_run_created",mapOf(AnalyticsProperty.ParticipantCountBucket to "1")))
   }

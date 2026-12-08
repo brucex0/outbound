@@ -1,6 +1,9 @@
 package com.plainstride.outbound.feature.safety
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,7 +40,10 @@ fun RunTogetherDirectInviteScreen(
     onShareMap: () -> Unit,
     onLeave: (String) -> Unit,
     onEndConfirmationOpened: () -> Unit,
+    onStart: (Boolean) -> Unit = {},
+    onSharingChanged: (Boolean) -> Unit = {},
 ) {
+    var sharesLocation by rememberSaveable { mutableStateOf(true) }
     val theme = LocalPlainstrideThemeColors.current
     val eventId = room?.id ?: run?.activityEventId
     val open = phase != DirectInvitePhase.Closed && (room?.isRoomOpen
@@ -108,7 +114,10 @@ fun RunTogetherDirectInviteScreen(
                         })
                     }
                 } else item { Text(stringResource(R.string.run_together_roster_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (!sharing && eventId != null && capabilities?.mapJoin == true) item {
+                if (capabilities?.directInvite == true && capabilities.mapJoin) item {
+                    LocationCheckbox(sharing, mutationsEnabled, onSharingChanged)
+                }
+                if (capabilities?.directInvite != true && !sharing && eventId != null && capabilities?.mapJoin == true) item {
                     OutlinedButton(onShareMap, enabled = mutationsEnabled) { Text(stringResource(DesignR.string.group_activity_share_location)) }
                 }
                 if (eventId != null && ((room?.capabilities ?: matchingRun?.capabilities)?.directInvite == true || sharing)) item {
@@ -118,6 +127,12 @@ fun RunTogetherDirectInviteScreen(
                         Text(stringResource(if (canClose) R.string.run_together_end else if ((room?.capabilities ?: matchingRun?.capabilities)?.directInvite == true) R.string.run_together_leave else DesignR.string.group_activity_stop_sharing))
                     }
                 }
+            } else if (phase == DirectInvitePhase.Idle) {
+                item { Text(stringResource(R.string.run_together_setup_intro), style = MaterialTheme.typography.bodyMedium) }
+                item { LocationCheckbox(sharesLocation, true) { sharesLocation = it } }
+                item { Button({ onStart(sharesLocation) }, colors = ButtonDefaults.buttonColors(containerColor = theme.action, contentColor = theme.actionForeground)) {
+                    Text(stringResource(R.string.run_together_start_now))
+                } }
             } else if (phase == DirectInvitePhase.Preparing || joining) {
                 item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(); Text(stringResource(R.string.run_together_preparing)) } }
             } else if (phase == DirectInvitePhase.Failed) {
@@ -125,5 +140,16 @@ fun RunTogetherDirectInviteScreen(
                 item { Button(onRetry, colors = ButtonDefaults.buttonColors(containerColor = theme.action, contentColor = theme.actionForeground)) { Text(stringResource(R.string.run_together_retry)) } }
             } else item { Text(stringResource(R.string.run_together_invite_closed), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+    }
+}
+
+@Composable
+private fun LocationCheckbox(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+        value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange,
+    ), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(DesignR.string.group_activity_share_location_short), style = MaterialTheme.typography.bodyMedium)
     }
 }

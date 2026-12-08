@@ -9,7 +9,7 @@ class ActivityEventRoomService @Inject constructor(
     private val api: SocialApiService,
     private val tokens: AccessTokenProvider,
 ) {
-    suspend fun ensure(title: String, activityType: String) = authenticated { apiCall { api.ensureAdhocEvent(it, AdhocEventBody(title, activityType)) } }
+    suspend fun ensure(title: String, activityType: String) = authenticated { apiCall { api.ensureAdhocEvent(it, AdhocEventBody("Run together", activityType)) } }
     suspend fun invitation(eventId: String) = authenticated { apiCall { api.inviteEvent(it, eventId, EventInviteBody()) } }.mapCatching {
         "https://plainstride.ai/invite/activity/${requireNotNull(it.token)}"
     }

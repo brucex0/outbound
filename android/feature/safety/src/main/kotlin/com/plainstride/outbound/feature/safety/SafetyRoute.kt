@@ -141,5 +141,7 @@ fun RunTogetherDirectInviteRoute(
         },
         { (eventRoom?.id ?: groupRun?.activityEventId)?.let(viewModel::shareDirectInviteMap) },
         viewModel::leaveDirectInvite, viewModel::trackEndGroupConfirmationOpened,
+        onStart = { viewModel.startDirectInvite(context.getString(R.string.run_together_title), it) },
+        onSharingChanged = { enabled -> (eventRoom?.id ?: groupRun?.activityEventId)?.let { viewModel.setDirectInviteSharing(it, enabled) } },
     )
 }
