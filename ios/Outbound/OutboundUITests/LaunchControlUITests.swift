@@ -560,7 +560,53 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
-    func testTodayRunningTogetherChipReopensExistingLocalLobby() throws {
+    func testTodayActivityCardThreeContexts() throws {
+        continueAfterFailure = false
+        for linked in [true, false] {
+            let fixture = try GroupRecoveryFixture()
+            defer { fixture.stop() }
+            let app = launchControls(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(),
+                "-OutboundTodayGroupJoinUITest"] + (linked ? [] : ["-OutboundTodayUnlinkedCardUITest"]))
+            let card = app.buttons["today.group.card"]
+            XCTAssertTrue(card.waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertTrue(app.buttons["today.group.join"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+            XCTAssertEqual(app.staticTexts["Golden Gate Community"].exists, linked)
+            capture(app, linked ? "Today scheduled linked group" : "Today scheduled no linked group")
+            card.tap()
+            XCTAssertTrue(app.navigationBars["Recovery group run"].waitForExistence(timeout: 8), app.debugDescription)
+            app.terminate()
+        }
+        let fixture = try GroupRecoveryFixture(adhocLobby: true)
+        defer { fixture.stop() }
+        let app = launchControls(extraArguments: ["-OutboundAPIBaseURL", try fixture.start()])
+        let overflow = app.buttons["today.overflow"]
+        XCTAssertTrue(overflow.waitForExistence(timeout: 10))
+        if !app.buttons["today.action_rail.group"].isHittable { overflow.tap() }
+        app.buttons["today.action_rail.group"].tap()
+        let create = app.buttons["group.setup.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 8))
+        create.tap()
+        XCTAssertTrue(app.buttons["group.setup.invite"].waitForExistence(timeout: 10))
+        app.buttons["group.setup.close"].tap()
+        let card = app.buttons["today.group.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(app.buttons["today.group.join"].exists)
+        XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+        XCTAssertTrue(app.buttons["today.group.invite"].exists)
+        capture(app, "Today ad hoc run together")
+        app.buttons["today.group.invite"].tap()
+        XCTAssertTrue(app.navigationBars["Run together"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["Run invitation QR code"].exists)
+        app.buttons["group.setup.close"].tap()
+        card.tap()
+        XCTAssertTrue(app.navigationBars["Run together"].waitForExistence(timeout: 5))
+        XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), 1)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+    }
+
+    @MainActor
+    func testTodayRunningTogetherCardReopensExistingLocalLobby() throws {
         let fixture = try GroupRecoveryFixture(adhocLobby: true)
         let baseURL = try fixture.start()
         defer { fixture.stop() }
@@ -633,7 +679,7 @@ final class LaunchControlUITests: XCTestCase {
             capture(app, "Group setup native Invite share \(appearance)")
             shareClose.tap()
             app.buttons["group.setup.close"].tap()
-            let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Running together ·")).firstMatch
+            let chip = app.buttons["today.group.card"]
             XCTAssertTrue(chip.waitForExistence(timeout: 5))
             XCTAssertGreaterThanOrEqual(chip.frame.height, 44)
             chip.tap()

@@ -1101,10 +1101,12 @@ final class TogetherStore: ObservableObject {
                     startsAt: Date().addingTimeInterval(todayJoinTest ? -60 : 86_400),
                     locationName: "Crissy Field",
                     paceNote: "Conversational pace",
-                    group: group,
+                    group: ProcessInfo.processInfo.arguments.contains("-OutboundTodayUnlinkedCardUITest") ? nil : group,
                     creator: maya,
                     groups: [TogetherRunGroupDTO(id: "ui-test-social", label: "Social", distanceMeters: 5_000, paceMinSeconds: 330, paceMaxSeconds: 390)],
                     compatibility: TogetherCompatibilityDTO(groupId: "ui-test-social", explanation: "This easy group matches your current training week."),
+                    attendeeCount: todayJoinTest ? 7 : nil,
+                    attendeePreview: todayJoinTest ? [maya, TogetherPersonDTO(id: "card-alice", displayName: "Alice Lee", avatarUrl: nil), TogetherPersonDTO(id: "card-jordan", displayName: "Jordan Park", avatarUrl: nil)] : nil,
                     canParticipate: todayJoinTest ? true : nil,
                     currentUserGoing: todayJoinTest ? true : nil,
                     status: todayJoinTest ? "active" : nil
