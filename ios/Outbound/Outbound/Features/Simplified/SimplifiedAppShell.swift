@@ -1038,6 +1038,7 @@ private struct SimplifiedTodayView: View {
     let onStartRun: (SessionIntent?) -> Void
     @EnvironmentObject private var launchLocationManager: LocationManager
     private var isActionRailExpanded: Bool { activityFlowStore.isActionRailExpanded }
+    @State private var minimizedGroupEventID: String?
     @State private var actionRailToggleFrame = CGRect.zero
     @State private var areActionRailLabelsVisible = false
     @State private var actionRailOverlayFrame = CGRect.zero
@@ -1166,6 +1167,7 @@ private struct SimplifiedTodayView: View {
             .task {
                 await loadCompanionTodayMessage()
             }
+            .onChange(of: activityEventToday?.id) { _, _ in minimizedGroupEventID = nil }
             .onChange(of: weatherStore.snapshot) { _, _ in
                 Task { await loadCompanionTodayMessage() }
             }
@@ -1481,7 +1483,7 @@ private struct SimplifiedTodayView: View {
     private var todayPeerCards: some View {
         VStack(spacing: OutboundSpacing.compact) {
             if let activityEventToday {
-                activityEventCard(activityEventToday)
+                todayGroupEventPresentation(activityEventToday)
             } else if showsTodayScheduleCard, trainingPlanStore.completedPlannedWorkoutToday != nil {
                 plannedWorkoutCard
             } else if showsTodayScheduleCard
@@ -1516,21 +1518,69 @@ private struct SimplifiedTodayView: View {
         return goalPillHeight + activityLaunchFloatingContentHeight + gap
     }
 
+    private func todayGroupEventPresentation(_ event: ActivityEventDTO) -> some View {
+        // Keep reconciliation on a stable container when only presentation changes.
+        VStack(spacing: 0) {
+            if minimizedGroupEventID == event.id {
+                Button {
+                    setGroupCardMinimized(false, event: event)
+                } label: {
+                    Label(String(localized: "today.group.restore", defaultValue: "Group run"), systemImage: "person.2.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, OutboundSpacing.standard)
+                        .frame(minHeight: 44)
+                        .background(.regularMaterial, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("today.group.restore")
+                .accessibilityHint(String(localized: "today.group.restore_hint", defaultValue: "Shows the group run card"))
+            } else {
+                activityEventCard(event)
+            }
+        }
+        .task(id: "\(event.id):\(event.currentUserGoing == true):\(activityFlowStore.selectedEvent?.id ?? ""):\(isSelected):\(liveGroupStore.isJoining):\(liveGroupStore.activeSession?.id ?? ""):\(liveGroupStore.isSharing)") {
+            guard isSelected, event.kind != "adhoc" else { return }
+            activityFlowStore.applyParticipationDefault(event)
+            activityFlowStore.ensureGroupRoute(for: event)
+            guard !hasDifferentActiveLiveMap(for: event), !liveGroupStore.isJoining,
+                  activityFlowStore.consumeLocationSharingDefault(event) else { return }
+            if !isSharingLiveMap(for: event) { toggleTodayActivityLiveMapSharing(for: event) }
+        }
+    }
+
+    private func setGroupCardMinimized(_ minimized: Bool, event: ActivityEventDTO) {
+        withAnimation(.snappy) { minimizedGroupEventID = minimized ? event.id : nil }
+        trackTodayCardDisplay(sourceType: "group_run", isMinimized: minimized)
+    }
+
     private func activityEventCard(_ event: ActivityEventDTO) -> some View {
         OutboundCard(style: .companion) {
             VStack(alignment: .leading, spacing: 8) {
-                if event.kind == "adhoc" {
-                    Button { openTodayRoom() } label: { todayActivitySummary(event) }
+                HStack(alignment: .bottom, spacing: OutboundSpacing.compact) {
+                    if event.kind == "adhoc" {
+                        Button { openTodayRoom() } label: { todayActivitySummary(event) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("today.group.card")
+                            .accessibilityHint(String(localized: "run_together.chip_hint", defaultValue: "Opens the run lobby and invitations"))
+                    } else {
+                        SharedActivityEventButton(event: event, entrySource: "today_primary") {
+                            todayActivitySummary(event)
+                        }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("today.group.card")
-                        .accessibilityHint(String(localized: "run_together.chip_hint", defaultValue: "Opens the run lobby and invitations"))
-                } else {
-                    SharedActivityEventButton(event: event, entrySource: "today_primary") {
-                        todayActivitySummary(event)
+                        .accessibilityHint(String(localized: "social.event.open_details", defaultValue: "Opens activity details"))
+                    }
+                    Button {
+                        setGroupCardMinimized(true, event: event)
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.subheadline.weight(.semibold))
+                            .outboundTapTarget()
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("today.group.card")
-                    .accessibilityHint(String(localized: "social.event.open_details", defaultValue: "Opens activity details"))
+                    .accessibilityLabel(String(localized: "today.group.minimize", defaultValue: "Minimize"))
+                    .accessibilityIdentifier("today.group.minimize")
                 }
                 if event.kind == "adhoc", event.capabilities?.canInvite == true {
                     Button { openTodayRoom() } label: {
@@ -1558,14 +1608,6 @@ private struct SimplifiedTodayView: View {
                     .font(.subheadline)
                 }
             }
-        }
-        .task(id: "\(event.id):\(event.currentUserGoing == true):\(activityFlowStore.selectedEvent?.id ?? ""):\(isSelected):\(liveGroupStore.isJoining):\(liveGroupStore.activeSession?.id ?? ""):\(liveGroupStore.isSharing)") {
-            guard isSelected, event.kind != "adhoc" else { return }
-            activityFlowStore.applyParticipationDefault(event)
-            activityFlowStore.ensureGroupRoute(for: event)
-            guard !hasDifferentActiveLiveMap(for: event), !liveGroupStore.isJoining,
-                  activityFlowStore.consumeLocationSharingDefault(event) else { return }
-            if !isSharingLiveMap(for: event) { toggleTodayActivityLiveMapSharing(for: event) }
         }
     }
 

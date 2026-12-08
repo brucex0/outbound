@@ -606,6 +606,82 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodayGroupCardMinimizeRestoreWithCollapsedRail() throws {
+        continueAfterFailure = false
+        for (linked, largeText) in [(true, false), (false, false), (true, true)] {
+            let fixture = try GroupRecoveryFixture()
+            defer { fixture.stop() }
+            let app = launchControls(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(),
+                "-OutboundTodayGroupJoinUITest"] + (linked ? [] : ["-OutboundTodayUnlinkedCardUITest"])
+                + (largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"] : []))
+            XCTAssertTrue(app.buttons["today.group.card"].waitForExistence(timeout: 15))
+            let join = app.buttons["today.group.join"]
+            XCTAssertTrue(join.waitForExistence(timeout: 5))
+            let joinValue = join.value as? String
+            let sharing = app.switches["today.group.shareLocation"]
+            XCTAssertTrue(sharing.waitForExistence(timeout: 5))
+            XCTAssertTrue(waitForValue("1", element: sharing))
+            sharing.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            XCTAssertTrue(waitForValue("0", element: sharing))
+            let sharingRequests = fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event")
+            if !app.buttons["today.action_rail.group"].isHittable { app.buttons["today.overflow"].tap() }
+            capture(app, largeText ? "Large text linked group with expanded rail" : (linked ? "Linked group with expanded rail" : "Unlinked group with expanded rail"))
+            XCTAssertTrue(app.buttons["today.group.minimize"].isHittable)
+            app.buttons["today.group.minimize"].tap()
+            if app.buttons["today.action_rail.group"].isHittable { app.buttons["today.overflow"].tap() }
+            let restore = app.buttons["today.group.restore"]
+            XCTAssertTrue(restore.waitForExistence(timeout: 5))
+            XCTAssertTrue(restore.isHittable)
+            XCTAssertFalse(app.buttons["today.group.card"].exists)
+            XCTAssertFalse(app.buttons["today.action_rail.group"].isHittable)
+            XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+            capture(app, linked ? "Minimized linked group with collapsed rail" : "Minimized unlinked group with collapsed rail")
+            restore.tap()
+            XCTAssertTrue(app.buttons["today.group.card"].waitForExistence(timeout: 5))
+            XCTAssertEqual(join.value as? String, joinValue)
+            XCTAssertEqual(sharing.value as? String, "0")
+            XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), sharingRequests)
+            XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+            capture(app, linked ? "Restored linked group" : "Restored unlinked group")
+            if linked && !largeText {
+                app.buttons["today.group.minimize"].tap()
+                app.terminate()
+                app.launchArguments.removeAll { $0 == "-OutboundUITestResetRecording" }
+                app.launch()
+                dismissFixturePermissionAlerts(app)
+                XCTAssertTrue(app.buttons["today.group.card"].waitForExistence(timeout: 15), "A new Today presentation starts expanded")
+                XCTAssertFalse(app.buttons["today.group.restore"].exists)
+                XCTAssertEqual(app.switches["today.group.shareLocation"].value as? String, "0")
+            }
+            app.terminate()
+        }
+        let fixture = try GroupRecoveryFixture(adhocLobby: true)
+        defer { fixture.stop() }
+        let app = launchControls(extraArguments: ["-OutboundAPIBaseURL", try fixture.start()])
+        if !app.buttons["today.action_rail.group"].isHittable { app.buttons["today.overflow"].tap() }
+        app.buttons["today.action_rail.group"].tap()
+        XCTAssertTrue(app.buttons["group.setup.create"].waitForExistence(timeout: 8))
+        app.buttons["group.setup.create"].tap()
+        XCTAssertTrue(app.buttons["group.setup.invite"].waitForExistence(timeout: 10))
+        app.buttons["group.setup.close"].tap()
+        XCTAssertTrue(app.buttons["today.group.minimize"].waitForExistence(timeout: 5))
+        app.buttons["today.group.minimize"].tap()
+        XCTAssertTrue(app.buttons["today.group.restore"].waitForExistence(timeout: 5))
+        if !app.buttons["today.action_rail.group"].isHittable { app.buttons["today.overflow"].tap() }
+        app.buttons["today.action_rail.group"].tap()
+        XCTAssertTrue(app.navigationBars["Run together"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.images["Run invitation QR code"].exists)
+        app.buttons["group.setup.close"].tap()
+        XCTAssertTrue(app.buttons["today.group.restore"].waitForExistence(timeout: 5))
+        if app.buttons["today.action_rail.group"].isHittable { app.buttons["today.overflow"].tap() }
+        capture(app, "Minimized ad hoc room keeps separate restore chip")
+        app.buttons["today.group.restore"].tap()
+        XCTAssertTrue(app.buttons["today.group.invite"].waitForExistence(timeout: 5))
+        XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), 1)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+    }
+
+    @MainActor
     func testTodayRunningTogetherCardReopensExistingLocalLobby() throws {
         let fixture = try GroupRecoveryFixture(adhocLobby: true)
         let baseURL = try fixture.start()
@@ -707,6 +783,10 @@ final class LaunchControlUITests: XCTestCase {
             app.buttons["group.setup.close"].tap()
             app.terminate()
         }
+    }
+
+    @MainActor private func waitForValue(_ value: String, element: XCUIElement) -> Bool {
+        XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)], timeout: 10) == .completed
     }
 
     @MainActor private func launchControls(extraArguments: [String] = []) -> XCUIApplication {

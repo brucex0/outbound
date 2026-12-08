@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "today.group.minimize": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Minimize"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"最小化"}}}},
+    "today.group.restore": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Group run"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"群组跑步"}}}},
+    "today.group.restore_hint": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Shows the group run card"}},"zh-Hans":{"stringUnit":{"state":"translated","value":"显示群组跑步卡片"}}}},
     "run_together.setup_create_error": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Couldn’t start the group run. Try again."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"无法发起集体跑步，请重试。"}}}},
     "run_together.setup_intro": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Start a group run and invite friends by QR code or invite link. Participants can share their live location and see each other on the map, send private voice messages. You can message the whole group and give other runners permission to do the same."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "发起一次集体跑步，通过二维码或邀请链接邀请朋友加入。参与者可以共享实时位置，在地图上查看彼此的位置，并发送私密语音消息。你可以向全体成员发送消息，也可以授权其他跑友这样做。"}}}},
     "run_together.setup_title": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Run together"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "一起跑步"}}}},
