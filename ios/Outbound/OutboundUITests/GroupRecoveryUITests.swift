@@ -310,8 +310,10 @@ final class GroupRecoveryUITests: XCTestCase {
         use.tap()
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
         XCTAssertTrue(summary.label.contains("Group route: Group fixture route"))
-        join.tap()
-        XCTAssertTrue(summary.label.contains("My fixture route"))
+        tapStableElement(join, in: app)
+        let restored = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "My fixture route"), object: summary)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
         fixture.setRouteFailure(true)
         join.tap()
         let retry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Retry group route")).firstMatch
@@ -326,8 +328,10 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertTrue(summary.label.contains("My fixture route"))
         use.tap()
         XCTAssertTrue(summary.label.contains("Group route: Group fixture route"))
-        join.tap()
-        XCTAssertTrue(summary.label.contains("My fixture route"))
+        tapStableElement(join, in: app)
+        let restoredAfterRetry = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "My fixture route"), object: summary)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredAfterRetry], timeout: 5), .completed)
     }
 
     @MainActor

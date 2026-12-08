@@ -329,6 +329,7 @@ private struct ActivityLaunchRoutePill: View {
 /// This short route choice uses the same completion-safe popover as route details.
 /// It avoids the native menu / shake-responder conflict without changing global focus.
 struct ActivityLaunchRouteMenu<Label: View>: View {
+    @ScaledMetric(relativeTo: .body) private var symbolWidth = 24
     let title: String
     let value: String
     let items: [StableLaunchMenuItem]
@@ -348,44 +349,52 @@ struct ActivityLaunchRouteMenu<Label: View>: View {
         .accessibilityValue(value)
         .accessibilityIdentifier("activity.launch.route")
         .popover(isPresented: $showsMenu) {
-            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                ForEach(items, id: \.id) { item in
-                    Button {
-                        dismissal.dismiss {
-                            showsMenu = false
-                            onAction(item.id)
-                        }
-                    } label: {
-                        HStack(spacing: OutboundSpacing.standard) {
-                            if let symbol = item.symbol {
-                                Image(systemName: symbol)
-                                    .frame(width: 24)
-                                    .accessibilityHidden(true)
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title).font(.body)
-                                if let subtitle = item.subtitle {
-                                    Text(subtitle)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(.primary)
-                        .padding(OutboundSpacing.compact)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .outboundTapTarget()
-                    }
-                    .buttonStyle(.plain)
-                }
+            ViewThatFits(in: .vertical) {
+                choices.fixedSize(horizontal: false, vertical: true)
+                ScrollView { choices }
+                    .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(OutboundSpacing.compact)
             .frame(idealWidth: 280, maxWidth: 320)
             .background(ActivityLaunchRouteDismissalAnchor(dismissal: dismissal).frame(width: 0, height: 0))
             .presentationCompactAdaptation(.popover)
         }
+    }
+
+    private var choices: some View {
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            ForEach(items, id: \.id) { item in
+                Button {
+                    dismissal.dismiss {
+                        showsMenu = false
+                        onAction(item.id)
+                    }
+                } label: {
+                    HStack(spacing: OutboundSpacing.standard) {
+                        if let symbol = item.symbol {
+                            Image(systemName: symbol)
+                                .frame(width: symbolWidth)
+                                .accessibilityHidden(true)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title).font(.body)
+                            if let subtitle = item.subtitle {
+                                Text(subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(OutboundSpacing.compact)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .outboundTapTarget()
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(OutboundSpacing.compact)
     }
 }
 
