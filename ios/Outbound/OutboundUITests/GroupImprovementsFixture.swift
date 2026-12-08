@@ -10,6 +10,9 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private let lock = NSLock()
     private let viewer: String
     private var requests: [(String, [String: Any])] = []
+    private var holdsHomeResponses = false
+    private var homeHasUpcomingActivity = false
+    private var heldHomeResponses: [(NWConnection, Data)] = []
     private var approvalRequired = true
     private var joinPolicy = "open"
     private var reviewIDs = ["approve-request", "deny-request"]
@@ -44,7 +47,33 @@ final class GroupImprovementsFixture: @unchecked Sendable {
         return "http://127.0.0.1:\(port.rawValue)"
     }
 
-    func stop() { listener.cancel() }
+    func stop() {
+        releaseHomeResponses()
+        listener.cancel()
+    }
+
+    /// Hold a real refresh until the test has opened the native toolbar menu.
+    func holdHomeRefreshWithUpcomingActivity() {
+        lock.lock(); defer { lock.unlock() }
+        holdsHomeResponses = true
+        homeHasUpcomingActivity = true
+    }
+
+    var heldHomeResponseCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return heldHomeResponses.count
+    }
+
+    func releaseHomeResponses() {
+        lock.lock()
+        holdsHomeResponses = false
+        let responses = heldHomeResponses
+        heldHomeResponses = []
+        lock.unlock()
+        for (connection, response) in responses {
+            connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
 
     func bodies(_ path: String) -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
@@ -76,11 +105,15 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             self.lock.lock()
             self.requests.append(("\(method) \(target)", body))
             let (status, payload) = self.respond(method: method, path: path, target: target, body: body)
-            self.lock.unlock()
             let json = try! JSONSerialization.data(withJSONObject: payload)
             var response = Data("HTTP/1.1 \(status) \(status < 400 ? "OK" : "Rejected")\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n".utf8)
             response.append(json)
-            connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+            let holdsResponse = self.holdsHomeResponses && ["/social/home", "/social/together"].contains(path)
+            if holdsResponse { self.heldHomeResponses.append((connection, response)) }
+            self.lock.unlock()
+            if !holdsResponse {
+                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+            }
         }
     }
 
@@ -136,7 +169,7 @@ final class GroupImprovementsFixture: @unchecked Sendable {
         if path == "/routes/capabilities" { return (200, ["hybridEnabled": false, "mapFirstRouteFinderEnabled": false]) }
         if path == "/routes" || path == "/routes/mine" || path == "/routes/nearby" { return (200, ["routes": []]) }
         if path == "/social/home" || path == "/social/together" {
-            return (200, ["upcomingRuns": [], "pastEvents": [], "groups": [], "posts": [], "nextFeedCursor": NSNull()])
+            return (200, ["upcomingRuns": homeHasUpcomingActivity ? [event()] : [], "pastEvents": [], "groups": [], "posts": [], "nextFeedCursor": NSNull()])
         }
         if path == "/social/connections" {
             return (200, ["connections": [["id": "fixture-connection", "person": person("fixture-target", "Fixture Connection"), "status": "accepted", "direction": "outgoing"]], "nextCursor": NSNull()])

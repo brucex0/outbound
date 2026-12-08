@@ -26,6 +26,34 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Group settings"].waitForExistence(timeout: 10) || app.buttons["group.invite.members"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// The response is released only after the menu opens. A newly rendered
+    /// activity proves the real store refresh applied while its native rows stay.
+    @MainActor
+    func testSocialCreateMenuRemainsOpenDuringRefresh() throws {
+        let fixture = try GroupImprovementsFixture()
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        fixture.holdHomeRefreshWithUpcomingActivity()
+        app.buttons["Feed"].tap()
+        waitFor { fixture.heldHomeResponseCount > 0 }
+        app.buttons["Create or add"].tap()
+        let actions = ["Plan an activity", "Add connection", "Create Group", "Import a route"]
+        for action in actions {
+            XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 5), app.debugDescription)
+        }
+        attach(app, name: "Social Create menu before refresh")
+        fixture.releaseHomeResponses()
+        XCTAssertTrue(app.staticTexts["Weekly fixture activity"].firstMatch.waitForExistence(timeout: 10),
+                      "The refreshed upcoming activity must render behind the open menu")
+        for action in actions {
+            XCTAssertTrue(app.buttons[action].exists, "Create menu must remain open after refresh: \(action)")
+        }
+        attach(app, name: "Social Create menu retained after refresh")
+        app.buttons["Plan an activity"].tap()
+        XCTAssertTrue(app.navigationBars["Plan an activity"].waitForExistence(timeout: 10), app.debugDescription)
+        attach(app, name: "Social plan destination after retained menu")
+    }
+
     @MainActor
     func testOwnerSavesPoliciesAndReviewsAcceptedMemberInvitations() throws {
         let fixture = try GroupImprovementsFixture()

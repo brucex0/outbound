@@ -26,6 +26,7 @@ Read before changing iOS or Android UI. This is the entry point; [themes.md](the
 
 ## Simple selectors
 
+- For fixed iOS action menus that must remain open across observable-store updates, reuse `StableActionMenu` (`Core/Presentation/StableLaunchMenu.swift`), as in workout completion and Social Create/Add. Keep item IDs/value snapshots stable, cache custom template images, and retain the latest action dispatcher; its deferred dispatch allows SwiftUI destinations to present after the UIKit menu action turn. Scope high-frequency store observation below the toolbar when it only drives content or refresh work.
 - Short fixed choice lists default to contextual native menus or popovers. When a reliable control anchor is unavailable, use a compact native action/confirmation dialog or content-sized alert.
 - Let the choices determine popup size. Retain accessible touch targets, wrapping labels, and native scrolling for large text or longer translations; do not add blank filler, fixed tall detents, or a navigation shell for a trivial selector.
 - Reserve sheets and full pages for substantive browsable content, forms, maps, and multistep flows. Dismiss a selector before presenting its chosen destination; Cancel, Back, and outside dismissal leave the underlying selection unchanged.

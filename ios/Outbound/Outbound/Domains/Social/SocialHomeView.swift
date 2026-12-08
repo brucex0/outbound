@@ -21,14 +21,12 @@ struct SocialHomeView: View {
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @EnvironmentObject private var recognitionStore: RecognitionStore
     @EnvironmentObject private var socialRecognitionStore: SocialRecognitionStore
-    @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var pushNotifications: PushNotificationCoordinator
     @EnvironmentObject private var healthImportStore: HealthImportStore
     @State private var selectedCommentPost: TogetherPostDTO?
     @State private var selectedCheersPost: TogetherPostDTO?
     @State private var selectedFeatureTab: SocialFeatureTab = .feed
     @State private var visitedFeatureTabs: Set<SocialFeatureTab> = [.feed]
-    @State private var lastRefreshedActivityIDs: [String]?
     @State private var hasLoadedHomeModules = false
     @State private var hasInitializedFeatureTab = false
     @State private var hasInteractedWithFeatureTabs = false
@@ -78,8 +76,41 @@ struct SocialHomeView: View {
         return badges
     }
 
-    private var syncedActivityIDs: [String] {
-        activityStore.activities.compactMap(\.sync?.serverActivityId).sorted()
+    // Render the existing Group mark once. A new image on every body update
+    // would turn an unchanged menu into a different value snapshot.
+    @MainActor private static let createGroupMenuImage: UIImage? = {
+        let renderer = ImageRenderer(content: GroupMark()
+            .foregroundStyle(.black)
+            .frame(width: 18, height: 18))
+        renderer.scale = 3
+        return renderer.uiImage?.withRenderingMode(.alwaysTemplate)
+    }()
+
+    private var createMenuItems: [StableLaunchMenuItem] {
+        [
+            .init(id: "plan", title: String(localized: "social.create.plan", defaultValue: "Plan an activity"), symbol: "calendar.badge.plus"),
+            .init(id: "person", title: String(localized: "social.create.person", defaultValue: "Add connection"), symbol: "person.badge.plus"),
+            .init(id: "group", title: String(localized: "social.create.group", defaultValue: "Create Group"), image: Self.createGroupMenuImage),
+            .init(id: "route", title: String(localized: "social.create.route", defaultValue: "Import a route"), symbol: "square.and.arrow.down"),
+        ]
+    }
+
+    private func performCreateAction(_ action: String) {
+        // StableActionMenu dispatches after the UIKit action turn, before these
+        // state changes ask SwiftUI to present a sheet or destination.
+        switch action {
+        case "plan":
+            isCreateActivityEventPresented = true
+            trackUpcomingInteraction("plan")
+        case "person": openAddConnection(entrySource: "social_create_menu")
+        case "group":
+            selectFeatureTab(.groups, entrySource: "create_menu")
+            isGroupCreationPresented = true
+        case "route":
+            selectFeatureTab(.routes, entrySource: "create_menu")
+            routeImportRequestID += 1
+        default: break
+        }
     }
 
     var body: some View {
@@ -101,42 +132,13 @@ struct SocialHomeView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     GlobalConditionsButton()
 
-                    Menu {
-                        Button {
-                            isCreateActivityEventPresented = true
-                            trackUpcomingInteraction("plan")
-                        } label: {
-                            Label(String(localized: "social.create.plan", defaultValue: "Plan an activity"), systemImage: "calendar.badge.plus")
-                        }
-
-                        Button {
-                            openAddConnection(entrySource: "social_create_menu")
-                        } label: {
-                            Label(String(localized: "social.create.person", defaultValue: "Add connection"), systemImage: "person.badge.plus")
-                        }
-
-                        Button {
-                            selectFeatureTab(.groups, entrySource: "create_menu")
-                            isGroupCreationPresented = true
-                        } label: {
-                            Label {
-                                Text(String(localized: "social.create.group", defaultValue: "Create Group"))
-                            } icon: {
-                                GroupMark()
-                                    .frame(width: 18, height: 18)
-                            }
-                        }
-
-                        Button {
-                            selectFeatureTab(.routes, entrySource: "create_menu")
-                            routeImportRequestID += 1
-                        } label: {
-                            Label(String(localized: "social.create.route", defaultValue: "Import a route"), systemImage: "square.and.arrow.down")
-                        }
-                    } label: {
+                    StableActionMenu(
+                        accessibilityLabel: String(localized: "social.create.menu", defaultValue: "Create or add"),
+                        items: createMenuItems,
+                        onAction: performCreateAction
+                    ) {
                         Image(systemName: "plus.circle")
                     }
-                    .accessibilityLabel(String(localized: "social.create.menu", defaultValue: "Create or add"))
 
                     Button {
                         showsNotifications = true
@@ -216,13 +218,11 @@ struct SocialHomeView: View {
                     ]))
                 }
             }
-            .task(id: syncedActivityIDs) {
-                let ids: [String] = syncedActivityIDs
-                guard lastRefreshedActivityIDs != ids else { return }
-                let revision = socialStore.homeRefreshRevision
-                await socialStore.refresh()
-                guard !Task.isCancelled, socialStore.homeRefreshRevision > revision else { return }
-                lastRefreshedActivityIDs = ids
+            .background {
+                SocialActivityObservation(
+                    postIDs: socialStore.state.posts.map(\.id),
+                    sharedActivityIDs: socialStore.state.posts.filter(\.isCurrentUser).compactMap(\.activity?.id)
+                )
             }
             .navigationDestination(isPresented: $showsNotifications) {
                 SocialNotificationsView()
@@ -275,7 +275,6 @@ struct SocialHomeView: View {
                 toastMessage = nil
             }
             .task(id: socialStore.state.posts.map(\.id)) {
-                reconcileSharedActivityMilestones()
                 trackActivityFeedLoaded()
             }
             .sheet(item: $selectedCommentPost) { post in
@@ -1287,20 +1286,6 @@ struct SocialHomeView: View {
         _ = socialRecognitionStore.registerSupport(for: post.id)
     }
 
-    private func reconcileSharedActivityMilestones() {
-        let sharedActivityIDs = Set(
-            socialStore.state.posts
-                .filter(\.isCurrentUser)
-                .compactMap(\.activity?.id)
-        )
-        for activity in activityStore.activities where !activity.photos.isEmpty {
-            let serverID = activity.sync?.serverActivityId
-            if sharedActivityIDs.contains(serverID ?? activity.id.uuidString) {
-                _ = socialRecognitionStore.registerPhotoFinish(for: activity)
-            }
-        }
-    }
-
     private func locationSuffix(_ location: String?) -> String {
         location.map { " · \($0)" } ?? ""
     }
@@ -1439,6 +1424,49 @@ private struct ActivityEventMeetingPointView: View {
 private extension Double {
     var coordinateString: String {
         String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), self)
+    }
+}
+
+/// Activity changes invalidate this leaf, not Social's toolbar/menu owner.
+/// Refresh policy remains in TogetherStore; only relevant IDs start a refresh.
+private struct SocialActivityObservation: View {
+    let postIDs: [String]
+    let sharedActivityIDs: [String]
+    @EnvironmentObject private var activityStore: ActivityStore
+    @EnvironmentObject private var socialStore: TogetherStore
+    @EnvironmentObject private var socialRecognitionStore: SocialRecognitionStore
+    @State private var lastRefreshedActivityIDs: [String]?
+
+    private var syncedActivityIDs: [String] {
+        activityStore.activities.compactMap(\.sync?.serverActivityId).sorted()
+    }
+
+    private var sharedPhotoActivities: [SavedActivity] {
+        let ids = Set(sharedActivityIDs)
+        return activityStore.activities.filter {
+            !$0.photos.isEmpty && ids.contains($0.sync?.serverActivityId ?? $0.id.uuidString)
+        }
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .task(id: syncedActivityIDs) {
+                let ids = syncedActivityIDs
+                guard lastRefreshedActivityIDs != ids else { return }
+                let revision = socialStore.homeRefreshRevision
+                await socialStore.refresh()
+                guard !Task.isCancelled, socialStore.homeRefreshRevision > revision else { return }
+                lastRefreshedActivityIDs = ids
+            }
+            .task(id: postIDs) {
+                // Retain the original post-list trigger and read current local
+                // photos without subscribing the toolbar to ActivityStore.
+                for activity in sharedPhotoActivities {
+                    _ = socialRecognitionStore.registerPhotoFinish(for: activity)
+                }
+            }
     }
 }
 

@@ -1,5 +1,10 @@
 # Social
 
+## iOS Create/Add menu stability
+
+- Social reuses `StableActionMenu` for its existing four Create/Add actions, localized labels, SF Symbols/custom Group mark, native anchor, and analytics. Unchanged item snapshots retain the native menu while callbacks stay current; destination changes run after the UIKit action turn.
+- Local synced-activity IDs and shared-photo milestone reconciliation live in a separate observation leaf below the toolbar. Synced-ID changes retain the existing Social refresh/retry policy; Photo Finish retains its post-list trigger and reads current local photos. Photo previews keep their own live activity observation.
+
 ## Activity photo order
 
 - The accepted activity `clientData.photoOrder` snapshot stores ordered client photo UUIDs before media uploads. Activity reads, feed previews, group results and the full carousel apply this order; media upload completion never writes the order. Older records without it fall back to capture time and client photo UUID for deterministic ties. No schema change or image reencoding is needed.

@@ -6,6 +6,8 @@ struct StableLaunchMenuItem: Equatable {
     let id: String
     let title: String
     var symbol: String? = nil
+    // Reuse one cached template image so identical snapshots retain menu identity.
+    var image: UIImage? = nil
     var selected: Bool? = nil
     var children: [StableLaunchMenuItem] = []
     var singleSelection = false
@@ -149,7 +151,7 @@ struct StableLaunchMenu: UIViewRepresentable {
         }
 
         func element(_ item: StableLaunchMenuItem) -> UIMenuElement {
-            let image = item.symbol.flatMap { UIImage(systemName: $0) }
+            let image = item.image ?? item.symbol.flatMap { UIImage(systemName: $0) }
             if !item.children.isEmpty {
                 if returnsToParentAfterSelection {
                     let title = String.localizedStringWithFormat(String(localized: "record.setup.menu.disclosure", defaultValue: "%@ ›"), item.title)
