@@ -3234,6 +3234,26 @@ struct LiveGroupLocationUpdateRequest: Encodable {
     let elapsedSeconds: Int
     let distanceM: Double
     let paceSecondsPerKM: Double?
+
+    private enum CodingKeys: String, CodingKey {
+        case sharingStartedAt, recordedAt, latitude, longitude, altitudeM, accuracyM
+        case elapsedSeconds, distanceM, paceSecondsPerKM
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        // joinedAt is an exact server-side consent generation. The API client's
+        // default Date strategy drops milliseconds and invalidates that generation.
+        try container.encodeIfPresent(sharingStartedAt.map(LiveLocationTimestamp.string(from:)), forKey: .sharingStartedAt)
+        try container.encode(LiveLocationTimestamp.string(from: recordedAt), forKey: .recordedAt)
+        try container.encode(latitude, forKey: .latitude)
+        try container.encode(longitude, forKey: .longitude)
+        try container.encodeIfPresent(altitudeM, forKey: .altitudeM)
+        try container.encodeIfPresent(accuracyM, forKey: .accuracyM)
+        try container.encode(elapsedSeconds, forKey: .elapsedSeconds)
+        try container.encode(distanceM, forKey: .distanceM)
+        try container.encodeIfPresent(paceSecondsPerKM, forKey: .paceSecondsPerKM)
+    }
 }
 
 struct LiveGroupSessionResponse: Decodable {

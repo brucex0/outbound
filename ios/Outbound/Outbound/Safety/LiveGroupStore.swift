@@ -452,6 +452,7 @@ final class LiveGroupStore: ObservableObject {
         guard lastCheckpointAt.map({ snapshot.recordedAt.timeIntervalSince($0) >= 5 }) ?? true else { return startsStream }
         lastCheckpointAt = snapshot.recordedAt
         let sharingStartedAt = participants.first(where: { $0.isCurrentUser })?.joinedAt
+        let revision = sharingRevision
         isUpdating = true
         updateTask?.cancel()
         updateTask = Task { [api] in
@@ -471,20 +472,26 @@ final class LiveGroupStore: ObservableObject {
                     )
                 )
                 await MainActor.run {
-                    guard activeSession?.id == session.id, isSharing,
+                    guard !Task.isCancelled, revision == sharingRevision,
+                          activeSession?.id == session.id, isSharing,
                           participants.first(where: { $0.isCurrentUser })?.joinedAt == sharingStartedAt else { return }
                     apply(response)
                     isUpdating = false
                     lastErrorMessage = nil
                 }
             } catch is CancellationError {
-                // Finishing/leaving cancels an in-flight recovery checkpoint.
+                // Superseding a checkpoint or finishing/leaving cancels it normally.
                 return
             } catch {
-                ActivityDiagnosticLog.error(.sync, "Group location checkpoint failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                // URLSession cancellation is URLError.cancelled, not CancellationError.
+                guard !Task.isCancelled, (error as? URLError)?.code != .cancelled else { return }
                 await MainActor.run {
+                    guard !Task.isCancelled, revision == sharingRevision,
+                          activeSession?.id == session.id, isSharing,
+                          participants.first(where: { $0.isCurrentUser })?.joinedAt == sharingStartedAt else { return }
+                    ActivityDiagnosticLog.error(.sync, "Group location checkpoint failed error=\(ActivityDiagnosticLog.errorCategory(error))")
                     isUpdating = false
-                    lastErrorMessage = "Group signal is stale."
+                    lastErrorMessage = String(localized: "run_together.signal_stale", defaultValue: "Group signal is stale.")
                 }
             }
         }
@@ -685,7 +692,8 @@ final class LiveGroupStore: ObservableObject {
             isCurrentUser: old.isCurrentUser,
             accuracyMeters: (payload["accuracyM"] as? NSNumber)?.doubleValue
         )
-        lastErrorMessage = nil
+        // Receiving another runner's pin does not establish that our outbound
+        // recovery checkpoint succeeded. Only its success clears that failure.
     }
 
     private func stopLocalState(markEnded: Bool) {
