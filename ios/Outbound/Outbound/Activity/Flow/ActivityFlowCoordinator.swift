@@ -680,7 +680,11 @@ final class ActivityFlowCoordinator: ObservableObject {
 #endif
         observe(guide)
         observe(liveVoiceMessages)
-        observe(GroupCoachStore.shared)
+        // Location snapshots belong to the coach map/sheet. Only the navigation
+        // request changes workout presentation outside those observed subtrees.
+        GroupCoachStore.shared.$requestedEventID.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &observations)
         observe(launchCoordinator)
         observe(workoutPresence)
         observe(sessionController)

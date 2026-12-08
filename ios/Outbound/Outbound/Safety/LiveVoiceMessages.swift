@@ -417,18 +417,12 @@ struct LiveVoiceControls: View {
             }
             HStack(alignment: .center, spacing: OutboundSpacing.compact) {
                 if showsContent, !store.rooms.isEmpty {
-                    Menu {
-                        ForEach(Array(store.rooms.values).sorted(by: { $0.kind < $1.kind }), id: \.id) { room in
-                            if !room.participants.isEmpty {
-                                ForEach(room.participants) { person in Button(person.displayName) { store.choose(person, room: room) } }
-                                if room.canBroadcast { Button(String(localized: "voice.audience_all")) { store.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true) } }
-                                if room.kind == "group", room.isHost {
-                                    Menu(String(localized: "voice.leaders")) { ForEach(room.participants) { person in Button(person.displayName + (person.isLeader == true ? " ✓" : "")) { Task { await store.setLeader(person) } } } }
-                                }
-                            }
+                    LiveVoiceRosterMenu(rooms: store.rooms.values.filter { !$0.participants.isEmpty }, busy: store.busy,
+                        select: { person, room in store.choose(person, room: room) },
+                        broadcast: { room in store.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true) },
+                        setLeader: { person in Task { await store.setLeader(person) } }) {
+                            Image(systemName: "person.2.wave.2").outboundTapTarget()
                         }
-                    } label: { Image(systemName: "person.2.wave.2").outboundTapTarget() }.disabled(store.busy)
-                    .accessibilityLabel(String(localized: "voice.choose_runner"))
                 }
                 if showsContent, let target = store.outgoing ?? (store.current == nil ? (store.pinnedTarget ?? store.defaultTarget) : nil), !target.usesParticipantPopover {
                     InlineVoiceComposer(store: store, target: target, canRecord: voiceEnabled && !store.unavailableRooms.contains(target.roomID), close: store.clearOutgoing)

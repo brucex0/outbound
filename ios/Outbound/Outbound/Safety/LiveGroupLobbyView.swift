@@ -38,7 +38,9 @@ struct LiveGroupLobbyView: View {
                 Text(String(localized: "run_together.ready", defaultValue: "You’re ready. Close this and tap Start whenever you want to run."))
                     .outboundTextStyle(.supporting)
                     .foregroundStyle(.secondary)
-                LiveGroupParticipantRoster(participants: store.participants)
+                LiveGroupParticipantContent(state: store.participantState) { participants in
+                    LiveGroupParticipantRoster(participants: participants)
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack { managementActions }
                     VStack(alignment: .leading) { managementActions }

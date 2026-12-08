@@ -1,3 +1,4 @@
+import Combine
 import MapKit
 import OSLog
 import SwiftUI
@@ -31,7 +32,7 @@ struct LiveMapView: View {
     let isFinishEnabled: Bool
     var reservesAssistantSpace = false
 
-    @StateObject private var coach = GroupCoachStore.shared
+    private let coach = GroupCoachStore.shared
     @State private var isCoachMode = false
     @State private var hasFittedCoachGroup = false
     @State private var coachSelection: String?
@@ -52,11 +53,9 @@ struct LiveMapView: View {
     @State private var isGroupManagementExpanded = false
     @State private var hasTrackedRouteDisplay = false
     @State private var hasTrackedActivityAvatarDisplay = false
-    @State private var locationClock = Date()
     @State private var cachedPlannedRouteCoordinates: [CLLocationCoordinate2D] = []
 
     var body: some View {
-        let _ = locationClock // Re-evaluate stale pins even when GPS/network delivery stops.
         GeometryReader { geometry in
             ZStack {
                 // Keep the native map and its camera alive across page changes. The pager
@@ -114,13 +113,13 @@ struct LiveMapView: View {
                 if voiceMessages.busy { activePage = .map }
                 else { toggleCoachMode() }
             }
-            .onChange(of: coach.requestedEventID) { _, eventID in
+            .onReceive(coach.$requestedEventID.removeDuplicates().receive(on: RunLoop.main)) { eventID in
                 if eventID == intent?.activityEvent?.id, !isCoachMode { toggleCoachMode() }
             }
-            .onChange(of: coach.snapshot?.serverTime) { _, _ in
+            .onReceive(coach.$snapshot.receive(on: RunLoop.main)) { snapshot in
                 if isCoachMode, !hasFittedCoachGroup,
-                   coach.snapshot?.activityEventId == intent?.activityEvent?.id,
-                   coach.snapshot?.participants.contains(where: { $0.mapParticipant.coordinate != nil }) == true { fitCoachGroup() }
+                   snapshot?.activityEventId == intent?.activityEvent?.id,
+                   snapshot?.participants.contains(where: { $0.mapParticipant.coordinate != nil }) == true { fitCoachGroup() }
             }
             .overlay(alignment: .center) {
                 if let participantToast {
@@ -129,12 +128,6 @@ struct LiveMapView: View {
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(.regularMaterial, in: Capsule())
                         .allowsHitTesting(false)
-                }
-            }
-            .task(id: liveGroupStore.activeSession?.id) {
-                while !Task.isCancelled, liveGroupStore.activeSession != nil {
-                    locationClock = Date()
-                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 }
             }
             .task(id: participantToast) {
@@ -226,65 +219,78 @@ struct LiveMapView: View {
 
     private var mapSurface: some View {
         ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: isCoachMode ? (coachMapBottomInset ?? GroupCoachSheet.collapsedHeight(for: dynamicTypeSize)) : bottomOverlayHeight + 8)) {
-            LiveSessionMapCanvas(
-                position: isIndoorSession ? $indoorMapPosition : $mapPosition,
-                isFollowingLocation: $isFollowingUser,
-                location: currentMapLocation,
-                routeSegments: trailCoordinateSegments,
-                activityType: activityType,
-                tint: theme.accentColor,
-                isMoving: recorder.state == .active,
-                reduceMotion: reduceMotion,
-                followsLocation: !isIndoorSession && isFollowingUser && !(recorder.state == .idle && !plannedRouteCoordinates.isEmpty),
-                directionCoordinates: plannedRouteCoordinates,
-                directionColor: selectedRouteColor,
-                participants: isCoachMode ? (coach.snapshot?.activityEventId == intent?.activityEvent?.id ? coach.snapshot?.participants.map(\.mapParticipant).filter { $0.coordinate != nil } ?? [] : []) : liveGroupStore.visibleParticipants,
-                focusedParticipantID: focusedParticipantID,
-                onSelectParticipant: { participant in
-                    if isCoachMode, let person = coach.snapshot?.participants.first(where: { $0.userId == participant.userId }) { selectCoachParticipant(person) }
-                    else { focusedParticipantID = participant.id; isFollowingUser = false }
-                },
-                onParticipantFocusInterrupted: { focusedParticipantID = nil }
-            ) {
-                if plannedRouteCoordinates.count > 1 {
-                    MapPolyline(coordinates: plannedRouteCoordinates)
-                        .stroke(.white.opacity(0.9), style: selectedRouteHaloStyle)
-                    MapPolyline(coordinates: plannedRouteCoordinates)
-                        .stroke(selectedRouteColor, style: selectedRouteStyle)
-                }
-                if let routeStartCoordinate {
-                    Annotation(
-                        routeEndpointsOverlap
-                            ? String(localized: "route.guidance.map.start_finish", defaultValue: "Route start and finish")
-                            : String(localized: "route.guidance.map.start", defaultValue: "Route start"),
-                        coordinate: routeStartCoordinate
-                    ) {
-                        RouteEndpointPin(
-                            systemImage: routeEndpointsOverlap ? "flag.checkered" : "flag.fill",
-                            color: routeEndpointsOverlap ? .orange : .green
-                        )
-                    }
-                }
-                if !routeEndpointsOverlap, let routeFinishCoordinate {
-                    Annotation(
-                        String(localized: "route.guidance.map.finish", defaultValue: "Route finish"),
-                        coordinate: routeFinishCoordinate
-                    ) {
-                        RouteEndpointPin(systemImage: "flag.checkered", color: .orange)
-                    }
-                }
-                if plannedRouteCoordinates.isEmpty, let startCoordinate {
-                    Annotation("Trail Start", coordinate: startCoordinate) {
-                        Circle()
-                            .fill(.green)
-                            .frame(width: 14, height: 14)
-                            .overlay { Circle().stroke(.white, lineWidth: 3) }
-                            .shadow(radius: 4)
+            LiveGroupParticipantContent(state: liveGroupStore.participantState) { participants in
+                GroupCoachLocationContent(store: coach) { coach in
+                    let mapParticipants = isCoachMode
+                        ? (coach.snapshot?.activityEventId == intent?.activityEvent?.id ? coach.snapshot?.participants.map(\.mapParticipant).filter { $0.coordinate != nil } ?? [] : [])
+                        : participants
+                    TimelineView(.animation(minimumInterval: 1, paused: !mapParticipants.contains { !$0.isCurrentUser && $0.coordinate != nil })) { _ in
+                        mapCanvas(participants: mapParticipants.filter { isCoachMode || $0.isVisibleOnMap })
                     }
                 }
             }
         }
         .ignoresSafeArea()
+    }
+
+    private func mapCanvas(participants: [LiveGroupParticipant]) -> some View {
+        LiveSessionMapCanvas(
+            position: isIndoorSession ? $indoorMapPosition : $mapPosition,
+            isFollowingLocation: $isFollowingUser,
+            location: currentMapLocation,
+            routeSegments: trailCoordinateSegments,
+            activityType: activityType,
+            tint: theme.accentColor,
+            isMoving: recorder.state == .active,
+            reduceMotion: reduceMotion,
+            followsLocation: !isIndoorSession && isFollowingUser && !(recorder.state == .idle && !plannedRouteCoordinates.isEmpty),
+            directionCoordinates: plannedRouteCoordinates,
+            directionColor: selectedRouteColor,
+            participants: participants,
+            focusedParticipantID: focusedParticipantID,
+            onSelectParticipant: { participant in
+                if isCoachMode, let person = coach.snapshot?.participants.first(where: { $0.userId == participant.userId }) { selectCoachParticipant(person) }
+                else { focusedParticipantID = participant.id; isFollowingUser = false }
+            },
+            onParticipantFocusInterrupted: { focusedParticipantID = nil }
+        ) {
+            if plannedRouteCoordinates.count > 1 {
+                MapPolyline(coordinates: plannedRouteCoordinates)
+                    .stroke(.white.opacity(0.9), style: selectedRouteHaloStyle)
+                MapPolyline(coordinates: plannedRouteCoordinates)
+                    .stroke(selectedRouteColor, style: selectedRouteStyle)
+            }
+            if let routeStartCoordinate {
+                Annotation(
+                    routeEndpointsOverlap
+                        ? String(localized: "route.guidance.map.start_finish", defaultValue: "Route start and finish")
+                        : String(localized: "route.guidance.map.start", defaultValue: "Route start"),
+                    coordinate: routeStartCoordinate
+                ) {
+                    RouteEndpointPin(
+                        systemImage: routeEndpointsOverlap ? "flag.checkered" : "flag.fill",
+                        color: routeEndpointsOverlap ? .orange : .green
+                    )
+                }
+            }
+            if !routeEndpointsOverlap, let routeFinishCoordinate {
+                Annotation(
+                    String(localized: "route.guidance.map.finish", defaultValue: "Route finish"),
+                    coordinate: routeFinishCoordinate
+                ) {
+                    RouteEndpointPin(systemImage: "flag.checkered", color: .orange)
+                }
+            }
+            if plannedRouteCoordinates.isEmpty, let startCoordinate {
+                Annotation("Trail Start", coordinate: startCoordinate) {
+                    Circle()
+                        .fill(.green)
+                        .frame(width: 14, height: 14)
+                        .overlay { Circle().stroke(.white, lineWidth: 3) }
+                        .shadow(radius: 4)
+                }
+            }
+        }
     }
 
     private var matchingLiveParticipants: [LiveGroupParticipant] {
@@ -374,39 +380,45 @@ struct LiveMapView: View {
                 .padding(.horizontal, 16)
                 .padding(.trailing, reservesAssistantSpace ? AssistantLauncherButton.diameter + 8 : 0)
             } else if liveGroupStore.isSharing {
-                LiveGroupManagementPanel(
-                    title: liveGroupStore.displayTitle,
-                    statusSummary: liveGroupStore.statusSummary,
-                    participants: liveGroupStore.participants,
-                    isExpanded: $isGroupManagementExpanded,
-                    isCreator: liveGroupStore.activeSession?.isCreatedByCurrentUser == true,
-                    onInvite: {
-                        Task {
-                            guard let presentation = liveGroupStore.invitePresentation(intent: intent) else { return }
-                            await SystemSharePresenter.present(activityItems: presentation.activityItems)
+                LiveGroupParticipantContent(state: liveGroupStore.participantState) { participants in
+                    LiveGroupManagementPanel(
+                        title: liveGroupStore.displayTitle,
+                        statusSummary: liveGroupStore.statusSummary,
+                        participants: participants,
+                        isExpanded: $isGroupManagementExpanded,
+                        isCreator: liveGroupStore.activeSession?.isCreatedByCurrentUser == true,
+                        onInvite: {
+                            Task {
+                                guard let presentation = liveGroupStore.invitePresentation(intent: intent) else { return }
+                                await SystemSharePresenter.present(activityItems: presentation.activityItems)
+                            }
+                        },
+                        onStop: {
+                            liveGroupStore.leave()
                         }
-                    },
-                    onStop: {
-                        liveGroupStore.leave()
-                    }
-                )
-                .padding(.horizontal, 16)
-                .padding(.trailing, reservesAssistantSpace ? AssistantLauncherButton.diameter + 8 : 0)
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.trailing, reservesAssistantSpace ? AssistantLauncherButton.diameter + 8 : 0)
+                }
             }
 
             if !participantPills.isEmpty || !voiceMessages.rooms.isEmpty {
                 HStack(spacing: OutboundSpacing.compact) {
                     if !voiceMessages.rooms.isEmpty { participantVoiceActions }
-                    if !participantPills.isEmpty { LiveGroupRunnerStrip(
-                    participants: participantPills,
-                    displayedAt: locationClock,
-                    focusedParticipantID: focusedParticipantID,
-                    speakingParticipantID: selectedVoiceParticipant?.id == voiceMessages.speaking?.senderID ? nil : voiceMessages.speaking?.senderID,
-                    isTouched: $isParticipantStripTouched,
-                    onSelect: { participant in
-                        selectParticipant(participant, source: "participant_pill")
+                    LiveGroupParticipantContent(state: liveGroupStore.participantState) { _ in
+                        TimelineView(.animation(minimumInterval: 1, paused: participantPills.isEmpty)) { clock in
+                            if !participantPills.isEmpty {
+                                LiveGroupRunnerStrip(
+                                    participants: participantPills,
+                                    displayedAt: clock.date,
+                                    focusedParticipantID: focusedParticipantID,
+                                    speakingParticipantID: selectedVoiceParticipant?.id == voiceMessages.speaking?.senderID ? nil : voiceMessages.speaking?.senderID,
+                                    isTouched: $isParticipantStripTouched,
+                                    onSelect: { participant in selectParticipant(participant, source: "participant_pill") }
+                                )
+                            }
+                        }
                     }
-                    ) }
                     if let room = voiceMessages.rooms["group"], let replyID = room.replyTargetId,
                        let person = room.participants.first(where: { $0.id == replyID }) {
                         Button(String(localized: "coach.reply")) {
@@ -446,30 +458,15 @@ struct LiveMapView: View {
     }
 
     private var participantVoiceActions: some View {
-        Menu {
-                ForEach(Array(voiceMessages.rooms.values).sorted(by: { $0.kind < $1.kind }), id: \.id) { room in
-                    ForEach(room.participants) { person in
-                        Button(person.displayName) {
-                            selectParticipant(.init(id: person.id, displayName: person.displayName, avatarURL: person.avatarUrl?.absoluteString, liveParticipant: matchingLiveParticipants.first { $0.userId == person.id }), source: "voice_roster")
-                        }
-                    }
-                    if room.canBroadcast {
-                        Button(String(localized: "voice.audience_all")) {
-                            selectedVoiceParticipant = nil
-                            voiceMessages.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true)
-                        }
-                    }
-                    if room.kind == "group", room.isHost {
-                        Menu(String(localized: "voice.leaders")) {
-                            ForEach(room.participants) { person in
-                                Button(person.displayName + (person.isLeader == true ? " ✓" : "")) { Task { await voiceMessages.setLeader(person) } }
-                            }
-                        }
-                    }
-                }
-            } label: { Image(systemName: "person.2.wave.2").outboundTapTarget().background(.regularMaterial, in: Capsule()) }
-            .disabled(voiceMessages.busy)
-            .accessibilityLabel(String(localized: "voice.choose_runner"))
+        LiveVoiceRosterMenu(rooms: Array(voiceMessages.rooms.values), busy: voiceMessages.busy,
+            select: { person, _ in
+                selectParticipant(.init(id: person.id, displayName: person.displayName, avatarURL: person.avatarUrl?.absoluteString, liveParticipant: matchingLiveParticipants.first { $0.userId == person.id }), source: "voice_roster")
+            }, broadcast: { room in
+                selectedVoiceParticipant = nil
+                voiceMessages.choose(.init(id: "", displayName: "", isLeader: nil, avatarUrl: nil), room: room, broadcast: true)
+            }, setLeader: { person in Task { await voiceMessages.setLeader(person) } }) {
+                Image(systemName: "person.2.wave.2").outboundTapTarget().background(.regularMaterial, in: Capsule())
+            }
     }
 
     private func closeParticipantCard() {
@@ -490,10 +487,12 @@ struct LiveMapView: View {
                     Button(action: closeParticipantCard) { Image(systemName: "xmark").outboundTapTarget() }
                         .accessibilityLabel(String(localized: "voice.cancel"))
                 }
-                TimelineView(.periodic(from: .now, by: 1)) { clock in
-                    let live = matchingLiveParticipants.first { $0.userId == participant.id }
-                    Text(LiveGroupLocationText.status(live, displayedAt: clock.date))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                LiveGroupParticipantContent(state: liveGroupStore.participantState) { _ in
+                    TimelineView(.periodic(from: .now, by: 1)) { clock in
+                        let live = matchingLiveParticipants.first { $0.userId == participant.id }
+                        Text(LiveGroupLocationText.status(live, displayedAt: clock.date))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if participant.id != AuthStore.currentUserId {
                     HStack(spacing: OutboundSpacing.compact) {
@@ -1163,8 +1162,12 @@ struct LiveGroupParticipantPin: View {
     let participant: LiveGroupParticipant
     let displayedAt: Date
 
+    private var isFresh: Bool {
+        participant.status == "active" && participant.lastLocationAt.map { displayedAt.timeIntervalSince($0) <= 15 } == true
+    }
+
     private var participantAccessibilityLabel: String {
-        if participant.isFresh {
+        if isFresh {
             return String(localized: "\(participant.displayName), live")
         }
         return String(localized: "\(participant.displayName), last seen")
@@ -1175,7 +1178,7 @@ struct LiveGroupParticipantPin: View {
             .font(.caption.weight(.black))
             .foregroundStyle(.white)
             .frame(width: 34, height: 34)
-            .background(pinColor.opacity(participant.isFresh ? 1 : 0.52), in: Circle())
+            .background(pinColor.opacity(isFresh ? 1 : 0.52), in: Circle())
             .overlay {
                 Circle()
                     .stroke(.white, lineWidth: 3)

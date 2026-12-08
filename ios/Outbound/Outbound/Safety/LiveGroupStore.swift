@@ -133,6 +133,12 @@ struct LiveGroupStartPresentation: Identifiable, Hashable {
     }
 }
 
+/// Telemetry is observed only by participant surfaces, independently of room metadata.
+@MainActor
+final class LiveGroupParticipantState: ObservableObject {
+    @Published fileprivate(set) var participants: [LiveGroupParticipant] = []
+}
+
 @MainActor
 final class LiveGroupStore: ObservableObject {
     @Published var pendingInvitation: LiveGroupInvitation?
@@ -143,13 +149,31 @@ final class LiveGroupStore: ObservableObject {
     @Published private(set) var roomClosed = false
     @Published private(set) var hasRoomMembership = false
     @Published private(set) var activeSession: LiveGroupSession?
-    @Published private(set) var participants: [LiveGroupParticipant] = []
+    let participantState = LiveGroupParticipantState()
+    private(set) var participants: [LiveGroupParticipant] {
+        get { participantState.participants }
+        set { reconcileParticipants(newValue) }
+    }
+    func reconcileParticipants(_ updated: [LiveGroupParticipant]) {
+        guard participants != updated else { return }
+        // Room sharing/count/roster identity still refresh all existing consumers.
+        // Coordinates, age, pace, distance and accuracy update participant UI only.
+        if !Self.hasSameMembership(participants, updated) { objectWillChange.send() }
+        participantState.participants = updated
+    }
+    private static func hasSameMembership(_ lhs: [LiveGroupParticipant], _ rhs: [LiveGroupParticipant]) -> Bool {
+        lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { old, new in
+            old.id == new.id && old.userId == new.userId && old.displayName == new.displayName
+                && old.status == new.status && old.joinedAt == new.joinedAt
+                && old.leftAt == new.leftAt && old.isCurrentUser == new.isCurrentUser
+        }
+    }
     @Published private(set) var lastErrorMessage: String?
     @Published private(set) var isRestoringRoom = false
     @Published private(set) var invitationLookupFailed = false
     @Published private(set) var isCreating = false
     @Published private(set) var isJoining = false
-    @Published private(set) var isUpdating = false
+    private(set) var isUpdating = false
 
     private let api: APIClient
     private let defaults: UserDefaults
@@ -651,7 +675,7 @@ final class LiveGroupStore: ObservableObject {
                           participants.first(where: { $0.isCurrentUser })?.joinedAt == sharingStartedAt else { return }
                     apply(response)
                     isUpdating = false
-                    lastErrorMessage = nil
+                    if lastErrorMessage != nil { lastErrorMessage = nil }
                 }
             } catch is CancellationError {
                 // Superseding a checkpoint or finishing/leaving cancels it normally.
@@ -665,7 +689,8 @@ final class LiveGroupStore: ObservableObject {
                           participants.first(where: { $0.isCurrentUser })?.joinedAt == sharingStartedAt else { return }
                     ActivityDiagnosticLog.error(.sync, "Group location checkpoint failed error=\(ActivityDiagnosticLog.errorCategory(error))")
                     isUpdating = false
-                    lastErrorMessage = String(localized: "run_together.signal_stale", defaultValue: "Group signal is stale.")
+                    let message = String(localized: "run_together.signal_stale", defaultValue: "Group signal is stale.")
+                    if lastErrorMessage != message { lastErrorMessage = message }
                 }
             }
         }
@@ -989,12 +1014,12 @@ final class LiveGroupStore: ObservableObject {
 
     private func apply(_ response: LiveGroupSessionResponse) {
         if currentEvent?.id != response.activityEventId {
-            currentEvent = nil
-            currentInvitationURL = nil
-            roomClosed = false
-            hasRoomMembership = false
+            if currentEvent != nil { currentEvent = nil }
+            if currentInvitationURL != nil { currentInvitationURL = nil }
+            if roomClosed { roomClosed = false }
+            if hasRoomMembership { hasRoomMembership = false }
         }
-        activeSession = LiveGroupSession(
+        let nextSession = LiveGroupSession(
             id: response.id,
             activityEventId: response.activityEventId,
             creatorUserId: response.creatorUserId,
@@ -1009,6 +1034,7 @@ final class LiveGroupStore: ObservableObject {
             canClose: response.capabilities.canClose,
             directInvite: response.capabilities.directInvite
         )
+        if activeSession != nextSession { activeSession = nextSession }
         participants = response.participants
             .map { incoming in
                 let next = Self.participant(incoming, currentUserID: response.currentUserId)

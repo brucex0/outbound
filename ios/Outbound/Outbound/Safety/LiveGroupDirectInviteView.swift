@@ -61,7 +61,9 @@ struct LiveGroupDirectInviteView: View {
                 if let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
                     GroupActivityPresenceView(eventID: eventID, title: String(localized: "run_together.setup_participants", defaultValue: "Participants"), onEventLoaded: store.refreshEventMetadata)
                 } else {
-                    LiveGroupParticipantRoster(participants: store.participants)
+                    LiveGroupParticipantContent(state: store.participantState) { participants in
+                        LiveGroupParticipantRoster(participants: participants)
+                    }
                 }
                 if store.isDirectInviteEvent {
                     locationCheckbox
