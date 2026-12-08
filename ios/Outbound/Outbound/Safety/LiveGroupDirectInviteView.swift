@@ -15,7 +15,10 @@ struct LiveGroupDirectInviteView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var hasActiveRun: Bool { store.hasOpenRoom }
-    private var isBusy: Bool { isPreparing || store.isCreating || store.isJoining }
+    private var canPrepareInvitation: Bool {
+        hasActiveRun && store.currentInvitationURL == nil && store.currentEvent?.capabilities?.canInvite == true
+    }
+    private var isBusy: Bool { isPreparing || store.isCreating || store.isJoining || store.isRestoringRoom }
 
     // Generic sport titles duplicate the sheet title; named events remain useful.
     private var eventTitle: String? {
@@ -34,7 +37,9 @@ struct LiveGroupDirectInviteView: View {
                 if let event = store.currentEvent, LiveGroupCoachEntry.canOpen(event.activityEvent) {
                     LiveGroupCoachEntry(event: event.activityEvent, entrySource: "run_together")
                 }
-                LiveGroupInviteContent(store: store, intent: intent, showsShareButton: false)
+                if !canPrepareInvitation {
+                    LiveGroupInviteContent(store: store, intent: intent, showsShareButton: false)
+                }
                 Text(store.isSharing
                     ? String(localized: "run_together.ready", defaultValue: "You’re ready. Close this and tap Start whenever you want to run.")
                     : String(localized: "run_together.setup_ready_private", defaultValue: "Location sharing is off. Close and tap Start to record your run."))
@@ -69,6 +74,9 @@ struct LiveGroupDirectInviteView: View {
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                     .frame(minHeight: 44)
                 }
+            } else if store.isRestoringRoom {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
             } else if stoppedHere {
                 Text(String(localized: "run_together.setup_closed", defaultValue: "This group run is closed. You can close this page and continue your activity."))
                     .outboundTextStyle(.supporting)
@@ -110,6 +118,13 @@ struct LiveGroupDirectInviteView: View {
             }
             ToolbarItemGroup(placement: .confirmationAction) {
                 if hasActiveRun {
+                    if canPrepareInvitation {
+                        Button(String(localized: "common.invite", defaultValue: "Invite")) {
+                            Task { await store.prepareRoomInvitation() }
+                        }
+                        .disabled(isBusy)
+                        .accessibilityIdentifier("group.setup.prepare_invite")
+                    }
                     LiveGroupInviteAction(store: store, intent: intent)
                     if store.isDirectInviteEvent && store.canManageRoom {
                         LiveGroupEndRunButton(store: store, compact: true) {

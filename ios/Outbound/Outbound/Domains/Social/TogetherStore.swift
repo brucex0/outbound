@@ -1096,7 +1096,8 @@ final class TogetherStore: ObservableObject {
     }
 
     private static var uiTestFixture: TogetherResponseDTO {
-        let todayJoinTest = ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupJoinUITest")
+        let restoreRoomTest = ProcessInfo.processInfo.arguments.contains("-OutboundOpenRoomRestoreUITest")
+        let todayJoinTest = restoreRoomTest || ProcessInfo.processInfo.arguments.contains("-OutboundTodayGroupJoinUITest")
         let group = TogetherGroupDTO(
             id: "ui-test-group",
             name: "Golden Gate Community",
@@ -1108,9 +1109,12 @@ final class TogetherStore: ObservableObject {
         return TogetherResponseDTO(
             upcomingRuns: [
                 ActivityEventDTO(
+                    kind: restoreRoomTest ? "adhoc" : nil,
+                    capabilities: restoreRoomTest ? .init(canInvite: true, canClose: true, mapJoin: true, directInvite: true) : nil,
                     id: todayJoinTest ? "ui-recovery-event" : "ui-test-saturday-5k",
                     title: todayJoinTest ? "Recovery group run" : "Saturday waterfront 5K",
                     startsAt: Date().addingTimeInterval(todayJoinTest ? -60 : 86_400),
+                    endsAt: restoreRoomTest ? Date().addingTimeInterval(3_600) : nil,
                     locationName: "Crissy Field",
                     paceNote: "Conversational pace",
                     group: ProcessInfo.processInfo.arguments.contains("-OutboundTodayUnlinkedCardUITest") ? nil : group,

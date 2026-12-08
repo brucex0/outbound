@@ -10,6 +10,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private let lock = NSLock()
     private let includesRoute: Bool
     private let adhocLobby: Bool
+    private var roomClosed = false
     private var failsCreation = false
     private var failsRoute: Bool
     private var routeDelay: Double
@@ -22,6 +23,8 @@ final class GroupRecoveryFixture: @unchecked Sendable {
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
         listener = try NWListener(using: parameters)
     }
+
+    func setRoomClosed(_ closed: Bool) { lock.lock(); defer { lock.unlock() }; roomClosed = closed }
 
     func setCreationFailure(_ fails: Bool) { lock.lock(); defer { lock.unlock() }; failsCreation = fails }
 
@@ -107,6 +110,8 @@ final class GroupRecoveryFixture: @unchecked Sendable {
 
     private func event() -> [String: Any] {
         var event = Self.event()
+        lock.lock(); let closed = roomClosed; lock.unlock()
+        if closed { event["closedAt"] = Self.timestamp(); event["status"] = "completed" }
         if adhocLobby {
             event["kind"] = "adhoc"
             event["title"] = "Run together"

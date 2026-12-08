@@ -5,6 +5,71 @@ final class GroupRecoveryUITests: XCTestCase {
         .flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
 
     @MainActor
+    func testColdOpenAdhocRoomRestoresTodayAndSetupWithoutMutations() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(adhocLobby: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundOpenRoomRestoreUITest"
+        ] + routeDismissedTips)
+        for restart in 0...1 {
+            if restart > 0 {
+                app.terminate()
+                app.launchArguments.removeAll { $0 == "-OutboundUITestResetRecording" || $0 == "-OutboundOpenRoomRestoreUITest" }
+                app.launch()
+                dismissFixturePermissionAlerts(app)
+            }
+            let card = app.buttons["today.group.card"]
+            XCTAssertTrue(card.waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertFalse(app.buttons["today.group.join"].exists)
+            let todayScreenshot = XCTAttachment(screenshot: app.screenshot())
+            todayScreenshot.name = "Cold open room Today \(restart)"
+            todayScreenshot.lifetime = .keepAlways
+            add(todayScreenshot)
+            if restart == 0 {
+                if !app.buttons["today.action_rail.group"].isHittable { app.buttons["today.overflow"].tap() }
+                tapStableElement(app.buttons["today.action_rail.group"], in: app)
+            } else { tapStableElement(card, in: app) }
+            XCTAssertTrue(app.buttons["group.setup.share_map"].waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertEqual(app.buttons["group.setup.share_map"].value as? String, "Off")
+            XCTAssertFalse(app.buttons["group.setup.create"].exists)
+            XCTAssertFalse(app.buttons["group.setup.plan_later"].exists)
+            XCTAssertTrue(app.buttons["group.setup.prepare_invite"].exists)
+            XCTAssertFalse(app.staticTexts["An invitation isn’t available for this live map."].exists)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Cold open room restored \(restart)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            app.buttons["group.setup.close"].tap()
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), 0)
+            XCTAssertEqual(fixture.requestCount("POST /social/activity-events/ui-recovery-event/invitations"), 0)
+            XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        }
+        tapStableElement(app.buttons["today.group.card"], in: app)
+        let invite = app.buttons["group.setup.prepare_invite"]
+        XCTAssertTrue(invite.waitForExistence(timeout: 8))
+        invite.tap()
+        XCTAssertTrue(app.images["Run invitation QR code"].waitForExistence(timeout: 10))
+        XCTAssertEqual(fixture.requestCount("POST /social/activity-events/ui-recovery-event/invitations"), 1)
+        XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), 0)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        let inviteScreenshot = XCTAttachment(screenshot: app.screenshot())
+        inviteScreenshot.name = "Restored room explicit Invite QR"
+        inviteScreenshot.lifetime = .keepAlways
+        add(inviteScreenshot)
+        app.terminate()
+        fixture.setRoomClosed(true)
+        app.launch()
+        dismissFixturePermissionAlerts(app)
+        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 15))
+        let read = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.requestCount("GET /social/activity-events/ui-recovery-event") >= 3
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [read], timeout: 10), .completed)
+        XCTAssertFalse(app.buttons["today.group.card"].exists, "Closed room must not survive cached-ID restoration")
+    }
+
+    @MainActor
     func testColdRunInvitationPresentsConsentWithoutReviewPillAndDismissesOnce() throws {
         continueAfterFailure = false
         let fixture = try GroupRecoveryFixture()

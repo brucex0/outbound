@@ -107,6 +107,13 @@ struct OutboundApp: App {
                     await analyticsManager.setUserId(userId: authStore.user?.id)
                     subscriptionStore.activate(userID: authStore.user?.id)
                 }
+                .onChange(of: invitationAccountKey, initial: true) { _, account in
+                    liveGroupStore.activateAccount(account)
+                }
+                .task(id: "\(invitationAccountKey ?? "signed-out"):\(togetherStore.homeRefreshRevision):\(togetherStore.state.upcomingRuns.map(\.id).joined(separator: ","))") {
+                    liveGroupStore.activateAccount(invitationAccountKey)
+                    await liveGroupStore.restoreOpenRoom(from: togetherStore.state.upcomingRuns)
+                }
                 .onChange(of: invitationAccountKey) { previous, _ in
                     invitationAccountRevision += 1
                     guard previous != nil else { return }

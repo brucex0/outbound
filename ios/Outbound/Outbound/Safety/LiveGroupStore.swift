@@ -145,11 +145,15 @@ final class LiveGroupStore: ObservableObject {
     @Published private(set) var activeSession: LiveGroupSession?
     @Published private(set) var participants: [LiveGroupParticipant] = []
     @Published private(set) var lastErrorMessage: String?
+    @Published private(set) var isRestoringRoom = false
     @Published private(set) var isCreating = false
     @Published private(set) var isJoining = false
     @Published private(set) var isUpdating = false
 
     private let api: APIClient
+    private let defaults: UserDefaults
+    private var accountID: String?
+    private var restorationRevision = 0
     private var lastSentAt: Date?
     private var lastSentMeasurementAt: Date?
     private var updateTask: Task<Void, Never>?
@@ -164,8 +168,123 @@ final class LiveGroupStore: ObservableObject {
     private var isDebugTestGroupRun = false
 #endif
 
-    init(api: APIClient? = nil) {
+    init(api: APIClient? = nil, defaults: UserDefaults = .standard) {
         self.api = api ?? APIClient.shared
+        self.defaults = defaults
+    }
+
+    private var roomCacheKey: String? { accountID.map { "group.open_room.v1.\($0)" } }
+    private struct SavedRoom: Codable { let id: String; let invitationURL: URL? }
+
+    func activateAccount(_ userID: String?) {
+        guard accountID != userID else { return }
+        restorationRevision += 1
+        sharingRevision += 1
+        stopLocalState(markEnded: false)
+        currentEvent = nil
+        currentInvitationURL = nil
+        hasRoomMembership = false
+        roomClosed = false
+        isRestoringRoom = false
+        accountID = userID
+#if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-OutboundUITestResetRecording"), let key = roomCacheKey {
+            defaults.removeObject(forKey: key)
+        }
+#endif
+    }
+
+    static func canRestoreRoom(_ event: ActivityEventDTO, now: Date = Date(), completed: Bool = false) -> Bool {
+        event.kind == "adhoc" && event.capabilities?.directInvite == true
+            && event.closedAt == nil && event.currentUserGoing == true
+            && event.currentUserOutcome == nil && !completed
+            && ["active", "scheduled"].contains(event.status ?? "scheduled")
+            && (event.endsAt ?? .distantPast) > now
+    }
+
+    private func rememberRoom() {
+        guard let key = roomCacheKey, let event = currentEvent, event.kind == "adhoc" else { return }
+        do { defaults.set(try JSONEncoder().encode(SavedRoom(id: event.id, invitationURL: currentInvitationURL)), forKey: key) }
+        catch { ActivityDiagnosticLog.error(.persistence, "Open room cache encode failed error=\(ActivityDiagnosticLog.errorCategory(error))") }
+    }
+
+    /// Hydration reads membership only. It never opts into GPS, creates a room,
+    /// issues an invitation, or attaches an unfinished personal recording.
+    func restoreOpenRoom(from events: [ActivityEventDTO]) async {
+        guard let key = roomCacheKey, !isCreating, !isJoining else { return }
+        // Leave/close revoke membership locally before their request completes.
+        // A refresh must not undo that explicit intent using a still-going read.
+        guard currentEvent == nil || (hasRoomMembership && !roomClosed) else { return }
+        let saved = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(SavedRoom.self, from: $0) }
+        let eligible = events.first { Self.canRestoreRoom($0, completed: ActivityFlowStore.shared.hasCompletedEvent($0.id)) }
+        guard let id = currentEvent?.id ?? saved?.id ?? eligible?.id else { return }
+        // An active scheduled map and unfinished recording retain their owner.
+        guard currentEvent == nil || currentEvent?.kind == "adhoc",
+              activeSession == nil || activeSession?.activityEventId == id else { return }
+        restorationRevision += 1
+        let revision = restorationRevision
+        let sharing = sharingRevision
+        let account = accountID
+        isRestoringRoom = true
+        defer { if revision == restorationRevision { isRestoringRoom = false } }
+        do {
+            let event = try await api.fetchActivityEvent(id: id)
+            try Task.checkCancellation()
+            guard revision == restorationRevision, sharing == sharingRevision, account == accountID else { return }
+            guard Self.canRestoreRoom(event.activityEvent, completed: ActivityFlowStore.shared.hasCompletedEvent(id)) else {
+                if currentEvent?.id == id {
+                    stopLocalState(markEnded: false)
+                    currentEvent = nil
+                    currentInvitationURL = nil
+                    hasRoomMembership = false
+                }
+                ActivityFlowStore.shared.clearEventSelection(for: id)
+                defaults.removeObject(forKey: key)
+                if let eligible, eligible.id != id { await restoreOpenRoom(from: [eligible]) }
+                return
+            }
+            currentEvent = event
+            hasRoomMembership = true
+            roomClosed = false
+            if currentInvitationURL == nil, saved?.id == id { currentInvitationURL = saved?.invitationURL }
+            rememberRoom()
+            ActivityFlowStore.shared.applyParticipationDefault(event.activityEvent)
+            trackRoomOperation("restore", result: "success")
+        } catch {
+            guard revision == restorationRevision, sharing == sharingRevision, account == accountID,
+                  !Task.isCancelled, (error as NSError).code != NSURLErrorCancelled else { return }
+            ActivityDiagnosticLog.error(.recovery, "Open room restore failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            if case let APIError.http(status, _, _) = error, status == 404 || status == 403 {
+                if currentEvent?.id == id {
+                    stopLocalState(markEnded: false)
+                    currentEvent = nil
+                    currentInvitationURL = nil
+                    hasRoomMembership = false
+                }
+                ActivityFlowStore.shared.clearEventSelection(for: id)
+                defaults.removeObject(forKey: key)
+                if let eligible, eligible.id != id { await restoreOpenRoom(from: [eligible]) }
+            }
+        }
+    }
+
+    /// Issuing an invite is an explicit organizer action, separate from hydration.
+    func prepareRoomInvitation() async {
+        guard hasOpenRoom, let event = currentEvent, event.capabilities?.canInvite == true,
+              currentInvitationURL == nil, !isCreating, !isJoining else { return }
+        let revision = sharingRevision
+        isCreating = true
+        defer { isCreating = false }
+        do {
+            let url = try await ActivityEventRoomService(api: api).invitation(eventID: event.id)
+            guard revision == sharingRevision, currentEvent?.id == event.id, hasOpenRoom else { return }
+            currentInvitationURL = url
+            rememberRoom()
+        } catch {
+            guard revision == sharingRevision, !Task.isCancelled else { return }
+            ActivityDiagnosticLog.error(.sync, "Room invitation failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            lastErrorMessage = String(localized: "run_together.error", defaultValue: "Group sharing is unavailable. Please try again.")
+        }
     }
 
     var isSharing: Bool {
@@ -230,6 +349,7 @@ final class LiveGroupStore: ObservableObject {
 
     var selectedRoomEvent: ActivityEventDTO? {
         guard hasOpenRoom, hasRoomMembership, let event = currentEvent,
+              !ActivityFlowStore.shared.hasCompletedEvent(event.id),
               event.currentUserGoing, event.currentUserOutcome == nil else { return nil }
         return event.activityEvent
     }
@@ -265,6 +385,7 @@ final class LiveGroupStore: ObservableObject {
             hasRoomMembership = event.currentUserGoing
             currentInvitationURL = url
             roomClosed = false
+            rememberRoom()
             if event.createdForAdhocRequest != true || !enableLocationSharing {
                 // Opening a room and selecting it for recording are independent
                 // of live-map consent. The direct setup explicitly leaves it off.
@@ -325,6 +446,7 @@ final class LiveGroupStore: ObservableObject {
             hasRoomMembership = true
             currentInvitationURL = nil // Only organizers issue invitation URLs.
             roomClosed = false
+            rememberRoom()
             hasLocationConsent = true
             apply(response)
             selectEventForPersonalRecording(event)
@@ -408,6 +530,7 @@ final class LiveGroupStore: ObservableObject {
             currentEvent = event
             hasRoomMembership = true
             roomClosed = false
+            rememberRoom()
             hasLocationConsent = true
             apply(response)
             selectEventForPersonalRecording(event)
@@ -541,6 +664,7 @@ final class LiveGroupStore: ObservableObject {
     func leaveRoom() {
         guard isDirectInviteEvent, let eventID = currentEvent?.id ?? activeSession?.activityEventId else { leave(); return }
         hasRoomMembership = false
+        if let key = roomCacheKey { defaults.removeObject(forKey: key) }
         ActivityFlowStore.shared.clearEventSelection(for: eventID)
         markCurrentUserInactive(status: "left")
         Task { [api] in
