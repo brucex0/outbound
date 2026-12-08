@@ -101,6 +101,7 @@ app.use('*',async(c,next)=>{
   await next();
 });
 app.post('/__fixture/reset',async c=>c.json(await seed(account(c),await c.req.json().catch(()=>({})))));
+app.post('/__fixture/seed-group-event',async c=>{const userId=account(c);await db.activityEvent.create({data:{id:'ui-recovery-event',creatorId:userId,title:'Recovery group run',startsAt:new Date(Date.now()-60000),endsAt:new Date(Date.now()+3600000),status:'active',participants:{create:{userId,status:'going'}}}});return c.json({ready:true});});
 app.post('/__fixture/seed-linkable-activity',async c=>{
   const userId=account(c);
   const now=new Date();
@@ -127,7 +128,7 @@ app.get('/__fixture/candidate-evidence',c=>c.json({requests:candidateRequests.fi
 app.post('/__fixture/fail-next',c=>{faults.set(account(c),{fail:true});return c.json({ready:true});});
 app.post('/__fixture/delay-next',c=>{faults.set(account(c),{delay:2200});return c.json({ready:true});});
 app.post('/__fixture/drop-response-next',c=>{faults.set(account(c),{drop:true});return c.json({ready:true});});
-app.get('/__fixture/evidence',async c=>{const userId=account(c);return c.json({edits:await db.workoutEdit.findMany({where:{userId},orderBy:{createdAt:'asc'}}),completions:await db.workoutCompletion.findMany({where:{userId}}),workouts:await db.plannedWorkout.findMany({where:{userId},include:{blocks:{include:{steps:true}}}}),trace:traces.filter(t=>t.user===userId)});});
+app.get('/__fixture/evidence',async c=>{const userId=account(c);return c.json({edits:await db.workoutEdit.findMany({where:{userId},orderBy:{createdAt:'asc'}}),completions:await db.workoutCompletion.findMany({where:{userId}}),workouts:await db.plannedWorkout.findMany({where:{userId},include:{blocks:{include:{steps:true}}}}),activities:await db.activity.findMany({where:{userId}}),participants:await db.activityEventParticipant.findMany({where:{userId}}),trace:traces.filter(t=>t.user===userId)});});
 for(const [prefix,file] of [['planning','planning.js'],['personalization','personalization.js'],['auth','auth.js'],['activities','activities.js'],['statistics','statistics.js'],['notifications','notifications.js'],['recognition','recognition.js']]) app.route('/v1/'+prefix,(await from('routes/'+file)).default);
 app.get('/health',c=>c.json({ok:true,synthetic:true}));
 app.all('*',c=>c.json({fixture:true}));
