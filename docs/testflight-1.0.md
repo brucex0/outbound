@@ -21,11 +21,12 @@ Open this for the current TestFlight upload and public App Store release. Produc
 ## Submission Status
 
 - Version 1.7.22 (78) passed unsigned Release compilation, signed archive/export, and packaged-bundle validation. Apple accepted all 16 upload chunks at 07:11 Pacific on December 9, 2026 and processing was confirmed complete at 07:16. English (U.S.) beta notes and membership in `Plainstride Team` were confirmed at 07:17; the build is `VALID` and `IN_BETA_TESTING`.
-- TestFlight only: marketing version remains 1.7.22. No public App Store submission or listing-copy changes were made. The development-signed 1.7.22 (78) build installed and launched on Bruce main; physical-device acceptance and paired-Watch behavior were not exercised in this release run.
+- Submitted build 78 for App Review on December 9, 2026 (Pacific). App Store Connect confirmed `WAITING_FOR_REVIEW`, automatic release after approval, and version ID `a1027788-9506-4bd1-b790-9033645327f4`. English (U.S.) Promotional Text matched the live 1.7.20 listing and this sheet before saving, after reloading, immediately before submission, and after submission. Post-submission read-only API verification confirmed the attached build, release setting, Promotional Text, and What's New.
+- The development-signed 1.7.22 (78) build installed and launched on Bruce main. Physical-device acceptance and paired-Watch behavior were not exercised in this release run.
 - Preserved IPA/checkpoint: `~/Library/Application Support/Plainstride/Releases/1.7.22-78/`. Archive source `3a401dba995cec4790508a14877fc847c357c0c7`, upload ID `63d117a5-e050-4bfc-8fec-e65b07419c73`, 83,597,754-byte IPA SHA-256 `7bed5157c5c40777ee048acffff173a97d0fe4f64d38e094c482fe738aede644`. Initial group assignment returned 404 after processing; setup-only reconciliation later confirmed existing membership without another archive or upload. See the release runbook incident.
 
 - Version 1.7.22 (77) passed unsigned Release compilation, signed archive and export, and packaged-bundle validation. Apple completed processing at 10:09 PM Pacific on December 8, 2026. English (U.S.) beta notes and assignment to `Plainstride Team` were confirmed.
-- App Store submission is pending. The live 1.7.20 English (U.S.) Promotional Text exactly matched the approved text below. Public submission requires a signed-in App Store Connect session with version-management access.
+- Build 78 was selected for the public 1.7.22 submission.
 - The development-signed 1.7.22 (77) build installed and launched on Bruce main and Rina’s iPhone. Full physical-device acceptance and paired-Watch behavior were not verified in this release run.
 - IPA and checkpoint: `~/Library/Application Support/Plainstride/Releases/1.7.22-77/`. Archive source `4e2ca73812a7dc5b36bb0e469ea7bde8fc660d8f`, upload ID `c931a720-2251-40fc-8c72-c1c6f29e29bb`, IPA SHA-256 `79c8f829af1d3f1e328765ade72c56de03c80f8917fd5a9693297d22d6f9047d`.
 
