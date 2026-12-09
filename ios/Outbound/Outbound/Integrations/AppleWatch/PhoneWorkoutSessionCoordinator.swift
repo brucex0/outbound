@@ -479,6 +479,25 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         }
     }
 
+    /// Both failure and disconnection delegates can run during normal Watch
+    /// teardown, before the mirrored finish message reaches the phone.
+    func handleMirrorDisconnection(nativeState: HKWorkoutSessionState, error: Error?, operation: String) {
+        guard !isCompletingSession, nativeState != .ended, nativeState != .stopped else { return }
+        connection = .disconnected
+        toastMessage = String(
+            localized: "watch.disconnected.toast",
+            defaultValue: "Apple Watch disconnected — phone recording continues."
+        )
+        let category = Self.errorCategory(error)
+        ActivityDiagnosticLog.error(.healthKit,
+            "Watch mirror connection lost operation=\(operation) native_state=\(nativeState.rawValue) lifecycle=\(lifecycle.rawValue) error=\(category)")
+        track(.watchDisconnected, [
+            .sourceType: .string("apple_watch"),
+            .result: .string("failure"),
+            .errorCategory: .string(category)
+        ])
+    }
+
     private func releaseCompletedTransport(_ transport: HKWorkoutSession) {
         for sessionUUID in Array(completedWatchSessions.keys) {
             guard completedWatchSessions[sessionUUID]?.transport === transport else { continue }
@@ -805,16 +824,7 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
                 releaseCompletedTransport(workoutSession)
                 return
             }
-            connection = .disconnected
-            toastMessage = String(
-                localized: "watch.disconnected.toast",
-                defaultValue: "Apple Watch disconnected — phone recording continues."
-            )
-            track(.watchDisconnected, [
-                .sourceType: .string("apple_watch"),
-                .result: .string("failure"),
-                .errorCategory: .string(Self.errorCategory(error))
-            ])
+            handleMirrorDisconnection(nativeState: workoutSession.state, error: error, operation: "mirror_failure")
         }
     }
 
@@ -847,16 +857,7 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
                 releaseCompletedTransport(workoutSession)
                 return
             }
-            connection = .disconnected
-            toastMessage = String(
-                localized: "watch.disconnected.toast",
-                defaultValue: "Apple Watch disconnected — phone recording continues."
-            )
-            track(.watchDisconnected, [
-                .sourceType: .string("apple_watch"),
-                .result: .string("failure"),
-                .errorCategory: .string(Self.errorCategory(error))
-            ])
+            handleMirrorDisconnection(nativeState: workoutSession.state, error: error, operation: "mirror_disconnect")
         }
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 import Testing
 @testable import Outbound
 
@@ -137,6 +138,31 @@ struct WatchSessionIdentityTests {
             try receive(.sessionIdentity, sequence: 4)
             #expect(coordinator.currentSessionUUID == nil)
             #expect(coordinator.incomingWatchSession == nil)
+        }
+    }
+
+    @MainActor
+    @Test func normalWatchFinishDoesNotReportConnectionFailure() throws {
+        let cases: [(PlainstrideWorkoutLifecycle, HKWorkoutSessionState, Bool)] = [
+            (.active, .running, true), (.paused, .paused, true),
+            // Native teardown can precede the phone's queued lifecycle message.
+            (.active, .ended, false), (.active, .stopped, false),
+            (.paused, .ended, false), (.paused, .stopped, false),
+            (.finishing, .running, false), (.finished, .running, false), (.failed, .running, false)
+        ]
+        for (lifecycle, nativeState, shouldWarn) in cases {
+            for operation in ["mirror_failure", "mirror_disconnect"] {
+                let coordinator = PhoneWorkoutSessionCoordinator()
+                coordinator.process([try PlainstrideWorkoutCodec.encode(.init(
+                    sessionUUID: UUID(), sequenceNumber: 1, originDevice: .appleWatch,
+                    kind: .sessionIdentity, identity: identity(.appleWatch), lifecycle: lifecycle))])
+                coordinator.handleMirrorDisconnection(nativeState: nativeState,
+                    error: operation == "mirror_failure" ? NSError(domain: HKError.errorDomain, code: 100) : nil,
+                    operation: operation)
+                #expect((coordinator.connection == .disconnected) == shouldWarn)
+                #expect((coordinator.toastMessage != nil) == shouldWarn)
+                #expect(coordinator.lifecycle == lifecycle)
+            }
         }
     }
 
