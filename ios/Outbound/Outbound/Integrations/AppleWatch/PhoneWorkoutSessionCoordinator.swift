@@ -29,6 +29,11 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     private weak var recorder: ActivityRecorder?
     private weak var activityStore: ActivityStore?
     private var mirroredSession: HKWorkoutSession?
+    private let retiredMirroredTransports = NSHashTable<HKWorkoutSession>.weakObjects()
+
+    private var isCompletingSession: Bool {
+        [.finishing, .finished, .failed].contains(lifecycle)
+    }
     private var pendingIdentity: PlainstrideWorkoutIdentity?
     private var awaitingMirroredIdentity = false
     private var mirroredConnectionIsReconnection = false
@@ -41,6 +46,14 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     private var hasTrackedWorkoutOrigin = false
     private var installedHandler = false
     private var pendingWatchAutoSave: PendingWatchAutoSave?
+    // Completed phone reviews must release the live UUID immediately. Retain only
+    // exact-session save acknowledgements; old controls/metrics cannot reach a new run.
+    private struct CompletedWatchSession {
+        var lastSequence: UInt64
+        var externalReference: String?
+        var transport: HKWorkoutSession?
+    }
+    private var completedWatchSessions: [UUID: CompletedWatchSession] = [:]
 
     private struct PendingWatchAutoSave {
         let sessionUUID: UUID
@@ -77,8 +90,10 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
             return true
         }
         // Include an acknowledgement that arrived after the local activity save.
-        return currentSessionUUID == metadata.sessionUUID
-            && savedWorkoutExternalReference.flatMap(UUID.init(uuidString:)) != nil
+        let reference = currentSessionUUID == metadata.sessionUUID
+            ? savedWorkoutExternalReference
+            : completedWatchSessions[metadata.sessionUUID]?.externalReference
+        return reference.flatMap(UUID.init(uuidString:)) != nil
     }
 
     func configureAnalytics(_ manager: AnalyticsManager) {
@@ -101,7 +116,8 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         self.recorder = recorder
         if currentSessionUUID == nil,
            let metadata = recorder.recordingSessionMetadata,
-           metadata.healthKitOwnership == .appleWatchPrimary {
+           metadata.healthKitOwnership == .appleWatchPrimary,
+           completedWatchSessions[metadata.sessionUUID] == nil {
             currentSessionUUID = metadata.sessionUUID
             origin = metadata.origin == .appleWatch ? .appleWatch : .iPhone
             watchOwnsHealthKitPersistence = true
@@ -233,14 +249,24 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
 
     func clearCompletedSession() {
         incomingWatchSession = nil
-        if watchOwnsHealthKitPersistence, savedWorkoutExternalReference == nil, lifecycle != .failed {
-            recorder = nil
-            return
+        let awaitingSave = watchOwnsHealthKitPersistence && savedWorkoutExternalReference == nil && lifecycle != .failed
+        if let sessionUUID = currentSessionUUID {
+            completedWatchSessions[sessionUUID] = CompletedWatchSession(
+                lastSequence: lastRemoteSequence,
+                externalReference: savedWorkoutExternalReference,
+                transport: awaitingSave ? mirroredSession : nil
+            )
         }
+        let completedTransport = mirroredSession
+        if let completedTransport { retiredMirroredTransports.add(completedTransport) }
         resetTransientState()
+        // Keep the completed transport listening for a late save acknowledgement.
+        // Its UUID is retired, so it can no longer establish or control a live run.
+        if awaitingSave { completedTransport?.delegate = self }
     }
 
     private func acceptMirroredSession(_ session: HKWorkoutSession) {
+        guard !retiredMirroredTransports.contains(session) else { return }
         if mirroredSession === session {
             sendHandshake()
             return
@@ -298,6 +324,11 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
             guard let message = try? PlainstrideWorkoutCodec.decode(data),
                   message.originDevice == .appleWatch else { continue }
 
+            if completedWatchSessions[message.sessionUUID] != nil {
+                processCompletedSession(message)
+                continue
+            }
+
             // A phone-first launch already owns the canonical UUID. Ignore any early
             // watch identity created before the watch receives our handshake; the watch
             // will adopt the phone UUID and echo it back.
@@ -325,7 +356,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                 }
 
             case .sessionIdentity, .startReadiness:
-                guard let identity = message.identity else { continue }
+                guard let identity = message.identity, !isCompletingSession else { continue }
                 pendingIdentity = identity
                 origin = identity.origin
                 if !hasTrackedWorkoutOrigin {
@@ -360,6 +391,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                     }
                 }
             case .pause:
+                guard !isCompletingSession else { continue }
                 lifecycle = .paused
                 recorder?.pause()
                 track(.watchControlUsed, [
@@ -367,6 +399,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                     .control: .string("pause")
                 ])
             case .resume:
+                guard !isCompletingSession else { continue }
                 lifecycle = .active
                 recorder?.resume()
                 track(.watchControlUsed, [
@@ -374,6 +407,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                     .control: .string("resume")
                 ])
             case .finishRequest:
+                guard !isCompletingSession else { continue }
                 lifecycle = .finishing
                 finishRequestToken &+= 1
                 track(.watchControlUsed, [
@@ -445,8 +479,49 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         }
     }
 
+    private func releaseCompletedTransport(_ transport: HKWorkoutSession) {
+        for sessionUUID in Array(completedWatchSessions.keys) {
+            guard completedWatchSessions[sessionUUID]?.transport === transport else { continue }
+            completedWatchSessions[sessionUUID]?.transport = nil
+            transport.delegate = nil
+        }
+    }
+
+    private func processCompletedSession(_ message: PlainstrideWorkoutMessage) {
+        guard message.kind == .savedWorkout,
+              var completed = completedWatchSessions[message.sessionUUID],
+              message.sequenceNumber > completed.lastSequence else { return }
+        completed.lastSequence = message.sequenceNumber
+        completed.externalReference = message.externalWorkoutReference
+        completed.transport?.delegate = nil
+        completed.transport = nil
+        completedWatchSessions[message.sessionUUID] = completed
+        if let externalReference = message.externalWorkoutReference {
+            Task { [weak self] in
+                await self?.activityStore?.attachHealthKitWorkoutReference(
+                    sessionUUID: message.sessionUUID,
+                    externalReference: externalReference
+                )
+            }
+        }
+        // The phone review was already saved or discarded. Never auto-save it
+        // again, publish its final metrics, or finish the current recorder.
+        var properties: [ProductPropertyKey: AnalyticsValue] = [
+            .sourceType: .string("apple_watch"),
+            .result: .string(message.externalWorkoutReference == nil ? "failure" : "success")
+        ]
+        if let category = message.errorCategory { properties[.errorCategory] = .string(category) }
+        track(.watchWorkoutSaveResult, properties)
+    }
+
     private func applyRemoteLifecycle(_ state: PlainstrideWorkoutLifecycle?) {
         guard let state else { return }
+        // Completion is monotonic until the review explicitly clears the session.
+        // Native .ended can arrive after the Watch's successful save, and delayed
+        // controls must not turn an idle review back into a live recording.
+        if isCompletingSession {
+            guard lifecycle == .finishing, state == .finished || state == .failed else { return }
+        }
         lifecycle = state
         switch state {
         case .active:
@@ -460,7 +535,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     }
 
     private func startPhoneRecorder(for incoming: WatchInitiatedSession) {
-        guard let recorder, recorder.state == .idle else { return }
+        guard !isCompletingSession, let recorder, recorder.state == .idle else { return }
         recorder.start(
             activityType: ActivityType(incoming.identity.activity),
             routeGuidance: nil,
@@ -639,7 +714,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         case "start":
             guard uiTestWatchMode == "watch_first", currentSessionUUID == nil else { return }
             let identity = PlainstrideWorkoutIdentity(activity: .running, isIndoor: false,
-                origin: .appleWatch, canonicalStartDate: Date().addingTimeInterval(-60))
+                origin: .appleWatch, canonicalStartDate: Date().addingTimeInterval(-600))
             uiTestReceiveWatchMessage(.sessionIdentity, identity: identity, lifecycle: .active, sessionID: uiTestSessionUUID)
             uiTestReceiveWatchMessage(.startReadiness, identity: identity, lifecycle: .active)
             uiTestReceiveWatchMessage(.liveMetrics, metrics: Self.uiTestMetrics)
@@ -726,7 +801,10 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
         Task { @MainActor in
-            guard self.mirroredSession === workoutSession else { return }
+            guard self.mirroredSession === workoutSession else {
+                releaseCompletedTransport(workoutSession)
+                return
+            }
             connection = .disconnected
             toastMessage = String(
                 localized: "watch.disconnected.toast",
@@ -745,8 +823,18 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
         didReceiveDataFromRemoteWorkoutSession data: [Data]
     ) {
         Task { @MainActor in
-            guard self.mirroredSession === workoutSession else { return }
-            process(data)
+            if self.mirroredSession === workoutSession {
+                process(data)
+            } else if self.completedWatchSessions.values.contains(where: { $0.transport === workoutSession }) {
+                // A late callback on a retired transport may reconcile its own
+                // completed session only, even after a new transport is active.
+                let retiredData = data.filter { item in
+                    guard let message = try? PlainstrideWorkoutCodec.decode(item),
+                          self.completedWatchSessions[message.sessionUUID]?.transport === workoutSession else { return false }
+                    return true
+                }
+                process(retiredData)
+            }
         }
     }
 
@@ -755,7 +843,10 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
         didDisconnectFromRemoteDeviceWithError error: Error?
     ) {
         Task { @MainActor in
-            guard self.mirroredSession === workoutSession else { return }
+            guard self.mirroredSession === workoutSession else {
+                releaseCompletedTransport(workoutSession)
+                return
+            }
             connection = .disconnected
             toastMessage = String(
                 localized: "watch.disconnected.toast",

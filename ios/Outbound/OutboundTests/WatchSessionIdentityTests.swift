@@ -53,6 +53,93 @@ struct WatchSessionIdentityTests {
         #expect(coordinator.lifecycle == .active)
     }
 
+    @MainActor
+    @Test func completedReviewReleasesIdentityAndKeepsRecorderForNextWatchRun() throws {
+        let coordinator = PhoneWorkoutSessionCoordinator()
+        let recorder = ActivityRecorder(locationManager: LocationManager())
+        coordinator.bind(recorder: recorder)
+        defer {
+            if recorder.state != .idle { _ = recorder.finish() }
+            ActiveSessionJournal.clear(reason: .discarded)
+        }
+        let firstUUID = UUID()
+        let secondUUID = UUID()
+        func receive(_ kind: PlainstrideWorkoutMessageKind, uuid: UUID, sequence: UInt64,
+                     lifecycle: PlainstrideWorkoutLifecycle? = nil, reference: String? = nil) throws {
+            coordinator.process([try PlainstrideWorkoutCodec.encode(.init(
+                sessionUUID: uuid, sequenceNumber: sequence, originDevice: .appleWatch, kind: kind,
+                identity: kind == .sessionIdentity ? identity(.appleWatch) : nil,
+                lifecycle: lifecycle, externalWorkoutReference: reference))])
+        }
+        try receive(.sessionIdentity, uuid: firstUUID, sequence: 1, lifecycle: .active)
+        #expect(recorder.state == .active)
+        let firstMetadata = recorder.recordingSessionMetadata
+        try receive(.finishRequest, uuid: firstUUID, sequence: 2)
+        _ = recorder.finish()
+        // Rebinding or a duplicate identity during review cannot restart the old run.
+        coordinator.bind(recorder: recorder)
+        try receive(.resume, uuid: firstUUID, sequence: 3)
+        try receive(.pause, uuid: firstUUID, sequence: 4)
+        try receive(.lifecycleState, uuid: firstUUID, sequence: 5, lifecycle: .active)
+        try receive(.lifecycleState, uuid: firstUUID, sequence: 6, lifecycle: .paused)
+        try receive(.sessionIdentity, uuid: firstUUID, sequence: 7, lifecycle: .active)
+        #expect(recorder.state == .idle)
+        #expect(coordinator.lifecycle == .finishing)
+        coordinator.clearCompletedSession()
+        #expect(coordinator.currentSessionUUID == nil)
+        #expect(coordinator.incomingWatchSession == nil)
+        coordinator.bind(recorder: recorder)
+        #expect(coordinator.currentSessionUUID == nil)
+        // Old identity and controls cannot establish or poison the next run.
+        try receive(.sessionIdentity, uuid: firstUUID, sequence: 99, lifecycle: .active)
+        try receive(.pause, uuid: firstUUID, sequence: 100)
+        #expect(coordinator.currentSessionUUID == nil)
+        try receive(.sessionIdentity, uuid: secondUUID, sequence: 1, lifecycle: .active)
+        #expect(coordinator.currentSessionUUID == secondUUID)
+        #expect(coordinator.incomingWatchSession?.sessionUUID == secondUUID)
+        #expect(recorder.state == .active)
+        #expect(recorder.recordingSessionMetadata?.sessionUUID == secondUUID)
+        let finishToken = coordinator.finishRequestToken
+        let reference = UUID().uuidString
+        try receive(.savedWorkout, uuid: firstUUID, sequence: 8, lifecycle: .finished, reference: reference)
+        #expect(coordinator.hasConfirmedWatchHealthSave(for: firstMetadata))
+        #expect(coordinator.savedWorkoutExternalReference == nil)
+        #expect(coordinator.currentSessionUUID == secondUUID)
+        #expect(coordinator.lifecycle == .active)
+        #expect(coordinator.finishRequestToken == finishToken)
+        #expect(recorder.state == .active)
+        #expect(recorder.recordingSessionMetadata?.sessionUUID == secondUUID)
+        // A reordered failure must not erase the prior successful acknowledgement.
+        try receive(.savedWorkout, uuid: firstUUID, sequence: 7, lifecycle: .failed)
+        #expect(coordinator.hasConfirmedWatchHealthSave(for: firstMetadata))
+    }
+
+    @MainActor
+    @Test func clearedConfirmedOrFailedWatchSessionCannotReplay() throws {
+        for didSave in [true, false] {
+            let coordinator = PhoneWorkoutSessionCoordinator()
+            let uuid = UUID()
+            func receive(_ kind: PlainstrideWorkoutMessageKind, sequence: UInt64) throws {
+                coordinator.process([try PlainstrideWorkoutCodec.encode(.init(
+                    sessionUUID: uuid, sequenceNumber: sequence, originDevice: .appleWatch, kind: kind,
+                    identity: kind == .sessionIdentity ? identity(.appleWatch) : nil,
+                    lifecycle: kind == .savedWorkout ? (didSave ? .finished : .failed) : .active,
+                    externalWorkoutReference: kind == .savedWorkout && didSave ? UUID().uuidString : nil))])
+            }
+            try receive(.sessionIdentity, sequence: 1)
+            try receive(.savedWorkout, sequence: 2)
+            let stateBeforeLateEnd = coordinator.lifecycle
+            coordinator.process([try PlainstrideWorkoutCodec.encode(.init(
+                sessionUUID: uuid, sequenceNumber: 3, originDevice: .appleWatch,
+                kind: .lifecycleState, lifecycle: .finishing))])
+            #expect(coordinator.lifecycle == stateBeforeLateEnd)
+            coordinator.clearCompletedSession()
+            try receive(.sessionIdentity, sequence: 4)
+            #expect(coordinator.currentSessionUUID == nil)
+            #expect(coordinator.incomingWatchSession == nil)
+        }
+    }
+
     @Test func onlyProvisionalPhoneLaunchedWatchAdoptsPhoneHandshake() {
         let message = PlainstrideWorkoutMessage(sessionUUID: UUID(), sequenceNumber: 1, originDevice: .iPhone,
             kind: .handshake, identity: identity(.iPhone))
