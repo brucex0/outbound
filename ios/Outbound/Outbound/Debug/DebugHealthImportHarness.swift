@@ -38,10 +38,12 @@ private struct DebugHealthImportService: HealthKitServing {
     static let start = ISO8601DateFormatter().date(from: "2026-11-28T21:33:26Z")!
     static var saved: SavedActivity {
         SavedActivity(id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, title: "Saturday Afternoon Run", guideNudge: "", reflection: nil,
-            createdAt: start, startedAt: start, endedAt: start.addingTimeInterval(2661), durationSecs: 2661, distanceM: 6562, avgPace: nil, route: nil, photos: [], sync: nil)
+            createdAt: start, startedAt: start, endedAt: start.addingTimeInterval(1702), durationSecs: 1458, distanceM: 3020, avgPace: nil,
+            recordingSession: .init(sessionUUID: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!, origin: .iPhone,
+                recordingDevice: .phoneOnly, healthKitOwnership: .phoneWriteBack, healthKitWorkoutExternalReference: nil), route: nil, photos: [], sync: nil)
     }
     var workouts: [ImportedWorkout] {
-        [ImportedWorkout(id: "possible-duplicate", activityName: "Run", sourceName: "Health Connect", startedAt: Self.start.addingTimeInterval(8), endedAt: Self.start.addingTimeInterval(2629), durationSeconds: 2621, distanceMeters: 6192, energyBurnedKilocalories: nil, activityType: .running),
+        [ImportedWorkout(id: "possible-duplicate", activityName: "Run", sourceName: "Plainstride Watch", startedAt: Self.start.addingTimeInterval(-10), endedAt: Self.start.addingTimeInterval(1702), durationSeconds: 1709, distanceMeters: 3206, energyBurnedKilocalories: nil, activityType: .running, plainstrideSessionUUID: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!),
          ImportedWorkout(id: "distinct-run", activityName: "Run", sourceName: "Apple Health", startedAt: Self.start.addingTimeInterval(3600), endedAt: Self.start.addingTimeInterval(4500), durationSeconds: 900, distanceMeters: 2000, energyBurnedKilocalories: nil, activityType: .running)]
     }
     func currentAuthorizationSnapshot() -> HealthAuthorizationSnapshot { .init(isHealthDataAvailable: true, requestState: .reviewed, workoutShareState: .unknown, readDataTypeTitles: []) }

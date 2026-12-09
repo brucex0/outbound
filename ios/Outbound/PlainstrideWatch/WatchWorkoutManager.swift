@@ -474,16 +474,17 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         for data in dataItems {
             guard let message = try? PlainstrideWorkoutCodec.decode(data),
                   message.sequenceNumber > lastRemoteSequence else { continue }
-            lastRemoteSequence = message.sequenceNumber
-
-            if message.kind == .handshake,
-               identity?.origin == .iPhone,
-               sessionUUID != message.sessionUUID {
+            if PlainstrideWorkoutHandshake.canAdoptPhoneIdentity(
+                origin: identity?.origin, lastRemoteSequence: lastRemoteSequence, message: message
+            ), sessionUUID != message.sessionUUID {
                 sessionUUID = message.sessionUUID
                 routeRecorder.adoptWorkoutSessionID(message.sessionUUID)
                 send(kind: .sessionIdentity, identity: identity)
             }
             guard message.sessionUUID == sessionUUID else { continue }
+            // Unrelated IDs must not consume sequence numbers or replace an
+            // already acknowledged phone identity during a late/reconnect event.
+            lastRemoteSequence = message.sequenceNumber
             switch message.kind {
             case .pause: pause(notifyPhone: false)
             case .resume: resume(notifyPhone: false)

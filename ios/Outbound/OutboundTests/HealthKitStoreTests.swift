@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import Outbound
 
+@Suite(.serialized)
 struct HealthKitStoreTests {
 
     @MainActor
@@ -84,19 +85,75 @@ struct HealthKitStoreTests {
         let exactStore = HealthImportStore(service: MockHealthKitService(recentWorkouts: [exact]), defaults: defaults, accountProvider: { account })
         await exactStore.checkForNewWorkouts(existingExternalIDs: [], savedActivities: [saved], presentWhenFound: false)
         #expect(exactStore.importCandidates == [exact])
-        #expect(exactStore.possibleDuplicates.isEmpty)
+        // A different nonnil UUID is still only a similarity hint, not exact recovery.
+        #expect(exactStore.possibleDuplicates[exact.id] == [saved.title])
         let ambiguousStore = HealthImportStore(service: MockHealthKitService(recentWorkouts: [workout]), defaults: defaults, accountProvider: { account })
         await ambiguousStore.checkForNewWorkouts(existingExternalIDs: [], savedActivities: [saved, saved], presentWhenFound: false)
         #expect(ambiguousStore.possibleDuplicates[workout.id]?.count == 2)
     }
 
     @MainActor
-    @Test func exactSessionIdentityRecoversWithoutCreatingAnotherActivity() async throws {
+    @Test func watchSessionWithDifferentUUIDUsesReviewWithoutChangingThresholds() async throws {
+        let suite = "watch-duplicate-review-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let phoneSession = UUID()
+        let saved = SavedActivity(id: UUID(), title: "Synthetic phone run", guideNudge: "", reflection: nil,
+            createdAt: start, startedAt: start, endedAt: start.addingTimeInterval(1702), durationSecs: 1458, distanceM: 3020, avgPace: nil,
+            recordingSession: .init(sessionUUID: phoneSession, origin: .iPhone, recordingDevice: .phoneOnly,
+                healthKitOwnership: .phoneWriteBack, healthKitWorkoutExternalReference: nil), route: nil, photos: [], sync: nil)
+        var watch = ImportedWorkout(id: UUID().uuidString, activityName: "Run", sourceName: "Plainstride Watch",
+            startedAt: start.addingTimeInterval(-10), endedAt: start.addingTimeInterval(1702), durationSeconds: 1709,
+            distanceMeters: 3206, energyBurnedKilocalories: nil, activityType: .running, plainstrideSessionUUID: UUID())
+        let store = HealthImportStore(service: MockHealthKitService(recentWorkouts: [watch]), defaults: defaults)
+        await store.checkForNewWorkouts(existingExternalIDs: [], savedActivities: [saved], presentWhenFound: false)
+        #expect(store.possibleDuplicates[watch.id] == [saved.title])
+        store.dismissCandidates()
+        #expect(store.importCandidates == [watch])
+        watch.plainstrideSessionUUID = phoneSession
+        let exactStore = HealthImportStore(service: MockHealthKitService(recentWorkouts: [watch]), defaults: defaults)
+        await exactStore.checkForNewWorkouts(existingExternalIDs: [], savedActivities: [saved], presentWhenFound: false)
+        #expect(exactStore.possibleDuplicates.isEmpty)
+    }
+
+    @MainActor
+    @Test func automaticWatchImportHoldsLikelyMatchButExplicitOverrideStillImports() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let saved = SavedActivity(id: UUID(), title: "Automatic review fixture", guideNudge: "", reflection: nil,
+            createdAt: start, startedAt: start, endedAt: start.addingTimeInterval(1702), durationSecs: 1458, distanceM: 3020,
+            avgPace: nil, route: nil, photos: [], sync: nil)
+        try await ActivityPersistence.shared.replaceOrInsert(saved)
+        let watch = ImportedWorkout(id: UUID().uuidString, activityName: "Run", sourceName: "Plainstride Watch",
+            startedAt: start.addingTimeInterval(-10), endedAt: start.addingTimeInterval(1702), durationSeconds: 1709,
+            distanceMeters: 3206, energyBurnedKilocalories: nil, activityType: .running, plainstrideSessionUUID: UUID())
+        let store = ActivityStore(healthDetailsLoader: { _ in .empty })
+        await store.activateAccount()
+        let before = store.activities.count
+        #expect(await store.importHealthWorkouts([watch], requiresDuplicateReview: true) == [])
+        #expect(store.activities.count == before)
+        #expect(await store.importHealthWorkouts([watch]) == [watch.id])
+        #expect(store.activities.count == before + 1)
+        #expect(await store.importHealthWorkouts([watch]) == [watch.id])
+        #expect(store.activities.count == before + 1)
+        let unmatched = ImportedWorkout(id: UUID().uuidString, activityName: "Run", sourceName: "Plainstride Watch",
+            startedAt: start.addingTimeInterval(3600), endedAt: start.addingTimeInterval(4500), durationSeconds: 900,
+            distanceMeters: 2000, energyBurnedKilocalories: nil, activityType: .running, plainstrideSessionUUID: UUID())
+        #expect(await store.importHealthWorkouts([unmatched], requiresDuplicateReview: true) == [unmatched.id])
+        #expect(store.activities.count == before + 2)
+        for activity in store.activities where activity.id == saved.id || activity.source.externalID == watch.id || activity.source.externalID == unmatched.id {
+            try await ActivityPersistence.shared.delete(activity)
+        }
+    }
+
+    @MainActor
+    @Test(arguments: [PlainstrideWorkoutOrigin.iPhone, .appleWatch])
+    func exactSessionIdentityRecoversWithoutCreatingAnotherActivity(_ origin: PlainstrideWorkoutOrigin) async throws {
         let start = Date(timeIntervalSince1970: 1_795_901_606)
         let session = UUID()
         let saved = SavedActivity(id: UUID(), title: "Exact identity fixture", guideNudge: "", reflection: nil, createdAt: start,
             startedAt: start, endedAt: start.addingTimeInterval(2661), durationSecs: 2661, distanceM: 6562, avgPace: nil,
-            recordingSession: .init(sessionUUID: session, origin: .iPhone, recordingDevice: .phoneOnly, healthKitOwnership: .phoneWriteBack, healthKitWorkoutExternalReference: nil), route: nil, photos: [], sync: nil)
+            recordingSession: .init(sessionUUID: session, origin: origin == .appleWatch ? .appleWatch : .iPhone, recordingDevice: .phoneOnly, healthKitOwnership: .phoneWriteBack, healthKitWorkoutExternalReference: nil), route: nil, photos: [], sync: nil)
         try await ActivityPersistence.shared.replaceOrInsert(saved)
         defer { Task { try? await ActivityPersistence.shared.delete(saved) } }
         let store = ActivityStore(healthDetailsLoader: { _ in .empty })
@@ -105,12 +162,66 @@ struct HealthKitStoreTests {
         let workout = ImportedWorkout(id: UUID().uuidString, activityName: "Run", sourceName: "Plainstride", startedAt: start,
             endedAt: start.addingTimeInterval(2661), durationSeconds: 2661, distanceMeters: 6562, energyBurnedKilocalories: nil,
             activityType: .running, plainstrideSessionUUID: session)
-        let imported = await store.importHealthWorkouts([workout])
+        let imported = await store.importHealthWorkouts([workout], requiresDuplicateReview: true)
         #expect(imported == [workout.id])
         #expect(store.activities.count == before)
         #expect(store.activities.first(where: { $0.id == saved.id })?.recordingSession?.healthKitWorkoutExternalReference == workout.id)
         #expect(await store.importHealthWorkouts([workout]) == [workout.id])
         #expect(store.activities.count == before)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func automaticImportRechecksPhoneSaveAfterHealthDetailsLoad(exactSession: Bool) async throws {
+        var detailGate: CheckedContinuation<HealthWorkoutDetails, Never>?
+        let store = ActivityStore(healthDetailsLoader: { _ in
+            if detailGate != nil { return .empty }
+            return await withCheckedContinuation { detailGate = $0 }
+        })
+        await store.activateAccount()
+        let before = store.activities.count
+        let start = Date(timeIntervalSince1970: 1_800_200_000)
+        let sessionUUID = UUID()
+        let watch = ImportedWorkout(id: UUID().uuidString, activityName: "Run", sourceName: "Plainstride Watch",
+            startedAt: start.addingTimeInterval(-10), endedAt: start.addingTimeInterval(1702), durationSeconds: 1709,
+            distanceMeters: 3206, energyBurnedKilocalories: nil, activityType: .running, plainstrideSessionUUID: sessionUUID)
+        let importing = Task { await store.importHealthWorkouts([watch], requiresDuplicateReview: true) }
+        while detailGate == nil { await Task.yield() }
+        let metadata = ActivityRecordingSessionMetadata(sessionUUID: exactSession ? sessionUUID : UUID(), origin: .iPhone,
+            recordingDevice: .phoneOnly, healthKitOwnership: .phoneWriteBack, healthKitWorkoutExternalReference: nil)
+        let summary = ActivitySummary(startedAt: start, endedAt: start.addingTimeInterval(1702), durationSecs: 1458,
+            distanceM: 3020, avgPace: nil, sessionMetadata: metadata, trackPoints: [])
+        let saved = try await store.save(summary: summary, photos: [], reflection: nil, recordingSession: metadata)
+        detailGate?.resume(returning: .empty)
+        let imported = await importing.value
+        #expect(imported == (exactSession ? [watch.id] : []))
+        #expect(store.activities.count == before + 1)
+        #expect(store.activities.first(where: { $0.id == saved.id })?.recordingSession?.healthKitWorkoutExternalReference == (exactSession ? watch.id : nil))
+        try await ActivityPersistence.shared.delete(saved)
+    }
+
+    @MainActor
+    @Test func watchFirstSavedCallbacksAndHealthRecoveryPersistOneRun() async throws {
+        let store = ActivityStore(healthDetailsLoader: { _ in .empty })
+        await store.activateAccount()
+        let before = store.activities.count
+        let sessionUUID = UUID()
+        let externalID = UUID().uuidString
+        let start = Date(timeIntervalSince1970: 1_800_100_000)
+        let identity = PlainstrideWorkoutIdentity(activity: .running, isIndoor: true, origin: .appleWatch, canonicalStartDate: start)
+        let final = PlainstrideFinalWorkoutMetrics(averageBPM: nil, maximumBPM: nil, timeInZones: [],
+            elapsedTime: 1712, distanceMeters: 3206, activeEnergyKilocalories: nil)
+        let saved = try #require(await store.saveWatchWorkoutIfNeeded(sessionUUID: sessionUUID, identity: identity,
+            finalMetrics: final, externalReference: externalID))
+        #expect(await store.saveWatchWorkoutIfNeeded(sessionUUID: sessionUUID, identity: identity,
+            finalMetrics: final, externalReference: externalID)?.id == saved.id)
+        let health = ImportedWorkout(id: externalID, activityName: "Run", sourceName: "Plainstride Watch", startedAt: start,
+            endedAt: start.addingTimeInterval(1712), durationSeconds: 1709, distanceMeters: 3206,
+            energyBurnedKilocalories: nil, activityType: .running, plainstrideSessionUUID: sessionUUID)
+        #expect(await store.importHealthWorkouts([health], requiresDuplicateReview: true) == [externalID])
+        #expect(store.activities.count == before + 1)
+        #expect(store.activities.filter { $0.recordingSession?.sessionUUID == sessionUUID }.count == 1)
+        try await ActivityPersistence.shared.delete(saved)
     }
 
     @MainActor

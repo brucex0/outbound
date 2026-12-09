@@ -237,7 +237,7 @@ final class ActivityStore: ObservableObject {
         photoAlbumNotice = nil
     }
 
-    func importHealthWorkouts(_ workouts: [ImportedWorkout]) async -> Set<String> {
+    func importHealthWorkouts(_ workouts: [ImportedWorkout], requiresDuplicateReview: Bool = false) async -> Set<String> {
         return await ActivityAccountBoundary.withAccount {
             guard !healthImportInFlight else { return [] }
             healthImportInFlight = true
@@ -281,6 +281,7 @@ final class ActivityStore: ObservableObject {
                 // An owned session absent from the cache needs an exact server match before import.
                 // External workouts without a Plainstride session UUID can still be imported offline.
                 if workout.plainstrideSessionUUID != nil && !canReconcileRemoteSessions { continue }
+                if requiresDuplicateReview, hasPossibleHealthDuplicate(workout) { continue }
                 let details: HealthWorkoutDetails
                 do { details = try await healthDetailsLoader(workout.id) }
                 catch {
@@ -288,6 +289,22 @@ final class ActivityStore: ObservableObject {
                     // Keep the candidate retryable; do not persist a silently incomplete import.
                     continue
                 }
+                // A phone save can arrive while Health details are loading. Recheck
+                // the current projection before creating an automatic Watch import.
+                if importedHealthExternalIDs.contains(workout.id) {
+                    importedIDs.insert(workout.id)
+                    continue
+                }
+                if let sessionUUID = workout.plainstrideSessionUUID,
+                   activities.filter({ $0.recordingSession?.sessionUUID == sessionUUID }).count == 1 {
+                    await attachHealthKitWorkoutReference(sessionUUID: sessionUUID, externalReference: workout.id)
+                    if importedHealthExternalIDs.contains(workout.id) {
+                        await reconcileHealthDetails(id: workout.id, energy: workout.energyBurnedKilocalories.map { Int($0.rounded()) })
+                        importedIDs.insert(workout.id)
+                    }
+                    continue
+                }
+                if requiresDuplicateReview, hasPossibleHealthDuplicate(workout) { continue }
                 let distance = max(0, workout.distanceMeters ?? 0)
                 let duration = max(1, workout.durationSeconds)
                 let summary = ActivitySummary(
@@ -339,6 +356,12 @@ final class ActivityStore: ObservableObject {
                 "Health import persistence completed imported=\(ActivityDiagnosticLog.countBucket(importedIDs.count))"
             )
             return importedIDs
+        }
+    }
+
+    private func hasPossibleHealthDuplicate(_ workout: ImportedWorkout) -> Bool {
+        healthImportReviewActivities.contains {
+            HealthWorkoutDuplicateMatcher.likelyMatch(workout.duplicateEvidence, $0.duplicateEvidence)
         }
     }
 

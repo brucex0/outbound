@@ -369,17 +369,22 @@ struct MainTabView: View {
                 savedActivities: activityStore.healthImportReviewActivities,
                 presentWhenFound: false
             )
-            guard account == ActivityAccountBoundary.current else { return }
+            guard account == ActivityAccountBoundary.current,
+                  activitySessionState == .idle, !healthImportStore.isReviewPresented else { return }
             // Only our session UUID proves identity. Apple and other external
             // workouts remain available through the existing import review.
             let automatic = healthImportStore.importCandidates.filter {
                 $0.plainstrideSessionUUID != nil
             }
-            let imported = await activityStore.importHealthWorkouts(automatic)
+            let imported = await activityStore.importHealthWorkouts(automatic, requiresDuplicateReview: true)
             await activityStore.refreshPendingHealthRoutes()
             guard account == ActivityAccountBoundary.current else { return }
             healthImportStore.finishImport(importedIDs: imported, closeReview: false)
-            if !automatic.isEmpty {
+            // Remote exact identities may have filled the local cache during import.
+            // Classify the remaining candidates against that current projection.
+            healthImportStore.updatePossibleDuplicates(savedActivities: activityStore.healthImportReviewActivities)
+            let attemptedAutomatic = automatic.filter { healthImportStore.possibleDuplicates[$0.id] == nil }
+            if !attemptedAutomatic.isEmpty {
                 await analyticsManager?.track(.init(.healthImportCompleted, properties: [
                     .sourceType: .string("apple_health"),
                     .result: .string(imported.isEmpty ? "failure" : "success"),

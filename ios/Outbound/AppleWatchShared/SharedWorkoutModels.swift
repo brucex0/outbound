@@ -56,6 +56,19 @@ struct PlainstrideWorkoutIdentity: Codable, Equatable, Sendable {
     var companionType: String? = nil
 }
 
+/// A phone-launched Watch session has a provisional UUID until its first phone
+/// handshake. Once acknowledged, reconnects must keep the established identity.
+enum PlainstrideWorkoutHandshake {
+    static func canAdoptPhoneIdentity(
+        origin: PlainstrideWorkoutOrigin?,
+        lastRemoteSequence: UInt64,
+        message: PlainstrideWorkoutMessage
+    ) -> Bool {
+        origin == .iPhone && lastRemoteSequence == 0 && message.kind == .handshake
+            && message.originDevice == .iPhone && message.identity?.origin == .iPhone
+    }
+}
+
 struct PlainstrideZoneDuration: Codable, Equatable, Sendable {
     let zone: Int
     let seconds: TimeInterval

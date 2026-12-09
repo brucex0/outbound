@@ -30,6 +30,8 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     private weak var activityStore: ActivityStore?
     private var mirroredSession: HKWorkoutSession?
     private var pendingIdentity: PlainstrideWorkoutIdentity?
+    private var awaitingMirroredIdentity = false
+    private var mirroredConnectionIsReconnection = false
     private var nextSequence: UInt64 = 0
     private var lastRemoteSequence: UInt64 = 0
     private var preparationTimeoutTask: Task<Void, Never>?
@@ -47,7 +49,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         let externalReference: String?
     }
 
-    private override init() {
+    override init() {
         super.init()
     }
 
@@ -251,25 +253,32 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         mirroredSession?.delegate = nil
         mirroredSession = session
         session.delegate = self
-        watchOwnsHealthKitPersistence = true
+        // A mirror transport alone does not establish workout identity or Health
+        // ownership. Keep preparation/reconnect pending until a matching identity.
+        awaitingMirroredIdentity = true
+        mirroredConnectionIsReconnection = isReconnection
         isWatchAvailable = true
-        connection = .connected
-        lifecycle = session.state == .paused ? .paused : .recovering
+        connection = .connecting
+        sendHandshake()
+    }
+
+    private func confirmMirroredIdentity() {
         preparationTimeoutTask?.cancel()
         preparationTimeoutTask = nil
-        if let metadata = recordingMetadata() {
-            recorder?.updateRecordingSessionMetadata(metadata)
-        }
+        guard awaitingMirroredIdentity else { return }
+        awaitingMirroredIdentity = false
         toastMessage = String(
-            localized: isReconnection ? "watch.reconnected.toast" : "watch.connected.toast",
-            defaultValue: isReconnection ? "Apple Watch reconnected." : "Heart rate connected."
+            localized: mirroredConnectionIsReconnection ? "watch.reconnected.toast" : "watch.connected.toast",
+            defaultValue: mirroredConnectionIsReconnection ? "Apple Watch reconnected." : "Heart rate connected."
         )
+        // A Watch-first identity may arrive before or after the mirror callback.
+        // Acknowledge only after adoption, without a handshake/identity echo loop.
         sendHandshake()
         track(.watchConnectionResult, [
             .sourceType: .string(origin?.rawValue ?? "apple_watch"),
             .result: .string("success")
         ])
-        if isReconnection {
+        if mirroredConnectionIsReconnection {
             track(.watchReconnected, [
                 .sourceType: .string(origin?.rawValue ?? "apple_watch"),
                 .result: .string("success")
@@ -277,20 +286,25 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         }
     }
 
-    private func sendHandshake() {
-        guard mirroredSession != nil else { return }
-        if currentSessionUUID == nil { currentSessionUUID = UUID() }
+    func sendHandshake() {
+        // Phone-first already owns its UUID. Watch-first must retain the Watch's
+        // UUID; inventing one here causes both peers to reject each other forever.
+        guard currentSessionUUID != nil, pendingIdentity != nil || watchOwnsHealthKitPersistence else { return }
         send(kind: .handshake, identity: pendingIdentity, connection: .connected)
     }
 
-    private func process(_ dataItems: [Data]) {
+    func process(_ dataItems: [Data]) {
         for data in dataItems {
-            guard let message = try? PlainstrideWorkoutCodec.decode(data) else { continue }
+            guard let message = try? PlainstrideWorkoutCodec.decode(data),
+                  message.originDevice == .appleWatch else { continue }
 
             // A phone-first launch already owns the canonical UUID. Ignore any early
             // watch identity created before the watch receives our handshake; the watch
             // will adopt the phone UUID and echo it back.
             if currentSessionUUID == nil {
+                guard [.sessionIdentity, .startReadiness].contains(message.kind),
+                      message.identity?.origin == .appleWatch,
+                      recorder == nil || recorder?.state == .idle else { continue }
                 currentSessionUUID = message.sessionUUID
             }
             guard message.sessionUUID == currentSessionUUID,
@@ -319,7 +333,11 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                     hasTrackedWorkoutOrigin = true
                 }
                 watchOwnsHealthKitPersistence = true
-                lifecycle = message.lifecycle ?? .ready
+                if let metadata = recordingMetadata() {
+                    recorder?.updateRecordingSessionMetadata(metadata)
+                }
+                confirmMirroredIdentity()
+                lifecycle = message.lifecycle ?? lifecycle
                 connection = .connected
                 if identity.origin == .appleWatch,
                    let sessionUUID = currentSessionUUID {
@@ -527,6 +545,8 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
 
     private func resetForNewSession(sessionUUID: UUID) {
         preparationTimeoutTask?.cancel()
+        awaitingMirroredIdentity = false
+        mirroredConnectionIsReconnection = false
         currentSessionUUID = sessionUUID
         nextSequence = 0
         lastRemoteSequence = 0
@@ -547,6 +567,8 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         mirroredSession?.delegate = nil
         mirroredSession = nil
         pendingIdentity = nil
+        awaitingMirroredIdentity = false
+        mirroredConnectionIsReconnection = false
         currentSessionUUID = nil
         origin = nil
         connection = .unavailable
@@ -673,6 +695,7 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
         date: Date
     ) {
         Task { @MainActor in
+            guard self.mirroredSession === workoutSession, self.watchOwnsHealthKitPersistence, !self.awaitingMirroredIdentity else { return }
             switch toState {
             case .running: applyRemoteLifecycle(.active)
             case .paused: applyRemoteLifecycle(.paused)
@@ -684,6 +707,7 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
         Task { @MainActor in
+            guard self.mirroredSession === workoutSession else { return }
             connection = .disconnected
             toastMessage = String(
                 localized: "watch.disconnected.toast",
@@ -701,7 +725,10 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
         _ workoutSession: HKWorkoutSession,
         didReceiveDataFromRemoteWorkoutSession data: [Data]
     ) {
-        Task { @MainActor in process(data) }
+        Task { @MainActor in
+            guard self.mirroredSession === workoutSession else { return }
+            process(data)
+        }
     }
 
     nonisolated func workoutSession(
@@ -709,6 +736,7 @@ extension PhoneWorkoutSessionCoordinator: HKWorkoutSessionDelegate {
         didDisconnectFromRemoteDeviceWithError error: Error?
     ) {
         Task { @MainActor in
+            guard self.mirroredSession === workoutSession else { return }
             connection = .disconnected
             toastMessage = String(
                 localized: "watch.disconnected.toast",

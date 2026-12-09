@@ -127,7 +127,8 @@ final class HealthImportStore: ObservableObject {
     func updatePossibleDuplicates(savedActivities: [SavedActivity]) {
         possibleDuplicates = Dictionary(uniqueKeysWithValues: importCandidates.compactMap { workout in
             // A shared session UUID is exact recovery, never similarity review.
-            guard workout.plainstrideSessionUUID == nil else { return nil }
+            if let sessionUUID = workout.plainstrideSessionUUID,
+               savedActivities.contains(where: { $0.recordingSession?.sessionUUID == sessionUUID }) { return nil }
             let matches = savedActivities.filter { HealthWorkoutDuplicateMatcher.likelyMatch(workout.duplicateEvidence, $0.duplicateEvidence) }
             return matches.isEmpty ? nil : (workout.id, matches.map(\.title))
         })
