@@ -411,7 +411,7 @@ extension ActivityFlowCoordinator {
         self.live.capturedPhotos = []
         self.review.pendingActivity = nil
         self.presentLiveSurface()
-        self.recorder.seedLiveRunForUITest()
+        self.recorder.seedLiveRunForUITest(elapsedSeconds: ProcessInfo.processInfo.arguments.contains("overlap") ? 10 : 2_753)
         self.setup.selectedGoalMode = .distance
         self.recorder.configureLiveWorkoutOptions(goal: intent.activityGoal, mode: SessionGoalMode.distance.rawValue, voice: self.isVoiceGuideEnabled, pauseAtGoal: self.autoStopAtGoalEnabled, aiCoach: self.isAICoachEnabled)
 #if targetEnvironment(simulator)
@@ -614,6 +614,10 @@ extension ActivityFlowCoordinator {
     }
 
     func completeStartCountdown() {
+        if self.dependencies.phoneWorkoutCoordinator.watchFinishedBeforePhoneStart {
+            self.cancelStartCountdown(returnToSetup: true, preserveWatchSession: true)
+            return
+        }
         guard !self.rejectBlockedPlannedStartIfNeeded() else { return }
         guard self.recorder.state == .idle,
               self.review.pendingActivity == nil,
@@ -658,6 +662,7 @@ extension ActivityFlowCoordinator {
             aiCoach: self.isAICoachEnabled
         )
         self.sessionController.beginRecording()
+        if self.recorder.state == .paused { self.sessionController.pause() }
         owner.groupRouteRecordingStarted()
         if (self.activeIntent?.resolvedActivityType ?? .running) == .running {
             self.owner.recordActionRailRunStarted()
@@ -766,7 +771,7 @@ extension ActivityFlowCoordinator {
         ]))
     }
 
-    func cancelStartCountdown(returnToSetup: Bool) {
+    func cancelStartCountdown(returnToSetup: Bool, preserveWatchSession: Bool = false) {
         guard self.isCountingDown else { return }
         self.countdown.countdownTask?.cancel()
         self.countdown.countdownTask = nil
@@ -774,7 +779,7 @@ extension ActivityFlowCoordinator {
         self.launchCoordinator.cancel()
         if self.recorder.state == .idle {
             self.recorder.locationManager.cancelPreparation()
-            self.dependencies.phoneWorkoutCoordinator.cancelPreparation()
+            if !preserveWatchSession { self.dependencies.phoneWorkoutCoordinator.cancelPreparation() }
         }
         self.guide.deactivate()
         self.activeIntent = nil

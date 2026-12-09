@@ -1,0 +1,22 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "watch.overlap.conflict": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A different workout is running on Apple Watch. This iPhone workout will continue separately."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Watch 上正在进行另一项训练。iPhone 上的这项训练将继续单独记录。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

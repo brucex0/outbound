@@ -311,7 +311,8 @@ extension ActivityFlowCoordinator {
             recordingDevice: currentMetadata.recordingDevice,
             healthKitOwnership: currentMetadata.healthKitOwnership,
             healthKitWorkoutExternalReference: currentMetadata.healthKitWorkoutExternalReference
-                ?? metadata.healthKitWorkoutExternalReference
+                ?? metadata.healthKitWorkoutExternalReference,
+            preservesPhoneRoute: metadata.preservesPhoneRoute ?? currentMetadata.preservesPhoneRoute
         )
     }
 }

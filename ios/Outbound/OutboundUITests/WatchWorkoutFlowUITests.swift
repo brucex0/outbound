@@ -106,6 +106,25 @@ final class WatchWorkoutFlowUITests: XCTestCase {
     }
 
     @MainActor
+    func testOverlappingWatchStartKeepsPhoneGoalAndSavesOnce() throws {
+        let app = launch("overlap")
+        expect(app, "ownership=phone_write_back")
+        expect(app, "intent_goal=distance")
+        app.buttons["WatchFixture-start"].tap()
+        expect(app, "ownership=apple_watch_primary")
+        expect(app, "route_preserved=true")
+        expect(app, "intent_goal=distance")
+        expect(app, "phone_heart=166")
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Overlap adopted in existing phone recording"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        try pauseResumeFinish(app)
+        expect(app, "reference=saved")
+        try saveAndExit(app, ownership: "apple_watch_primary", reference: "saved")
+    }
+
+    @MainActor
     private func launch(_ scenario: String) -> XCUIApplication {
         let app = launchFixtureApp(extraArguments: [
             "-OutboundUITestLive10K",

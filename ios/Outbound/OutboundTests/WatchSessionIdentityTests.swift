@@ -3,6 +3,7 @@ import HealthKit
 import Testing
 @testable import Outbound
 
+@Suite(.serialized)
 struct WatchSessionIdentityTests {
     private func identity(_ origin: PlainstrideWorkoutOrigin) -> PlainstrideWorkoutIdentity {
         .init(activity: .running, isIndoor: true, origin: origin, canonicalStartDate: Date(timeIntervalSince1970: 1_800_000_000))
@@ -164,6 +165,182 @@ struct WatchSessionIdentityTests {
                 #expect(coordinator.lifecycle == lifecycle)
             }
         }
+    }
+
+    @MainActor
+    @Test func overlappingStartAdoptsInPlacePreservingSamplesAndJournal() async throws {
+        ActiveSessionJournal.clear(reason: .discarded)
+        let coordinator = PhoneWorkoutSessionCoordinator()
+        let recorder = ActivityRecorder(locationManager: LocationManager())
+        coordinator.bind(recorder: recorder)
+        defer { _ = recorder.finish(); ActiveSessionJournal.clear(reason: .discarded) }
+        coordinator.preparePhoneFirst(activityType: .running, isIndoor: false, companionType: .dog, startWatchApp: false)
+        let provisional = try #require(coordinator.currentSessionUUID)
+        recorder.seedLiveRunForUITest(elapsedSeconds: 10)
+        recorder.updateRecordingSessionMetadata(try #require(coordinator.recordingMetadata()))
+        recorder.updateLiveGroupRecoveryContext(sessionID: "overlap-group")
+        recorder.attachActivityEvent(.init(id: "overlap-event", title: "Synthetic group", role: "runner",
+            attendanceMode: nil, organizerName: "Fixture"))
+        let priorPoints = recorder.locationManager.trackPoints
+        let priorDistance = recorder.distanceMeters
+        let watchID = UUID()
+        let start = Date().addingTimeInterval(-20)
+        let watchIdentity = PlainstrideWorkoutIdentity(activity: .running, isIndoor: false,
+            origin: .appleWatch, canonicalStartDate: start)
+        try receive(coordinator, uuid: watchID, sequence: 1, identity: watchIdentity, lifecycle: .paused)
+        #expect(coordinator.currentSessionUUID == watchID)
+        #expect(coordinator.incomingWatchSession == nil)
+        #expect(recorder.state == .paused)
+        #expect(recorder.recordingSessionMetadata?.sessionUUID == watchID)
+        #expect(recorder.recordingSessionMetadata?.preservesPhoneRoute == true)
+        #expect(recorder.distanceMeters == priorDistance)
+        #expect(recorder.locationManager.trackPoints == priorPoints)
+        #expect(recorder.heartRate == 152)
+        let journal = try #require(ActiveSessionJournal.load())
+        #expect(journal.sessionMetadata?.sessionUUID == watchID)
+        #expect(journal.startedAt == start)
+        #expect(journal.liveGroupSessionID == "overlap-group")
+        #expect(journal.activityEvent?.id == "overlap-event")
+        // A delayed provisional echo and a second independent Watch start cannot steal it.
+        try receive(coordinator, uuid: provisional, sequence: 99, identity: identity(.iPhone), lifecycle: .active)
+        try receive(coordinator, uuid: UUID(), sequence: 100, identity: watchIdentity, lifecycle: .active)
+        #expect(coordinator.currentSessionUUID == watchID)
+        #expect(recorder.state == .paused)
+        let store = ActivityStore(healthDetailsLoader: { _ in .empty })
+        await store.activateAccount()
+        coordinator.bind(activityStore: store)
+        let before = store.activities.count
+        _ = recorder.finish()
+        // An acknowledgement after the real phone finish belongs to its review;
+        // it must not take the pre-start auto-save path and create a second row.
+        coordinator.process([try PlainstrideWorkoutCodec.encode(.init(sessionUUID: watchID, sequenceNumber: 2,
+            originDevice: .appleWatch, kind: .savedWorkout,
+            finalMetrics: .init(averageBPM: 152, maximumBPM: 170, timeInZones: [], elapsedTime: 20,
+                distanceMeters: priorDistance, activeEnergyKilocalories: 100), lifecycle: .finished,
+            externalWorkoutReference: UUID().uuidString))])
+        for _ in 0..<10 { await Task.yield() }
+        #expect(!coordinator.watchFinishedBeforePhoneStart)
+        #expect(store.activities.count == before)
+    }
+
+    @MainActor
+    @Test func countdownAdoptionWaitsForPhoneIntentAndGroupStart() throws {
+        ActiveSessionJournal.clear(reason: .discarded)
+        let coordinator = PhoneWorkoutSessionCoordinator()
+        let recorder = ActivityRecorder(locationManager: LocationManager())
+        coordinator.bind(recorder: recorder)
+        defer { _ = recorder.finish(); ActiveSessionJournal.clear(reason: .discarded) }
+        coordinator.preparePhoneFirst(activityType: .running, isIndoor: true, startWatchApp: false)
+        let watchID = UUID()
+        let start = Date().addingTimeInterval(-5)
+        let watchIdentity = PlainstrideWorkoutIdentity(activity: .running, isIndoor: true,
+            origin: .appleWatch, canonicalStartDate: start)
+        // The first identity can precede readiness; it cannot claim a pending phone launch yet.
+        coordinator.process([try PlainstrideWorkoutCodec.encode(.init(sessionUUID: watchID, sequenceNumber: 1,
+            originDevice: .appleWatch, kind: .sessionIdentity, identity: watchIdentity))])
+        #expect(coordinator.currentSessionUUID != watchID)
+        coordinator.process([try PlainstrideWorkoutCodec.encode(.init(sessionUUID: watchID, sequenceNumber: 2,
+            originDevice: .appleWatch, kind: .startReadiness, identity: watchIdentity, lifecycle: .paused))])
+        #expect(recorder.state == .idle)
+        #expect(coordinator.incomingWatchSession == nil)
+        let prescription = SessionWorkoutRecoverySnapshot(SessionIntent.freestyleRun)
+        recorder.start(activityType: .running, isIndoor: true, canonicalStartDate: coordinator.canonicalStartDate,
+            sessionMetadata: coordinator.recordingMetadata(), workoutSnapshot: prescription, liveGroupSessionID: "countdown-group")
+        coordinator.markPhoneRecorderStarted()
+        let journal = try #require(ActiveSessionJournal.load())
+        #expect(journal.sessionMetadata?.sessionUUID == watchID)
+        #expect(journal.startedAt == start)
+        #expect(journal.workoutSnapshot != nil)
+        #expect(journal.liveGroupSessionID == "countdown-group")
+        #expect(recorder.state == .paused)
+    }
+
+    @MainActor
+    @Test func watchFinishingDuringPhoneCountdownCannotStartRecorder() throws {
+        ActiveSessionJournal.clear(reason: .discarded)
+        let coordinator = PhoneWorkoutSessionCoordinator()
+        let recorder = ActivityRecorder(locationManager: LocationManager())
+        coordinator.bind(recorder: recorder)
+        defer { ActiveSessionJournal.clear(reason: .discarded) }
+        coordinator.preparePhoneFirst(activityType: .running, isIndoor: true, startWatchApp: false)
+        let watchID = UUID()
+        try receive(coordinator, uuid: watchID, sequence: 1,
+            identity: .init(activity: .running, isIndoor: true, origin: .appleWatch,
+                canonicalStartDate: Date().addingTimeInterval(-5)), lifecycle: .active)
+        #expect(!coordinator.watchFinishedBeforePhoneStart)
+        coordinator.process([try PlainstrideWorkoutCodec.encode(.init(sessionUUID: watchID, sequenceNumber: 2,
+            originDevice: .appleWatch, kind: .finishRequest))])
+        #expect(coordinator.watchFinishedBeforePhoneStart)
+        #expect(recorder.state == .idle)
+        #expect(coordinator.incomingWatchSession == nil)
+        coordinator.process([try PlainstrideWorkoutCodec.encode(.init(sessionUUID: watchID, sequenceNumber: 3,
+            originDevice: .appleWatch, kind: .savedWorkout, lifecycle: .finished,
+            externalWorkoutReference: UUID().uuidString))])
+        #expect(coordinator.watchFinishedBeforePhoneStart)
+        #expect(recorder.state == .idle)
+        // With no phone review and no bound store/save callback, a later fresh
+        // Watch start still retires the terminal countdown identity.
+        let nextID = UUID()
+        try receive(coordinator, uuid: nextID, sequence: 1,
+            identity: .init(activity: .running, isIndoor: false, origin: .appleWatch,
+                canonicalStartDate: Date()), lifecycle: .active)
+        #expect(coordinator.currentSessionUUID == nextID)
+        #expect(recorder.state == .active)
+        _ = recorder.finish()
+    }
+
+    @MainActor
+    @Test func incompatibleOrStaleWatchLaunchCannotReplacePhone() throws {
+        for variant in ["sport", "indoor", "old", "future", "finished", "missing_start", "confirmed"] {
+            let coordinator = PhoneWorkoutSessionCoordinator()
+            coordinator.preparePhoneFirst(activityType: .running, isIndoor: true, startWatchApp: false)
+            let phoneID = try #require(coordinator.currentSessionUUID)
+            if variant == "confirmed" {
+                try receive(coordinator, uuid: phoneID, sequence: 1,
+                    identity: identity(.iPhone), lifecycle: .active)
+            }
+            let watchIdentity = PlainstrideWorkoutIdentity(activity: variant == "sport" ? .cycling : .running,
+                isIndoor: variant != "indoor", origin: .appleWatch,
+                canonicalStartDate: variant == "missing_start" ? nil : Date().addingTimeInterval(variant == "old" ? -60 : variant == "future" ? 10 : -5))
+            try receive(coordinator, uuid: UUID(), sequence: 99, identity: watchIdentity,
+                lifecycle: variant == "finished" ? .finished : .active)
+            #expect(coordinator.currentSessionUUID == phoneID)
+            #expect(coordinator.incomingWatchSession == nil)
+        }
+    }
+
+    @MainActor
+    @Test func adoptedRouteSurvivesConfirmedHealthEnrichmentAndMetadataCopies() throws {
+        ActiveSessionJournal.clear(reason: .discarded)
+        let recorder = ActivityRecorder(locationManager: LocationManager())
+        defer { _ = recorder.finish(); ActiveSessionJournal.clear(reason: .discarded) }
+        recorder.seedLiveRunForUITest(elapsedSeconds: 10)
+        let route = SavedRoute.original(from: [recorder.locationManager.trackPoints])
+        let metadata = ActivityRecordingSessionMetadata(sessionUUID: UUID(), origin: .appleWatch,
+            recordingDevice: .appleWatch, healthKitOwnership: .appleWatchPrimary,
+            healthKitWorkoutExternalReference: nil, preservesPhoneRoute: true)
+        let now = Date()
+        let saved = SavedActivity(id: UUID(), title: "Overlap route", guideNudge: "", reflection: nil,
+            createdAt: now, startedAt: now.addingTimeInterval(-20), endedAt: now, durationSecs: 20,
+            distanceM: 1000, avgPace: nil, recordingSession: metadata, route: route, photos: [], sync: nil)
+        let reference = UUID().uuidString
+        let enriched = saved.withHealthKitWorkoutReference(reference)
+            .withImportedHealth(health: nil, energy: 100, route: SavedRoute(points: Array(route.points.reversed())), distance: 2000)
+        #expect(enriched.route == route)
+        #expect(enriched.distanceM == 1000)
+        #expect(enriched.energyKilocalories == 100)
+        #expect(enriched.recordingSession?.preservesPhoneRoute == true)
+        #expect(enriched.recordingSession?.healthKitWorkoutExternalReference == reference)
+        let decoded = try JSONDecoder().decode(ActivityRecordingSessionMetadata.self,
+            from: JSONEncoder().encode(try #require(enriched.recordingSession)))
+        #expect(decoded.preservesPhoneRoute == true)
+    }
+
+    @MainActor
+    private func receive(_ coordinator: PhoneWorkoutSessionCoordinator, uuid: UUID, sequence: UInt64,
+                         identity: PlainstrideWorkoutIdentity, lifecycle: PlainstrideWorkoutLifecycle) throws {
+        coordinator.process([try PlainstrideWorkoutCodec.encode(.init(sessionUUID: uuid, sequenceNumber: sequence,
+            originDevice: .appleWatch, kind: .sessionIdentity, identity: identity, lifecycle: lifecycle))])
     }
 
     @Test func onlyProvisionalPhoneLaunchedWatchAdoptsPhoneHandshake() {

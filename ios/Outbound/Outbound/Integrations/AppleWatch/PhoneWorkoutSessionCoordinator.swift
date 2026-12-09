@@ -35,6 +35,22 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         [.finishing, .finished, .failed].contains(lifecycle)
     }
     private var pendingIdentity: PlainstrideWorkoutIdentity?
+    // Only an explicitly initiated, still-unconfirmed phone launch may reconcile
+    // the short Watch-first/phone-Start race. Recovery never creates this token.
+    private struct PhoneLaunchAttempt {
+        let sessionUUID: UUID
+        let requestedAt: Date
+        let activity: PlainstrideWorkoutActivity
+        let isIndoor: Bool
+        let companionType: String?
+    }
+    private var phoneLaunchAttempt: PhoneLaunchAttempt?
+    private var adoptedPhoneLaunch = false
+    // Retain the countdown cancellation signal across asynchronous save/retirement
+    // until another explicit phone launch; SwiftUI may observe finish later.
+    private var endedPhoneCountdown = false
+    private var reportedConflictingWatchSessions: Set<UUID> = []
+    static let overlappingLaunchWindow: TimeInterval = 30
     private var awaitingMirroredIdentity = false
     private var mirroredConnectionIsReconnection = false
     private var nextSequence: UInt64 = 0
@@ -67,6 +83,10 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     }
 
     var canonicalStartDate: Date? { pendingIdentity?.canonicalStartDate }
+    private var adoptedLaunchHasNotRecorded: Bool {
+        adoptedPhoneLaunch && recorder?.state == .idle && recorder?.recordingSessionMetadata?.sessionUUID != currentSessionUUID
+    }
+    var watchFinishedBeforePhoneStart: Bool { endedPhoneCountdown && recorder?.state == .idle }
 
     func recordingMetadata(externalReference: String? = nil) -> ActivityRecordingSessionMetadata? {
         guard let sessionUUID = currentSessionUUID else { return nil }
@@ -76,7 +96,9 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
             origin: sessionOrigin,
             recordingDevice: watchOwnsHealthKitPersistence ? .appleWatch : .phoneOnly,
             healthKitOwnership: watchOwnsHealthKitPersistence ? .appleWatchPrimary : .phoneWriteBack,
-            healthKitWorkoutExternalReference: externalReference ?? savedWorkoutExternalReference
+            healthKitWorkoutExternalReference: externalReference ?? savedWorkoutExternalReference,
+            preservesPhoneRoute: adoptedPhoneLaunch ? true :
+                (recorder?.recordingSessionMetadata?.sessionUUID == sessionUUID ? recorder?.recordingSessionMetadata?.preservesPhoneRoute : nil)
         )
     }
 
@@ -121,6 +143,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
             currentSessionUUID = metadata.sessionUUID
             origin = metadata.origin == .appleWatch ? .appleWatch : .iPhone
             watchOwnsHealthKitPersistence = true
+            adoptedPhoneLaunch = metadata.preservesPhoneRoute == true
             lifecycle = recorder.recoveredWatchLifecycle ?? .recovering
             lastRemoteSequence = recorder.recoveredWatchMessageSequence ?? 0
             connection = .connecting
@@ -145,7 +168,12 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                 externalReference: pendingWatchAutoSave.externalReference
             )
             if saved != nil {
-                self.pendingWatchAutoSave = nil
+                if self.pendingWatchAutoSave?.sessionUUID == pendingWatchAutoSave.sessionUUID {
+                    self.pendingWatchAutoSave = nil
+                }
+                if self.currentSessionUUID == pendingWatchAutoSave.sessionUUID, self.adoptedLaunchHasNotRecorded {
+                    self.clearCompletedSession()
+                }
             }
         }
     }
@@ -158,6 +186,9 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         startWatchApp: Bool = true
     ) {
         resetForNewSession(sessionUUID: sessionUUID)
+        phoneLaunchAttempt = PhoneLaunchAttempt(sessionUUID: sessionUUID, requestedAt: Date(),
+            activity: PlainstrideWorkoutActivity(activityType), isIndoor: isIndoor,
+            companionType: companionType?.rawValue)
         if !startWatchApp {
             pendingIdentity = nil
             connection = .unavailable
@@ -188,6 +219,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
 #if DEBUG && targetEnvironment(simulator)
         if let uiTestWatchMode {
             uiTestWatchLaunchCount += 1
+            if uiTestWatchMode == "overlap" { return }
             if uiTestWatchMode == "timeout" {
                 startPreparationTimeout()
             } else if uiTestWatchMode == "unavailable" {
@@ -216,7 +248,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     func cancelPreparation() {
         preparationTimeoutTask?.cancel()
         preparationTimeoutTask = nil
-        if mirroredSession != nil { requestFinish(source: "iphone") }
+        if mirroredSession != nil, !adoptedPhoneLaunch { requestFinish(source: "iphone") }
         resetTransientState()
     }
 
@@ -245,6 +277,9 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
 
     func markPhoneRecorderStarted() {
         if lifecycle == .ready || lifecycle == .preparing { lifecycle = .active }
+        // A paused Watch can be adopted during the phone countdown. Start all
+        // phone intent/group bookkeeping normally, then mirror its pause state.
+        if adoptedPhoneLaunch, lifecycle == .paused { recorder?.pause() }
     }
 
     func clearCompletedSession() {
@@ -271,6 +306,10 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
             sendHandshake()
             return
         }
+        // Retire the previous no-review countdown before installing the new
+        // transport. Clearing it on the new identity would detach/retire this
+        // incoming mirror instead of the old completed mirror.
+        if adoptedLaunchHasNotRecorded, isCompletingSession { clearCompletedSession() }
         let isReconnection = connection == .disconnected
         if !hasTrackedConnectionAttempt {
             track(.watchConnectionAttempted, [.sourceType: .string("apple_watch")])
@@ -329,9 +368,24 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                 continue
             }
 
-            // A phone-first launch already owns the canonical UUID. Ignore any early
-            // watch identity created before the watch receives our handshake; the watch
-            // will adopt the phone UUID and echo it back.
+            // A Watch completed before the phone ever recorded. With no phone
+            // review to release it, a subsequent validated Watch start retires
+            // the old UUID even if its save acknowledgement was lost.
+            if adoptedLaunchHasNotRecorded, isCompletingSession,
+               message.sessionUUID != currentSessionUUID,
+               [.sessionIdentity, .startReadiness].contains(message.kind),
+               message.identity?.origin == .appleWatch,
+               message.lifecycle == .active || message.lifecycle == .paused {
+                clearCompletedSession()
+            }
+            if let currentSessionUUID, message.sessionUUID != currentSessionUUID {
+                guard [.sessionIdentity, .startReadiness].contains(message.kind),
+                      message.identity?.origin == .appleWatch else { continue }
+                guard adoptOverlappingWatchLaunch(message) else {
+                    reportConflictingWatchLaunch(message)
+                    continue
+                }
+            }
             if currentSessionUUID == nil {
                 guard [.sessionIdentity, .startReadiness].contains(message.kind),
                       message.identity?.origin == .appleWatch,
@@ -364,13 +418,15 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                     hasTrackedWorkoutOrigin = true
                 }
                 watchOwnsHealthKitPersistence = true
+                phoneLaunchAttempt = nil
                 if let metadata = recordingMetadata() {
                     recorder?.updateRecordingSessionMetadata(metadata)
                 }
                 confirmMirroredIdentity()
                 lifecycle = message.lifecycle ?? lifecycle
                 connection = .connected
-                if identity.origin == .appleWatch,
+                if adoptedPhoneLaunch, lifecycle == .paused { recorder?.pause() }
+                if identity.origin == .appleWatch, !adoptedPhoneLaunch,
                    let sessionUUID = currentSessionUUID {
                     let incoming = WatchInitiatedSession(sessionUUID: sessionUUID, identity: identity)
                     incomingWatchSession = incoming
@@ -408,6 +464,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                 ])
             case .finishRequest:
                 guard !isCompletingSession else { continue }
+                if adoptedLaunchHasNotRecorded { endedPhoneCountdown = true }
                 lifecycle = .finishing
                 finishRequestToken &+= 1
                 track(.watchControlUsed, [
@@ -420,6 +477,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                     recorder?.applyFinalHeartRateMetrics(final)
                 }
             case .savedWorkout:
+                if adoptedLaunchHasNotRecorded { endedPhoneCountdown = true }
                 if let final = message.finalMetrics {
                     finalMetrics = final
                     recorder?.applyFinalHeartRateMetrics(final)
@@ -440,7 +498,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                         )
                     }
                 }
-                if recorder == nil,
+                if recorder == nil || adoptedLaunchHasNotRecorded,
                    let sessionUUID = currentSessionUUID,
                    let identity = pendingIdentity,
                    let completedMetrics = message.finalMetrics ?? finalMetrics {
@@ -477,6 +535,63 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                 break
             }
         }
+    }
+
+    private func reportConflictingWatchLaunch(_ message: PlainstrideWorkoutMessage) {
+        guard phoneLaunchAttempt != nil,
+              [.sessionIdentity, .startReadiness].contains(message.kind),
+              message.identity?.origin == .appleWatch,
+              message.lifecycle == .active || message.lifecycle == .paused,
+              reportedConflictingWatchSessions.insert(message.sessionUUID).inserted else { return }
+        toastMessage = String(localized: "watch.overlap.conflict", defaultValue:
+            "A different workout is running on Apple Watch. This iPhone workout will continue separately.", table: "WatchOverlap")
+        ActivityDiagnosticLog.notice(.healthKit, "Watch identity conflict retained_phone_session=true")
+        track(.watchConnectionResult, [.sourceType: .string("apple_watch"),
+            .result: .string("failure"), .errorCategory: .string("incompatible_launch")])
+    }
+
+    /// Keep the existing phone surface, intent, samples and GPS journal. A
+    /// canonical Watch identity is accepted only for the same fresh launch; it
+    /// cannot take over an established, recovered, confirmed or different run.
+    private func adoptOverlappingWatchLaunch(_ message: PlainstrideWorkoutMessage) -> Bool {
+        guard [.sessionIdentity, .startReadiness].contains(message.kind),
+              let identity = message.identity, identity.origin == .appleWatch,
+              let startedAt = identity.canonicalStartDate,
+              message.lifecycle == .active || message.lifecycle == .paused,
+              let attempt = phoneLaunchAttempt,
+              attempt.sessionUUID == currentSessionUUID,
+              !watchOwnsHealthKitPersistence, !isCompletingSession,
+              Date().timeIntervalSince(attempt.requestedAt) <= Self.overlappingLaunchWindow,
+              startedAt <= attempt.requestedAt,
+              attempt.requestedAt.timeIntervalSince(startedAt) <= Self.overlappingLaunchWindow,
+              identity.activity == attempt.activity, identity.isIndoor == attempt.isIndoor,
+              identity.companionType == nil || attempt.companionType == nil || identity.companionType == attempt.companionType,
+              recorder?.recoveredSession != true,
+              recorder?.recoveredAwaitingSave != true else {
+            ActivityDiagnosticLog.notice(.healthKit, "Watch identity conflict ignored reason=not_compatible_fresh_launch")
+            return false
+        }
+        if let recorder, recorder.state != .idle {
+            guard recorder.recordingSessionMetadata?.sessionUUID == attempt.sessionUUID,
+                  recorder.activityType == ActivityType(identity.activity),
+                  recorder.isIndoor == identity.isIndoor,
+                  recorder.adoptCanonicalWatchStart(startedAt, metadata: ActivityRecordingSessionMetadata(
+                    sessionUUID: message.sessionUUID, origin: .appleWatch, recordingDevice: .appleWatch,
+                    healthKitOwnership: .appleWatchPrimary, healthKitWorkoutExternalReference: nil,
+                    preservesPhoneRoute: true)) else { return false }
+        }
+        // Retire the provisional UUID so delayed phone-launch readiness cannot
+        // rewrite ownership or sequence ordering after the Watch adoption.
+        completedWatchSessions[attempt.sessionUUID] = CompletedWatchSession(lastSequence: 0)
+        currentSessionUUID = message.sessionUUID
+        lastRemoteSequence = 0
+        nextSequence = 0
+        adoptedPhoneLaunch = true
+        phoneLaunchAttempt = nil
+        ActivityDiagnosticLog.notice(.healthKit, "Watch overlapping launch adopted recorder_active=\(recorder?.state != .idle)")
+        track(.watchConnectionResult, [.sourceType: .string("apple_watch"),
+            .result: .string("success")])
+        return true
     }
 
     /// Both failure and disconnection delegates can run during normal Watch
@@ -541,6 +656,9 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         if isCompletingSession {
             guard lifecycle == .finishing, state == .finished || state == .failed else { return }
         }
+        if adoptedLaunchHasNotRecorded, [.finishing, .finished, .failed].contains(state) {
+            endedPhoneCountdown = true
+        }
         lifecycle = state
         switch state {
         case .active:
@@ -577,7 +695,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     ) {
 #if DEBUG && targetEnvironment(simulator)
         if let uiTestWatchMode {
-            guard ["connected", "save_failure", "watch_first"].contains(uiTestWatchMode) else { return }
+            guard ["connected", "save_failure", "watch_first", "overlap"].contains(uiTestWatchMode) else { return }
             uiTestOutboundControls.append(kind.rawValue)
             if kind == .finishRequest {
                 Task { @MainActor in
@@ -638,6 +756,10 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     }
 
     private func resetForNewSession(sessionUUID: UUID) {
+        endedPhoneCountdown = false
+        phoneLaunchAttempt = nil
+        adoptedPhoneLaunch = false
+        reportedConflictingWatchSessions = []
         preparationTimeoutTask?.cancel()
         awaitingMirroredIdentity = false
         mirroredConnectionIsReconnection = false
@@ -656,6 +778,9 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     }
 
     private func resetTransientState() {
+        phoneLaunchAttempt = nil
+        adoptedPhoneLaunch = false
+        reportedConflictingWatchSessions = []
         preparationTimeoutTask?.cancel()
         preparationTimeoutTask = nil
         mirroredSession?.delegate = nil
@@ -710,30 +835,30 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         guard arguments.contains("-OutboundUITestSeedData"),
               let index = arguments.firstIndex(of: "-OutboundUITestWatchScenario"),
               arguments.indices.contains(index + 1),
-              ["connected", "unavailable", "timeout", "phone_only", "save_failure"].contains(arguments[index + 1]) else { return }
+              ["connected", "unavailable", "timeout", "phone_only", "save_failure", "overlap"].contains(arguments[index + 1]) else { return }
         resetTransientState()
         uiTestWatchMode = arguments[index + 1]
         uiTestRemoteSequence = 0
         uiTestWatchLaunchCount = 0
         uiTestOutboundControls = []
         bind(recorder: recorder)
-        preparePhoneFirst(activityType: .running, isIndoor: true, startWatchApp: uiTestWatchMode != "phone_only")
-        uiTestSessionUUID = currentSessionUUID
+        preparePhoneFirst(activityType: .running, isIndoor: uiTestWatchMode != "overlap", startWatchApp: uiTestWatchMode != "phone_only")
+        uiTestSessionUUID = uiTestWatchMode == "overlap" ? UUID() : currentSessionUUID
         if let metadata = recordingMetadata() { recorder.updateRecordingSessionMetadata(metadata) }
         markPhoneRecorderStarted()
     }
 
     var watchFlowUITestReport: String {
-        "connection=\(connection.rawValue);lifecycle=\(lifecycle.rawValue);ownership=\(recordingMetadata()?.healthKitOwnership.rawValue ?? "none");heart=\(latestMetrics?.currentBPM ?? 0);phone_heart=\(recorder?.heartRate ?? 0);launches=\(uiTestWatchLaunchCount);reference=\(savedWorkoutExternalReference == nil ? "none" : "saved");outbound=\(uiTestOutboundControls.joined(separator: ","))"
+        "connection=\(connection.rawValue);lifecycle=\(lifecycle.rawValue);ownership=\(recordingMetadata()?.healthKitOwnership.rawValue ?? "none");heart=\(latestMetrics?.currentBPM ?? 0);phone_heart=\(recorder?.heartRate ?? 0);launches=\(uiTestWatchLaunchCount);reference=\(savedWorkoutExternalReference == nil ? "none" : "saved");route_preserved=\(recorder?.recordingSessionMetadata?.preservesPhoneRoute == true);outbound=\(uiTestOutboundControls.joined(separator: ","))"
     }
 
     func watchFlowUITestAction(_ action: String) {
         guard uiTestWatchMode != nil else { return }
         switch action {
         case "start":
-            guard uiTestWatchMode == "watch_first", currentSessionUUID == nil else { return }
+            guard (uiTestWatchMode == "watch_first" && currentSessionUUID == nil) || uiTestWatchMode == "overlap" else { return }
             let identity = PlainstrideWorkoutIdentity(activity: .running, isIndoor: false,
-                origin: .appleWatch, canonicalStartDate: Date().addingTimeInterval(-600))
+                origin: .appleWatch, canonicalStartDate: Date().addingTimeInterval(uiTestWatchMode == "overlap" ? -20 : -600))
             uiTestReceiveWatchMessage(.sessionIdentity, identity: identity, lifecycle: .active, sessionID: uiTestSessionUUID)
             uiTestReceiveWatchMessage(.startReadiness, identity: identity, lifecycle: .active)
             uiTestReceiveWatchMessage(.liveMetrics, metrics: Self.uiTestMetrics)

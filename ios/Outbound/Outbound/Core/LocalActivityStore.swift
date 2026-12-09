@@ -988,6 +988,7 @@ nonisolated struct ActivityRecordingSessionMetadata: Codable, Hashable {
     let recordingDevice: RecordingDevice
     let healthKitOwnership: HealthKitOwnership
     let healthKitWorkoutExternalReference: String?
+    var preservesPhoneRoute: Bool? = nil
 }
 
 nonisolated struct ActivityClientExtras: Codable, Hashable {
@@ -1270,7 +1271,7 @@ nonisolated struct SavedActivity: Codable, Identifiable, Hashable {
 
 nonisolated extension SavedActivity {
     func withImportedHealth(health: ActivityHealthMetrics?, energy: Int?, route importedRoute: SavedRoute?, distance: Double? = nil) -> SavedActivity {
-        let watchRouteIsMoreComplete = manualEdits == nil && recordingSession?.healthKitOwnership == .appleWatchPrimary &&
+        let watchRouteIsMoreComplete = manualEdits == nil && recordingSession?.preservesPhoneRoute != true && recordingSession?.healthKitOwnership == .appleWatchPrimary &&
             importedRoute != nil && distance.map { distanceM < $0 * 0.8 } == true
         let hasIndoorTotals = indoor?.isIndoor == true && indoor?.correctedTotals != nil
         // Equipment corrections own only their selected totals. Late raw heart-rate
@@ -1355,7 +1356,8 @@ nonisolated extension SavedActivity {
                 origin: recordingSession.origin,
                 recordingDevice: recordingSession.recordingDevice,
                 healthKitOwnership: recordingSession.healthKitOwnership,
-                healthKitWorkoutExternalReference: externalReference
+                healthKitWorkoutExternalReference: externalReference,
+                preservesPhoneRoute: recordingSession.preservesPhoneRoute
             ),
             activityEventID: activityEventID,
             followedRoute: followedRoute,

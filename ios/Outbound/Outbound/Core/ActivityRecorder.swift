@@ -1075,6 +1075,22 @@ final class ActivityRecorder: ObservableObject {
         finalWatchHeartRateMetrics = metrics
     }
 
+    /// Reconcile a fresh overlapping Watch start without restarting location,
+    /// cadence, heart-rate, route progress, photos or phone launch context.
+    func adoptCanonicalWatchStart(_ canonicalStartDate: Date, metadata: ActivityRecordingSessionMetadata) -> Bool {
+        guard state != .idle, !recoveredSession, !recoveredAwaitingSave,
+              let priorStart = startDate, canonicalStartDate <= priorStart else { return false }
+        let addedDuration = priorStart.timeIntervalSince(canonicalStartDate)
+        startDate = canonicalStartDate
+        sessionMetadata = metadata
+        accumulatedActiveDuration += addedDuration
+        elapsedSeconds += Int(addedDuration)
+        // The coordinator commits its identity before the next timer snapshot;
+        // publishing here could synchronously trigger goal/finish observers.
+        persistJournal(force: true)
+        return true
+    }
+
     func updateRecordingSessionMetadata(_ metadata: ActivityRecordingSessionMetadata) {
         guard state != .idle else { return }
         sessionMetadata = metadata

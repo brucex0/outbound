@@ -75,6 +75,10 @@ extension ActivityFlowCoordinator {
     }
 
     func handleWatchFinishRequest() {
+        if self.dependencies.phoneWorkoutCoordinator.watchFinishedBeforePhoneStart {
+            self.cancelStartCountdown(returnToSetup: true, preserveWatchSession: true)
+            return
+        }
         guard self.recorder.state != .idle, self.review.pendingActivity == nil else { return }
         self.finishRecording(recoveredAfterFinish: false, initiatedByWatch: true)
     }
