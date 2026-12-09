@@ -1,4 +1,4 @@
-# TestFlight and App Store 1.7.20 Submission Sheet
+# TestFlight and App Store 1.7.22 Submission Sheet
 
 Open this for the current TestFlight upload and public App Store release. Product behavior and release mechanics remain in `docs/app-store-release.md`.
 
@@ -7,8 +7,8 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - App Store name: `Plainstride: AI Running Coach`.
 - Developer: `Plainstride Labs Inc.`
 - Bundle ID: `plainstride.outbound`
-- Version: `1.7.20`
-- Build: `74`
+- Version: `1.7.22`
+- Build: `77`
 - SKU suggestion: `plainstride-outbound-ios`
 - Primary language: English (U.S.)
 - Primary category: Health & Fitness
@@ -19,6 +19,11 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - Internal Xcode target, scheme, storage, and backend names may remain `Outbound`.
 
 ## Submission Status
+
+- Version 1.7.22 (77) passed unsigned Release compilation, signed archive and export, and packaged-bundle validation. Apple completed processing at 10:09 PM Pacific on December 8, 2026. English (U.S.) beta notes and assignment to `Plainstride Team` were confirmed.
+- App Store submission is pending. The live 1.7.20 English (U.S.) Promotional Text exactly matched the approved text below. Public submission requires a signed-in App Store Connect session with version-management access.
+- The development-signed 1.7.22 (77) build installed and launched on Bruce main and Rina’s iPhone. Full physical-device acceptance and paired-Watch behavior were not verified in this release run.
+- IPA and checkpoint: `~/Library/Application Support/Plainstride/Releases/1.7.22-77/`. Archive source `4e2ca73812a7dc5b36bb0e469ea7bde8fc660d8f`, upload ID `c931a720-2251-40fc-8c72-c1c6f29e29bb`, IPA SHA-256 `79c8f829af1d3f1e328765ade72c56de03c80f8917fd5a9693297d22d6f9047d`.
 
 - Version 1.7.20 (74), release source `c38ea3addc0f7b9454a3aee34fbab97480a153ef` and product source `96b27de9`, completed unsigned Release compilation, signed archive/export, and packaged-bundle preflight. Apple accepted all 16 upload chunks at 00:25 Pacific and finished processing at 00:28 Pacific on December 4, 2026. English (U.S.) TestFlight notes and membership in `Plainstride Team` were confirmed.
 - Submitted through App Store Connect at 00:30 Pacific on December 4, 2026. Reopened the submitted version and confirmed **Waiting for Review**, attached build `74`, and automatic release after approval. Verified the approved English (U.S.) What's New and exact 157-character Promotional Text before and after submission. Version 1.7.19 (73) was confirmed Ready for Distribution on December 3, 2026 (Pacific).
@@ -113,13 +118,16 @@ For this build, pay extra attention to the redesigned activity launch flow:
 
 ### Beta Release Notes
 
-- Check the refreshed Today controls and route map.
-- Edit completed workout details or indoor totals and link a saved activity.
-- Check activity start, completion feedback, and workout recovery after reopening.
+- [iOS] Verify one save after overlapping workout starts
+- [iOS] Reconcile overlapping Watch and iPhone workout starts
+- [iOS] Give Today map controls circular backgrounds
+- [iOS] Keep Watch finish teardown quiet
+- [iOS] Allow back-to-back Watch-started workouts
+- Plus 91 more fixes and improvements
 
 ### App Store What's New
 
-Today’s map and controls are easier to use. Review, edit, and link completed workouts with clearer feedback. You can also edit indoor workout totals, and this update improves reliability when starting and saving activities.
+Connect Garmin to import activities. Group runs now have a Coach view. This update also improves reliability when returning to Today and when starting and saving Apple Watch workouts.
 
 ### App Store Promotional Text
 
