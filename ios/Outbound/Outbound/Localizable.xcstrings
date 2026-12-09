@@ -48434,7 +48434,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only selected workouts are added. Plainstride workouts and activities already imported are excluded."
+            "value": "Only selected workouts are added. Activities already imported are excluded."
           }
         },
         "es": {
@@ -48446,7 +48446,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只会添加所选训练。Plainstride 创建的训练和已导入的活动会被排除。"
+            "value": "只会添加所选训练，已导入的活动不会重复显示。"
           }
         }
       }

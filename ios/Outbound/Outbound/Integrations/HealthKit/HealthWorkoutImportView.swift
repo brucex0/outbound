@@ -85,7 +85,7 @@ struct HealthWorkoutImportView: View {
                     Text(String(localized: "health.import.section", defaultValue: "NEW IN APPLE HEALTH"))
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(String(localized: "health.import.footer", defaultValue: "Only selected workouts are added. Plainstride workouts and activities already imported are excluded."))
+                        Text(String(localized: "health.import.footer", defaultValue: "Only selected workouts are added. Activities already imported are excluded."))
                         if hasWalkingCandidates {
                             Label {
                                 Text(String(
