@@ -238,6 +238,13 @@ final class ActivityStore: ObservableObject {
     }
 
     func importHealthWorkouts(_ workouts: [ImportedWorkout], requiresDuplicateReview: Bool = false) async -> Set<String> {
+        // Automatic owned-session recovery follows recording save eligibility.
+        // Explicit external imports retain their existing policy.
+        let workouts = workouts.filter {
+            !requiresDuplicateReview || $0.plainstrideSessionUUID == nil ||
+                ActivitySaveEligibility.evaluate(durationSecs: $0.durationSeconds, distanceM: $0.distanceMeters ?? 0) == .eligible
+        }
+        guard !workouts.isEmpty else { return [] }
         return await ActivityAccountBoundary.withAccount {
             guard !healthImportInFlight else { return [] }
             healthImportInFlight = true

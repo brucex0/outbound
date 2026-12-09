@@ -37,6 +37,26 @@ struct WatchSessionIdentityTests {
     }
 
     @MainActor
+    @Test func tooShortWatchAcknowledgementFinishesNormallyAndRestoresPhoneHealthWriteBack() throws {
+        let coordinator = PhoneWorkoutSessionCoordinator()
+        let uuid = UUID()
+        func receive(_ message: PlainstrideWorkoutMessage) throws {
+            coordinator.process([try PlainstrideWorkoutCodec.encode(message)])
+        }
+        try receive(.init(sessionUUID: uuid, sequenceNumber: 1, originDevice: .appleWatch,
+                          kind: .sessionIdentity, identity: identity(.appleWatch)))
+        #expect(coordinator.watchOwnsHealthKitPersistence)
+        try receive(.init(sessionUUID: uuid, sequenceNumber: 2, originDevice: .appleWatch,
+                          kind: .savedWorkout, lifecycle: .finished, errorCategory: "too_short"))
+        #expect(coordinator.lifecycle == .finished)
+        #expect(!coordinator.watchOwnsHealthKitPersistence)
+        #expect(coordinator.savedWorkoutExternalReference == nil)
+        #expect(coordinator.recordingMetadata()?.healthKitOwnership == .phoneWriteBack)
+        coordinator.clearCompletedSession()
+        #expect(coordinator.currentSessionUUID == nil)
+    }
+
+    @MainActor
     @Test func phoneFirstKeepsExplicitUUIDAndIgnoresConflictingWatchIdentity() throws {
         let coordinator = PhoneWorkoutSessionCoordinator()
         let phoneUUID = UUID()

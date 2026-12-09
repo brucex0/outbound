@@ -289,6 +289,10 @@ struct HealthKitService: HealthKitServing {
 #endif
 
     func saveWorkout(_ activity: SavedActivity, sport: SportType, energyKilocalories: Double?) async throws {
+        guard ActivitySaveEligibility.evaluate(durationSecs: activity.durationSecs, distanceM: activity.distanceM) == .eligible else {
+            ActivityDiagnosticLog.notice(.healthKit, "Health workout write-back skipped result=too_short")
+            return
+        }
 #if canImport(HealthKit)
         guard HKHealthStore.isHealthDataAvailable() else {
             ActivityDiagnosticLog.notice(.healthKit, "Health workout write-back skipped result=unavailable")

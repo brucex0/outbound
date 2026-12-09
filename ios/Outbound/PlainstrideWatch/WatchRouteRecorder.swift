@@ -88,6 +88,19 @@ final class WatchRouteRecorder: NSObject, CLLocationManagerDelegate {
     }
     func stop() { pause() }
 
+    func discard() {
+        stop()
+        guard let value = journal else { return }
+        do {
+            for url in [pointFile(value.sessionID), file(value.sessionID)] where FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
+            }
+            journal = nil
+        } catch {
+            log.error("Route discard failed code=\((error as NSError).code)")
+        }
+    }
+
     func finish(workout: HKWorkout, healthStore: HKHealthStore) async {
         stop()
         guard var value = journal else { return }

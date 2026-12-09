@@ -180,6 +180,9 @@ struct WatchWorkoutView: View {
     }
 
     private var statusText: String {
+        if workout.discardedTooShort {
+            return String(localized: "watch.too_short", defaultValue: "Too short to save")
+        }
         if workout.savedWorkoutSucceeded == true {
             return String(localized: "watch.saved", defaultValue: "Saved to Apple Health")
         }

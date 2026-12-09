@@ -516,7 +516,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
                 finishRequestToken &+= 1
                 var saveProperties: [ProductPropertyKey: AnalyticsValue] = [
                     .sourceType: .string("apple_watch"),
-                    .result: .string(message.externalWorkoutReference == nil ? "failure" : "success")
+                    .result: .string(message.errorCategory == "too_short" && message.lifecycle == .finished ? "skipped_too_short" : (message.externalWorkoutReference == nil ? "failure" : "success"))
                 ]
                 if let category = message.errorCategory {
                     saveProperties[.errorCategory] = .string(category)
@@ -642,7 +642,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         // again, publish its final metrics, or finish the current recorder.
         var properties: [ProductPropertyKey: AnalyticsValue] = [
             .sourceType: .string("apple_watch"),
-            .result: .string(message.externalWorkoutReference == nil ? "failure" : "success")
+            .result: .string(message.errorCategory == "too_short" && message.lifecycle == .finished ? "skipped_too_short" : (message.externalWorkoutReference == nil ? "failure" : "success"))
         ]
         if let category = message.errorCategory { properties[.errorCategory] = .string(category) }
         track(.watchWorkoutSaveResult, properties)

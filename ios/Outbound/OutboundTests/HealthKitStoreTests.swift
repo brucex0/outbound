@@ -28,6 +28,35 @@ struct HealthKitStoreTests {
     }
 
     @MainActor
+    @Test func ownedHealthCandidatesRespectEitherSaveThresholdAndExternalImportsStayAvailable() async throws {
+        let suite = "health-short-session-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func workout(_ duration: Int, _ distance: Double?, owned: Bool = true) -> ImportedWorkout {
+            .init(id: UUID().uuidString, activityName: "Run", sourceName: "Test Health",
+                  startedAt: start, endedAt: start.addingTimeInterval(Double(duration)), durationSeconds: duration,
+                  distanceMeters: distance, energyBurnedKilocalories: nil, activityType: .running,
+                  plainstrideSessionUUID: owned ? UUID() : nil)
+        }
+        let short = workout(299, 499)
+        let missingDistance = workout(299, nil)
+        let durationOnly = workout(300, nil)
+        let distanceOnly = workout(1, 500)
+        let external = workout(1, 1, owned: false)
+        let imports = HealthImportStore(service: MockHealthKitService(recentWorkouts: [short, missingDistance, durationOnly, distanceOnly, external]), defaults: defaults)
+        await imports.checkForNewWorkouts(existingExternalIDs: [], savedActivities: [], presentWhenFound: false)
+        #expect(Set(imports.importCandidates.map(\.id)) == [durationOnly.id, distanceOnly.id, external.id])
+
+        let store = ActivityStore(healthDetailsLoader: { _ in .empty })
+        await store.activateAccount()
+        let before = store.activities.count
+        #expect(await store.importHealthWorkouts([short, missingDistance], requiresDuplicateReview: true).isEmpty)
+        #expect(store.activities.count == before)
+        #expect(await store.importHealthWorkouts([external]) == [external.id])
+    }
+
+    @MainActor
     @Test func healthImportStoreSurfacesServiceErrors() async throws {
         let store = HealthImportStore(service: MockHealthKitService(fetchRecentWorkoutsError: MockError.healthUnavailable))
 

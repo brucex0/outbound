@@ -13,6 +13,9 @@ Open this for Apple Workout coexistence, standalone Watch recording, and the run
 
 ## Watch app toggle and Health saving
 
+- Native Watch and phone Health writes use the existing save minimum: at least 300 rounded active seconds **or** 500 meters. A shorter Watch completion discards its builder and local route journal, sends final metrics with a normal finished acknowledgement (`too_short`, no Health UUID), and shows “Too short to save.” The phone keeps its review and GPS; if its own summary is eligible, its usual Health write-back remains available.
+- Automatic tagged Health recovery applies the same minimum, including older short Watch records already in Health. Manual external Health imports retain their existing behavior. No existing Health workouts are deleted.
+
 - The activity setup dock has a text-only `Watch app` toggle. Selected means on, unselected means off; accessibility announces On/Off and explains that this starts Plainstride on Apple Watch. It defaults on and persists in `watch.startWatchApp`.
 - This replaces the former recorder selector. The old `watch.useAppleWorkout` preference is no longer used; the new toggle starts on until the runner changes it.
 - On retains automatic Watch launch, mirrored start/pause/resume/finish, and live heart rate. Off records on the phone without launching our Watch app or assuming Apple Workout is running. Manually starting Plainstride on Watch still supports Watch-first recording.
@@ -54,6 +57,7 @@ Open this for Apple Workout coexistence, standalone Watch recording, and the run
 - `watch_workout_origin`: source `iphone` for phone starts, including Watch app off; `apple_watch` for Watch-first starts.
 - `health_workout_write_back`: source `iphone` with result `success`/`failure`, or source `apple_watch` with result `skipped_confirmed_save`; failures include only a normalized error category.
 - `watch_control_used`: source `apple_watch`; allowlisted controls `lap`, `auto_lap`, `goal_reached`, `zone_alert`, `pace_alert` over live mirroring. Offline control events are not uploaded individually.
+- `watch_workout_save_result`: intentional short-session completion uses result `skipped_too_short` for current and late acknowledgements.
 - `health_import_completed`: selection `automatic_watch`, coarse count and success/failure.
 - GPS, checkpoint, route save/retry, and Health import failures log operation and safe error category/code. Routes, Health values, UUIDs, and user content are excluded from diagnostics/analytics.
 

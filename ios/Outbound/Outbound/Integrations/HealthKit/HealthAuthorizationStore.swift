@@ -210,6 +210,7 @@ final class HealthImportStore: ObservableObject {
             let dismissedIDs = Set(defaults.stringArray(forKey: dismissedIDsKey) ?? [])
             let suppressedSessions = Set(defaults.stringArray(forKey: "watch.suppressedSessionIDs") ?? [])
             importCandidates = data.recentWorkouts.filter {
+                ($0.plainstrideSessionUUID == nil || ActivitySaveEligibility.evaluate(durationSecs: $0.durationSeconds, distanceM: $0.distanceMeters ?? 0) == .eligible) &&
                 !existingExternalIDs.contains($0.id) && !dismissedIDs.contains($0.id) &&
                     ($0.plainstrideSessionUUID.map { suppressedSessions.contains($0.uuidString) } != true) &&
                     ($0.plainstrideSessionUUID == nil || $0.plainstrideSessionUUID != PhoneWorkoutSessionCoordinator.shared.currentSessionUUID)

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		W30000000000000000000001 /* ActivitySaveEligibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = W30000000000000000000002 /* ActivitySaveEligibility.swift */; };
 		A90000012F9EE6DA00F9B729 /* Ably in Frameworks */ = {isa = PBXBuildFile; productRef = A90000022F9EE6DA00F9B729 /* Ably */; };
 		AB0000052F9EE18E00F9B729 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = AB0000042F9EE18E00F9B729 /* FirebaseMessaging */; };
 		AB0000072F9EE18E00F9B729 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = AB0000062F9EE18E00F9B729 /* FirebaseAnalytics */; };
@@ -74,6 +75,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		W30000000000000000000002 /* ActivitySaveEligibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Outbound/Core/ActivitySaveEligibility.swift; sourceTree = SOURCE_ROOT; };
 		DB3A91492F9EE18E00F9B729 /* Outbound.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Outbound.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DB3A91582F9EE18F00F9B729 /* OutboundTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OutboundTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DB3A91622F9EE18F00F9B729 /* OutboundUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OutboundUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -460,6 +462,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				W30000000000000000000001 /* ActivitySaveEligibility.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

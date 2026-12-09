@@ -13,6 +13,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     @Published private(set) var metrics: PlainstrideLiveMetrics?
     @Published private(set) var errorCategory: String?
     @Published private(set) var savedWorkoutSucceeded: Bool?
+    @Published private(set) var discardedTooShort = false
 
     @Published private(set) var currentPaceSecondsPerKilometer: Double?
     @Published private(set) var laps: [WatchLap] = []
@@ -121,6 +122,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         metrics = nil
         errorCategory = nil
         savedWorkoutSucceeded = nil
+        discardedTooShort = false
         lifecycle = .ready
     }
 
@@ -141,6 +143,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         lifecycle = .preparing
         errorCategory = nil
         savedWorkoutSucceeded = nil
+        discardedTooShort = false
         do {
             try await requestAuthorization()
             let configuration = suppliedConfiguration ?? Self.configuration(for: activity, indoor: isIndoor)
@@ -282,11 +285,6 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
                     return
                 }
                 do {
-                    if let sessionUUID = self.sessionUUID {
-                        try await builder.addMetadata(["ai.plainstride.session_uuid": sessionUUID.uuidString])
-                    }
-                    let workout = try await builder.finishWorkout()
-                    if let workout { await self.routeRecorder.finish(workout: workout, healthStore: self.healthStore) }
                     let snapshot = self.effortEngine.snapshot
                     let final = PlainstrideFinalWorkoutMetrics(
                         averageBPM: snapshot.averageBPM,
@@ -311,6 +309,21 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
                         activeEnergyKilocalories: final.activeEnergyKilocalories
                     )
                     self.send(kind: .finalMetrics, finalMetrics: final)
+                    guard ActivitySaveEligibility.evaluate(
+                        durationSecs: max(0, Int(final.elapsedTime.rounded())), distanceM: final.distanceMeters ?? 0
+                    ) == .eligible else {
+                        builder.discardWorkout()
+                        self.routeRecorder.discard()
+                        self.log.notice("Workout Health save skipped reason=too_short")
+                        self.send(kind: .savedWorkout, finalMetrics: final, lifecycle: .finished, errorCategory: "too_short")
+                        self.resetAfterFinish(success: true, discardedTooShort: true)
+                        return
+                    }
+                    if let sessionUUID = self.sessionUUID {
+                        try await builder.addMetadata(["ai.plainstride.session_uuid": sessionUUID.uuidString])
+                    }
+                    let workout = try await builder.finishWorkout()
+                    if let workout { await self.routeRecorder.finish(workout: workout, healthStore: self.healthStore) }
                     self.send(
                         kind: .savedWorkout,
                         finalMetrics: final,
@@ -332,10 +345,11 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         }
     }
 
-    private func resetAfterFinish(success: Bool) {
+    private func resetAfterFinish(success: Bool, discardedTooShort: Bool = false) {
         clock?.invalidate()
         routeRecorder.stop()
-        savedWorkoutSucceeded = success
+        savedWorkoutSucceeded = discardedTooShort ? nil : success
+        self.discardedTooShort = discardedTooShort
         lifecycle = success ? .finished : .failed
         connection = .unavailable
         session = nil
