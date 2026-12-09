@@ -9,6 +9,8 @@ struct StableLaunchMenuItem: Equatable {
     // Reuse one cached template image so identical snapshots retain menu identity.
     var image: UIImage? = nil
     var selected: Bool? = nil
+    var disabled = false
+    var inlineSection = false
     var children: [StableLaunchMenuItem] = []
     var singleSelection = false
     var returnsToParentOnSelection = false
@@ -166,11 +168,11 @@ struct StableLaunchMenu: UIViewRepresentable {
                     return action
                 }
                 return UIMenu(title: item.title, image: image, identifier: UIMenu.Identifier(item.id),
-                              options: item.singleSelection ? .singleSelection : [], children: item.children.map(element))
+                              options: item.inlineSection ? .displayInline : (item.singleSelection ? .singleSelection : []), children: item.children.map(element))
             }
             let returnsToParent = returnsToParentAfterSelection && item.returnsToParentOnSelection
             return UIAction(title: item.title, image: image, identifier: UIAction.Identifier(item.id),
-                            attributes: returnsToParent ? .keepsMenuPresented : [], state: item.selected == true ? .on : .off) { [weak self] _ in
+                            attributes: item.disabled ? .disabled : (returnsToParent ? .keepsMenuPresented : []), state: item.selected == true ? .on : .off) { [weak self] _ in
                 // Leave the UIKit menu action turn before presenting a SwiftUI
                 // sheet. Resolve through the latest dispatcher, never old state.
                 DispatchQueue.main.async { [weak self] in
@@ -191,6 +193,7 @@ struct StableLaunchMenu: UIViewRepresentable {
 struct StableActionMenu<Label: View>: View {
     let accessibilityLabel: String
     var accessibilityValue = ""
+    var preservesItemOrder = false
     let items: [StableLaunchMenuItem]
     let onAction: (String) -> Void
     @ViewBuilder let label: () -> Label
@@ -202,7 +205,7 @@ struct StableActionMenu<Label: View>: View {
             .accessibilityHidden(true)
             .overlay {
                 Anchor(accessibilityLabel: accessibilityLabel, accessibilityValue: accessibilityValue,
-                       items: items, onAction: onAction, onHighlight: { value in
+                       preservesItemOrder: preservesItemOrder, items: items, onAction: onAction, onHighlight: { value in
                            // UIKit can reset highlighting during an enabled-state update.
                            // Publish after the representable update has finished.
                            DispatchQueue.main.async { highlighted = value }
@@ -213,6 +216,7 @@ struct StableActionMenu<Label: View>: View {
     private struct Anchor: UIViewRepresentable {
         let accessibilityLabel: String
         let accessibilityValue: String
+        let preservesItemOrder: Bool
         let items: [StableLaunchMenuItem]
         let onAction: (String) -> Void
         let onHighlight: (Bool) -> Void
@@ -235,6 +239,7 @@ struct StableActionMenu<Label: View>: View {
             coordinator.onAction = onAction
             button.onHighlight = onHighlight
             button.isEnabled = isEnabled
+            button.preferredMenuElementOrder = preservesItemOrder ? .fixed : .automatic
             button.accessibilityLabel = accessibilityLabel
             button.accessibilityValue = accessibilityValue
             guard coordinator.items != items else { return }

@@ -1464,16 +1464,18 @@ struct SessionStatusCard: View {
     @ViewBuilder
     private var musicMenu: some View {
         if let musicPlayback {
-            Menu {
-                Button(action: onTogglePlayback) {
-                    Label(musicPlayback.isPlaying ? "Pause music" : "Play music",
-                          systemImage: musicPlayback.isPlaying ? "pause.fill" : "play.fill")
+            StableActionMenu(
+                accessibilityLabel: String(localized: "Music controls, \(musicPlayback.title)"),
+                items: [
+                    .init(id: "playback", title: musicPlayback.isPlaying ? String(localized: "Pause music") : String(localized: "Play music"),
+                          symbol: musicPlayback.isPlaying ? "pause.fill" : "play.fill"),
+                    .init(id: "skip", title: String(localized: "session.music.skip_track", defaultValue: "Skip track"),
+                          symbol: "forward.fill", disabled: !musicPlayback.hasActiveQueue)
+                ], onAction: { action in
+                    if action == "playback" { onTogglePlayback() }
+                    else if action == "skip" { onSkipTrack() }
                 }
-                Button(action: onSkipTrack) {
-                    Label(String(localized: "session.music.skip_track", defaultValue: "Skip track"), systemImage: "forward.fill")
-                }
-                .disabled(!musicPlayback.hasActiveQueue)
-            } label: {
+            ) {
                 musicIcon(isPlaying: musicPlayback.isPlaying, symbolName: "music.note")
             }
             .buttonStyle(.plain)

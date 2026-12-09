@@ -612,23 +612,11 @@ extension ActivityFlowView {
                 arrowEdge: .bottom
             ))
         } else {
-            AnyView(Menu {
-                ForEach(model.setup.sessionShoeMenuItems) { shoe in
-                    Button {
-                        model.setup.selectedSessionShoeID = shoe.id
-                        model.track(.init(.shoeSelected, properties: [.selectionType: .string("active_shoe")]))
-                    } label: {
-                        shoeMenuLabel(shoe)
-                    }
-                }
-                Divider()
-                Button(action: model.openAddShoe) {
-                    Label(
-                        String(localized: "record.shoes.new", defaultValue: "New Shoe"),
-                        systemImage: "plus"
-                    )
-                }
-            } label: {
+            AnyView(StableActionMenu(
+                accessibilityLabel: String(localized: "record.setup.shoes", defaultValue: "Shoes"),
+                accessibilityValue: model.setup.selectedSessionShoe?.displayName ?? String(localized: "common.none", defaultValue: "None"),
+                preservesItemOrder: true, items: sessionShoeMenuItems, onAction: performSessionShoeMenuAction
+            ) {
                 utilityButtonLabel(
                     String(localized: "record.setup.shoes", defaultValue: "Shoes"),
                     isConfigured: model.setup.selectedSessionShoe != nil
@@ -723,23 +711,11 @@ extension ActivityFlowView {
                 accessibilityValue: String(localized: "record.shoes.none_accessibility", defaultValue: "No shoes configured")
             ) { model.openAddShoe() }
         } else {
-            Menu {
-                ForEach(model.setup.sessionShoeMenuItems) { shoe in
-                    Button {
-                        model.setup.selectedSessionShoeID = shoe.id
-                        model.track(.init(.shoeSelected, properties: [.selectionType: .string("active_shoe")]))
-                    } label: {
-                        shoeMenuLabel(shoe)
-                    }
-                }
-                Divider()
-                Button(action: model.openAddShoe) {
-                    Label(
-                        String(localized: "record.shoes.new", defaultValue: "New Shoe"),
-                        systemImage: "plus"
-                    )
-                }
-            } label: {
+            StableActionMenu(
+                accessibilityLabel: String(localized: "record.setup.shoes", defaultValue: "Shoes"),
+                accessibilityValue: model.setup.selectedSessionShoe?.displayName ?? String(localized: "common.none", defaultValue: "None"),
+                preservesItemOrder: true, items: sessionShoeMenuItems, onAction: performSessionShoeMenuAction
+            ) {
                 ZStack(alignment: .bottomTrailing) {
                     launchUtilityIcon(systemImage: "shoeprints.fill", isConfigured: model.setup.selectedSessionShoe != nil)
                     if model.setup.selectedSessionShoe != nil { configuredBadge }

@@ -15,6 +15,56 @@ final class IndoorTotalsEditorUITests: XCTestCase {
     }
 
     @MainActor
+    func testEditMenuSurvivesRefreshAndDispatchesEachDestination() {
+        let app = launch("menu")
+        let edit = app.buttons["Edit workout details"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 15), app.debugDescription)
+        edit.tap()
+        let manual = app.buttons["Edit manually"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Take photo"].exists)
+        XCTAssertTrue(app.buttons["Choose photo"].exists)
+        let refresh = app.staticTexts["indoorMenuRefresh"]
+        let initialRefresh = refresh.label
+        let refreshed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            refresh.label != initialRefresh && manual.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [refreshed], timeout: 5), .completed, app.debugDescription)
+        // Allow several additional invalidations, retaining the native popup.
+        let laterRefresh = refresh.label
+        let refreshedAgain = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            refresh.label != laterRefresh && manual.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [refreshedAgain], timeout: 5), .completed, app.debugDescription)
+        capture("workout-edit-menu-stays-open-across-parent-refresh")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)).tap()
+        XCTAssertTrue(manual.waitForNonExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        manual.tap()
+        XCTAssertTrue(app.textFields["Workout time"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(app.textFields["Workout time"].value as? String, "30:00")
+        app.buttons["Cancel workout detail edits"].tap()
+        edit.tap()
+        app.buttons["Take photo"].tap()
+        XCTAssertTrue(app.navigationBars["Take photo"].waitForExistence(timeout: 5), app.debugDescription)
+        capture("workout-edit-menu-camera-destination")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Cancel workout detail edits"].waitForExistence(timeout: 5))
+        app.buttons["Cancel workout detail edits"].tap()
+        edit.tap()
+        app.buttons["Choose photo"].tap()
+        let pickerCancel = app.buttons.matching(identifier: "Cancel").firstMatch
+        XCTAssertTrue(pickerCancel.waitForExistence(timeout: 5), app.debugDescription)
+        capture("workout-edit-menu-library-destination")
+        pickerCancel.tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.textFields["Workout time"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(app.textFields["Workout time"].value as? String, "30:00")
+    }
+
+    @MainActor
     func testUntouchedTotalsAndDisplayUnitKeepCanonicalDraft() {
         let app = launch("manual")
         let use = app.buttons["indoorTotalsDone"]

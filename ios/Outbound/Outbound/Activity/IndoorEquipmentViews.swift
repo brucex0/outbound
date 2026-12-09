@@ -83,7 +83,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             #if DEBUG
             if DebugIndoorTotalsFixture.enabled, !startedFixture {
                 startedFixture = true
-                if DebugIndoorTotalsFixture.scenario != "manual" { presentPhotoFlow(.camera) }
+                if !["manual", "menu"].contains(DebugIndoorTotalsFixture.scenario) { presentPhotoFlow(.camera) }
             }
             #endif
         }
@@ -121,25 +121,31 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                     .accessibilityLabel(String(localized: "indoor.edits.done", defaultValue: "Apply workout detail edits"))
                     .accessibilityIdentifier("indoorTotalsDone")
             } else {
-                Menu {
-                    Button(String(localized: "indoor.edits.manual", defaultValue: "Edit manually"), systemImage: "pencil") {
-                        beginEditing(scan: false)
+                StableActionMenu(
+                    accessibilityLabel: String(localized: "indoor.edits.options", defaultValue: "Edit workout details"),
+                    items: editMenuItems,
+                    onAction: { action in
+                        switch action {
+                        case "manual": beginEditing(scan: false)
+                        case "camera": presentPhotoFlow(.camera)
+                        case "library": presentPhotoFlow(.library)
+                        default: break
+                        }
                     }
-                    if type != nil { photoSourceActions }
-                } label: {
+                ) {
                     Text(String(localized: "common.edit", defaultValue: "Edit")).outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-                    .accessibilityLabel(String(localized: "indoor.edits.options", defaultValue: "Edit workout details"))
             }
         }.outboundTextStyle(.compactButton)
     }
-    @ViewBuilder private var photoSourceActions: some View {
-        Button(String(localized: "indoor.scan.take_photo", defaultValue: "Take photo"), systemImage: "camera") {
-            presentPhotoFlow(.camera)
+    private var editMenuItems: [StableLaunchMenuItem] {
+        var items = [StableLaunchMenuItem(id: "manual",
+            title: String(localized: "indoor.edits.manual", defaultValue: "Edit manually"), symbol: "pencil")]
+        if type != nil {
+            items.append(.init(id: "camera", title: String(localized: "indoor.scan.take_photo", defaultValue: "Take photo"), symbol: "camera"))
+            items.append(.init(id: "library", title: String(localized: "indoor.scan.library", defaultValue: "Choose photo"), symbol: "photo"))
         }
-        Button(String(localized: "indoor.scan.library", defaultValue: "Choose photo"), systemImage: "photo") {
-            presentPhotoFlow(.library)
-        }
+        return items
     }
     private func presentPhotoFlow(_ source: EquipmentPhotoSource) {
         beginEditing(scan: true); focusedField = nil
@@ -397,7 +403,7 @@ private struct EquipmentPhotoFlow: View {
             guard !started else { return }
             started = true
             #if DEBUG
-            if DebugIndoorTotalsFixture.enabled, !["manual", "camera"].contains(DebugIndoorTotalsFixture.scenario) {
+            if DebugIndoorTotalsFixture.enabled, !["manual", "camera", "menu"].contains(DebugIndoorTotalsFixture.scenario) {
                 receive(DebugIndoorTotalsFixture.image)
                 return
             }
@@ -549,6 +555,8 @@ struct DebugIndoorTotalsHarness: View {
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @StateObject private var draft: IndoorActivityDraft
     @State private var editorPresented = true
+    @State private var menuEditing = false
+    @State private var menuRefresh = 0
     init() {
         let draft = IndoorActivityDraft()
         draft.configure(id: UUID(), summary: DebugIndoorTotalsFixture.summary, isIndoor: true)
@@ -568,7 +576,20 @@ struct DebugIndoorTotalsHarness: View {
                     IndoorWorkoutDetails(draft: draft, type: .treadmill,
                         summary: draft.effectiveSummary(DebugIndoorTotalsFixture.summary, type: .running),
                         energy: draft.energy(summary: DebugIndoorTotalsFixture.summary, type: .running, weight: 70),
-                        unitSystem: measurementPreferences.unitSystem, isEditing: $editorPresented) { EmptyView() }
+                        unitSystem: measurementPreferences.unitSystem,
+                        isEditing: DebugIndoorTotalsFixture.scenario == "menu" ? $menuEditing : $editorPresented) {
+                            if DebugIndoorTotalsFixture.scenario == "menu" {
+                                Text("Fixture refresh: \(menuRefresh)").accessibilityIdentifier("indoorMenuRefresh")
+                            }
+                        }
+                        .task {
+                            guard DebugIndoorTotalsFixture.scenario == "menu" else { return }
+                            // Exercise parent invalidation while the real menu remains open.
+                            while !Task.isCancelled {
+                                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                                menuRefresh += 1
+                            }
+                        }
                 }
         }
     }

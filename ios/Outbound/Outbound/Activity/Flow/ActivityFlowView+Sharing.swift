@@ -132,23 +132,10 @@ extension ActivityFlowView {
             }
             .buttonStyle(.plain)
         } else {
-            Menu {
-                ForEach(model.setup.sessionShoeMenuItems) { shoe in
-                    Button {
-                        model.setup.selectedSessionShoeID = shoe.id
-                        model.track(.init(.shoeSelected, properties: [.selectionType: .string("active_shoe")]))
-                    } label: {
-                        shoeMenuLabel(shoe)
-                    }
-                }
-                Divider()
-                Button(action: model.openAddShoe) {
-                    Label(
-                        String(localized: "record.shoes.new", defaultValue: "New Shoe"),
-                        systemImage: "plus"
-                    )
-                }
-            } label: {
+            StableActionMenu(
+                accessibilityLabel: String(localized: "record.shoes.change", defaultValue: "Change shoes"),
+                preservesItemOrder: true, items: sessionShoeMenuItems, onAction: performSessionShoeMenuAction
+            ) {
                 compactSetupLabel(title: "Shoes", value: model.setup.selectedSessionShoe?.displayName ?? "None", systemImage: "shoeprints.fill")
             }
             .menuOrder(.fixed)
@@ -157,12 +144,22 @@ extension ActivityFlowView {
         }
     }
 
-    @ViewBuilder
-    func shoeMenuLabel(_ shoe: GearItem) -> some View {
-        if shoe.id == model.setup.selectedSessionShoe?.id {
-            Label(shoe.displayName, systemImage: "checkmark")
-        } else {
-            Text(shoe.displayName)
+    var sessionShoeMenuItems: [StableLaunchMenuItem] {
+        [
+            .init(id: "shoes", title: "", inlineSection: true, children: model.setup.sessionShoeMenuItems.map { shoe in
+                .init(id: shoe.id.uuidString, title: shoe.displayName, selected: shoe.id == model.setup.selectedSessionShoe?.id)
+            }),
+            .init(id: "new", title: "", inlineSection: true, children: [
+                .init(id: "new-shoe", title: String(localized: "record.shoes.new", defaultValue: "New Shoe"), symbol: "plus")
+            ])
+        ]
+    }
+
+    func performSessionShoeMenuAction(_ action: String) {
+        if action == "new-shoe" { model.openAddShoe() }
+        else if let shoe = model.setup.sessionShoeMenuItems.first(where: { $0.id.uuidString == action }) {
+            model.setup.selectedSessionShoeID = shoe.id
+            model.track(.init(.shoeSelected, properties: [.selectionType: .string("active_shoe")]))
         }
     }
 }
