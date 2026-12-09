@@ -1131,9 +1131,6 @@ private struct SimplifiedTodayView: View {
 
                 activityLaunchSurface
                     .environment(\.todayActionRailLabelsVisible, areActionRailLabelsVisible)
-                    .environment(\.todaySportTipMapClearance,
-                                 max(mapAttributionBottomInset, activityLaunchMapControlsHeight + activityLaunchFloatingContentHeight))
-                    .environment(\.todaySportTipMapAvailableHeight, max(0, launchMapFrame.height - launchMapTopInset))
                     .opacity(isSelected ? 1 : 0)
                     .allowsHitTesting(isSelected)
                     .padding(.bottom, isActivityFullscreenVisible ? 0 : FixedTabBarLayout.embeddedSetupBottomInset)

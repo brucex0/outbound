@@ -8,32 +8,28 @@ private struct TodaySportSelectorTip: ViewModifier {
     @Environment(\.todayActionRailLabelsVisible) private var railLabelsVisible
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.outboundTheme) private var theme
-    @Environment(\.todaySportTipMapAvailableHeight) private var mapAvailableHeight
-    @Environment(\.todaySportTipMapClearance) private var mapClearance
     @State private var tipHeight: CGFloat = 0
-    @State private var needsMapPosition = false
     let isEligible: Bool
     let text: String
+    let availableWidth: CGFloat
 
     func body(content: Content) -> some View {
         content
             .overlay {
                 GeometryReader { geometry in
                     if coordinator.isPresented(.todaySportSelector) {
-                        let compactWidth = min(200, max(132, geometry.size.width - 216))
-                        let usesMapPosition = dynamicTypeSize > .large || needsMapPosition
-                        let width = usesMapPosition ? min(248, geometry.size.width - 32) : compactWidth
+                        let width = min(dynamicTypeSize > .large ? 320 : 248, max(0, availableWidth - 32))
                         callout
                             .frame(width: width)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                 tipHeight = height
-                                if height > ActivityLaunchLayout.mapUtilityTarget { needsMapPosition = true }
                                 if height > 0 { coordinator.recordDisplayed(.todaySportSelector) }
                             }
+                            // The modifier belongs to the actual selector, not the
+                            // row or the floating goal. Keep the pointer tip 8pt
+                            // above its top edge as the text wraps and grows.
                             .offset(x: (geometry.size.width - width) / 2,
-                                    y: usesMapPosition
-                                        ? mapOverlayOffset
-                                        : -OutboundSpacing.standard - (ActivityLaunchLayout.mapUtilityTarget + tipHeight) / 2)
+                                    y: -OutboundSpacing.compact - tipHeight)
                             .opacity(tipHeight > 0 ? 1 : 0)
                     }
                 }
@@ -48,7 +44,6 @@ private struct TodaySportSelectorTip: ViewModifier {
                     .font(.subheadline.weight(.semibold))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, OutboundSpacing.compact)
                     .padding(.vertical, 6)
             }
@@ -67,14 +62,6 @@ private struct TodaySportSelectorTip: ViewModifier {
             if tipHeight > 0 { coordinator.recordDisplayed(.todaySportSelector) }
         }
         .background(TodayTipTapObserver(onTap: dismiss))
-    }
-
-    private var mapOverlayOffset: CGFloat {
-        let preferred = -OutboundSpacing.standard - mapClearance - OutboundSpacing.compact - tipHeight
-        guard mapAvailableHeight > 0 else { return preferred }
-        // Keep the fallback below the header-safe top of the actual map.
-        let visibleMapTop = -OutboundSpacing.standard - max(0, mapAvailableHeight - OutboundSpacing.compact)
-        return max(preferred, visibleMapTop)
     }
 
     private func dismiss() { coordinator.dismiss(.todaySportSelector) }
@@ -114,8 +101,8 @@ private struct TodayTipTapObserver: UIViewRepresentable {
 }
 
 extension View {
-    func todaySportSelectorTip(isEligible: Bool, text: String) -> some View {
-        modifier(TodaySportSelectorTip(isEligible: isEligible, text: text))
+    func todaySportSelectorTip(isEligible: Bool, text: String, availableWidth: CGFloat) -> some View {
+        modifier(TodaySportSelectorTip(isEligible: isEligible, text: text, availableWidth: availableWidth))
     }
 }
 
@@ -127,28 +114,6 @@ extension EnvironmentValues {
     var todayActionRailLabelsVisible: Bool {
         get { self[TodayActionRailLabelsVisibleKey.self] }
         set { self[TodayActionRailLabelsVisibleKey.self] = newValue }
-    }
-}
-
-private struct TodaySportTipMapClearanceKey: EnvironmentKey {
-    static let defaultValue = ActivityLaunchLayout.mapUtilityTarget
-}
-
-extension EnvironmentValues {
-    var todaySportTipMapClearance: CGFloat {
-        get { self[TodaySportTipMapClearanceKey.self] }
-        set { self[TodaySportTipMapClearanceKey.self] = newValue }
-    }
-}
-
-private struct TodaySportTipMapAvailableHeightKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 0
-}
-
-extension EnvironmentValues {
-    var todaySportTipMapAvailableHeight: CGFloat {
-        get { self[TodaySportTipMapAvailableHeightKey.self] }
-        set { self[TodaySportTipMapAvailableHeightKey.self] = newValue }
     }
 }
 

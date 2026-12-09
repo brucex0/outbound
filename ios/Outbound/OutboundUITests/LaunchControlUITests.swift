@@ -64,22 +64,22 @@ final class LaunchControlUITests: XCTestCase {
         let app = launchSportTipFixture(largeText: true)
         let tip = app.descendants(matching: .any)["activity.sport.tip"].firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 10), app.debugDescription)
-        verifySportTipOverlayGeometry(in: app, aboveGoal: true)
+        verifySportTipOverlayGeometry(in: app)
     }
 
     @MainActor
     func testSportTipOverlayPreservesTodayGeometry() {
         let app = launchSportTipFixture()
-        verifySportTipOverlayGeometry(in: app, aboveGoal: false)
+        verifySportTipOverlayGeometry(in: app)
     }
 
     @MainActor
     func testSportTipOverlayPreservesDarkTodayGeometry() {
         let app = launchSportTipFixture(dark: true)
-        verifySportTipOverlayGeometry(in: app, aboveGoal: false)
+        verifySportTipOverlayGeometry(in: app)
     }
 
-    @MainActor private func verifySportTipOverlayGeometry(in app: XCUIApplication, aboveGoal: Bool) {
+    @MainActor private func verifySportTipOverlayGeometry(in app: XCUIApplication) {
         let tip = app.buttons.matching(identifier: "activity.sport.tip").firstMatch
         XCTAssertTrue(tip.waitForExistence(timeout: 10), app.debugDescription)
         let goal = app.buttons["activity.goal.edit"]
@@ -88,20 +88,19 @@ final class LaunchControlUITests: XCTestCase {
         let map = app.maps.firstMatch
         let beforeGoal = goal.frame, beforeSelector = selector.frame, beforeStart = start.frame
         let beforeMap = map.exists ? map.frame : nil
-        if aboveGoal { XCTAssertLessThanOrEqual(tip.frame.maxY, goal.frame.minY, "Large-text overlay stays above floating goal") }
-        else { XCTAssertFalse(tip.frame.intersects(goal.frame), "Overlay must leave goal unobscured") }
-        XCTAssertLessThanOrEqual(tip.frame.maxY, selector.frame.minY)
+        XCTAssertEqual(tip.frame.midX, selector.frame.midX, accuracy: 1, "Tip pointer must center on the sport selector")
+        XCTAssertEqual(tip.frame.maxY, selector.frame.minY - 8, accuracy: 1, "Tip must stay immediately above the selector at every text size")
         XCTAssertGreaterThanOrEqual(tip.frame.minX, 0)
         XCTAssertLessThanOrEqual(tip.frame.maxX, app.frame.maxX)
         XCTAssertTrue(start.isEnabled)
-        capture(app, aboveGoal ? "Large text tip overlays map above unchanged goal" : "Sport tip overlays unchanged Today")
+        capture(app, "Sport tip immediately above unchanged selector")
         tapStableElement(tip, in: app)
         XCTAssertTrue(tip.waitForNonExistence(timeout: 5))
         XCTAssertEqual(goal.frame, beforeGoal, "Tip dismissal cannot move goal")
         XCTAssertEqual(selector.frame, beforeSelector, "Tip dismissal cannot move launch dock")
         XCTAssertEqual(start.frame, beforeStart, "Tip dismissal cannot move Start")
         if let beforeMap { XCTAssertEqual(map.frame, beforeMap, "Tip dismissal cannot resize map") }
-        capture(app, aboveGoal ? "Large text after tip dismissal with identical layout" : "Today after tip dismissal with identical layout")
+        capture(app, "Today after tip dismissal with identical layout")
     }
 
     @MainActor private func launchSportTipFixture(largeText: Bool = false, dark: Bool = false) -> XCUIApplication {

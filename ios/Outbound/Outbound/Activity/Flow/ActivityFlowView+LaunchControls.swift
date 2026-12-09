@@ -75,10 +75,6 @@ extension ActivityFlowView {
         }
         .frame(height: 44)
         .padding(.horizontal, 6)
-        .todaySportSelectorTip(
-            isEligible: host.isVisible && !didOpenSportSelectorThisVisit && !model.showCamera && model.setup.setupSheet == nil,
-            text: String(localized: "record.sport_selector.tip", defaultValue: "Tap to change sports")
-        )
         .padding(.top, OutboundSpacing.standard)
         .onChange(of: host.isVisible) { _, visible in
             if !visible { didOpenSportSelectorThisVisit = false }
@@ -126,6 +122,11 @@ extension ActivityFlowView {
                     }
                 )
                 .frame(width: 44, height: 44)
+                .todaySportSelectorTip(
+                    isEligible: host.isVisible && !didOpenSportSelectorThisVisit && !model.showCamera && model.setup.setupSheet == nil,
+                    text: String(localized: "record.sport_selector.tip", defaultValue: "Tap to change sports"),
+                    availableWidth: width
+                )
                 Spacer(minLength: 0)
                 todayRouteControl(iconDiameter: sideDiameter)
                 Spacer(minLength: 0)
