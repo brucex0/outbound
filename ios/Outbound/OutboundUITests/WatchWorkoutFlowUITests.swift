@@ -121,7 +121,7 @@ final class WatchWorkoutFlowUITests: XCTestCase {
         add(screenshot)
         try pauseResumeFinish(app)
         expect(app, "reference=saved")
-        try saveAndExit(app, ownership: "apple_watch_primary", reference: "saved")
+        try saveAndExit(app, ownership: "apple_watch_primary", reference: "saved", tapSaveCenter: true)
     }
 
     @MainActor
@@ -165,9 +165,16 @@ final class WatchWorkoutFlowUITests: XCTestCase {
     }
 
     @MainActor
-    private func saveAndExit(_ app: XCUIApplication, ownership: String = "phone_write_back", reference: String = "none") throws {
+    private func saveAndExit(_ app: XCUIApplication, ownership: String = "phone_write_back", reference: String = "none", tapSaveCenter: Bool = false) throws {
         expect(app, "phase=review")
-        app.buttons["Save activity"].tap()
+        let save = app.buttons["SavePostRunSummaryButton"]
+        if tapSaveCenter {
+            XCTAssertTrue(save.isEnabled)
+            XCTAssertTrue(save.isHittable)
+            // XCTest picked the 10%/10% corner outside this existing Capsule
+            // hit shape. Exercise the visible button center in the overlap probe.
+            save.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else { save.tap() }
         let message = app.staticTexts["You made time for this today."]
         XCTAssertTrue(message.waitForExistence(timeout: 15), "Local save must reach the celebration without a Watch or server response")
         expect(app, "saved_count=1")
