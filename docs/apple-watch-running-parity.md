@@ -49,14 +49,17 @@ Open this for Apple Workout coexistence, standalone Watch recording, and the run
 - Automatic splits and manual laps vibrate and add lap events to the Health workout.
 - Watch settings support open, distance, or time goals; goals notify without ending a workout.
 - Optional zone-change alerts have a 30-second cooldown; optional target-pace alerts use a 30 sec/km tolerance and a 60-second cooldown. They are simple haptic notifications, not prescribed workout execution.
-- All new display strings include English, Spanish, and Simplified Chinese translations.
+- Watch idle repeats the most recent successfully started **Watch-origin** workout in one tap, with sport, indoor/outdoor mode, and exact goal visible. Choose workout opens the full picker in one tap. Phone-origin workouts do not replace the shortcut because phone plan/route context cannot be repeated on the wrist.
+- The preset is committed only after HealthKit collection starts; authorization/session/collection failures leave the previous shortcut intact. Its time/distance goal is frozen for that session and persisted for recovery, independent of later settings changes. Other running settings remain current preferences.
+- Finished workouts show a compact status, sport/mode, elapsed time, distance and Done. Saved to Health requires a non-nil Health workout; Too short to save preserves the existing 5 min **or** 500 m rule; Save failed never claims Health ownership. A route attachment failure retains its existing retry behavior and does not negate the saved Health workout.
+- New display strings include English and Simplified Chinese. Spanish-specific work remains paused.
 
 ## Analytics and diagnostics
 
 - `activity_configuration_changed`: `change_type=watch_app`, selection `enabled` or `disabled`.
 - `watch_workout_origin`: source `iphone` for phone starts, including Watch app off; `apple_watch` for Watch-first starts.
 - `health_workout_write_back`: source `iphone` with result `success`/`failure`, or source `apple_watch` with result `skipped_confirmed_save`; failures include only a normalized error category.
-- `watch_control_used`: source `apple_watch`; allowlisted controls `lap`, `auto_lap`, `goal_reached`, `zone_alert`, `pace_alert` over live mirroring. Offline control events are not uploaded individually.
+- `watch_control_used`: source `apple_watch`; allowlisted controls `lap`, `auto_lap`, `goal_reached`, `zone_alert`, `pace_alert`, `repeat_last` over live mirroring. Offline control events are not uploaded individually.
 - `watch_workout_save_result`: intentional short-session completion uses result `skipped_too_short` for current and late acknowledgements.
 - `health_import_completed`: selection `automatic_watch`, coarse count and success/failure.
 - GPS, checkpoint, route save/retry, and Health import failures log operation and safe error category/code. Routes, Health values, UUIDs, and user content are excluded from diagnostics/analytics.
@@ -80,3 +83,16 @@ Open this for Apple Workout coexistence, standalone Watch recording, and the run
 - Countdown adoption waits for the normal iPhone start path so plan, route, event and live-group bookkeeping stays intact. During recording, adoption updates the canonical Watch UUID/start in place, preserving phone GPS, samples and committed context. An optional `preservesPhoneRoute` recording-session marker survives recovery, save, sync and Health acknowledgements; later Health enrichment may fill an empty route but cannot replace a nonempty phone trail for this overlap.
 - Focused regression: `WatchSessionIdentityTests` covers active/countdown adoption, pause, GPS/journal/group retention, stale/incompatible/conflicting identities and route enrichment. `WatchWorkoutFlowUITests/testOverlappingWatchStartKeepsPhoneGoalAndSavesOnce` checks existing live controls, retained phone distance goal and one local save with Watch ownership/reference using encoded simulator transport. Real paired-Watch timing, sensors and Health writes require paired-device verification.
 - If the Watch finishes before the phone countdown commits a recorder, cancel that countdown and preserve the Watch completion for the normal save/import path. A successful pending Watch save or a subsequent distinct Watch start retires that no-review identity. Canceling the phone countdown does not finish an independently started Watch workout. Once the phone has recorded, late acknowledgements belong to its normal review and never trigger a parallel Watch auto-save.
+
+## Repeat / finish focused checks
+
+```sh
+swiftc ios/Outbound/AppleWatchShared/SharedWorkoutModels.swift \
+  ios/Outbound/PlainstrideWatch/WatchRunningSettings.swift \
+  Tests/WatchWorkoutPresetTests/main.swift -o /tmp/watch-preset-tests
+/tmp/watch-preset-tests
+```
+
+This checks exact sport/mode/open-distance-time goal snapshot round trips and immunity to later preference edits. HealthKit startup failure ordering, overlapping starts and save ownership still need manager source review and paired hardware checks.
+
+An isolated DEBUG Watch simulator can launch with `-WatchVisualFixture repeat|saved|short|failed` (pass one value) for synthetic rendering evidence. The fixture does not start HealthKit, write presets, or establish sensor/save behavior; it is excluded from device and Release builds. Check the 40 mm screen in English and Simplified Chinese, including larger text, and inspect reachable Choose workout / Done actions.

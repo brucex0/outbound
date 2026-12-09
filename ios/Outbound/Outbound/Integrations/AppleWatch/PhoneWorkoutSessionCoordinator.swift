@@ -404,7 +404,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
 
             switch message.kind {
             case .controlUsed:
-                let allowed = ["lap", "auto_lap", "goal_reached", "zone_alert", "pace_alert"]
+                let allowed = ["lap", "auto_lap", "goal_reached", "zone_alert", "pace_alert", "repeat_last"]
                 if let control = message.errorCategory, allowed.contains(control) {
                     track(.watchControlUsed, [.sourceType: .string("apple_watch"), .control: .string(control)])
                 }

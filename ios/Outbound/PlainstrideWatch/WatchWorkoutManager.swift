@@ -18,6 +18,15 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     @Published private(set) var currentPaceSecondsPerKilometer: Double?
     @Published private(set) var laps: [WatchLap] = []
     @Published private(set) var goalReached = false
+    @Published private(set) var lastWorkoutPreset: WatchWorkoutPreset? = {
+        guard let data = UserDefaults.standard.data(forKey: "watch.last-started-preset.v1") else { return nil }
+        do { return try JSONDecoder().decode(WatchWorkoutPreset.self, from: data) }
+        catch {
+            Logger(subsystem: "plainstride.outbound.watchkitapp", category: "workout").error("Repeat preset read failed operation=decode")
+            return nil
+        }
+    }()
+    @Published private(set) var activePreset: WatchWorkoutPreset?
     private let routeRecorder = WatchRouteRecorder()
     private let log = Logger(subsystem: "plainstride.outbound.watchkitapp", category: "workout")
     private var clock: Timer?
@@ -50,6 +59,29 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// Isolated simulator visual evidence only; never touches HealthKit or durable presets.
+    func loadVisualFixtureIfRequested() {
+        guard let flag = ProcessInfo.processInfo.arguments.firstIndex(of: "-WatchVisualFixture"),
+              ProcessInfo.processInfo.arguments.indices.contains(flag + 1) else { return }
+        let scenario = ProcessInfo.processInfo.arguments[flag + 1]
+        let preset = WatchWorkoutPreset(activity: .cycling, isIndoor: true, goalIsTime: true, goalValue: 1800)
+        lastWorkoutPreset = preset
+        guard scenario != "repeat" else { return }
+        if scenario == "unavailable" {
+            lifecycle = .failed
+            return
+        }
+        activePreset = preset
+        metrics = PlainstrideLiveMetrics(currentBPM: nil, sampledAt: nil, averageBPM: nil, maximumBPM: nil,
+            currentZone: nil, effort: .unavailable, timeInZones: [], elapsedTime: scenario == "short" ? 45 : 1800,
+            distanceMeters: scenario == "short" ? 80 : 12000, activeEnergyKilocalories: nil)
+        discardedTooShort = scenario == "short"
+        savedWorkoutSucceeded = scenario == "short" ? nil : scenario == "saved"
+        lifecycle = scenario == "failed" ? .failed : .finished
+    }
+    #endif
+
     func startFromPhone(configuration: HKWorkoutConfiguration) {
         let activity = Self.activity(from: configuration.activityType)
         Task {
@@ -64,6 +96,11 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
 
     func startFromWatch(activity: PlainstrideWorkoutActivity, isIndoor: Bool) {
         Task { await start(activity: activity, isIndoor: isIndoor, origin: .appleWatch) }
+    }
+
+    func repeatLastWorkout() {
+        guard let preset = lastWorkoutPreset else { return }
+        Task { await start(activity: preset.activity, isIndoor: preset.isIndoor, origin: .appleWatch, repeatedPreset: preset) }
     }
 
     func recoverActiveWorkout() {
@@ -130,7 +167,8 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         activity: PlainstrideWorkoutActivity,
         isIndoor: Bool,
         origin: PlainstrideWorkoutOrigin,
-        configuration suppliedConfiguration: HKWorkoutConfiguration? = nil
+        configuration suppliedConfiguration: HKWorkoutConfiguration? = nil,
+        repeatedPreset: WatchWorkoutPreset? = nil
     ) async {
         guard session == nil, !finishStarted, !startInProgress, !recoveryInProgress else { return }
         startInProgress = true
@@ -140,6 +178,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
             return
         }
 
+        activePreset = repeatedPreset ?? .current(activity: activity, isIndoor: isIndoor)
         lifecycle = .preparing
         errorCategory = nil
         savedWorkoutSucceeded = nil
@@ -184,11 +223,22 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
             startClock()
             workoutSession.startActivity(with: startedAt)
             try await workoutBuilder.beginCollection(at: startedAt)
+            // Failed authorization/session/collection starts never replace the wrist shortcut.
+            if origin == .appleWatch, let preset = activePreset {
+                lastWorkoutPreset = preset
+                do {
+                    let data = try JSONEncoder().encode(preset)
+                    UserDefaults.standard.set(data, forKey: "watch.last-started-preset.v1")
+                } catch { log.error("Repeat preset write failed operation=encode") }
+                log.notice("Watch start completed source=\(repeatedPreset == nil ? "picker" : "repeat", privacy: .public)")
+            }
+            guard session === workoutSession, !finishStarted, lifecycle != .failed, lifecycle != .finished else { return }
             do {
                 try await workoutSession.startMirroringToCompanionDevice()
                 connection = .connected
                 send(kind: .sessionIdentity, identity: identity)
                 send(kind: .startReadiness, identity: identity, lifecycle: .active)
+                if repeatedPreset != nil { send(kind: .controlUsed, errorCategory: "repeat_last") }
             } catch {
                 // Mirroring is additive. The Watch-owned workout must continue even
                 // when no companion phone is currently reachable.
@@ -216,6 +266,9 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
             origin: .appleWatch,
             canonicalStartDate: nil
         )
+        if let identity {
+            activePreset = persisted?.activePreset ?? .current(activity: identity.activity, isIndoor: identity.isIndoor)
+        }
         laps = persisted?.laps ?? []
         lapStartTime = persisted?.lapStartTime ?? 0
         lapStartDistance = persisted?.lapStartDistance ?? 0
@@ -276,6 +329,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
             guard let self else { return }
             Task { @MainActor in
                 guard success else {
+                    self.log.error("Workout save failed operation=end_collection")
                     self.send(
                         kind: .savedWorkout,
                         lifecycle: .failed,
@@ -348,6 +402,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     private func resetAfterFinish(success: Bool, discardedTooShort: Bool = false) {
         clock?.invalidate()
         routeRecorder.stop()
+        log.notice("Watch finish result=\(discardedTooShort ? "too_short" : (success ? "saved" : "failed"), privacy: .public)")
         savedWorkoutSucceeded = discardedTooShort ? nil : success
         self.discardedTooShort = discardedTooShort
         lifecycle = success ? .finished : .failed
@@ -455,8 +510,8 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
                 }
             }
         }
-        let goal = WatchRunningSettings.goalValue
-        let progress = WatchRunningSettings.goalIsTime ? value.elapsedTime : (value.distanceMeters ?? 0)
+        let goal = activePreset?.goalValue ?? 0
+        let progress = activePreset?.goalIsTime == true ? value.elapsedTime : (value.distanceMeters ?? 0)
         if goal > 0, progress >= goal, !goalReached {
             goalReached = true
             WKInterfaceDevice.current().play(.success)
@@ -565,6 +620,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         var lapStartDistance: Double? = nil
         var nextSplitDistance: Double? = nil
         var goalReached: Bool? = nil
+        var activePreset: WatchWorkoutPreset? = nil
     }
 
     private func persistState() {
@@ -576,7 +632,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
             lastRemoteSequence: lastRemoteSequence,
             effortEngine: effortEngine,
             laps: laps, lapStartTime: lapStartTime, lapStartDistance: lapStartDistance,
-            nextSplitDistance: nextSplitDistance, goalReached: goalReached
+            nextSplitDistance: nextSplitDistance, goalReached: goalReached, activePreset: activePreset
         )
         if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: persistenceKey)

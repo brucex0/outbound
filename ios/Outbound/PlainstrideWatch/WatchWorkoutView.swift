@@ -4,6 +4,7 @@ struct WatchWorkoutView: View {
     @EnvironmentObject private var workout: WatchWorkoutManager
     @State private var selectedActivity: PlainstrideWorkoutActivity = .running
     @State private var isIndoor = false
+    @State private var showsPicker = false
     @State private var showsSettings = false
     @State private var confirmsFinish = false
     @AppStorage("watch.miles") private var miles = false
@@ -12,17 +13,119 @@ struct WatchWorkoutView: View {
 
     var body: some View {
         Group {
-            if workout.isWorkoutInProgress || workout.lifecycle == .finished || workout.lifecycle == .failed {
+            if workout.lifecycle == .failed && workout.savedWorkoutSucceeded == nil {
+                VStack(spacing: 10) {
+                    Label(String(localized: "watch.unavailable", defaultValue: "Workout unavailable"), systemImage: "exclamationmark.circle")
+                        .font(.headline)
+                    Button(String(localized: "watch.done", defaultValue: "Done")) { workout.dismissResult() }
+                }
+            } else if workout.lifecycle == .finished || workout.lifecycle == .failed {
+                finishSummary
+            } else if workout.isWorkoutInProgress {
                 workoutSurface
+            } else if workout.lastWorkoutPreset != nil && !showsPicker {
+                repeatWorkout
             } else {
                 activityPicker
             }
+        }
+        .onChange(of: workout.lifecycle) { _, state in
+            if state == .active || state == .ready { showsPicker = false }
         }
         .sheet(isPresented: $showsSettings) { WatchRunningSettingsView() }
         .confirmationDialog(String(localized: "watch.finish.confirm", defaultValue: "Finish workout?"), isPresented: $confirmsFinish) {
             Button(String(localized: "watch.finish", defaultValue: "Finish"), role: .destructive) { workout.finish() }
         }
-        .task { await workout.retryPendingRoutes() }
+        .task {
+            #if DEBUG && targetEnvironment(simulator)
+            workout.loadVisualFixtureIfRequested()
+            #endif
+            await workout.retryPendingRoutes()
+        }
+    }
+
+    // Wrist hierarchy: repeat -> exact sport/mode -> goal -> full picker.
+    private var repeatWorkout: some View {
+        ScrollView {
+            if let preset = workout.lastWorkoutPreset {
+                VStack(spacing: 6) {
+                    presetLabel(preset)
+                    Button { workout.repeatLastWorkout() } label: {
+                        Label(String(localized: "watch.repeat.start", defaultValue: "Start again"), systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .accessibilityLabel(String(format: String(localized: "watch.repeat.accessibility", defaultValue: "Start again: %@, %@, %@"), preset.activity.title, modeLabel(preset), goalLabel(preset)))
+                    Button(String(localized: "watch.repeat.choose", defaultValue: "Choose workout")) {
+                        selectedActivity = preset.activity
+                        isIndoor = preset.isIndoor
+                        showsPicker = true
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "watch.app.title", defaultValue: "Plainstride"))
+    }
+
+    private func presetLabel(_ preset: WatchWorkoutPreset) -> some View {
+        VStack(spacing: 4) {
+            Label(preset.activity.title, systemImage: preset.activity.systemImage).font(.headline)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(modeLabel(preset))
+                    Text(goalLabel(preset))
+                }
+                VStack(spacing: 2) {
+                    Text(modeLabel(preset))
+                    Text(goalLabel(preset))
+                }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func modeLabel(_ preset: WatchWorkoutPreset) -> String {
+        preset.isIndoor ? String(localized: "watch.indoor", defaultValue: "Indoor")
+            : String(localized: "watch.outdoor", defaultValue: "Outdoor")
+    }
+
+    private func goalLabel(_ preset: WatchWorkoutPreset) -> String {
+        if preset.goalValue <= 0 { return String(localized: "watch.goal.open", defaultValue: "Open goal", table: "Running") }
+        if preset.goalIsTime {
+            return String(format: String(localized: "watch.goal.minutes", defaultValue: "%d min", table: "Running"), Int(preset.goalValue / 60))
+        }
+        return String(format: String(localized: "watch.goal.distance", defaultValue: "%.1f %@", table: "Running"),
+                      preset.goalValue / (miles ? 1609.344 : 1000),
+                      miles ? String(localized: "watch.mi", defaultValue: "mi") : String(localized: "watch.km", defaultValue: "km"))
+    }
+
+    private var finishSummary: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                Label(statusText, systemImage: workout.savedWorkoutSucceeded == true ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    .font(.headline)
+                    .foregroundStyle(statusColor)
+                if let preset = workout.activePreset {
+                    HStack(spacing: 8) {
+                        Label(preset.activity.title, systemImage: preset.activity.systemImage)
+                        Text(modeLabel(preset))
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
+                }
+                HStack {
+                    metric(durationText, String(localized: "watch.duration", defaultValue: "Time"))
+                    metric(distanceText, miles ? String(localized: "watch.mi", defaultValue: "mi") : String(localized: "watch.km", defaultValue: "km"))
+                }
+                Button(String(localized: "watch.done", defaultValue: "Done")) { workout.dismissResult() }
+                if workout.discardedTooShort {
+                    Text(String(localized: "watch.minimum", defaultValue: "Save after 5 min or 500 m."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     private var activityPicker: some View {
@@ -69,7 +172,7 @@ struct WatchWorkoutView: View {
                         Text(String(localized: "watch.route.permission", defaultValue: "Route unavailable. Allow Location in Settings."))
                             .font(.caption).foregroundStyle(.orange)
                     }
-                    if WatchRunningSettings.goalValue > 0, !workout.goalReached {
+                    if (workout.activePreset?.goalValue ?? 0) > 0, !workout.goalReached {
                         ProgressView(value: goalProgress)
                             .accessibilityLabel(String(localized: "watch.goal", defaultValue: "Goal"))
                     }
@@ -135,8 +238,8 @@ struct WatchWorkoutView: View {
     }
 
     private var goalProgress: Double {
-        let value = WatchRunningSettings.goalIsTime ? (workout.metrics?.elapsedTime ?? 0) : (workout.metrics?.distanceMeters ?? 0)
-        return min(1, max(0, value / WatchRunningSettings.goalValue))
+        let value = workout.activePreset?.goalIsTime == true ? (workout.metrics?.elapsedTime ?? 0) : (workout.metrics?.distanceMeters ?? 0)
+        return min(1, max(0, value / (workout.activePreset?.goalValue ?? 1)))
     }
 
     private var distanceText: String {
@@ -184,10 +287,10 @@ struct WatchWorkoutView: View {
             return String(localized: "watch.too_short", defaultValue: "Too short to save")
         }
         if workout.savedWorkoutSucceeded == true {
-            return String(localized: "watch.saved", defaultValue: "Saved to Apple Health")
+            return String(localized: "watch.saved", defaultValue: "Saved to Health")
         }
         if workout.savedWorkoutSucceeded == false || workout.lifecycle == .failed {
-            return String(localized: "watch.save_failed", defaultValue: "Workout could not be saved")
+            return String(localized: "watch.save_failed", defaultValue: "Save failed")
         }
         switch workout.connection {
         case .connected: return String(localized: "watch.connected", defaultValue: "iPhone connected")
@@ -197,7 +300,6 @@ struct WatchWorkoutView: View {
         }
     }
 
-    private var statusAccessibilityLabel: String { statusText }
     private var statusColor: Color { workout.lifecycle == .failed ? .red : .secondary }
 }
 

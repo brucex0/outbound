@@ -17,3 +17,16 @@ enum WatchRunningSettings {
     static var goalValue: Double { UserDefaults.standard.double(forKey: "watch.goalValue") }
     static var paceTarget: Double { UserDefaults.standard.double(forKey: "watch.paceTarget") }
 }
+
+/// Exact wrist-start configuration. Values remain in seconds/meters regardless of display units.
+struct WatchWorkoutPreset: Codable, Equatable {
+    let activity: PlainstrideWorkoutActivity
+    let isIndoor: Bool
+    let goalIsTime: Bool
+    let goalValue: Double
+
+    static func current(activity: PlainstrideWorkoutActivity, isIndoor: Bool) -> Self {
+        Self(activity: activity, isIndoor: isIndoor,
+             goalIsTime: WatchRunningSettings.goalIsTime, goalValue: WatchRunningSettings.goalValue)
+    }
+}
