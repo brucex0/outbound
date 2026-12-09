@@ -1438,6 +1438,7 @@ private struct SimplifiedTodayView: View {
                 .accessibilityIdentifier("today.conditions")
             socialInboxButton(entrySource: "today")
                 .frame(width: 44, height: 44)
+                .outboundMapIconSurface()
                 .accessibilityIdentifier("today.inbox")
         }
         .foregroundStyle(theme.accentColor)

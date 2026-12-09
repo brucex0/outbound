@@ -554,6 +554,14 @@ struct OutboundButtonStyle: PrimitiveButtonStyle {
     }
 }
 
+extension View {
+    /// Map controls retain their existing hit targets, glyph colors and interaction
+    /// styles while sharing an opaque circular surface over detailed map tiles.
+    func outboundMapIconSurface() -> some View {
+        background(OutboundPalette.surface, in: Circle())
+    }
+}
+
 /// Standalone icon actions share the compact button palette and interaction states.
 struct OutboundIconButtonStyle: PrimitiveButtonStyle {
     @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 44

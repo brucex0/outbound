@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Bare map actions; the toolbar anchor owns geometry, never presentation state.
+/// Circular map actions; the toolbar anchor owns geometry, never presentation state.
 struct TodayActivityActionRail: View {
     let photo: UIImage?
     let isExpanded: Bool
@@ -47,6 +47,7 @@ struct TodayActivityActionRail: View {
                     .rotationEffect(.degrees(reduceMotion ? 0 : (isExpanded ? 180 : 0)))
                     .shadow(color: OutboundPalette.background.opacity(0.9), radius: 2)
                     .frame(width: 44, height: 44)
+                    .outboundMapIconSurface()
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -188,6 +189,7 @@ struct TodayActivityActionRail: View {
                 }
                 .shadow(color: OutboundPalette.background.opacity(0.9), radius: 2)
                 .frame(width: 44, height: 44)
+                .outboundMapIconSurface()
                 .contentShape(Rectangle())
             }
             .buttonStyle(ActionRailButtonStyle(color: theme.accentColor) { pressed in pressedAction = pressed ? action : nil })

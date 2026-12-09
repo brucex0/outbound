@@ -190,6 +190,8 @@ struct ActivityLaunchMap: View {
                 MapUserLocationButton(scope: mapScope)
                     .mapControlVisibility(.visible)
                     .frame(width: ActivityLaunchLayout.mapUtilityTarget, height: ActivityLaunchLayout.mapUtilityTarget)
+                    .outboundMapIconSurface()
+                    .clipShape(Circle())
                     .disabled(locationManager.location == nil)
                     .accessibilityLabel(String(localized: "map.action.recenter", defaultValue: "Recenter Map"))
                     .accessibilityIdentifier("today.recenter")
