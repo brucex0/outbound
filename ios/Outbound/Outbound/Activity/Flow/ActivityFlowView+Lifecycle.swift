@@ -31,7 +31,7 @@ extension ActivityFlowView {
         .overlay(alignment: .top) {
             if host.isVisible, ProcessInfo.processInfo.arguments.contains("-OutboundUITestWatchScenario") {
                 WatchWorkoutFlowUITestControls(coordinator: model.dependencies.phoneWorkoutCoordinator,
-                    allowsControls: model.recorder.state != .idle, phase: String(describing: model.sessionController.phase))
+                    allowsControls: model.recorder.state != .idle, phase: String(describing: model.sessionController.phase), recordingIntent: model.activeIntent)
             }
         }
 #endif
@@ -43,6 +43,9 @@ extension ActivityFlowView {
         }
         .onReceive(model.recorder.$state) { state in
             model.handleRecorderState(state)
+        }
+        .onChange(of: model.recorder.state) { oldState, newState in
+            model.handleWatchRecordingTransition(from: oldState, to: newState)
         }
         .onChange(of: model.dependencies.phoneWorkoutCoordinator.finishRequestToken) { _, _ in
             model.handleWatchFinishRequest()

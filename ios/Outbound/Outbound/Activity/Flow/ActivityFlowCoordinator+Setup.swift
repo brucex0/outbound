@@ -98,12 +98,16 @@ extension ActivityFlowCoordinator {
         }
     }
 
-    func savedActivityTitle(for savedActivityType: ActivityType) -> String? {
+    func savedActivityTitle(for savedActivityType: ActivityType, recordingOrigin: ActivityRecordingSessionMetadata.Origin?) -> String? {
         if let intent = self.activeIntent, intent.workoutReference != nil { return intent.title }
         // Event titles must win over the generic running fallback. The
         // fallback used to turn a run whose live title was correct into e.g.
         // “Monday evening run” when it was saved.
-        if let eventTitle = (self.activeIntent?.activityEvent ?? self.setup.plannedIntent?.activityEvent)?.title {
+        // Watch-owned recordings are independent of an idle Today event draft.
+        let event = recordingOrigin == .appleWatch
+            ? self.activeIntent?.activityEvent
+            : self.activeIntent?.activityEvent ?? self.setup.plannedIntent?.activityEvent
+        if let eventTitle = event?.title {
             return eventTitle
         }
         if self.isCompanionContextEligible, self.isFreestyleSession {

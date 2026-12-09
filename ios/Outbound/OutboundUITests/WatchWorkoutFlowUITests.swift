@@ -78,6 +78,34 @@ final class WatchWorkoutFlowUITests: XCTestCase {
     }
 
     @MainActor
+    func testWatchFirstStartWhileTodayIsVisiblePresentsLiveAndSaves() throws {
+        let app = launchFixtureApp(extraArguments: ["-OutboundUITestWatchScenario", "watch_first"])
+        let start = app.buttons["WatchFixture-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Pause activity"].exists)
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 8),
+                      "An incoming Watch workout must present live controls without recreating Today")
+        expect(app, "ownership=apple_watch_primary")
+        expect(app, "launches=0")
+        expect(app, "intent_sport=run")
+        expect(app, "intent_goal=open")
+        expect(app, "phone_heart=166")
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Watch-first live recording"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["WatchFixture-pause"].tap()
+        XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 5))
+        app.buttons["WatchFixture-resume"].tap()
+        XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 5))
+        app.buttons["WatchFixture-stale"].tap()
+        expect(app, "lifecycle=active")
+        try pauseResumeFinish(app)
+        try saveAndExit(app, ownership: "apple_watch_primary", reference: "saved")
+    }
+
+    @MainActor
     private func launch(_ scenario: String) -> XCUIApplication {
         let app = launchFixtureApp(extraArguments: [
             "-OutboundUITestLive10K",
@@ -124,6 +152,10 @@ final class WatchWorkoutFlowUITests: XCTestCase {
         let message = app.staticTexts["You made time for this today."]
         XCTAssertTrue(message.waitForExistence(timeout: 15), "Local save must reach the celebration without a Watch or server response")
         expect(app, "saved_count=1")
+        if app.launchArguments.contains("watch_first") {
+            expect(app, "saved_sport=running")
+            expect(app, "saved_stale_event_title=false")
+        }
         expect(app, "saved_ownership=" + ownership)
         expect(app, "saved_reference=" + reference)
         let done = app.buttons["Done"]

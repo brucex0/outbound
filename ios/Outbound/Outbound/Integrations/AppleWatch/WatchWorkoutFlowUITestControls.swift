@@ -8,6 +8,7 @@ struct WatchWorkoutFlowUITestControls: View {
     @ObservedObject var coordinator: PhoneWorkoutSessionCoordinator
     let allowsControls: Bool
     let phase: String
+    let recordingIntent: SessionIntent?
 
     var body: some View {
         VStack(spacing: 2) {
@@ -15,7 +16,7 @@ struct WatchWorkoutFlowUITestControls: View {
                 .accessibilityIdentifier("WatchFlowProbe")
                 .accessibilityValue(report)
             HStack {
-                ForEach(["pause", "resume", "disconnect", "reconnect", "stale"], id: \.self) { action in
+                ForEach(["start", "pause", "resume", "disconnect", "reconnect", "stale"], id: \.self) { action in
                     Button(action) { coordinator.watchFlowUITestAction(action) }
                         .accessibilityIdentifier("WatchFixture-" + action)
                 }
@@ -26,7 +27,7 @@ struct WatchWorkoutFlowUITestControls: View {
         .padding(4)
         .background(.regularMaterial)
         .offset(y: 60)
-        .allowsHitTesting(allowsControls)
+        .allowsHitTesting(allowsControls || ProcessInfo.processInfo.arguments.contains("watch_first"))
     }
     private static var didSeedRecording = false
 
@@ -54,6 +55,7 @@ struct WatchWorkoutFlowUITestControls: View {
         }
         let metadata = saved.first?.recordingSession
         return coordinator.watchFlowUITestReport + ";phase=" + phase +
+            ";intent_sport=\(recordingIntent?.sport.rawValue ?? "none");intent_goal=\(recordingIntent?.targetDistanceMeters == nil ? "open" : "distance");saved_sport=\(saved.first?.activityType.rawValue ?? "none");saved_stale_event_title=\(saved.first?.title == "Unrelated cycling event")" +
             ";saved_count=\(saved.count);saved_ownership=\(metadata?.healthKitOwnership.rawValue ?? "none");saved_reference=\(metadata?.healthKitWorkoutExternalReference == nil ? "none" : "saved")"
     }
 

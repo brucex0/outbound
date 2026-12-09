@@ -483,7 +483,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     ) {
 #if DEBUG && targetEnvironment(simulator)
         if let uiTestWatchMode {
-            guard ["connected", "save_failure"].contains(uiTestWatchMode) else { return }
+            guard ["connected", "save_failure", "watch_first"].contains(uiTestWatchMode) else { return }
             uiTestOutboundControls.append(kind.rawValue)
             if kind == .finishRequest {
                 Task { @MainActor in
@@ -599,6 +599,18 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     @Published private(set) var uiTestWatchLaunchCount = 0
     @Published private(set) var uiTestOutboundControls: [String] = []
 
+    func configureWatchFirstFlowUITest() -> Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard uiTestWatchMode == nil,
+              arguments.contains("-OutboundUITestSeedData"),
+              let index = arguments.firstIndex(of: "-OutboundUITestWatchScenario"),
+              arguments.indices.contains(index + 1), arguments[index + 1] == "watch_first" else { return false }
+        resetTransientState()
+        uiTestWatchMode = "watch_first"
+        uiTestSessionUUID = UUID()
+        return true
+    }
+
     func configureWatchFlowUITest(recorder: ActivityRecorder) {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-OutboundUITestSeedData"),
@@ -624,6 +636,13 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     func watchFlowUITestAction(_ action: String) {
         guard uiTestWatchMode != nil else { return }
         switch action {
+        case "start":
+            guard uiTestWatchMode == "watch_first", currentSessionUUID == nil else { return }
+            let identity = PlainstrideWorkoutIdentity(activity: .running, isIndoor: false,
+                origin: .appleWatch, canonicalStartDate: Date().addingTimeInterval(-60))
+            uiTestReceiveWatchMessage(.sessionIdentity, identity: identity, lifecycle: .active, sessionID: uiTestSessionUUID)
+            uiTestReceiveWatchMessage(.startReadiness, identity: identity, lifecycle: .active)
+            uiTestReceiveWatchMessage(.liveMetrics, metrics: Self.uiTestMetrics)
         case "pause": uiTestReceiveWatchMessage(.pause)
         case "resume": uiTestReceiveWatchMessage(.resume)
         case "disconnect": uiTestReceiveWatchMessage(.connectionState, connection: .disconnected)
@@ -646,9 +665,9 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         identity: PlainstrideWorkoutIdentity? = nil, metrics: PlainstrideLiveMetrics? = nil,
         lifecycle: PlainstrideWorkoutLifecycle? = nil, connection: PlainstrideWorkoutConnection? = nil,
         externalReference: String? = nil, sequence: UInt64? = nil, sessionID: UUID? = nil) {
-        guard let currentSessionUUID else { return }
+        guard let sessionUUID = sessionID ?? currentSessionUUID else { return }
         uiTestRemoteSequence += 1
-        let message = PlainstrideWorkoutMessage(sessionUUID: sessionID ?? currentSessionUUID,
+        let message = PlainstrideWorkoutMessage(sessionUUID: sessionUUID,
             sequenceNumber: sequence ?? uiTestRemoteSequence, originDevice: .appleWatch, kind: kind,
             identity: identity, metrics: metrics, lifecycle: lifecycle, connection: connection,
             externalWorkoutReference: externalReference)

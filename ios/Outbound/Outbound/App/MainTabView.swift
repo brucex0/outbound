@@ -247,7 +247,7 @@ struct MainTabView: View {
         .onChange(of: phoneWorkoutCoordinator.incomingWatchSession, initial: true) { _, session in
             guard let session else { return }
             selectedAppTab = .today
-            presentActivity(intent: watchInitiatedIntent(session.identity))
+            presentActivity(intent: SessionIntent.watchInitiated(session.identity))
         }
         .onReceive(locationManager.$authorizationStatus) { _ in
             presentLocationSettingsPromptIfNeeded()
@@ -575,20 +575,6 @@ struct MainTabView: View {
             activityTypeOverride: activityType
         )
     }
-
-    private func watchInitiatedIntent(_ identity: PlainstrideWorkoutIdentity) -> SessionIntent {
-        let activityType = ActivityType(identity.activity)
-        let sport = SportType(activityType: activityType)
-        return SessionIntent(
-            id: "watch-active-\(identity.activity.rawValue)",
-            sport: sport,
-            title: String(localized: "watch.phone.active_title", defaultValue: "Apple Watch workout"),
-            detail: String(localized: "watch.phone.active_detail", defaultValue: "Recording from Apple Watch"),
-            guideLine: String(localized: "watch.phone.active_guide", defaultValue: "Your watch is measuring the workout while Plainstride handles the live experience."),
-            startLabel: String(localized: "common.resume", defaultValue: "Resume"),
-            activityTypeOverride: activityType
-        )
-    }
 }
 
 @MainActor
@@ -696,20 +682,6 @@ private extension SportType {
         case .mixed: return nil
         case .strength: self = .strength
         case .mobility: self = .mobility
-        }
-    }
-}
-
-private extension ActivityType {
-    init(_ activity: PlainstrideWorkoutActivity) {
-        self = switch activity {
-        case .running: .running
-        case .walking: .walking
-        case .cycling: .cycling
-        case .hiking: .hiking
-        case .swimming: .swimming
-        case .strength: .strengthTraining
-        case .mobility: .mobility
         }
     }
 }

@@ -27,6 +27,7 @@ Open this for Apple Workout coexistence, standalone Watch recording, and the run
 ## P1: Standalone Watch recording
 
 - Watch owns workout metrics and Health persistence. Outdoor run/walk/cycle/hike sessions also collect Watch GPS.
+- A valid Watch-first identity starts the phone recorder and opens its existing live screen even when Today is already visible. Presentation observes the settled idle-to-recording transition and canonical Watch-origin recording metadata; recovery/appearance remains the fallback for a recreated host. Initial adoption uses an open intent for the accepted Watch sport rather than the idle Today prescription; an existing recovered recording intent is retained. Repeated metrics or identity messages do not reopen/reset an existing live screen.
 - A local route journal appends valid GPS samples at most every ten seconds and flushes on pause/finish (up to ten seconds of buffered points can be lost to abrupt termination); pause stops collection, and recovery reopens the same session journal.
 - Finishing attaches the route to the Health workout. Failed route writes retain the journal for retry on a later Watch launch. Retry checks for an existing attached route before writing again.
 - Health sync carries completed Watch-only workouts to iPhone even when live mirroring was unavailable. Plainstride session UUIDs link mirrored records or create one imported activity.

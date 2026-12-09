@@ -227,7 +227,17 @@ extension ActivityFlowCoordinator {
 
     func adoptWatchInitiatedSessionIfNeeded() {
         guard self.recorder.state != .idle else { return }
-        self.activeIntent = self.setup.plannedIntent ?? .freestyleRun
+        if self.activeIntent == nil {
+            if let incoming = self.dependencies.phoneWorkoutCoordinator.incomingWatchSession,
+               incoming.sessionUUID == self.recorder.recordingSessionMetadata?.sessionUUID {
+                // A Watch start has no relationship to the idle Today prescription.
+                self.activeIntent = .watchInitiated(incoming.identity)
+                self.setup.selectedGoalMode = .freestyle
+            } else {
+                // Recovery keeps its committed prescription when no live identity exists.
+                self.activeIntent = self.setup.plannedIntent ?? .freestyleRun
+            }
+        }
         self.live.activePage = self.preferredSessionPage
         self.live.isLiveWorkoutPanelExpanded = false
         self.presentLiveSurface()

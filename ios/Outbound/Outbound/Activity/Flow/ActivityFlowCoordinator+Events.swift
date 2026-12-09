@@ -63,6 +63,17 @@ extension ActivityFlowCoordinator {
         if state == .idle { self.applyTrustedContactDefault() }
     }
 
+    func handleWatchRecordingTransition(from oldState: RecordingState, to newState: RecordingState) {
+        // @Published emits before the recorder finishes its mutation. Observe the
+        // settled SwiftUI state change so metrics/metadata are ready for adoption.
+        guard oldState == .idle, newState != .idle,
+              self.recorder.recordingSessionMetadata?.origin == .appleWatch,
+              self.dependencies.phoneWorkoutCoordinator.origin == .appleWatch,
+              !self.showCamera, self.review.pendingActivity == nil else { return }
+        ActivityDiagnosticLog.notice(.lifecycle, "Watch-first live presentation adopted source=recorder_transition")
+        self.adoptWatchInitiatedSessionIfNeeded()
+    }
+
     func handleWatchFinishRequest() {
         guard self.recorder.state != .idle, self.review.pendingActivity == nil else { return }
         self.finishRecording(recoveredAfterFinish: false, initiatedByWatch: true)
@@ -83,6 +94,17 @@ extension ActivityFlowCoordinator {
 
     func handleAppearance() {
         self.dependencies.phoneWorkoutCoordinator.bind(recorder: self.recorder)
+#if DEBUG && targetEnvironment(simulator)
+        if self.dependencies.phoneWorkoutCoordinator.configureWatchFirstFlowUITest() {
+            self.setup.plannedIntent = SessionIntent(id: "watch-fixture-unrelated-plan", sport: .bike,
+                title: "Unrelated cycling prescription", detail: "", guideLine: "", startLabel: "Start",
+                targetDistanceMeters: 25_000,
+                activityEvent: ActivityEventLaunchContext(id: "watch-fixture-unrelated-event",
+                    title: "Unrelated cycling event", role: "participant", attendanceMode: "remote",
+                    organizerName: "Fixture runner"))
+            self.setup.selectedGoalMode = .planned
+        }
+#endif
         self.restoreInterruptedPhotosIfNeeded()
         self.restoreInterruptedSessionIfNeeded()
 #if DEBUG

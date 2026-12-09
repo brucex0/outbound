@@ -80,7 +80,7 @@ extension ActivityFlowCoordinator {
                 reflection: reflection,
                 goal: self.activeIntent?.activityGoal,
                 energyKilocalories: energyKilocalories,
-                title: self.savedActivityTitle(for: savedActivityType),
+                title: self.savedActivityTitle(for: savedActivityType, recordingOrigin: resolvedActivity.summary.sessionMetadata?.origin),
                 source: .outboundRecorded,
                 gear: savedActivityType == .running ? self.dependencies.gearStore.attachment(for: self.setup.selectedSessionShoe) : nil,
                 manualEdits: self.recorder.isIndoor && !self.review.indoorDraft.corrections.editedFields.isEmpty
