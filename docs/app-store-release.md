@@ -207,6 +207,19 @@ After clearing the legacy reservation, deliver the preserved IPA with
 
 ### Incident lessons retained
 
+- **December 9, 2026 — 1.7.22 (78), beta-group reconciliation:** binary delivery
+  completed at 07:11 Pacific and processing became `VALID` at 07:16. Publishing
+  English notes succeeded, but the internal-group relationship POST returned
+  `404 NOT_FOUND` for the accepted build; one immediate setup-only retry did the
+  same. Read-only inspection subsequently confirmed `IN_BETA_TESTING` and the
+  build in `Plainstride Team`; the next setup-only run at 07:17 recognized that
+  membership and exited successfully without another compile or upload. This
+  establishes inconsistent or delayed relationship visibility, not its cause.
+  Use the existing setup-only reconciliation and membership check after this
+  error; do not rebuild, delete the accepted upload, or blindly retry POSTs.
+  Upload ID: `63d117a5-e050-4bfc-8fec-e65b07419c73`; IPA SHA-256:
+  `7bed5157c5c40777ee048acffff173a97d0fe4f64d38e094c482fe738aede644`.
+
 - **November 13, 2026 — release-sheet guard mismatch:** preparing 1.7.16 (70)
   stopped before building because the publish helper still
   required an `Archive 1.7.15 (69)` checklist entry. The current sheet records

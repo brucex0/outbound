@@ -8,7 +8,7 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - Developer: `Plainstride Labs Inc.`
 - Bundle ID: `plainstride.outbound`
 - Version: `1.7.22`
-- Build: `77`
+- Build: `78`
 - SKU suggestion: `plainstride-outbound-ios`
 - Primary language: English (U.S.)
 - Primary category: Health & Fitness
@@ -19,6 +19,10 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - Internal Xcode target, scheme, storage, and backend names may remain `Outbound`.
 
 ## Submission Status
+
+- Version 1.7.22 (78) passed unsigned Release compilation, signed archive/export, and packaged-bundle validation. Apple accepted all 16 upload chunks at 07:11 Pacific on December 9, 2026 and processing was confirmed complete at 07:16. English (U.S.) beta notes and membership in `Plainstride Team` were confirmed at 07:17; the build is `VALID` and `IN_BETA_TESTING`.
+- TestFlight only: marketing version remains 1.7.22. No public App Store submission or listing-copy changes were made. The development-signed 1.7.22 (78) build installed and launched on Bruce main; physical-device acceptance and paired-Watch behavior were not exercised in this release run.
+- Preserved IPA/checkpoint: `~/Library/Application Support/Plainstride/Releases/1.7.22-78/`. Archive source `3a401dba995cec4790508a14877fc847c357c0c7`, upload ID `63d117a5-e050-4bfc-8fec-e65b07419c73`, 83,597,754-byte IPA SHA-256 `7bed5157c5c40777ee048acffff173a97d0fe4f64d38e094c482fe738aede644`. Initial group assignment returned 404 after processing; setup-only reconciliation later confirmed existing membership without another archive or upload. See the release runbook incident.
 
 - Version 1.7.22 (77) passed unsigned Release compilation, signed archive and export, and packaged-bundle validation. Apple completed processing at 10:09 PM Pacific on December 8, 2026. English (U.S.) beta notes and assignment to `Plainstride Team` were confirmed.
 - App Store submission is pending. The live 1.7.20 English (U.S.) Promotional Text exactly matched the approved text below. Public submission requires a signed-in App Store Connect session with version-management access.
@@ -118,12 +122,7 @@ For this build, pay extra attention to the redesigned activity launch flow:
 
 ### Beta Release Notes
 
-- [iOS] Verify one save after overlapping workout starts
-- [iOS] Reconcile overlapping Watch and iPhone workout starts
-- [iOS] Give Today map controls circular backgrounds
-- [iOS] Keep Watch finish teardown quiet
-- [iOS] Allow back-to-back Watch-started workouts
-- Plus 91 more fixes and improvements
+- [iOS] Skip undersized Apple Health workout saves and automatic imports
 
 ### App Store What's New
 
