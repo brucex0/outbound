@@ -542,8 +542,8 @@ struct ActivityDetailView: View {
                                           context: showsPrivateDetails ? currentActivity.completedWorkoutDisplayContext : nil,
                                           titleFont: .caption)
                     .foregroundStyle(.secondary)
-                if !showsPrivateDetails, currentActivity.activityType == .running, currentActivity.indoor?.isIndoor == true {
-                    SocialIndoorRunLabel()
+                if !showsPrivateDetails, currentActivity.indoor?.isIndoor == true {
+                    SocialIndoorRunLabel(isRunning: currentActivity.activityType == .running)
                 }
                 GarminActivityAttribution(source: currentActivity.source, lineLimit: 1)
             }
@@ -726,8 +726,8 @@ struct ActivityDetailView: View {
                                           titleFont: .title3.weight(.bold), fallbackLineLimit: 2)
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 20)
-                if !showsPrivateDetails, currentActivity.activityType == .running, currentActivity.indoor?.isIndoor == true {
-                    SocialIndoorRunLabel().padding(.horizontal, 20)
+                if !showsPrivateDetails, currentActivity.indoor?.isIndoor == true {
+                    SocialIndoorRunLabel(isRunning: currentActivity.activityType == .running).padding(.horizontal, 20)
                 }
                 GarminActivityAttribution(source: currentActivity.source)
                     .padding(.horizontal, 20)
@@ -1092,7 +1092,8 @@ struct ActivityDetailView: View {
                 let cardImage = try await ActivityShareCardRenderer.renderCard(
                     activity: currentActivity,
                     unitSystem: unitSystem,
-                    referralURL: referralURL
+                    referralURL: referralURL,
+                    indoorArea: showsPrivateDetails ? currentActivity.indoor?.workoutLocation.flatMap { SocialIndoorAreaDTO.coarsened($0) } : socialIndoorArea
                 )
                 shareImage = cardImage
                 track(.init(.activitySharePreviewed, properties: [

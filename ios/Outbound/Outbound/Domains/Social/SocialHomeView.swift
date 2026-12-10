@@ -1095,8 +1095,8 @@ struct SocialHomeView: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, OutboundSpacing.screen)
                 if let activity = post.activity {
-                    if activity.isIndoorRun {
-                        SocialIndoorRunLabel()
+                    if activity.isIndoor == true {
+                        SocialIndoorRunLabel(isRunning: activity.type == nil || activity.type == "running")
                             .padding(.horizontal, OutboundSpacing.screen)
                             .onAppear {
                                 track(.featureExposed, properties: [
@@ -4734,7 +4734,7 @@ private struct SocialRoutePreviewImage: View {
                     .id(primaryPhotoURL)
                 } else if let area = activity.indoorArea {
                     SocialIndoorAreaMap(area: area)
-                } else if let image {
+                } else if activity.isIndoor != true, let image {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
@@ -4753,7 +4753,7 @@ private struct SocialRoutePreviewImage: View {
         // The compact server polyline is already a content identity. Hashing and
         // decoding it belongs in the cache actor, not every main-thread layout.
         .task(id: activity.id + "|" + (activity.route?.encodedPolyline ?? "") + "|" + (primaryPhotoURL?.absoluteString ?? "")) {
-            guard primaryPhotoURL == nil else { return }
+            guard primaryPhotoURL == nil, activity.isIndoor != true else { image = nil; return }
             guard let preview = await SocialRoutePreviewCache.shared.image(for: activity),
                   !Task.isCancelled else { return }
             image = preview

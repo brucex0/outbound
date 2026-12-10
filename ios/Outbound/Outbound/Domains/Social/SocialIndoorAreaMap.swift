@@ -7,6 +7,22 @@ struct SocialIndoorAreaDTO: Codable, Sendable, Equatable {
     let north: Double
     let west: Double
     let east: Double
+
+    /// Same fixed privacy cells as the server snapshot; never publish the measured point.
+    static func coarsened(_ location: IndoorWorkoutLocation) -> Self? {
+        let latitude = location.latitude, longitude = location.longitude
+        guard latitude.isFinite, longitude.isFinite, (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+        let step = 180.0 / 9000
+        let band = min(8999, Int(floor((latitude + 90) / step)))
+        let south = -90 + Double(band) * step
+        let north = band == 8999 ? 90 : south + step
+        let edge = max(abs(south), abs(north))
+        let columns = edge >= 89.98 ? 1 : max(1, Int(floor(360 * 111000 * cos(edge * .pi / 180) / 2200)))
+        let width = 360.0 / Double(columns)
+        let column = min(columns - 1, Int(floor((longitude + 180) / width)))
+        return Self(south: south, north: north, west: column == 0 ? -180 : -180 + Double(column) * width,
+                    east: column == columns - 1 ? 180 : -180 + Double(column + 1) * width)
+    }
 }
 
 struct SocialIndoorAreaMap: View {
@@ -48,8 +64,10 @@ struct SocialIndoorAreaMap: View {
 }
 
 struct SocialIndoorRunLabel: View {
+    var isRunning = true
+
     var body: some View {
-        Label(String(localized: "social.indoor.run", defaultValue: "Indoor run", table: "SocialIndoor"), systemImage: "figure.run.treadmill")
+        Label(isRunning ? String(localized: "social.indoor.run", defaultValue: "Indoor run", table: "SocialIndoor") : String(localized: "social.indoor.workout", defaultValue: "Indoor workout", table: "SocialIndoor"), systemImage: isRunning ? "figure.run.treadmill" : "house")
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
     }

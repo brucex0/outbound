@@ -32,6 +32,22 @@
           }
         }
       }
+    },
+    "social.indoor.workout": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indoor workout"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "室内训练"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

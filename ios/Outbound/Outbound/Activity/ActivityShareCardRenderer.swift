@@ -12,9 +12,11 @@ enum ActivityShareCardRenderer {
     static func renderCard(
         activity: SavedActivity,
         unitSystem: MeasurementUnitSystem,
-        referralURL: URL
+        referralURL: URL,
+        indoorArea: SocialIndoorAreaDTO? = nil
     ) async throws -> UIImage {
-        async let mapImageTask = try? ActivityShareMapSnapshotRenderer.snapshot(for: activity, size: cardSize)
+        let area = indoorArea ?? activity.indoor?.workoutLocation.flatMap { SocialIndoorAreaDTO.coarsened($0) }
+        async let mapImageTask = shareMap(for: activity, indoorArea: area)
         async let avatarImageTask = loadCurrentUserAvatar()
         let (mapImage, avatarImage) = await (mapImageTask, avatarImageTask)
         let qrCodeImage = makeQRCode(for: referralURL)
@@ -35,6 +37,19 @@ enum ActivityShareCardRenderer {
             throw ActivityShareCardError.renderFailed
         }
         return image
+    }
+
+    @MainActor
+    private static func shareMap(for activity: SavedActivity, indoorArea: SocialIndoorAreaDTO?) async -> UIImage? {
+        if activity.indoor?.isIndoor == true && indoorArea == nil { return nil }
+        if activity.indoor?.isIndoor != true && activity.routeCoordinateSegments.flatMap({ $0 }).count < 2 { return nil }
+        do { return try await ActivityShareMapSnapshotRenderer.snapshot(for: activity, size: cardSize, indoorArea: indoorArea) }
+        catch is CancellationError { return nil }
+        catch {
+            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Plainstride", category: "ActivityShare")
+                .error("Share map unavailable code=\((error as NSError).code); using stats fallback")
+            return nil
+        }
     }
 
     private static func makeQRCode(for url: URL) -> UIImage? {
@@ -153,6 +168,19 @@ struct ActivityShareCardView: View {
                 endPoint: .bottom
             )
 
+            if activity.indoor?.isIndoor == true, mapImage != nil {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Text(String(localized: "social.indoor.approximate_area", defaultValue: "Approximate area", table: "SocialIndoor"))
+                            .font(.system(size: 24, weight: .semibold))
+                            .padding(20)
+                            .background(.regularMaterial, in: Capsule())
+                    }
+                    Spacer()
+                }
+                .padding(64)
+            }
             shareOverlay
         }
     }
@@ -183,6 +211,12 @@ struct ActivityShareCardView: View {
 
                     if let companionType = activity.companionType {
                         Text(companionType.displayName)
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.86))
+                    }
+
+                    if activity.indoor?.isIndoor == true {
+                        Text(activity.activityType == .running ? String(localized: "social.indoor.run", defaultValue: "Indoor run", table: "SocialIndoor") : String(localized: "social.indoor.workout", defaultValue: "Indoor workout", table: "SocialIndoor"))
                             .font(.system(size: 24, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.86))
                     }
@@ -322,7 +356,36 @@ private struct ShareStat: View {
 
 private enum ActivityShareMapSnapshotRenderer {
     @MainActor
-    static func snapshot(for activity: SavedActivity, size: CGSize) async throws -> UIImage {
+    static func snapshot(for activity: SavedActivity, size: CGSize, indoorArea: SocialIndoorAreaDTO?) async throws -> UIImage {
+        if activity.indoor?.isIndoor == true {
+            guard let area = indoorArea else { throw ActivityShareCardError.renderFailed }
+            let options = MKMapSnapshotter.Options()
+            options.size = size
+            options.scale = 2
+            options.pointOfInterestFilter = .excludingAll
+            options.region = MKCoordinateRegion(
+                center: .init(latitude: (area.south + area.north) / 2, longitude: (area.west + area.east) / 2),
+                span: .init(latitudeDelta: min(180, (area.north - area.south) * 2.5), longitudeDelta: min(360, (area.east - area.west) * 2.5)))
+            // Area only: no exact point, route, endpoints or geotagged photo annotations.
+            let snapshot = try await MKMapSnapshotter(options: options).start()
+            return UIGraphicsImageRenderer(size: snapshot.image.size).image { _ in
+                snapshot.image.draw(at: .zero)
+                let corners = [CLLocationCoordinate2D(latitude: area.south, longitude: area.west),
+                    .init(latitude: area.north, longitude: area.west),
+                    .init(latitude: area.north, longitude: area.east),
+                    .init(latitude: area.south, longitude: area.east)]
+                let path = UIBezierPath()
+                path.move(to: snapshot.point(for: corners[0]))
+                for corner in corners.dropFirst() { path.addLine(to: snapshot.point(for: corner)) }
+                path.close()
+                let tint = UIColor(OutboundPalette.companion)
+                tint.withAlphaComponent(0.20).setFill()
+                path.fill()
+                tint.withAlphaComponent(0.6).setStroke()
+                path.lineWidth = 3
+                path.stroke()
+            }
+        }
         let coordinateSegments = activity.routeCoordinateSegments
         let coordinates = coordinateSegments.flatMap { $0 }
         guard coordinates.count > 1 else { throw ActivityShareCardError.renderFailed }
