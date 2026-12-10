@@ -104,4 +104,6 @@
     <string name="activity_share_pace">Pace</string>
     <string name="activity_share_preview_title">Share Preview</string>
     <string name="activity_share_close">Close</string>
+    <string name="activity_indoor_workout">Indoor workout</string>
+    <string name="activity_indoor_approximate_area">Approximate area</string>
 </resources>

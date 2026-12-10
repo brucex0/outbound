@@ -41,8 +41,11 @@ data class RecordingSnapshot(
     val accountId: String? = null,
     val activityKind: ActivityKind = ActivityKind.RUNNING,
     val status: RecordingStatus = RecordingStatus.IDLE,
+    val isIndoor: Boolean = false,
     val autoPauseEnabled: Boolean? = null,
     val autoPaused: Boolean = false,
+    val indoorLocationCaptureAttempted: Boolean = false,
+    val indoorWorkoutLocation: com.plainstride.outbound.core.model.activity.IndoorWorkoutLocation? = null,
     val liveVoiceGuideEnabled: Boolean? = null,
     val liveAICoachEnabled: Boolean? = null,
     val livePauseAtGoalEnabled: Boolean? = null,
@@ -64,6 +67,8 @@ data class RecordingSnapshot(
     val currentCadenceStepsPerMinute: Int? = null,
     val cadenceState: RunningCadenceState? = null,
 ) {
+    val effectiveAutoPauseEnabled: Boolean get() = !isIndoor && (autoPauseEnabled ?: AutoPauseDefaults.enabled(activityKind))
+
     val movingSeconds: Long get() = (elapsedSeconds - movingTimeTracker.stoppedSeconds).coerceAtLeast(0)
 
     val saveEligibility: ActivitySaveEligibility

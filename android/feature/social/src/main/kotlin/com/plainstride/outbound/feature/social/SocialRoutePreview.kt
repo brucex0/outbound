@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,8 +113,11 @@ internal fun SocialRoutePreview(
         }
     }
 
+    val indoorArea = activity.indoorArea?.takeIf { activity.isIndoor && it.isValid }
     val description = stringResource(
-        if (absolutePhotoUrl != null) R.string.social_activity_photo
+        if (photoBitmap != null || (absolutePhotoUrl != null && indoorArea == null)) R.string.social_activity_photo
+        else if (indoorArea != null) R.string.social_indoor_approximate_area
+        else if (activity.isIndoor) R.string.social_indoor_workout
         else R.string.social_route,
     )
     BoxWithConstraints(modifier.semantics { contentDescription = description }.clipToBounds()) {
@@ -123,7 +128,13 @@ internal fun SocialRoutePreview(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
-        } else if (absolutePhotoUrl == null && route.size > 1) {
+        } else if (indoorArea != null) {
+            SocialIndoorAreaPreview(
+                indoorArea,
+                Modifier.fillMaxSize(),
+                captionInsets = if (activity.totalPhotoCount > 0) Modifier.padding(top = 32.dp) else Modifier,
+            )
+        } else if (absolutePhotoUrl == null && !activity.isIndoor && route.size > 1) {
             val density = androidx.compose.ui.platform.LocalDensity.current
             val mapWidthPx = with(density) { maxWidth.toPx().toInt() }.coerceAtLeast(1)
             val mapHeightPx = with(density) { maxHeight.toPx().toInt() }.coerceAtLeast(1)
@@ -207,13 +218,13 @@ internal fun SocialRoutePreview(
                 }
             }
         } else {
-            RoutePreviewPlaceholder(Modifier.fillMaxSize())
+            RoutePreviewPlaceholder(Modifier.fillMaxSize(), activity.isIndoor)
         }
     }
 }
 
 @Composable
-private fun RoutePreviewPlaceholder(modifier: Modifier = Modifier) {
+private fun RoutePreviewPlaceholder(modifier: Modifier = Modifier, indoor: Boolean = false) {
     Box(
         modifier.background(
             Brush.linearGradient(
@@ -223,8 +234,8 @@ private fun RoutePreviewPlaceholder(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.material3.Icon(
-            Icons.Outlined.Route,
-            stringResource(R.string.social_route),
+            if (indoor) Icons.Outlined.Home else Icons.Outlined.Route,
+            stringResource(if (indoor) R.string.social_indoor_workout else R.string.social_route),
             modifier = Modifier.size(54.dp),
             tint = MaterialTheme.colorScheme.primary.copy(alpha = .65f),
         )
@@ -274,5 +285,43 @@ private fun writeCachedRoutePreview(cacheDir: File, key: String, bitmap: Bitmap)
         val file = routePreviewFile(cacheDir, key)
         file.parentFile?.mkdirs()
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+    }
+}
+
+
+@Composable
+internal fun SocialIndoorAreaPreview(
+    area: com.plainstride.outbound.core.model.activity.IndoorWorkoutArea,
+    modifier: Modifier = Modifier,
+    captionInsets: Modifier = Modifier,
+) {
+    val camera = rememberCameraPositionState()
+    val description = stringResource(R.string.social_indoor_approximate_area)
+    BoxWithConstraints(modifier.semantics { contentDescription = description }) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val width = with(density) { maxWidth.toPx().toInt() }.coerceAtLeast(1)
+        val height = with(density) { maxHeight.toPx().toInt() }.coerceAtLeast(1)
+        val corners = remember(area) { listOf(LatLng(area.south, area.west), LatLng(area.north, area.west),
+            LatLng(area.north, area.east), LatLng(area.south, area.east)) }
+        GoogleMap(modifier = Modifier.fillMaxSize(), cameraPositionState = camera,
+            mapColorScheme = plainstrideMapColorScheme(),
+            properties = MapProperties(isBuildingEnabled = false),
+            uiSettings = MapUiSettings(compassEnabled = false, mapToolbarEnabled = false, myLocationButtonEnabled = false,
+                rotationGesturesEnabled = false, scrollGesturesEnabled = false, tiltGesturesEnabled = false,
+                zoomControlsEnabled = false, zoomGesturesEnabled = false)) {
+            MapEffect(Triple(area, width, height)) { map ->
+                val bounds = LatLngBounds(corners[0], corners[2])
+                map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, width, height, minOf(width, height) / 5))
+            }
+            com.google.maps.android.compose.Polygon(points = corners,
+                fillColor = MaterialTheme.colorScheme.primary.copy(alpha = .20f),
+                strokeColor = MaterialTheme.colorScheme.primary.copy(alpha = .6f))
+        }
+        androidx.compose.material3.Text(
+            description,
+            modifier = Modifier.align(Alignment.TopEnd).then(captionInsets)
+                .padding(12.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(8.dp),
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }

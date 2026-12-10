@@ -12,11 +12,32 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.plainstride.outbound.core.model.activity.SavedActivity
+import com.plainstride.outbound.core.model.activity.indoorMetadata
+import com.plainstride.outbound.core.model.activity.IndoorWorkoutArea
 import kotlin.math.*
+
+internal fun shareIndoorArea(activity: SavedActivity): IndoorWorkoutArea? =
+    activity.socialIndoorArea?.takeIf { it.isValid }
+        ?: activity.indoorMetadata()?.workoutLocation?.let(IndoorWorkoutArea::coarsened)
+
+internal fun hasShareMap(activity: SavedActivity): Boolean =
+    if (activity.indoorMetadata()?.isIndoor == true) shareIndoorArea(activity) != null else activity.track.size > 1
 
 data class ActivityShareMapSnapshot(val bitmap: Bitmap, val segments: List<List<Point>>, val photoPoints: Map<String, Point>)
 
-internal fun fitShareMap(map: GoogleMap, activity: SavedActivity, width: Int, height: Int) {
+internal fun fitShareMap(map: GoogleMap, activity: SavedActivity, width: Int, height: Int, indoorAreaColor: Int) {
+    if (activity.indoorMetadata()?.isIndoor == true) {
+        val area = requireNotNull(shareIndoorArea(activity))
+        map.addPolygon(com.google.android.gms.maps.model.PolygonOptions()
+            .add(LatLng(area.south, area.west), LatLng(area.north, area.west),
+                LatLng(area.north, area.east), LatLng(area.south, area.east))
+            .fillColor(androidx.core.graphics.ColorUtils.setAlphaComponent(indoorAreaColor, 51))
+            .strokeColor(androidx.core.graphics.ColorUtils.setAlphaComponent(indoorAreaColor, 153))
+            .strokeWidth(3f))
+        val bounds = LatLngBounds(LatLng(area.south, area.west), LatLng(area.north, area.east))
+        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, width, height, 160))
+        return
+    }
     // Match iOS's portrait Mercator bounds and 18%/22% route margins.
     val points = activity.track
     val coordinates = points.map { LatLng(it.latitude, it.longitude) }
@@ -43,6 +64,7 @@ internal fun fitShareMap(map: GoogleMap, activity: SavedActivity, width: Int, he
 }
 
 internal fun captureShareMap(map: GoogleMap, activity: SavedActivity, bitmap: Bitmap): ActivityShareMapSnapshot {
+    if (activity.indoorMetadata()?.isIndoor == true) return ActivityShareMapSnapshot(bitmap, emptyList(), emptyMap())
     val segments = mutableListOf<MutableList<Point>>()
     activity.track.forEach { point ->
         if (segments.isEmpty() || point.startsNewSegment) segments += mutableListOf<Point>()

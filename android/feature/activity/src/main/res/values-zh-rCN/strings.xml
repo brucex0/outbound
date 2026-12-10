@@ -104,4 +104,6 @@
     <string name="activity_share_pace">配速</string>
     <string name="activity_share_preview_title">分享预览</string>
     <string name="activity_share_close">关闭</string>
+    <string name="activity_indoor_workout">室内训练</string>
+    <string name="activity_indoor_approximate_area">大致区域</string>
 </resources>

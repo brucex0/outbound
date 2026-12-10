@@ -166,7 +166,8 @@ class RecordingViewModel @Inject constructor(
             snapshot.collect { value ->
                 if(value.recovered && value.accountId == AccountConfigurationStore.accountId && value.sessionId != null && restoredLaunchSession != value.sessionId && !mutableState.value.startRequested) {
                     restoredLaunchSession=value.sessionId
-                    readActiveLaunch(value)?.let { mutableState.value=mutableState.value.copy(launch=it) }
+                    val launch = readActiveLaunch(value) ?: mutableState.value.launch
+                    mutableState.value = mutableState.value.copy(launch = launch.copy(indoor = value.isIndoor, activityKind = value.activityKind))
                 }
                 if (value.status == RecordingStatus.ACTIVE && value.accountId == AccountConfigurationStore.accountId && mutableState.value.startRequested && persistedLaunchSession != value.sessionId) {
                     persistedLaunchSession=value.sessionId
@@ -323,7 +324,7 @@ class RecordingViewModel @Inject constructor(
             launch.activityKind,
             permission,
             newCommandId(),
-            movingTimeDetectionEnabled = !launch.indoor,
+            isIndoor = launch.indoor,
             companionType = launch.companionType,
             simulatedRun = BuildConfig.DEBUG && launch.simulatedRunEnabled,
             simulatedRoute = launch.followedRoute,
@@ -836,7 +837,7 @@ class RecordingViewModel @Inject constructor(
                 } },
                 companionType = mutableState.value.launch.companionType,
                 gearJson=mutableState.value.launch.gearId?.let { "{\"id\":\"$it\"}" },
-                indoorJson="{\"indoor\":${mutableState.value.launch.indoor}}",
+                indoorJson = kotlinx.serialization.json.Json.encodeToString(com.plainstride.outbound.core.model.activity.IndoorWorkoutMetadata(snapshot.isIndoor, snapshot.indoorWorkoutLocation)),
                 cadenceJson = snapshot.cadenceState?.summary()?.let { kotlinx.serialization.json.Json.encodeToString(it) },
                 followedRouteId=mutableState.value.launch.followedRoute?.takeIf { it.source == FollowedRouteSource.COMMUNITY }?.id,
                 followedRouteCompleted=mutableState.value.launch.followedRoute?.let{route->snapshot.latestLocation?.let{last->route.points.lastOrNull()?.let{end->distanceMeters(last.latitude,last.longitude,end.latitude,end.longitude)<=50}}}==true,

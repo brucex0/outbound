@@ -81,7 +81,7 @@ class RecordingService : Service() {
                     commandId = commandId,
                     accountId = intent.requireStringExtra(EXTRA_ACCOUNT_ID),
                     activityKind = intent.activityKindExtra(),
-                    movingTimeDetectionEnabled = intent.getBooleanExtra(EXTRA_MOVING_TIME_DETECTION_ENABLED, true),
+                    isIndoor = intent.getBooleanExtra(EXTRA_IS_INDOOR, false),
                     sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: UUID.randomUUID().toString(),
                     companionType = intent.getStringExtra(EXTRA_COMPANION_TYPE)?.let { raw ->
                         runCatching { ActivityCompanionType.valueOf(raw) }.getOrNull()
@@ -210,7 +210,7 @@ class RecordingService : Service() {
         private const val EXTRA_ACCOUNT_ID = "recording.account_id"
         private const val EXTRA_SESSION_ID = "recording.session_id"
         private const val EXTRA_ACTIVITY_KIND = "recording.activity_kind"
-        private const val EXTRA_MOVING_TIME_DETECTION_ENABLED = "recording.moving_time_detection_enabled"
+        private const val EXTRA_IS_INDOOR = "recording.is_indoor"
         private const val EXTRA_PERMISSION = "recording.permission"
         private const val EXTRA_COMPANION_TYPE = "recording.companion_type"
         private const val EXTRA_SIMULATED_RUN = "recording.simulated_run"
@@ -232,7 +232,7 @@ class RecordingService : Service() {
             permission: LocationPermissionState,
             commandId: String = UUID.randomUUID().toString(),
             sessionId: String = UUID.randomUUID().toString(),
-            movingTimeDetectionEnabled: Boolean = true,
+            isIndoor: Boolean = false,
             companionType: ActivityCompanionType? = null,
             simulatedRun: Boolean = false,
             simulatedRoute: FollowedRouteConfiguration? = null,
@@ -244,7 +244,7 @@ class RecordingService : Service() {
             putExtra(EXTRA_ACTIVITY_KIND, activityKind.name)
             putExtra(EXTRA_PERMISSION, permission.name)
             putExtra(EXTRA_SESSION_ID, sessionId)
-            putExtra(EXTRA_MOVING_TIME_DETECTION_ENABLED, movingTimeDetectionEnabled)
+            putExtra(EXTRA_IS_INDOOR, isIndoor)
             companionType?.let { putExtra(EXTRA_COMPANION_TYPE, it.name) }
             if (simulatedRun && BuildConfig.DEBUG) {
                 putExtra(EXTRA_SIMULATED_RUN, true)

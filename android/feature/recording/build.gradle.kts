@@ -20,6 +20,7 @@ android {
 dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":feature:social"))
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":feature:activity"))
     implementation(project(":core:analytics"))
     implementation(project(":core:assistant"))

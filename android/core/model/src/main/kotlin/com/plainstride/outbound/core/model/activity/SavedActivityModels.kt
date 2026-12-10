@@ -88,6 +88,7 @@ data class SavedActivity(
     val performedWorkoutReference: com.plainstride.outbound.core.model.PerformedWorkoutReference? = null,
     val plannedWorkoutCompletionQuality: String? = null,
     @kotlinx.serialization.Transient val linkedPlannedWorkoutId: String? = null,
+    @kotlinx.serialization.Transient val socialIndoorArea: IndoorWorkoutArea? = null,
 ) {
     val completedWorkoutDisplayContext: com.plainstride.outbound.core.model.CompletedWorkoutDisplayContext?
         get() = if (followedRouteId == null) performedWorkoutReference?.displayContext else null

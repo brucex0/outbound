@@ -440,7 +440,10 @@ sealed interface ConnectionEffect {
             activityDetailPhotosLoading = activity.totalPhotoCount > activity.photos.size,
             activityDetailPhotoBytes = emptyMap(),
         ) }
-        if (firstOpen) trackActivityDetailOpened()
+        if (firstOpen) {
+            trackActivityDetailOpened()
+            trackIndoorExposed(activity, "social_activity_detail")
+        }
         if (firstOpen && activity.recognitions.isNotEmpty()) analytics.record(AnalyticsEvent("activity_recognition_viewed", mapOf(
             AnalyticsProperty.SourceType to "social_feed",
             AnalyticsProperty.CountBucket to countBucket(activity.recognitions.size),
@@ -789,6 +792,14 @@ sealed interface ConnectionEffect {
     fun reportComment(comment: SocialComment) = mutate("social_content_reported", SocialMessage.REPORTED) {
         repository.reportComment(comment.id).getOrThrow()
     }
+    fun trackIndoorExposed(activity: FeedActivity, source: String = "social_feed") {
+        if (!activity.isIndoor) return
+        analytics.record(AnalyticsEvent("feature_exposed", mapOf(
+            AnalyticsProperty.Feature to if (activity.indoorArea?.isValid == true) "social_indoor_area" else "social_indoor_run",
+            AnalyticsProperty.SourceType to source,
+        )))
+    }
+
     fun trackSaveRouteExposed() = analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "save_route")))
     fun deleteComment(comment: SocialComment) {
         val post = mutableState.value.selectedPost ?: return

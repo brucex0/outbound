@@ -1753,6 +1753,33 @@ class NavigationInteractionTest {
         Assert.assertTrue(social.state.value.home.posts.any { it.id == post.id })
     }
 
+    @Test fun indoorWorkoutShowsApproximateAreaInFeedAndDetail() {
+        val activity = requireNotNull(post.activity).copy(
+            isIndoor = true,
+            indoorArea = com.plainstride.outbound.core.model.activity.IndoorWorkoutArea(
+                south = 47.66, north = 47.68, west = -122.14, east = -122.11,
+            ),
+            photos = listOf(com.plainstride.outbound.feature.social.ActivityPhoto(
+                id = "missing-indoor-photo", thumbnailUrl = "/v1/activity-photos/missing-indoor-photo",
+            )),
+        )
+        responses["/v1/social/home"] = PlainstrideJson.encodeToString(
+            SocialHome(posts = listOf(post.copy(activity = activity))),
+        )
+        launch(); me()
+        ui.onNodeWithContentDescription("Social").performClick()
+        click("Feed")
+        shown("Indoor workout")
+        shown("Approximate area")
+        publicScreenshot("indoor-workout-feed")
+        scenario!!.close()
+        scenario = null
+        launch("plainstride://notification/post?id=fixture-post")
+        shown("Fixture Morning Run")
+        shown("Approximate area")
+        publicScreenshot("indoor-workout-detail")
+    }
+
     @Test fun socialQuickRefreshPublishesConnectionsToMeFromTheSameCache() {
         launch(); me()
         val added=SocialPerson("new-person","New Connection")

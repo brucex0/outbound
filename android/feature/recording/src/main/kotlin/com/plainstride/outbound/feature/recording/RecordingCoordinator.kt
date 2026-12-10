@@ -4,6 +4,8 @@ import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -64,6 +66,7 @@ class RecordingCoordinator internal constructor(
     private var cadenceJob: Job? = null
     private var tickJob: Job? = null
     private var locationJob: Job? = null
+    private var locationCollectionGeneration = 0L
     private var simulationClockJob: Job? = null
     private var simulationSampler: RunSimulationRouteSampler? = null
     private var simulationStartElapsedRealtimeNanos: Long? = null
@@ -97,11 +100,11 @@ class RecordingCoordinator internal constructor(
         _snapshot.value = recovered.copy(
             status = if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
             autoPaused = false,
-            autoPauseEnabled = recovered.movingTimeTracker.enabled && AutoPauseDefaults.enabled(recovered.activityKind),
+            autoPauseEnabled = !recovered.isIndoor && AutoPauseDefaults.enabled(recovered.activityKind),
             revision = entity.revision,
             recordedAtEpochMilliseconds = if (recovered.status == RecordingStatus.AWAITING_SAVE) recovered.recordedAtEpochMilliseconds else clock.utcMillis(),
             recovered = true,
-            movingTimeTracker = recovered.movingTimeTracker.suspend(),
+            movingTimeTracker = if (recovered.isIndoor) MovingTimeTracker(enabled = false) else recovered.movingTimeTracker.suspend(),
             currentCadenceStepsPerMinute = null,
         )
         simulationSampler = restoredSimulationSampler(_snapshot.value)
@@ -115,7 +118,7 @@ class RecordingCoordinator internal constructor(
         commandId: String,
         accountId: String,
         activityKind: ActivityKind,
-        movingTimeDetectionEnabled: Boolean = true,
+        isIndoor: Boolean = false,
         sessionId: String = UUID.randomUUID().toString(),
         companionType: ActivityCompanionType? = null,
         simulatedRun: Boolean = false,
@@ -136,11 +139,11 @@ class RecordingCoordinator internal constructor(
                 _snapshot.value = recovered.copy(
                     status = if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
                     autoPaused = false,
-                    autoPauseEnabled = recovered.movingTimeTracker.enabled && AutoPauseDefaults.enabled(recovered.activityKind),
+                    autoPauseEnabled = !recovered.isIndoor && AutoPauseDefaults.enabled(recovered.activityKind),
                     revision = existing.revision,
                     recordedAtEpochMilliseconds = clock.utcMillis(),
                     recovered = true,
-                    movingTimeTracker = recovered.movingTimeTracker.suspend(),
+                    movingTimeTracker = if (recovered.isIndoor) MovingTimeTracker(enabled = false) else recovered.movingTimeTracker.suspend(),
                     currentCadenceStepsPerMinute = null,
                 )
                 simulationSampler = restoredSimulationSampler(_snapshot.value)
@@ -152,7 +155,7 @@ class RecordingCoordinator internal constructor(
             }
         }
         val nowUtc = clock.utcMillis()
-        val sampler = if (BuildConfig.DEBUG && simulatedRun) {
+        val sampler = if (BuildConfig.DEBUG && simulatedRun && !isIndoor) {
             RunSimulationRouteSampler((simulatedRoute ?: HarvestRunSimulation.route).let { if (it.reverse) it.points.reversed() else it.points })
         } else null
         simulationSampler = sampler
@@ -172,8 +175,9 @@ class RecordingCoordinator internal constructor(
             accountId = accountId,
             activityKind = activityKind,
             status = RecordingStatus.ACTIVE,
-            autoPauseEnabled = movingTimeDetectionEnabled && AutoPauseDefaults.enabled(activityKind),
-            movingTimeTracker = MovingTimeTracker(enabled = movingTimeDetectionEnabled),
+            isIndoor = isIndoor,
+            autoPauseEnabled = !isIndoor && AutoPauseDefaults.enabled(activityKind),
+            movingTimeTracker = MovingTimeTracker(enabled = !isIndoor),
             revision = 1,
             startedAtEpochMilliseconds = nowUtc,
             recordedAtEpochMilliseconds = nowUtc,
@@ -374,12 +378,43 @@ class RecordingCoordinator internal constructor(
     }
 
     private fun beginCollection() {
+        val locationGeneration = ++locationCollectionGeneration
         beginCadenceCollection()
         locationJob?.cancel()
         if (_snapshot.value.runSimulation == null) {
-            locationSource.start()
-            locationJob = scope.launch {
-                locationSource.samples.collect { raw -> mutex.withLock { ingest(raw) } }
+            if (_snapshot.value.isIndoor) {
+                // Bounded start snapshot only; indoor GPS never becomes a track or speed evidence.
+                if (!_snapshot.value.indoorLocationCaptureAttempted && !_snapshot.value.recovered && elapsedSeconds() <= 10) {
+                    _snapshot.value = nextSnapshot().copy(indoorLocationCaptureAttempted = true)
+                    val captureSession = _snapshot.value.sessionId
+                    val captureStart = _snapshot.value.startedAtEpochMilliseconds ?: clock.utcMillis()
+                    locationSource.start()
+                    locationJob = scope.launch {
+                        try {
+                            val raw = withTimeoutOrNull(10_000) {
+                                locationSource.samples.first { it.latitude.isFinite() && it.longitude.isFinite() &&
+                                    it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0 &&
+                                    it.horizontalAccuracyMeters.isFinite() && it.horizontalAccuracyMeters in 0.0..2000.0 &&
+                                    it.capturedAtEpochMilliseconds >= captureStart - 5_000 &&
+                                    kotlin.math.abs(clock.utcMillis() - it.capturedAtEpochMilliseconds) <= 30_000 }
+                            }
+                            if (raw != null) mutex.withLock {
+                                if (_snapshot.value.sessionId != captureSession || !_snapshot.value.isIndoor) return@withLock
+                                _snapshot.value = nextSnapshot().copy(indoorWorkoutLocation =
+                                    com.plainstride.outbound.core.model.activity.IndoorWorkoutLocation(raw.latitude, raw.longitude,
+                                        raw.horizontalAccuracyMeters, java.time.Instant.ofEpochMilli(raw.capturedAtEpochMilliseconds).toString()))
+                                persist(force = true)
+                            }
+                        } finally {
+                            if (locationGeneration == locationCollectionGeneration) locationSource.stop()
+                        }
+                    }
+                }
+            } else {
+                locationSource.start()
+                locationJob = scope.launch {
+                    locationSource.samples.collect { raw -> mutex.withLock { ingest(raw) } }
+                }
             }
         } else {
             locationSource.stop()
@@ -412,6 +447,7 @@ class RecordingCoordinator internal constructor(
     }
 
     private fun stopCollection() {
+        locationCollectionGeneration++
         cadenceJob?.cancel()
         cadenceTracker.suspend()
         tickJob?.cancel()
@@ -422,6 +458,7 @@ class RecordingCoordinator internal constructor(
     }
 
     private suspend fun ingest(raw: RecordedLocationSample) {
+        if (_snapshot.value.isIndoor) return
         val speedAccuracy = raw.speedAccuracyMetersPerSecond
         latestReliableSpeedMetersPerSecond = raw.speedMetersPerSecond?.takeIf {
             it.isFinite() && it >= 0.0 && speedAccuracy != null && speedAccuracy.isFinite() && speedAccuracy in 0.0..3.0
@@ -462,7 +499,7 @@ class RecordingCoordinator internal constructor(
 
     private suspend fun evaluateAutoPause(nowNanos: Long) {
         val snapshot = _snapshot.value
-        if (!(snapshot.autoPauseEnabled ?: AutoPauseDefaults.enabled(snapshot.activityKind)) || snapshot.runSimulation != null ||
+        if (!snapshot.effectiveAutoPauseEnabled || snapshot.runSimulation != null ||
             elapsedSeconds() < AUTO_PAUSE_WARMUP_NANOS / NANOS_PER_SECOND
         ) {
             autoPauseCandidateStartedAtNanos = null
@@ -484,7 +521,7 @@ class RecordingCoordinator internal constructor(
 
     private suspend fun evaluateAutoResume(nowNanos: Long) {
         val snapshot = _snapshot.value
-        if (!(snapshot.autoPauseEnabled ?: AutoPauseDefaults.enabled(snapshot.activityKind))) {
+        if (!snapshot.effectiveAutoPauseEnabled) {
             autoResumeCandidateStartedAtNanos = null
             return
         }

@@ -35,6 +35,8 @@ import kotlinx.serialization.json.JsonElement
     val energyKilocalories: Int? = null,
     @SerialName("avgPace") val averagePaceSecsPerKm: Double? = null,
     val route: JsonElement? = null,
+    val isIndoor: Boolean = false,
+    val indoorArea: com.plainstride.outbound.core.model.activity.IndoorWorkoutArea? = null,
     val photos: List<ActivityPhoto> = emptyList(),
     val photoCount: Int? = null,
     val eventAttribution: com.plainstride.outbound.core.model.activity.GroupActivityAttribution? = null,

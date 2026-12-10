@@ -58,6 +58,7 @@ fun ActivitySharePreparation(
     onCancel: () -> Unit,
 ) {
     val context = LocalContext.current
+    val indoorAreaColor = MaterialTheme.colorScheme.primary.toArgb()
     val mapResult = remember(activity) { CompletableDeferred<ActivityShareMapSnapshot?>() }
     val mapView = remember(activity) { MapView(context) }
     var assets by remember(activity) { mutableStateOf<ActivityShareAssets?>(null) }
@@ -72,8 +73,8 @@ fun ActivitySharePreparation(
         try {
             coroutineScope {
                 val loadedAssets = async { loadAssets() }
-                val snapshot = if (activity.track.size > 1) withTimeoutOrNull(15_000) { mapResult.await() } else null
-                if (activity.track.size > 1 && snapshot == null) {
+                val snapshot = if (hasShareMap(activity)) withTimeoutOrNull(15_000) { mapResult.await() } else null
+                if (hasShareMap(activity) && snapshot == null) {
                     mapResult.complete(null)
                     Log.w("ActivityShare", "Map snapshot unavailable or timed out; using stats fallback")
                 }
@@ -106,7 +107,7 @@ fun ActivitySharePreparation(
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
-                if (!ready && activity.track.size > 1) AndroidView(
+                if (!ready && hasShareMap(activity)) AndroidView(
                     factory = {
                         mapView.apply {
                             onCreate(null); onStart(); onResume()
@@ -116,7 +117,7 @@ fun ActivitySharePreparation(
                                     map.isBuildingsEnabled = true
                                     map.uiSettings.setAllGesturesEnabled(false)
                                     map.uiSettings.isMapToolbarEnabled = false
-                                    fitShareMap(map, activity, 1080, 1920)
+                                    fitShareMap(map, activity, 1080, 1920, indoorAreaColor)
                                     map.setOnMapLoadedCallback {
                                         map.snapshot { bitmap ->
                                             if (bitmap == null) mapResult.complete(null)
@@ -195,6 +196,9 @@ internal fun ActivityShareCard(activity: SavedActivity, unitSystem: MeasurementU
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FittedShareText(activity.title, 872, 62, 44, FontWeight.Bold, maxLines = 2)
                 activity.companionType?.let { Text(stringResource(R.string.activity_share_with_dog), color = Color.White.copy(alpha = .86f), fontSize = 24.sp, lineHeight = 28.8.sp, fontWeight = FontWeight.SemiBold) }
+                if (activity.indoorMetadata()?.isIndoor == true) Text(
+                    stringResource(if (map != null) R.string.activity_indoor_approximate_area else R.string.activity_indoor_workout),
+                    color = Color.White.copy(alpha = .86f), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                 Text(date, color = Color.White.copy(alpha = .76f), fontSize = 24.sp, lineHeight = 28.8.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(34.dp))

@@ -681,7 +681,11 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
                     }
                 }
                 item { Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { SectionHeader(stringResource(R.string.social_activity_feed)) } }
-                items(state.home.posts, key = SocialPost::id) { post -> PostCard(post, unitSystem, viewModel::loadFeedPhotoThumbnail, { openProfile(post.author) }, { if (post.activity != null) openActivity(post) }, { cheer(post) }, { comments(post) }, { openProfile(it) }, { if (post.isCurrentUser) { if (skipDeletionConfirmation) deletePost(post) else deletionConfirmationPost = post } else safetyPost = post }, { id -> openTarget("event", id) }) }
+                items(state.home.posts, key = SocialPost::id) { post ->
+                    LaunchedEffect(post.id, post.activity?.isIndoor, post.activity?.indoorArea) {
+                        post.activity?.let { viewModel.trackIndoorExposed(it) }
+                    }
+                    PostCard(post, unitSystem, viewModel::loadFeedPhotoThumbnail, { openProfile(post.author) }, { if (post.activity != null) openActivity(post) }, { cheer(post) }, { comments(post) }, { openProfile(it) }, { if (post.isCurrentUser) { if (skipDeletionConfirmation) deletePost(post) else deletionConfirmationPost = post } else safetyPost = post }, { id -> openTarget("event", id) }) }
                 if (!state.loading && state.home.posts.isEmpty()) item {
                     Box(Modifier.padding(horizontal = 16.dp)) { SocialCard {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1032,6 +1036,9 @@ private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPh
             }
             post.activity?.let { activity ->
                 Text(activity.title, Modifier.padding(horizontal = 16.dp), fontWeight = FontWeight.SemiBold)
+                if (activity.isIndoor) Text(stringResource(R.string.social_indoor_workout),
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 activity.eventAttribution?.let { com.plainstride.outbound.core.designsystem.GroupActivityAttributionRow(it, activity.type, Modifier.padding(horizontal = 16.dp), openEvent) }
                 Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                     SocialRoutePreview(
@@ -1141,7 +1148,7 @@ private fun SocialActivityDetail(
     modifier: Modifier = Modifier,
 ) {
     val activity = post.activity ?: return
-    val route = remember(activity.route) { activity.route.routeCoordinates() }
+    val route = remember(activity.route, activity.isIndoor) { if (activity.isIndoor) emptyList() else activity.route.routeCoordinates() }
     val splits = remember(activity.route, unitSystem) { activity.route.recordedSocialSplits(unitSystem) }
     var selectedPhotoIndex by rememberSaveable(post.id) {
         mutableIntStateOf(photos.indexOfFirst { it.latitude != null && it.longitude != null })
@@ -1228,11 +1235,17 @@ private fun SocialActivityDetail(
                 bottomContentPadding = sheetHeight,
                 fitRoutePadding = 64.dp,
             )
+        } else if (activity.isIndoor && activity.indoorArea?.isValid == true) {
+            SocialIndoorAreaPreview(
+                requireNotNull(activity.indoorArea),
+                Modifier.fillMaxSize(),
+                captionInsets = Modifier.statusBarsPadding().padding(top = TopAppBarDefaults.TopAppBarExpandedHeight),
+            )
         } else {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.Route, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(ActivityR.string.activity_map_no_route), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(if (activity.isIndoor) R.string.social_indoor_workout else ActivityR.string.activity_map_no_route), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1644,7 +1657,7 @@ private fun FeedActivity.toSavedActivity(post: SocialPost, photoMetadata: List<A
         "swimming", "swim" -> ActivityType.swimming
         else -> ActivityType.running
     }
-    val routePoints = route.routeCoordinates()
+    val routePoints = if (isIndoor) emptyList() else route.routeCoordinates()
     val track = routePoints.mapIndexed { index, coordinate ->
         val fraction = if (routePoints.size <= 1) 0.0 else index.toDouble() / (routePoints.size - 1)
         ActivityTrackPoint(
@@ -1668,6 +1681,8 @@ private fun FeedActivity.toSavedActivity(post: SocialPost, photoMetadata: List<A
         elevationGainM = elevationM,
         energyKilocalories = energyKilocalories,
         track = track,
+        indoorJson = if (isIndoor) "{\"isIndoor\":true}" else null,
+        socialIndoorArea = indoorArea?.takeIf { isIndoor && it.isValid },
         photos = photoMetadata.map { photo -> com.plainstride.outbound.core.model.activity.ActivityPhoto(
             id = photo.id, takenAt = photo.takenAt, latitude = photo.latitude, longitude = photo.longitude,
             paceAtShot = photo.paceAtShot, heartRateAtShot = photo.hrAtShot, distanceAtShotM = photo.distAtShot,

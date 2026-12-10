@@ -57,11 +57,11 @@ class RecordingSessionClient(context: Context) : AutoCloseable {
         activityKind: ActivityKind,
         permission: LocationPermissionState,
         commandId: String,
-        movingTimeDetectionEnabled: Boolean = true,
+        isIndoor: Boolean = false,
         companionType: ActivityCompanionType? = null,
         simulatedRun: Boolean = false,
         simulatedRoute: FollowedRouteConfiguration? = null,
-    ) = RecordingService.start(appContext, accountId, activityKind, permission, commandId, movingTimeDetectionEnabled = movingTimeDetectionEnabled, companionType = companionType, simulatedRun = simulatedRun, simulatedRoute = simulatedRoute)
+    ) = RecordingService.start(appContext, accountId, activityKind, permission, commandId, isIndoor = isIndoor, companionType = companionType, simulatedRun = simulatedRun, simulatedRoute = simulatedRoute)
 
     fun recover(
         accountId: String,

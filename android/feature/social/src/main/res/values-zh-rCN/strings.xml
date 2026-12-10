@@ -175,4 +175,6 @@
     <string name="social_profile_view_person">查看 %1$s 的个人主页</string>
     <string name="social_profile_activities_restricted">添加好友后即可查看分享的活动。</string>
     <string name="social_feed_refresh_failed">动态刷新失败，请重试。</string>
+    <string name="social_indoor_workout">室内训练</string>
+    <string name="social_indoor_approximate_area">大致区域</string>
 </resources>
