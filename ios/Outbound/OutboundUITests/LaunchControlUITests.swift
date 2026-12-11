@@ -222,6 +222,30 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testBikeRouteDisabledAndRunRouteRemainsAvailable() {
+        let app = launchSportTipFixture()
+        let tip = app.buttons.matching(identifier: "activity.sport.tip").firstMatch
+        if tip.waitForExistence(timeout: 5) { tapStableElement(tip, in: app) }
+        selectLaunchSport("bike", in: app)
+        let route = app.buttons["activity.launch.route"]
+        XCTAssertTrue(route.exists)
+        XCTAssertFalse(route.isEnabled, "Bike keeps Route visible and unavailable")
+        capture(app, "Bike with disabled Route")
+        // A tap on the disabled control cannot open route selection.
+        route.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertFalse(app.navigationBars["Route"].exists)
+        XCTAssertFalse(app.buttons["loop.close"].exists)
+        selectLaunchSport("run", in: app)
+        XCTAssertTrue(route.isEnabled, "Run route entry remains available")
+        capture(app, "Run Route remains enabled")
+        route.tap()
+        let destination = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.navigationBars["Route"].exists || app.buttons["loop.close"].exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [destination], timeout: 8), .completed)
+    }
+
+    @MainActor
     func testRunEnvironmentMoreSubmenuSelectsAndRetainsMode() {
         let app = launchControls()
         XCTAssertFalse(app.otherElements["activity.launch.environment"].exists)

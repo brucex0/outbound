@@ -149,8 +149,18 @@ extension ActivityFlowView {
         .frame(width: width, height: 44)
     }
 
-    @ViewBuilder
     func todayRouteControl(iconDiameter: CGFloat) -> some View {
+        todayRouteControlContent(iconDiameter: iconDiameter)
+            .disabled(isTodayBikeSelected)
+            .opacity(isTodayBikeSelected ? 0.55 : 1)
+    }
+
+    private var isTodayBikeSelected: Bool {
+        host.isEmbeddedInToday && model.setup.selectedWorkoutChoice == .sport(.bike)
+    }
+
+    @ViewBuilder
+    private func todayRouteControlContent(iconDiameter: CGFloat) -> some View {
         let title = String(localized: "record.setup.route", defaultValue: "Route")
         let route = model.setup.plannedIntent?.preparedRoute
         let value = model.owner.isLoadingGroupRoute
