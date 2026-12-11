@@ -60,15 +60,6 @@ extension ActivityFlowView {
         .overlay(alignment: .top) { Divider() }
     }
 
-    var showsRunEnvironmentMenu: Bool {
-        guard host.isEmbeddedInToday else { return false }
-        switch model.setup.selectedWorkoutChoice {
-        case .sport(.run): return true
-        case .planned: return model.setup.plannedWorkoutIntent?.resolvedActivityType == .running
-        default: return false
-        }
-    }
-
     var centeredLaunchDock: some View {
         GeometryReader { geometry in
             centeredLaunchRow(width: geometry.size.width)
@@ -133,17 +124,19 @@ extension ActivityFlowView {
                 launchCheerMeOnControl(iconDiameter: sideDiameter)
             }
             .frame(width: width - 88)
-            StableLaunchMenu(
-                symbol: "ellipsis", configured: false, showsBackground: false, glyphSize: 16,
-                verticalDots: true,
-                accessibilityLabel: String(localized: "record.setup.more_options", defaultValue: "More options"),
-                accessibilityIdentifier: "activity.launch.settings",
-                items: launchSettingsMenuItems,
-                preservesItemOrder: showsRunEnvironmentMenu,
-                returnsToParentAfterSelection: true,
-                onOpen: { model.trackFeatureExposure("launch_settings") },
-                onAction: performLaunchSettingsAction
-            )
+            Button {
+                model.trackFeatureExposure("launch_settings")
+                model.setup.setupSheet = .options
+            } label: {
+                Image(systemName: "ellipsis")
+                    .rotationEffect(.degrees(90))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(OutboundPalette.primaryText)
+                    .outboundTapTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "record.setup.activity_options", defaultValue: "Activity options"))
+            .accessibilityIdentifier("activity.launch.settings")
             .frame(width: 44, height: 44)
         }
         .frame(width: width, height: 44)
@@ -212,81 +205,6 @@ extension ActivityFlowView {
 
     func trackTodayRouteEntry() {
         model.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("route_entry"), .selectionType: .string("launch_dock")]))
-    }
-
-    var launchSettingsMenuItems: [StableLaunchMenuItem] {
-        var items: [StableLaunchMenuItem] = []
-        if showsRunEnvironmentMenu {
-            items.append(.init(id: "environment", title: model.setup.indoorOutdoorLabel, children: [
-                .init(id: "environment:outdoor", title: String(localized: "record.environment.outdoor", defaultValue: "Outdoor"),
-                      selected: !model.setup.isIndoorSession, returnsToParentOnSelection: true),
-                .init(id: "environment:indoor", title: String(localized: "record.environment.indoor", defaultValue: "Indoor"),
-                      selected: model.setup.isIndoorSession, returnsToParentOnSelection: true)
-            ], singleSelection: true))
-        }
-        if (model.setup.plannedIntent?.resolvedActivityType ?? .running) == .running {
-            items.append(.init(id: "ai_coach", title: String(localized: "record.ai_coach.title", defaultValue: "AI Coach"), selected: model.isAICoachEnabled))
-        }
-        let shoes = model.setup.sessionShoeMenuItems
-        if shoes.isEmpty {
-            items.append(.init(id: "add_shoe", title: String(localized: "record.setup.shoes", defaultValue: "Shoes")))
-        } else {
-            var choices = shoes.map { shoe in
-                StableLaunchMenuItem(id: "shoe:\(shoe.id.uuidString)", title: shoe.displayName,
-                                     selected: shoe.id == model.setup.selectedSessionShoe?.id, returnsToParentOnSelection: true)
-            }
-            choices.append(.init(id: "add_shoe", title: String(localized: "record.shoes.new", defaultValue: "New Shoe"), symbol: "plus"))
-            items.append(.init(id: "shoes", title: String(localized: "record.setup.shoes", defaultValue: "Shoes"), children: choices,
-                                subtitle: model.setup.selectedSessionShoe?.displayName))
-        }
-        if model.setup.isCompanionControlAvailable {
-            items.append(.init(id: "companion", title: String(localized: "recording.companion.accessibility", defaultValue: "With dog"), selected: model.setup.companionType != nil))
-        }
-        items.append(.init(id: "watch", title: String(localized: "watch.app.toggle", defaultValue: "Watch app"), selected: model.startWatchApp))
-        if !showsRunEnvironmentMenu {
-            items.append(.init(id: "environment", title: model.setup.indoorOutdoorLabel))
-        }
-        if model.isSetupPauseAtGoalAvailable {
-            items.append(.init(id: "pause_at_goal", title: String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), selected: model.autoStopAtGoalEnabled))
-        }
-        items.append(.init(id: "more", title: String(localized: "record.setup.more_options", defaultValue: "More options")))
-        return items
-    }
-
-    func performLaunchSettingsAction(_ id: String) {
-        // Revalidate against current eligibility, not the menu's opening snapshot.
-        guard launchSettingsMenuItems.contains(where: { $0.id == id || $0.children.contains(where: { $0.id == id }) }) else { return }
-        switch id {
-        case "ai_coach": model.setAICoachEnabled(!model.isAICoachEnabled)
-        case "add_shoe":
-            model.dependencies.tooltipCoordinator.dismiss(.shoes, outcome: "opened")
-            model.openAddShoe()
-        case "companion": model.toggleCompanionContext()
-        case "watch":
-            model.startWatchApp.toggle()
-            model.track(.init(.activityConfigurationChanged, properties: [
-                .changeType: .string("watch_app"), .selectionType: .string(model.startWatchApp ? "enabled" : "disabled")
-            ]))
-        case "environment:outdoor", "environment:indoor":
-            let isIndoor = id == "environment:indoor"
-            guard model.setup.isIndoorSession != isIndoor else { return }
-            model.setup.isIndoorSession = isIndoor
-            model.track(.init(.activityConfigurationChanged, properties: [
-                .changeType: .string("environment"), .selectionType: .string(isIndoor ? "indoor" : "outdoor")
-            ]))
-        case "environment":
-            guard !showsRunEnvironmentMenu else { return }
-            model.setup.isIndoorSession.toggle()
-            model.track(.init(.activityConfigurationChanged, properties: [
-                .changeType: .string("environment"), .selectionType: .string(model.setup.isIndoorSession ? "indoor" : "outdoor")
-            ]))
-        case "pause_at_goal": model.toggleSetupPauseAtGoal()
-        case "more": model.setup.setupSheet = .more
-        default:
-            guard let shoe = model.setup.sessionShoeMenuItems.first(where: { "shoe:\($0.id.uuidString)" == id }) else { return }
-            model.setup.selectedSessionShoeID = shoe.id
-            model.track(.init(.shoeSelected, properties: [.selectionType: .string("active_shoe")]))
-        }
     }
 
     func launchMusicControl(iconDiameter: CGFloat = 34) -> AnyView {

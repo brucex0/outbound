@@ -120,6 +120,7 @@ extension XCTestCase {
 
     @MainActor
     func openLaunchSettings(in app: XCUIApplication) {
+        if app.buttons["activity.options.done"].exists { return }
         let settings = app.buttons["activity.launch.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), app.debugDescription)
         settings.tap()

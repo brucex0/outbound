@@ -5,7 +5,7 @@ import XCTest
 final class LaunchControlUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
-        if name.contains("testEveryGoalEditorPresetCustomCancelDoneAndPauseAtGoal") {
+        if name.contains("testEveryGoalEditorPresetCustomCancelDoneAndPauseAtGoal") || name.contains("testActivityOptionsSheetEverySport") {
             // This method exercises all presets and the full draft lifecycle in
             // three editors; the default three-minute suite budget is too short.
             executionTimeAllowance = 300
@@ -103,7 +103,7 @@ final class LaunchControlUITests: XCTestCase {
         capture(app, "Today after tip dismissal with identical layout")
     }
 
-    @MainActor private func launchSportTipFixture(largeText: Bool = false, dark: Bool = false) -> XCUIApplication {
+    @MainActor private func launchSportTipFixture(largeText: Bool = false, dark: Bool = false, overrideLaunchPreferences: Bool = true) -> XCUIApplication {
         let otherTips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
         let size = largeText ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"
         let date = Calendar.current.dateComponents([.year, .month, .day], from: Date())
@@ -120,7 +120,7 @@ final class LaunchControlUITests: XCTestCase {
             "-tooltip.today_sport_selector.presentations.v1", "1",
             "-tooltip.daily.stamp.v1", todayStamp,
             "-tooltip.daily.count.v1", "1"
-        ])
+        ], overrideLaunchPreferences: overrideLaunchPreferences)
         // Clear the simulator's first-keyboard tutorial while the tip is suppressed.
         let tutorial = app.staticTexts["Speed up your typing by sliding your finger across the letters to compose a word."]
         if tutorial.waitForExistence(timeout: 3) { app.buttons["Continue"].tap() }
@@ -168,10 +168,13 @@ final class LaunchControlUITests: XCTestCase {
         let changed = original == "On" ? "Off" : "On"
         for expected in [changed, original, changed] { voice.tap(); expectValue(voice, expected) }
         openLaunchSettings(in: app)
-        let watch = app.buttons["Watch app"]
+        app.buttons["activity.options.watch"].tap()
+        let watch = app.buttons["activity.options.watch.available"]
         XCTAssertTrue(watch.waitForExistence(timeout: 5))
         let watchWasSelected = watch.isSelected
-        watch.tap()
+        app.buttons[watchWasSelected ? "activity.options.watch.phone" : "activity.options.watch.available"].tap()
+        returnToActivityOptions(in: app)
+        dismissMenu(app)
         app.buttons["tab.me"].tap(); app.buttons["tab.today"].tap()
         expectValue(voice, changed)
         verifyWatchSelection(!watchWasSelected, in: app)
@@ -190,19 +193,18 @@ final class LaunchControlUITests: XCTestCase {
             XCTAssertEqual(app.buttons["activity.launch.workouts"].label.lowercased(), sport)
             openLaunchSettings(in: app)
             XCTAssertFalse(app.buttons["Auto Pause"].exists, "Motion auto-pause uses internal sport defaults")
-            let dog = app.buttons["With dog"]
+            let dog = app.buttons["activity.options.companion"]
             XCTAssertTrue(dog.waitForExistence(timeout: 5), sport)
             let selected = dog.isSelected
             dog.tap(); openLaunchSettings(in: app)
-            XCTAssertEqual(app.buttons["With dog"].isSelected, !selected)
-            app.buttons["With dog"].tap()
+            XCTAssertEqual(dog.isSelected, !selected)
+            dog.tap(); dismissMenu(app)
         }
         openLaunchSettings(in: app)
-        let environment = app.buttons["Outdoor"].exists ? app.buttons["Outdoor"] : app.buttons["Indoor"]
-        let original = environment.label
-        environment.tap(); openLaunchSettings(in: app)
-        let changed = app.buttons[original == "Outdoor" ? "Indoor" : "Outdoor"]
-        XCTAssertTrue(changed.waitForExistence(timeout: 5)); changed.tap()
+        app.segmentedControls["activity.options.environment"].buttons["Indoor"].tap()
+        XCTAssertTrue(app.segmentedControls["activity.options.environment"].buttons["Indoor"].isSelected)
+        app.segmentedControls["activity.options.environment"].buttons["Outdoor"].tap()
+        dismissMenu(app)
         selectLaunchSport("planned", in: app)
         let planBuilder = app.navigationBars["Plan setup"]
         XCTAssertTrue(planBuilder.waitForExistence(timeout: 5), "Planned without an active plan opens setup")
@@ -246,98 +248,136 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
-    func testRunEnvironmentMoreSubmenuSelectsAndRetainsMode() {
-        let app = launchControls()
-        XCTAssertFalse(app.otherElements["activity.launch.environment"].exists)
-        openLaunchSettings(in: app)
-        XCTAssertTrue(environmentRoot("Outdoor", in: app).waitForExistence(timeout: 5))
-        XCTAssertFalse(environmentRoot("Outdoor", in: app).isSelected)
-        XCTAssertLessThan(environmentRoot("Outdoor", in: app).frame.minY, app.buttons["AI Coach"].frame.minY)
-        capture(app, "Run More with Outdoor first")
-        for (current, next) in [("Outdoor", "Indoor"), ("Indoor", "Indoor"), ("Indoor", "Outdoor")] {
-            environmentRoot(current, in: app).tap()
-            XCTAssertTrue(selectedEnvironment(current, in: app).waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["Back"].exists)
-            app.buttons[next].tap()
-            XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5), "Child selection returns to More")
-            XCTAssertFalse(app.buttons["Back"].exists, "The secondary page has ended")
-            XCTAssertTrue(environmentRoot(next, in: app).exists, "More shows the current mode")
-            capture(app, "More returned with \(next) selected")
+    func testActivityOptionsSheetEverySportAppliesImmediatelyAndRequiresDone() {
+        let app = launchOptionsFixture()
+        for sport in ["run", "walk", "hike", "bike"] {
+            selectLaunchSport(sport, in: app)
+            openLaunchSettings(in: app)
+            let environment = app.segmentedControls["activity.options.environment"]
+            let outdoor = environment.buttons["Outdoor"]
+            let indoor = environment.buttons["Indoor"]
+            XCTAssertTrue(outdoor.waitForExistence(timeout: 5))
+            XCTAssertEqual(outdoor.frame.midY, indoor.frame.midY, accuracy: 1)
+            for choice in [indoor, indoor, outdoor] {
+                choice.tap()
+                expectSelected(choice)
+                XCTAssertTrue(app.buttons["activity.options.done"].exists)
+            }
+            capture(app, "Compact Activity options \(sport)")
+            app.navigationBars["Activity options"].swipeDown()
+            XCTAssertTrue(app.buttons["activity.options.done"].exists, "Swipe cannot dismiss options")
+            indoor.tap()
+            app.buttons["activity.options.done"].tap()
+            XCTAssertTrue(app.buttons["activity.options.done"].waitForNonExistence(timeout: 5))
+            openLaunchSettings(in: app)
+            expectSelected(indoor)
+            outdoor.tap()
+            app.buttons["activity.options.done"].tap()
         }
-        environmentRoot("Outdoor", in: app).tap()
-        app.buttons["Back"].tap()
-        XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5))
-        environmentRoot("Outdoor", in: app).tap()
-        dismissMenu(app)
-        openLaunchSettings(in: app)
-        XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5), "Outside dismiss then reopen starts at More")
-        XCTAssertFalse(app.buttons["Back"].exists)
-        dismissMenu(app)
-        app.buttons["tab.me"].tap(); app.buttons["tab.today"].tap()
-        openLaunchSettings(in: app)
-        XCTAssertTrue(environmentRoot("Outdoor", in: app).waitForExistence(timeout: 5))
-        dismissMenu(app)
     }
 
     @MainActor
-    func testMoreShoeSelectionReturnsWithUpdatedNameAndNewShoeStillNavigates() {
-        let app = launchControls()
-        // A fresh fixture bootstrap can leave the simulator keyboard over the
-        // menu. Relaunch the same isolated fixture before exercising real forms.
-        app.terminate(); app.launch()
-        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
-        let shoeNames = ["Menu Shoe One", "Menu Shoe Two"]
-        for name in shoeNames {
+    func testActivityOptionsWatchExplicitChoicesPersistAcrossRelaunch() {
+        let app = launchOptionsFixture()
+        for enabled in [false, true] {
             openLaunchSettings(in: app)
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Shoes")).firstMatch.tap()
-            if app.buttons["New Shoe"].waitForExistence(timeout: 1) { app.buttons["New Shoe"].tap() }
+            app.buttons["activity.options.watch"].tap()
+            let choice = app.buttons[enabled ? "activity.options.watch.available" : "activity.options.watch.phone"]
+            XCTAssertTrue(choice.waitForExistence(timeout: 5))
+            choice.tap()
+            expectSelected(choice)
+            choice.tap()
+            expectSelected(choice)
+            capture(app, "Explicit Watch preference \(enabled)")
+            returnToActivityOptions(in: app)
+            XCTAssertTrue(app.buttons["activity.options.watch"].label.contains(enabled ? "Use when available" : "iPhone only"))
+            app.buttons["activity.options.done"].tap()
+            app.terminate(); app.launch(); dismissFixturePermissionAlerts(app)
+            openLaunchSettings(in: app)
+            app.buttons["activity.options.watch"].tap()
+            expectSelected(choice)
+            capture(app, "Watch preference persisted after cold launch \(enabled)")
+            returnToActivityOptions(in: app)
+            app.buttons["activity.options.done"].tap()
+        }
+    }
+
+    @MainActor
+    func testActivityOptionsShoesChallengeAndGroupReturnToSheet() {
+        let app = launchOptionsFixture()
+        openLaunchSettings(in: app)
+        app.buttons["activity.options.shoes"].tap()
+        let names = ["Options Shoe One", "Options Shoe Two"]
+        app.buttons["New Shoe"].tap()
+        XCTAssertTrue(app.navigationBars["Add Shoe"].waitForExistence(timeout: 5))
+        app.navigationBars["Add Shoe"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Shoes"].waitForExistence(timeout: 5))
+        for name in names {
+            app.buttons["New Shoe"].tap()
             XCTAssertTrue(app.navigationBars["Add Shoe"].waitForExistence(timeout: 5))
             let search = app.textFields["Search brand or model"]
             search.tap(); search.typeText(name)
             app.navigationBars["Add Shoe"].buttons["Add"].tap()
-            XCTAssertTrue(app.navigationBars["Add Shoe"].waitForNonExistence(timeout: 5))
-        }
-        openLaunchSettings(in: app)
-        for name in shoeNames.reversed() {
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Shoes")).firstMatch.tap()
             XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 5))
             app.buttons[name].tap()
-            XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5))
-            XCTAssertFalse(app.buttons["Back"].exists)
-            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.exists,
-                          "The root Shoes row includes the selected name")
-            capture(app, "More returned with \(name)")
+            expectSelected(app.buttons[name])
         }
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Shoes")).firstMatch.tap()
-        app.buttons["New Shoe"].tap()
-        XCTAssertTrue(app.navigationBars["Add Shoe"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Back"].exists)
-        app.navigationBars["Add Shoe"].buttons["Cancel"].tap()
-        openLaunchSettings(in: app)
-        app.buttons["Watch app"].tap()
-        XCTAssertTrue(app.buttons["AI Coach"].waitForNonExistence(timeout: 5), "Ordinary first-level actions still dismiss More")
+        capture(app, "Compact options shoes reflect live additions and selection")
+        returnToActivityOptions(in: app)
+        XCTAssertTrue(app.buttons["activity.options.shoes"].label.contains(names[1]))
+        app.buttons["activity.options.challenge"].tap()
+        XCTAssertTrue(app.navigationBars["Live challenge"].waitForExistence(timeout: 5))
+        app.buttons["2-minute lift"].tap()
+        expectSelected(app.buttons["2-minute lift"])
+        capture(app, "Direct Live challenge options")
+        returnToActivityOptions(in: app)
+        app.buttons["activity.options.group"].tap()
+        XCTAssertTrue(app.navigationBars["Group run"].waitForExistence(timeout: 5))
+        capture(app, "Direct existing Group run setup")
+        app.navigationBars["Group run"].swipeDown()
+        XCTAssertTrue(app.navigationBars["Group run"].exists, "Group child cannot swipe-dismiss Activity options")
+        returnToActivityOptions(in: app)
+        XCTAssertFalse(app.buttons["More options"].exists)
+        app.buttons["activity.options.done"].tap()
     }
 
     @MainActor
-    func testRunEnvironmentMoreSubmenuAtAccessibilityTextSize() {
-        let app = launchControls()
-        app.terminate()
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        app.launch()
-        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.otherElements["activity.launch.environment"].exists)
+    func testActivityOptionsAtAccessibilityTextSize() {
+        let app = launchOptionsFixture(largeText: true)
         openLaunchSettings(in: app)
-        XCTAssertTrue(environmentRoot("Outdoor", in: app).waitForExistence(timeout: 5))
-        environmentRoot("Outdoor", in: app).tap()
-        XCTAssertTrue(app.buttons["Indoor"].waitForExistence(timeout: 5))
-        XCTAssertTrue(selectedEnvironment("Outdoor", in: app).isHittable)
-        XCTAssertTrue(app.buttons["Indoor"].isHittable)
-        capture(app, "Run environment submenu at accessibility text size")
-        app.buttons["Indoor"].tap()
-        XCTAssertTrue(app.buttons["AI Coach"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Back"].exists)
-        capture(app, "More returned at accessibility text size")
-        dismissMenu(app)
+        let environment = app.segmentedControls["activity.options.environment"]
+        let outdoor = environment.buttons["Outdoor"]
+        let indoor = environment.buttons["Indoor"]
+        XCTAssertTrue(indoor.waitForExistence(timeout: 5))
+        XCTAssertEqual(outdoor.frame.midY, indoor.frame.midY, accuracy: 1)
+        XCTAssertLessThanOrEqual(environment.frame.maxX, app.frame.maxX)
+        XCTAssertTrue(outdoor.isHittable)
+        XCTAssertTrue(indoor.isHittable)
+        indoor.tap()
+        expectSelected(indoor)
+        capture(app, "Compact options at largest accessibility text")
+        reveal(app.buttons["activity.options.group"], in: app)
+        XCTAssertTrue(app.buttons["activity.options.group"].isHittable)
+        app.buttons["activity.options.done"].tap()
+    }
+
+    @MainActor private func launchOptionsFixture(largeText: Bool = false) -> XCUIApplication {
+        let app = launchSportTipFixture(largeText: largeText, overrideLaunchPreferences: false)
+        let tip = app.buttons.matching(identifier: "activity.sport.tip").firstMatch
+        if tip.waitForExistence(timeout: 5) { tapStableElement(tip, in: app) }
+        return app
+    }
+
+    @MainActor private func returnToActivityOptions(in app: XCUIApplication) {
+        let back = app.navigationBars.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Activity options", "Back")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(app.segmentedControls["activity.options.environment"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func expectSelected(_ element: XCUIElement) {
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
     }
 
     @MainActor
@@ -375,17 +415,13 @@ final class LaunchControlUITests: XCTestCase {
             let committed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", applied), object: app.buttons["activity.goal.edit"])
             XCTAssertEqual(XCTWaiter.wait(for: [committed], timeout: 5), .completed, app.debugDescription)
             openLaunchSettings(in: app)
-            let pause = app.buttons["Pause at goal"]
+            let pause = app.buttons["activity.options.pause_at_goal"]
             XCTAssertTrue(pause.waitForExistence(timeout: 5))
             let selected = pause.isSelected
             pause.tap(); openLaunchSettings(in: app)
-            XCTAssertEqual(app.buttons["Pause at goal"].isSelected, !selected)
-            app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "More options", "activity.launch.settings")).element(boundBy: 0).tap()
-            let toggle = app.switches["activity.more.pause_at_goal"]
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-            XCTAssertEqual(toggle.value as? String, selected ? "0" : "1")
-            toggle.tap()
-            app.navigationBars["More"].buttons["Done"].tap()
+            XCTAssertEqual(pause.isSelected, !selected)
+            pause.tap()
+            dismissMenu(app)
             selectLaunchMode(mode, in: app)
             XCTAssertTrue(custom.waitForExistence(timeout: 5))
             XCTAssertEqual(custom.value as? String, applied)
@@ -411,6 +447,8 @@ final class LaunchControlUITests: XCTestCase {
         if app.buttons["New Shoe"].waitForExistence(timeout: 1) { app.buttons["New Shoe"].tap() }
         XCTAssertTrue(app.navigationBars["Add Shoe"].waitForExistence(timeout: 5))
         app.navigationBars["Add Shoe"].buttons["Cancel"].tap()
+        returnToActivityOptions(in: app)
+        dismissMenu(app)
         XCTAssertTrue(app.buttons["today.overflow"].isHittable)
     }
 
@@ -433,9 +471,11 @@ final class LaunchControlUITests: XCTestCase {
         app.buttons["Route"].tap()
         XCTAssertTrue(app.navigationBars["Find a route"].waitForExistence(timeout: 5))
         app.navigationBars["Find a route"].buttons["Back"].tap()
-        openLaunchSettings(in: app); app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "More options", "activity.launch.settings")).element(boundBy: 0).tap()
-        reveal(app.staticTexts["Group run"], in: app)
-        app.navigationBars["More"].buttons["Done"].tap()
+        openLaunchSettings(in: app)
+        app.buttons["activity.options.group"].tap()
+        XCTAssertTrue(app.navigationBars["Group run"].waitForExistence(timeout: 5))
+        returnToActivityOptions(in: app)
+        dismissMenu(app)
         app.buttons["today.action_rail.photo"].tap()
         let close = app.buttons["activity.photo.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
@@ -881,11 +921,15 @@ final class LaunchControlUITests: XCTestCase {
 
     @MainActor private func verifyWatchSelection(_ selected: Bool, in app: XCUIApplication) {
         openLaunchSettings(in: app)
-        XCTAssertEqual(app.buttons["Watch app"].isSelected, selected)
+        app.buttons["activity.options.watch"].tap()
+        XCTAssertEqual(app.buttons["activity.options.watch.available"].isSelected, selected)
+        returnToActivityOptions(in: app)
         dismissMenu(app)
     }
     @MainActor private func dismissMenu(_ app: XCUIApplication) {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.3)).tap()
+        let done = app.buttons["activity.options.done"]
+        if done.exists { done.tap() }
+        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.3)).tap() }
     }
     @MainActor private func expectValue(_ button: XCUIElement, _ value: String) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: button)

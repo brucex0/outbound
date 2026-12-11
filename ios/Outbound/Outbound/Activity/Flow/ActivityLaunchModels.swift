@@ -10,6 +10,7 @@ enum ActivitySetupSheet: String, Identifiable {
     case mode
     case music
     case more
+    case options
     case groupRun
 
     var id: String { rawValue }
@@ -19,10 +20,22 @@ enum ActivitySetupSheet: String, Identifiable {
         case .mode: String(localized: "record.goal.mode_picker", defaultValue: "Goal or workout")
         case .goal: String(localized: "record.goal.edit", defaultValue: "Edit Goal")
         case .music: String(localized: "record.setup.music", defaultValue: "Music")
+        case .options: String(localized: "record.setup.activity_options", defaultValue: "Activity options")
         case .more: String(localized: "record.setup.more", defaultValue: "More")
         case .groupRun: String(localized: "run_together.title", defaultValue: "Run together now")
         }
     }
+}
+
+enum ActivityOptionAction {
+    case environment(isIndoor: Bool)
+    case aiCoach
+    case companion
+    case watch(enabled: Bool)
+    case challenge(LiveGuidanceChallenge)
+    case pauseAtGoal
+    case shoe(UUID)
+    case addShoe
 }
 
 enum PendingCaloriesWeightAction {

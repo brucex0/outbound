@@ -101,24 +101,40 @@ extension ActivityFlowView {
                     ScrollView { goalValueEditor.padding(20) }
                 case .music:
                     ScrollView { musicSetupChoices.padding() }
+                case .options:
+                    activityOptionsSheet
                 case .more:
                     moreSetupSheet
                 case .groupRun:
                     groupRunSetupSheet
                 }
             }
-            .interactiveDismissDisabled(isGroupInviteSubmitting)
+            .interactiveDismissDisabled(sheet == .options || isGroupInviteSubmitting)
             .navigationTitle(sheet == .groupRun && usesDirectGroupSetup
                 ? String(localized: "run_together.setup_title", defaultValue: "Run together") : sheet.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if sheet != .goal && !(sheet == .groupRun && usesDirectGroupSetup) {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "common.done", defaultValue: "Done")) { model.setup.setupSheet = nil }
-                            .disabled(isGroupInviteSubmitting)
+                        if sheet == .options {
+                            Button(String(localized: "common.done", defaultValue: "Done")) { model.setup.setupSheet = nil }
+                                .disabled(isGroupInviteSubmitting)
+                                .accessibilityIdentifier("activity.options.done")
+                        } else {
+                            Button(String(localized: "common.done", defaultValue: "Done")) { model.setup.setupSheet = nil }
+                                .disabled(isGroupInviteSubmitting)
+                        }
                     }
                 }
             }
+        }
+        .sheet(isPresented: Binding(
+            get: { sheet == .options && model.setup.isAddShoePresented },
+            set: { model.setup.isAddShoePresented = $0 }
+        )) {
+            AddShoeView()
+                .environmentObject(model.dependencies.gearStore)
+                .environmentObject(model.dependencies.measurementPreferences)
         }
     }
 

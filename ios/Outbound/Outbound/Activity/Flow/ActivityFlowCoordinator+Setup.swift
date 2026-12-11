@@ -541,6 +541,42 @@ extension ActivityFlowCoordinator {
         ActiveSessionPhotoJournal.removePreActivityPhotos()
     }
 
+    func performActivityOption(_ action: ActivityOptionAction) {
+        switch action {
+        case .environment(let isIndoor):
+            guard setup.isIndoorSession != isIndoor else { return }
+            setup.isIndoorSession = isIndoor
+            track(.init(.activityConfigurationChanged, properties: [
+                .changeType: .string("environment"), .selectionType: .string(isIndoor ? "indoor" : "outdoor")
+            ]))
+        case .aiCoach:
+            guard (setup.plannedIntent?.resolvedActivityType ?? .running) == .running else { return }
+            setAICoachEnabled(!isAICoachEnabled)
+        case .companion:
+            guard setup.isCompanionControlAvailable else { return }
+            toggleCompanionContext()
+        case .watch(let enabled):
+            guard startWatchApp != enabled else { return }
+            startWatchApp = enabled
+            track(.init(.activityConfigurationChanged, properties: [
+                .changeType: .string("watch_app"), .selectionType: .string(startWatchApp ? "enabled" : "disabled")
+            ]))
+        case .challenge(let challenge):
+            setup.selectedGuidanceChallenge = challenge
+            track(.init(.liveGuidanceChallengeSelected, properties: [.selectionType: .string(challenge.rawValue)]))
+        case .pauseAtGoal:
+            guard isSetupPauseAtGoalAvailable else { return }
+            toggleSetupPauseAtGoal()
+        case .shoe(let id):
+            guard setup.sessionShoeMenuItems.contains(where: { $0.id == id }) else { return }
+            setup.selectedSessionShoeID = id
+            track(.init(.shoeSelected, properties: [.selectionType: .string("active_shoe")]))
+        case .addShoe:
+            dependencies.tooltipCoordinator.dismiss(.shoes, outcome: "opened")
+            openAddShoe()
+        }
+    }
+
     func openAddShoe() {
         self.track(.init(.shoeSelected, properties: [.selectionType: .string("add_new")]))
         self.setup.isAddShoePresented = true

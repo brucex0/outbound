@@ -180,7 +180,10 @@ extension ActivityFlowView {
             .presentationDetents([.fraction(0.58), .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: binding(\.setup.isAddShoePresented)) {
+        .sheet(isPresented: Binding(
+            get: { model.setup.isAddShoePresented && model.setup.setupSheet != .options },
+            set: { model.setup.isAddShoePresented = $0 }
+        )) {
             AddShoeView()
                 .environmentObject(model.dependencies.gearStore)
                 .environmentObject(model.dependencies.measurementPreferences)
