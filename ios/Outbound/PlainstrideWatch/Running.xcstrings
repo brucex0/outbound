@@ -638,6 +638,22 @@
           }
         }
       }
+    },
+    "watch.goal.none": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
