@@ -629,6 +629,7 @@ struct CommunityRouteDetailView: View {
     @State private var isMutatingMembership = false
     @State private var showsRemovePublishedConfirmation = false
     @State private var feedbackMessage: String?
+    @State private var garminFeedbackMessage: String?
 
     init(route: CommunityRoute, initialDirection: RouteDirection = .forward, onUse: ((PreparedRoute) -> Void)? = nil) {
         self.route = route
@@ -721,6 +722,7 @@ struct CommunityRouteDetailView: View {
                 }
                 .buttonStyle(OutboundButtonStyle(.primary))
                 .disabled(preparedRoute == nil)
+                GarminExportButton(kind: "course", sourceID: route.id, reverse: direction == .reverse) { garminFeedbackMessage = $0 }
                 routeMembershipButton
             }.padding()
         }
@@ -753,10 +755,17 @@ struct CommunityRouteDetailView: View {
             )
         }
         .overlay(alignment: .top) {
-            if let feedbackMessage {
+            if let garminFeedbackMessage {
+                RouteToast(message: garminFeedbackMessage, systemImage: "arrow.up.right.circle")
+            } else if let feedbackMessage {
                 RouteToast(message: feedbackMessage)
                     .onTapGesture { self.feedbackMessage = nil }
             }
+        }
+        .task(id: garminFeedbackMessage) {
+            guard garminFeedbackMessage != nil else { return }
+            do { try await Task.sleep(for: .seconds(6)); garminFeedbackMessage = nil }
+            catch { /* Replaced feedback or dismissed detail. */ }
         }
         .task(id: feedbackMessage) {
             guard feedbackMessage != nil else { return }
@@ -1100,7 +1109,7 @@ private final class RoutePreviewGeometry: ObservableObject {
     }
 }
 
-struct RouteToast: View { let message: String; var body: some View { Label(message, systemImage: "exclamationmark.circle.fill").font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 10).background(.regularMaterial, in: Capsule()).shadow(radius: 8).padding(.top, 8) } }
+struct RouteToast: View { let message: String; var systemImage = "exclamationmark.circle.fill"; var body: some View { Label(message, systemImage: systemImage).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 10).background(.regularMaterial, in: Capsule()).shadow(radius: 8).padding(.top, 8) } }
 
 final class RouteDiscoveryLocator: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var location: CLLocation?

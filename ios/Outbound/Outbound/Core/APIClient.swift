@@ -1252,6 +1252,11 @@ final class APIClient {
         try await post("/integrations/garmin/oauth/start", body: EmptyBody(), headers: Self.garminLinkHeaders)
     }
 
+    func sendToGarmin(kind: String, sourceID: String, reverse: Bool) async throws -> GarminExportResponse {
+        struct Body: Encodable { let kind: String; let sourceId: String; let reverse: Bool }
+        return try await post("/integrations/garmin/export", body: Body(kind: kind, sourceId: sourceID, reverse: reverse))
+    }
+
     func disconnectGarmin() async throws -> GarminConnectionStatus {
         try await delete("/integrations/garmin")
     }

@@ -1017,6 +1017,10 @@ private struct ScheduledPlanWorkoutDetailContent: View, Equatable {
                 SelectedWorkoutCompletionControls(observation: observation, workout: workout, presentation: .workoutDetail, onFeedback: { message in
                     completionFeedback = CompletionFeedback(message: message)
                 })
+                if (workout.status == nil || workout.status == "planned"), workout.modality == "run",
+                   displayWorkout == initialWorkout, workout == initialWorkout {
+                    GarminExportButton(kind: "workout", sourceID: workout.id) { completionFeedback = CompletionFeedback(message: $0) }
+                }
                 NutritionBetaEntry(context: .scheduled(workout, display: displayWorkout, calendar: observation.snapshot.calendar))
 
                 if let todaySuggestion {

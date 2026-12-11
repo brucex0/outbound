@@ -7,6 +7,7 @@ struct GarminConnectionStatus: Decodable, Equatable {
     let activityImportEnabled: Bool
     let lastImportedAt: String?
     let disconnectPending: Bool?
+    var exportEnabled: Bool? = nil
 
     init(available: Bool, connected: Bool, activityImportEnabled: Bool, lastImportedAt: String?, disconnectPending: Bool = false) {
         self.available = available

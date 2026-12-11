@@ -175,7 +175,9 @@ struct OutboundApp: App {
     @ViewBuilder
     private var rootView: some View {
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminAttribution") {
+        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminExport") {
+            DebugGarminExportHarness()
+        } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminAttribution") {
             DebugGarminAttributionHarness()
                 .environmentObject(authStore)
                 .environmentObject(trainingPlanStore)
