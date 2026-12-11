@@ -2,72 +2,157 @@ import SwiftUI
 
 extension ActivityFlowView {
     var activityOptionsSheet: some View {
+        ActivityOptionsPresentation(model: model, groupSetup: AnyView(liveGroupSetup), isSubmitting: $isGroupInviteSubmitting) {
+            model.setup.setupSheet = nil
+        }
+    }
+}
+
+private enum ActivityOptionsPage: Hashable {
+    case shoes, watch, challenge, group
+}
+
+/// Keep presentation measurement and navigation local to the options sheet.
+private struct ActivityOptionsPresentation: View {
+    @ObservedObject var model: ActivityFlowCoordinator
+    let groupSetup: AnyView
+    @Binding var isSubmitting: Bool
+    let onDone: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var path: [ActivityOptionsPage] = []
+    @State private var contentHeight: CGFloat = 260
+    @State private var chromeHeight: CGFloat = 44
+    @State private var expandedByUser = false
+
+    private var expands: Bool { !path.isEmpty || dynamicTypeSize.isAccessibilitySize }
+    private var fittedDetent: PresentationDetent { .height(contentHeight + chromeHeight) }
+    private var selection: Binding<PresentationDetent> {
+        Binding(get: { expands || expandedByUser ? .large : fittedDetent }, set: { detent in
+            guard !expands else { return }
+            expandedByUser = detent == .large
+        })
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ActivityOptionsContent(model: model, contentHeight: $contentHeight, chromeHeight: $chromeHeight)
+                .navigationTitle(String(localized: "record.setup.activity_options", defaultValue: "Activity options"))
+                .navigationBarTitleDisplayMode(.inline)
+                .modifier(ActivityOptionsDone(isSubmitting: isSubmitting, onDone: onDone))
+                .navigationDestination(for: ActivityOptionsPage.self) { page in
+                    Group {
+                        switch page {
+                        case .shoes: ActivityOptionsShoes(model: model)
+                        case .watch: ActivityOptionsWatch(model: model)
+                        case .challenge: ActivityOptionsChallenge(model: model)
+                        case .group:
+                            ScrollView { groupSetup.padding(OutboundSpacing.screen) }
+                                .navigationTitle(String(localized: "record.group.title", defaultValue: "Group run"))
+                                .onAppear { model.trackFeatureExposure("group_run") }
+                        }
+                    }
+                    .modifier(ActivityOptionsDone(isSubmitting: isSubmitting, onDone: onDone))
+                }
+        }
+        .interactiveDismissDisabled()
+        .presentationDetents(expands ? [.large] : [fittedDetent, .large], selection: selection)
+    }
+}
+
+private struct ActivityOptionsDone: ViewModifier {
+    let isSubmitting: Bool
+    let onDone: () -> Void
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(String(localized: "common.done", defaultValue: "Done"), action: onDone)
+                    .disabled(isSubmitting)
+                    .accessibilityIdentifier("activity.options.done")
+            }
+        }
+    }
+}
+
+private struct ActivityOptionsContent: View {
+    @ObservedObject var model: ActivityFlowCoordinator
+    @Binding var contentHeight: CGFloat
+    @Binding var chromeHeight: CGFloat
+
+    var body: some View {
         ScrollView {
-            OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
-                Picker(String(localized: "record.environment.title", defaultValue: "Indoor / Outdoor"), selection: Binding(
-                    get: { model.setup.isIndoorSession },
-                    set: { model.performActivityOption(.environment(isIndoor: $0)) }
-                )) {
-                    Text(String(localized: "record.environment.outdoor", defaultValue: "Outdoor")).tag(false)
-                    Text(String(localized: "record.environment.indoor", defaultValue: "Indoor")).tag(true)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("activity.options.environment")
-                if (model.setup.plannedIntent?.resolvedActivityType ?? .running) == .running {
-                    optionToggle(String(localized: "record.ai_coach.title", defaultValue: "AI Coach"), selected: model.isAICoachEnabled, id: "ai_coach") {
-                        model.performActivityOption(.aiCoach)
+            VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
+                    Picker(String(localized: "record.environment.title", defaultValue: "Indoor / Outdoor"), selection: Binding(
+                        get: { model.setup.isIndoorSession },
+                        set: { model.performActivityOption(.environment(isIndoor: $0)) }
+                    )) {
+                        Text(String(localized: "record.environment.outdoor", defaultValue: "Outdoor")).tag(false)
+                        Text(String(localized: "record.environment.indoor", defaultValue: "Indoor")).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("activity.options.environment")
+                    if model.isSetupPauseAtGoalAvailable {
+                        optionToggle(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), selected: model.autoStopAtGoalEnabled, id: "pause_at_goal") {
+                            model.performActivityOption(.pauseAtGoal)
+                        }
+                    }
+                    if (model.setup.plannedIntent?.resolvedActivityType ?? .running) == .running {
+                        optionToggle(String(localized: "record.ai_coach.title", defaultValue: "AI Coach"), selected: model.isAICoachEnabled, id: "ai_coach") {
+                            model.performActivityOption(.aiCoach)
+                        }
+                    }
+                    if model.setup.isCompanionControlAvailable {
+                        optionToggle(String(localized: "recording.companion.accessibility", defaultValue: "With dog"), selected: model.setup.companionType != nil, id: "companion") {
+                            model.performActivityOption(.companion)
+                        }
                     }
                 }
-                if model.setup.isCompanionControlAvailable {
-                    optionToggle(String(localized: "recording.companion.accessibility", defaultValue: "With dog"), selected: model.setup.companionType != nil, id: "companion") {
-                        model.performActivityOption(.companion)
+                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                    OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
+                        NavigationLink(value: ActivityOptionsPage.shoes) {
+                            ActivityOptionPillLabel(title: String(localized: "record.setup.shoes", defaultValue: "Shoes"), value: model.setup.selectedSessionShoe?.displayName, disclosure: true)
+                        }
+                        .activityOptionDestination()
+                        .accessibilityIdentifier("activity.options.shoes")
+                        NavigationLink(value: ActivityOptionsPage.watch) {
+                            ActivityOptionPillLabel(title: String(localized: "record.setup.apple_watch", defaultValue: "Apple Watch"), value: model.startWatchApp ? String(localized: "record.watch.available.short", defaultValue: "Use when available") : String(localized: "record.watch.phone_only", defaultValue: "iPhone only"), disclosure: true)
+                        }
+                        .activityOptionDestination()
+                        .accessibilityIdentifier("activity.options.watch")
+                    }
+                    OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
+                        NavigationLink(value: ActivityOptionsPage.challenge) {
+                            ActivityOptionPillLabel(title: String(localized: "record.setup.live_challenge", defaultValue: "Live challenge"), value: nil, disclosure: true)
+                        }
+                        .activityOptionDestination()
+                        .accessibilityIdentifier("activity.options.challenge")
+                        NavigationLink(value: ActivityOptionsPage.group) {
+                            ActivityOptionPillLabel(title: String(localized: "record.group.title", defaultValue: "Group run"), value: nil, disclosure: true)
+                        }
+                        .activityOptionDestination()
+                        .accessibilityIdentifier("activity.options.group")
                     }
                 }
-                if model.isSetupPauseAtGoalAvailable {
-                    optionToggle(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), selected: model.autoStopAtGoalEnabled, id: "pause_at_goal") {
-                        model.performActivityOption(.pauseAtGoal)
-                    }
-                }
-                NavigationLink {
-                    ActivityOptionsChallenge(model: model)
-                } label: {
-                    ActivityOptionPillLabel(title: String(localized: "record.setup.live_challenge", defaultValue: "Live challenge"), value: nil, disclosure: true)
-                }
-                .activityOptionPill()
-                .accessibilityIdentifier("activity.options.challenge")
-                NavigationLink {
-                    ActivityOptionsShoes(model: model)
-                } label: {
-                    ActivityOptionPillLabel(title: String(localized: "record.setup.shoes", defaultValue: "Shoes"), value: model.setup.selectedSessionShoe?.displayName, disclosure: true)
-                }
-                .activityOptionPill()
-                .accessibilityIdentifier("activity.options.shoes")
-                NavigationLink {
-                    ActivityOptionsWatch(model: model)
-                } label: {
-                    ActivityOptionPillLabel(title: String(localized: "record.setup.apple_watch", defaultValue: "Apple Watch"), value: model.startWatchApp ? String(localized: "record.watch.available.short", defaultValue: "Use when available") : String(localized: "record.watch.phone_only", defaultValue: "iPhone only"), disclosure: true)
-                }
-                .activityOptionPill()
-                .accessibilityIdentifier("activity.options.watch")
-                NavigationLink {
-                    ScrollView { liveGroupSetup.padding(OutboundSpacing.screen) }
-                        .navigationTitle(String(localized: "record.group.title", defaultValue: "Group run"))
-                        .onAppear { model.trackFeatureExposure("group_run") }
-                } label: {
-                    ActivityOptionPillLabel(title: String(localized: "record.group.title", defaultValue: "Group run"), value: nil, disclosure: true)
-                }
-                .activityOptionPill()
-                .accessibilityIdentifier("activity.options.group")
 #if DEBUG
-                optionToggle(String(localized: "record.setup.simulation.short", defaultValue: "Simulated run"), selected: model.isRunSimulationEnabled, id: "simulation") {
-                    model.configureHarvestRunSimulation(enabled: !model.isRunSimulationEnabled)
+                OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
+                    optionToggle(String(localized: "record.setup.simulation.short", defaultValue: "Simulated run"), selected: model.isRunSimulationEnabled, id: "simulation") {
+                        model.configureHarvestRunSimulation(enabled: !model.isRunSimulationEnabled)
+                    }
+                    .disabled(model.recorder.state != .idle)
                 }
-                .disabled(model.recorder.state != .idle)
 #endif
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(OutboundSpacing.screen)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .onGeometryChange(for: CGFloat.self) { max(44, $0.safeAreaInsets.top) } action: {
+            // A standard inline bar is 44pt; the local inset also includes native sheet chrome.
+            chromeHeight = $0
         }
         .accessibilityIdentifier("activity.options.sheet")
     }
@@ -109,7 +194,36 @@ private struct ActivityOptionPillLabel: View {
 private extension View {
     func activityOptionPill(selected: Bool = false) -> some View {
         buttonStyle(OutboundButtonStyle(.choice(isSelected: selected), compact: true))
-            .clipShape(Capsule())
+            .modifier(ActivityOptionShape())
+    }
+
+    func activityOptionDestination() -> some View {
+        buttonStyle(OutboundButtonStyle(.secondary, compact: true))
+            .modifier(ActivityOptionShape(outlined: true))
+    }
+}
+
+/// Large multiline labels keep the shared compact surface instead of clipping into capsule corners.
+private struct ActivityOptionShape: ViewModifier {
+    var outlined = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            content
+                .overlay {
+                    if outlined {
+                        RoundedRectangle(cornerRadius: OutboundRadius.control, style: .continuous)
+                            .strokeBorder(.secondary.opacity(0.25), lineWidth: 1)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: OutboundRadius.control, style: .continuous))
+        } else {
+            content
+                .overlay { if outlined { Capsule().strokeBorder(.secondary.opacity(0.25), lineWidth: 1) } }
+                .clipShape(Capsule())
+        }
     }
 }
 

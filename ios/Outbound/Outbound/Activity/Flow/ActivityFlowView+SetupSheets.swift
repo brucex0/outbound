@@ -92,6 +92,24 @@ extension ActivityFlowView {
 
     @ViewBuilder
     func setupSheetView(_ sheet: ActivitySetupSheet) -> some View {
+        Group {
+            if sheet == .options {
+                activityOptionsSheet
+            } else {
+                standardSetupSheetView(sheet)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { sheet == .options && model.setup.isAddShoePresented },
+            set: { model.setup.isAddShoePresented = $0 }
+        )) {
+            AddShoeView()
+                .environmentObject(model.dependencies.gearStore)
+                .environmentObject(model.dependencies.measurementPreferences)
+        }
+    }
+
+    private func standardSetupSheetView(_ sheet: ActivitySetupSheet) -> some View {
         NavigationStack {
             Group {
                 switch sheet {
@@ -102,39 +120,25 @@ extension ActivityFlowView {
                 case .music:
                     ScrollView { musicSetupChoices.padding() }
                 case .options:
-                    activityOptionsSheet
+                    EmptyView() // Options owns its navigation and measured detents above.
                 case .more:
                     moreSetupSheet
                 case .groupRun:
                     groupRunSetupSheet
                 }
             }
-            .interactiveDismissDisabled(sheet == .options || isGroupInviteSubmitting)
+            .interactiveDismissDisabled(isGroupInviteSubmitting)
             .navigationTitle(sheet == .groupRun && usesDirectGroupSetup
                 ? String(localized: "run_together.setup_title", defaultValue: "Run together") : sheet.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if sheet != .goal && !(sheet == .groupRun && usesDirectGroupSetup) {
                     ToolbarItem(placement: .confirmationAction) {
-                        if sheet == .options {
-                            Button(String(localized: "common.done", defaultValue: "Done")) { model.setup.setupSheet = nil }
-                                .disabled(isGroupInviteSubmitting)
-                                .accessibilityIdentifier("activity.options.done")
-                        } else {
-                            Button(String(localized: "common.done", defaultValue: "Done")) { model.setup.setupSheet = nil }
-                                .disabled(isGroupInviteSubmitting)
-                        }
+                        Button(String(localized: "common.done", defaultValue: "Done")) { model.setup.setupSheet = nil }
+                            .disabled(isGroupInviteSubmitting)
                     }
                 }
             }
-        }
-        .sheet(isPresented: Binding(
-            get: { sheet == .options && model.setup.isAddShoePresented },
-            set: { model.setup.isAddShoePresented = $0 }
-        )) {
-            AddShoeView()
-                .environmentObject(model.dependencies.gearStore)
-                .environmentObject(model.dependencies.measurementPreferences)
         }
     }
 

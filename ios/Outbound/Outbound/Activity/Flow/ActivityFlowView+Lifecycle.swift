@@ -166,11 +166,16 @@ extension ActivityFlowView {
             }
         }
         .sheet(item: binding(\.setup.setupSheet), onDismiss: model.finishLaunchModeSelection) { sheet in
-            setupSheetView(sheet)
-                .presentationDetents(sheet == .goal
-                    ? (model.setup.selectedGoalMode == .calories ? [.height(360), .large] : [.height(310)])
-                    : [.medium, .large])
-                .presentationDragIndicator(.visible)
+            if sheet == .options {
+                setupSheetView(sheet)
+                    .presentationDragIndicator(.visible)
+            } else {
+                setupSheetView(sheet)
+                    .presentationDetents(sheet == .goal
+                        ? (model.setup.selectedGoalMode == .calories ? [.height(360), .large] : [.height(310)])
+                        : [.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
         .sheet(isPresented: $model.isAssistantPresented) {
             AssistantView(

@@ -277,6 +277,52 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testActivityOptionsFittedGroupsChildExpansionAndPinnedDone() {
+        let app = launchOptionsFixture()
+        selectLaunchSport("run", in: app)
+        openLaunchSettings(in: app)
+        let done = app.buttons["activity.options.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let simulation = app.buttons["activity.options.simulation"]
+        let fitted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            simulation.isHittable && app.frame.maxY - simulation.frame.maxY < 100
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [fitted], timeout: 10), .completed, "The root should fit its content without a blank half-sheet")
+        XCTAssertLessThanOrEqual(simulation.frame.maxY, app.scrollViews["activity.options.sheet"].frame.maxY + 1, "Fitted content must clear the viewport edge")
+        let rootHeaderY = done.frame.minY
+        let environment = app.segmentedControls["activity.options.environment"]
+        let shoes = app.buttons["activity.options.shoes"]
+        let watch = app.buttons["activity.options.watch"]
+        let challenge = app.buttons["activity.options.challenge"]
+        let group = app.buttons["activity.options.group"]
+        XCTAssertEqual(shoes.frame.minX, environment.frame.minX, accuracy: 2)
+        XCTAssertEqual(challenge.frame.minX, shoes.frame.minX, accuracy: 2)
+        XCTAssertEqual(watch.frame.minX - shoes.frame.maxX, 8, accuracy: 2)
+        XCTAssertGreaterThan(shoes.frame.minY, max(environment.frame.maxY, app.buttons["activity.options.companion"].frame.maxY))
+        capture(app, "Two leading groups with content-fitted root")
+        watch.tap()
+        XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 5))
+        XCTAssertTrue(done.isHittable, "Done remains pinned on child screens")
+        XCTAssertLessThan(done.frame.minY, rootHeaderY - 80, "Child navigation expands beyond the compact root")
+        capture(app, "Expanded Watch child with pinned Done")
+        returnToActivityOptions(in: app)
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(done.frame.minY - rootHeaderY) < 4 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 8), .completed)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(done.isHittable)
+        capture(app, "Options retained after orientation request")
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(environment.waitForExistence(timeout: 5))
+        group.tap()
+        XCTAssertTrue(app.navigationBars["Group run"].waitForExistence(timeout: 5))
+        XCTAssertTrue(done.isHittable)
+        app.navigationBars["Group run"].swipeDown()
+        XCTAssertTrue(app.navigationBars["Group run"].exists)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done on a child closes the options sheet")
+    }
+
+    @MainActor
     func testActivityOptionsWatchExplicitChoicesPersistAcrossRelaunch() {
         let app = launchOptionsFixture()
         for enabled in [false, true] {
@@ -355,10 +401,15 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertTrue(indoor.isHittable)
         indoor.tap()
         expectSelected(indoor)
-        capture(app, "Compact options at largest accessibility text")
+        let done = app.buttons["activity.options.done"]
+        XCTAssertTrue(done.isHittable)
+        XCTAssertLessThan(done.frame.minY, 150, "Largest text expands to the available presentation height")
+        let headerFrame = done.frame
+        capture(app, "Two groups at largest accessibility text")
         reveal(app.buttons["activity.options.group"], in: app)
         XCTAssertTrue(app.buttons["activity.options.group"].isHittable)
-        app.buttons["activity.options.done"].tap()
+        XCTAssertEqual(done.frame, headerFrame, "Done stays pinned while options scroll")
+        done.tap()
     }
 
     @MainActor private func launchOptionsFixture(largeText: Bool = false) -> XCUIApplication {
