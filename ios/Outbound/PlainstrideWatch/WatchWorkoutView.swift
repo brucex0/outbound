@@ -131,12 +131,15 @@ struct WatchWorkoutView: View {
     private var activityPicker: some View {
         ScrollView {
             VStack(spacing: 10) {
-                Picker(String(localized: "watch.activity", defaultValue: "Activity"), selection: $selectedActivity) {
+                Picker(selection: $selectedActivity) {
                     ForEach(PlainstrideWorkoutActivity.allCases, id: \.self) { activity in
                         Label(activity.title, systemImage: activity.systemImage).tag(activity)
                     }
+                } label: {
+                    EmptyView()
                 }
                 .pickerStyle(.navigationLink)
+                .accessibilityLabel(String(localized: "watch.activity", defaultValue: "Activity"))
 
                 Toggle(String(localized: "watch.indoor", defaultValue: "Indoor"), isOn: $isIndoor)
 
