@@ -13,6 +13,7 @@ TARGET_DEVICE_NAME="${TARGET_DEVICE_NAME:-Bruce main}"
 CORE_DEVICE_ID="${CORE_DEVICE_ID:-00008150-000A1194026A401C}"
 SIMULATOR_ID="${SIMULATOR_ID:-}"
 BUNDLE_ID="plainstride.outbound"
+product_name=Outbound
 CACHED_BUILD_ROOT="/tmp/outbound-latest-build"
 INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-120}"
 EXTENSION_BUNDLE_ID="${BUNDLE_ID}.liveactivity"
@@ -31,6 +32,8 @@ enable_analytics_debug=false
 enable_simulated_run=false
 target_simulator=false
 all_devices=false
+target_watch=false
+watch_selector="${WATCH_DEVICE_ID:-}"
 device_ids=()
 device_names=()
 local_development_host="${OUTBOUND_LOCAL_HOST:-}"
@@ -49,9 +52,10 @@ write_build_provenance() {
   local output_path="$2"
   artifact_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app_path/Info.plist")"
   artifact_sha256="$(shasum -a 256 "$app_path/$artifact_executable" | awk '{print $1}')"
+  artifact_debug_dylib="${artifact_executable}.debug.dylib"
   artifact_debug_sha256=absent
-  if [[ -f "$app_path/Outbound.debug.dylib" ]]; then
-    artifact_debug_sha256="$(shasum -a 256 "$app_path/Outbound.debug.dylib" | awk '{print $1}')"
+  if [[ -f "$app_path/$artifact_debug_dylib" ]]; then
+    artifact_debug_sha256="$(shasum -a 256 "$app_path/$artifact_debug_dylib" | awk '{print $1}')"
   fi
   python3 - "$app_path/Info.plist" "$output_path" "$build_revision" "$build_source_state" "$artifact_sha256" "$artifact_debug_sha256" <<'PYTHON'
 import datetime
@@ -76,8 +80,8 @@ PYTHON
 log_install_artifact() {
   local actual_sha256 actual_debug_sha256=absent
   actual_sha256="$(shasum -a 256 "$APP_PATH/$artifact_executable" | awk '{print $1}')"
-  if [[ -f "$APP_PATH/Outbound.debug.dylib" ]]; then
-    actual_debug_sha256="$(shasum -a 256 "$APP_PATH/Outbound.debug.dylib" | awk '{print $1}')"
+  if [[ -f "$APP_PATH/$artifact_debug_dylib" ]]; then
+    actual_debug_sha256="$(shasum -a 256 "$APP_PATH/$artifact_debug_dylib" | awk '{print $1}')"
   fi
   if [[ "$actual_sha256" != "$artifact_sha256" || "$actual_debug_sha256" != "$artifact_debug_sha256" ]]; then
     echo "Install artifact changed after build; refusing installation. Rerun the helper." >&2
@@ -113,18 +117,25 @@ run_with_prefix() {
 
 usage() {
   cat <<USAGE
-Usage: $0 [--simulator|--all-devices] [--build-only] [--launch] [--simulated-run] [--analytics-debug] [--with-test-personas] [--with-social|--without-social]
+Usage: $0 [--simulator|--all-devices|--watch [NAME_OR_ID]] [--build-only] [--launch] [--simulated-run] [--analytics-debug] [--with-test-personas] [--with-social|--without-social]
 
-Build and install Outbound on Bruce main, all available iPhones, or a Simulator.
+Build and install Outbound on Bruce main, all available iPhones, a Watch, or a Simulator.
 
 Options:
+  --watch [NAME_OR_ID]
+                    Target one available paired physical Apple Watch by name,
+                    CoreDevice ID or hardware UDID. Without a selector, use
+                    WATCH_DEVICE_ID or require exactly one eligible Watch.
+                    Builds the standalone Plainstride Watch scheme. Cannot be
+                    combined with --simulator, --all-devices or phone Debug flags.
+                    With --build-only, compiles unsigned watchOS without discovery.
   --simulator       Target an iOS Simulator instead of Bruce main.
   --all-devices     Build once and install on every available paired iPhone.
                     Includes USB and network connections; excludes simulators,
                     iPads, and Apple Watches. Cannot be used with --simulator
                     or --build-only. Continues after individual device failures.
   --build-only      Unsigned compile check; does not refresh installable cache.
-  --launch          Launch the app after installing. Phone must be unlocked.
+  --launch          Launch the app after installing. Device must be unlocked.
   --analytics-debug Enable Firebase Analytics DebugView for the launched app.
                     Requires --launch.
   --simulated-run   Preselect the DEBUG-only Redmond Harvest route simulator.
@@ -144,6 +155,7 @@ Environment:
   TARGET_DEVICE_NAME Defaults to Bruce main. Ignored with --all-devices.
   CORE_DEVICE_ID     Defaults to Bruce main's current CoreDevice ID.
                      Ignored with --all-devices.
+  WATCH_DEVICE_ID    Optional Watch name, CoreDevice ID or UDID for --watch.
   SIMULATOR_ID       Optional simulator UUID. Defaults to the first available
                      iPhone simulator when --simulator is used.
   DEVELOPMENT_TEAM   Defaults to ${DEVELOPMENT_TEAM}.
@@ -258,6 +270,21 @@ PYTHON
   fi
 }
 
+discover_install_watch() {
+  device_discovery_dir="$(mktemp -d /tmp/outbound-watch-discovery.XXXXXX)"
+  local inventory_path="$device_discovery_dir/devices.json"
+  local target_path="$device_discovery_dir/watch.tsv"
+  log "Discovering available paired Apple Watches..."
+  if ! run_with_prefix "[devices]" xcrun devicectl list devices \
+    --timeout 15 --json-output "$inventory_path"; then
+    echo "Watch discovery failed (CoreDevice list, timeout: 15s)." >&2
+    return 1
+  fi
+  python3 "$ROOT_DIR/scripts/lib/select-watch-device.py" "$inventory_path" "$target_path" "$watch_selector"
+  IFS=$'\t' read -r CORE_DEVICE_ID TARGET_DEVICE_NAME WATCH_UDID < "$target_path"
+  log "Watch target: ${TARGET_DEVICE_NAME} (${CORE_DEVICE_ID}); hardware UDID: ${WATCH_UDID}"
+}
+
 launch_device_app() {
   local device_id="$1"
   local device_name="$2"
@@ -272,7 +299,7 @@ launch_device_app() {
   else
     launch_args+=("$BUNDLE_ID")
   fi
-  log "Launching Outbound on ${device_name}..."
+  log "Launching ${product_name} on ${device_name}..."
   run_with_prefix "[launch]" "${launch_args[@]}"
 }
 
@@ -434,6 +461,17 @@ report_signing_inputs() {
     missing=true
   fi
 
+  if [[ "$target_watch" == true ]]; then
+    if ! has_profile_for_bundle "$WATCH_BUNDLE_ID"; then
+      echo "Missing watchOS Development provisioning profile for ${DEVELOPMENT_TEAM}.${WATCH_BUNDLE_ID}." >&2
+      missing=true
+    fi
+    if [[ "$missing" == true ]]; then
+      echo "Continuing so Xcode can refresh Watch signing and register the selected device." >&2
+    fi
+    return 0
+  fi
+
   if ! has_profile_for_bundle "$BUNDLE_ID"; then
     echo "Missing iOS Development provisioning profile for ${DEVELOPMENT_TEAM}.${BUNDLE_ID}." >&2
     missing=true
@@ -464,6 +502,13 @@ while [[ $# -gt 0 ]]; do
       ;;
     --all-devices)
       all_devices=true
+      ;;
+    --watch)
+      target_watch=true
+      if [[ $# -gt 1 && "$2" != -* ]]; then
+        watch_selector="$2"
+        shift
+      fi
       ;;
     --build-only)
       build_only=true
@@ -498,6 +543,24 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+
+if [[ "$target_watch" == true ]]; then
+  if [[ "$target_simulator" == true || "$all_devices" == true ]]; then
+    echo "--watch cannot be combined with --simulator or --all-devices." >&2
+    exit 2
+  fi
+  if [[ "$enable_social" == true || "$enable_test_personas" == true || "$enable_analytics_debug" == true || "$enable_simulated_run" == true ]]; then
+    echo "--watch does not support phone-only Social or Debug launch flags." >&2
+    exit 2
+  fi
+  if [[ "$build_only" == true && "$launch_after_install" == true ]]; then
+    echo "--watch --build-only cannot be combined with --launch." >&2
+    exit 2
+  fi
+  BUNDLE_ID="$WATCH_BUNDLE_ID"
+  product_name="Plainstride Watch"
+  CACHED_BUILD_ROOT="/tmp/outbound-latest-watch-build"
+fi
 
 if [[ "$all_devices" == true && ( "$target_simulator" == true || "$build_only" == true ) ]]; then
   echo "--all-devices cannot be combined with --simulator or --build-only." >&2
@@ -547,13 +610,17 @@ cd "$ROOT_DIR"
 
 if [[ "$all_devices" == true ]]; then
   discover_install_devices
+elif [[ "$target_watch" == true && "$build_only" != true ]]; then
+  discover_install_watch
 fi
 
 if [[ "$enable_test_personas" == true ]]; then
   start_local_backend_if_needed
 fi
 
-if [[ "$target_simulator" == true ]]; then
+if [[ "$target_watch" == true && "$build_only" == true ]]; then
+  target_description="watchOS (compile only)"
+elif [[ "$target_simulator" == true ]]; then
   target_description="iOS Simulator"
   [[ -z "$SIMULATOR_ID" ]] || target_description="iOS Simulator ${SIMULATOR_ID}"
 else
@@ -568,7 +635,7 @@ log "Starting build helper for ${target_description}"
 log "DerivedData: ${DERIVED_DATA_PATH}"
 if [[ "$target_simulator" == true ]]; then
   [[ -z "$SIMULATOR_ID" ]] || log "Simulator ID: ${SIMULATOR_ID}"
-elif [[ "$all_devices" != true ]]; then
+elif [[ "$all_devices" != true && ( "$target_watch" != true || "$build_only" != true ) ]]; then
   log "CoreDevice ID: ${CORE_DEVICE_ID}"
 fi
 if [[ "$enable_social" == true ]]; then
@@ -607,8 +674,18 @@ build_revision="$(git rev-parse HEAD)"
 build_source_state=clean
 [[ -z "$(git status --porcelain)" ]] || build_source_state=dirty
 log "Build source: revision=${build_revision} source=${build_source_state}"
-log "Building Outbound for ${target_description}..."
-if [[ "$target_simulator" == true ]]; then
+log "Building ${product_name} for ${target_description}..."
+build_scheme=Outbound
+build_app_name=Outbound.app
+if [[ "$target_watch" == true ]]; then
+  build_scheme='Plainstride Watch'
+  build_app_name='Plainstride Watch.app'
+  build_destination='generic/platform=watchOS'
+  if [[ "$build_only" != true ]]; then
+    build_destination="platform=watchOS,id=${WATCH_UDID}"
+  fi
+  build_product_directory='Debug-watchos'
+elif [[ "$target_simulator" == true ]]; then
   build_destination='generic/platform=iOS Simulator'
   build_product_directory='Debug-iphonesimulator'
 else
@@ -618,7 +695,7 @@ fi
 build_args=(
   xcodebuild
   -project ios/Outbound/Outbound.xcodeproj
-  -scheme Outbound
+  -scheme "$build_scheme"
   -destination "$build_destination"
   -derivedDataPath "$DERIVED_DATA_PATH"
   -showBuildTimingSummary
@@ -628,6 +705,9 @@ if [[ "$build_only" == true ]]; then
   build_args+=(CODE_SIGNING_ALLOWED=NO)
 elif [[ "$target_simulator" != true ]]; then
   build_args+=(-allowProvisioningUpdates DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM")
+  if [[ "$target_watch" == true ]]; then
+    build_args+=(-allowProvisioningDeviceRegistration)
+  fi
 fi
 
 if [[ "$enable_social" == true ]]; then
@@ -639,7 +719,7 @@ build_args+=(build)
 
 run_with_prefix "[build]" "${build_args[@]}"
 
-APP_PATH="${DERIVED_DATA_PATH}/Build/Products/${build_product_directory}/Outbound.app"
+APP_PATH="${DERIVED_DATA_PATH}/Build/Products/${build_product_directory}/${build_app_name}"
 log "Build finished"
 log "App path: ${APP_PATH}"
 
@@ -656,11 +736,11 @@ codesign --verify --deep --strict "$APP_PATH"
 mkdir -p "$CACHED_BUILD_ROOT/$build_product_directory"
 cache_staging_dir="$(mktemp -d "$CACHED_BUILD_ROOT/.staging.XXXXXX")"
 log "Saving latest installable build..."
-ditto "$APP_PATH" "$cache_staging_dir/Outbound.app"
-write_build_provenance "$cache_staging_dir/Outbound.app" "$cache_staging_dir/build-provenance.json"
-cached_app_path="$CACHED_BUILD_ROOT/$build_product_directory/Outbound.app"
+ditto "$APP_PATH" "$cache_staging_dir/$build_app_name"
+write_build_provenance "$cache_staging_dir/$build_app_name" "$cache_staging_dir/build-provenance.json"
+cached_app_path="$CACHED_BUILD_ROOT/$build_product_directory/$build_app_name"
 rm -rf -- "$cached_app_path"
-mv "$cache_staging_dir/Outbound.app" "$cached_app_path"
+mv "$cache_staging_dir/$build_app_name" "$cached_app_path"
 mv "$cache_staging_dir/build-provenance.json" "$CACHED_BUILD_ROOT/$build_product_directory/build-provenance.json"
 rmdir "$cache_staging_dir"
 cache_staging_dir=""
@@ -703,22 +783,23 @@ if [[ "$target_simulator" == true ]]; then
   log "Installing Outbound on iOS Simulator..."
   run_with_prefix "[install]" xcrun simctl install "$SIMULATOR_ID" "$APP_PATH"
 else
-  log "Checking device availability..."
-  device_row="$(xcrun devicectl list devices --timeout 15 --hide-headers | grep -F "$CORE_DEVICE_ID" || true)"
-  if [[ -z "$device_row" ]]; then
-    echo "Configured CoreDevice ID not currently available: ${CORE_DEVICE_ID}" >&2
-    echo "Set CORE_DEVICE_ID to the current identifier for ${TARGET_DEVICE_NAME} from:" >&2
-    echo "  xcrun devicectl list devices" >&2
-    exit 1
+  if [[ "$target_watch" != true ]]; then
+    log "Checking device availability..."
+    device_row="$(xcrun devicectl list devices --timeout 15 --hide-headers | grep -F "$CORE_DEVICE_ID" || true)"
+    if [[ -z "$device_row" ]]; then
+      echo "Configured CoreDevice ID not currently available: ${CORE_DEVICE_ID}" >&2
+      echo "Set CORE_DEVICE_ID to the current identifier for ${TARGET_DEVICE_NAME} from:" >&2
+      echo "  xcrun devicectl list devices" >&2
+      exit 1
+    fi
+    if [[ "$device_row" == *"connecting"* ]]; then
+      echo "${TARGET_DEVICE_NAME} is stuck connecting in CoreDevice; installation cannot start." >&2
+      echo "Unlock the phone and connect it to this Mac by USB, then retry when 'xcrun devicectl list devices' shows it as available." >&2
+      exit 1
+    fi
   fi
-  if [[ "$device_row" == *"connecting"* ]]; then
-    echo "${TARGET_DEVICE_NAME} is stuck connecting in CoreDevice; installation cannot start." >&2
-    echo "Unlock the phone and connect it to this Mac by USB, then retry when 'xcrun devicectl list devices' shows it as available." >&2
-    exit 1
-  fi
-
   log_install_artifact
-  log "Installing Outbound on ${TARGET_DEVICE_NAME}..."
+  log "Installing ${product_name} on ${TARGET_DEVICE_NAME}..."
   run_with_prefix "[install]" xcrun devicectl device install app \
     --device "$CORE_DEVICE_ID" \
     --timeout "$INSTALL_TIMEOUT" \
@@ -727,7 +808,7 @@ fi
 
 if [[ "$launch_after_install" == true ]]; then
   if [[ "$target_simulator" == true ]]; then
-    log "Launching Outbound on ${target_description}..."
+    log "Launching ${product_name} on ${target_description}..."
     launch_args=(xcrun simctl launch --terminate-running-process "$SIMULATOR_ID" "$BUNDLE_ID")
     if [[ ${#app_launch_args[@]} -gt 0 ]]; then
       launch_args+=("${app_launch_args[@]}")

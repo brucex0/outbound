@@ -371,6 +371,44 @@ Preferred shortcut:
 ./scripts/build-install-bruce-main.sh
 ```
 
+Build/install only a paired physical Watch (without installing or launching the phone app):
+
+```sh
+# Auto-select only when exactly one eligible Watch is reachable.
+./scripts/build-install-bruce-main.sh --watch --launch
+# Select one Watch unambiguously by its hardware UDID.
+./scripts/build-install-bruce-main.sh --watch "WATCH_UDID" --launch
+# Compile watchOS without device discovery, signing, cache changes or installation.
+./scripts/build-install-bruce-main.sh --watch --build-only
+```
+
+`--watch [NAME_OR_ID]` accepts an exact name (normalizing whitespace), CoreDevice
+identifier or hardware UDID; `WATCH_DEVICE_ID` supplies a default selector.
+Discovery requires a paired reachable physical `appleWatch` on `watchOS`, excludes
+simulators and connecting devices, and refuses missing or ambiguous matches before
+building. Keep the paired phone nearby, Watch unlocked, and Developer Mode enabled.
+The companion iPhone app must already be installed; this mode does not update it.
+The signed build uses the standalone `Plainstride Watch` scheme, the selected
+hardware UDID destination, and Xcode provisioning/device-registration updates.
+A missing signing identity or denied developer-account registration still blocks
+installation; the script cannot bypass these requirements.
+
+The Watch app signature is verified before caching or installation. Its bundle and
+provenance stay under `/tmp/outbound-latest-watch-build/Debug-watchos/`, separate
+from the iPhone cache. Executable and executable-named Debug dylib hashes are
+checked again before install. `--launch` targets `plainstride.outbound.watchkitapp`;
+report installation and launch separately. Watch mode rejects `--simulator`,
+`--all-devices`, phone Social/Debug launch flags, and `--build-only --launch`.
+It supports device Watch builds only; use the direct Xcode simulator command for
+Watch simulator inspection. Default phone and `--all-devices` behavior is unchanged.
+
+Bounded no-hardware regression checks:
+
+```sh
+bash -n scripts/build-install-bruce-main.sh
+python3 scripts/tests/test-build-install-watch.py
+```
+
 Build once and install the same signed app on every available paired iPhone:
 
 ```sh
