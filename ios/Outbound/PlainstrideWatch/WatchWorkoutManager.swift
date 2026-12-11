@@ -65,9 +65,11 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         guard let flag = ProcessInfo.processInfo.arguments.firstIndex(of: "-WatchVisualFixture"),
               ProcessInfo.processInfo.arguments.indices.contains(flag + 1) else { return }
         let scenario = ProcessInfo.processInfo.arguments[flag + 1]
-        let preset = WatchWorkoutPreset(activity: .cycling, isIndoor: true, goalIsTime: true, goalValue: 1800)
+        let preset = WatchWorkoutPreset(activity: .cycling, isIndoor: true,
+            goalIsTime: scenario != "repeat-distance",
+            goalValue: scenario == "repeat-open" ? 0 : (scenario == "repeat-distance" ? 5000 : 1800))
         lastWorkoutPreset = preset
-        guard scenario != "repeat" else { return }
+        guard !["repeat", "repeat-open", "repeat-distance"].contains(scenario) else { return }
         if scenario == "unavailable" {
             lifecycle = .failed
             return

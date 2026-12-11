@@ -51,12 +51,12 @@ struct WatchWorkoutView: View {
                 VStack(spacing: 6) {
                     presetLabel(preset)
                     Button { workout.repeatLastWorkout() } label: {
-                        Label(String(localized: "watch.repeat.start", defaultValue: "Start again"), systemImage: "play.fill")
+                        Label(String(localized: "watch.start", defaultValue: "Start"), systemImage: "play.fill")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.orange)
-                    .accessibilityLabel(String(format: String(localized: "watch.repeat.accessibility", defaultValue: "Start again: %@, %@, %@"), preset.activity.title, modeLabel(preset), goalLabel(preset)))
+                    .accessibilityLabel(String(format: String(localized: "watch.repeat.accessibility", defaultValue: "Start: %@, %@, %@"), preset.activity.title, modeLabel(preset), goalLabel(preset)))
                     Button(String(localized: "watch.repeat.choose", defaultValue: "Choose workout")) {
                         selectedActivity = preset.activity
                         isIndoor = preset.isIndoor
@@ -74,11 +74,11 @@ struct WatchWorkoutView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     Text(modeLabel(preset))
-                    Text(goalLabel(preset))
+                    if preset.goalValue > 0 { Text(goalLabel(preset)) }
                 }
                 VStack(spacing: 2) {
                     Text(modeLabel(preset))
-                    Text(goalLabel(preset))
+                    if preset.goalValue > 0 { Text(goalLabel(preset)) }
                 }
             }
             .font(.caption).foregroundStyle(.secondary)
