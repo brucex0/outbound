@@ -257,6 +257,20 @@ final class LaunchControlUITests: XCTestCase {
             let outdoor = environment.buttons["Outdoor"]
             let indoor = environment.buttons["Indoor"]
             XCTAssertTrue(outdoor.waitForExistence(timeout: 5))
+            let aiCoach = app.buttons["activity.options.ai_coach"]
+            if sport == "run" {
+                XCTAssertTrue(aiCoach.isHittable, "Running keeps AI Coach available in the root settings group")
+                let wasSelected = aiCoach.isSelected
+                aiCoach.tap()
+                let toggled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in aiCoach.isSelected != wasSelected }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [toggled], timeout: 5), .completed)
+                aiCoach.tap()
+                let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in aiCoach.isSelected == wasSelected }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+                capture(app, "Running Activity options retains AI Coach")
+            } else {
+                XCTAssertFalse(aiCoach.exists, "AI Coach retains running-only eligibility")
+            }
             XCTAssertEqual(outdoor.frame.midY, indoor.frame.midY, accuracy: 1)
             for choice in [indoor, indoor, outdoor] {
                 choice.tap()
@@ -314,10 +328,10 @@ final class LaunchControlUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(environment.waitForExistence(timeout: 5))
         group.tap()
-        XCTAssertTrue(app.navigationBars["Group run"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Join group run"].waitForExistence(timeout: 5))
         XCTAssertTrue(done.isHittable)
-        app.navigationBars["Group run"].swipeDown()
-        XCTAssertTrue(app.navigationBars["Group run"].exists)
+        app.navigationBars["Join group run"].swipeDown()
+        XCTAssertTrue(app.navigationBars["Join group run"].exists)
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done on a child closes the options sheet")
     }
@@ -378,10 +392,23 @@ final class LaunchControlUITests: XCTestCase {
         capture(app, "Direct Live challenge options")
         returnToActivityOptions(in: app)
         app.buttons["activity.options.group"].tap()
-        XCTAssertTrue(app.navigationBars["Group run"].waitForExistence(timeout: 5))
-        capture(app, "Direct existing Group run setup")
-        app.navigationBars["Group run"].swipeDown()
-        XCTAssertTrue(app.navigationBars["Group run"].exists, "Group child cannot swipe-dismiss Activity options")
+        XCTAssertTrue(app.navigationBars["Join group run"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Invite link or token"].isHittable)
+        XCTAssertFalse(app.buttons["Review invite"].isEnabled)
+        XCTAssertTrue(app.buttons["Scan code"].isHittable)
+        XCTAssertFalse(app.buttons["Run together now"].exists)
+        capture(app, "Join group run directly opens existing invite form")
+        let invite = app.textFields["Invite link or token"]
+        invite.tap()
+        invite.typeText("invalid-test-invite")
+        app.buttons["Review invite"].tap()
+        XCTAssertTrue(app.buttons["Join and share live map"].waitForExistence(timeout: 5))
+        capture(app, "Existing consent required before submitting an invite")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(invite.waitForExistence(timeout: 5))
+        XCTAssertEqual(invite.value as? String, "invalid-test-invite")
+        app.navigationBars["Join group run"].swipeDown()
+        XCTAssertTrue(app.navigationBars["Join group run"].exists, "Group child cannot swipe-dismiss Activity options")
         returnToActivityOptions(in: app)
         XCTAssertFalse(app.buttons["More options"].exists)
         app.buttons["activity.options.done"].tap()
@@ -524,7 +551,7 @@ final class LaunchControlUITests: XCTestCase {
         app.navigationBars["Find a route"].buttons["Back"].tap()
         openLaunchSettings(in: app)
         app.buttons["activity.options.group"].tap()
-        XCTAssertTrue(app.navigationBars["Group run"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Join group run"].waitForExistence(timeout: 5))
         returnToActivityOptions(in: app)
         dismissMenu(app)
         app.buttons["today.action_rail.photo"].tap()

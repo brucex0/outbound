@@ -1,21 +1,21 @@
 import SwiftUI
+import UIKit
 
 extension ActivityFlowView {
     var activityOptionsSheet: some View {
-        ActivityOptionsPresentation(model: model, groupSetup: AnyView(liveGroupSetup), isSubmitting: $isGroupInviteSubmitting) {
+        ActivityOptionsPresentation(model: model, isSubmitting: $isGroupInviteSubmitting) {
             model.setup.setupSheet = nil
         }
     }
 }
 
 private enum ActivityOptionsPage: Hashable {
-    case shoes, watch, challenge, group
+    case shoes, watch, challenge, joinGroup
 }
 
 /// Keep presentation measurement and navigation local to the options sheet.
 private struct ActivityOptionsPresentation: View {
     @ObservedObject var model: ActivityFlowCoordinator
-    let groupSetup: AnyView
     @Binding var isSubmitting: Bool
     let onDone: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -45,9 +45,12 @@ private struct ActivityOptionsPresentation: View {
                         case .shoes: ActivityOptionsShoes(model: model)
                         case .watch: ActivityOptionsWatch(model: model)
                         case .challenge: ActivityOptionsChallenge(model: model)
-                        case .group:
-                            ScrollView { groupSetup.padding(OutboundSpacing.screen) }
-                                .navigationTitle(String(localized: "record.group.title", defaultValue: "Group run"))
+                        case .joinGroup:
+                            ScrollView {
+                                LiveGroupLobbyView(store: model.dependencies.liveGroupStore, intent: nil, isSubmittingInvite: $isSubmitting, joinOnly: true)
+                                    .padding(OutboundSpacing.screen)
+                            }
+                                .navigationTitle(String(localized: "record.group.join.title", defaultValue: "Join group run"))
                                 .onAppear { model.trackFeatureExposure("group_run") }
                         }
                     }
@@ -83,17 +86,12 @@ private struct ActivityOptionsContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
                 OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
-                    Picker(String(localized: "record.environment.title", defaultValue: "Indoor / Outdoor"), selection: Binding(
+                    ActivityOptionsEnvironmentSelector(isIndoor: Binding(
                         get: { model.setup.isIndoorSession },
                         set: { model.performActivityOption(.environment(isIndoor: $0)) }
-                    )) {
-                        Text(String(localized: "record.environment.outdoor", defaultValue: "Outdoor")).tag(false)
-                        Text(String(localized: "record.environment.indoor", defaultValue: "Indoor")).tag(true)
-                    }
-                    .pickerStyle(.segmented)
+                    ))
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minHeight: 44)
-                    .accessibilityIdentifier("activity.options.environment")
                     if model.isSetupPauseAtGoalAvailable {
                         optionToggle(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), selected: model.autoStopAtGoalEnabled, id: "pause_at_goal") {
                             model.performActivityOption(.pauseAtGoal)
@@ -129,8 +127,8 @@ private struct ActivityOptionsContent: View {
                         }
                         .activityOptionDestination()
                         .accessibilityIdentifier("activity.options.challenge")
-                        NavigationLink(value: ActivityOptionsPage.group) {
-                            ActivityOptionPillLabel(title: String(localized: "record.group.title", defaultValue: "Group run"), value: nil, disclosure: true)
+                        NavigationLink(value: ActivityOptionsPage.joinGroup) {
+                            ActivityOptionPillLabel(title: String(localized: "record.group.join.title", defaultValue: "Join group run"), value: nil, disclosure: true)
                         }
                         .activityOptionDestination()
                         .accessibilityIdentifier("activity.options.group")
@@ -292,5 +290,46 @@ private struct ActivityOptionsChallenge: View {
             .padding(OutboundSpacing.screen)
         }
         .navigationTitle(String(localized: "record.setup.live_challenge", defaultValue: "Live challenge"))
+    }
+}
+
+/// SwiftUI's segmented Picker re-applies selection while the observable launch
+/// host refreshes. Retain the native control and update only changed values so a
+/// tap's native selection animation is not restarted by those refreshes.
+private struct ActivityOptionsEnvironmentSelector: UIViewRepresentable {
+    let isIndoor: Binding<Bool>
+
+    func makeCoordinator() -> Coordinator { Coordinator(selection: isIndoor) }
+
+    func makeUIView(context: Context) -> UISegmentedControl {
+        let control = UISegmentedControl(items: [
+            String(localized: "record.environment.outdoor", defaultValue: "Outdoor"),
+            String(localized: "record.environment.indoor", defaultValue: "Indoor")
+        ])
+        control.accessibilityIdentifier = "activity.options.environment"
+        control.accessibilityLabel = String(localized: "record.environment.title", defaultValue: "Indoor / Outdoor")
+        control.selectedSegmentIndex = isIndoor.wrappedValue ? 1 : 0
+        control.addTarget(context.coordinator, action: #selector(Coordinator.selectEnvironment(_:)), for: .valueChanged)
+        return control
+    }
+
+    func updateUIView(_ control: UISegmentedControl, context: Context) {
+        context.coordinator.selection = isIndoor
+        let selected = isIndoor.wrappedValue ? 1 : 0
+        if control.selectedSegmentIndex != selected {
+            control.selectedSegmentIndex = selected
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISegmentedControl, context: Context) -> CGSize? {
+        CGSize(width: uiView.intrinsicContentSize.width, height: max(44, uiView.intrinsicContentSize.height))
+    }
+
+    final class Coordinator: NSObject {
+        var selection: Binding<Bool>
+        init(selection: Binding<Bool>) { self.selection = selection }
+        @objc func selectEnvironment(_ sender: UISegmentedControl) {
+            selection.wrappedValue = sender.selectedSegmentIndex == 1
+        }
     }
 }

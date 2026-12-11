@@ -6,6 +6,7 @@ struct LiveGroupLobbyView: View {
     @ObservedObject var store: LiveGroupStore
     let intent: SessionIntent?
     @Binding var isSubmittingInvite: Bool
+    var joinOnly = false
     @Environment(\.analyticsManager) private var analyticsManager
     @State private var inviteText = ""
     @State private var eventDetail: ActivityEventDetailDTO?
@@ -24,8 +25,8 @@ struct LiveGroupLobbyView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-            if let coachEvent { LiveGroupCoachEntry(event: coachEvent.activityEvent, entrySource: "planned_group_setup") }
-            if let eventID {
+            if let coachEvent, !joinOnly { LiveGroupCoachEntry(event: coachEvent.activityEvent, entrySource: "planned_group_setup") }
+            if let eventID, !joinOnly {
                 GroupActivityPresenceView(eventID: eventID, onEventLoaded: { event in
                     eventDetail = event
                     store.refreshEventMetadata(event)
@@ -48,6 +49,7 @@ struct LiveGroupLobbyView: View {
             } else if let inviteToReview {
                 LiveGroupJoinConsentView(store: store, invite: inviteToReview, isSubmitting: $isSubmittingInvite) {
                     self.inviteToReview = nil
+                    if joinOnly { inviteText = "" }
                     showsJoin = false
                 }
                 Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
@@ -57,32 +59,36 @@ struct LiveGroupLobbyView: View {
             .frame(minHeight: 44)
                 .disabled(store.isJoining || isSubmittingInvite)
             } else {
-                Text(eventID == nil
-                    ? String(localized: "run_together.setup", defaultValue: "Invite friends and see each other on the live map. Everyone starts and finishes their own recording.")
-                    : String(localized: "record.group.event.detail", defaultValue: "Members can join this activity’s live map without an RSVP. Each participant chooses whether to share."))
-                    .outboundTextStyle(.supporting)
-                    .foregroundStyle(.secondary)
-                Text(String(localized: "run_together.consent", defaultValue: "Joining shares your live location with this run’s participants while you record. You can stop sharing at any time."))
-                    .outboundTextStyle(.supporting)
-                    .foregroundStyle(.secondary)
-                Button {
-                    Task { await createOrJoinEvent() }
-                } label: {
-                    Text(store.isCreating || store.isJoining
-                        ? String(localized: "run_together.preparing", defaultValue: "Preparing…")
-                        : (eventID == nil
-                            ? String(localized: "run_together.title", defaultValue: "Run together now")
-                            : String(localized: "record.group.event.share", defaultValue: "Share live map with attendees")))
+                if !joinOnly {
+                    Text(eventID == nil
+                        ? String(localized: "run_together.setup", defaultValue: "Invite friends and see each other on the live map. Everyone starts and finishes their own recording.")
+                        : String(localized: "record.group.event.detail", defaultValue: "Members can join this activity’s live map without an RSVP. Each participant chooses whether to share."))
+                        .outboundTextStyle(.supporting)
+                        .foregroundStyle(.secondary)
+                    Text(String(localized: "run_together.consent", defaultValue: "Joining shares your live location with this run’s participants while you record. You can stop sharing at any time."))
+                        .outboundTextStyle(.supporting)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        Task { await createOrJoinEvent() }
+                    } label: {
+                        Text(store.isCreating || store.isJoining
+                            ? String(localized: "run_together.preparing", defaultValue: "Preparing…")
+                            : (eventID == nil
+                                ? String(localized: "run_together.title", defaultValue: "Run together now")
+                                : String(localized: "record.group.event.share", defaultValue: "Share live map with attendees")))
+                    }
+                    .buttonStyle(OutboundButtonStyle(.primary))
+                .frame(minHeight: 44)
+                    .disabled(store.isCreating || store.isJoining)
                 }
-                .buttonStyle(OutboundButtonStyle(.primary))
-            .frame(minHeight: 44)
-                .disabled(store.isCreating || store.isJoining)
 
-                if eventID == nil {
-                    Button(String(localized: "run_together.join_title", defaultValue: "Join a run")) { showsJoin.toggle() }
-                        .buttonStyle(OutboundButtonStyle(.secondary))
-            .frame(minHeight: 44)
-                    if showsJoin {
+                if eventID == nil || joinOnly {
+                    if !joinOnly {
+                        Button(String(localized: "run_together.join_title", defaultValue: "Join a run")) { showsJoin.toggle() }
+                            .buttonStyle(OutboundButtonStyle(.secondary))
+                            .frame(minHeight: 44)
+                    }
+                    if showsJoin || joinOnly {
                         TextField(String(localized: "record.group.invite.placeholder", defaultValue: "Invite link or token"), text: $inviteText).outboundInputFocus()
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.never)
@@ -96,7 +102,7 @@ struct LiveGroupLobbyView: View {
                 }
             }
 #if DEBUG && targetEnvironment(simulator)
-            if !store.isSharing && inviteToReview == nil {
+            if !joinOnly && !store.isSharing && inviteToReview == nil {
                 Button(eventID == nil
                     ? String(localized: "record.group.debug.start", defaultValue: "Start test group")
                     : String(localized: "record.group.event.debug.start", defaultValue: "Simulate attendees")) {
