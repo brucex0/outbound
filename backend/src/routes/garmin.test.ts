@@ -28,3 +28,17 @@ test("unsupported clients cannot offer or start linking but retain connected cle
   assert.equal((await router.request("/", { method: "DELETE" })).status, 200);
   assert.equal(disconnects, 1);
 });
+
+test("exports authenticate first and remain default-off without reading provider credentials", async () => {
+  const previous = process.env.GARMIN_EXPORT_ENABLED;
+  delete process.env.GARMIN_EXPORT_ENABLED;
+  try {
+    const request = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "course", sourceId: "fixture" }) };
+    const anonymous = createGarminRouter(() => null, async () => null);
+    assert.equal((await anonymous.request("/export", request)).status, 401);
+    const authenticated = createGarminRouter(() => null, async () => ({ id: "fixture" }));
+    assert.equal((await authenticated.request("/export", request)).status, 503);
+  } finally {
+    if (previous !== undefined) process.env.GARMIN_EXPORT_ENABLED = previous;
+  }
+});

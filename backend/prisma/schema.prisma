@@ -34,6 +34,7 @@ model User {
   garminConnection            GarminConnection?
   garminOAuthStates           GarminOAuthState[]
   garminDeliveries            GarminDelivery[]
+  garminExports               GarminExport[]
   activities                  Activity[]
   authIdentities              AuthIdentity[]
   authSessions                AuthSession[]
@@ -2075,4 +2076,20 @@ model GarminDelivery {
   processedAt       DateTime?
   @@index([status, receivedAt])
   @@index([userId])
+}
+
+// Durable per-account export receipts. Provider payloads stay encrypted.
+model GarminExport {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceKey String
+  providerHash String
+  revision String
+  state String
+  encryptedReceipt String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, sourceKey, providerHash])
 }

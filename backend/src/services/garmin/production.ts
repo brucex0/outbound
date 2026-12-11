@@ -52,6 +52,11 @@ export class GarminCipher {
     return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString());
   }
 }
+export class GarminExportGuardFailure extends Error {}
+export class GarminProviderFailure extends Error {
+  constructor(readonly status: number) { super("garmin_provider_failed"); }
+  get definitelyRejected() { return [400, 401, 403, 404, 410, 412, 422, 429].includes(this.status); }
+}
 export class GarminProduction {
   private cipher: GarminCipher;
   constructor(private db: PrismaClient, private config: GarminConfig, private request: typeof fetch = fetch, private now = Date.now) {
@@ -69,7 +74,7 @@ export class GarminProduction {
     // Rollout eligibility never hides an authenticated user's pending cleanup.
     if (!this.allowed(userId)) return { available: false, connected: false, disconnectPending, activityImportEnabled: false, lastImportedAt: null };
     const permitted = row?.encryptedLink ? this.cipher.open<Link>(row.encryptedLink, `connection:${userId}`).permissions.includes("ACTIVITY_EXPORT") : false;
-    return { available: this.config.linkEnabled !== false, connected: row?.active ?? false, disconnectPending, activityImportEnabled: Boolean(row?.active && permitted && this.config.importEnabled), lastImportedAt: row?.lastImportedAt?.toISOString() ?? null };
+    return { exportEnabled: process.env.GARMIN_EXPORT_ENABLED === "true", available: this.config.linkEnabled !== false, connected: row?.active ?? false, disconnectPending, activityImportEnabled: Boolean(row?.active && permitted && this.config.importEnabled), lastImportedAt: row?.lastImportedAt?.toISOString() ?? null };
   }
   async start(userId: string) {
     if (this.config.linkEnabled === false || !this.allowed(userId)) throw new Error("garmin_unavailable");
@@ -155,11 +160,42 @@ export class GarminProduction {
     }, { timeout: 25_000 });
     this.emit("disconnected"); return this.status(userId);
   }
+  // Every export operation shares the account lock with disconnect and token rotation.
+  // Commit refreshed credentials before executing any provider write.
+  async exportAccess(userId: string, permission: string) {
+    if (process.env.GARMIN_EXPORT_ENABLED !== "true" || !this.allowed(userId)) throw new Error("garmin_export_unavailable");
+    const scope = await this.db.$transaction(async tx => {
+      await lockPlanningUser(tx, userId);
+      const row = await tx.garminConnection.findUnique({ where: { userId } });
+      if (!row?.active || !row.encryptedLink || !row.providerHash) throw new Error("garmin_export_connection_required");
+      let link = this.cipher.open<Link>(row.encryptedLink, `connection:${userId}`);
+      if (link.expiresAt <= this.now() + 60_000) {
+        const tokens = tokenSchema.parse(await this.json(tokenEndpoint, { method: "POST", headers: this.basic(), body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: link.refreshToken }) }));
+        link = { ...link, accessToken: tokens.access_token, refreshToken: tokens.refresh_token, expiresAt: this.now() + tokens.expires_in * 1000 };
+        await tx.garminConnection.update({ where: { userId }, data: { encryptedLink: this.cipher.seal(link, `connection:${userId}`) } });
+      }
+      return { providerHash: row.providerHash, generation: row.generation };
+    }, { timeout: 25_000 });
+    // A failed permission lookup must not roll back a rotated refresh token.
+    const response = await this.exportRequest(userId, scope, "/partner-gateway/rest/user/permissions", { method: "GET" });
+    const permissions = z.object({ permissions: z.array(z.string()) }).parse(response).permissions;
+    if (!permissions.includes(permission)) throw new Error("garmin_export_permission_required");
+    return scope;
+  }
+  async exportRequest(userId: string, scope: { providerHash: string; generation: string }, path: string, init: RequestInit) {
+    return this.db.$transaction(async tx => {
+      await lockPlanningUser(tx, userId);
+      const row = await tx.garminConnection.findUnique({ where: { userId } });
+      if (!row?.active || !row.encryptedLink || row.providerHash !== scope.providerHash || row.generation !== scope.generation) throw new GarminExportGuardFailure("garmin_export_connection_changed");
+      const link = this.cipher.open<Link>(row.encryptedLink, `connection:${userId}`);
+      return this.json(`https://apis.garmin.com${path}`, { ...init, headers: { Authorization: `Bearer ${link.accessToken}`, "Content-Type": "application/json" } });
+    }, { timeout: 25_000 });
+  }
   private basic() { return { Authorization: `Basic ${Buffer.from(`${this.config.clientId}:${this.config.clientSecret}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded" }; }
   private async json(url: string, init: RequestInit, empty = false): Promise<unknown> {
     const response = await this.request(url, { ...init, redirect: "error", signal: AbortSignal.timeout(15_000) });
     if (!response.ok && !(empty && [404, 410].includes(response.status))) {
-      console.warn("[garmin] provider failed", { operation: init.method ?? "GET", status: response.status }); throw new Error("garmin_provider_failed");
+      console.warn("[garmin] provider failed", { operation: init.method ?? "GET", status: response.status }); throw new GarminProviderFailure(response.status);
     }
     return empty ? null : response.json();
   }

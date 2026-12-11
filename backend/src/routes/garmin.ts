@@ -2,7 +2,8 @@ import { Hono, type Context } from "hono";
 import type { AppEnv } from "../types/hono.js";
 import { getAuthenticatedAppUser } from "../services/currentUser.js";
 import { getPrismaClient } from "../services/prisma.js";
-import { GarminProduction, garminConfig } from "../services/garmin/production.js";
+import { GarminExports, GarminExportError, garminExportInput } from "../services/garmin/export.js";
+import { GarminCipher, GarminProduction, garminConfig } from "../services/garmin/production.js";
 
 export function productionGarmin() {
   const config = garminConfig();
@@ -45,6 +46,23 @@ export function createGarminRouter(
     if (!user) return c.json({ error: "Authentication required." }, 401);
     try { return c.json(await service.disconnect(user.id)); }
     catch { console.warn("[garmin] operation failed", { operation: "disconnect", category: "provider_or_persistence" }); return c.json({ error: "Sync stopped. Garmin revocation needs a retry.", code: "garmin_disconnect_pending" }, 503); }
+  });
+  router.post("/export", async c => {
+    const user = await currentUser(c);
+    if (!user) return c.json({ error: "Authentication required." }, 401);
+    if (process.env.GARMIN_EXPORT_ENABLED !== "true") return c.json({ code: "garmin_export_unavailable", error: "Garmin export is unavailable." }, 503);
+    const input = garminExportInput.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return c.json({ code: "garmin_export_unsupported", error: "This item cannot be exported." }, 400);
+    try {
+      const config = garminConfig();
+      if (!config) throw new GarminExportError("unavailable");
+      return c.json(await new GarminExports(getPrismaClient(), new GarminProduction(getPrismaClient(), config), new GarminCipher(config.key)).send(user.id, input.data));
+    } catch (error) {
+      const category = error instanceof GarminExportError ? error.code : "unavailable";
+      console.warn("[garmin] operation failed", { operation: "export", category });
+      console.info(JSON.stringify({ event: "garmin_export_result", schema_version: 1, kind: input.data.kind, result: category }));
+      return c.json({ code: `garmin_export_${category}`, error: "Garmin export could not be confirmed." }, category === "unavailable" ? 503 : 409);
+    }
   });
   return router;
 }
