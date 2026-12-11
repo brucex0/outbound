@@ -10,7 +10,7 @@ struct PlainstrideWatchApp: App {
         let arguments = ProcessInfo.processInfo.arguments
         if let index = arguments.firstIndex(of: "-WatchSettingsFixture"), arguments.indices.contains(index + 1) {
             let scenario = arguments[index + 1]
-            UserDefaults.standard.set(scenario == "time", forKey: "watch.goalIsTime")
+            UserDefaults.standard.set(scenario == "time" || scenario == "time-zero", forKey: "watch.goalIsTime")
             UserDefaults.standard.set(scenario == "miles", forKey: "watch.miles")
             UserDefaults.standard.set(scenario == "time" ? 1800 : (scenario == "distance" ? 5000 : (scenario == "miles" ? 1609.344 : 0)), forKey: "watch.goalValue")
         }

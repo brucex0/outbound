@@ -443,22 +443,10 @@
     },
     "watch.goal.open": {
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open goal"
-          }
-        },
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Sin objetivo"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自由训练"
           }
         }
       }

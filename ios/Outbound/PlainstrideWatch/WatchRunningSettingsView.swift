@@ -37,14 +37,16 @@ struct WatchRunningSettingsView: View {
                 Toggle(String(localized: "watch.goal.time", defaultValue: "Time goal", table: "Running"), isOn: $goalIsTime)
                     .onChange(of: goalIsTime) { _, _ in goalValue = 0 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(goalValueText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityHidden(true)
+                    if !goalIsTime || goalValue != 0 {
+                        Text(goalValueText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityHidden(true)
+                    }
                     Stepper(value: $goalValue, in: 0...maxGoal, step: goalStep) {
                         EmptyView()
                     }
                     .accessibilityLabel(String(localized: "watch.goal", defaultValue: "Goal", table: "Running"))
-                    .accessibilityValue(goalAccessibilityValue)
+                    .accessibilityValue(goalValueText)
                 }
             }
             #if DEBUG && targetEnvironment(simulator)
@@ -73,9 +75,6 @@ struct WatchRunningSettingsView: View {
         return goalIsTime
             ? String(format: String(localized: "watch.goal.minutes", defaultValue: "%d min", table: "Running"), Int(goalValue / 60))
             : String(format: String(localized: "watch.goal.distance", defaultValue: "%.1f %@", table: "Running"), goalValue / (miles ? 1609.344 : 1000), miles ? String(localized: "watch.mi", defaultValue: "mi") : String(localized: "watch.km", defaultValue: "km"))
-    }
-    private var goalAccessibilityValue: String {
-        goalValue == 0 ? String(localized: "watch.goal.open", defaultValue: "Open goal", table: "Running") : goalValueText
     }
     private var goalStep: Double { goalIsTime ? 300 : (miles ? 1609.344 : 1000) }
     private var maxGoal: Double { goalIsTime ? 86400 : 200000 }

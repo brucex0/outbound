@@ -92,7 +92,7 @@ struct WatchWorkoutView: View {
     }
 
     private func goalLabel(_ preset: WatchWorkoutPreset) -> String {
-        if preset.goalValue <= 0 { return String(localized: "watch.goal.open", defaultValue: "Open goal", table: "Running") }
+        if preset.goalValue <= 0 { return String(localized: "watch.goal.none", defaultValue: "None", table: "Running") }
         if preset.goalIsTime {
             return String(format: String(localized: "watch.goal.minutes", defaultValue: "%d min", table: "Running"), Int(preset.goalValue / 60))
         }
