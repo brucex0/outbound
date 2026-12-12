@@ -131,6 +131,7 @@ struct SocialHomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    ConnectionsButton()
                     GlobalConditionsButton()
 
                     StableActionMenu(
@@ -1522,6 +1523,7 @@ private struct SocialActivityDiscoveryView: View {
                 }
             }
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "social.upcoming", defaultValue: "Upcoming"))
         .refreshable { await socialStore.refresh() }
     }
@@ -1630,6 +1632,7 @@ private struct SocialGroupsView: View {
             .padding(.horizontal, OutboundSpacing.screen)
             .padding(.vertical, 12)
         }
+        .connectionsToolbar(isEnabled: !embedded)
         .navigationTitle(embedded ? "" : String(localized: "Groups"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await refresh() }
@@ -2132,6 +2135,7 @@ struct ActivityEventDetailView: View {
                 }
             }
         }
+        .connectionsToolbar()
         .navigationTitle(displayedEvent.title)
         .overlay(alignment: .top) {
             if let cancellationToast {
@@ -2297,6 +2301,7 @@ struct ActivityEventDetailView: View {
                         .accessibilityLabel(isGoing ? "\(connection.person.displayName), going" : isInvited ? "\(connection.person.displayName), already invited" : "Select \(connection.person.displayName)")
                     }
                 }
+                .connectionsToolbar()
                 .navigationTitle("Invite friends")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -2575,6 +2580,7 @@ private struct PastActivityEventsView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle("Past activities")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -2717,6 +2723,7 @@ struct SocialNotificationsView: View {
                 }
             }
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "app.notifications.destination", defaultValue: "Notification Center"))
         .toolbar {
             if showsDismissButton {
@@ -3036,6 +3043,7 @@ private struct SocialNotificationActivityView: View {
             }
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle(notification.type == "comment" ? "Comment" : "Cheer")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -3083,6 +3091,7 @@ private struct SocialRunInvitationActionView: View {
                 }
             }
         }
+        .connectionsToolbar()
         .navigationTitle("Run invitation")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -3103,6 +3112,7 @@ private struct SocialNotificationDetailView: View {
             Label(localizedGroupNotificationMessage(notification), systemImage: "bell")
             LabeledContent("Received", value: notification.createdAt.formatted(date: .abbreviated, time: .shortened))
         }
+        .connectionsToolbar()
         .navigationTitle("Notification")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -3195,6 +3205,7 @@ struct SocialCommentsView: View {
                 .padding()
                 .background(.bar)
             }
+            .connectionsToolbar()
             .navigationTitle("\(String(localized: "Comments")) (\(comments.count))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3293,6 +3304,7 @@ struct SocialConnectionsView: View {
             if !active { isSearchFocused = false }
         }
         .onDisappear { isSearchFocused = false }
+        .connectionsToolbar(isEnabled: !embedded)
         .navigationTitle(embedded ? "" : startsAdding
             ? String(localized: "social.create.person", defaultValue: "Add connection")
             : String(localized: "Connections"))
@@ -3845,6 +3857,7 @@ private struct SocialPeopleSearchResultsView: View {
                 }
             }
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "Search people"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: query) {
@@ -4160,6 +4173,7 @@ struct SocialPersonProfileView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle("Profile")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
@@ -4695,6 +4709,7 @@ struct SocialCheersListView: View {
                     .listStyle(.plain)
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "activity.social.cheer_count", defaultValue: "Cheers"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

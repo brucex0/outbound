@@ -46,6 +46,7 @@ extension APIClient: GarminConnectionAPI {
 /// Owns account-scoped connection state. Provider credentials never reach the phone.
 @MainActor
 final class GarminConnectionStore: ObservableObject {
+    static let shared = GarminConnectionStore()
     @Published private(set) var status: GarminConnectionStatus?
     @Published private(set) var isBusy = false
     @Published private(set) var awaitingAuthorization = false
@@ -53,19 +54,32 @@ final class GarminConnectionStore: ObservableObject {
     private let api: GarminConnectionAPI
     private var accountID: String?
     private var generation = 0
+    private var lastRefreshedAt: Date?
     private var accountContext = ActivityAccountBoundary.current
 
     init(api: GarminConnectionAPI = APIClient.shared) { self.api = api }
 
     func activate(accountID: String?) async {
+        guard self.accountID != accountID || accountContext != ActivityAccountBoundary.current else { return }
         generation += 1
         self.accountID = accountID
         accountContext = ActivityAccountBoundary.current
+        lastRefreshedAt = nil
         status = nil
         isBusy = false
         hasError = false
         awaitingAuthorization = false
         await refresh()
+    }
+
+    func status(accountID: String?) -> GarminConnectionStatus? {
+        guard self.accountID == accountID, accountContext == ActivityAccountBoundary.current else { return nil }
+        return status
+    }
+
+    func ensureFresh() async -> Bool {
+        guard lastRefreshedAt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true else { return false }
+        return await refresh()
     }
 
     @discardableResult
@@ -80,6 +94,7 @@ final class GarminConnectionStore: ObservableObject {
             guard revision == generation, accountContext == ActivityAccountBoundary.current else { return false }
             let changed = updated.connected && (status?.connected != true || updated.lastImportedAt != status?.lastImportedAt)
             status = updated
+            lastRefreshedAt = Date()
             hasError = false
             awaitingAuthorization = false
             return changed
@@ -135,6 +150,7 @@ final class GarminConnectionStore: ObservableObject {
             try Task.checkCancellation()
             guard revision == generation, accountContext == ActivityAccountBoundary.current else { return false }
             status = updated
+            lastRefreshedAt = Date()
             hasError = false
             return true
         } catch is CancellationError { return false }

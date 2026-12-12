@@ -199,6 +199,7 @@ struct TodayChangeSheet: View {
                 }
             }
             .background(OutboundPalette.background)
+            .connectionsToolbar()
             .navigationTitle(String(localized: "today.change.sheet_title", defaultValue: "Change workout"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -247,6 +248,7 @@ struct TodayChangeSheet: View {
                         }.padding(OutboundSpacing.screen)
                     }
                     .background(OutboundPalette.background)
+                    .connectionsToolbar()
                     .navigationTitle(String(localized: "today.edit.reason", defaultValue: "Reason (optional)"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {

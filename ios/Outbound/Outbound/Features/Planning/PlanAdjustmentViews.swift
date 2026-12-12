@@ -145,6 +145,7 @@ struct PlanAdjustmentSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(OutboundPalette.background)
+            .connectionsToolbar()
             .navigationTitle(planAdjustText(preview != nil ? "review_title" : action ?? "title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

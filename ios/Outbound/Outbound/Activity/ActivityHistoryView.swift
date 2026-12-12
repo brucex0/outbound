@@ -32,6 +32,7 @@ struct ActivityHistoryView: View {
                 list
             }
         }
+        .connectionsToolbar()
         .navigationTitle("My Activities")
         .toolbar {
             if !activityStore.activities.isEmpty {

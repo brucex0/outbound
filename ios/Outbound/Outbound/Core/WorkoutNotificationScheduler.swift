@@ -577,6 +577,7 @@ struct WorkoutReminderSettingsView: View {
             }
 #endif
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "workout.reminders.title", defaultValue: "Workout reminders"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

@@ -123,6 +123,7 @@ struct TrainingPlanPickerView: View {
             }
             .padding()
         }
+        .connectionsToolbar()
         .navigationTitle("More Plans")
         .toolbar {
             if showsDismissButton {
@@ -163,6 +164,7 @@ struct TrainingPlanRecommendationDetailView: View {
             }
             .padding()
         }
+        .connectionsToolbar()
         .navigationTitle("Plan Details")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -421,6 +423,7 @@ struct ActiveTrainingPlanDetailView: View {
             }
             .padding()
         }
+        .connectionsToolbar()
         .navigationTitle("Plan Details")
         .sheet(isPresented: $showsPlanAdjustment) {
             PlanAdjustmentSheet(plan: activePlan) { adjustmentSaved = true }
@@ -1076,6 +1079,7 @@ private struct ScheduledPlanWorkoutDetailContent: View, Equatable {
             .padding(20)
         }
         .background(Color(.systemGroupedBackground))
+        .connectionsToolbar()
         .navigationTitle(String(localized: "plan.details.workout_detail", defaultValue: "Workout"))
         .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .bottom) {
@@ -1327,6 +1331,7 @@ struct ActiveTrainingPlanPendingDetailView: View {
             }
             .padding()
         }
+        .connectionsToolbar()
         .navigationTitle("Plan Details")
         .toolbar {
             if showsDismissButton {
@@ -1375,6 +1380,7 @@ struct ActiveTrainingPlanEmptyDetailView: View {
         } description: {
             Text(String(localized: "settings.no.active.plan.body"))
         }
+        .connectionsToolbar()
         .navigationTitle("Plan Details")
         .toolbar {
             if showsDismissButton {
@@ -1408,6 +1414,7 @@ struct ActiveTrainingPlanSyncingDetailView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
+        .connectionsToolbar()
         .navigationTitle("Plan Details")
         .toolbar {
             if showsDismissButton {

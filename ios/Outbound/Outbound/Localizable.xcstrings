@@ -1,6 +1,15 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "connections.unavailable": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Unavailable"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "不可用"}}}},
+    "connections.add": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Add connection"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "添加连接"}}}},
+    "connections.future_workouts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Applies to future workouts started on iPhone. Your current workout stays unchanged."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "适用于今后从 iPhone 开始的运动，不会更改当前运动。"}}}},
+    "connections.garmin.role": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Linked account · Activity sync"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已关联账号 · 运动同步"}}}},
+    "connections.title": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Connections"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "连接"}}}},
+    "connections.use_for_workouts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use for workouts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "用于运动"}}}},
+    "connections.watch.ready": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Set up"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已设置"}}}},
+    "connections.watch.role": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Workout companion"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "运动伴侣"}}}},
+    "connections.watch.setup": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Pair your Apple Watch with this iPhone and install Plainstride on the watch."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "将 Apple Watch 与这台 iPhone 配对，并在手表上安装 Plainstride。"}}}},
     "health.import.skip.footer": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Skipped workouts won't appear for import again on this device."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "在此设备上，跳过的训练将不再出现在待导入列表中。"}}}},
     "health.import.new_workouts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "New workouts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "新训练"}}}},
     "health.import.duplicates": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "POSSIBLE DUPLICATES"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "可能重复的训练"}}}},

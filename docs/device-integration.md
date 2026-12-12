@@ -4,6 +4,17 @@ Open this when deciding how Outbound should ingest health, wearable, or third-pa
 
 For the Apple Workout coexistence and standalone Watch running implementation, see `docs/apple-watch-running-parity.md`.
 
+## iOS Connections header
+
+- Signed-in app navigation bars share a Connections action; Today, live workout, workout review, map-first route finder and stretch use their existing custom header controls. Authentication, system pickers and surfaces with no header do not gain a navigation bar. Connection management itself exposes Add connection and Done rather than recursively presenting its own header action.
+- No connection shows a watch outline with a plus badge and opens Add connection. One connection opens its details. Multiple connections use a native menu, with the last focused provider and a chevron. Choosing a row opens details and keeps every connection; the focus is stored per account and has no recording effect.
+- Apple Watch appears when WatchConnectivity reports a paired watch after successful session activation. Installation determines setup guidance. An idle sleeping extension is not labeled disconnected from `isReachable`; the dedicated status adapter does not replace HealthKit workout mirroring. Pair/install state refreshes on activation and Watch state changes. A deduplicated observation of an actual mirrored-workout disconnect marks the retained Watch entry Unavailable; idle availability is not treated as failure.
+- Garmin Connect is an account link for activity sync, not a live sensor. The app and Garmin settings share one account-scoped `GarminConnectionStore`; account changes clear status, old responses are rejected, and foreground status checks reuse successful results for 60 seconds while preserving content on failure.
+- Only the explicit Apple Watch **Use for workouts** preference changes future phone-started workout launches. Opening or focusing a provider never changes a current recording or selects a recorder. Existing Today Watch options use the same `watch.startWatchApp` preference.
+- Apple Health remains available through Settings. Reviewed HealthKit consent does not prove read authorization, so it is not represented as a connected account in this header. No new provider, BLE sensor or cloud live-data promise is introduced.
+- Analytics reuse `feature_exposed` with `feature=connections_toolbar` and bounded result values (`menu_opened`, `add_opened`, `watch_opened`, `garmin_opened`). The explicit workout preference reuses `activity_configuration_changed` / `watch_app`; no account or device identifiers are sent.
+- Bounded DEBUG Simulator fixture: `-OutboundDebugConnections -OutboundDebugConnectionsCount 0|1|2`, with Firebase/authentication disabled. `ConnectionsToolbarUITests` covers entry states, native provider focus, existing pushed-page actions and large-text/keyboard coexistence. Synthetic rows do not verify physical pairing, HealthKit transport or real Garmin OAuth.
+
 ## Snapshot
 
 Outbound can support external fitness data through three integration paths:

@@ -179,6 +179,7 @@ struct RaceGoalEditor: View {
                 Text(raceText("mobility_detail")).font(.caption).foregroundStyle(.secondary)
             }
         }
+        .connectionsToolbar()
         .navigationTitle(raceText("edit"))
         .disabled(saving)
         .toolbar {

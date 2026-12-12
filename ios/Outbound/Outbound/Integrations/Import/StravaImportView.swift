@@ -28,6 +28,7 @@ struct StravaImportView: View {
                 case .result: resultView
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "strava.import.title", defaultValue: "Import from Strava"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -174,6 +174,7 @@ private struct LoopPlannerScreen: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .connectionsToolbar(isEnabled: !embedded && !session.mapFirstEnabled)
                 .navigationTitle(embedded ? String(localized: "record.setup.route", defaultValue: "Route") : String(localized: "route.planner.title", defaultValue: "Find a route"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -378,12 +379,14 @@ private struct LoopPlannerScreen: View {
                 mapFirstCloseButton.fixedSize()
                 mapFirstTitleLabel.fixedSize()
                 Spacer(minLength: 0)
+                ConnectionsButton().outboundMapIconSurface()
                 distanceButton.fixedSize(); optionsButton
             }
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                 HStack(spacing: OutboundSpacing.compact) {
                     mapFirstCloseButton.fixedSize()
                     mapFirstTitleLabel.frame(maxWidth: .infinity, alignment: .leading)
+                    ConnectionsButton().outboundMapIconSurface()
                 }
                 HStack(spacing: OutboundSpacing.compact) { Spacer(minLength: 0); distanceButton; optionsButton }
             }
@@ -788,6 +791,7 @@ private struct LoopPlannerScreen: View {
         default:
             NavigationStack {
                 ScrollView { editor(sheet).padding(OutboundSpacing.screen) }
+                    .connectionsToolbar()
                     .navigationTitle(editorTitle(sheet))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {

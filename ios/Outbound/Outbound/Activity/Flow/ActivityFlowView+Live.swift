@@ -149,13 +149,16 @@ extension ActivityFlowView {
     }
 
     var embeddedActivityAssistantButton: some View {
-        AssistantLauncherButton(
+        HStack(spacing: OutboundSpacing.compact) {
+            ConnectionsButton().outboundMapIconSurface()
+            AssistantLauncherButton(
             accentColor: model.dependencies.guideCatalog.selectedTheme.accentColor,
             analyticsDestination: "live_activity",
             analyticsEntrySource: "live_activity",
             isPresenceActive: false
         ) {
             model.isAssistantPresented = true
+            }
         }
         .padding(.top, 18)
         .padding(.trailing, 16)

@@ -121,6 +121,7 @@ struct ManualWorkoutEntryView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .connectionsToolbar()
             .navigationTitle("Add Workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

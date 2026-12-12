@@ -148,6 +148,7 @@ private struct GroupInvitationPreviewView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle(group.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -487,6 +488,7 @@ struct GroupCreateView: View {
                     .padding(.vertical, 10)
                     .background(.bar)
                 }
+                .connectionsToolbar()
                 .navigationTitle(String(localized: "group.create.navigation", defaultValue: "Create your Group"))
                 .navigationBarTitleDisplayMode(.inline)
             }
@@ -520,6 +522,7 @@ struct GroupCreateView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle(String(localized: "group.create.navigation", defaultValue: "Create Group"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -718,6 +721,7 @@ private struct GroupCreatedView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showsFocus) { NavigationStack { GroupFocusEditor(group: current) } }
@@ -778,6 +782,7 @@ struct GroupDetailView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1101,6 +1106,7 @@ struct GroupDetailView: View {
             }
             .listStyle(.plain)
             .background(OutboundPalette.background)
+            .connectionsToolbar()
             .navigationTitle(String(localized: "group.members.manage", defaultValue: "Members"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1389,6 +1395,7 @@ struct GroupDetailView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle(String(localized: "group.moment.details", defaultValue: "Moment details"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -1578,6 +1585,7 @@ struct GroupFocusEditor: View {
                 }
             }
         }
+        .connectionsToolbar()
         .navigationTitle(group.role == "owner"
             ? String(localized: "group.weekly_theme", defaultValue: "Weekly Theme")
             : String(localized: "group.commitment.mine", defaultValue: "My commitment"))
@@ -1735,6 +1743,7 @@ private struct CommunityNoticeComposer: View {
     var bodyView: some View {
         NavigationStack {
             form
+                .connectionsToolbar()
                 .navigationTitle(String(localized: "group.notice.publish", defaultValue: "Post an update"))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() } }
@@ -1854,6 +1863,7 @@ struct GroupManagementView: View {
                 }
             }
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "group.management", defaultValue: "Group settings"))
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -2000,6 +2010,7 @@ private struct GroupInviteView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "group.invite.more", defaultValue: "Invite connections"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

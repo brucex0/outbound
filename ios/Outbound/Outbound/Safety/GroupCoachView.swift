@@ -59,6 +59,7 @@ struct GroupCoachView: View {
                 Text(title).font(.headline).padding(OutboundSpacing.standard)
                     .background(.regularMaterial, in: Capsule()).padding()
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "coach.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "coach.close")) { dismiss() } } }

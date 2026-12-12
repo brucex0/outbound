@@ -28,6 +28,7 @@ struct CalorieWeightInputView: View {
                     ))
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "activity.calories.add_weight", defaultValue: "Add Weight"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

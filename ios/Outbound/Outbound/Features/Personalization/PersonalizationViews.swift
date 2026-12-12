@@ -66,6 +66,7 @@ struct ReadinessCheckInView: View {
                 .padding(OutboundSpacing.screen)
             }
             .background(OutboundPalette.background)
+            .connectionsToolbar()
             .navigationTitle(String(localized: "personalization.readiness.navigation_title", defaultValue: "Before you run"))
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -146,6 +147,7 @@ struct CompanionMemoryView: View {
                 Section { Text(errorMessage).font(.footnote).foregroundStyle(.secondary) }
             }
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "personalization.memory.title", defaultValue: "What Plainstride knows"))
         .task { await refresh() }
         .refreshable { await refresh() }
@@ -163,6 +165,7 @@ struct CompanionMemoryView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .connectionsToolbar()
                 .navigationTitle(String(localized: "personalization.memory.correct.title", defaultValue: "Correct memory"))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(String(localized: "common.cancel", defaultValue: "Cancel")) { editingMemory = nil } }

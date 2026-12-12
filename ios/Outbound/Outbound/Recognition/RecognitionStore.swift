@@ -842,6 +842,7 @@ struct RecognitionHistoryView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle(String(localized: "recognition.title", defaultValue: "Milestones"))
         .navigationBarTitleDisplayMode(.inline)
         .task {

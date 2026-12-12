@@ -121,6 +121,7 @@ struct GuideSelectionView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "live_guidance.title", defaultValue: "Live Guidance"))
         .task { await guideCatalog.refreshServerCatalog() }
         .overlay(alignment: .bottom) {

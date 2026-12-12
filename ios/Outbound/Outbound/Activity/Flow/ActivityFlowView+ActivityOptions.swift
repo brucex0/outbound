@@ -38,6 +38,7 @@ private struct ActivityOptionsPresentation: View {
     var body: some View {
         NavigationStack(path: $path) {
             ActivityOptionsContent(model: model, contentHeight: $contentHeight, chromeHeight: $chromeHeight)
+                .connectionsToolbar()
                 .navigationTitle(String(localized: "record.setup.activity_options", defaultValue: "Activity options"))
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(ActivityOptionsDone(isSubmitting: dismissalBlocked, onDone: onDone))
@@ -52,6 +53,7 @@ private struct ActivityOptionsPresentation: View {
                                 LiveGroupLobbyView(store: model.dependencies.liveGroupStore, intent: nil, isSubmittingInvite: $isSubmitting, joinOnly: true)
                                     .padding(OutboundSpacing.screen)
                             }
+                                .connectionsToolbar()
                                 .navigationTitle(String(localized: "record.group.join.title", defaultValue: "Join group run"))
                                 .onAppear { model.trackFeatureExposure("group_run") }
                         }
@@ -247,6 +249,7 @@ private struct ActivityOptionsWatch: View {
             }
             .padding(OutboundSpacing.screen)
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "record.setup.apple_watch", defaultValue: "Apple Watch"))
     }
 }
@@ -270,6 +273,7 @@ private struct ActivityOptionsShoes: View {
             }
             .padding(OutboundSpacing.screen)
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "record.setup.shoes", defaultValue: "Shoes"))
     }
 }
@@ -290,6 +294,7 @@ private struct ActivityOptionsChallenge: View {
             }
             .padding(OutboundSpacing.screen)
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "record.setup.live_challenge", defaultValue: "Live challenge"))
     }
 }

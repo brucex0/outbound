@@ -365,6 +365,7 @@ private struct EquipmentPhotoFlow: View {
                             }
                         }.frame(maxWidth: .infinity).padding(OutboundSpacing.screen)
                     }
+                    .connectionsToolbar()
                     .navigationTitle(String(localized: "indoor.scan.action", defaultValue: "Scan equipment screen"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -480,6 +481,7 @@ private struct EquipmentCameraView: View {
             }
             .padding(OutboundSpacing.screen)
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "indoor.scan.camera", defaultValue: "Take photo"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

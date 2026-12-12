@@ -50,6 +50,7 @@ struct RewardsCenterView: View {
                     Text(text("rewards.redeem_detail"))
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(text("rewards.title"))
             .task {
                 await analyticsManager?.track(.init(.rewardsCenterOpened))
@@ -202,6 +203,7 @@ struct InvitationCodeView: View {
             .padding(OutboundSpacing.screen)
         }
         .background(OutboundPalette.background)
+        .connectionsToolbar()
         .navigationTitle(text("rewards.my_invitation_code"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -320,6 +322,7 @@ private struct RewardRedemptionView: View {
                     Text(text("rewards.redeem_detail"))
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(text("rewards.redeem"))
             .task { await refresh() }
             .overlay(alignment: .bottom) {

@@ -105,12 +105,17 @@ struct OutboundApp: App {
                 .tint(guideCatalogStore.selectedTheme.accentColor)
                 .environment(\.outboundTheme, guideCatalogStore.selectedTheme)
                 .environment(\.analyticsManager, analyticsManager)
+                .environment(\.connectionsToolbarEnabled, authStore.user != nil)
+                .environmentObject(authStore)
+                .environmentObject(activityStore)
                 .environmentObject(appearancePreferences)
                 .environmentObject(tooltipCoordinator)
                 .preferredColorScheme(effectiveColorScheme)
                 .task(id: authStore.user?.id) {
                     await analyticsManager.setUserId(userId: authStore.user?.id)
                     subscriptionStore.activate(userID: authStore.user?.id)
+                    ConnectionsStore.shared.activate(accountID: authStore.user?.id)
+                    await GarminConnectionStore.shared.activate(accountID: authStore.user?.id)
                 }
                 .onChange(of: invitationAccountKey, initial: true) { _, account in
                     liveGroupStore.activateAccount(account)
@@ -185,7 +190,11 @@ struct OutboundApp: App {
     @ViewBuilder
     private var rootView: some View {
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminExport") {
+        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugConnections") {
+            DebugConnectionsHarness()
+                .environmentObject(authStore)
+                .environmentObject(activityStore)
+        } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminExport") {
             DebugGarminExportHarness()
         } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminAttribution") {
             DebugGarminAttributionHarness()
@@ -324,6 +333,7 @@ struct OutboundApp: App {
 
     private var mainRoot: some View {
         mainContent
+            .environment(\.connectionsToolbarEnabled, true)
             .environmentObject(authStore)
             .environmentObject(guideStore)
             .environmentObject(guideCatalogStore)
@@ -444,6 +454,10 @@ struct OutboundApp: App {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 HomeWorkoutWidgetStore.refreshTimeline()
+                ConnectionsStore.shared.refreshWatch()
+                Task {
+                    if await GarminConnectionStore.shared.ensureFresh() { await activityStore.refreshImportedActivities() }
+                }
                 Task {
                     await userPreferencesSyncStore.refresh()
                     activitySyncCoordinator.requestSync()
@@ -837,6 +851,7 @@ private struct InvitationReviewView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(OutboundSpacing.screen)
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "qr.invitation.review.title", table: "GroupActivity"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

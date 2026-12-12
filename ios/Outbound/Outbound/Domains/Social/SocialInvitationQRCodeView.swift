@@ -61,6 +61,7 @@ struct SocialInvitationQRCodeView: View {
             .frame(maxWidth: .infinity)
             .padding(OutboundSpacing.standard)
         }
+        .connectionsToolbar()
         .navigationTitle(String(localized: "Show QR code", table: "SocialInvitationQR"))
         .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .top) {

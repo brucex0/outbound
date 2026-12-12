@@ -266,8 +266,8 @@ struct TodayConditionsLayout: Layout {
 
     private func metrics(subviews: Subviews) -> (weather: CGSize, bellX: CGFloat) {
         let bellX = max(0, railLeading - gap - target)
-        let capacity = max(0, bellX - gap - inset)
-        let weather = subviews[0].sizeThatFits(ProposedViewSize(width: capacity, height: nil))
+        let capacity = max(0, bellX - gap - inset - target - gap)
+        let weather = subviews[1].sizeThatFits(ProposedViewSize(width: capacity, height: nil))
         return (weather, bellX)
     }
 
@@ -278,9 +278,11 @@ struct TodayConditionsLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let m = metrics(subviews: subviews)
-        subviews[0].place(at: CGPoint(x: bounds.minX + m.bellX - gap, y: bounds.midY),
+        subviews[0].place(at: CGPoint(x: bounds.minX + m.bellX - gap - m.weather.width - gap, y: bounds.midY),
+                          anchor: .trailing, proposal: ProposedViewSize(width: target, height: target))
+        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX - gap, y: bounds.midY),
                           anchor: .trailing, proposal: ProposedViewSize(m.weather))
-        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.midY),
+        subviews[2].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.midY),
                           anchor: .leading, proposal: ProposedViewSize(width: target, height: target))
     }
 }

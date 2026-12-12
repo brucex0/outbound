@@ -89,6 +89,7 @@ struct SimplifiedOnboardingFlow: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "plan_builder.title", defaultValue: "Plan setup"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -1706,6 +1707,7 @@ struct SimplifiedOnboardingFlow: View {
             .datePickerStyle(.graphical)
             .labelsHidden()
             .padding(OutboundSpacing.screen)
+            .connectionsToolbar()
             .navigationTitle(String(localized: "plan_builder.event.date", defaultValue: "Event date"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

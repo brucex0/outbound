@@ -12,7 +12,7 @@ struct GarminSettingsView: View {
 
     @MainActor
     init(store: GarminConnectionStore? = nil) {
-        _connection = StateObject(wrappedValue: store ?? GarminConnectionStore())
+        _connection = StateObject(wrappedValue: store ?? GarminConnectionStore.shared)
     }
 
     var body: some View {
@@ -99,10 +99,17 @@ struct GarminSettingsView: View {
                     }
                     .foregroundStyle(.secondary)
                 }
+                NavigationLink {
+                    ConnectionDestinationView(destination: .add)
+                } label: {
+                    Label(String(localized: "connections.add", defaultValue: "Add connection"), systemImage: "plus")
+                        .outboundTapTarget()
+                }
             }
             .padding()
         }
         .background(Color(.systemGroupedBackground))
+        .connectionsToolbar()
         .navigationTitle(String(localized: "garmin.title", defaultValue: "Garmin Connect"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: authStore.user?.id) {

@@ -141,6 +141,7 @@ struct PostRunSummaryView: View {
             HStack {
                 closeButton
                 Spacer()
+                ConnectionsButton()
                 saveButton
             }
             .padding(.horizontal, 16)

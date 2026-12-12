@@ -228,6 +228,7 @@ struct ActivityDetailView: View {
             }
         }
         .ignoresSafeArea(.container, edges: .bottom)
+        .connectionsToolbar()
         .navigationTitle(currentActivity.title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: groupEventOpenFailureID) {
@@ -1239,6 +1240,7 @@ private struct PublishRouteSheet: View {
                     )
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(
                 String(
                     localized: "activity.route.publish.title",
@@ -2105,6 +2107,7 @@ struct ActivitySharePreview: View {
                 .padding(.vertical, 12)
                 .background(.bar)
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "activity.share.preview", defaultValue: "Share Preview"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2370,6 +2373,7 @@ private struct EditActivityView: View {
                 .padding()
                 .background(.bar)
             }
+            .connectionsToolbar()
             .navigationTitle("Edit Activity")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

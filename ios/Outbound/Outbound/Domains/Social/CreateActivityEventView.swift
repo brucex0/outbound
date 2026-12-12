@@ -94,6 +94,7 @@ struct CreateActivityEventView: View {
                     planStep
                 }
             }
+            .connectionsToolbar()
             .navigationTitle(created == nil ? (editingActivity == nil ? planningTitle : "Edit activity") : String(localized: "Invite friends"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

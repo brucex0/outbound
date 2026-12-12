@@ -52,6 +52,7 @@ struct CheerInvitationPickerView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .connectionsToolbar()
             .navigationTitle("Cheer me on")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isApplying) }

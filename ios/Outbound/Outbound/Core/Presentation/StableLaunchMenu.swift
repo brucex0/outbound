@@ -14,6 +14,7 @@ struct StableLaunchMenuItem: Equatable {
     var children: [StableLaunchMenuItem] = []
     var singleSelection = false
     var subtitle: String? = nil
+    var showsSubtitle = false
 }
 
 /// Keep the same UIKit button/menu alive across the observable Today refreshes.
@@ -153,6 +154,7 @@ struct StableLaunchMenu: UIViewRepresentable {
                     self.onAction(item.id)
                 }
             }
+            if item.showsSubtitle { action.subtitle = item.subtitle }
             return action
         }
     }

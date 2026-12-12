@@ -56,6 +56,7 @@ struct ActivityFeedView: View {
                     .allowsHitTesting(false)
             }
             .background(Color(.systemGroupedBackground))
+            .connectionsToolbar()
             .navigationTitle(String(localized: "social.title", defaultValue: "Social"))
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -937,6 +938,7 @@ private struct CommentThreadSheet: View {
                 .padding(12)
                 .background(.bar)
             }
+            .connectionsToolbar()
             .navigationTitle(String(localized: "social.comments.title", defaultValue: "Comments"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -996,6 +998,7 @@ private struct RelayComposerSheet: View {
                 .buttonStyle(OutboundButtonStyle(.primary))
             }
             .padding(20)
+            .connectionsToolbar()
             .navigationTitle(String(localized: "social.relay.new", defaultValue: "New Relay"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

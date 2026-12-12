@@ -63,6 +63,7 @@ struct RunnerProgressView: View {
             .padding()
         }
         .background(Color(.systemGroupedBackground))
+        .connectionsToolbar()
         .navigationTitle("Progress")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {

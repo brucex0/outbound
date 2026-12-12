@@ -34,6 +34,20 @@ struct GarminConnectionStoreTests {
         #expect(!(await store.refresh()))
     }
 
+    @Test func repeatedActivationPreservesStatusAndCoalescesFreshReads() async {
+        let api = Fixture(status: connected)
+        let store = GarminConnectionStore(api: api)
+        await store.activate(accountID: "synthetic-a")
+        await store.activate(accountID: "synthetic-a")
+        #expect(api.statusReads == 1)
+        #expect(store.status(accountID: "synthetic-a") == connected)
+        #expect(store.status(accountID: "synthetic-b") == nil)
+        #expect(!(await store.ensureFresh()))
+        #expect(api.statusReads == 1)
+        await store.activate(accountID: nil)
+        #expect(store.status == nil)
+    }
+
     @Test func canceledConsentRetainsDisconnectedStateAndAllowsRetry() async {
         let api = Fixture(status: disconnected)
         let store = GarminConnectionStore(api: api)
