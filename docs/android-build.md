@@ -69,6 +69,12 @@ To develop against a backend running on the Android emulator host, override the 
 
 Network diagnostics log request methods and paths, response status/request IDs, timing, and exception types under `PlainstrideNetwork`. Authentication stages use `PlainstrideAuth`, `PlainstrideGoogleAuth`, and `PlainstrideAuthRepo`. Tokens, transfer codes, account IDs, email addresses, request bodies, headers, and query values are never logged.
 
+## Wear Pairing Identity
+
+- Phone and Wear must use the same application ID and on-device signing certificate for Data Layer delivery: `com.plainstride.outbound.debug` for Debug, `com.plainstride.outbound` for Release. Both Debug modules use the standard Android debug keystore. Play-distributed phone/Wear artifacts must use the same Play app-signing certificate; a common upload key alone is insufficient.
+- The unreleased Wear package changed from `com.plainstride.outbound.wear` to the matching phone ID. Install the new Wear APK as a fresh package on a test watch; do not uninstall or clear any existing user installation/data automatically. Namespace and Wear activity class remain `com.plainstride.outbound.wear`.
+- Build both with `./gradlew :app:assembleDebug :wear:assembleDebug`. Install the phone APK only on the phone and the Wear APK only on the watch. Check both certificates with SDK `apksigner verify --print-certs`.
+
 ## Development Phone Install
 
 For affected Android changes, install a suitable verified build on Bruce’s connected Android phone during the work, alongside remaining QA/review and independently of iOS. Keep fixture UI tests on an isolated emulator. Use the physical phone’s serial to target the install.

@@ -41,6 +41,7 @@ enum class ActivityExportFormat(val extension: String, val mimeType: String) {
 data class ActivityExport(val uri: android.net.Uri, val mimeType: String, val fileName: String)
 
 data class ActivityUiState(
+    val watchRecoveries: List<SavedActivity> = emptyList(),
     val detailLoading: Boolean = false, val detailFailed: Boolean = false,
     val accountId: String? = null,
     val page: ActivityPage = ActivityPage(emptyList(), 0, PAGE_SIZE, false),
@@ -55,6 +56,7 @@ data class ActivityUiState(
 @HiltViewModel
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ActivityViewModel @Inject constructor(
+    private val wearRecoveries: com.plainstride.outbound.core.data.WearRecoveryRepository,
     private val database: com.plainstride.outbound.core.database.PlainstrideDatabase,
     private val groups: com.plainstride.outbound.core.data.GroupActivityRepository,
     private val repository: ActivityRepository,
@@ -72,6 +74,11 @@ class ActivityViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            account.filterNotNull().flatMapLatest { wearRecoveries.observe(it) }.collect { pending ->
+                mutableState.value = mutableState.value.copy(watchRecoveries = pending)
+            }
+        }
+        viewModelScope.launch {
             account.filterNotNull().combine(limit) { id, pageLimit -> id to pageLimit }
                 .flatMapLatest { (id, pageLimit) -> repository.observePage(id, limit = pageLimit) }
                 .collect { page ->
@@ -83,8 +90,24 @@ class ActivityViewModel @Inject constructor(
     fun start(accountId: String, trackHistory: Boolean = true) {
         if (account.value == accountId) return
         account.value = accountId
-        mutableState.value = mutableState.value.copy(accountId = accountId, loading = true)
+        mutableState.value = mutableState.value.copy(accountId = accountId, loading = true, watchRecoveries = emptyList())
         if (trackHistory) analytics.record(AnalyticsEvent("activity_history_opened", mapOf(AnalyticsProperty.Source to "me")))
+    }
+
+    fun resolveWatchRecovery(sessionId: String, importAnyway: Boolean) {
+        val id = account.value ?: return
+        if (mutableState.value.mutating) return
+        mutableState.value = mutableState.value.copy(mutating = true)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                wearRecoveries.resolve(id, sessionId, importAnyway)
+                analytics.record(AnalyticsEvent("wear_recovery_review_resolved", mapOf(AnalyticsProperty.SelectionType to if (importAnyway) "import_anyway" else "skip")))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                Log.e("PlainstrideActivity", "wear_review failed type=${error.javaClass.simpleName}")
+                messages.emit(ActivityMessage.FAILED)
+            } finally { mutableState.value = mutableState.value.copy(mutating = false) }
+        }
     }
 
     fun loadMore() {

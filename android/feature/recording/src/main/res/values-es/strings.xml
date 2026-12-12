@@ -117,4 +117,7 @@
     <string name="plan_completion_sync_first">Tu actividad está guardada. Espera a que termine de sincronizarse e inténtalo de nuevo.</string>
     <string name="plan_completion_failed">No se pudo actualizar. Conéctate e inténtalo de nuevo.</string>
     <string name="plan_completion_workout_duration">Duración prevista: %s</string>
+    <string name="recording_watch_control_failed">No se pudo conectar con tu reloj. Vuelve a intentarlo cuando esté conectado.</string>
+    <string name="recording_watch_saved">Actividad del reloj guardada</string>
+    <string name="recording_watch_review">Revisa la actividad de tu reloj en Actividades</string>
 </resources>

@@ -84,6 +84,33 @@ class RecordingCoordinator internal constructor(
     private var elevation = ElevationGainAccumulator()
     private var lastJournalUtcMillis = 0L
 
+    /** A Watch owner supplies observations; the phone never opens another location recorder. */
+    suspend fun mirrorWatch(state: com.plainstride.outbound.core.model.activity.SessionStateEnvelope, accountId: String) = mutex.withLock {
+        val current = _snapshot.value
+        if (current.status != RecordingStatus.IDLE && (!current.watchOwned || current.sessionId != state.sessionId || current.accountId != accountId)) return@withLock
+        if (state.phase == com.plainstride.outbound.core.model.activity.SessionPhase.FINISHED) {
+            if (current.watchOwned && current.sessionId == state.sessionId) {
+                journal.delete(accountId, state.sessionId)
+                _snapshot.value = RecordingSnapshot(recordedAtEpochMilliseconds = clock.utcMillis())
+            }
+            return@withLock
+        }
+        if (current.watchOwned && current.revision >= state.revision) return@withLock
+        if (!current.watchOwned) analytics.record(AnalyticsEvent("wear_session_joined", mapOf(AnalyticsProperty.Source to "watch")))
+        _snapshot.value = RecordingSnapshot(sessionId = state.sessionId, accountId = accountId, watchOwned = true,
+            status = if (state.phase == com.plainstride.outbound.core.model.activity.SessionPhase.PAUSED) RecordingStatus.PAUSED else RecordingStatus.ACTIVE,
+            activityKind = when(state.activityType) {
+                com.plainstride.outbound.core.model.activity.ActivityType.walking -> ActivityKind.WALKING
+                com.plainstride.outbound.core.model.activity.ActivityType.hiking -> ActivityKind.HIKING
+                com.plainstride.outbound.core.model.activity.ActivityType.cycling -> ActivityKind.CYCLING
+                com.plainstride.outbound.core.model.activity.ActivityType.swimming -> ActivityKind.SWIMMING
+                else -> ActivityKind.RUNNING
+            }, isIndoor = state.isIndoor, autoPauseEnabled = false, revision = state.revision,
+            startedAtEpochMilliseconds = state.startedAtEpochMs, recordedAtEpochMilliseconds = state.updatedAtEpochMs,
+            elapsedSeconds = state.elapsedSeconds, distanceMeters = state.distanceMeters, recovered = true)
+        persist(force = true)
+    }
+
     suspend fun recover(accountId: String, commandId: String = UUID.randomUUID().toString()) = serialized(commandId) {
         val entity = journal.recoverable(accountId)
         if (entity == null) {
@@ -98,7 +125,7 @@ class RecordingCoordinator internal constructor(
         activeSegmentStartedElapsedNanos = null
         rebuildProcessors(recovered)
         _snapshot.value = recovered.copy(
-            status = if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
+            status = if (recovered.watchOwned) recovered.status else if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
             autoPaused = false,
             autoPauseEnabled = !recovered.isIndoor && AutoPauseDefaults.enabled(recovered.activityKind),
             revision = entity.revision,
@@ -137,7 +164,7 @@ class RecordingCoordinator internal constructor(
                 activeSegmentStartedElapsedNanos = null
                 rebuildProcessors(recovered)
                 _snapshot.value = recovered.copy(
-                    status = if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
+                    status = if (recovered.watchOwned) recovered.status else if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
                     autoPaused = false,
                     autoPauseEnabled = !recovered.isIndoor && AutoPauseDefaults.enabled(recovered.activityKind),
                     revision = existing.revision,

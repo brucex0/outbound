@@ -106,4 +106,9 @@
     <string name="activity_share_close">Close</string>
     <string name="activity_indoor_workout">Indoor workout</string>
     <string name="activity_indoor_approximate_area">Approximate area</string>
+    <string name="activity_watch_review_title">Watch activity needs review</string>
+    <string name="activity_watch_review_message">This may overlap a saved activity. Keep it as a separate activity or skip this import.</string>
+    <string name="activity_watch_review_metrics">%1$d min · %2$s</string>
+    <string name="activity_watch_review_skip">Skip</string>
+    <string name="activity_watch_review_import">Import Anyway</string>
 </resources>

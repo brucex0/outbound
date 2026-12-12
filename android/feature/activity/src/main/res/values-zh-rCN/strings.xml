@@ -106,4 +106,9 @@
     <string name="activity_share_close">关闭</string>
     <string name="activity_indoor_workout">室内训练</string>
     <string name="activity_indoor_approximate_area">大致区域</string>
+    <string name="activity_watch_review_title">手表活动需要确认</string>
+    <string name="activity_watch_review_message">此活动可能与已保存的活动重叠。你可以将它单独导入，也可以跳过。</string>
+    <string name="activity_watch_review_metrics">%1$d 分钟 · %2$s</string>
+    <string name="activity_watch_review_skip">跳过</string>
+    <string name="activity_watch_review_import">仍然导入</string>
 </resources>

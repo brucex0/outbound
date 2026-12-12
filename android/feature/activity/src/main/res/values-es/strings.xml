@@ -104,4 +104,9 @@
     <string name="activity_share_pace">Ritmo</string>
     <string name="activity_share_preview_title">Vista previa</string>
     <string name="activity_share_close">Cerrar</string>
+    <string name="activity_watch_review_title">Actividad del reloj pendiente de revisión</string>
+    <string name="activity_watch_review_message">Esta actividad podría coincidir con una ya guardada. Puedes importarla por separado u omitirla.</string>
+    <string name="activity_watch_review_metrics">%1$d min · %2$s</string>
+    <string name="activity_watch_review_skip">Omitir</string>
+    <string name="activity_watch_review_import">Importar de todos modos</string>
 </resources>

@@ -218,6 +218,7 @@ fun RecentActivitiesRoute(
                     Text(stringResource(R.string.activity_recent_all))
                 }
             }
+            state.watchRecoveries.forEach { recovery -> WatchRecoveryCard(recovery, unitSystem, state.mutating) { importAnyway -> viewModel.resolveWatchRecovery(recovery.id, importAnyway) } }
             state.page.activities.take(3).forEach { activity ->
                 CompactRecentActivityRow(activity, unitSystem, weightKilograms) { onOpenActivity(activity.id) }
             }
@@ -301,7 +302,7 @@ fun ActivityHistoryRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(accountId) { viewModel.start(accountId) }
     LaunchedEffect(viewModel) { viewModel.messages.collect(onMessage) }
-    ActivityHistoryScreen(state, unitSystem, onOpenActivity, viewModel::loadMore, viewModel::createManual, onBack, modifier)
+    ActivityHistoryScreen(state, unitSystem, onOpenActivity, viewModel::loadMore, viewModel::createManual, onBack, modifier, viewModel::resolveWatchRecovery)
 }
 
 @Composable
@@ -357,6 +358,23 @@ fun ActivityDetailDestination(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun WatchRecoveryCard(activity: SavedActivity, unitSystem: MeasurementUnitSystem, busy: Boolean, onResolve: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.activity_watch_review_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.activity_watch_review_message), style = MaterialTheme.typography.bodyMedium)
+            Text(java.time.Instant.parse(activity.startedAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.activity_watch_review_metrics, (activity.durationSecs / 60.0).roundToInt(), formatDistance(activity.distanceM, unitSystem)), style = MaterialTheme.typography.bodyMedium)
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !busy, onClick = { onResolve(false) }) { Text(stringResource(R.string.activity_watch_review_skip)) }
+                Button(enabled = !busy, onClick = { onResolve(true) }) { Text(stringResource(R.string.activity_watch_review_import)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun ActivityHistoryScreen(
     state: ActivityUiState,
     unitSystem: MeasurementUnitSystem,
@@ -365,6 +383,7 @@ private fun ActivityHistoryScreen(
     onManual: (ActivityType, String, Int, Double, Double?) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier,
+    onResolveWatch: (String, Boolean) -> Unit,
 ) {
     var manualEntry by rememberSaveable { mutableStateOf(false) }
     Scaffold(modifier, contentWindowInsets = WindowInsets.safeDrawing, topBar = { TopAppBar(
@@ -373,7 +392,10 @@ private fun ActivityHistoryScreen(
         actions = { IconButton(onClick = { manualEntry = true }) { Icon(Icons.Outlined.Add, stringResource(R.string.activity_add_manual)) } },
     ) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!state.loading && state.page.activities.isEmpty()) item { EmptyHistory(Modifier.fillParentMaxSize()) }
+            items(state.watchRecoveries, key = { "watch_review_${it.id}" }) { recovery ->
+                WatchRecoveryCard(recovery, unitSystem, state.mutating) { onResolveWatch(recovery.id, it) }
+            }
+            if (!state.loading && state.page.activities.isEmpty() && state.watchRecoveries.isEmpty()) item { EmptyHistory(Modifier.fillParentMaxSize()) }
             items(state.page.activities, key = SavedActivity::id) { activity -> ActivityRow(activity, unitSystem, { onOpen(activity.id) }) }
             if (state.page.hasMore) item { OutlinedButton(onClick = onLoadMore, enabled = !state.loading, modifier = Modifier.fillMaxWidth().padding(20.dp).heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.activity_load_more))

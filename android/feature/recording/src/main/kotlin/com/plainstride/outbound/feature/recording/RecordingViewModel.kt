@@ -166,7 +166,7 @@ class RecordingViewModel @Inject constructor(
             snapshot.collect { value ->
                 if(value.recovered && value.accountId == AccountConfigurationStore.accountId && value.sessionId != null && restoredLaunchSession != value.sessionId && !mutableState.value.startRequested) {
                     restoredLaunchSession=value.sessionId
-                    val launch = readActiveLaunch(value) ?: mutableState.value.launch
+                    val launch = readActiveLaunch(value) ?: if (value.watchOwned) RecordingLaunchConfiguration(activityKind = value.activityKind, indoor = value.isIndoor, entrySource = "wear") else mutableState.value.launch
                     mutableState.value = mutableState.value.copy(launch = launch.copy(indoor = value.isIndoor, activityKind = value.activityKind))
                 }
                 if (value.status == RecordingStatus.ACTIVE && value.accountId == AccountConfigurationStore.accountId && mutableState.value.startRequested && persistedLaunchSession != value.sessionId) {

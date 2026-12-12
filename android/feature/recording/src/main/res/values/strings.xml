@@ -122,4 +122,7 @@
     <string name="recording_hold_compact">HOLD</string>
     <string name="recording_elevation_with_unit">Elev (%s)</string>
     <string name="recording_in_progress">In progress</string>
+    <string name="recording_watch_control_failed">Could not reach your watch. Try again when connected.</string>
+    <string name="recording_watch_saved">Watch activity saved</string>
+    <string name="recording_watch_review">Review your Watch activity in Activities</string>
 </resources>

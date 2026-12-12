@@ -299,7 +299,9 @@ Deliverables:
 
 Gate:
 
-- Phone-only, watch-only, and phone-plus-watch sessions have one canonical owner and cannot create duplicate activities.
+- Phone-only, watch-only, and phone-plus-watch sessions have one canonical recording owner. Phone-first Watch controls retain the phone UUID/owner; Watch-first phone presentation mirrors the Watch without opening phone GPS. Live compatible provisional starts within 30 seconds converge to the phone owner; finished/distinct recoveries never auto-merge or delete activities.
+- Watch finishes retain per-session Data Items and local completed envelopes/tracks for retry, independent of the latest active-session state. Phone recovery binds the first signed-in account, serializes exact-ID persistence, retains terminal decisions, and holds likely distinct duplicates for explicit Skip / Import Anyway in Me Recent Activities or History. Existing saved activities are untouched.
+- Watch saved HR uses Health Services session statistics with a deduplicated sample-average fallback; elevation uses the shared sanitized track calculator. Real paired-device timing, sensors and reconnect delivery require hardware verification.
 
 ### Phase 9 — Public Release
 

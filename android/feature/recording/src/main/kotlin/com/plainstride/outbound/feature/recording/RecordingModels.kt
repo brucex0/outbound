@@ -38,6 +38,7 @@ data class RecordedLocationSample(
 @Serializable
 data class RecordingSnapshot(
     val sessionId: String? = null,
+    val watchOwned: Boolean = false,
     val accountId: String? = null,
     val activityKind: ActivityKind = ActivityKind.RUNNING,
     val status: RecordingStatus = RecordingStatus.IDLE,

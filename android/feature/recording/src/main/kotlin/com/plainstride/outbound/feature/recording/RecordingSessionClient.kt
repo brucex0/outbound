@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -45,6 +46,12 @@ class RecordingSessionClient(context: Context) : AutoCloseable {
             Context.BIND_AUTO_CREATE,
         )
         return bound
+    }
+
+    suspend fun currentSnapshot(): RecordingSnapshot = kotlinx.coroutines.withTimeout(10_000) { coordinator.filterNotNull().first().snapshot.value }
+
+    suspend fun mirrorWatch(state: com.plainstride.outbound.core.model.activity.SessionStateEnvelope, accountId: String) {
+        kotlinx.coroutines.withTimeout(10_000) { coordinator.filterNotNull().first().mirrorWatch(state, accountId) }
     }
 
     fun updatePermission(state: LocationPermissionState) {

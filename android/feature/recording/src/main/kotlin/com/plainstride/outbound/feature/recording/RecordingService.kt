@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import com.plainstride.outbound.core.analytics.ProductAnalytics
@@ -39,6 +40,7 @@ class RecordingService : Service() {
     lateinit var coordinator: RecordingCoordinator
         private set
     @Inject lateinit var database: PlainstrideDatabase
+    @Inject lateinit var wearRecoveries: com.plainstride.outbound.core.data.WearRecoveryRepository
     @Inject lateinit var analytics: ProductAnalytics
     @Inject lateinit var socialRepository: com.plainstride.outbound.feature.social.SocialRepository
 
@@ -59,7 +61,22 @@ class RecordingService : Service() {
         )
         WorkoutPresenceController(socialRepository).observe(coordinator.snapshot, serviceScope)
         serviceScope.launch {
+            var previousPhone: com.plainstride.outbound.core.model.activity.SessionStateEnvelope? = null
             coordinator.snapshot.collect { snapshot ->
+                if (snapshot.sessionId != null && !snapshot.watchOwned) {
+                    previousPhone = snapshot.toPhoneProtocol()
+                    try { PhoneWearTransport.publish(this@RecordingService, previousPhone!!) }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (error: Exception) { android.util.Log.w("RecordingService", "wear_publish failed type=${error.javaClass.simpleName}") }
+                }
+                if (snapshot.sessionId == null) {
+                    previousPhone?.takeIf { it.phase != com.plainstride.outbound.core.model.activity.SessionPhase.FINISHED }?.let { previous ->
+                        try { PhoneWearTransport.publish(this@RecordingService, previous.copy(phase = com.plainstride.outbound.core.model.activity.SessionPhase.FINISHED, revision = previous.revision + 1, updatedAtEpochMs = System.currentTimeMillis())) }
+                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch (error: Exception) { android.util.Log.w("RecordingService", "wear_publish_terminal failed type=${error.javaClass.simpleName}") }
+                    }
+                    previousPhone = null
+                }
                 if (snapshot.status != RecordingStatus.IDLE) {
                     getSystemService<NotificationManager>()?.notify(NOTIFICATION_ID, notification(snapshot.status))
                 }
@@ -76,6 +93,27 @@ class RecordingService : Service() {
         val commandId = intent.getStringExtra(EXTRA_COMMAND_ID) ?: UUID.randomUUID().toString()
         permissionState.value = intent.permissionStateExtra() ?: permissionState.value
         serviceScope.launch {
+            val external = coordinator.snapshot.value
+            val remoteCommand = when(action) {
+                ACTION_PAUSE, ACTION_PAUSE_AT_GOAL -> com.plainstride.outbound.core.model.activity.SessionProtocolCommand.PAUSE
+                ACTION_RESUME -> com.plainstride.outbound.core.model.activity.SessionProtocolCommand.RESUME
+                ACTION_FINISH, ACTION_DISCARD -> com.plainstride.outbound.core.model.activity.SessionProtocolCommand.FINISH
+                else -> null
+            }
+            if (external.watchOwned && remoteCommand != null) {
+                try {
+                    if (action == ACTION_DISCARD) wearRecoveries.skipSession(requireNotNull(external.accountId), requireNotNull(external.sessionId))
+                    val command = com.plainstride.outbound.core.model.activity.SessionCommandEnvelope(commandId, requireNotNull(external.sessionId), com.plainstride.outbound.core.model.activity.SessionOwner.WATCH, remoteCommand, external.revision + 1, System.currentTimeMillis())
+                    val nodes = com.google.android.gms.wearable.Wearable.getNodeClient(this@RecordingService).connectedNodes.await()
+                    if (nodes.isEmpty()) throw java.io.IOException("wear_peer_unavailable")
+                    nodes.forEach { com.google.android.gms.wearable.Wearable.getMessageClient(this@RecordingService).sendMessage(it.id, PhoneWearSessionService.COMMAND_PATH, Json.encodeToString(command).encodeToByteArray()).await() }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (error: Exception) {
+                    android.util.Log.e("RecordingService", "wear_control failed operation=$remoteCommand type=${error.javaClass.simpleName}")
+                    kotlinx.coroutines.withContext(Dispatchers.Main) { android.widget.Toast.makeText(this@RecordingService, R.string.recording_watch_control_failed, android.widget.Toast.LENGTH_LONG).show() }
+                }
+                return@launch
+            }
             when (action) {
                 ACTION_START -> coordinator.start(
                     commandId = commandId,

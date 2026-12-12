@@ -16,7 +16,7 @@ Open this for Play Console preparation, signed bundles, release policy, privacy 
 - Keep local upload passwords in `~/.config/plainstride/android-upload.env` (mode `600`) or pass them through the environment; the publishing script does not access macOS Keychain. Never commit this file or a keystore.
 - Supply `PLAINSTRIDE_MAPS_API_KEY` as a Gradle property from CI (`ORG_GRADLE_PROJECT_PLAINSTRIDE_MAPS_API_KEY`). Restrict it in Google Cloud to the release application ID and Play signing certificate. Missing keys render an accessible “Map unavailable” state and `verifyPlayReleaseConfiguration` fails closed.
 - Supply `PLAINSTRIDE_SPOTIFY_CLIENT_ID` as a Gradle property only for builds whose Spotify dashboard allows the exact `com.plainstride.outbound://spotify-callback` redirect. Without it, Spotify authorization and playback stay disabled with a user-visible configuration state; no client secret is embedded in the app.
-- Phone and Wear use the same CI-supplied version and upload-key variables, while remaining separate application IDs (`com.plainstride.outbound` and `com.plainstride.outbound.wear`). Ordinary `assembleRelease` remains unsigned when secrets are absent so source verification is reproducible. Each `bundleRelease` task depends on its fail-closed configuration check.
+- Phone and Wear use the same CI-supplied version and upload-key variables, with the same application ID (`com.plainstride.outbound`, or `.debug` for Debug) and the same on-device signing certificate required by the Wear Data Layer. Ordinary `assembleRelease` remains unsigned when secrets are absent so source verification is reproducible. Each `bundleRelease` task depends on its fail-closed configuration check.
 
 ```sh
 ./gradlew :app:bundleRelease :wear:bundleRelease

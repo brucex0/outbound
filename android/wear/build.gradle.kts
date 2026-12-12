@@ -10,7 +10,7 @@ android {
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.plainstride.outbound.wear"
+        applicationId = "com.plainstride.outbound"
         minSdk = 30
         targetSdk = 36
         versionCode = providers.environmentVariable("PLAINSTRIDE_VERSION_CODE").orElse("1").get().toInt()
@@ -36,6 +36,7 @@ android {
     }
 
     buildTypes {
+        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

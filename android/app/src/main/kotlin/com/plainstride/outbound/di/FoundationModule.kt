@@ -221,6 +221,9 @@ object FoundationModule {
     @Provides @Singleton fun accountReadRepository(database: PlainstrideDatabase, tokens: AccessTokenProvider) =
         com.plainstride.outbound.core.data.AccountReadRepository(database, tokens)
 
+    @Provides @Singleton fun wearRecoveryRepository(@ApplicationContext context: Context, activities: ActivityRepository, sync: ActivitySyncScheduler, analytics: ProductAnalytics) =
+        com.plainstride.outbound.core.data.WearRecoveryRepository(context, activities, sync, analytics)
+
     @Provides @Singleton fun activitySyncScheduler(@ApplicationContext context: Context): ActivitySyncScheduler =
         WorkManagerActivitySyncScheduler(context)
 
