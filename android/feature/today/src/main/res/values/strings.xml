@@ -258,4 +258,6 @@
     <string name="plan_completion_link_action">Link activity</string>
     <string name="plan_completion_complete_action">Complete</string>
     <string name="plan_completion_manual_menu_action">Complete without activity</string>
+    <string name="today_sport_selector_tip">Tap to change sports</string>
+    <string name="today_sport_selector_tip_dismiss">Dismiss tip</string>
 </resources>

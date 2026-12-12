@@ -255,4 +255,6 @@
     <string name="plan_completion_link_action">关联活动</string>
     <string name="plan_completion_complete_action">完成</string>
     <string name="plan_completion_manual_menu_action">无需活动记录，直接完成</string>
+    <string name="today_sport_selector_tip">轻点切换运动类型</string>
+    <string name="today_sport_selector_tip_dismiss">关闭提示</string>
 </resources>

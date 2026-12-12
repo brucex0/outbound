@@ -103,6 +103,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -708,6 +709,8 @@ fun TodayScreen(
         !showsTodayWorkoutDetails && !showsPlanDetails && !planPicker.open && !showsChange && !showsWeather &&
         !showsRacePlanner && !showsCatalog && !choosingGoalMode && !needsGoalWeight && !editingGoal &&
         !capturingPhoto && !photoPreviewVisible
+    var railLabelsVisible by remember { mutableStateOf(false) }
+    val sportTip = rememberTodaySportTipState(railEligible && !moreMenuExpanded && !railLabelsVisible, onFeatureExposed, onLaunchConfigurationChanged)
     val suggestion = state.primarySuggestion
     val companionEligible = activityChoice.isCompanionEligible(
         suggestion?.modality,
@@ -783,7 +786,7 @@ fun TodayScreen(
     }
 
     // Keep the map in the upper region, matching iOS Today; the dock owns the separate lower region.
-    Column(modifier.fillMaxSize().padding(bottom = PrimaryBottomToolbarClearance)) {
+    Column(modifier.observeSportTipTaps(sportTip).fillMaxSize().padding(bottom = PrimaryBottomToolbarClearance)) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             PlainstrideRouteMap(
                 points = selectedRoute?.let { if (it.reverse) it.points.reversed() else it.points }.orEmpty(),
@@ -808,6 +811,7 @@ fun TodayScreen(
                 railEligible = railEligible,
                 expanded = railExpanded,
                 discoveryHints = railPreferences?.showsDiscoveryHints ?: false,
+                onDiscoveryLabelsVisible = { railLabelsVisible = it },
                 photo = railPhoto,
                 availableHeight = (maxHeight - mapOverlayBottomPadding).coerceAtLeast(0.dp),
                 header = mapHeader,
@@ -861,7 +865,7 @@ fun TodayScreen(
                             units = unitSystem)
                     }
                     if (activityChoice != TodayActivityChoice.PLANNED) {
-                        ManualGoalCard(goalChoice, racePlan, unitSystem, curatedWorkout, distanceMeters, durationSeconds, calories, caloriePlan, autoStopAtGoal, Modifier) {
+                        ManualGoalCard(goalChoice, racePlan, unitSystem, curatedWorkout, distanceMeters, durationSeconds, calories, caloriePlan, autoStopAtGoal, Modifier.testTag("today.goal.pill")) {
                             cancelPendingGoalRequest()
                             onGoalEditorOpened(activityChoice, goalChoice)
                             choosingGoalMode = true
@@ -1029,6 +1033,7 @@ fun TodayScreen(
                 onFindRoute = { onLaunchConfigurationChanged("route_entry", "launch_dock"); findRoute() },
                 routeSelected = selectedRoute != null,
                 onFeatureExposed = onFeatureExposed,
+                sportTip = sportTip,
             )
     }
 
@@ -1720,6 +1725,7 @@ private fun ActivityLaunchDock(
     onOpenLiveTrack: () -> Unit,
     onOpenRunTogether: (() -> Unit)?,
     cheerRecipientsSelected: Boolean = false,
+    sportTip: TodaySportTipState,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -1755,11 +1761,13 @@ private fun ActivityLaunchDock(
                         CompactDockIcon(stringResource(R.string.today_voice), if (voiceGuideEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
                             voiceGuideEnabled, { onVoiceGuideChanged(!voiceGuideEnabled) }, toggle = true, iconDiameter = sideDiameter)
                         Spacer(Modifier.weight(1f))
-                        Box(Modifier.size(48.dp)) {
+                        Box(Modifier.size(48.dp).testTag("today.sport.selector")) {
                             ChoiceButton(stringResource(activityChoice.labelResource()), activityChoice.icon(), true) {
+                                sportTip.openSelector()
                                 activityExpanded = true
                                 onFeatureExposed("activity_picker")
                             }
+                            TodaySportSelectorTip(sportTip)
                             DropdownMenu(activityExpanded, { activityExpanded = false }) {
                                 TodayActivityChoice.entries.forEach { choice ->
                                     DropdownMenuItem(text = { Text(stringResource(choice.labelResource())) },

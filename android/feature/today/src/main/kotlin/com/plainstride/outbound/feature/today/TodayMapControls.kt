@@ -128,6 +128,7 @@ internal fun TodayMapControls(
     railEligible: Boolean,
     expanded: Boolean,
     discoveryHints: Boolean,
+    onDiscoveryLabelsVisible: (Boolean) -> Unit,
     photo: Bitmap?,
     availableHeight: Dp,
     header: TodayHeaderGeometry,
@@ -169,7 +170,7 @@ internal fun TodayMapControls(
                 exit = fadeOut(tween(duration, easing = if (reduceMotion) LinearEasing else RevealEase)) +
                     slideOutVertically(tween(duration, easing = RevealEase)) { with(density) { -offset.roundToPx() } },
             ) {
-                RailActions(actions, expanded, discoveryHints, photo, viewportHeight, header.captionClearance, glow, backing, onAction)
+                RailActions(actions, expanded, discoveryHints, onDiscoveryLabelsVisible, photo, viewportHeight, header.captionClearance, glow, backing, onAction)
             }
         }
         TodayConditionsHeader(
@@ -356,6 +357,7 @@ private fun RailActions(
     actions: List<RailAction>,
     expanded: Boolean,
     discoveryHints: Boolean,
+    onDiscoveryLabelsVisible: (Boolean) -> Unit,
     photo: Bitmap?,
     viewportHeight: Dp,
     captionClearance: Dp,
@@ -375,6 +377,9 @@ private fun RailActions(
             timedLabels = false
         }
     }
+
+    LaunchedEffect(timedLabels) { onDiscoveryLabelsVisible(timedLabels) }
+    DisposableEffect(Unit) { onDispose { onDiscoveryLabelsVisible(false) } }
 
     BoxWithConstraints(Modifier.fillMaxWidth().height(viewportHeight).clipToBounds()) {
         val labelWidth = minOf(180.dp, maxWidth - HeaderInset - RailTrailingInset - ControlTarget - ControlGap).coerceAtLeast(0.dp)

@@ -747,7 +747,8 @@ class TodayViewModel @Inject constructor(
         AnalyticsEvent(
             "activity_configuration_changed",
             buildMap {
-                put(AnalyticsProperty.ChangeType, changeType)
+                put(AnalyticsProperty.ChangeType, if (changeType == "today_sport_selector_tip") "coordinated_tooltip" else changeType)
+                if (changeType == "today_sport_selector_tip") put(AnalyticsProperty.SourceType, "today_sport_selector")
                 put(AnalyticsProperty.SelectionType, selection)
                 if (changeType == "goal_mode") put(AnalyticsProperty.EntrySource, "compact_goal_card")
             },

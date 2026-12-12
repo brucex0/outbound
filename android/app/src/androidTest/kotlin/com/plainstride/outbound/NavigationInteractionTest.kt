@@ -606,6 +606,74 @@ class NavigationInteractionTest {
         ui.onNodeWithContentDescription(label).assertExists()
     }
 
+    @Test fun todaySportTipAnchorsWithoutMovingGoal() {
+        val storage = context.getSharedPreferences("today_sport_selector_tip_v1", 0)
+        val original = storage.all.toMap()
+        val launchStores = listOf("guest", "fixture-self").map { context.getSharedPreferences("activity_launch_setup_v1_$it", 0) }
+        val oldSports = launchStores.map { it.getString("lastSport", null) }
+        try {
+            storage.edit().clear().commit()
+            launchStores.forEach { it.edit().putString("lastSport", "RUN").commit() }
+            val obscured = androidx.compose.runtime.mutableStateOf(true)
+            val intent = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("debug_session_effort", true)
+            scenario = ActivityScenario.launch(intent)
+            scenario!!.onActivity { activity -> activity.setContent {
+                com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                    com.plainstride.outbound.feature.today.TodayScreen(
+                        state = com.plainstride.outbound.feature.today.TodayUiState(),
+                        weather = null, onRefresh = {}, onStart = { _, _, _ -> },
+                        onStartFreestyle = {}, onReturnToSession = {}, onSetUpPlan = {}, onBuildPlan = {},
+                        onSubmitConstraint = { _, _, _, _ -> }, onDecideAdjustment = { _, _ -> },
+                        externalRailObscured = obscured.value,
+                    )
+                }
+            } }
+            waitForTag("today.sport.selector")
+            val goal = ui.onNodeWithTag("today.goal.pill").fetchSemanticsNode().boundsInRoot
+            ui.runOnIdle { obscured.value = false }
+            waitForTag("activity.sport.tip")
+            fun assertAnchoredTip() {
+                val tip = ui.onNodeWithTag("activity.sport.tip").fetchSemanticsNode()
+                val selector = ui.onNodeWithTag("today.sport.selector").fetchSemanticsNode()
+                // Popup and dock use different windows, so compare absolute coordinates.
+                Assert.assertEquals(
+                    selector.positionOnScreen.x + selector.size.width / 2f,
+                    tip.positionOnScreen.x + tip.size.width / 2f,
+                    2f,
+                )
+                Assert.assertTrue(tip.positionOnScreen.y + tip.size.height < selector.positionOnScreen.y)
+            }
+            assertAnchoredTip()
+            Assert.assertEquals(goal, ui.onNodeWithTag("today.goal.pill").fetchSemanticsNode().boundsInRoot)
+            publicScreenshot("sport-tip")
+            ui.onNodeWithContentDescription("Run").performTouchInput { click() }
+            shown("Walk")
+            ui.onNodeWithTag("activity.sport.tip").assertDoesNotExist()
+            click("Walk")
+            ui.mainClock.advanceTimeBy(500)
+            ui.onNodeWithText("Walk").assertDoesNotExist()
+            ui.onNode(hasContentDescription("Walk") and hasAnyAncestor(hasTestTag("today.sport.selector"))).assertExists()
+            Assert.assertEquals(1, storage.getInt("presentations", 0))
+            ui.runOnIdle { obscured.value = true }
+            ui.runOnIdle { obscured.value = false }
+            ui.mainClock.advanceTimeBy(2_000)
+            ui.onNodeWithTag("activity.sport.tip").assertDoesNotExist()
+        } finally {
+            scenario?.close(); scenario = null
+            storage.edit().clear().apply {
+                original.forEach { (key, value) -> when (value) {
+                    is String -> putString(key, value)
+                    is Int -> putInt(key, value)
+                } }
+            }.commit()
+            launchStores.zip(oldSports).forEach { (prefs, oldSport) ->
+                prefs.edit().apply { if (oldSport == null) remove("lastSport") else putString("lastSport", oldSport) }.commit()
+            }
+        }
+    }
+
     @Test fun todayRailStaysVisibleAcrossDockPopups() {
         val preferenceNames = listOf("today_action_rail_v1_fixture-self",
             "activity_launch_setup_v1_fixture-self", "activity_launch_setup_v1_guest")
