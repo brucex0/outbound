@@ -2,6 +2,11 @@
 
 Open this for Apple Workout coexistence, standalone Watch recording, and the running replacement roadmap.
 
+## Indoor identity handoff
+
+- Watch-origin phone recording passes the accepted identity’s explicit indoor flag to `ActivityRecorder.start`. That recorder owns indoor auto-pause policy, recovery journal and saved indoor metadata; do not replace the environment with a default at this boundary.
+- Focused encoded-message regression: `WatchWorkoutFlowUITests/testIndoorWatchFirstPreservesEnvironmentThroughSave` checks indoor recording, disabled auto-pause, manual pause/resume and saved indoor metadata. The existing outdoor Watch-first test checks the opposite environment/default. These simulator fixtures do not validate physical HealthKit or Watch transport.
+
 ## Product decision
 
 - P0: let runners keep Apple Workout while using Plainstride on iPhone.

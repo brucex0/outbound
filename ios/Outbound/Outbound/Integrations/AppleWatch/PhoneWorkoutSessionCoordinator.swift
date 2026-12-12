@@ -675,6 +675,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         guard !isCompletingSession, let recorder, recorder.state == .idle else { return }
         recorder.start(
             activityType: ActivityType(incoming.identity.activity),
+            isIndoor: incoming.identity.isIndoor,
             routeGuidance: nil,
             canonicalStartDate: incoming.identity.canonicalStartDate,
             sessionMetadata: ActivityRecordingSessionMetadata(
@@ -849,7 +850,7 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
     }
 
     var watchFlowUITestReport: String {
-        "connection=\(connection.rawValue);lifecycle=\(lifecycle.rawValue);ownership=\(recordingMetadata()?.healthKitOwnership.rawValue ?? "none");heart=\(latestMetrics?.currentBPM ?? 0);phone_heart=\(recorder?.heartRate ?? 0);launches=\(uiTestWatchLaunchCount);reference=\(savedWorkoutExternalReference == nil ? "none" : "saved");route_preserved=\(recorder?.recordingSessionMetadata?.preservesPhoneRoute == true);outbound=\(uiTestOutboundControls.joined(separator: ","))"
+        "connection=\(connection.rawValue);lifecycle=\(lifecycle.rawValue);ownership=\(recordingMetadata()?.healthKitOwnership.rawValue ?? "none");heart=\(latestMetrics?.currentBPM ?? 0);phone_heart=\(recorder?.heartRate ?? 0);indoor=\(recorder?.isIndoor == true);auto_pause=\(recorder?.autoPauseEnabled == true);launches=\(uiTestWatchLaunchCount);reference=\(savedWorkoutExternalReference == nil ? "none" : "saved");route_preserved=\(recorder?.recordingSessionMetadata?.preservesPhoneRoute == true);outbound=\(uiTestOutboundControls.joined(separator: ","))"
     }
 
     func watchFlowUITestAction(_ action: String) {
@@ -857,7 +858,8 @@ final class PhoneWorkoutSessionCoordinator: NSObject, ObservableObject {
         switch action {
         case "start":
             guard (uiTestWatchMode == "watch_first" && currentSessionUUID == nil) || uiTestWatchMode == "overlap" else { return }
-            let identity = PlainstrideWorkoutIdentity(activity: .running, isIndoor: false,
+            let identity = PlainstrideWorkoutIdentity(activity: .running,
+                isIndoor: uiTestWatchMode == "watch_first" && ProcessInfo.processInfo.arguments.contains("-OutboundUITestWatchIndoor"),
                 origin: .appleWatch, canonicalStartDate: Date().addingTimeInterval(uiTestWatchMode == "overlap" ? -20 : -600))
             uiTestReceiveWatchMessage(.sessionIdentity, identity: identity, lifecycle: .active, sessionID: uiTestSessionUUID)
             uiTestReceiveWatchMessage(.startReadiness, identity: identity, lifecycle: .active)

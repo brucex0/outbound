@@ -79,11 +79,29 @@ final class WatchWorkoutFlowUITests: XCTestCase {
 
     @MainActor
     func testWatchFirstStartWhileTodayIsVisiblePresentsLiveAndSaves() throws {
-        let app = launchFixtureApp(extraArguments: ["-OutboundUITestWatchScenario", "watch_first"])
+        try verifyWatchFirstStart(isIndoor: false)
+    }
+
+    @MainActor
+    func testIndoorWatchFirstPreservesEnvironmentThroughSave() throws {
+        try verifyWatchFirstStart(isIndoor: true)
+    }
+
+    @MainActor
+    private func verifyWatchFirstStart(isIndoor: Bool) throws {
+        var arguments = ["-OutboundUITestWatchScenario", "watch_first",
+                         "-OutboundUITestDirectWorkoutAccount", "indoor-watch-fixture",
+                         "-OutboundAPIBaseURL", "http://127.0.0.1:9/v1",
+                         "-auto_pause_running_enabled_v1", "YES"]
+        arguments += ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+            .flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
+        if isIndoor { arguments.append("-OutboundUITestWatchIndoor") }
+        let app = launchFixtureApp(extraArguments: arguments)
         let start = app.buttons["WatchFixture-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["Pause activity"].exists)
-        start.tap()
+        XCTAssertTrue(start.isHittable, app.debugDescription)
+        start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Pause activity"].waitForExistence(timeout: 8),
                       "An incoming Watch workout must present live controls without recreating Today")
         expect(app, "ownership=apple_watch_primary")
@@ -91,8 +109,10 @@ final class WatchWorkoutFlowUITests: XCTestCase {
         expect(app, "intent_sport=run")
         expect(app, "intent_goal=open")
         expect(app, "phone_heart=166")
+        expect(app, "indoor=\(isIndoor)")
+        expect(app, "auto_pause=\(!isIndoor)")
         let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Watch-first live recording"
+        screenshot.name = isIndoor ? "Indoor Watch-first live recording" : "Watch-first live recording"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         app.buttons["WatchFixture-pause"].tap()
@@ -102,7 +122,7 @@ final class WatchWorkoutFlowUITests: XCTestCase {
         app.buttons["WatchFixture-stale"].tap()
         expect(app, "lifecycle=active")
         try pauseResumeFinish(app)
-        try saveAndExit(app, ownership: "apple_watch_primary", reference: "saved")
+        try saveAndExit(app, ownership: "apple_watch_primary", reference: "saved", tapSaveCenter: true, expectedIndoor: isIndoor)
     }
 
     @MainActor
@@ -165,7 +185,7 @@ final class WatchWorkoutFlowUITests: XCTestCase {
     }
 
     @MainActor
-    private func saveAndExit(_ app: XCUIApplication, ownership: String = "phone_write_back", reference: String = "none", tapSaveCenter: Bool = false) throws {
+    private func saveAndExit(_ app: XCUIApplication, ownership: String = "phone_write_back", reference: String = "none", tapSaveCenter: Bool = false, expectedIndoor: Bool? = nil) throws {
         expect(app, "phase=review")
         let save = app.buttons["SavePostRunSummaryButton"]
         if tapSaveCenter {
@@ -178,6 +198,7 @@ final class WatchWorkoutFlowUITests: XCTestCase {
         let message = app.staticTexts["You made time for this today."]
         XCTAssertTrue(message.waitForExistence(timeout: 15), "Local save must reach the celebration without a Watch or server response")
         expect(app, "saved_count=1")
+        if let expectedIndoor { expect(app, "saved_indoor=\(expectedIndoor)") }
         if app.launchArguments.contains("watch_first") {
             expect(app, "saved_sport=running")
             expect(app, "saved_stale_event_title=false")

@@ -56,7 +56,7 @@ struct WatchWorkoutFlowUITestControls: View {
         let metadata = saved.first?.recordingSession
         return coordinator.watchFlowUITestReport + ";phase=" + phase +
             ";intent_sport=\(recordingIntent?.sport.rawValue ?? "none");intent_goal=\(recordingIntent?.targetDistanceMeters == nil ? "open" : "distance");saved_sport=\(saved.first?.activityType.rawValue ?? "none");saved_stale_event_title=\(saved.first?.title == "Unrelated cycling event")" +
-            ";saved_count=\(saved.count);saved_ownership=\(metadata?.healthKitOwnership.rawValue ?? "none");saved_reference=\(metadata?.healthKitWorkoutExternalReference == nil ? "none" : "saved")"
+            ";saved_count=\(saved.count);saved_indoor=\(saved.first?.indoor?.isIndoor == true);saved_ownership=\(metadata?.healthKitOwnership.rawValue ?? "none");saved_reference=\(metadata?.healthKitWorkoutExternalReference == nil ? "none" : "saved")"
     }
 
 }

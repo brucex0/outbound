@@ -227,6 +227,7 @@ extension ActivityFlowCoordinator {
 
     func adoptWatchInitiatedSessionIfNeeded() {
         guard self.recorder.state != .idle else { return }
+        self.setup.isIndoorSession = self.recorder.isIndoor
         if self.activeIntent == nil {
             if let incoming = self.dependencies.phoneWorkoutCoordinator.incomingWatchSession,
                incoming.sessionUUID == self.recorder.recordingSessionMetadata?.sessionUUID {
