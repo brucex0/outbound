@@ -19,6 +19,11 @@ export const activityEventRouteSchema = z.object({
 });
 export type ActivityEventRoute = z.infer<typeof activityEventRouteSchema>;
 
+// Group membership controls access separately; it does not determine route support.
+export function supportsActivityEventRoute(activityType: string | null, kind: string): boolean {
+  return activityType === "running" && kind === "scheduled";
+}
+
 export function eventRouteVisible(includeDetail: boolean, participantView: boolean): boolean {
   return includeDetail && participantView;
 }

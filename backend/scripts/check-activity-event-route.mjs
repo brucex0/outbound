@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
-import { activityEventRouteSchema, activityEventRouteUpdate, eventRouteVisible } from "../dist/services/activityEventRoute.js";
+import { activityEventRouteSchema, activityEventRouteUpdate, eventRouteVisible, supportsActivityEventRoute } from "../dist/services/activityEventRoute.js";
 import { seriesDefinition } from "../dist/services/groupActivitySeries.js";
 const route = { id: "synthetic-route", name: "Fixture loop", points: [{ latitude: 47.6, longitude: -122.3 }, { latitude: 47.61, longitude: -122.31 }], direction: "reverse", source: "imported", activityType: "running", preservesWorkoutContext: true };
 assert.deepEqual(activityEventRouteSchema.parse(route), route);
+// Group linkage never changes eligibility; ad hoc rooms remain route-free.
+assert.equal(supportsActivityEventRoute("running", "scheduled"), true);
+for (const sport of ["walking", "cycling", null]) assert.equal(supportsActivityEventRoute(sport, "scheduled"), false);
+assert.equal(supportsActivityEventRoute("running", "adhoc"), false);
 for (const activityType of ["walking", "hiking", "cycling"]) assert.equal(activityEventRouteSchema.parse({ ...route, activityType }).activityType, activityType);
 assert.equal(activityEventRouteSchema.safeParse({ ...route, points: [route.points[0]] }).success, false);
 assert.equal(activityEventRouteSchema.safeParse({ ...route, points: [{ latitude: 91, longitude: 0 }, route.points[1]] }).success, false);

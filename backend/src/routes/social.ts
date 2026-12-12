@@ -1,5 +1,5 @@
 import { bodyLimit } from "hono/body-limit";
-import { activityEventRouteSchema, activityEventRouteUpdate, eventRouteVisible } from "../services/activityEventRoute.js";
+import { activityEventRouteSchema, activityEventRouteUpdate, eventRouteVisible, supportsActivityEventRoute } from "../services/activityEventRoute.js";
 import { isIndoorActivity, newSocialIndoorArea, socialIndoorPresentation } from "../services/socialIndoorArea.js";
 import { Hono, type Context } from "hono";
 import { Prisma } from "@prisma/client";
@@ -752,7 +752,7 @@ router.post("/activity-events", zValidator("json", createActivityEventSchema), a
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
   const input = c.req.valid("json");
-  if (input.route && (input.activityType !== "running" || !input.groupId)) return c.json({ error: "Routes require a scheduled Group run." }, 422);
+  if (input.route && !supportsActivityEventRoute(input.activityType, "scheduled")) return c.json({ error: "Routes require a scheduled run." }, 422);
   const startsAt = new Date(input.startsAt);
   if (startsAt <= new Date()) return c.json({ error: "Choose a future date and time." }, 422);
   let groupId: string | null = null;
@@ -823,7 +823,7 @@ router.patch("/activity-events/:id", zValidator("json", updateActivityEventSchem
   const activity = await prisma.activityEvent.findFirst({ where: { id: c.req.param("id"), creatorId: user.id, status: "scheduled" } });
   if (!activity) return c.json({ error: "Only scheduled activities you created can be edited." }, 404);
   const input = c.req.valid("json");
-  if (input.route && ((input.activityType ?? activity.activityType) !== "running" || !activity.groupId)) return c.json({ error: "Routes require a scheduled Group run." }, 422);
+  if (input.route && !supportsActivityEventRoute(input.activityType ?? activity.activityType, activity.kind)) return c.json({ error: "Routes require a scheduled run." }, 422);
   const startsAt = input.startsAt ? new Date(input.startsAt) : activity.startsAt;
   if (startsAt <= new Date()) return c.json({ error: "Choose a future date and time." }, 422);
   const existingDurationMinutes = Math.max(15, Math.round((activity.endsAt.getTime() - activity.startsAt.getTime()) / 60000));
