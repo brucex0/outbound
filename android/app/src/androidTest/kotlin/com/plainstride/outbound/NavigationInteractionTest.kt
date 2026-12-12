@@ -1627,6 +1627,14 @@ class NavigationInteractionTest {
         chip(true).performClick()
         shown("Share location")
         publicScreenshot("planned-group-controls")
+        click("Recovery group run")
+        shown("Created by")
+        publicScreenshot("planned-group-details")
+        back()
+        waitForChip(true)
+        shown("Fixture easy run")
+        chip(true).performClick()
+        shown("Share location")
         click("Leave")
         Assert.assertFalse(requests.contains("/v1/live/group-runs/activity-events/${event.id}"))
         back()
@@ -1663,6 +1671,9 @@ class NavigationInteractionTest {
         Assert.assertEquals(event.id, (upload["activityEventId"] as JsonPrimitive).content)
         val receipt = (upload["clientData"] as JsonObject)["performedWorkoutReference"]
         Assert.assertEquals(PlainstrideJson.encodeToJsonElement(com.plainstride.outbound.core.model.PerformedWorkoutReference.serializer(), reference), receipt)
+        // Complete the recording navigation animation before ActivityScenario destroys its entries.
+        ui.mainClock.autoAdvance = true
+        ui.waitForIdle()
     }
 
     @Test fun todayRunTogetherPreparesOnceReopensAndClosesWithoutRecreating() {
