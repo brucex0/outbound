@@ -1638,6 +1638,33 @@ class NavigationInteractionTest {
         Assert.assertEquals(1, requestCounts[join])
     }
 
+    @Test fun scheduledInvitationOpensDetailAfterConsentAndBackReturnsToCaller() {
+        val base = directRunFixture()
+        responses[base] = PlainstrideJson.encodeToString(SocialEvent(
+            id = "fixture-direct-run", name = "Planned invitation fixture", kind = "scheduled",
+            startsAt = Instant.now().plusSeconds(3600).toString(), endsAt = Instant.now().plusSeconds(7200).toString(),
+            joined = true, attendeeCount = 1,
+        ))
+        val accept = "/v1/social/invitations/token/fixture-direct-token/accept"
+        responses[accept] = PlainstrideJson.encodeToString(AcceptedEventInvitation("fixture-direct-run"))
+        launch(); me()
+        context.startActivity(Intent(context, MainActivity::class.java)
+            .setData(Uri.parse("https://plainstride.ai/invite/activity/fixture-direct-token"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        shown("Join and share live map")
+        Assert.assertFalse(requests.contains(accept))
+        ui.mainClock.autoAdvance = true
+        click("Join and share live map")
+        shown("Planned invitation fixture")
+        ui.waitForIdle()
+        Assert.assertEquals(1, requestCounts[accept])
+        publicScreenshot("scheduled-invitation-detail")
+        back(); shown("Me")
+        ui.onNodeWithContentDescription("Settings").assertExists()
+        ui.onNodeWithText("Planned invitation fixture").assertDoesNotExist()
+        publicScreenshot("scheduled-invitation-back")
+    }
+
     @Test fun coldRunInvitationDeclineDoesNotJoinOrReopenAfterRecreation() {
         directRunFixture()
         launch("https://plainstride.ai/invite/activity/fixture-direct-token")

@@ -2045,13 +2045,29 @@ private fun SignedInApp(
             text={Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_consent))},
             confirmButton={TextButton(enabled=!activityInviteSubmitting&&!groupRunJoining,onClick={
                 activityInviteSubmitting=true
-                scope.launch {
+                val invitationOwner = navController.currentBackStackEntry
+                val invitationAccount = accountId
+                // UI ownership survives the suspending network adapter, including
+                // test frame interceptors that can resume on a callback thread.
+                scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
                     try {
                         val result=recordingSafetyViewModel.coordinator.acceptEventInvite(reviewedInvite)
                         if(result.isSuccess) {
                             if(pendingActivityInvite==reviewedInvite)pendingActivityInvite=null
                             presentedActivityInvite=null
-                            if (recordingViewModel.snapshot.value.status == com.plainstride.outbound.feature.recording.RecordingStatus.IDLE && recordingSafetyViewModel.coordinator.eventRoom.value?.kind == "adhoc") selectTab(TopLevelDestination.Today.route)
+                            val joinedEvent = recordingSafetyViewModel.coordinator.eventRoom.value
+                            if (joinedEvent?.kind == "scheduled" && navController.currentBackStackEntry === invitationOwner && currentRouteAccount == invitationAccount) {
+                                val liveAccount = when (val session = authViewModel.state.value.session) {
+                                    is SessionState.SignedIn -> session.accountId
+                                    is SessionState.Refreshing -> session.accountId
+                                    else -> null
+                                }
+                                if (liveAccount == invitationAccount) {
+                                    navController.navigate(AppDetailRoutes.event(joinedEvent.id, "activity_invitation")) { launchSingleTop = true }
+                                }
+                            } else if (recordingViewModel.snapshot.value.status == com.plainstride.outbound.feature.recording.RecordingStatus.IDLE && joinedEvent?.kind == "adhoc") {
+                                selectTab(TopLevelDestination.Today.route)
+                            }
                             integrationViewModel.refreshSocialState("foreground")
                         } else snackbar.showSnackbar(resources.getString(com.plainstride.outbound.feature.safety.R.string.run_together_join_error))
                     } finally {activityInviteSubmitting=false}
