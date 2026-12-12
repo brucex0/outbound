@@ -27,6 +27,7 @@ Read before changing iOS or Android UI. This is the entry point; [themes.md](the
 ## Simple selectors
 
 - For fixed iOS action menus that must remain open across observable-store updates, reuse `StableActionMenu` (`Core/Presentation/StableLaunchMenu.swift`), as in workout completion and Social Create/Add. Keep item IDs/value snapshots stable, cache custom template images, and retain the latest action dispatcher; its deferred dispatch allows SwiftUI destinations to present after the UIKit menu action turn. Scope high-frequency store observation below the toolbar when it only drives content or refresh work.
+- Keep-open multi-select menus use `StableActionMenu` with `keepsMenuPresented` items. Preserve item IDs, symbols and localized accessibility values; update visible UIKit content only when value snapshots change. Do not use raw SwiftUI `.menuActionDismissBehavior(.disabled)`: rebuilding that menu after a selection can flash or reset it. Ordinary select-and-dismiss native menus remain appropriate.
 - Short fixed choice lists default to contextual native menus or popovers. When a reliable control anchor is unavailable, use a compact native action/confirmation dialog or content-sized alert.
 - Let the choices determine popup size. Retain accessible touch targets, wrapping labels, and native scrolling for large text or longer translations; do not add blank filler, fixed tall detents, or a navigation shell for a trivial selector.
 - Reserve sheets and full pages for substantive browsable content, forms, maps, and multistep flows. Dismiss a selector before presenting its chosen destination; Cancel, Back, and outside dismissal leave the underlying selection unchanged.
@@ -105,6 +106,13 @@ Use these roles for new shared/product text, retaining contextual emphasis where
 - Bounded regression: `IndoorTotalsEditorUITests/testEditMenuSurvivesRefreshAndDispatchesEachDestination` mounts the real read-only menu, invalidates its parent every 250 ms, verifies dismissal/reopening and manual/camera/library dispatch, and retains screenshots. The DEBUG fixture has no account, persistence or scan-provider access. Device rendering, continuous frame stability, VoiceOver, large-text placement, real camera/library assets, music playback and the shoe entry paths require their own runtime evidence; source/build checks alone do not establish these.
 - Presentation stabilization introduces no product action or analytics property. Existing selected-shoe, music and equipment-edit callbacks remain the action owners.
 
+### Keep-open follow-up — 2026-12-12
+
+- Re-audit of current iOS source before this fix found 17 raw `Menu` declarations, 6 explicit `.pickerStyle(.menu)`, 4 popovers, 25 confirmation dialogs, 84 sheets, 18 full-screen covers, 18 alerts, 3 Photos pickers and 2 file importers; no `.contextMenu` declarations. These are source declaration counts, including DEBUG, not runtime coverage.
+- Apple Health Import was the only raw keep-open modifier and the only raw menu added since the previous audit. It now uses `StableActionMenu`; 16 ordinary raw menus remain. Their select-and-dismiss/one-shot semantics do not require this keep-open replacement. Data/eligibility changes can still remove Social/Group/Nutrition presentation owners; this audit makes no blanket stability guarantee.
+- The Health type filter retains its existing workout-selection/persistence/duplicate rules and analytics. The native bridge retains the button, changes an open menu through `updateVisibleMenu`, and installs its latest snapshot after dismissal. Item IDs, check-circle symbols and localized accessibility values remain explicit. Existing launch controls retain their previous implementation.
+- `HealthImportDuplicateUITests/testNarrowDuplicateReviewOverrideSkipAndReopen` now checks repeated toggles, two sports in one open popup, updated accessibility values, dismissal/reopening and retained choices alongside duplicate review. Assertions do not measure continuous frame stability or establish VoiceOver behavior; inspect the retained screenshots and observe the actual popup separately.
+
 ## Goal preset choices
 
 - iOS route-distance and manual Distance, Time, and Calories editors use `OutboundGoalPresetButton` in `OutboundGoalPresetFlow`.
@@ -143,7 +151,7 @@ Run from the repository root against the commit before your changes:
 python3 scripts/check-design-system.py --base main
 ```
 
-The GitHub design-system workflow runs the same check on pull requests and pushes to main. It checks added Swift/Kotlin lines for literal RGB/hex color constructors outside the canonical palette files, and Android feature code for new Material color-scheme factories. Existing untouched violations are not baselined into a large cleanup task. Shared palette files still require manual review.
+The GitHub design-system workflow runs the same check on pull requests and pushes to main. It checks added Swift/Kotlin lines for literal RGB/hex color constructors outside the canonical palette files, and Android feature code for new Material color-scheme factories. It also rejects newly added raw iOS `.menuActionDismissBehavior(.disabled)` calls, including whitespace/multiline formatting; comments and string literals are ignored. Ordinary menus are allowed. Existing untouched violations are not baselined into a large cleanup task. Shared palette files still require manual review.
 
 For an intentional semantic/asset color, put `// design-system-allow: <specific reason>` on the same line or immediately preceding line. Reviewers must verify the reason; do not use blanket file exemptions. The check rejects empty reasons.
 

@@ -15,6 +15,9 @@ struct StableLaunchMenuItem: Equatable {
     var singleSelection = false
     var returnsToParentOnSelection = false
     var subtitle: String? = nil
+    var keepsMenuPresented = false
+    var accessibilityIdentifier: String? = nil
+    var accessibilityValue: String? = nil
 }
 
 /// Keep the same UIKit button/menu alive across the observable Today refreshes.
@@ -131,11 +134,13 @@ struct StableLaunchMenu: UIViewRepresentable {
                 children = items.map(element)
             }
             let menu = UIMenu(options: singleSelection ? .singleSelection : [], children: children)
-            button?.menu = menu
-            if returnsToParentAfterSelection {
-                // Replace content within one native page. UIKit's nested-menu
-                // stack otherwise remains on its child after a kept action.
-                button?.contextMenuInteraction?.updateVisibleMenu { _ in menu }
+            if let button = button as? StableMenuButton {
+                button.applyMenu(menu)
+            } else {
+                button?.menu = menu
+                if returnsToParentAfterSelection {
+                    button?.contextMenuInteraction?.updateVisibleMenu { _ in menu }
+                }
             }
         }
 
@@ -171,8 +176,8 @@ struct StableLaunchMenu: UIViewRepresentable {
                               options: item.inlineSection ? .displayInline : (item.singleSelection ? .singleSelection : []), children: item.children.map(element))
             }
             let returnsToParent = returnsToParentAfterSelection && item.returnsToParentOnSelection
-            return UIAction(title: item.title, image: image, identifier: UIAction.Identifier(item.id),
-                            attributes: item.disabled ? .disabled : (returnsToParent ? .keepsMenuPresented : []), state: item.selected == true ? .on : .off) { [weak self] _ in
+            let action = UIAction(title: item.title, image: image, identifier: UIAction.Identifier(item.id),
+                            attributes: item.disabled ? .disabled : ((returnsToParent || item.keepsMenuPresented) ? .keepsMenuPresented : []), state: item.selected == true ? .on : .off) { [weak self] _ in
                 // Leave the UIKit menu action turn before presenting a SwiftUI
                 // sheet. Resolve through the latest dispatcher, never old state.
                 DispatchQueue.main.async { [weak self] in
@@ -184,6 +189,9 @@ struct StableLaunchMenu: UIViewRepresentable {
                     }
                 }
             }
+            action.accessibilityIdentifier = item.accessibilityIdentifier
+            action.accessibilityValue = item.accessibilityValue
+            return action
         }
     }
 }
@@ -193,6 +201,8 @@ struct StableLaunchMenu: UIViewRepresentable {
 struct StableActionMenu<Label: View>: View {
     let accessibilityLabel: String
     var accessibilityValue = ""
+    var accessibilityIdentifier = ""
+    var onOpen: () -> Void = {}
     var preservesItemOrder = false
     let items: [StableLaunchMenuItem]
     let onAction: (String) -> Void
@@ -205,6 +215,7 @@ struct StableActionMenu<Label: View>: View {
             .accessibilityHidden(true)
             .overlay {
                 Anchor(accessibilityLabel: accessibilityLabel, accessibilityValue: accessibilityValue,
+                       accessibilityIdentifier: accessibilityIdentifier, onOpen: onOpen,
                        preservesItemOrder: preservesItemOrder, items: items, onAction: onAction, onHighlight: { value in
                            // UIKit can reset highlighting during an enabled-state update.
                            // Publish after the representable update has finished.
@@ -216,6 +227,8 @@ struct StableActionMenu<Label: View>: View {
     private struct Anchor: UIViewRepresentable {
         let accessibilityLabel: String
         let accessibilityValue: String
+        let accessibilityIdentifier: String
+        let onOpen: () -> Void
         let preservesItemOrder: Bool
         let items: [StableLaunchMenuItem]
         let onAction: (String) -> Void
@@ -223,13 +236,14 @@ struct StableActionMenu<Label: View>: View {
         @Environment(\.isEnabled) private var isEnabled
 
         func makeCoordinator() -> StableLaunchMenu.Coordinator {
-            StableLaunchMenu.Coordinator(onOpen: {}, onAction: onAction)
+            StableLaunchMenu.Coordinator(onOpen: onOpen, onAction: onAction)
         }
 
         func makeUIView(context: Context) -> StableMenuHighlightButton {
             let button = StableMenuHighlightButton(type: .system)
             button.showsMenuAsPrimaryAction = true
             button.isAccessibilityElement = true
+            button.addTarget(context.coordinator, action: #selector(StableLaunchMenu.Coordinator.menuOpened), for: .menuActionTriggered)
             updateUIView(button, context: context)
             return button
         }
@@ -237,20 +251,58 @@ struct StableActionMenu<Label: View>: View {
         func updateUIView(_ button: StableMenuHighlightButton, context: Context) {
             let coordinator = context.coordinator
             coordinator.onAction = onAction
+            coordinator.onOpen = onOpen
+            coordinator.button = button
             button.onHighlight = onHighlight
             button.isEnabled = isEnabled
             button.preferredMenuElementOrder = preservesItemOrder ? .fixed : .automatic
             button.accessibilityLabel = accessibilityLabel
             button.accessibilityValue = accessibilityValue
+            button.accessibilityIdentifier = accessibilityIdentifier
             guard coordinator.items != items else { return }
             coordinator.items = items
-            button.menu = UIMenu(children: items.map(coordinator.element))
+            coordinator.refreshMenu()
         }
 
     }
 }
 
-private final class StableMenuHighlightButton: UIButton {
+/// Replacing UIButton.menu during presentation can recreate its popup. Keep the
+/// anchor and update the visible page, then install the latest snapshot on close.
+private class StableMenuButton: UIButton {
+    private var menuPresented = false
+    private var latestMenu: UIMenu?
+
+    func applyMenu(_ menu: UIMenu) {
+        latestMenu = menu
+        if menuPresented {
+            contextMenuInteraction?.updateVisibleMenu { _ in menu }
+        } else {
+            self.menu = menu
+        }
+    }
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                        willDisplayMenuFor configuration: UIContextMenuConfiguration,
+                                        animator: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        menuPresented = true
+    }
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                        willEndFor configuration: UIContextMenuConfiguration,
+                                        animator: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        let finish: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.menuPresented = false
+            self.menu = self.latestMenu
+        }
+        if let animator { animator.addCompletion(finish) } else { finish() }
+    }
+}
+
+private final class StableMenuHighlightButton: StableMenuButton {
     var onHighlight: ((Bool) -> Void)?
     override var isHighlighted: Bool {
         didSet {

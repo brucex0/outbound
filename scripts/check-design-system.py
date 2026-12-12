@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check newly added UI color definitions; see docs/design-system.md."""
+"""Check added UI colors and unsafe keep-open menus; see docs/design-system.md."""
 import argparse
 import re
 import subprocess
@@ -17,6 +17,19 @@ RULES = {
 }
 
 
+KEEP_OPEN_MENU = re.compile(r'\.\s*menuActionDismissBehavior\s*\(\s*\.\s*disabled\s*\)', re.MULTILINE)
+SWIFT_NON_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.DOTALL)
+
+
+def keep_open_menu_lines(source):
+    # Preserve offsets/newlines while ignoring comments and display strings.
+    code = SWIFT_NON_CODE.sub(lambda match: re.sub(r'[^\n]', ' ', match.group()), source)
+    for match in KEEP_OPEN_MENU.finditer(code):
+        first = code.count('\n', 0, match.start()) + 1
+        last = code.count('\n', 0, match.end()) + 1
+        yield first, last
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', required=True, help='Commit before the changes (working tree included)')
@@ -31,6 +44,7 @@ def main():
     path = None
     number = 0
     failures = []
+    added_lines = {}
     for line in diff.splitlines():
         if line.startswith('+++ b/'):
             path = line[6:]
@@ -38,6 +52,7 @@ def main():
             number = int(re.search(r'\+(\d+)', line).group(1)) - 1
         elif line.startswith('+') and path:
             number += 1
+            added_lines.setdefault(path, set()).add(number)
             rule = RULES.get(Path(path).suffix)
             if not rule or path in PALETTES:
                 continue
@@ -52,6 +67,12 @@ def main():
             failures.append(f'{path}:{number}: use shared theme colors; intentional exceptions need a specific design-system-allow reason')
         elif line.startswith(' '):
             number += 1
+    for source_path, changed in added_lines.items():
+        if not source_path.startswith('ios/') or not source_path.endswith('.swift'):
+            continue
+        for first, last in keep_open_menu_lines((ROOT / source_path).read_text()):
+            if changed.intersection(range(first, last + 1)):
+                failures.append(f'{source_path}:{first}: keep-open selectors must use StableActionMenu with value snapshots, not raw SwiftUI menuActionDismissBehavior(.disabled)')
     if failures:
         print('\n'.join(failures), file=sys.stderr)
         return 1

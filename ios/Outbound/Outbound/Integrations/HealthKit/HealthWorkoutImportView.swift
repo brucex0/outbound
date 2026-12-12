@@ -85,30 +85,36 @@ struct HealthWorkoutImportView: View {
     }
 
     private var activityTypeFilter: some View {
-        Menu {
-            ForEach(SportType.allCases) { sport in
-                Button { toggleActivityType(sport.activityType) } label: {
-                    Label(sport.displayName, systemImage: selectedActivityTypes.contains(sport.activityType) ? "checkmark.circle.fill" : "circle")
-                }
-                .accessibilityValue(selectedActivityTypes.contains(sport.activityType)
-                    ? String(localized: "health.import.selection.selected", defaultValue: "Selected")
-                    : String(localized: "health.import.selection.unselected", defaultValue: "Not selected"))
-                .accessibilityIdentifier("HealthImport-type-\(sport.activityType.rawValue)")
+        StableActionMenu(
+            accessibilityLabel: String(localized: "health.import.filter", defaultValue: "Filter activity types"),
+            accessibilityValue: hasTypeFilter
+                ? String(localized: "health.import.filter.active", defaultValue: "Filter active")
+                : String(localized: "health.import.filter.all", defaultValue: "All types"),
+            accessibilityIdentifier: "HealthImport-filter",
+            onOpen: {
+                track(.featureExposed, properties: [.feature: .string("health_import_type_filter"), .result: .string("opened")])
+            },
+            preservesItemOrder: true,
+            items: SportType.allCases.map { sport in
+                let selected = selectedActivityTypes.contains(sport.activityType)
+                return StableLaunchMenuItem(
+                    id: sport.activityType.rawValue, title: sport.displayName,
+                    symbol: selected ? "checkmark.circle.fill" : "circle",
+                    keepsMenuPresented: true,
+                    accessibilityIdentifier: "HealthImport-type-\(sport.activityType.rawValue)",
+                    accessibilityValue: selected
+                        ? String(localized: "health.import.selection.selected", defaultValue: "Selected")
+                        : String(localized: "health.import.selection.unselected", defaultValue: "Not selected"))
+            },
+            onAction: { id in
+                guard let sport = SportType.allCases.first(where: { $0.activityType.rawValue == id }) else { return }
+                toggleActivityType(sport.activityType)
             }
-        } label: {
+        ) {
             Image(systemName: hasTypeFilter ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                 .outboundTapTarget()
         }
-        .menuActionDismissBehavior(.disabled)
         .buttonStyle(OutboundIconButtonStyle())
-        .accessibilityLabel(String(localized: "health.import.filter", defaultValue: "Filter activity types"))
-        .accessibilityValue(hasTypeFilter
-            ? String(localized: "health.import.filter.active", defaultValue: "Filter active")
-            : String(localized: "health.import.filter.all", defaultValue: "All types"))
-        .accessibilityIdentifier("HealthImport-filter")
-        .simultaneousGesture(TapGesture().onEnded {
-            track(.featureExposed, properties: [.feature: .string("health_import_type_filter"), .result: .string("opened")])
-        })
         .disabled(isImporting)
     }
 

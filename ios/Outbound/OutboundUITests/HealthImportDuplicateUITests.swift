@@ -10,8 +10,26 @@ final class HealthImportDuplicateUITests: XCTestCase {
         capture("narrow-type-chooser")
         let type = app.buttons["HealthImport-type-running"]
         XCTAssertTrue(type.waitForExistence(timeout: 5))
-        type.tap()
-        type.tap()
+        XCTAssertEqual(type.value as? String, "Selected")
+        for _ in 0..<3 {
+            type.tap()
+            XCTAssertTrue(type.waitForExistence(timeout: 2), "Type menu must remain open after a selection")
+            XCTAssertEqual(type.value as? String, "Not selected")
+            type.tap()
+            XCTAssertTrue(type.waitForExistence(timeout: 2), "Type menu must remain open for repeated selections")
+            XCTAssertEqual(type.value as? String, "Selected")
+        }
+        let walk = app.buttons["HealthImport-type-walking"]
+        walk.tap()
+        XCTAssertTrue(type.exists, "Another sport must be selectable in the same popup")
+        XCTAssertEqual(walk.value as? String, "Not selected")
+        capture("narrow-type-chooser-updated")
+        dismissFilter(in: app)
+        app.buttons["HealthImport-filter"].tap()
+        XCTAssertEqual(walk.value as? String, "Not selected", "Reopening retains type selections")
+        walk.tap()
+        XCTAssertTrue(walk.exists)
+        XCTAssertEqual(walk.value as? String, "Selected")
         dismissFilter(in: app)
         XCTAssertTrue(app.buttons["Import 1"].exists)
         let row = app.descendants(matching: .any)["HealthImport-row-possible-duplicate"].firstMatch
