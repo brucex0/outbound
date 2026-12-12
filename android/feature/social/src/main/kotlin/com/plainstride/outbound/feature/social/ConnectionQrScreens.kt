@@ -92,9 +92,12 @@ internal fun ConnectionQrScannerScreen(
     onOpened: () -> Unit,
     onPayload: (String) -> Unit,
     onClose: () -> Unit,
+    acceptsPayload: (String) -> Boolean = { connectionCodeFromPayload(it) != null },
+    instruction: String? = null,
+    invalidMessage: String? = null,
 ) {
     val context = LocalContext.current
-    val invalidCodeMessage = stringResource(R.string.social_not_connection_code)
+    val invalidCodeMessage = invalidMessage ?: stringResource(R.string.social_not_connection_code)
     var cameraState by remember { mutableStateOf(CameraState.Requesting) }
     var scannerMessage by remember { mutableStateOf<String?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -138,7 +141,7 @@ internal fun ConnectionQrScannerScreen(
                     ConnectionCodeCamera(
                         enabled = !isProcessing,
                         onPayload = { payload ->
-                            if (connectionCodeFromPayload(payload) == null) {
+                            if (!acceptsPayload(payload)) {
                                 scannerMessage = invalidCodeMessage
                             } else {
                                 onPayload(payload)
@@ -150,7 +153,7 @@ internal fun ConnectionQrScannerScreen(
                         Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        ScannerPill(stringResource(R.string.social_scan_friend_qr_code))
+                        ScannerPill(instruction ?: stringResource(R.string.social_scan_friend_qr_code))
                         Spacer(Modifier.weight(1f))
                         when {
                             isProcessing -> ScannerPill(stringResource(R.string.social_checking_qr_code), loading = true)
@@ -374,3 +377,11 @@ private class CameraBinding(
 
 private val CONNECTION_CODE = Regex("[a-z0-9]{8}")
 private const val CAMERA_LOG_TAG = "PlainstrideQrScanner"
+
+/** Reuses the same camera/permission lifecycle with an activity-only payload boundary. */
+@Composable
+fun ActivityInvitationScannerDestination(onCode: (String) -> Unit, onBack: () -> Unit) {
+    ConnectionQrScannerScreen(false, null, {}, onCode, onBack,
+        acceptsPayload = { payload -> activityEventInvitationToken(payload,allowBareToken=false)!=null
+        }, instruction=stringResource(R.string.group_run_scan_instruction), invalidMessage=stringResource(R.string.group_run_scan_invalid))
+}

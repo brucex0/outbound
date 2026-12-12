@@ -131,6 +131,8 @@ import kotlinx.serialization.json.JsonElement
     val participants: List<SocialEventParticipant> = emptyList(),
     val options: List<SocialEventOption> = emptyList(),
     val compatibility: SocialEventCompatibility? = null,
+    // Geometry is supplied only by authorized event detail, never discovery/list summaries.
+    val route: ActivityEventRoute? = null,
 )
 // A scheduled event's clock is not its live-map lifetime. Adhoc room leases
 // additionally honor the server capability and their own absolute deadline.
@@ -251,3 +253,24 @@ class SocialException(val reason: SocialError, val httpStatus: Int? = null) : Ex
 @Serializable data class ActivityEventResultActivity(val id: String, val distanceM: Double? = null, val durationSecs: Int? = null, val photos: List<ActivityPhoto> = emptyList())
 @Serializable data class ActivityEventResultParticipant(val person: SocialPerson, val outcome: String? = null, val result: ActivityEventResultActivity? = null)
 @Serializable data class ActivityEventResult(val activityEventId: String, val status: String, val participants: List<ActivityEventResultParticipant> = emptyList())
+
+/** Event-owned snapshot. Points retain canonical order; direction is applied only for display/following. */
+@Serializable data class EventRoutePoint(val latitude: Double, val longitude: Double, val altitude: Double? = null)
+@Serializable data class ActivityEventRoute(
+    val id: String, val name: String, val points: List<EventRoutePoint>, val source: String,
+    val direction: String = "forward", val activityType: String? = null, val routeShape: String? = null,
+    val attribution: String? = null, val preservesWorkoutContext: Boolean = true,
+    val plannerTargetDistanceM: Double? = null, val elevationGainM: Double? = null, val elevationLossM: Double? = null,
+) {
+    val usable: Boolean get() = points.size >= 2 && points.all {
+        it.latitude.isFinite() && it.longitude.isFinite() && it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0 && (it.altitude == null || it.altitude.isFinite())
+    } && direction in setOf("forward", "reverse")
+    val directedPoints: List<EventRoutePoint> get() = if (direction == "reverse") points.reversed() else points
+}
+
+val ActivityEventRoute.distanceMeters: Double get() = points.zipWithNext().sumOf { (a, b) ->
+    val lat = Math.toRadians(b.latitude - a.latitude)
+    val lon = Math.toRadians(b.longitude - a.longitude)
+    val x = kotlin.math.sin(lat / 2) * kotlin.math.sin(lat / 2) + kotlin.math.cos(Math.toRadians(a.latitude)) * kotlin.math.cos(Math.toRadians(b.latitude)) * kotlin.math.sin(lon / 2) * kotlin.math.sin(lon / 2)
+    6371000.0 * 2 * kotlin.math.atan2(kotlin.math.sqrt(x.coerceIn(0.0, 1.0)), kotlin.math.sqrt((1 - x).coerceIn(0.0, 1.0)))
+}

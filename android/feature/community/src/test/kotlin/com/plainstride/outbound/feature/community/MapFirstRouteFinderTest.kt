@@ -21,6 +21,22 @@ class MapFirstRouteFinderTest {
         assertTrue(settledPlannerCard(1, 1, false, second, deck, deck, second.id))
         assertTrue(settledPlannerCard(0, 0, false, first, deck, deck, first.id)) // cancelled swipe returns to its origin
     }
+    @Test fun eventMeetupSeedsPlanningWithoutChangingCanonicalAttachedRoute() = runBlocking {
+        val services = Services(emptyList())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val attached = route("attached")
+        val meetup = PlannerPlace(PlannerCoordinate(47.7, -122.2), "Meetup")
+        val session = RoutePlannerSession("fixture", PlannerActivity.RUNNING, 5000.0, services, scope,
+            AcceptedPlannerRoute("fixture", attached, reverse = true), initialStart = meetup)
+        assertEquals(meetup, session.state.value.start)
+        assertFalse(session.resumeRequests()) // An explicit meetup does not request GPS.
+        assertEquals(attached.points.reversed(), session.state.value.selected!!.points)
+        var result: AcceptedPlannerRoute? = null
+        session.accept({ result = it })
+        assertEquals(attached.points, result!!.candidate.points)
+        assertTrue(result!!.reverse)
+        session.close(); scope.cancel()
+    }
     @Test fun rolloutAbsentAndFalseStayOff() {
         assertFalse(PlainstrideJson.decodeFromString<RoutePlanningCapabilities>("{}").mapFirstRouteFinderEnabled)
         assertFalse(PlainstrideJson.decodeFromString<RoutePlanningCapabilities>("""{"mapFirstRouteFinderEnabled":false}""").mapFirstRouteFinderEnabled)

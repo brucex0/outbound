@@ -61,10 +61,10 @@ import javax.inject.Inject
     private var session: RoutePlannerSession? = null
     private var owner: String? = null
     suspend fun mapFirstEnabled(accountId: String) = services.mapFirstEnabled(accountId)
-    fun session(accountId: String, activity: PlannerActivity, distanceM: Double?, initialAccepted: AcceptedPlannerRoute?, mapFirst: Boolean = false): RoutePlannerSession {
+    fun session(accountId: String, activity: PlannerActivity, distanceM: Double?, initialAccepted: AcceptedPlannerRoute?, mapFirst: Boolean = false, initialStart: PlannerPlace? = null): RoutePlannerSession {
         if (owner != accountId || session?.current != true) {
             session?.close(); owner = accountId
-            session = RoutePlannerSession(accountId, activity, distanceM, services, viewModelScope, initialAccepted, mapFirst)
+            session = RoutePlannerSession(accountId, activity, distanceM, services, viewModelScope, initialAccepted, mapFirst, initialStart)
         }
         return requireNotNull(session)
     }
@@ -84,12 +84,12 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
 @Composable fun RoutePlannerScreen(
     accountId: String, initialActivity: PlannerActivity, initialDistanceM: Double?, unitSystem: MeasurementUnitSystem,
     onAccepted: (AcceptedPlannerRoute) -> Unit, onCancel: () -> Unit, initialAccepted: AcceptedPlannerRoute? = null,
-    onSavedSelection: ((com.plainstride.outbound.feature.community.CommunityRoute?, Boolean) -> Unit)? = null, embedded: Boolean = false, mapFirst: Boolean = false, viewModel: RoutePlannerViewModel = hiltViewModel(),
+    onSavedSelection: ((com.plainstride.outbound.feature.community.CommunityRoute?, Boolean) -> Unit)? = null, embedded: Boolean = false, mapFirst: Boolean = false, viewModel: RoutePlannerViewModel = hiltViewModel(), initialStart: PlannerPlace? = null,
 ) {
     androidx.compose.runtime.key(routePlannerProcess, accountId) {
     val metric = unitSystem == MeasurementUnitSystem.metric
     val divisor = if (metric) 1000.0 else 1609.344
-    val session = remember(accountId, viewModel) { viewModel.session(accountId, initialActivity, initialDistanceM ?: if (metric) 5000.0 else 4828.032, initialAccepted, mapFirst) }
+    val session = remember(accountId, viewModel) { viewModel.session(accountId, initialActivity, initialDistanceM ?: if (metric) 5000.0 else 4828.032, initialAccepted, mapFirst, initialStart) }
     val state by session.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current

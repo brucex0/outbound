@@ -33,16 +33,16 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class InboxActor(val id:String,val displayName:String,val avatarUrl:String?=null)
 @Serializable data class InboxNotification(val id:String,val type:String,val objectId:String?=null,val message:String,val readAt:String?=null,val createdAt:String="",val actor:InboxActor?=null)
 @Serializable data class InboxResponse(val notifications:List<InboxNotification> = emptyList())
-@Serializable data class GroupRunParticipant(val id:String,val userId:String,val displayName:String,val status:String,val lastLocationAt:String?=null,val lastLocation:GroupRunPoint?=null,val lastActivitySnapshot:GroupRunProgress?=null)
+@Serializable data class GroupRunParticipant(val id:String,val userId:String,val displayName:String,val status:String,val lastLocationAt:String?=null,val lastLocation:GroupRunPoint?=null,val lastActivitySnapshot:GroupRunProgress?=null,val joinedAt:String?=null)
 @Serializable data class GroupRunPoint(val latitude:Double,val longitude:Double,val altitudeM:Double?=null,val accuracyM:Double?=null)
 @Serializable data class GroupRunProgress(val elapsedSeconds:Int=0,val distanceM:Double=0.0,val paceSecondsPerKM:Double?=null)
 @Serializable data class GroupRun(val id:String,val status:String,val title:String?=null,val sport:String?=null,val creatorUserId:String,val currentUserId:String,val startedAt:String,val expiresAt:String,val inviteURL:String?=null,val participants:List<GroupRunParticipant> = emptyList(),val activityEventId:String,val endedAt:String?=null,val activityEventKind:String,val eventClosedAt:String?=null,val capabilities:com.plainstride.outbound.feature.social.EventCapabilities)
-@Serializable data class GroupLocationUpdate(val recordedAt:String,val latitude:Double,val longitude:Double,val altitudeM:Double?=null,val accuracyM:Double?=null,val elapsedSeconds:Int,val distanceM:Double,val paceSecondsPerKM:Double?=null)
+@Serializable data class GroupLocationUpdate(val recordedAt:String,val latitude:Double,val longitude:Double,val altitudeM:Double?=null,val accuracyM:Double?=null,val elapsedSeconds:Int,val distanceM:Double,val paceSecondsPerKM:Double?=null,val sharingStartedAt:String?=null)
 @Serializable data class RealtimeTokenRequest(val kind:String,val sessionId:String)
 @Serializable data class RealtimeToken(val token:String,val expiresAt:Long,val channel:String,val clientId:String)
 
-@Serializable data class VoicePerson(val id:String,val displayName:String,val isLeader:Boolean=false,val avatarUrl:String?=null)
-@Serializable data class VoiceRoom(val id:String,val kind:String,val expiresAt:String,val isHost:Boolean,val canBroadcast:Boolean,val participants:List<VoicePerson>)
+@Serializable data class VoicePerson(val id:String,val displayName:String,val isLeader:Boolean=false,val avatarUrl:String?=null,val role:String?=null)
+@Serializable data class VoiceRoom(val id:String,val kind:String,val expiresAt:String,val isHost:Boolean,val canBroadcast:Boolean,val participants:List<VoicePerson>,val coachId:String?=null,val role:String?=null,val replyTargetId:String?=null,val state:String?=null)
 @Serializable data class VoiceMessage(val id:String,val sender:VoicePerson,val audience:String,val audioBase64:String,val durationMs:Int,val createdAt:String,val expiresAt:String)
 @Serializable data class VoiceReceipt(val deliveredAt:String?=null,val playedAt:String?=null)
 @Serializable data class VoiceSent(val id:String,val audience:String,val recipients:List<VoiceReceipt>)
@@ -53,6 +53,7 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class VoiceOK(val ok:Boolean)
 @Serializable data class VoiceLeader(val enabled:Boolean)
 interface SafetyApi {
+ @GET("v1/live/group-runs/activity-events/{id}/coach-view") suspend fun groupCoach(@Header("Authorization") auth:String,@Path("id") id:String):Response<GroupCoachSnapshot>
  @GET("v1/voice/contexts/{kind}/{id}") suspend fun voiceContext(@Header("Authorization") auth:String,@Path("kind") kind:String,@Path("id") id:String):Response<VoiceRoom>
  @GET("v1/voice/{id}/messages") suspend fun voiceMessages(@Header("Authorization") auth:String,@Path("id") id:String):Response<VoiceFeed>
  @POST("v1/voice/{id}/messages") suspend fun sendVoice(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:VoiceUpload):Response<VoiceId>

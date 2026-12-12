@@ -14,18 +14,11 @@ class ActivityEventRoomService @Inject constructor(
         "https://plainstride.ai/invite/activity/${requireNotNull(it.token)}"
     }
     suspend fun accept(invite: String): Result<SocialEvent> {
-        val value = invite.trim()
-        val uri = android.net.Uri.parse(value)
-        val token = if (uri.scheme != null) {
-            if (uri.scheme != "https" || uri.host != "plainstride.ai" || uri.pathSegments.size != 3 || uri.pathSegments.take(2) != listOf("invite", "activity")) {
-                return Result.failure(IllegalArgumentException("invalid_event_invite"))
-            }
-            uri.pathSegments[2]
-        } else value
-        if (!token.matches(Regex("[A-Za-z0-9_-]{8,128}"))) return Result.failure(IllegalArgumentException("invalid_event_invite"))
+        val token=activityEventInvitationToken(invite) ?: return Result.failure(IllegalArgumentException("invalid_event_invite"))
         val accepted = authenticated { apiCall { api.acceptEventToken(it, token) } }.getOrElse { return Result.failure(it) }
         return authenticated { apiCall { api.event(it, accepted.activityEventId) } }
     }
+    suspend fun openRoom(eventId: String? = null) = authenticated { apiCall { api.openRoom(it, eventId) } }.map { it.room }
     suspend fun detail(eventId: String) = authenticated { apiCall { api.event(it,eventId) } }
     suspend fun forMapOptIn(eventId: String):Result<SocialEvent> {
         var event=detail(eventId).getOrElse { return Result.failure(it) }
@@ -47,8 +40,21 @@ class ActivityEventRoomService @Inject constructor(
             is ApiResult.Success -> Result.success(result.value)
             is ApiResult.Failure -> {
                 Log.w("PlainstrideGroups", "event_room_operation failed status=${result.error.httpStatus} category=${result.error.code}")
-                Result.failure(IllegalStateException(result.error.code.name))
+                Result.failure(ActivityEventRoomException(result.error.httpStatus, result.error.code.name))
             }
         }
     }
+}
+
+class ActivityEventRoomException(val status: Int?, val category: String) : Exception(category)
+
+/** Shared boundary for manual tokens, links and QR payloads. */
+fun activityEventInvitationToken(payload: String, allowBareToken: Boolean = true): String? {
+    val value=payload.trim()
+    val uri=android.net.Uri.parse(value)
+    val token=if(uri.scheme!=null) {
+        if(uri.scheme!="https" || uri.host!="plainstride.ai" || uri.pathSegments.size!=3 || uri.pathSegments.take(2)!=listOf("invite","activity"))return null
+        uri.pathSegments[2]
+    } else if(allowBareToken)value else return null
+    return token.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,128}")) }
 }

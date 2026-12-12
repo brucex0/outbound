@@ -901,6 +901,9 @@ sealed interface ConnectionEffect {
         ) }
         refresh()
     }
+    fun trackGroupEventRouteSaved(route: ActivityEventRoute?) = analytics.record(AnalyticsEvent(if(route==null) "route_removed" else "route_selected",mapOf(AnalyticsProperty.SourceType to "scheduled_group_run",AnalyticsProperty.SelectionType to (route?.direction?:"removed"))))
+    fun trackGroupCardMinimized(minimized:Boolean) = analytics.record(AnalyticsEvent("feature_exposed",mapOf(AnalyticsProperty.Feature to "today_group_card",AnalyticsProperty.Result to if(minimized)"minimized" else "restored")))
+    fun trackGroupRunScannerOpened() = analytics.record(AnalyticsEvent("feature_exposed",mapOf(AnalyticsProperty.Feature to "group_run_qr_scanner")))
     fun scannerOpened() = analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "connection_qr_scanner")))
     fun inviteByLink() = viewModelScope.launch {
         repository.referralLink().fold(
@@ -1065,6 +1068,11 @@ sealed interface ConnectionEffect {
     fun trackGroupActivityMapOpened() = analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "activity_event_location_picker")))
 
     fun trackGroupActivityLocation(source: String) = analytics.record(AnalyticsEvent("activity_event_location_selected", mapOf(AnalyticsProperty.SourceType to source)))
+    fun createPlannedActivity(body: CreateEventBody, completed: (Boolean) -> Unit, onCreated: (SocialEvent) -> Unit = {}) = mutate("activity_event_created", feedback = completed) {
+        val event=repository.createEvent(body).getOrThrow()
+        refresh()
+        onCreated(event)
+    }
     fun createGroupActivity(group: GroupSummary, body: CreateEventBody, completed: (Boolean) -> Unit) = mutate("group_activity_created", feedback = completed) {
         repository.createEvent(body.copy(groupId = group.id)).getOrThrow()
         if (body.recurrence != null) analytics.record(AnalyticsEvent("activity_event_recurrence_configured", mapOf(AnalyticsProperty.SelectionType to "weekly", AnalyticsProperty.SourceType to "group_activity")))

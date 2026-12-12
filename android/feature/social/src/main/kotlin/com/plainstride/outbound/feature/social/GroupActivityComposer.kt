@@ -6,6 +6,7 @@ import android.location.Geocoder
 import android.util.Log
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -33,6 +35,10 @@ fun GroupActivityComposer(
     locationSelected: (String) -> Unit,
     mapOpened: () -> Unit,
     editingEvent: SocialEvent? = null,
+    sourceGroupId: String? = null,
+    chooseRoute: ((GroupEventRoutePickerRequest, (ActivityEventRoute?) -> Unit) -> Unit)? = null,
+    routeSaved: (ActivityEventRoute?) -> Unit = {},
+    unitSystem: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem = com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
     create: (CreateEventBody, (Boolean) -> Unit) -> Unit,
 ) {
     val zone = remember(editingEvent?.id) { editingEvent?.recurrence?.timeZone?.let(java.time.ZoneId::of) ?: java.time.ZoneId.systemDefault() }
@@ -54,6 +60,14 @@ fun GroupActivityComposer(
     var longitude by rememberSaveable { mutableStateOf<Double?>(editingEvent?.longitude) }
     var note by rememberSaveable { mutableStateOf(editingEvent?.paceNote.orEmpty()) }
     var virtual by rememberSaveable { mutableStateOf(editingEvent?.participationMode != "in_person") }
+    var routeJson by rememberSaveable(editingEvent?.id) { mutableStateOf(editingEvent?.route?.let { com.plainstride.outbound.core.network.PlainstrideJson.encodeToString(ActivityEventRoute.serializer(), it) }) }
+    val selectedRoute = remember(routeJson) { routeJson?.let { com.plainstride.outbound.core.network.PlainstrideJson.decodeFromString(ActivityEventRoute.serializer(), it) } }
+    var routeChanged by rememberSaveable(editingEvent?.id) { mutableStateOf(false) }
+    val isScheduledGroupRun = activity == "running" && (sourceGroupId != null || editingEvent?.group != null) && editingEvent?.kind != "adhoc"
+    fun selectRoute(route: ActivityEventRoute?) {
+        routeJson = route?.let { com.plainstride.outbound.core.network.PlainstrideJson.encodeToString(ActivityEventRoute.serializer(), it) }
+        routeChanged = true
+    }
     var submitting by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<android.location.Address>>(emptyList()) }
@@ -132,6 +146,28 @@ fun GroupActivityComposer(
                         TextButton({ selectLocation(name, address.latitude, address.longitude, "autocomplete") }) { Text(name) }
                     }
                     TextButton({ mapOpened(); mapOpen = true }) { Text(stringResource(R.string.group_plan_map)) }
+                    if (isScheduledGroupRun && chooseRoute != null) {
+                        Text(stringResource(R.string.group_event_route_title), style = MaterialTheme.typography.titleMedium)
+                        selectedRoute?.let { route ->
+                            GroupEventRoutePreview(route, unitSystem)
+                            val reversed = route.direction == "reverse"
+                            Row(Modifier.fillMaxWidth().testTag("group.activity.route.reverse")
+                                .toggleable(reversed, enabled = !submitting, role = Role.Switch) {
+                                    selectRoute(route.copy(direction = if (it) "reverse" else "forward"))
+                                }, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(stringResource(R.string.group_event_route_reverse), Modifier.weight(1f))
+                                Switch(reversed, onCheckedChange = null, enabled = !submitting)
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton({ chooseRoute(GroupEventRoutePickerRequest(selectedRoute, latitude, longitude, location), ::selectRoute) },
+                                enabled = !submitting, modifier = Modifier.testTag("group.activity.route.choose")) {
+                                Text(stringResource(if (selectedRoute == null) R.string.group_event_route_choose else R.string.group_event_route_change))
+                            }
+                            if (selectedRoute != null) TextButton({ selectRoute(null) }, enabled = !submitting,
+                                modifier = Modifier.testTag("group.activity.route.remove")) { Text(stringResource(R.string.group_event_route_remove)) }
+                        }
+                    }
                     OutlinedTextField(note, { note = it.take(240) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.group_plan_note)) }, placeholder = { Text(stringResource(R.string.group_plan_note_hint)) }, minLines = 2, maxLines = 4)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.group_plan_virtual), Modifier.weight(1f)); Switch(virtual, { virtual = it })
@@ -139,7 +175,7 @@ fun GroupActivityComposer(
                     Text(stringResource(R.string.group_plan_virtual_help), style = MaterialTheme.typography.bodySmall)
                     Button(onClick = {
                         submitting = true
-                        create(CreateEventBody(title = title.trim(), startsAt = start.toInstant().toString(), durationMinutes = if (duration == 0) 60 else duration, locationName = location.trim().ifEmpty { null }, latitude = latitude, longitude = longitude, note = note.trim().ifEmpty { null }, activityType = activity, participationMode = if (virtual) "hybrid" else "in_person", recurrence = if (repeats && (editingEvent?.seriesId == null || editScope != "this")) EventRecurrence(zone.id, intervalWeeks, weekdays.sorted(), if (hasEnd) untilDate else null) else null, idempotencyKey = creationKey, scope = editScope, stopRepeating = editingEvent?.seriesId != null && editScope != "this" && !repeats)) { success -> submitting = false; if (success) close() else android.widget.Toast.makeText(context, context.getString(R.string.group_repeat_save_failed), android.widget.Toast.LENGTH_LONG).show() }
+                        create(CreateEventBody(title = title.trim(), startsAt = start.toInstant().toString(), durationMinutes = if (duration == 0) 60 else duration, locationName = location.trim().ifEmpty { null }, latitude = latitude, longitude = longitude, note = note.trim().ifEmpty { null }, activityType = activity, participationMode = if (virtual) "hybrid" else "in_person", recurrence = if (repeats && (editingEvent?.seriesId == null || editScope != "this")) EventRecurrence(zone.id, intervalWeeks, weekdays.sorted(), if (hasEnd) untilDate else null) else null, idempotencyKey = creationKey, scope = editScope, stopRepeating = editingEvent?.seriesId != null && editScope != "this" && !repeats, route = eventRouteMutation(isScheduledGroupRun, routeChanged || editingEvent == null && selectedRoute != null, selectedRoute, editingEvent?.route))) { success -> submitting = false; if (success) { if (routeChanged || editingEvent?.route != null && !isScheduledGroupRun) routeSaved(if (isScheduledGroupRun) selectedRoute else null); close() } else android.widget.Toast.makeText(context, context.getString(R.string.group_repeat_save_failed), android.widget.Toast.LENGTH_LONG).show() }
                     }, enabled = title.isNotBlank() && start.isAfter(ZonedDateTime.now()) && !submitting && !searching && (!repeats || (start.dayOfWeek.value in weekdays && (!hasEnd || untilDate >= start.toLocalDate().toString()))), modifier = Modifier.fillMaxWidth().testTag("group.activity.save")) {
                         if (submitting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(stringResource(if(editingEvent == null) R.string.group_plan_create else R.string.group_membership_save))
                     }

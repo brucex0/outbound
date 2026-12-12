@@ -51,13 +51,17 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class BlocksResponse(val blocks: List<BlockedAccount> = emptyList())
 @Serializable data class NotificationsResponse(val notifications: List<SocialNotification> = emptyList())
 @Serializable data class PresenceBody(val clientSessionId: String)
-@Serializable data class CreateEventBody(val title:String,val startsAt:String,val durationMinutes:Int=60,val locationName:String?=null,val latitude:Double?=null,val longitude:Double?=null,val note:String?=null,val groupId:String?=null,val activityType:String="running",val participationMode:String="hybrid",val recurrence:EventRecurrence?=null,val idempotencyKey:String?=null,val scope:String="this",val stopRepeating:Boolean=false)
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class CreateEventBody(val title:String,val startsAt:String,val durationMinutes:Int=60,val locationName:String?=null,val latitude:Double?=null,val longitude:Double?=null,val note:String?=null,val groupId:String?=null,val activityType:String="running",val participationMode:String="hybrid",val recurrence:EventRecurrence?=null,val idempotencyKey:String?=null,val scope:String="this",val stopRepeating:Boolean=false,@EncodeDefault(EncodeDefault.Mode.NEVER) val route:kotlinx.serialization.json.JsonElement?=null)
 @Serializable data class EventInviteBatchBody(val recipientUserIds:List<String>)
 @Serializable data class LinkActivityBody(val activityId:String)
 
 @Serializable data class AdhocEventBody(val title:String,val activityType:String="running")
+@Serializable data class OpenRoomInvitationResponse(val room: OpenRoomInvitation? = null)
+@Serializable data class OpenRoomInvitation(val activityEventId: String, val invitationURL: String? = null)
 @Serializable data class AcceptedEventInvitation(val activityEventId:String)
 interface SocialApiService {
+    @GET("v1/social/activity-events/open-room") suspend fun openRoom(@Header("Authorization") auth:String,@Query("activityEventId") eventId:String?=null):Response<OpenRoomInvitationResponse>
     @POST("v1/social/activity-events/adhoc") suspend fun ensureAdhocEvent(@Header("Authorization") auth:String,@Body body:AdhocEventBody):Response<SocialEvent>
     @POST("v1/social/invitations/token/{token}/accept") suspend fun acceptEventToken(@Header("Authorization") auth:String,@Path("token") token:String):Response<AcceptedEventInvitation>
     @POST("v1/social/activity-events/{id}/close") suspend fun closeEvent(@Header("Authorization") auth:String,@Path("id") id:String):Response<Unit>

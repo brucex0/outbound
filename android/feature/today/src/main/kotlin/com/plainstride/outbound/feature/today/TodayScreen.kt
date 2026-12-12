@@ -177,6 +177,8 @@ data class TodayRouteSelection(
     val distanceMeters: Double = 0.0,
 )
 
+data class TodayGroupRouteOption(val name:String?,val loading:Boolean,val failed:Boolean,val canUse:Boolean,val onUse:()->Unit,val onRetry:()->Unit)
+
 enum class TodayActivityChoice { PLANNED, RUN, WALK, HIKE, BIKE }
 enum class TodayGoalChoice { CURATED, RACE, FREE, DISTANCE, TIME, CALORIES }
 
@@ -231,10 +233,12 @@ fun TodayRoute(
     onOpenInbox: () -> Unit,
     onOpenStretch: () -> Unit,
     onOpenRunTogether: () -> Unit,
+    onJoinGroupRun: () -> Unit = onOpenRunTogether,
     externalRailObscured: Boolean = false,
     plannedWorkoutWarmupDuration: String? = null,
     onFindRoute: (TodayActivityChoice, Double?) -> Unit,
     selectedRoute: TodayRouteSelection? = null,
+    groupRouteOption: TodayGroupRouteOption? = null,
     onRemoveRoute: () -> Unit = {},
     onRouteDirectionChanged: (Boolean) -> Unit = {},
     unitSystem: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem = com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
@@ -355,6 +359,7 @@ fun TodayRoute(
         onOpenInbox = onOpenInbox,
         onOpenStretch = onOpenStretch,
         onOpenRunTogether = onOpenRunTogether,
+        onJoinGroupRun = onJoinGroupRun,
         externalRailObscured = externalRailObscured || showsLocationPermission,
         railAccountId = accountId,
         railPhoto = railPhoto?.takeIf { it.first == accountId }?.second,
@@ -364,6 +369,7 @@ fun TodayRoute(
         onOpenPlannedWorkoutWarmup = { viewModel.trackPlannedWorkoutWarmupOpened(); onOpenStretch() },
         onFindRoute = onFindRoute,
         selectedRoute = selectedRoute,
+        groupRouteOption = groupRouteOption,
         onRemoveRoute = onRemoveRoute,
         onRouteDirectionChanged = onRouteDirectionChanged,
         useFahrenheit = useFahrenheit,
@@ -458,6 +464,7 @@ fun TodayScreen(
     onOpenInbox: () -> Unit = {},
     onOpenStretch: () -> Unit = {},
     onOpenRunTogether: (() -> Unit)? = null,
+    onJoinGroupRun: (() -> Unit)? = null,
     externalRailObscured: Boolean = false,
     railAccountId: String? = null,
     railPhoto: Bitmap? = null,
@@ -467,6 +474,7 @@ fun TodayScreen(
     onOpenPlannedWorkoutWarmup: () -> Unit = onOpenStretch,
     onFindRoute: (TodayActivityChoice, Double?) -> Unit = { _, _ -> },
     selectedRoute: TodayRouteSelection? = null,
+    groupRouteOption: TodayGroupRouteOption? = null,
     onRemoveRoute: () -> Unit = {},
     onRouteDirectionChanged: (Boolean) -> Unit = {},
     unitSystem: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem = com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
@@ -1026,12 +1034,13 @@ fun TodayScreen(
                 onSelectShoe = onSelectShoe,
                 onAddShoe = onAddShoe,
                 onOpenLiveTrack = onOpenLiveTrack,
-                onOpenRunTogether = onOpenRunTogether?.let { openGroup ->
+                onOpenRunTogether = onJoinGroupRun?.let { openGroup ->
                     { onLaunchConfigurationChanged("group_run_entry", "launch_settings"); openGroup() }
                 },
                 cheerRecipientsSelected = cheerRecipientsSelected,
                 onFindRoute = { onLaunchConfigurationChanged("route_entry", "launch_dock"); findRoute() },
                 routeSelected = selectedRoute != null,
+                groupRouteOption = groupRouteOption,
                 onFeatureExposed = onFeatureExposed,
                 sportTip = sportTip,
             )
@@ -1721,6 +1730,7 @@ private fun ActivityLaunchDock(
     onAddShoe: () -> Unit,
     onFindRoute: () -> Unit,
     routeSelected: Boolean,
+    groupRouteOption: TodayGroupRouteOption?,
     onFeatureExposed: (String) -> Unit,
     onOpenLiveTrack: () -> Unit,
     onOpenRunTogether: (() -> Unit)?,
@@ -1779,7 +1789,17 @@ private fun ActivityLaunchDock(
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        CompactDockIcon(stringResource(R.string.today_dock_route), PlainstrideIcons.Routes, routeSelected, onFindRoute, iconDiameter = sideDiameter)
+                        var routeMenu by remember { mutableStateOf(false) }
+                        val routeStatus=if(groupRouteOption?.loading==true)stringResource(R.string.today_group_route_loading) else if(groupRouteOption?.failed==true)stringResource(R.string.today_group_route_failed) else ""
+                        Box(Modifier.semantics { stateDescription=routeStatus }) {
+                            CompactDockIcon(stringResource(R.string.today_dock_route), PlainstrideIcons.Routes, routeSelected, { if(groupRouteOption!=null)routeMenu=true else onFindRoute() }, iconDiameter=sideDiameter)
+                            if(groupRouteOption?.loading==true) CircularProgressIndicator(Modifier.size(12.dp).align(Alignment.TopEnd),strokeWidth=2.dp)
+                            DropdownMenu(expanded=routeMenu,onDismissRequest={routeMenu=false}) {
+                                if(groupRouteOption?.canUse==true) DropdownMenuItem(text={ Column { Text(stringResource(R.string.today_use_group_route));groupRouteOption.name?.let { Text(it,style=MaterialTheme.typography.bodySmall) } } },onClick={routeMenu=false;groupRouteOption.onUse()})
+                                if(groupRouteOption?.failed==true) DropdownMenuItem(text={Text(stringResource(R.string.today_group_route_retry))},onClick={routeMenu=false;groupRouteOption.onRetry()})
+                                DropdownMenuItem(text={Text(stringResource(R.string.today_choose_route))},onClick={routeMenu=false;onFindRoute()})
+                            }
+                        }
                         Spacer(Modifier.weight(1f))
                         CompactDockIcon(stringResource(R.string.today_cheer), PlainstrideIcons.Cheer, cheerRecipientsSelected, onOpenLiveTrack, iconDiameter = sideDiameter)
                     }

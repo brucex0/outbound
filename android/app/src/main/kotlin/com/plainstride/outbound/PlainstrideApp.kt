@@ -567,7 +567,7 @@ private fun SignedInApp(
     LaunchedEffect(accountId, groupLocale) { accountId?.let { sharedSocialViewModel.start(it, groupLocale, trackOpen = false) } }
     val groupRecordingPreferences = remember(accountId) { context.getSharedPreferences("group_recording_${accountId}", android.content.Context.MODE_PRIVATE) }
     var selectedRecordingEventId by remember(accountId) { mutableStateOf(groupRecordingPreferences.getString("selected_event", null)) }
-    val todayGroupEvent = groupSocialState.home.upcomingRuns.firstOrNull { event ->
+    val scheduledTodayGroupEvent = groupSocialState.home.upcomingRuns.firstOrNull { event ->
         event.kind != "adhoc" && event.closedAt == null && event.currentUserOutcome == null && !groupRecordingPreferences.getStringSet("completed_events", emptySet()).orEmpty().contains(event.id) &&
         (event.joined || event.canParticipate == true) && event.status in setOf("scheduled", "active") &&
             (event.status == "active" || runCatching { java.time.Instant.parse(event.startsAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now() }.onFailure { android.util.Log.w("PlainstrideGroups", "today_event_start_parse type=${it.javaClass.simpleName}") }.getOrDefault(false))
@@ -592,7 +592,12 @@ private fun SignedInApp(
     var pendingActivityInvite by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
     var presentedActivityInvite by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
     var activityInviteSubmitting by remember { mutableStateOf(false) }
+    var groupRoutePickerRequest by remember(accountId) { mutableStateOf<com.plainstride.outbound.feature.social.GroupEventRoutePickerRequest?>(null) }
+    var groupRoutePickerCompletion by remember(accountId) { mutableStateOf<((com.plainstride.outbound.feature.social.ActivityEventRoute?) -> Unit)?>(null) }
+    val chooseGroupEventRoute: com.plainstride.outbound.feature.social.GroupEventRouteChooser = { request, completion -> groupRoutePickerRequest=request;groupRoutePickerCompletion=completion }
+    var planningGroupRun by rememberSaveable { mutableStateOf(false) }
     val sharedEventRoom by recordingSafetyViewModel.coordinator.eventRoom.collectAsStateWithLifecycle()
+    val todayGroupEvent = sharedEventRoom?.takeIf { it.kind == "adhoc" && it.isRoomOpen && it.joined && it.currentUserOutcome == null && !groupRecordingPreferences.getStringSet("completed_events", emptySet()).orEmpty().contains(it.id) } ?: scheduledTodayGroupEvent
     LaunchedEffect(sharedEventRoom?.id, sharedEventRoom?.isRoomOpen, sharedEventRoom?.joined, hasActiveSession) {
         val event=sharedEventRoom?.takeIf { it.kind=="adhoc" } ?: return@LaunchedEffect
         if(!event.isRoomOpen || !event.joined || !groupRecordingPreferences.getBoolean("join_choice_${event.id}",false) || event.currentUserOutcome!=null || groupRecordingPreferences.getStringSet("completed_events",emptySet()).orEmpty().contains(event.id)) {
@@ -652,6 +657,10 @@ private fun SignedInApp(
     val selectedTodayRecordingEvent = sharedEventRoom?.takeIf {
         it.kind == "adhoc" && it.isRoomOpen && it.currentUserOutcome == null && it.id == selectedRecordingEventId
     } ?: todayGroupEvent?.takeIf { it.id == selectedRecordingEventId }
+    val latestTodayRecordingEvent by rememberUpdatedState(selectedTodayRecordingEvent)
+    LaunchedEffect(accountId,selectedTodayRecordingEvent?.id) {
+        routeSelectionViewModel.selectGroupEvent(selectedTodayRecordingEvent?.takeIf { it.kind=="scheduled" && it.group!=null }?.id)
+    }
     fun launchTodayRecording(expected: com.plainstride.outbound.core.model.ActivitySuggestion? = null, todayOwner: TodayViewModel? = null) {
         val launchOwner = navController.currentBackStackEntry
         val allowLaunch = { selectedTab == TopLevelDestination.Today.route && navController.currentBackStackEntry === launchOwner && (expected == null || todayOwner?.canLaunch(expected) == true) }
@@ -659,13 +668,18 @@ private fun SignedInApp(
         if (todayStartJob?.isActive == true) return
         if (!allowLaunch() || !allowRecordingAccount()) return
         val cameraAtStart = todayCameraReader?.invoke()?.takeIf { it.zoom > 0f }
-        val configuration = recordingLaunch.copy(
+        val requestedConfiguration = recordingLaunch.copy(
             activityEventId = selectedTodayRecordingEvent?.id,
             activityEventTitle = selectedTodayRecordingEvent?.name,
         )
         todayStartJob = scope.launch {
             try {
                 if (!allowRecordingAccount()) return@launch
+                routeSelectionViewModel.selectGroupEvent(selectedTodayRecordingEvent?.takeIf { it.kind=="scheduled" && it.group!=null }?.id)
+                routeSelectionViewModel.awaitOptionalGroupRoute()
+                if(!allowLaunch() || !allowRecordingAccount() || latestTodayRecordingEvent?.id!=requestedConfiguration.activityEventId)return@launch
+                val latestRoute=routeSelectionViewModel.selection.value
+                val configuration=if(latestRoute.groupEventId!=null) requestedConfiguration.copy(followedRoute=null).withTodayRoute(latestRoute.route,latestRoute.reverse,latestRoute.planned) else requestedConfiguration
                 recordingViewModel.configure(configuration, measurementUnitSystem)
                 if (!allowLaunch()) return@launch
                 val permission = recordingLocationPermission(context)
@@ -814,7 +828,7 @@ private fun SignedInApp(
         onGroupInviteConsumed()
     }
 
-    CompositionLocalProvider(com.plainstride.outbound.feature.social.LocalMemberProfileDialog provides { person, source, close, leaveSource ->
+    CompositionLocalProvider(com.plainstride.outbound.feature.social.LocalGroupEventRoutePicker provides chooseGroupEventRoute, com.plainstride.outbound.feature.social.LocalMemberProfileDialog provides { person, source, close, leaveSource ->
         accountId?.let { signedInAccount ->
             com.plainstride.outbound.feature.social.MemberProfileDialogContent(
                 person, source, signedInAccount, groupLocale, measurementUnitSystem, close,
@@ -826,6 +840,7 @@ private fun SignedInApp(
                         unitSystem = measurementUnitSystem, groupRun = sharedLiveGroupRun?.toSharedLiveRun(),
                         groupRunJoining = groupRunJoining, onToggleActivityLiveMap = { toggleActivityLiveMap(eventId) },
                         onOpenProfile = openProfile, entrySource = "activity_detail", viewModel = eventViewModel, onBack = back,
+                        coachContent={ event -> com.plainstride.outbound.feature.safety.GroupCoachEntryAction(event,accountId,{id -> handoff();navController.navigate(groupCoachRoute(id))}) },
                         onStartActivity = { event ->
                             if (!allowRecordingAccount()) return@SocialActivityEventDestination
                             handoff()
@@ -1037,6 +1052,7 @@ private fun SignedInApp(
                             plannedWorkoutWarmupDuration = rememberTodayWarmupDuration(),
                             onOpenStretch = { navController.navigate(AppDetailRoutes.stretch("today")) { launchSingleTop = true } },
                             onOpenRunTogether = { navController.navigate(TODAY_RUN_TOGETHER_ROUTE) { launchSingleTop = true } },
+                            onJoinGroupRun = { navController.navigate(TODAY_JOIN_GROUP_ROUTE) { launchSingleTop=true } },
                             externalRailObscured = showNotificationPermissionPrimer || cheerPickerVisible ||
                                 addShoeSheetVisible || planBuilderSource != null || presentedActivityInvite != null,
                             mapLocation = startLocation,
@@ -1048,10 +1064,11 @@ private fun SignedInApp(
                             groupActivityContent = todayGroupEvent?.takeIf { !hasActiveSession }?.let { event ->
                                 { compact -> com.plainstride.outbound.feature.social.TodayGroupActivity(event,
                                     recordingSafetyViewModel.coordinator.isSharingEvent(event.id), groupRunJoining || recordingSafetyViewModel.coordinator.hasDifferentActiveGroup(event.id),
-                                    { navController.navigate(AppDetailRoutes.event(event.id, "today_group_activity")) },
+                                    { if(event.kind=="adhoc") navController.navigate(TODAY_RUN_TOGETHER_ROUTE) { launchSingleTop=true } else navController.navigate(AppDetailRoutes.event(event.id, "today_group_activity")) },
                                     { toggleActivityLiveMap(event.id) },
                                     compact = compact,
                                     onControlsOpened = { integrationViewModel.trackGroupControlsOpened() },
+                                    onMinimizedChanged = sharedSocialViewModel::trackGroupCardMinimized,
                                     joined = selectedRecordingEventId == event.id,
                                     onJoinChanged = { joined ->
                                         selectedRecordingEventId = event.id.takeIf { joined }
@@ -1111,10 +1128,16 @@ private fun SignedInApp(
                                 if(routeSelectionMode!="generate") integrationViewModel.scope(if(routeSelectionMode=="saved")RouteScope.MINE else RouteScope.NEARBY)
                                 navController.navigate(AppDetailRoutes.routeLibrary(true, plannerActivity.name, explicitDistance))
                             },
+                            groupRouteOption = currentSelection.groupEventId?.let {
+                                val attached=currentSelection.availableGroupRoute?.asAcceptedPlannerRoute(requireNotNull(accountId))
+                                com.plainstride.outbound.feature.today.TodayGroupRouteOption(currentSelection.availableGroupRoute?.name,currentSelection.groupRouteLoading,currentSelection.groupRouteFailed,
+                                    attached!=null && (todayPlannedRoute?.candidate?.id!=attached.candidate.id || todayPlannedRoute?.candidate?.source!=attached.candidate.source || todayPlannedRoute?.candidate?.points!=attached.candidate.points || todayRouteReversed!=attached.reverse),
+                                    routeSelectionViewModel::useGroupRoute,{routeSelectionViewModel.selectGroupEvent(currentSelection.groupEventId,force=true)})
+                            },
                             selectedRoute = todayPlannedRoute?.candidate?.let { route ->
                                 val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(route.distanceM, measurementUnitSystem)
                                 val label = resources.getString(TodayR.string.today_route_distance_format, distance.value, if(measurementUnitSystem == MeasurementUnitSystem.metric) "km" else "mi")
-                                TodayRouteSelection(route.id, route.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated), label, route.points.map { MapCoordinate(it.latitude,it.longitude) }, todayRouteReversed, route.distanceM)
+                                TodayRouteSelection(route.id, if(currentSelection.groupRouteSelected)resources.getString(TodayR.string.today_group_route_name,route.name.orEmpty()) else route.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated), label, route.points.map { MapCoordinate(it.latitude,it.longitude) }, todayRouteReversed, route.distanceM)
                             } ?: todaySelectedRoute?.let { route ->
                                 val points = route.guidancePoints().map { MapCoordinate(it.latitude, it.longitude) }
                                 val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(route.distanceM, measurementUnitSystem)
@@ -1415,6 +1438,7 @@ private fun SignedInApp(
                         openPreparedRecording()
                     },
                     viewModel = socialViewModel, onBack = { navController.popAppDetail(entry) },
+                    coachContent={event -> com.plainstride.outbound.feature.safety.GroupCoachEntryAction(event,accountId,{id -> navController.navigate(groupCoachRoute(id))})},
                 )
             }
             listOf(AppDetailRoutes.Profile, AppDetailRoutes.ConnectionProfile).forEach { route ->
@@ -1574,6 +1598,8 @@ private fun SignedInApp(
                 val coachFeedback by feedbackCoach.feedback.collectAsStateWithLifecycle()
                 val coachAdvice by feedbackCoach.advice.collectAsStateWithLifecycle()
                 val stretchVoice by feedbackCoach.selectedVoiceProfileId.collectAsStateWithLifecycle(initialValue = null)
+                var groupCoachOverlay by rememberSaveable { mutableStateOf<String?>(null) }
+                val recordingGroupEvent=sharedEventRoom?.takeIf { it.id==recordingState.launch.activityEventId } ?: groupSocialState.selectedEvent?.takeIf { it.id==recordingState.launch.activityEventId }
                 RecordingRoute(
                     stretchVoiceProfileId = stretchVoice,
                     guidanceReport = coachFeedback.report,
@@ -1653,7 +1679,17 @@ private fun SignedInApp(
                     onSpeakingPromoted=groupVoiceModel::trackSpeakingPromotion,
                     cameraVoiceContent={ com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled,showActions=false) },
                     cameraVoiceActions={ com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,showCard=false,floatingActions=true) },
-                    participantVoiceActions={ onFocus -> com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,showCard=false,useParticipantCards=true,onParticipantChosen={ onFocus(com.plainstride.outbound.core.model.activity.GroupActivityPerson(it.id,it.displayName,it.avatarUrl)) }) },
+                    participantVoiceActions={ onFocus -> Column {
+                        com.plainstride.outbound.feature.safety.GroupVoiceActions(groupVoiceModel,voiceEnabled=sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled,onParticipantChosen={ onFocus(com.plainstride.outbound.core.model.activity.GroupActivityPerson(it.id,it.displayName,it.avatarUrl)) })
+                        GroupCoachAppEntry(recordingState.launch.activityEventId,recordingGroupEvent,accountId,{groupCoachOverlay=it})
+                    } },
+                    postSaveGroupCoachContent={ GroupCoachAppEntry(recordingState.launch.activityEventId,recordingGroupEvent,accountId,{id ->
+                        groupCoachOverlay=null
+                        recordingLaunchCamera=null
+                        suppressRecordingRecovery=true
+                        scope.launch {pendingRecording.clearPending()}
+                        navController.replaceAppDetail(entry,groupCoachRoute(id))
+                    },continueCoaching=true) },
                     participantVoiceContent={
                         com.plainstride.outbound.feature.safety.LiveVoiceControls(groupVoiceModel,sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled,showActions=false,useParticipantCards=true) { person ->
                             com.plainstride.outbound.feature.safety.ParticipantLocationDetails(person.id,sharedLiveGroupRun?.takeIf { it.activityEventId==recordingState.launch.activityEventId })
@@ -1670,6 +1706,7 @@ private fun SignedInApp(
                             cheerRecipientRoster = integration.cheerRecipientRoster,
                             voiceModel = groupVoiceModel,
                             renderVoiceContent = false,
+                            coachMode = groupCoachOverlay != null,
                         )
                     },
                     saveActivityPhotosToAlbum = settingsState.preferences.saveActivityPhotosToAlbum,
@@ -1677,6 +1714,12 @@ private fun SignedInApp(
                         settingsViewModel.setSaveActivityPhotosToAlbum(false, showMessage = false)
                     },
                 )
+                groupCoachOverlay?.takeIf { it==recordingState.launch.activityEventId }?.let { eventId ->
+                    androidx.compose.ui.window.Dialog(onDismissRequest={groupCoachOverlay=null},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+                        com.plainstride.outbound.feature.safety.GroupCoachScreen(eventId,accountId,{groupCoachOverlay=null},onBackToWorkout={groupCoachOverlay=null},entrySource="recording",
+                            voiceModel=groupVoiceModel,manageVoiceLifecycle=false,voiceEnabled=sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled)
+                    }
+                }
             }
             composable(ACTIVITY_HISTORY_ROUTE) { entry ->
                 ActivityHistoryRoute(
@@ -1814,11 +1857,22 @@ private fun SignedInApp(
                 )
             }
             composable(SAFETY_ROUTE) { entry -> SafetyRoute(connections = integration.connections, accountId = accountId, unitSystem = measurementUnitSystem) }
+            composable(GROUP_COACH_ROUTE) { entry ->
+                com.plainstride.outbound.feature.safety.GroupCoachScreen(entry.arguments?.getString("eventId").orEmpty(),accountId,{navController.popAppDetail(entry)})
+            }
+            composable(TODAY_JOIN_GROUP_ROUTE) { entry ->
+                com.plainstride.outbound.feature.safety.JoinGroupRunScreen(
+                    onBack={navController.popAppDetail(entry)},onInvite={pendingActivityInvite=it},
+                    onScannerOpened={ sharedSocialViewModel.trackGroupRunScannerOpened() })
+            }
             composable(TODAY_RUN_TOGETHER_ROUTE) { entry ->
                 RunTogetherDirectInviteRoute(
                     accountId = accountId,
                     onBack = { navController.popAppDetail(entry) },
                     preferredEventId = todayGroupEvent?.takeIf { it.kind != "adhoc" && it.id == selectedRecordingEventId }?.id,
+                    onPlanLater = { planningGroupRun = true },
+                    onOpenParticipants = { id -> navController.navigate(AppDetailRoutes.event(id, "run_together_setup")) },
+                    coachContent={event -> com.plainstride.outbound.feature.safety.GroupCoachEntryAction(event,accountId,{id -> navController.navigate(groupCoachRoute(id))})},
                 )
             }
             composable(AppDetailRoutes.Safety) { entry ->
@@ -1937,6 +1991,22 @@ private fun SignedInApp(
             }
         }
         }
+    }
+    groupRoutePickerRequest?.let { request ->
+        GroupEventRoutePicker(requireNotNull(accountId),request,measurementUnitSystem,
+            onSelect={ route -> val completion=groupRoutePickerCompletion;groupRoutePickerRequest=null;groupRoutePickerCompletion=null;completion?.invoke(route) },
+            onCancel={groupRoutePickerRequest=null;groupRoutePickerCompletion=null})
+    }
+    if (planningGroupRun) {
+        com.plainstride.outbound.feature.social.GroupActivityComposer(
+            close = { planningGroupRun = false },
+            locationSelected = sharedSocialViewModel::trackGroupActivityLocation,
+            mapOpened = sharedSocialViewModel::trackGroupActivityMapOpened,
+            create = { body, completed -> sharedSocialViewModel.createPlannedActivity(body, completed) { event ->
+                planningGroupRun=false
+                navController.navigate(AppDetailRoutes.event(event.id,"run_together_planned"))
+            } },
+        )
     }
     if (addShoeSheetVisible) {
         AddShoeSheet(
@@ -2061,6 +2131,9 @@ private const val CONNECTION_SCANNER_ROUTE = "connection_scanner"
 private const val PROGRESS_ROUTE = "progress"
 private const val COMMUNITY_ROUTES_ROUTE = "community_routes"
 private const val SAFETY_ROUTE = "safety"
+private const val GROUP_COACH_ROUTE = "group_coach/{eventId}"
+private fun groupCoachRoute(eventId:String) = "group_coach/${android.net.Uri.encode(eventId)}"
+private const val TODAY_JOIN_GROUP_ROUTE = "today_join_group"
 private const val TODAY_RUN_TOGETHER_ROUTE = "today_run_together"
 private const val TRUSTED_CONTACTS_ROUTE = "trusted_contacts"
 private const val HEALTH_ROUTE = "health"

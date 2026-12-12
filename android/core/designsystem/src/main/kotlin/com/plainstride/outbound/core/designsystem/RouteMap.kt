@@ -168,6 +168,7 @@ fun PlainstrideRouteMap(
     routeFitBottomPadding: Dp = bottomContentPadding,
     // Non-null lets a host place its own location control away from its map overlays.
     suppliedLocationRecenterRequest: Int? = null,
+    fitBoundsRequest: Int = 0,
 ) {
     val context = LocalContext.current
     val description = stringResource(R.string.route_map_description)
@@ -235,6 +236,7 @@ fun PlainstrideRouteMap(
     // with the fallback user-location zoom when map loading finishes.
     var didFocusOnUser by remember { mutableStateOf(cameraCoordinate != null) }
     var didFocusRoute by remember { mutableStateOf(false) }
+    var lastFitBoundsRequest by remember { mutableStateOf(0) }
     var didFocusSelectedMarker by remember { mutableStateOf(false) }
     LaunchedEffect(focusOnUser, preciseLocationGranted, mapLoaded, useSuppliedUserLocation, suppliedUserLocation) {
         if (!mapLoaded) return@LaunchedEffect
@@ -279,9 +281,9 @@ fun PlainstrideRouteMap(
         }
     }
     var lastDirectDragFitKey by remember { mutableStateOf<List<Any>?>(null) }
-    LaunchedEffect(boundsPoints, fitRouteOnChange, topContentPadding, bottomContentPadding, routeFitBottomPadding, fitRoutePadding, routeFramingViewport, mapLoaded) {
+    LaunchedEffect(boundsPoints, fitRouteOnChange, fitBoundsRequest, topContentPadding, bottomContentPadding, routeFitBottomPadding, fitRoutePadding, routeFramingViewport, mapLoaded) {
         if (!mapLoaded) return@LaunchedEffect
-        if (fitRouteOnChange && boundsPoints.isNotEmpty() && (!directDragMap || fitKey != lastDirectDragFitKey)) {
+        if ((fitRouteOnChange || fitBoundsRequest != lastFitBoundsRequest) && boundsPoints.isNotEmpty() && (!directDragMap || fitKey != lastDirectDragFitKey)) {
             val isInitialRouteFocus = !didFocusRoute
             if (!isInitialRouteFocus) delay(250)
             val bounds = LatLngBounds.builder().also { builder -> boundsPoints.forEach { builder.include(LatLng(it.latitude, it.longitude)) } }.build()
@@ -296,6 +298,7 @@ fun PlainstrideRouteMap(
             runCatching {
                 if (isInitialRouteFocus) camera.move(update) else camera.animate(update)
                 didFocusRoute = true
+                lastFitBoundsRequest = fitBoundsRequest
                 lastDirectDragFitKey = fitKey
             }
         }

@@ -120,9 +120,7 @@ import java.time.Instant
    com.plainstride.outbound.core.analytics.AnalyticsProperty.Feature to "run_together_direct_invite",
    com.plainstride.outbound.core.analytics.AnalyticsProperty.Result to "opened",
   )))
-  if(preferredEventId==null && liveShare.eventRoom.value?.isRoomOpen!=true && liveShare.group.value==null) {
-   mutableDirectInvite.value=DirectInvitePhase.Idle
-  } else prepareDirectInvite(title,preferredEventId,allowCreate=false)
+  prepareDirectInvite(title,preferredEventId,allowCreate=false)
  }
  private var directInviteSharesLocation=true
  private var directInviteCreationAuthorized=false
@@ -130,8 +128,13 @@ import java.time.Instant
   directInviteCreationAuthorized=true
   directInviteSharesLocation=sharesLocation
   trackDirectInviteLocation(sharesLocation)
-  prepareDirectInvite(title)
+  prepareDirectInvite(title,allowCreate=true)
  }
+ fun retryDirectInvite(title:String,preferredEventId:String?) {
+  val existingEventId=liveShare.eventRoom.value?.takeIf { it.isRoomOpen && it.capabilities.canInvite }?.id
+  prepareDirectInvite(title,existingEventId ?: preferredEventId,allowCreate=directInviteCreationAuthorized || existingEventId!=null)
+ }
+ fun trackDirectInvitePlanLater() { analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent("group_run_setup_choice_selected",mapOf(com.plainstride.outbound.core.analytics.AnalyticsProperty.EntrySource to "run_together_setup",com.plainstride.outbound.core.analytics.AnalyticsProperty.SelectionType to "plan_for_later"))) }
  fun trackDirectInviteLocation(enabled:Boolean) {
   analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent("group_run_setup_choice_selected",mapOf(
    com.plainstride.outbound.core.analytics.AnalyticsProperty.EntrySource to "run_together_setup",
@@ -146,7 +149,7 @@ import java.time.Instant
   trackDirectInviteLocation(enabled)
   if(enabled)shareDirectInviteMap(eventId) else stopGroupSharing()
  }
- fun prepareDirectInvite(title:String,preferredEventId:String?=null,allowCreate:Boolean=directInviteCreationAuthorized) {
+ private fun prepareDirectInvite(title:String,preferredEventId:String?=null,allowCreate:Boolean) {
   if(directInviteJob?.isActive==true || mutableDirectInvite.value==DirectInvitePhase.Closed)return
   mutableDirectInvite.value=DirectInvitePhase.Preparing
   directInviteJob=viewModelScope.launch {

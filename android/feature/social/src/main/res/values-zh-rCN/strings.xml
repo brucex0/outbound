@@ -177,4 +177,9 @@
     <string name="social_feed_refresh_failed">动态刷新失败，请重试。</string>
     <string name="social_indoor_workout">室内训练</string>
     <string name="social_indoor_approximate_area">大致区域</string>
+    <string name="group_run_restore">群组跑步</string>
+    <string name="group_run_minimize">收起群组跑步</string>
+    <string name="group_run_running_together">正在一起跑</string>
+    <string name="group_run_scan_instruction">扫描 Plainstride 群组跑步邀请。</string>
+    <string name="group_run_scan_invalid">这不是群组跑步邀请。</string>
 </resources>

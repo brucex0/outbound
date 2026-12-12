@@ -257,4 +257,11 @@
     <string name="plan_completion_manual_menu_action">无需活动记录，直接完成</string>
     <string name="today_sport_selector_tip">轻点切换运动类型</string>
     <string name="today_sport_selector_tip_dismiss">关闭提示</string>
+    <string name="today_join_group_run">加入群组跑步</string>
+    <string name="today_group_route_loading">正在加载群组路线</string>
+    <string name="today_group_route_failed">群组路线暂不可用。请重试或选择路线。</string>
+    <string name="today_use_group_route">使用群组路线</string>
+    <string name="today_group_route_retry">重试群组路线</string>
+    <string name="today_choose_route">选择路线</string>
+    <string name="today_group_route_name">群组路线：%1$s</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.plainstride.outbound.feature.safety
 
+import com.plainstride.outbound.feature.social.isRoomOpen
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -116,6 +118,9 @@ fun RunTogetherDirectInviteRoute(
     accountId: String?,
     preferredEventId: String? = null,
     onBack: () -> Unit,
+    onPlanLater: () -> Unit = {},
+    onOpenParticipants: (String) -> Unit = {},
+    coachContent: (@Composable (com.plainstride.outbound.feature.social.SocialEvent) -> Unit)? = null,
     viewModel: SafetySettingsViewModel = hiltViewModel(),
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -132,7 +137,7 @@ fun RunTogetherDirectInviteRoute(
     }
     RunTogetherDirectInviteScreen(
         phase, eventRoom, groupRun, invitation, joining, onBack,
-        { viewModel.prepareDirectInvite(context.getString(R.string.run_together_title), preferredEventId) },
+        { viewModel.retryDirectInvite(context.getString(R.string.run_together_title), preferredEventId) },
         { url ->
             if (url == viewModel.eventInvitation.value || url == viewModel.groupRun.value?.inviteURL) {
                 viewModel.trackGroupInviteShared()
@@ -141,6 +146,9 @@ fun RunTogetherDirectInviteRoute(
         },
         { (eventRoom?.id ?: groupRun?.activityEventId)?.let(viewModel::shareDirectInviteMap) },
         viewModel::leaveDirectInvite, viewModel::trackEndGroupConfirmationOpened,
+        onPlanLater = { viewModel.trackDirectInvitePlanLater(); onPlanLater() },
+        onOpenParticipants = onOpenParticipants,
+        coachContent = coachContent,
         onStart = { viewModel.startDirectInvite(context.getString(R.string.run_together_title), it) },
         onSharingChanged = { enabled -> (eventRoom?.id ?: groupRun?.activityEventId)?.let { viewModel.setDirectInviteSharing(it, enabled) } },
     )

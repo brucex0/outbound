@@ -315,7 +315,7 @@ fun SocialGroupDestination(
             inviteGroup = null
         }
     }
-    groupActivity?.let { group -> GroupActivityComposer(close = { groupActivity = null }, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened) { body, completed -> viewModel.createGroupActivity(group, body, completed) } }
+    groupActivity?.let { group -> GroupActivityComposer(close = { groupActivity = null }, sourceGroupId=group.id, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved=viewModel::trackGroupEventRouteSaved, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened) { body, completed -> viewModel.createGroupActivity(group, body, completed) } }
 
 }
 
@@ -391,6 +391,7 @@ fun SocialActivityEventDestination(
     entrySource: String,
     viewModel: SocialViewModel,
     onBack: () -> Unit,
+    coachContent: (@Composable (SocialEvent) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     SocialFeedback(viewModel)
@@ -409,8 +410,8 @@ fun SocialActivityEventDestination(
         { going, mode -> viewModel.setEventRsvp(event, going, mode) }, { inviting = true },
         { viewModel.refreshEvent(event.id) }, groupRun, groupRunJoining, onToggleActivityLiveMap, { onStartActivity(event) }, { editing = true }, state.eventCancelling,
         { person -> viewModel.prepareProfile(person) { onOpenProfile(person) } },
-        { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } })
-    if (editing) GroupActivityComposer(close = { editing = false }, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
+        { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } }, coachContent={coachContent?.invoke(event)})
+    if (editing) GroupActivityComposer(close = { editing = false }, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved=viewModel::trackGroupEventRouteSaved, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
     if (inviting) PersonPickerDialog(stringResource(R.string.social_invite), state.home.connections, { inviting = false }) { person ->
         viewModel.inviteToEvent(event, person); inviting = false
     }
@@ -2017,6 +2018,7 @@ private fun SocialEventDetailScreen(
     cancelling: Boolean,
     openProfile: (SocialPerson) -> Unit,
     onCancel: (String) -> Unit,
+    coachContent: @Composable () -> Unit = {},
 ) {
     var cancelConfirmation by rememberSaveable(event.id) { mutableStateOf(false) }
     var attendanceChoice by rememberSaveable(event.id) { mutableStateOf(false) }
@@ -2086,6 +2088,8 @@ private fun SocialEventDetailScreen(
                     Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
+                    coachContent()
+                    event.route?.takeIf { it.usable }?.let { GroupEventRoutePreview(it,unitSystem) }
                     if (event.status == "cancelled") ElevatedCard {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(stringResource(R.string.group_event_cancelled), style = MaterialTheme.typography.titleMedium)
@@ -2297,9 +2301,13 @@ fun TodayGroupActivity(
     onJoinChanged: (Boolean) -> Unit,
     compact: Boolean,
     onControlsOpened: () -> Unit = {},
+    onMinimizedChanged: (Boolean) -> Unit = {},
 ) {
     var showingControls by rememberSaveable(event.id) { mutableStateOf(false) }
-    if (compact) {
+    var minimized by rememberSaveable(event.id) { mutableStateOf(false) }
+    if (minimized && !compact) {
+        AssistChip(onClick = { minimized=false; onMinimizedChanged(false); onControlsOpened() }, label = { Text(stringResource(R.string.group_run_restore)) }, leadingIcon = { Icon(Icons.Outlined.People, null) })
+    } else if (compact) {
         val label = stringResource(if (joined) com.plainstride.outbound.core.designsystem.R.string.group_activity_joined_chip
             else com.plainstride.outbound.core.designsystem.R.string.group_activity_available_chip, event.name)
         AssistChip(
@@ -2308,7 +2316,7 @@ fun TodayGroupActivity(
             leadingIcon = { Icon(Icons.Outlined.People, contentDescription = null) },
             modifier = Modifier.semantics { contentDescription = label },
         )
-    } else TodayGroupActivityCard(event, sharing, busy, onOpen, onToggleLiveMap, joined, onJoinChanged)
+    } else TodayGroupActivityCard(event, sharing, busy, onOpen, onToggleLiveMap, joined, onJoinChanged, onMinimize = { minimized=true; onMinimizedChanged(true) })
     if (showingControls) {
         ModalBottomSheet(onDismissRequest = { showingControls = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -2332,6 +2340,7 @@ fun TodayGroupActivityCard(
     planLabel: String? = null,
     onOpenPlan: (() -> Unit)? = null,
     explicitParticipationAction: Boolean = false,
+    onMinimize: (() -> Unit)? = null,
 ) {
     val theme = LocalPlainstrideThemeColors.current
     val foreground = theme.heroForeground
@@ -2352,22 +2361,25 @@ fun TodayGroupActivityCard(
         shadowElevation = 6.dp,
     ) {
         Column(Modifier.background(Brush.linearGradient(theme.heroGradient)).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Column(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_today),
-                        Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = secondary)
-                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = foreground.copy(alpha = 0.4f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).heightIn(min=48.dp).clickable(onClick=onOpen), verticalAlignment=Alignment.CenterVertically) {
+                        Text(stringResource(if(event.kind=="adhoc") R.string.group_run_running_together else com.plainstride.outbound.core.designsystem.R.string.group_activity_today),
+                            Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = secondary)
+                        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(16.dp), tint = foreground.copy(alpha = 0.4f))
+                    }
+                    if(onMinimize!=null) FilledTonalIconButton(onClick=onMinimize, colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface)) { Icon(Icons.Outlined.ExpandLess,stringResource(R.string.group_run_minimize)) }
                 }
+            Column(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                    if (start != null) Column(Modifier.width(44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (start != null && event.kind!="adhoc") Column(Modifier.width(44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(start.format(java.time.format.DateTimeFormatter.ofPattern("EEE", locale)).uppercase(locale),
                             style = MaterialTheme.typography.labelSmall)
                         Text(start.format(java.time.format.DateTimeFormatter.ofPattern("d", locale)),
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(event.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), fontWeight = FontWeight.SemiBold)
-                        val time = start?.let { DateUtils.formatDateTime(context, it.toInstant().toEpochMilli(), DateUtils.FORMAT_SHOW_TIME) }
+                        if(event.kind!="adhoc" || event.name.lowercase() !in setOf("run", "run together", "run together now", "跑步", "一起跑")) Text(event.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), fontWeight = FontWeight.SemiBold)
+                        val time = start?.takeIf { event.kind!="adhoc" }?.let { DateUtils.formatDateTime(context, it.toInstant().toEpochMilli(), DateUtils.FORMAT_SHOW_TIME) }
                         val whenAndWhere = listOfNotNull(time, event.locationName?.takeIf(String::isNotBlank)).joinToString(" · ")
                         if (whenAndWhere.isNotEmpty()) Text(whenAndWhere, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp), color = secondary)
                         event.group?.name?.takeIf(String::isNotBlank)?.let {
@@ -2376,10 +2388,13 @@ fun TodayGroupActivityCard(
                         event.paceNote?.takeIf(String::isNotBlank)?.let {
                             Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp), color = secondary)
                         }
+                        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            event.attendeePreview.take(3).forEach { person -> SocialAvatar(person,28.dp) }
+                            Text(stringResource(R.string.social_upcoming_attendees,event.attendeeCount),style=MaterialTheme.typography.bodySmall,color=secondary)
+                        }
                     }
                 }
             }
-            HorizontalDivider(color = foreground.copy(alpha = 0.12f))
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (explicitParticipationAction) {
                     TextButton(onClick = { onJoinChanged(!joined) },

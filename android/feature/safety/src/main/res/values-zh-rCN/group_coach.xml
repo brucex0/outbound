@@ -1,0 +1,23 @@
+<resources>
+    <string name="coach_title">教练视图</string>
+    <string name="coach_overview">团队概览</string>
+    <string name="coach_close">关闭</string>
+    <string name="coach_back_to_workout">返回运动</string>
+    <string name="coach_fit_group">查看全队</string>
+    <string name="coach_minimize">最小化概览</string>
+    <string name="coach_restore">恢复概览</string>
+    <string name="coach_collapse">收起概览</string>
+    <string name="coach_expand">展开概览</string>
+    <string name="coach_unavailable">本次团队跑已无法使用教练视图。</string>
+    <string name="coach_waiting">跑者分享实时地图后，位置会显示在这里。</string>
+    <string name="coach_retry">重试</string>
+    <string name="coach_refresh_failed">无法刷新团队信息，请重试。</string>
+    <string name="coach_finished">已完成</string>
+    <string name="coach_voice_available">可发送语音</string>
+    <string name="coach_progress">%1$.2f 公里 · %2$d 分钟</string>
+    <string name="coach_voice_group">全队语音</string>
+    <string name="coach_play_reply">播放%s的回复</string>
+    <string name="coach_reply">回复教练</string>
+    <string name="coach_continue">继续带队</string>
+    <string name="coach_voice_waiting">跑者开始运动后即可使用语音。</string>
+</resources>

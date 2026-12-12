@@ -107,6 +107,7 @@ class NavigationInteractionTest {
         responses["/v1/social/groups"] = """{"groups":[]}"""
         responses["/v1/social/groups/invitations/inbox"] = """{"invitations":[]}"""
         responses["/v1/social/posts/fixture-post/photos"] = """{"photos":[]}"""
+        responses["/v1/social/activity-events/open-room"] = """{"room":null}"""
         responses["/v1/safety/live-shares/invited"] = """{"sessions":[]}"""
         server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
@@ -1492,6 +1493,7 @@ class NavigationInteractionTest {
         responses["$base/invitations"] = PlainstrideJson.encodeToString(EventInvitation("fixture-invite", "fixture-direct-token"))
         // Mirror production's optional string contract: omission is valid, null is not.
         onFixtureRequest = { path, body ->
+            if(path=="/v1/social/activity-events/adhoc") responses["/v1/social/activity-events/open-room"]="""{"room":{"activityEventId":"fixture-direct-run","invitationURL":"https://plainstride.ai/invite/activity/fixture-direct-token"}}"""
             if (path == "$base/invitations") {
                 val valid = runCatching {
                     val json = PlainstrideJson.parseToJsonElement(requireNotNull(body)) as JsonObject
@@ -1751,26 +1753,19 @@ class NavigationInteractionTest {
         shown("Start now")
         Assert.assertFalse(requests.contains("/v1/social/activity-events/adhoc"))
         ui.onNode(hasText("Share location") and isToggleable()).assertIsOn()
+        publicScreenshot("run-together-start-choices")
         click("Start now")
-        shown("Share invite link")
+        shown("Invite")
         shown(context.getString(com.plainstride.outbound.feature.safety.R.string.run_together_ready))
         ui.onAllNodesWithText(context.getString(com.plainstride.outbound.feature.safety.R.string.safety_group_invite)).assertCountEquals(0)
         publicScreenshot("run-together-ready")
         Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
         Assert.assertEquals("{}", requestBodies["$base/invitations"])
-        click("Done")
+        ui.onNodeWithContentDescription("Close").performClick()
         openDirectRunFromToday()
-        shown("Share invite link")
+        shown("Invite")
         Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
-        val endRun = hasText("End group run") and !hasAnyAncestor(isDialog())
-        ui.mainClock.autoAdvance = true
-        try {
-            ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex) and
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-                .performScrollToNode(endRun)
-        } finally {
-            ui.mainClock.autoAdvance = false
-        }
+        val endRun = hasText("End") and !hasAnyAncestor(isDialog())
         publicScreenshot("run-together-management")
         ui.onNode(endRun).performClick()
         shown("End group run?")
@@ -1800,7 +1795,7 @@ class NavigationInteractionTest {
         shown("Start now")
         ui.onNode(hasText("Share location") and isToggleable()).assertIsOn().performClick()
         click("Start now")
-        shown("Share invite link")
+        shown("Invite")
         Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
         Assert.assertFalse(requests.contains("/v1/live/group-runs/activity-events/fixture-direct-run"))
         val preferences = context.getSharedPreferences("group_recording_fixture-self", android.content.Context.MODE_PRIVATE)
@@ -1821,9 +1816,23 @@ class NavigationInteractionTest {
         Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
         statuses.remove("/v1/social/activity-events/adhoc")
         click("Retry")
-        shown("Share invite link")
+        shown("Invite")
         publicScreenshot("run-together-retry-ready")
         Assert.assertEquals(2, requestCounts["/v1/social/activity-events/adhoc"])
+    }
+
+    @Test fun retryingGroupRecoveryBeforeStartNeverCreatesAnInvitation() {
+        val base = directRunFixture()
+        val lookup = "/v1/social/activity-events/open-room"
+        statuses[lookup] = 503
+        launch()
+        openDirectRunFromToday()
+        shown("Retry")
+        statuses.remove(lookup)
+        click("Retry")
+        shown("Start now")
+        Assert.assertFalse(requests.contains("/v1/social/activity-events/adhoc"))
+        Assert.assertFalse(requests.contains("$base/invitations"))
     }
 
     @Test fun todayRunTogetherKeepsScheduledRoomOpenAfterStoppingSharing() {
@@ -1853,7 +1862,7 @@ class NavigationInteractionTest {
         launch()
         shown(event.name)
         openDirectRunFromToday()
-        shown("Runners with you")
+        shown("Participants")
         Assert.assertFalse(requests.contains(join))
         click("Share live location")
         click("Stop sharing")
@@ -1862,6 +1871,96 @@ class NavigationInteractionTest {
         Assert.assertEquals(1, requestCounts[join])
         Assert.assertEquals(1, requestCounts[leave])
         Assert.assertFalse(requests.contains("/v1/social/activity-events/adhoc"))
+    }
+
+    @Test fun activityOptionsJoinGroupRunDoesNotCreateBeforeConsent() {
+        launch()
+        waitForTag("today.action_rail.group")
+        ui.onNodeWithContentDescription("Activity options").performClick()
+        click("Join group run")
+        shown("Paste an invite link or scan a QR code to join a group run.")
+        publicScreenshot("join-group-run-entry")
+        ui.onAllNodesWithText("Start now").assertCountEquals(0)
+        ui.onNodeWithText("Review invite").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).performTextInput("https://example.com/invite/activity/wrong-link")
+        ui.onNodeWithText("Review invite").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).performTextReplacement("https://plainstride.ai/invite/activity/fixture-join-token")
+        click("Review invite")
+        shown("You’re invited to run together")
+        Assert.assertFalse(requests.contains("/v1/social/activity-events/adhoc"))
+        Assert.assertFalse(requests.contains("/v1/social/invitations/token/fixture-join-token/accept"))
+        publicScreenshot("join-group-run-explicit-consent")
+    }
+
+    private fun scheduledRouteFixture(id:String="fixture-group-route"):SocialEvent {
+        val route=ActivityEventRoute("fixture-attached-route","Evening loop",listOf(EventRoutePoint(47.61,-122.33),EventRoutePoint(47.62,-122.32),EventRoutePoint(47.61,-122.33)),"generated",direction="reverse")
+        val event=SocialEvent(id=id,name="Evening Group Run",startsAt=Instant.now().toString(),endsAt=Instant.now().plusSeconds(3600).toString(),joined=true,group=SocialGroup("fixture-route-group","Friends"),route=route)
+        responses["/v1/social/activity-events/$id"]=PlainstrideJson.encodeToString(event)
+        return event
+    }
+
+    @Test fun todayGroupRoutePreservesSoloAndRestoresAfterUnjoin() {
+        val event=scheduledRouteFixture()
+        launch()
+        waitForTag("today.action_rail.group")
+        lateinit var model:TodayRouteSelectionViewModel
+        scenario!!.onActivity { model=ViewModelProvider(it)[TodayRouteSelectionViewModel::class.java] }
+        ui.waitUntil(5_000) { ui.mainClock.advanceTimeBy(250); model.selection.value.accountId=="fixture-self" && model.selection.value.generation==dependencies.session().generation }
+        val solo=CommunityRoute("fixture-solo","Solo loop",activityType="running",distanceM=5000.0,routeShape="loop",owner=RouteOwner("fixture-self","Fixture Self"))
+        scenario!!.onActivity { val state=model.selection.value;Assert.assertTrue(model.commit(state.accountId,state.generation,solo,null,true));model.selectGroupEvent(event.id) }
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250);model.selection.value.availableGroupRoute!=null }
+        Assert.assertEquals(solo,model.selection.value.route)
+        scenario!!.onActivity { model.useGroupRoute() }
+        Assert.assertEquals(event.route!!.id,model.selection.value.planned?.candidate?.id)
+        Assert.assertTrue(model.selection.value.reverse)
+        scenario!!.onActivity { model.selectGroupEvent(null) }
+        Assert.assertEquals(solo,model.selection.value.route)
+        Assert.assertTrue(model.selection.value.reverse)
+        Assert.assertNull(model.selection.value.planned)
+    }
+
+    @Test fun todayGroupRouteRetryAutoSelectsButManualRemovalStaysEmpty() {
+        val event=scheduledRouteFixture()
+        val path="/v1/social/activity-events/${event.id}"
+        statuses[path]=503
+        launch()
+        waitForTag("today.action_rail.group")
+        lateinit var model:TodayRouteSelectionViewModel
+        scenario!!.onActivity { model=ViewModelProvider(it)[TodayRouteSelectionViewModel::class.java] }
+        ui.waitUntil(5_000) { ui.mainClock.advanceTimeBy(250); model.selection.value.accountId=="fixture-self" && model.selection.value.generation==dependencies.session().generation }
+        scenario!!.onActivity { model.selectGroupEvent(event.id) }
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250);model.selection.value.groupRouteFailed }
+        statuses.remove(path)
+        scenario!!.onActivity { model.selectGroupEvent(event.id,force=true) }
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250);model.selection.value.groupRouteSelected }
+        scenario!!.onActivity { val state=model.selection.value;model.commit(state.accountId,state.generation,null,null,false);model.selectGroupEvent(event.id,force=true) }
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250);!model.selection.value.groupRouteLoading }
+        Assert.assertNull(model.selection.value.planned)
+        Assert.assertFalse(model.selection.value.groupRouteSelected)
+        scenario!!.onActivity { model.useGroupRoute() }
+        Assert.assertNotNull(model.selection.value.planned)
+        scenario!!.onActivity { model.selectGroupEvent(null) }
+        Assert.assertNull(model.selection.value.planned)
+    }
+
+    @Test fun joinedGroupRestoresWithoutLocationConsentOrInvitationCreation() {
+        val id="fixture-member-room"
+        val event=SocialEvent(id=id,name="Friends evening run",kind="adhoc",joined=true,
+            startsAt=Instant.now().toString(),endsAt=Instant.now().plusSeconds(7200).toString(),
+            capabilities=EventCapabilities(mapJoin=true,directInvite=true),
+            participants=listOf(SocialEventParticipant(SocialPerson("fixture-self","Fixture Self"))))
+        responses["/v1/social/activity-events/$id"]=PlainstrideJson.encodeToString(event)
+        context.getSharedPreferences("live_share_state",0).edit().putString("owner_account","fixture-self").putString("room_id",id).commit()
+        launch()
+        shown("Running together")
+        openDirectRunFromToday()
+        shown("Friends evening run")
+        ui.onNode(hasText("Share location") and isToggleable()).assertIsOff()
+        ui.onAllNodesWithText(context.getString(com.plainstride.outbound.feature.safety.R.string.run_together_invite_action)).assertCountEquals(0)
+        Assert.assertFalse(requests.contains("/v1/live/group-runs/activity-events/$id"))
+        Assert.assertFalse(requests.contains("/v1/social/activity-events/$id/invitations"))
+        Assert.assertFalse(requests.contains("/v1/social/activity-events/adhoc"))
+        publicScreenshot("run-together-member-restored-private")
     }
 
     @Test fun groupRunLeaveUsesTheViewedIdAndReturnsToCaller() {

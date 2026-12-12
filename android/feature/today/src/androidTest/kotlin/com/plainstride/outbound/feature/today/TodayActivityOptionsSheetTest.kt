@@ -90,7 +90,7 @@ class TodayActivityOptionsSheetTest {
         pressBack()
         ui.waitUntil(5_000) { ui.onNodeWithText(context.getString(R.string.today_shoes_selected, "New trainers")).isDisplayed() }
         screenshot("shoes-returned-root")
-        ui.onNodeWithText(text(R.string.today_group_run)).performClick()
+        ui.onNodeWithText(text(R.string.today_join_group_run)).performClick()
         ui.runOnIdle { assertEquals(1, groupRequests); assertFalse(open.value); open.value = true }
         ui.waitUntil(5_000) { ui.onNodeWithText(text(R.string.today_done)).isDisplayed() }
         pressBack()
@@ -115,7 +115,7 @@ class TodayActivityOptionsSheetTest {
         mount()
         ui.onNodeWithText(text(R.string.today_done)).assertIsDisplayed()
         screenshot("constrained-root")
-        ui.onNodeWithText(text(R.string.today_group_run)).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText(text(R.string.today_join_group_run)).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText(text(R.string.today_done)).assertIsDisplayed()
         screenshot("constrained-scrolled")
         ui.onNodeWithText(text(R.string.today_done)).assertIsDisplayed().performClick()

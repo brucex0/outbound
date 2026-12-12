@@ -23,14 +23,14 @@ enum class PlannerMessage { FAILED, LOCATION_UNAVAILABLE, NO_PLACES, INVALID_DIS
 /** Intent and account revisions guard every asynchronous result and canonical acceptance. */
 class RoutePlannerSession(
     private val accountId: String, activity: PlannerActivity, initialDistanceM: Double?,
-    private val services: PlannerServices, private val scope: CoroutineScope, initialAccepted: AcceptedPlannerRoute? = null, private val mapFirst: Boolean = false,
+    private val services: PlannerServices, private val scope: CoroutineScope, initialAccepted: AcceptedPlannerRoute? = null, private val mapFirst: Boolean = false, private val initialStart: PlannerPlace? = null,
 ) {
     private val initialReverse = initialAccepted?.reverse == true
     private val restoredCanonical = initialAccepted?.takeIf { it.accountId == accountId }?.candidate?.takeIf { it.points.size >= 2 && it.points.all { point -> point.valid } }
     private val restored = restoredCanonical?.let { if (initialAccepted?.reverse == true) it.copy(points = it.points.reversed(), elevationGainM = it.elevationLossM, elevationLossM = it.elevationGainM) else it }
     private val restoredTarget = initialAccepted?.plannerTargetDistanceM?.takeIf { restored != null && it.isFinite() && it in 1000.0..50000.0 }
     private val mutable = MutableStateFlow(PlannerState(activity, restoredTarget ?: initialDistanceM,
-        mapFirst = mapFirst, nearbyMode = true, start = restored?.let { PlannerPlace(it.points.first(), it.name) },
+        mapFirst = mapFirst, nearbyMode = true, start = initialStart ?: restored?.let { PlannerPlace(it.points.first(), it.name) },
         candidates = listOfNotNull(restored), selected = restored, resultsCurrent = restored != null, completed = restored != null, explicitPreview = restored != null, reverse = initialAccepted?.reverse == true))
     val state: StateFlow<PlannerState> = mutable.asStateFlow()
     private val accountCurrent = services.accountGuard(accountId)
@@ -64,7 +64,7 @@ class RoutePlannerSession(
                 val hybrid = services.hybridEnabled(accountId)
                 val enriched = services.enrichmentEnabled(accountId)
                 if (current && visible) {
-                    if (!mapFirst && restoredCanonical?.source == PlannerSource.GENERATED && valid(restoreRevision)) {
+                    if (initialStart == null && !mapFirst && restoredCanonical?.source == PlannerSource.GENERATED && valid(restoreRevision)) {
                         restoreSuggestions(restoreRevision, hybrid, enriched)
                     }
                     if (!current || !visible) return@launch

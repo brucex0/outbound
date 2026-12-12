@@ -11,7 +11,7 @@
     <string name="run_together_error">Group sharing is unavailable. Please try again.</string>
     <string name="run_together_finished">Finished</string>
     <string name="run_together_invalid_code">This isn’t a Plainstride run invitation.</string>
-    <string name="run_together_invite_closed">This live map is closed. Tap Done to return to your activity.</string>
+    <string name="run_together_invite_closed">This group run is closed. Close this page to return to your activity.</string>
     <string name="run_together_invite_context">This invitation opens a shared live map for an unscheduled run. Start and finish your own recording from Today.</string>
     <string name="run_together_invite_only">You’re not sharing your location with this run. You can still share its invitation.</string>
     <string name="run_together_invite_unavailable">An invitation isn’t available for this live map.</string>
@@ -25,14 +25,14 @@
     <string name="run_together_leave">Leave run</string>
     <string name="run_together_left">Left</string>
     <string name="run_together_live">Live</string>
-    <string name="run_together_participants">Runners with you</string>
+    <string name="run_together_participants">Participants</string>
     <string name="run_together_preparing">Preparing…</string>
     <string name="run_together_qr_accessibility">Run invitation QR code</string>
     <string name="run_together_ready">You’re ready. Close this and tap Start whenever you want to run.</string>
     <string name="run_together_review_invite">Review invite</string>
     <string name="run_together_review_queued">Review run invitation</string>
     <string name="run_together_scan">Scan code</string>
-    <string name="run_together_scan_help">Friends can scan this code to review and join your run.</string>
+    <string name="run_together_scan_help">Friends can scan this code to join your run.</string>
     <string name="run_together_scan_help_camera">Scan a Plainstride run invitation.</string>
     <string name="run_together_scanner_unavailable">This device can’t scan codes. Paste an invite link instead.</string>
     <string name="run_together_setup">Invite friends and see each other on the live map. Everyone starts and finishes their own recording.</string>
@@ -41,5 +41,5 @@
     <string name="run_together_title">Run together now</string>
     <string name="run_together_waiting_location">Joined · waiting for location</string>
     <string name="run_together_end_confirmation_title">End group run?</string>
-    <string name="run_together_end_confirmation_message">This closes the room and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout.</string>
+    <string name="run_together_end_confirmation_message">This ends the group run and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout.</string>
 </resources>

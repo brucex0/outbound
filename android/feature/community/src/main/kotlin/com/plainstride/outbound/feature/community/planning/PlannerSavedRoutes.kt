@@ -33,12 +33,13 @@ import javax.inject.Inject
     val routeScope = mutableScope.asStateFlow()
     private var account: String? = null
     private var locale = "und"
+    private var startOverride: PlannerCoordinate? = null
     var query by mutableStateOf("")
         private set
     private var observer: Job? = null
-    fun configure(accountId: String, localeTag: String) {
-        if (account == accountId && locale == localeTag) return
-        account = accountId; locale = localeTag; observe(); refresh()
+    fun configure(accountId: String, localeTag: String, start: PlannerCoordinate? = null) {
+        if (account == accountId && locale == localeTag && startOverride == start) return
+        account = accountId; locale = localeTag; startOverride = start; observe(); refresh()
     }
     private fun observe() {
         val owner = account ?: return
@@ -50,7 +51,7 @@ import javax.inject.Inject
     fun refresh(): Job = viewModelScope.launch {
         val owner = account ?: return@launch
         try {
-            val location = if (mutableScope.value == RouteScope.NEARBY) services.currentLocation()?.coordinate else null
+            val location = if (mutableScope.value == RouteScope.NEARBY) startOverride ?: services.currentLocation()?.coordinate else null
             repository.refresh(owner, locale, mutableScope.value, query, location?.latitude, location?.longitude).onFailure {
                 if (it is CancellationException) throw it
                 Log.w("PlainstridePlanner", "saved_library_refresh failed type=${it.javaClass.simpleName}")

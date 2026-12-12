@@ -1,0 +1,8 @@
+<resources>
+    <string name="group_event_route_title">Route</string>
+    <string name="group_event_route_choose">Choose route</string>
+    <string name="group_event_route_change">Change route</string>
+    <string name="group_event_route_remove">Remove route</string>
+    <string name="group_event_route_reverse">Follow in reverse</string>
+    <string name="group_event_route_distance">%1$.1f %2$s</string>
+</resources>

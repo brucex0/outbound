@@ -1,10 +1,14 @@
 package com.plainstride.outbound.feature.safety
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -42,6 +46,9 @@ fun RunTogetherDirectInviteScreen(
     onEndConfirmationOpened: () -> Unit,
     onStart: (Boolean) -> Unit = {},
     onSharingChanged: (Boolean) -> Unit = {},
+    onPlanLater: () -> Unit = {},
+    onOpenParticipants: (String) -> Unit = {},
+    coachContent: (@Composable (SocialEvent) -> Unit)? = null,
 ) {
     var sharesLocation by rememberSaveable { mutableStateOf(true) }
     val theme = LocalPlainstrideThemeColors.current
@@ -69,22 +76,39 @@ fun RunTogetherDirectInviteScreen(
             dismissButton = { TextButton({ pendingEndId = null }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { Text(stringResource(R.string.cheer_picker_cancel)) } },
         )
     }
+    val listState=rememberLazyListState()
+    LaunchedEffect(open) { if(open)listState.scrollToItem(0) }
+    val inviteURL = invitation ?: matchingRun?.inviteURL
     Scaffold(topBar = { CenterAlignedTopAppBar(
         title = { Text(stringResource(R.string.run_together_title), style = MaterialTheme.typography.titleMedium) },
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        actions = { TextButton(onDone, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { Text(stringResource(R.string.cheer_picker_done)) } },
+        navigationIcon = { IconButton(onDone) { Icon(Icons.Outlined.Close, stringResource(R.string.run_together_close)) } },
+        actions = {
+            if (open && capabilities?.canInvite == true) {
+                if (inviteURL != null) TextButton({ onShare(inviteURL) }) {
+                    Icon(Icons.Outlined.IosShare, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.run_together_invite_action))
+                } else TextButton(onRetry, enabled = mutationsEnabled) { Text(stringResource(R.string.run_together_invite_action)) }
+            }
+            if (open && canClose) TextButton({ pendingEndId = eventId; onEndConfirmationOpened() }, enabled = mutationsEnabled,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.run_together_end_short)) }
+        },
     ) }) { insets ->
-        LazyColumn(Modifier.fillMaxSize().padding(insets), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(insets), state=listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (open) {
-                item { Text(room?.name ?: matchingRun?.title ?: stringResource(R.string.run_together_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-                item {
+                val eventTitle = room?.name ?: matchingRun?.title
+                if (!eventTitle.isNullOrBlank() && (capabilities?.directInvite != true || eventTitle.lowercase() !in setOf("run", "run together", "run together now", "跑步", "一起跑", "立即一起跑"))) {
+                    item { Text(eventTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+                }
+                if (room != null && coachContent != null) item { coachContent(room) }
+                if (inviteURL != null || capabilities?.canInvite == true) item {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val url = invitation ?: matchingRun?.inviteURL
-                        if (url != null) {
+                        if (inviteURL != null) {
                             Text(stringResource(R.string.run_together_scan_help), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                            val qr = remember(url) { com.plainstride.outbound.feature.social.personalInviteQrBitmap(url) }
+                            val qr = remember(inviteURL) { com.plainstride.outbound.feature.social.personalInviteQrBitmap(inviteURL) }
                             qr?.let { Image(it.asImageBitmap(), stringResource(R.string.run_together_qr_accessibility), Modifier.widthIn(max = 280.dp).fillMaxWidth().aspectRatio(1f)) }
-                            Button({ onShare(url) }, colors = ButtonDefaults.buttonColors(containerColor = theme.action, contentColor = theme.actionForeground)) { Text(stringResource(R.string.run_together_share_link)) }
+
                         } else {
                             Text(stringResource(R.string.run_together_invite_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (phase == DirectInvitePhase.Preparing) CircularProgressIndicator()
@@ -92,8 +116,15 @@ fun RunTogetherDirectInviteScreen(
                         }
                     }
                 }
-                item { Text(stringResource(if (sharing) R.string.run_together_ready else R.string.run_together_invite_only), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                item { Text(stringResource(R.string.run_together_participants), style = MaterialTheme.typography.titleMedium) }
+                item {
+                    val liveMapStatus = when {
+                        sharing -> R.string.run_together_ready
+                        capabilities?.canInvite == true -> R.string.run_together_invite_only
+                        else -> DesignR.string.group_activity_location_not_sharing
+                    }
+                    Text(stringResource(liveMapStatus), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                item { TextButton({ eventId?.let(onOpenParticipants) }) { Text(stringResource(R.string.run_together_participants), style = MaterialTheme.typography.titleMedium) } }
                 if (room != null) item {
                     Text(stringResource(DesignR.string.group_activity_counts, room.attendeeCount, room.startedCount,
                         room.participants.count { it.outcome in setOf("completed", "no_recording") }),
@@ -120,7 +151,7 @@ fun RunTogetherDirectInviteScreen(
                 if (capabilities?.directInvite != true && !sharing && eventId != null && capabilities?.mapJoin == true) item {
                     OutlinedButton(onShareMap, enabled = mutationsEnabled) { Text(stringResource(DesignR.string.group_activity_share_location)) }
                 }
-                if (eventId != null && ((room?.capabilities ?: matchingRun?.capabilities)?.directInvite == true || sharing)) item {
+                if (!canClose && eventId != null && ((room?.capabilities ?: matchingRun?.capabilities)?.directInvite == true || sharing)) item {
                     OutlinedButton(onClick = {
                         if (canClose) { pendingEndId = eventId; onEndConfirmationOpened() } else onLeave(eventId)
                     }, enabled = mutationsEnabled, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
@@ -130,8 +161,11 @@ fun RunTogetherDirectInviteScreen(
             } else if (phase == DirectInvitePhase.Idle) {
                 item { Text(stringResource(R.string.run_together_setup_intro), style = MaterialTheme.typography.bodyMedium) }
                 item { LocationCheckbox(sharesLocation, true) { sharesLocation = it } }
-                item { Button({ onStart(sharesLocation) }, colors = ButtonDefaults.buttonColors(containerColor = theme.action, contentColor = theme.actionForeground)) {
-                    Text(stringResource(R.string.run_together_start_now))
+                item { Text(stringResource(R.string.run_together_setup_location_consent), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ onStart(sharesLocation) }, colors = ButtonDefaults.buttonColors(containerColor = theme.action, contentColor = theme.actionForeground)) { Text(stringResource(R.string.run_together_start_now)) }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onPlanLater) { Text(stringResource(R.string.run_together_plan_later)) }
                 } }
             } else if (phase == DirectInvitePhase.Preparing || joining) {
                 item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(); Text(stringResource(R.string.run_together_preparing)) } }

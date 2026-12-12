@@ -32,7 +32,7 @@
     <string name="run_together_review_invite">查看邀请</string>
     <string name="run_together_review_queued">查看跑步邀请</string>
     <string name="run_together_scan">扫码加入</string>
-    <string name="run_together_scan_help">朋友可以扫描此二维码，查看邀请并加入你的跑步。</string>
+    <string name="run_together_scan_help">朋友可以扫描此二维码，加入你的跑步。</string>
     <string name="run_together_scan_help_camera">扫描 Plainstride 跑步邀请。</string>
     <string name="run_together_scanner_unavailable">此设备无法扫码。请粘贴邀请链接。</string>
     <string name="run_together_setup">邀请朋友，在实时地图上看到彼此。每个人自行开始和结束运动记录。</string>

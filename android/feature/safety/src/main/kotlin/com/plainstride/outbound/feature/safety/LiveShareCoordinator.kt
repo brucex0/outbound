@@ -55,6 +55,7 @@ class LiveShareCoordinator @Inject constructor(
     @Volatile private var activeAccountId: String? = null
     private var accountActivated = false
     internal val voiceAccountId get() = activeAccountId
+    internal val groupVoicePlayback = GroupVoicePlaybackHistory()
     private val mutableActive = MutableStateFlow<LiveShare?>(null)
     val active = mutableActive.asStateFlow()
     private val mutableGroup = MutableStateFlow<GroupRun?>(null)
@@ -64,6 +65,8 @@ class LiveShareCoordinator @Inject constructor(
     private val mutableEventInvitation=MutableStateFlow<String?>(null)
     val eventInvitation=mutableEventInvitation.asStateFlow()
     private val eventActionLock = Mutex()
+    private val roomRestoreLock = Mutex()
+    private var roomRestoreJob: Job? = null
     private val mutableArmed = MutableStateFlow<CreateLiveShareRequest?>(null)
     private val mutableSelectedRecipients = MutableStateFlow<List<String>>(emptyList())
     val selectedRecipientIds = mutableSelectedRecipients.asStateFlow()
@@ -88,6 +91,8 @@ class LiveShareCoordinator @Inject constructor(
     private var roomMetadataEventId:String?=null
     private val groupRosterLock = Mutex()
     private var lastGroupCheckpointAt = 0L
+    private var groupCheckpointJob: Job? = null
+    private var groupCheckpointFailure = false
     private val groupConsentRevision = java.util.concurrent.atomic.AtomicLong()
     private val mutableGroupJoining = MutableStateFlow(false)
     val groupJoining = mutableGroupJoining.asStateFlow()
@@ -97,13 +102,17 @@ class LiveShareCoordinator @Inject constructor(
         val restore = !accountActivated && accountId != null && preferences.getString(OWNER, null) == accountId
         val savedActive = if (restore) preferences.getString(ACTIVE, null) else null
         val savedGroup = if (restore) preferences.getString(GROUP, null) else null
+        val savedRoomId = if (restore) preferences.getString(ROOM, null) else null
+        roomRestoreJob?.cancel()
         val savedArmed = if (restore) preferences.getString(ARMED, null) else null
         val explicit = restore && preferences.getBoolean(EXPLICIT_RECIPIENTS, false)
         activeAccountId = accountId
+        groupVoicePlayback.bind(accountId)
         accountActivated = true
         groupConsentRevision.incrementAndGet()
         clear()
         clearGroup()
+        preferences.edit().remove(ROOM).apply()
         mutableGroupJoining.value = false
         lastGroupCheckpointAt = 0L
         if (accountId == null) return
@@ -111,6 +120,8 @@ class LiveShareCoordinator @Inject constructor(
         savedArmed?.let { raw -> decodeSaved<CreateLiveShareRequest>(raw)?.let(::saveArmed) }
         mutableSelectedRecipients.value = armed?.recipientUserIds.orEmpty()
         savedGroup?.let { raw -> decodeSaved<GroupRun>(raw)?.let { saveGroup(it, allowConsent = true) } }
+        savedRoomId?.let { preferences.edit().putString(ROOM, it).apply() }
+        roomRestoreJob = realtimeScope.launch { restoreOpenRoom(savedRoomId) }
         savedActive?.let { raw -> decodeSaved<LiveShare>(raw)?.takeIf { it.status == "active" }?.let(::saveActive) }
     }
     private inline fun <reified T> decodeSaved(raw: String): T? = try {
@@ -240,7 +251,68 @@ class LiveShareCoordinator @Inject constructor(
   * Saved participation is restored synchronously by activateAccount; metadata may
   * still be hydrating. Never replace that scheduled/ad-hoc room with a new one.
   */
+ /** Restore membership/QR by read only. This never joins a live map or issues a link. */
+ suspend fun restoreOpenRoom(preferredEventId: String? = null): Result<Unit> = roomRestoreLock.withLock {
+  val account = activeAccountId ?: return@withLock Result.success(Unit)
+  val revision = groupConsentRevision.get()
+  fun isCurrent() = activeAccountId == account && groupConsentRevision.get() == revision
+  fun eligible(event: com.plainstride.outbound.feature.social.SocialEvent) = event.isRoomOpen && event.currentUserOutcome==null &&
+   (event.kind!="adhoc" || event.joined && !applicationContext.getSharedPreferences("group_recording_${account}",Context.MODE_PRIVATE).getStringSet("completed_events",emptySet()).orEmpty().contains(event.id))
+  fun rejectKnown(id:String) {
+   if(!isCurrent())return
+   invalidateEventSelection(id)
+   if(preferences.getString(ROOM,null)==id)preferences.edit().remove(ROOM).apply()
+   if(mutableGroup.value?.activityEventId==id)clearGroup()
+   else if(mutableEventRoom.value?.id==id) { mutableEventRoom.value=null;mutableEventInvitation.value=null;roomMetadataTask?.cancel() }
+  }
+  val existing = mutableEventRoom.value
+  if (existing != null && existing.kind != "adhoc") return@withLock Result.success(Unit)
+  val savedId = preferredEventId ?: existing?.id ?: mutableGroup.value?.activityEventId ?: preferences.getString(ROOM, null)
+  var discovered: com.plainstride.outbound.feature.social.OpenRoomInvitation? = null
+  var event = savedId?.let { id ->
+   events.detail(id).getOrElse { error ->
+    if(!isCurrent()) return@withLock Result.success(Unit)
+    Log.w(REALTIME_TAG, "open_group_detail_restore failed status=${(error as? com.plainstride.outbound.feature.social.ActivityEventRoomException)?.status} type=${error.javaClass.simpleName}")
+    if((error as? com.plainstride.outbound.feature.social.ActivityEventRoomException)?.status !in setOf(403,404,410))return@withLock Result.failure(error)
+    rejectKnown(id)
+    null
+   }
+  }
+  if(!isCurrent()) return@withLock Result.success(Unit)
+  if(event!=null && !eligible(event)) { applyEventMetadata(event);rejectKnown(event.id);event=null }
+  if(event==null) {
+   discovered=events.openRoom().getOrElse { error ->
+    if(!isCurrent())return@withLock Result.success(Unit)
+    Log.w(REALTIME_TAG,"open_group_discovery failed type=${error.javaClass.simpleName}")
+    return@withLock Result.failure(error)
+   }
+   if(!isCurrent())return@withLock Result.success(Unit)
+   val id=discovered?.activityEventId
+   if(id==null) { preferences.edit().remove(ROOM).apply();return@withLock Result.success(Unit) }
+   event=events.detail(id).getOrElse { return@withLock Result.failure(it) }
+  }
+  currentCoroutineContext().ensureActive()
+  if(!isCurrent())return@withLock Result.success(Unit)
+  val restored=requireNotNull(event)
+  if(!eligible(restored))return@withLock Result.success(Unit)
+  if(mutableGroup.value?.let { it.activityEventId!=restored.id && isGroupSharingActive(it) }==true)return@withLock Result.success(Unit)
+  if(mutableEventRoom.value?.id!=restored.id)mutableEventInvitation.value=null
+  mutableEventRoom.value=restored
+  if(restored.kind=="adhoc")preferences.edit().putString(ROOM,restored.id).apply()
+  rememberEventSelection(restored)
+  ensureRoomMetadataPolling(restored.id)
+  if(restored.kind=="adhoc" && restored.capabilities.canInvite) {
+   val lookup=if(discovered?.activityEventId==restored.id)Result.success(discovered) else events.openRoom(restored.id)
+   currentCoroutineContext().ensureActive()
+   if(!isCurrent() || mutableEventRoom.value?.id!=restored.id)return@withLock Result.success(Unit)
+   lookup.onSuccess { mutableEventInvitation.value=it?.invitationURL }.onFailure { Log.w(REALTIME_TAG,"group_invitation_restore failed type=${it.javaClass.simpleName}") }
+   if(lookup.isFailure)return@withLock Result.failure(requireNotNull(lookup.exceptionOrNull()))
+  }
+  analytics.record(AnalyticsEvent("group_run_room_operation",mapOf(AnalyticsProperty.SelectionType to "restore",AnalyticsProperty.Result to "success")))
+  Result.success(Unit)
+ }
  suspend fun prepareDirectInvite(title:String,preferredEventId:String?=null,enableLocationSharing:Boolean=true,allowCreate:Boolean=true):Result<com.plainstride.outbound.feature.social.SocialEvent> {
+  if (!allowCreate) restoreOpenRoom(preferredEventId).getOrElse { return Result.failure(it) }
   val room=mutableEventRoom.value?.takeIf { it.isRoomOpen }
   val run=mutableGroup.value?.takeIf { it.eventClosedAt==null && it.capabilities.mapJoin && it.status=="active" }
   if(room==null && run==null && preferredEventId==null) {
@@ -260,8 +332,8 @@ class LiveShareCoordinator @Inject constructor(
   applyEventMetadata(event)
   ensureRoomMetadataPolling(event.id)
   if(!event.isRoomOpen)return Result.success(event)
-  if(event.capabilities.canInvite) {
-   val url=events.invitation(event.id).getOrElse { return Result.failure(it) }
+  if(event.capabilities.canInvite && (allowCreate || event.kind=="adhoc")) {
+   val url=if(allowCreate) events.invitation(event.id).getOrElse { return Result.failure(it) } else events.openRoom(event.id).getOrElse { return Result.failure(it) }?.invitationURL
    currentCoroutineContext().ensureActive()
    if(groupConsentRevision.get()!=revision || mutableEventRoom.value?.id!=event.id || mutableEventRoom.value?.isRoomOpen!=true)
     return Result.failure(IllegalStateException("room_superseded"))
@@ -282,6 +354,7 @@ class LiveShareCoordinator @Inject constructor(
   if(account!=activeAccountId || groupConsentRevision.get()!=revision)return@withLock Result.failure(IllegalStateException("room_superseded"))
   if(mutableGroup.value?.activityEventId!=event.id)clearGroup()
   mutableEventRoom.value=event
+  preferences.edit().putString(ROOM,event.id).apply()
   mutableEventInvitation.value=url
   ensureRoomMetadataPolling(event.id)
   mutableGroup.value?.takeIf { it.activityEventId==event.id }?.let { saveGroup(it.copy(inviteURL=url)) }
@@ -305,6 +378,7 @@ class LiveShareCoordinator @Inject constructor(
  private fun rememberEventSelection(event:com.plainstride.outbound.feature.social.SocialEvent) {
   val account=activeAccountId?:return
   if(event.kind!="adhoc" || event.currentUserOutcome!=null || applicationContext.getSharedPreferences("group_recording_${account}",Context.MODE_PRIVATE).getStringSet("completed_events",emptySet()).orEmpty().contains(event.id))return
+  if(event.joined && event.isRoomOpen) preferences.edit().putString(ROOM,event.id).apply()
   applicationContext.getSharedPreferences("group_recording_${account}",Context.MODE_PRIVATE).edit()
    .putString("selected_event",event.id).putBoolean("join_choice_${event.id}",true)
    .putBoolean("share_default_applied_${event.id}",true).apply()
@@ -325,6 +399,7 @@ class LiveShareCoordinator @Inject constructor(
    }
    mutableEventRoom.value=event?.copy(closedAt=Instant.now().toString())
    mutableEventInvitation.value=null
+   preferences.edit().remove(ROOM).apply()
   }
   analytics.record(AnalyticsEvent("feature_exposed",mapOf(AnalyticsProperty.Feature to "run_together_close",AnalyticsProperty.Result to if(result.isSuccess)"success" else "failure")))
   return result
@@ -332,6 +407,8 @@ class LiveShareCoordinator @Inject constructor(
  private fun applyEventMetadata(event:com.plainstride.outbound.feature.social.SocialEvent) {
   if(mutableEventRoom.value?.id!=event.id&&mutableGroup.value?.activityEventId!=event.id)return
   mutableEventRoom.value=event
+  if(event.kind=="adhoc" && event.joined && event.isRoomOpen && event.currentUserOutcome==null) preferences.edit().putString(ROOM,event.id).apply()
+  else if(preferences.getString(ROOM,null)==event.id) preferences.edit().remove(ROOM).apply()
   if(!event.isRoomOpen) {
    mutableEventInvitation.value=null
    invalidateEventSelection(event.id)
@@ -368,9 +445,11 @@ class LiveShareCoordinator @Inject constructor(
   edit.apply()
  }
  suspend fun leaveEventRoom():Result<Unit> {
+  groupConsentRevision.incrementAndGet()
   val run=mutableGroup.value
   val eventId=mutableEventRoom.value?.id?:run?.activityEventId?:return Result.success(Unit)
   invalidateEventSelection(eventId)
+  preferences.edit().remove(ROOM).apply()
   mutableEventRoom.value=mutableEventRoom.value?.copy(joined=false)
   // Personal sharing is revoked immediately even if the membership mutation fails.
   run?.takeIf{it.activityEventId==eventId}?.let{leaveGroupRun(it.id,false)}
@@ -452,7 +531,7 @@ class LiveShareCoordinator @Inject constructor(
  suspend fun updateGroupRun(id:String,point:GroupLocationUpdate):Result<GroupRun> {
   val revision=groupConsentRevision.get()
   return authenticated{apiCall{api.updateGroupLocation(it,id,point)}}.onSuccess{response->
-  if(groupConsentRevision.get()==revision && mutableGroup.value?.let{run->run.id==id&&run.participants.any{it.userId==run.currentUserId&&it.status in setOf("active","stale")}}==true)saveGroup(response)
+  if(groupConsentRevision.get()==revision && mutableGroup.value?.let{run->run.id==id&&run.participants.any{it.userId==run.currentUserId&&it.status in setOf("active","stale") && (point.sharingStartedAt==null || it.joinedAt==point.sharingStartedAt)}}==true)saveGroup(response)
   }
  }
  suspend fun leaveGroupRun(finished:Boolean):Result<Unit>{
@@ -491,12 +570,16 @@ class LiveShareCoordinator @Inject constructor(
   if(prior==null)analytics.record(AnalyticsEvent("live_location_stream_started",mapOf(AnalyticsProperty.SourceType to "group_run",AnalyticsProperty.SelectionType to if(isSimulated)"one_second_simulated" else "one_second_gps")))
   groupRealtime?.publishLocation(mapOf("recordedAt" to point.recordedAt,"latitude" to point.latitude,"longitude" to point.longitude,"altitudeM" to point.altitudeM,"accuracyM" to point.accuracyM,"elapsedSeconds" to point.elapsedSeconds,"distanceM" to point.distanceM,"paceSecondsPerKM" to paceSecondsPerKilometer))
   lastGroupSentAt=now;lastGroupPoint=point
-  if(lastGroupCheckpointAt==0L||now-lastGroupCheckpointAt>=60_000){
+  if(lastGroupCheckpointAt==0L||now-lastGroupCheckpointAt>=5_000){
    lastGroupCheckpointAt=now
-   realtimeScope.launch {
-    updateGroupRun(current.id,GroupLocationUpdate(point.recordedAt,point.latitude,point.longitude,point.altitudeM,point.accuracyM,point.elapsedSeconds,point.distanceM,paceSecondsPerKilometer)).onFailure{
-     if(mutableGroup.value?.id==current.id)lastGroupCheckpointAt=0L
-     Log.w(REALTIME_TAG,"group_location_checkpoint failed type=${it.javaClass.simpleName} status=${(it as? SafetyRequestException)?.status}")
+   val revision=groupConsentRevision.get()
+   val sharingStartedAt=current.participants.firstOrNull { it.userId==current.currentUserId }?.joinedAt
+   groupCheckpointJob?.cancel()
+   groupCheckpointJob=realtimeScope.launch {
+    updateGroupRun(current.id,GroupLocationUpdate(point.recordedAt,point.latitude,point.longitude,point.altitudeM,point.accuracyM,point.elapsedSeconds,point.distanceM,paceSecondsPerKilometer,sharingStartedAt)).onSuccess { groupCheckpointFailure=false }.onFailure{
+     if(it is kotlinx.coroutines.CancellationException || groupConsentRevision.get()!=revision || mutableGroup.value?.id!=current.id)return@onFailure
+     if(!groupCheckpointFailure)Log.w(REALTIME_TAG,"group_location_checkpoint failed type=${it.javaClass.simpleName} status=${(it as? SafetyRequestException)?.status}")
+     groupCheckpointFailure=true
     }
    }
   }
@@ -520,7 +603,7 @@ class LiveShareCoordinator @Inject constructor(
   val value=if(roomOpen)candidate else candidate.copy(status=if(candidate.eventClosedAt!=null)"ended" else "expired",inviteURL=null,
    participants=candidate.participants.map{it.copy(status="left",lastLocationAt=null,lastLocation=null,lastActivitySnapshot=null)})
   mutableGroup.value=value
-  preferences.edit().putString(GROUP,PlainstrideJson.encodeToString(value)).apply()
+  preferences.edit().putString(GROUP,PlainstrideJson.encodeToString(value.copy(inviteURL=null))).apply()
   if(!roomOpen) {
    if(value.eventClosedAt!=null)mutableEventRoom.value=mutableEventRoom.value?.copy(closedAt=value.eventClosedAt)
    mutableEventInvitation.value=null
@@ -529,13 +612,14 @@ class LiveShareCoordinator @Inject constructor(
   } else { ensureGroupRosterPolling(value.id) }
   if(mutableEventRoom.value==null && roomHydrationEventId!=value.activityEventId) {
     roomHydrationEventId=value.activityEventId
+    val revision=groupConsentRevision.get()
     realtimeScope.launch {
      events.detail(value.activityEventId).onSuccess { event ->
-      if(mutableGroup.value?.activityEventId!=event.id)return@onSuccess
+      if(groupConsentRevision.get()!=revision || mutableGroup.value?.activityEventId!=event.id)return@onSuccess
       applyEventMetadata(event)
-      if(event.capabilities.canInvite)events.invitation(event.id).onSuccess { url ->
-       if(mutableEventRoom.value?.id==event.id && mutableEventRoom.value?.isRoomOpen==true)mutableEventInvitation.value=url
-      }
+      if(event.capabilities.canInvite)events.openRoom(event.id).onSuccess { room ->
+       if(groupConsentRevision.get()==revision && mutableEventRoom.value?.id==event.id && mutableEventRoom.value?.isRoomOpen==true)mutableEventInvitation.value=room?.invitationURL
+      }.onFailure { Log.w(REALTIME_TAG,"group_invitation_restore failed type=${it.javaClass.simpleName}") }
      }
     }
    }
@@ -633,7 +717,7 @@ class LiveShareCoordinator @Inject constructor(
   return next.isBefore(old)
  }
 
- private companion object{const val OWNER="owner_account";const val EXPLICIT_RECIPIENTS="explicit_recipients";const val ACTIVE="active";const val ARMED="armed";const val GROUP="group";const val REALTIME_TAG="PlainstrideRealtime"}
+ private companion object{const val OWNER="owner_account";const val EXPLICIT_RECIPIENTS="explicit_recipients";const val ACTIVE="active";const val ARMED="armed";const val GROUP="group";const val ROOM="room_id";const val REALTIME_TAG="PlainstrideRealtime"}
 }
 
 class SafetyRequestException(val category: String, val status: Int?) : Exception(category)

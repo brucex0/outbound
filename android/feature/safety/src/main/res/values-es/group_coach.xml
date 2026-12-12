@@ -1,0 +1,23 @@
+<resources>
+    <string name="coach_title">Vista de entrenador</string>
+    <string name="coach_overview">Resumen del grupo</string>
+    <string name="coach_close">Cerrar</string>
+    <string name="coach_back_to_workout">Volver al entrenamiento</string>
+    <string name="coach_fit_group">Ver todo el grupo</string>
+    <string name="coach_minimize">Minimizar resumen</string>
+    <string name="coach_restore">Restaurar resumen</string>
+    <string name="coach_collapse">Contraer resumen</string>
+    <string name="coach_expand">Ampliar resumen</string>
+    <string name="coach_unavailable">La vista de entrenador ya no está disponible para esta carrera en grupo.</string>
+    <string name="coach_waiting">Las ubicaciones aparecen cuando los corredores comparten su mapa en directo.</string>
+    <string name="coach_retry">Reintentar</string>
+    <string name="coach_refresh_failed">No se pudo actualizar el grupo. Inténtalo de nuevo.</string>
+    <string name="coach_finished">Finalizado</string>
+    <string name="coach_voice_available">Voz disponible</string>
+    <string name="coach_progress">%1$.2f km · %2$d min</string>
+    <string name="coach_voice_group">Voz para el grupo</string>
+    <string name="coach_play_reply">Reproducir respuesta de %s</string>
+    <string name="coach_reply">Responder al entrenador</string>
+    <string name="coach_continue">Seguir entrenando al grupo</string>
+    <string name="coach_voice_waiting">La voz estará disponible cuando un corredor empiece.</string>
+</resources>

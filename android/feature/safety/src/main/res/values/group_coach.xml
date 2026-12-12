@@ -1,0 +1,23 @@
+<resources>
+    <string name="coach_title">Coach view</string>
+    <string name="coach_overview">Group overview</string>
+    <string name="coach_close">Close</string>
+    <string name="coach_back_to_workout">Back to workout</string>
+    <string name="coach_fit_group">Fit group</string>
+    <string name="coach_minimize">Minimize overview</string>
+    <string name="coach_restore">Restore overview</string>
+    <string name="coach_collapse">Collapse overview</string>
+    <string name="coach_expand">Expand overview</string>
+    <string name="coach_unavailable">Coach view is no longer available for this group run.</string>
+    <string name="coach_waiting">Locations appear when runners share their live map.</string>
+    <string name="coach_retry">Retry</string>
+    <string name="coach_refresh_failed">Couldn’t refresh the group. Try again.</string>
+    <string name="coach_finished">Finished</string>
+    <string name="coach_voice_available">Voice available</string>
+    <string name="coach_progress">%1$.2f km · %2$d min</string>
+    <string name="coach_voice_group">Voice to group</string>
+    <string name="coach_play_reply">Play reply from %s</string>
+    <string name="coach_reply">Reply to coach</string>
+    <string name="coach_continue">Continue coaching</string>
+    <string name="coach_voice_waiting">Voice becomes available when a runner starts.</string>
+</resources>

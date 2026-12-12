@@ -77,7 +77,7 @@ internal fun TodayActivityOptionsSheet(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val selectedShoe = shoes.firstOrNull { it.id == selectedShoeId }
                     DestinationPill(selectedShoe?.let { stringResource(R.string.today_shoes_selected, it.displayName) } ?: stringResource(R.string.today_shoes)) { showingShoes = true }
-                    if (onOpenRunTogether != null) DestinationPill(stringResource(R.string.today_group_run)) { onDismiss(); onOpenRunTogether() }
+                    if (onOpenRunTogether != null) DestinationPill(stringResource(R.string.today_join_group_run)) { onDismiss(); onOpenRunTogether() }
                 }
             }
         }
