@@ -161,7 +161,6 @@ extension ActivityFlowCoordinator {
     }
 
     func toggleSetupPauseAtGoal() {
-        guard isSetupPauseAtGoalAvailable else { return }
         autoStopAtGoalEnabled.toggle()
         track(.init(.activityConfigurationChanged, properties: [
             .changeType: .string("auto_stop_at_goal"),
@@ -568,7 +567,6 @@ extension ActivityFlowCoordinator {
             setup.selectedGuidanceChallenge = challenge
             track(.init(.liveGuidanceChallengeSelected, properties: [.selectionType: .string(challenge.rawValue)]))
         case .pauseAtGoal:
-            guard isSetupPauseAtGoalAvailable else { return }
             toggleSetupPauseAtGoal()
         case .shoe(let id):
             guard setup.sessionShoeMenuItems.contains(where: { $0.id == id }) else { return }

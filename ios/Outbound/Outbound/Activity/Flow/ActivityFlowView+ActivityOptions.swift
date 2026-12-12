@@ -95,10 +95,8 @@ private struct ActivityOptionsContent: View {
                     ))
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minHeight: 44)
-                    if model.isSetupPauseAtGoalAvailable {
-                        optionToggle(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), selected: model.autoStopAtGoalEnabled, id: "pause_at_goal") {
-                            model.performActivityOption(.pauseAtGoal)
-                        }
+                    optionToggle(String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"), selected: model.autoStopAtGoalEnabled, id: "pause_at_goal") {
+                        model.performActivityOption(.pauseAtGoal)
                     }
                     if (model.setup.plannedIntent?.resolvedActivityType ?? .running) == .running {
                         optionToggle(String(localized: "record.ai_coach.title", defaultValue: "AI Coach"), selected: model.isAICoachEnabled, id: "ai_coach") {

@@ -257,6 +257,15 @@ final class LaunchControlUITests: XCTestCase {
             let outdoor = environment.buttons["Outdoor"]
             let indoor = environment.buttons["Indoor"]
             XCTAssertTrue(outdoor.waitForExistence(timeout: 5))
+            let pause = app.buttons["activity.options.pause_at_goal"]
+            XCTAssertTrue(pause.isHittable, "Pause at goal stays editable before choosing a goal")
+            let pauseWasSelected = pause.isSelected
+            pause.tap()
+            let pauseToggled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in pause.isSelected != pauseWasSelected }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [pauseToggled], timeout: 5), .completed)
+            pause.tap()
+            let pauseRestored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in pause.isSelected == pauseWasSelected }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [pauseRestored], timeout: 5), .completed)
             let aiCoach = app.buttons["activity.options.ai_coach"]
             if sport == "run" {
                 XCTAssertTrue(aiCoach.isHittable, "Running keeps AI Coach available in the root settings group")

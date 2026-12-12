@@ -332,7 +332,6 @@ extension ActivityFlowView {
     }
 
     var launchPauseAtGoalControl: AnyView {
-        guard model.isSetupPauseAtGoalAvailable else { return AnyView(EmptyView()) }
         let enabled = model.autoStopAtGoalEnabled
         return AnyView(setupUtilityButton(
             title: String(localized: "today.stop.at.goal", defaultValue: "Pause at goal"),
