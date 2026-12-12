@@ -20,6 +20,14 @@ Open this when deploying or reconfiguring the GCP backend for Outbound.
 - Ably Pub/Sub uses `ABLY_API_KEY` only on the backend. Local `npm run start:local` loads `~/.config/plainstride/ably.env` when present; production must receive it from Secret Manager. Mobile clients receive short-lived, session-scoped tokens and never receive the API key.
 - The Ably key must grant `publish` and `subscribe` on the `plainstride:*` channel namespace. Disable message history/persistence for that namespace because it carries precise, ephemeral location.
 
+## Indoor Social rollout — 2026-12-11
+
+- Production serves `outbound-api-indoor-social-0ef6b2ca` at 100%. The prior Garmin course release was built from a selective source overlay whose revision label matched a Git commit, while its deployed archive omitted the indoor Social contract. Verify the serving source archive and schema before using a revision label as evidence that a feature is live.
+- Cloud Build `78acc262-e426-4a03-80d8-fb8a78db467d` applied the six backend files from `0ef6b2ca` to the exact prior serving archive. The build produced `sha256:deb416098057012315ca7cbb676388747b32b65ce010113684f6b8c71d9800c2` from `gs://outbound-494602_cloudbuild/source/1797045680.764617-53cd74cea5134eac8c0d99f08d249cf6.tgz#1797045681767604`. The manifest preserved all unrelated source bytes, including Garmin.
+- Zero-retry transaction `outbound-indoor-social-schema-6p7fj` added only nullable `Post.indoorArea` JSONB with no default. Post count remained 511 and the existing posts retained null areas. Future qualifying posts snapshot an approximate area at creation.
+- Exact-image focused checks passed 20/20. The read-only candidate probe `outbound-indoor-social-read-probe-zm76v` matched the reported post and projected `isIndoor: true` with a null public area. Candidate and production health returned 200, protected endpoints returned 401 without credentials, and runtime settings and prior traffic tags were preserved. Owner-only evidence is in `/tmp/plainstride-indoor-social-rollout`.
+- Rollback targets `outbound-api-garmin-course-442415e8`. The additive column can remain in place.
+
 ## Garmin course sport correction — 2026-12-11
 
 - Production serves 100% `outbound-api-garmin-course-442415e8` with global export still enabled. Published routes retain canonical `running`/`walking`/`hiking`/`cycling`, while the original exporter admitted only `run`/`walk`/`bike`. The explicit mapping now accepts the supported canonical values and preserves rejection of other sports, access checks, geometry/direction and private retry receipts.
