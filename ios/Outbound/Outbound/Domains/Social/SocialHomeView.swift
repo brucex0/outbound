@@ -1095,6 +1095,18 @@ struct SocialHomeView: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, OutboundSpacing.screen)
                 if let activity = post.activity {
+                    let isRun = activity.type == nil || activity.type == "running" || activity.type == "trail_running"
+                    if isRun, let attribution = activity.eventAttribution {
+                        GroupActivityAttributionView(
+                            activityType: activity.type ?? "running",
+                            attribution: attribution,
+                            presentation: .subtitle,
+                            onOpenFailure: {
+                                toastMessage = String(localized: "group.activity.open_error", table: "GroupActivity")
+                            }
+                        )
+                        .padding(.horizontal, OutboundSpacing.screen)
+                    }
                     if activity.isIndoor == true {
                         SocialIndoorRunLabel(isRunning: activity.type == nil || activity.type == "running")
                             .padding(.horizontal, OutboundSpacing.screen)
@@ -1105,7 +1117,7 @@ struct SocialHomeView: View {
                                 ])
                             }
                     }
-                    if let attribution = activity.eventAttribution {
+                    if !isRun, let attribution = activity.eventAttribution {
                         GroupActivityAttributionView(activityType: activity.type ?? "running", attribution: attribution)
                             .padding(.horizontal, OutboundSpacing.screen)
                     }

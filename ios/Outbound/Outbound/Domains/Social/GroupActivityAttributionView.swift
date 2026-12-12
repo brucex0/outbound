@@ -14,7 +14,7 @@ struct GroupActivityAttribution: Codable, Sendable, Equatable {
 struct GroupActivityAttributionView: View {
     enum Presentation {
         case standard
-        case detailSubtitle
+        case subtitle
     }
 
     var eventID: String? = nil
@@ -32,9 +32,15 @@ struct GroupActivityAttributionView: View {
     private var companionText: String? {
         guard let context, !context.participants.isEmpty else { return nil }
         let people = context.participants
-        var names = people.prefix(2).map(\.person.displayName).joined(separator: ", ")
+        let isRunSubtitle = presentation == .subtitle && (activityType == "running" || activityType == "trail_running")
+        let previewNames = people.prefix(2).map { participant in
+            let displayName = participant.person.displayName
+            guard isRunSubtitle else { return displayName }
+            return displayName.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? displayName
+        }
+        var names = previewNames.joined(separator: ", ")
         if people.count > 2 { names += " +\(people.count - 2)" }
-        if presentation == .detailSubtitle, (activityType == "running" || activityType == "trail_running") {
+        if isRunSubtitle {
             return String(format: String(localized: "group.activity.run_with", table: "GroupActivity"), names)
         }
         if people.contains(where: { $0.attendanceMode != "in_person" }) {
@@ -53,14 +59,14 @@ struct GroupActivityAttributionView: View {
 
     var body: some View {
         Group {
-            if presentation == .detailSubtitle {
+            if presentation == .subtitle {
                 if context?.id != nil || eventID != nil {
                     Button(action: openEvent) {
-                        detailSubtitle.outboundTapTarget()
+                        subtitle.outboundTapTarget()
                     }
                     .buttonStyle(.plain)
                 } else {
-                    detailSubtitle
+                    subtitle
                 }
             } else {
                 standardAttribution
@@ -91,7 +97,7 @@ struct GroupActivityAttributionView: View {
         }
     }
 
-    private var detailSubtitle: some View {
+    private var subtitle: some View {
         Label(companionText ?? String(localized: "group.activity.label", table: "GroupActivity"),
               systemImage: "person.2.fill")
             .outboundTextStyle(.supporting)

@@ -746,7 +746,7 @@ struct ActivityDetailView: View {
                         eventID: currentActivity.activityEventID,
                         activityType: currentActivity.activityType.rawValue,
                         attribution: eventAttribution,
-                        presentation: .detailSubtitle,
+                        presentation: .subtitle,
                         onOpenFailure: { groupEventOpenFailureID = UUID() }
                     )
                     .padding(.horizontal, 20)
