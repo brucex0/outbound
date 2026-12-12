@@ -10,12 +10,23 @@ android {
     namespace = "com.plainstride.outbound.feature.today"
     compileSdk = 36
     compileSdkMinor = 1
-    defaultConfig { minSdk = 26 }
+    defaultConfig {
+        minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
     buildFeatures { compose = true }
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation(project(":feature:progress"))
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    // API 37 support; same pin as the recording feature's focused UI checks.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.8.0-alpha03")
     api(project(":core:model"))
     implementation(project(":core:analytics"))
     implementation(project(":core:music"))

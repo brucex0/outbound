@@ -48,7 +48,10 @@
     <string name="today_low_energy">Low energy</string>
     <string name="today_minutes">%1$d min</string>
     <string name="today_more_back">Back</string>
-    <string name="today_more">More setup options</string>
+    <string name="today_more">Activity options</string>
+    <string name="today_activity_options">Activity options</string>
+    <string name="today_group_run">Group run</string>
+    <string name="today_shoes_selected">Shoes: %1$s</string>
     <string name="today_music">Music</string>
     <string name="today_no_curated">No curated workouts are available for this activity yet.</string>
     <string name="today_no_plan">Choose today’s movement</string>
