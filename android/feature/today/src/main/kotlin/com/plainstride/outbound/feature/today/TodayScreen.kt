@@ -1022,7 +1022,6 @@ fun TodayScreen(
                     }
                 },
                 autoStopAtGoal = autoStopAtGoal,
-                pauseAtGoalAvailable = supportsTodayPauseAtGoal(activityChoice, goalChoice, curatedWorkout, suggestion),
                 onAutoStopAtGoalChanged = { enabled ->
                     autoStopAtGoal = enabled
                     displayPreferences.edit().putBoolean("auto_stop_at_goal", enabled).apply()
@@ -1724,7 +1723,6 @@ private fun ActivityLaunchDock(
     companionEligible: Boolean,
     onActivityChoice: (TodayActivityChoice) -> Unit,
     autoStopAtGoal: Boolean,
-    pauseAtGoalAvailable: Boolean,
     onAutoStopAtGoalChanged: (Boolean) -> Unit,
     onIndoorChanged: (Boolean) -> Unit,
     onVoiceGuideChanged: (Boolean) -> Unit,
@@ -1763,7 +1761,7 @@ private fun ActivityLaunchDock(
                 }
                 if (settingsExpanded) TodayActivityOptionsSheet(
                     indoor = indoor, onIndoorChanged = onIndoorChanged,
-                    pauseAtGoalAvailable = pauseAtGoalAvailable, autoStopAtGoal = autoStopAtGoal,
+                    autoStopAtGoal = autoStopAtGoal,
                     onAutoStopAtGoalChanged = onAutoStopAtGoalChanged,
                     supportsCoach = supportsCoach, aiCoachEnabled = aiCoachEnabled, onAICoachChanged = onAICoachChanged,
                     companionEligible = companionEligible, withDog = companionType != null, onCompanionChanged = onCompanionChanged,

@@ -36,7 +36,7 @@ class TodayActivityOptionsSheetTest {
             MaterialTheme {
                 if (open.value) TodayActivityOptionsSheet(
                     indoor.value, { indoor.value = it; environmentChanges++ },
-                    true, pause.value, { pause.value = it },
+                    pause.value, { pause.value = it },
                     sport.value == TodayActivityChoice.RUN || sport.value == TodayActivityChoice.PLANNED,
                     coach.value, { coach.value = it },
                     true, dog.value, { dog.value = it },

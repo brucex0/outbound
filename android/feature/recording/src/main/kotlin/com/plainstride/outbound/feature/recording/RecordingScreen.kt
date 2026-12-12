@@ -992,24 +992,22 @@ private fun ActivitySetupScreen(
                 item { Text(stringResource(R.string.recording_workout_plan), style = MaterialTheme.typography.titleMedium) }
                 itemsIndexed(configuration.workoutSteps) { index, step -> WorkoutStepRow(index, step) }
             }
-            if (configuration.supportsPauseAtGoal) {
-                item {
-                    val pauseAtGoalLabel = stringResource(R.string.live_pause_at_goal)
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(pauseAtGoalLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            }
-                            Switch(
-                                checked = configuration.autoStopAtGoal == true,
-                                onCheckedChange = onPauseAtGoalChanged,
-                                modifier = Modifier.semantics { contentDescription = pauseAtGoalLabel },
-                            )
+            item {
+                val pauseAtGoalLabel = stringResource(R.string.live_pause_at_goal)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(pauseAtGoalLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         }
+                        Switch(
+                            checked = configuration.autoStopAtGoal == true,
+                            onCheckedChange = onPauseAtGoalChanged,
+                            modifier = Modifier.semantics { contentDescription = pauseAtGoalLabel },
+                        )
                     }
                 }
             }

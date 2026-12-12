@@ -251,8 +251,8 @@ class RecordingViewModel @Inject constructor(
         val effective = base.copy(
             voiceGuideEnabled = audioPreferences.voiceEnabled,
             aiCoachEnabled = audioPreferences.aiCoachEnabled,
-            autoStopAtGoal = base.supportsPauseAtGoal && (if (restored != null) base.autoStopAtGoal == true else
-                configuration.autoStopAtGoal ?: context.getSharedPreferences("today_display", Context.MODE_PRIVATE).getBoolean("auto_stop_at_goal", false)),
+            autoStopAtGoal = if (restored != null) base.autoStopAtGoal == true else
+                configuration.autoStopAtGoal ?: context.getSharedPreferences("today_display", Context.MODE_PRIVATE).getBoolean("auto_stop_at_goal", false),
             // This is a navigation-time decision from Today, not a persisted setup preference.
             startImmediately = configuration.startImmediately,
             simulatedRunEnabled = BuildConfig.DEBUG && if (base.followedRoute != null) RouteTestMode.enabled else base.simulatedRunEnabled,
@@ -338,7 +338,7 @@ class RecordingViewModel @Inject constructor(
             AnalyticsProperty.VoiceGuideEnabled to launch.voiceGuideEnabled,
             AnalyticsProperty.AICoachEnabled to (launch.activityKind == ActivityKind.RUNNING && launch.aiCoachEnabled),
             AnalyticsProperty.AutoPauseEnabled to (!launch.indoor && AutoPauseDefaults.enabled(launch.activityKind)),
-            AnalyticsProperty.AutoStopAtGoal to (launch.autoStopAtGoal ?: false),
+            AnalyticsProperty.AutoStopAtGoal to (launch.supportsPauseAtGoal && launch.autoStopAtGoal == true),
             AnalyticsProperty.DogCompanionEnabled to (launch.companionType != null),
             AnalyticsProperty.UnitSystem to presentationUnitSystem.name,
         )))
@@ -352,7 +352,6 @@ class RecordingViewModel @Inject constructor(
     fun updatePermission(permission: LocationPermissionState) = client.updatePermission(permission)
     fun setPauseAtGoalEnabled(enabled: Boolean) {
         val current = mutableState.value.launch
-        if (!current.supportsPauseAtGoal) return
         context.getSharedPreferences("today_display", Context.MODE_PRIVATE)
             .edit().putBoolean("auto_stop_at_goal", enabled).apply()
         mutableState.value = mutableState.value.copy(launch = current.copy(autoStopAtGoal = enabled))
@@ -382,6 +381,7 @@ class RecordingViewModel @Inject constructor(
     fun resume() = client.resume(newCommandId())
     fun requestFinish() { mutableState.value = mutableState.value.copy(showFinishConfirmation = true) }
     fun pauseAtGoal(distanceGoalMeters: Double?) {
+        if (!mutableState.value.launch.supportsPauseAtGoal) return
         if (didAutoPauseAtGoal || (snapshot.value.livePauseAtGoalEnabled ?: mutableState.value.launch.autoStopAtGoal) != true || snapshot.value.goalPauseHandled || snapshot.value.status != RecordingStatus.ACTIVE) return
         didAutoPauseAtGoal = true
         client.pauseAtGoal(distanceGoalMeters, newCommandId())

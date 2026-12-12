@@ -23,7 +23,7 @@ import com.plainstride.outbound.core.designsystem.PlainstrideButtonDefaults
 @Composable
 internal fun TodayActivityOptionsSheet(
     indoor: Boolean, onIndoorChanged: (Boolean) -> Unit,
-    pauseAtGoalAvailable: Boolean, autoStopAtGoal: Boolean, onAutoStopAtGoalChanged: (Boolean) -> Unit,
+    autoStopAtGoal: Boolean, onAutoStopAtGoalChanged: (Boolean) -> Unit,
     supportsCoach: Boolean, aiCoachEnabled: Boolean, onAICoachChanged: (Boolean) -> Unit,
     companionEligible: Boolean, withDog: Boolean, onCompanionChanged: (Boolean) -> Unit,
     shoes: List<TodayShoeOption>, selectedShoeId: String?, onSelectShoe: (TodayShoeOption) -> Unit,
@@ -69,7 +69,7 @@ internal fun TodayActivityOptionsSheet(
                             }
                         }
                     }
-                    if (pauseAtGoalAvailable) OptionPill(stringResource(R.string.today_stop_at_goal), autoStopAtGoal) { onAutoStopAtGoalChanged(!autoStopAtGoal) }
+                    OptionPill(stringResource(R.string.today_stop_at_goal), autoStopAtGoal) { onAutoStopAtGoalChanged(!autoStopAtGoal) }
                     if (supportsCoach) OptionPill(stringResource(R.string.today_ai_coach), aiCoachEnabled) { onAICoachChanged(!aiCoachEnabled) }
                     if (companionEligible) OptionPill(stringResource(R.string.today_companion_dog_title), withDog) { onCompanionChanged(!withDog) }
                 }
