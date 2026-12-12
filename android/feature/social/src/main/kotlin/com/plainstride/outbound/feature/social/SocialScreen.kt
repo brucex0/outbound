@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.social
 
+import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
+import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+
 import android.graphics.BitmapFactory
 import android.content.Intent
 import android.text.format.DateUtils
@@ -475,7 +478,11 @@ fun SocialInvitationDestination(
         return
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.social_back)) }
+            Spacer(Modifier.weight(1f))
+            com.plainstride.outbound.core.designsystem.ConnectionsAction()
+        }
         Text(invitation.title, style = MaterialTheme.typography.headlineSmall)
         listOf(true, false).forEach { accept ->
             Button(onClick = {
@@ -500,7 +507,7 @@ fun GroupInviteDestination(token: String, viewModel: SocialViewModel, onResolved
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun SocialDestinationStatus(failed: Boolean, onBack: () -> Unit, retry: () -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = {}, navigationIcon = {
+    Scaffold(topBar = { ConnectionsTopAppBar(title = {}, navigationIcon = {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.social_back)) }
     }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1257,7 +1264,7 @@ private fun SocialActivityDetail(
                 }
             }
         }
-        TopAppBar(
+        ConnectionsTopAppBar(
             title = { Text(activity.title, maxLines = 1) },
             navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.social_back)) } },
             actions = {
@@ -1783,8 +1790,8 @@ private fun CommentsDialog(
                     layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
                 },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = { TopAppBar(
-                    title = { Text(stringResource(R.string.social_comments_count, comments.size)) },
+                topBar = { ConnectionsTopAppBar(
+                    title = { Text(stringResource(R.string.social_comments_count, comments.size), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     actions = { IconButton(close) { Icon(Icons.Outlined.Close, stringResource(R.string.social_close_comments)) } },
                 ) },
@@ -1893,8 +1900,8 @@ internal fun ProfileScreen(
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.social_profile)) },
+                ConnectionsTopAppBar(
+                    title = { Text(stringResource(R.string.social_profile), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     navigationIcon = {
                         IconButton(close) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.social_back))

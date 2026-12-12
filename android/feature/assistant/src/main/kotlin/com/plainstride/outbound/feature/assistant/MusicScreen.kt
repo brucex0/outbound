@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.assistant
 
+import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
+import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,7 +39,7 @@ data class MusicUiState(val query: String = "", val results: List<MusicItem> = e
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun MusicRoute(onClose: () -> Unit, viewModel: MusicViewModel = hiltViewModel()) {
     val music = viewModel.music.collectAsStateWithLifecycle().value; val ui = viewModel.ui.collectAsStateWithLifecycle().value
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.music_title)) }, navigationIcon = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } }) }) { p -> LazyColumn(Modifier.fillMaxSize().padding(p).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Scaffold(topBar = { ConnectionsTopAppBar(title = { Text(stringResource(R.string.music_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } }) }) { p -> LazyColumn(Modifier.fillMaxSize().padding(p).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text(if (music.lastFailure == "spotify_not_configured") stringResource(R.string.spotify_not_configured) else music.connection.name, style = MaterialTheme.typography.titleMedium); Row { Button(onClick = viewModel::connect, enabled = music.lastFailure != "spotify_not_configured") { Text(stringResource(R.string.connect_spotify)) }; TextButton(onClick = viewModel::disconnect) { Text(stringResource(R.string.disconnect)) } } }
         item { Row { OutlinedTextField(ui.query, viewModel::query, Modifier.weight(1f), label = { Text(stringResource(R.string.search_music)) }); Button(onClick = viewModel::search, enabled = !ui.searching) { Text(stringResource(R.string.search)) } } }
         items(ui.results) { item -> ListItem(headlineContent = { Text(item.title) }, supportingContent = { Text(item.subtitle) }, modifier = Modifier.clickable { viewModel.select(item) }) }

@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.safety
 
+import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
+import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.*
@@ -63,8 +66,8 @@ fun TrustedContactsSettingsScreen(
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.trusted_contacts_title), style = MaterialTheme.typography.titleMedium) },
+            ConnectionsCenterAlignedTopAppBar(
+                title = { Text(stringResource(R.string.trusted_contacts_title), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.trusted_contacts_back))
@@ -363,8 +366,8 @@ fun NotificationInbox(
 ) {
     val presentations = remember(notifications) { NotificationPresentationPolicy.items(notifications) }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.inbox_title)) },
+        ConnectionsTopAppBar(
+            title = { Text(stringResource(R.string.inbox_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.trusted_contacts_back)) } },
         )
         LazyColumn(
@@ -480,7 +483,11 @@ fun TrustedConnectionPickerDialog(
 @Composable
 internal fun SafetyDetailFrame(onBack: () -> Unit, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(com.plainstride.outbound.feature.social.R.string.social_back)) }
+            Spacer(Modifier.weight(1f))
+            com.plainstride.outbound.core.designsystem.ConnectionsAction()
+        }
         Box(Modifier.weight(1f)) { content() }
     }
 }

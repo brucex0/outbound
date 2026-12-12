@@ -1288,6 +1288,9 @@ private fun LiveRecordingScreen(
             val controlColor = if (mode == RecordingSurfaceMode.CAMERA) Color.Black.copy(alpha = 0.52f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
             val controlContentColor = if (mode == RecordingSurfaceMode.CAMERA) Color.White else MaterialTheme.colorScheme.onSurface
             Surface(shape = CircleShape, color = controlColor, contentColor = controlContentColor, tonalElevation = 6.dp) {
+                com.plainstride.outbound.core.designsystem.ConnectionsAction()
+            }
+            Surface(shape = CircleShape, color = controlColor, contentColor = controlContentColor, tonalElevation = 6.dp) {
                 IconButton(onClick = onOpenAssistant) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = stringResource(R.string.recording_open_assistant))
                 }
@@ -1811,6 +1814,7 @@ private fun ExpandedSessionDashboard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            com.plainstride.outbound.core.designsystem.ConnectionsAction()
             if (configuration.companionType != null) {
                 Icon(
                     imageVector = PlainstrideIcons.Dog,
@@ -2117,12 +2121,15 @@ private fun ReflectionScreen(
                     Surface(shape = CircleShape, tonalElevation = 6.dp, modifier = Modifier.align(Alignment.TopStart).padding(16.dp)) {
                         IconButton(onClick = onClose, enabled = !saving) { Icon(Icons.Default.Close, stringResource(R.string.recording_discard)) }
                     }
+                    Row(Modifier.align(Alignment.TopEnd).padding(start = 80.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(shape = CircleShape, tonalElevation = 6.dp) { com.plainstride.outbound.core.designsystem.ConnectionsAction() }
                     Button(
                         onClick = onSave,
                         enabled = snapshot.saveEligibility == ActivitySaveEligibility.ELIGIBLE && !saving,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).heightIn(min = 48.dp),
+                        modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(if (saving) R.string.recording_saving_activity else if (snapshot.saveEligibility == ActivitySaveEligibility.ELIGIBLE) R.string.recording_save_activity else R.string.recording_too_short_to_save))
+                    }
                     }
                 }
             }

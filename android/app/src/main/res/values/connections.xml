@@ -1,0 +1,20 @@
+<resources>
+    <string name="connections_title">Connections</string>
+    <string name="connections_add">Add connection</string>
+    <string name="connections_done">Done</string>
+    <string name="connections_manage">Manage</string>
+    <string name="connections_wear">Wear OS</string>
+    <string name="connections_garmin">Garmin Connect</string>
+    <string name="connections_health">Health Connect</string>
+    <string name="connections_wear_reachable">Plainstride on this watch is reachable. Live workout controls and sensor data depend on the active session and watch permissions.</string>
+    <string name="connections_wear_unreachable">Plainstride is installed on this watch, but the watch is currently unreachable. Reconnect it to use live workout features.</string>
+    <string name="connections_garmin_detail">Your Garmin Connect account is linked. Account sync is separate from a live watch connection. New Garmin linking and activity import are not available on Android.</string>
+    <string name="connections_health_detail">Health Connect permissions are enabled. Manage the data Plainstride can read and write in Health Connect.</string>
+    <string name="connections_wear_setup">Pair a Wear OS watch with your phone, then install Plainstride on the watch. Open both apps and keep the watch connected.</string>
+    <string name="connections_garmin_setup">New Garmin Connect linking is not available on Android. An account linked on a supported device appears here automatically.</string>
+    <string name="connections_live">Watch app reachable</string>
+    <string name="connections_unavailable">Unavailable</string>
+    <string name="connections_account_sync">Account sync</string>
+    <string name="connections_health_sync">Health data permissions</string>
+    <string name="connections_accessibility">Connections, %1$s, %2$s</string>
+</resources>

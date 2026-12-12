@@ -270,6 +270,7 @@ private fun PlanDetailsSheet(onDismiss: () -> Unit, embedded: Boolean = false, c
         Column(Modifier.fillMaxWidth().fillMaxHeight(.94f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
+                com.plainstride.outbound.core.designsystem.ConnectionsAction()
                 TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_done)) }
             }
             Text(

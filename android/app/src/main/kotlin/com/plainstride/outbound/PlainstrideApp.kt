@@ -829,6 +829,9 @@ private fun SignedInApp(
         onGroupInviteConsumed()
     }
 
+    val connectionsViewModel: ConnectionsViewModel = hiltViewModel()
+    LaunchedEffect(accountId, healthPermissions) { connectionsViewModel.healthPermissionsChanged(accountId, healthPermissions) }
+    ConnectionsHost(accountId, connectionsViewModel, onOpenHealth = { navController.navigate(HEALTH_ROUTE) { launchSingleTop = true } }) {
     CompositionLocalProvider(com.plainstride.outbound.feature.social.LocalGroupEventRoutePicker provides chooseGroupEventRoute, com.plainstride.outbound.feature.social.LocalMemberProfileDialog provides { person, source, close, leaveSource ->
         accountId?.let { signedInAccount ->
             com.plainstride.outbound.feature.social.MemberProfileDialogContent(
@@ -2111,6 +2114,7 @@ private fun SignedInApp(
         confirmButton = { TextButton(onClick = { authViewModel.deleteAccount(context) }) { Text(stringResource(R.string.delete_account_confirm)) } },
         dismissButton = { TextButton(onClick = authViewModel::cancelDeletion) { Text(stringResource(R.string.cancel)) } },
     )
+    }
     }
 }
 

@@ -236,7 +236,11 @@ private fun TodayConditionsHeader(
         // Keep weather immediately before the bell, sharing the control gap
         // while retaining a leading screen inset for its compact fallback.
         val bellX = width - railInset - target - regularGap - bell.width
-        val weatherCapacity = (bellX - regularGap - inset).coerceAtLeast(0)
+        val connection = subcompose("connections") {
+            com.plainstride.outbound.core.designsystem.ConnectionsAction()
+        }.singleOrNull()?.measure(Constraints.fixed(target, target))
+        val connectionWidth = connection?.let { it.width + regularGap } ?: 0
+        val weatherCapacity = (bellX - regularGap - inset - connectionWidth).coerceAtLeast(0)
         val full = subcompose("full_weather") {
             WeatherPill(weather, useFahrenheit, showPlace = true, onClick = onWeather)
         }.single().measure(Constraints())
@@ -246,6 +250,7 @@ private fun TodayConditionsHeader(
             }.single().measure(Constraints(maxWidth = weatherCapacity))
         }
         val pillX = bellX - regularGap - pill.width
+        val connectionX = pillX - regularGap - (connection?.width ?: 0)
         val rowHeight = maxOf(target, pill.height)
         val pillY = inset + (rowHeight - pill.height) / 2
         val height = inset + rowHeight
@@ -257,6 +262,7 @@ private fun TodayConditionsHeader(
         )
         layout(width, height) {
             pill.placeRelative(pillX, pillY)
+            connection?.placeRelative(connectionX, inset + (rowHeight - target) / 2)
             bell.placeRelative(bellX, inset + (rowHeight - bell.height) / 2)
             toggle?.placeRelative(width - railInset - target, inset + (rowHeight - target) / 2)
             onGeometryChanged(geometry)

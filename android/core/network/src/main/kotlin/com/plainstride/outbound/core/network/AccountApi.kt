@@ -75,6 +75,7 @@ import retrofit2.http.PUT
 )
 
 interface AccountApiService {
+    @GET("v1/integrations/garmin/status") suspend fun garminStatus(@Header("Authorization") authorization: String): Response<GarminConnectionStatus>
     @GET("v1/auth/me/configuration") suspend fun configuration(@Header("Authorization") authorization: String): Response<kotlinx.serialization.json.JsonObject>
     @PATCH("v1/auth/me/configuration") suspend fun updateConfiguration(@Header("Authorization") authorization: String, @Body body: kotlinx.serialization.json.JsonObject): Response<kotlinx.serialization.json.JsonObject>
 
@@ -91,3 +92,6 @@ fun createAccountApi(baseUrl: String, client: OkHttpClient): AccountApiService =
     .addConverterFactory(PlainstrideJson.asConverterFactory("application/json".toMediaType()))
     .build()
     .create(AccountApiService::class.java)
+
+@kotlinx.serialization.Serializable
+data class GarminConnectionStatus(val connected: Boolean, val lastImportedAt: String? = null)

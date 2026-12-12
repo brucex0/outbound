@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
                 return launchReady
             }
         })
-        launchReady = BuildConfig.DEBUG && listOf("debug_activity_repository", "debug_session_effort", "debug_running_plan")
+        launchReady = BuildConfig.DEBUG && listOf("debug_activity_repository", "debug_session_effort", "debug_running_plan", "debug_connections")
             .any { intent.getBooleanExtra(it, false) }
         transferCode = intent.transferCode()
         if (intent.action == SpotifyOAuthClient.CALLBACK) SpotifyOAuthClient.complete(intent)
@@ -72,7 +72,8 @@ class MainActivity : ComponentActivity() {
                 insetsController.isAppearanceLightNavigationBars = !darkTheme
             }
             PlainstrideTheme(theme = settings.preferences.theme, darkTheme = darkTheme) {
-                if (BuildConfig.DEBUG && intent.getBooleanExtra("debug_activity_repository", false)) DebugActivityRepositoryHarness(settingsViewModel)
+                if (BuildConfig.DEBUG && intent.getBooleanExtra("debug_connections", false)) DebugConnectionsHarness()
+                else if (BuildConfig.DEBUG && intent.getBooleanExtra("debug_activity_repository", false)) DebugActivityRepositoryHarness(settingsViewModel)
                 else if (BuildConfig.DEBUG && intent.getBooleanExtra("debug_session_effort", false)) DebugSessionEffortHarness()
                 else if (BuildConfig.DEBUG && intent.getBooleanExtra("debug_running_plan", false)) DebugRunningPlanHarness() else PlainstrideApp(
                     settingsViewModel = settingsViewModel,

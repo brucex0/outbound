@@ -11,6 +11,9 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation(libs.kotlinx.coroutines.core)
     api(project(":core:model"))
     api(libs.kotlinx.serialization.json)
     api(libs.retrofit.core)

@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.settings
 
+import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
+import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -63,7 +66,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -273,7 +275,7 @@ private fun MeOverview(
         modifier = modifier,
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.me_title)) }, actions = {
+        topBar = { ConnectionsTopAppBar(title = { Text(stringResource(R.string.me_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, actions = {
             IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh)) }
             IconButton(onClick = onNotifications) {
                 NotificationCenterIcon(
@@ -472,8 +474,8 @@ private fun NavigationCard(label: Int, body: Int, icon: androidx.compose.ui.grap
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MilestonesScreen(milestones: List<PersonalMilestone>, onBack: () -> Unit, modifier: Modifier) {
-    Scaffold(modifier = modifier, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0), topBar = { TopAppBar(
-        title = { Text(stringResource(R.string.me_milestones)) },
+    Scaffold(modifier = modifier, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0), topBar = { ConnectionsTopAppBar(
+        title = { Text(stringResource(R.string.me_milestones), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
     ) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = PrimaryBottomToolbarClearance), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -654,8 +656,8 @@ private fun SettingsScreen(
         )
         return
     }
-    Scaffold(modifier = modifier, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0), topBar = { TopAppBar(
-        title = { Text(stringResource(R.string.settings_title)) },
+    Scaffold(modifier = modifier, containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0), topBar = { ConnectionsTopAppBar(
+        title = { Text(stringResource(R.string.settings_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
     ) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = PrimaryBottomToolbarClearance), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -764,8 +766,8 @@ private fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0), topBar = {
-        TopAppBar(
-            title = { Text(stringResource(R.string.appearance)) },
+        ConnectionsTopAppBar(
+            title = { Text(stringResource(R.string.appearance), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
         )
     }) { padding ->

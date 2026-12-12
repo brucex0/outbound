@@ -425,6 +425,7 @@ private fun StretchScreenHeader(title: String, onClose: () -> Unit, onOptions: (
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.stretch_done)) }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        com.plainstride.outbound.core.designsystem.ConnectionsAction()
         IconButton(onClick = onOptions) { Icon(Icons.Default.MoreHoriz, stringResource(R.string.stretch_ui_options)) }
     }
 }

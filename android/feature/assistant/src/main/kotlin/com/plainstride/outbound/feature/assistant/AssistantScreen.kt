@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.assistant
 
+import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
+import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -60,8 +63,8 @@ fun AssistantRoute(
     }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.assistant_title)) },
+            ConnectionsTopAppBar(
+                title = { Text(stringResource(R.string.assistant_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
                 actions = { TextButton(onClick = viewModel::reset) { Text(stringResource(R.string.reset)) } },
             )

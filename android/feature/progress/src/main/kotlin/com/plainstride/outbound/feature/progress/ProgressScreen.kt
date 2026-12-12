@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -135,7 +136,10 @@ fun ProgressScreen(
     ) {
         if (state.pendingChanges > 0) item { Text(stringResource(R.string.statistics_pending), style = MaterialTheme.typography.bodySmall) }
         else if (state.isCached) item { Text(stringResource(R.string.statistics_cached), style = MaterialTheme.typography.bodySmall) }
-        item { Text(stringResource(R.string.progress_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold) }
+        item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.progress_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            com.plainstride.outbound.core.designsystem.ConnectionsAction()
+        } }
         if (state.stats.eligibleActivityCount == 0) {
             item { EmptyProgressState() }
         } else {

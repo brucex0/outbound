@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.activity
 
+import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
+import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.media.ExifInterface
@@ -202,7 +205,7 @@ internal fun ActivityEditor(inputActivity: SavedActivity, inputUnits: Measuremen
         BackHandler { cancel() }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            topBar = { CenterAlignedTopAppBar(title = { Text(stringResource(R.string.editor_title), style = MaterialTheme.typography.titleMedium) }, navigationIcon = { TextButton(onClick = cancel, enabled = !busy) { Text(stringResource(R.string.activity_cancel)) } }) },
+            topBar = { ConnectionsCenterAlignedTopAppBar(title = { Text(stringResource(R.string.editor_title), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = { TextButton(onClick = cancel, enabled = !busy) { Text(stringResource(R.string.activity_cancel)) } }) },
             bottomBar = {
                 Surface(tonalElevation = 3.dp) {
                     Button(onClick = {

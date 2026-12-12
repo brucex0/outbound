@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.social
 
+import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
+import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.location.Geocoder
@@ -101,7 +104,7 @@ fun GroupActivityComposer(
     }
     Dialog(onDismissRequest = { if (!submitting) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
-            Scaffold(topBar = { TopAppBar(title = { Text(stringResource(if (editingEvent == null) R.string.group_plan_activity else R.string.group_repeat_edit)) }, navigationIcon = {
+            Scaffold(topBar = { ConnectionsTopAppBar(title = { Text(stringResource(if (editingEvent == null) R.string.group_plan_activity else R.string.group_repeat_edit), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
                 TextButton(close, enabled = !submitting) { Text(stringResource(R.string.social_cancel)) }
             }) }) { padding ->
                 Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

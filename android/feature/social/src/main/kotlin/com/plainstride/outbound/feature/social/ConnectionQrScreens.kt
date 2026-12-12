@@ -1,5 +1,8 @@
 package com.plainstride.outbound.feature.social
 
+import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
+import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -47,7 +50,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -120,8 +122,8 @@ internal fun ConnectionQrScannerScreen(
 
     Surface(Modifier.fillMaxSize(), color = Color.Black) {
         Column {
-            TopAppBar(
-                title = { Text(stringResource(R.string.social_scan_qr_code)) },
+            ConnectionsTopAppBar(
+                title = { Text(stringResource(R.string.social_scan_qr_code), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClose) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.social_close))

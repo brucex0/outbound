@@ -95,6 +95,7 @@ private fun PlanPageContent(
                     if (scrollState.value > collapsedTitleThreshold) {
                         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     } else Spacer(Modifier.weight(1f))
+                    com.plainstride.outbound.core.designsystem.ConnectionsAction()
                     if (showsDismissButton) TextButton(onClick = onDone, enabled = dismissEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(doneLabel ?: stringResource(R.string.today_done))
                     }
