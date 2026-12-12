@@ -558,7 +558,7 @@ struct SharedAppDestinationContent: View {
         switch destination {
         case .savedActivity(let activity): ActivityDetailView(activity: activity)
         case .socialActivity(let post): SocialActivityDetailView(post: post)
-        case .plannedActivity(let event, let source): ActivityEventDetailView(run: event, entrySource: source)
+        case .plannedActivity(let event, let source): ActivityEventDetailView(run: event, entrySource: source).id(event.id)
         case .runnerProfile(let person, let username, let connection, let source):
             SocialProfileDestination(person: person, username: username, connection: connection, entrySource: source)
         }

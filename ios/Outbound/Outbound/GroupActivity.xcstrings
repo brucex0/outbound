@@ -1,6 +1,11 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "activity.invitation.open_failed": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "This invitation couldn’t be opened. Please try the link again." } }
+      }
+    },
     "group.activity.label": {
       "localizations": {
         "en": {

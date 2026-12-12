@@ -87,6 +87,19 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 status = fail ? 503 : 200
             } else if path == "/social/invitations/token/ui-review-token" {
                 payload = ["kind": "adhoc"]; status = 200
+            } else if ["/social/invitations/token/ui-planned-token", "/social/invitations/token/ui-second-token", "/social/invitations/token/ui-missing-token"].contains(path) {
+                payload = ["kind": "scheduled"]; status = 200
+            } else if path == "/social/invitations/token/ui-planned-token/accept" {
+                payload = ["ok": true, "activityEventId": "ui-recovery-event"]; status = 200
+            } else if path == "/social/invitations/token/ui-second-token/accept" {
+                payload = ["ok": true, "activityEventId": "ui-second-event"]; status = 200
+            } else if path == "/social/invitations/token/ui-missing-token/accept" {
+                payload = ["ok": true, "activityEventId": "ui-missing-event"]; status = 200
+            } else if path == "/social/activity-events/ui-second-event" {
+                var event = self.event()
+                event["id"] = "ui-second-event"
+                event["title"] = "Second planned invitation"
+                payload = event; status = 200
             } else if self.adhocLobby && path == "/social/activity-events/adhoc" {
                 self.lock.lock(); let fail = self.failsCreation; self.lock.unlock()
                 payload = fail ? ["error": "synthetic_creation_failure"] : self.event(); status = fail ? 503 : 200

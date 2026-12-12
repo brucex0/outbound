@@ -410,16 +410,24 @@ final class TogetherStore: ObservableObject {
         recordingActivityEventID = activityEventID
     }
 
-    func acceptActivityEventInvitation(token: String) async -> Bool {
+    /// Resolve the accepted event directly: the capped Upcoming list may omit it.
+    func acceptActivityEventInvitation(token: String) async -> ActivityEventDTO? {
+        let generation = authGeneration
         do {
-            _ = try await api.acceptActivityEventInvitation(token: token)
-            await refresh()
-            await refreshNotifications()
+            let accepted = try await api.acceptActivityEventInvitation(token: token)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            guard let eventID = accepted.activityEventId else {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Missing accepted activity event ID"))
+            }
+            let detail = try await api.fetchActivityEvent(id: eventID)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
             errorMessage = nil
-            return true
+            return detail.activityEvent
         } catch {
+            guard generation == authGeneration, !Self.isCancellation(error) else { return nil }
+            Self.logger.error("Activity invitation acceptance/detail failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
-            return false
+            return nil
         }
     }
 

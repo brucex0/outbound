@@ -160,6 +160,63 @@ final class GroupRecoveryUITests: XCTestCase {
     }
 
     @MainActor
+    func testPlannedInvitationOpensExactDetailOutsideUpcomingWithoutLiveSharing() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture()
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundUITestInvitationURL", "https://plainstride.ai/invite/activity/ui-planned-token"
+        ])
+        // This event is absent from the seeded Upcoming list. Its accepted ID
+        // must resolve independently of the home feed and become the destination.
+        XCTAssertTrue(app.staticTexts["Recovery group run"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-planned-token/accept"), 1)
+        XCTAssertGreaterThanOrEqual(fixture.requestCount("GET /social/activity-events/ui-recovery-event"), 1)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Planned invitation exact detail"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["Back"].firstMatch.tap()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
+        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-planned-token/accept"), 1)
+        // Deliver the same URL while running, exercising the real openURL path.
+        app.open(URL(string: "https://plainstride.ai/invite/activity/ui-planned-token")!)
+        XCTAssertTrue(app.staticTexts["Recovery group run"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-planned-token/accept"), 2)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        // A second target while detail remains open must replace keyed state.
+        app.open(URL(string: "https://plainstride.ai/invite/activity/ui-second-token")!)
+        XCTAssertTrue(app.staticTexts["Second planned invitation"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Recovery group run"].exists)
+        let second = XCTAttachment(screenshot: app.screenshot())
+        second.name = "Warm second invitation replaces detail"
+        second.lifetime = .keepAlways
+        add(second)
+    }
+
+    @MainActor
+    func testPlannedInvitationDetailFailureShowsTemporaryFeedback() throws {
+        let fixture = try GroupRecoveryFixture()
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundUITestInvitationURL", "https://plainstride.ai/invite/activity/ui-missing-token"
+        ])
+        let feedback = app.staticTexts["This invitation couldn’t be opened. Please try the link again."]
+        XCTAssertTrue(feedback.waitForExistence(timeout: 20), app.debugDescription)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Planned invitation failure toast"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        XCTAssertTrue(feedback.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-missing-event"), 0)
+    }
+
+    @MainActor
     func testSingleGroupRecordingSurvivesSceneReentryAndRestarts() throws {
         continueAfterFailure = false
         let fixture = try GroupRecoveryFixture()

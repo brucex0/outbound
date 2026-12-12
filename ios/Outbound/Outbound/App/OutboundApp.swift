@@ -35,6 +35,7 @@ struct OutboundApp: App {
     @StateObject private var safetyContactStore = SafetyContactStore()
     @StateObject private var personalizationStore = PersonalizationStore()
     @StateObject private var togetherStore = TogetherStore()
+    @State private var invitationFailureID: UUID?
     @StateObject private var groupStore = GroupStore()
     @StateObject private var cycleAwareStore = CycleAwareStore()
     @StateObject private var situationalWeatherStore = SituationalWeatherStore()
@@ -347,6 +348,18 @@ struct OutboundApp: App {
                     }
                     .id(invitationAccountKey)
                 }
+            }
+            .overlay(alignment: .top) {
+                if invitationFailureID != nil {
+                    LiveGroupToast(message: String(localized: "activity.invitation.open_failed", table: "GroupActivity"))
+                        .padding(OutboundSpacing.screen)
+                        .accessibilityIdentifier("activity.invitation.failure")
+                }
+            }
+            .task(id: invitationFailureID) {
+                guard invitationFailureID != nil else { return }
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                invitationFailureID = nil
             }
             .environmentObject(safetyContactStore)
             .environmentObject(personalizationStore)
@@ -676,10 +689,23 @@ struct OutboundApp: App {
                         liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: token, automaticallyReview: true)
                     }
                 } else {
-                    guard await togetherStore.acceptActivityEventInvitation(token: token) else { return }
+                    let acceptedEvent = await togetherStore.acceptActivityEventInvitation(token: token)
+                    guard !Task.isCancelled, invitationAccountKey == accountKey,
+                          invitationAccountRevision == accountRevision else { return }
+                    guard let event = acceptedEvent else {
+                        invitationFailureID = UUID()
+                        return
+                    }
+                    invitationFailureID = nil
+                    appNavigationStore.openSharedDestination(.plannedActivity(event, entrySource: "activity_invitation"))
+                    await togetherStore.refresh()
+                    await togetherStore.refreshNotifications()
                 }
             } catch {
+                guard !Task.isCancelled, invitationAccountKey == accountKey,
+                      invitationAccountRevision == accountRevision else { return }
                 ActivityDiagnosticLog.error(.sync, "Activity invitation context failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                invitationFailureID = UUID()
                 return
             }
         } else if let code = PlainstrideLinks.connectionCode(from: url) {
