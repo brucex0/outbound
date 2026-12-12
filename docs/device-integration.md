@@ -50,6 +50,7 @@ Status:
 - strong yes
 
 - Import review opens on new workouts; the heading's type filter changes bulk selection without hiding individual rows. Type defaults persist on this device per account; individual row changes apply only to the current review.
+- Every workout has an explicit Skip action. It removes only that candidate from review and the notification inbox, persists on this device per account, and returns to the prior view after the last candidate is skipped. It never deletes Apple Health or saved Plainstride activities. Unchecking a workout and Not Now do not exclude it from future reviews.
 - Possible duplicates appear separately and start unchecked. Type filtering never selects or clears an explicit duplicate override; Import Anyway and Skip remain individual decisions.
 
 Best use cases:
@@ -158,6 +159,7 @@ Current implementation:
 - new candidates open a selection-and-confirmation sheet, which is also available from the import icon in Me -> Recent; ordinary candidates are selected by default, users can exclude a whole type or individual workouts, and a brief warning notes that walking workouts may crowd activity history
 - distinct Health workouts are flagged for review against the account-owned saved ActivityStore cache when sport agrees, starts are within 120 seconds, elapsed overlap is at least 80%, and moving duration and available positive distance agree within 15%; missing distance requires starts within 30 seconds and duration agreement within 5%. Similarity never merges or deletes records, and multiple matches use a generic warning rather than guessing a title. This is a cache-based warning, not a server-wide duplicate search.
 - flagged workouts start unchecked, stay excluded by sport-wide selection, and require explicit Import Anyway. Skip persists locally by account and HealthKit workout ID; closing review, importing other rows, and inbox batch dismissal leave unresolved flagged workouts available. Historical device-wide dismissals still apply to ordinary candidates only. Exact HealthKit IDs and Plainstride session UUIDs retain their existing reconciliation path and active-Watch protections.
+- Focused UI regression: `HealthImportDuplicateUITests/testExplicitSkipClearsLastOrdinaryCandidateAndPersistsAfterRelaunch` exercises the real review in the isolated synthetic harness: uncheck/Not Now retains candidates, partial skip preserves the other row, final ordinary Skip dismisses review, the authoritative pending count becomes zero, saved activity remains, and rescanning after relaunch preserves exclusions. This harness does not render Notification Center or exercise real HealthKit authorization/data.
 - saving an Outbound-recorded activity also creates a running or cycling workout in Apple Health when write access is authorized
 - the workout includes start/end time, duration, distance, estimated active energy when onboarding weight is available, Outbound metadata, and the recorded route when at least two points exist
 - local activity persistence completes first; HealthKit failure does not discard the Outbound activity

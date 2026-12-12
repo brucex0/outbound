@@ -135,6 +135,50 @@ final class HealthImportDuplicateUITests: XCTestCase {
         XCTAssertEqual(reopened.descendants(matching: .any)["HealthImport-row-possible-duplicate"].firstMatch.value as? String, "Not selected")
     }
 
+    @MainActor
+    func testExplicitSkipClearsLastOrdinaryCandidateAndPersistsAfterRelaunch() throws {
+        let app = launch(reset: true)
+        let ordinary = app.buttons["HealthImport-row-distinct-run"]
+        XCTAssertEqual(ordinary.value as? String, "Selected")
+        ordinary.tap()
+        XCTAssertEqual(ordinary.value as? String, "Not selected")
+        XCTAssertFalse(app.buttons["Import 0"].isEnabled)
+        capture("ordinary-skip-visible")
+        app.buttons["Not Now"].tap()
+        XCTAssertEqual(app.staticTexts["healthImportPendingCount"].label, "Pending imports: 2",
+                       "Unchecking and Not Now must not exclude any candidate")
+        app.buttons["Review synthetic imports"].tap()
+        XCTAssertTrue(ordinary.waitForExistence(timeout: 5))
+        XCTAssertEqual(ordinary.value as? String, "Selected")
+        let duplicateSkip = app.buttons["HealthImport-skip-possible-duplicate"]
+        reveal(duplicateSkip, in: app)
+        duplicateSkip.tap()
+        XCTAssertTrue(ordinary.exists, "Skipping one candidate must preserve the other")
+        XCTAssertTrue(app.buttons["Import 1"].isEnabled)
+        let ordinarySkip = app.buttons["HealthImport-skip-distinct-run"]
+        reveal(ordinarySkip, in: app)
+        capture("last-ordinary-skip")
+        ordinarySkip.tap()
+        XCTAssertTrue(app.buttons["Review synthetic imports"].waitForExistence(timeout: 5),
+                      "Explicitly skipping the final candidate returns to the previous view")
+        XCTAssertEqual(app.staticTexts["healthImportPendingCount"].label, "Pending imports: 0")
+        XCTAssertEqual(app.staticTexts["healthImportSavedCount"].label, "Saved activities: 1")
+        capture("all-skipped")
+        app.terminate()
+        // No candidate should re-open review when the same Health data is scanned again.
+        let reopened = XCUIApplication()
+        reopened.launchArguments = ["-OutboundDebugHealthImport", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        reopened.launch()
+        let review = reopened.buttons["Review synthetic imports"]
+        XCTAssertTrue(review.waitForExistence(timeout: 15))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: review)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        XCTAssertEqual(reopened.staticTexts["healthImportPendingCount"].label, "Pending imports: 0")
+        XCTAssertEqual(reopened.staticTexts["healthImportSavedCount"].label, "Saved activities: 1")
+        XCTAssertFalse(reopened.buttons["HealthImport-skip-distinct-run"].exists)
+        capture("skips-persisted-after-relaunch")
+    }
+
     @MainActor private func dismissFilter(in app: XCUIApplication) {
         // Ordinary placement overlaps the navigation bar. Accessibility uses a
         // wider below-anchor popup, leaving the upper-left area uncovered.

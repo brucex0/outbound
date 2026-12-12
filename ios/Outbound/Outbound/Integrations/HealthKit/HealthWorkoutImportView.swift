@@ -25,6 +25,8 @@ struct HealthWorkoutImportView: View {
                         activityTypeFilter
                     }
                     .textCase(nil)
+                } footer: {
+                    Text(String(localized: "health.import.skip.footer", defaultValue: "Skipped workouts won't appear for import again on this device."))
                 }
 
                 if !duplicateWorkouts.isEmpty {
@@ -119,6 +121,7 @@ struct HealthWorkoutImportView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("HealthImport-row-\(workout.id)")
                     .accessibilityValue(selectionValue(workout))
+                skipButton(workout)
             } else {
                 workoutSummary(workout)
                     .accessibilityElement(children: .combine)
@@ -182,17 +185,33 @@ struct HealthWorkoutImportView: View {
         .buttonStyle(OutboundButtonStyle(.secondary))
         .accessibilityIdentifier("HealthImport-override-\(workout.id)")
         .accessibilityHint(workout.activityName + ", " + workout.startedAt.formatted(date: .abbreviated, time: .shortened))
+        skipButton(workout)
+    }
+
+    private func skipButton(_ workout: ImportedWorkout) -> some View {
         Button {
+            let isDuplicate = healthImportStore.possibleDuplicates[workout.id] != nil
             selectedIDs.remove(workout.id)
             healthImportStore.skipCandidate(id: workout.id)
-            trackDuplicateDecision("skipped")
+            if isDuplicate {
+                trackDuplicateDecision("skipped")
+            } else {
+                track(.featureExposed, properties: [.feature: .string("health_import_review"), .result: .string("skipped")])
+            }
+            if healthImportStore.importCandidates.isEmpty {
+                healthImportStore.closeReview()
+                dismiss()
+            }
         } label: {
             Text(String(localized: "health.import.duplicate.skip", defaultValue: "Skip"))
-                .font(.subheadline.weight(.semibold)).outboundTapTarget()
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .outboundTapTarget()
         }
         .buttonStyle(OutboundButtonStyle(.secondary))
         .accessibilityIdentifier("HealthImport-skip-\(workout.id)")
-        .accessibilityHint(workout.activityName + ", " + workout.startedAt.formatted(date: .abbreviated, time: .shortened))
+        .accessibilityHint(workout.activityName + ", " + workout.startedAt.formatted(date: .abbreviated, time: .shortened) + ". "
+            + String(localized: "health.import.skip.footer", defaultValue: "Skipped workouts won't appear for import again on this device."))
     }
 
     private func trackDuplicateDecision(_ result: String) {

@@ -10,8 +10,14 @@ struct DebugHealthImportHarness: View {
     @State private var refresh = 0
 
     var body: some View {
-        Button("Review synthetic imports") { imports.isReviewPresented = true }
-            .disabled(!ready)
+        VStack {
+            Button("Review synthetic imports") { imports.isReviewPresented = true }
+                .disabled(!ready)
+            Text("Pending imports: \(imports.importCandidates.count)")
+                .accessibilityIdentifier("healthImportPendingCount")
+            Text("Saved activities: \(activities.activities.count)")
+                .accessibilityIdentifier("healthImportSavedCount")
+        }
             .sheet(isPresented: $imports.isReviewPresented) {
                 HealthWorkoutImportView().environmentObject(activities).environmentObject(imports).environmentObject(measurements)
                     .overlay(alignment: .bottomTrailing) {

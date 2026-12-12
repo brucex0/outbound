@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "health.import.skip.footer": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Skipped workouts won't appear for import again on this device."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "在此设备上，跳过的训练将不再出现在待导入列表中。"}}}},
     "health.import.new_workouts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "New workouts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "新训练"}}}},
     "health.import.duplicates": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "POSSIBLE DUPLICATES"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "可能重复的训练"}}}},
     "health.import.duplicates.footer": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Review before importing."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "导入前请确认。"}}}},
