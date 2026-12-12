@@ -60,9 +60,9 @@ Independent GPT-6.1 Sol / Medium UX QA reviewed application revision `5741d46f` 
 
 ## Today Activity options verification
 
-- `TodayActivityOptionsSheetTest` mounts the actual native sheet with synthetic local preference state and the real Add Shoe component. It covers all sport environment choices, immediate settings, duplicate-choice suppression, Done retention, live Shoes updates, Add/Cancel handoff, contextual Back, scrim/swipe prevention, and constrained scrolling. No production data or account is used.
+- `TodayActivityOptionsSheetTest` mounts the actual native sheet with synthetic local preference state and the real Add Shoe component. It covers all sport environment choices, immediate settings, duplicate-choice suppression, Done retention, live Shoes updates, Add/Cancel handoff, contextual Back, scrim/swipe dismissal, and constrained scrolling. No production data or account is used.
 - Run the bounded check with `cd android && ./gradlew :feature:today:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.plainstride.outbound.feature.today.TodayActivityOptionsSheetTest`. Use an isolated task AVD; do not clear physical-phone data.
-- To check real maximum text, set only the isolated AVD to `adb -s EMULATOR_SERIAL shell settings put system font_scale 2.0`; use `shell wm size 840x1000` at 420 dpi for a short 320 dp viewport, then run the named `TodayActivityOptionsSheetTest#constrainedLayoutKeepsDoneVisibleAndAllowsScrollingWithoutDismissal` method. Restore `font_scale 1.0` and `wm size reset` afterward. A test-local density override outside a native dialog does not establish large-text rendering.
+- To check real maximum text, set only the isolated AVD to `adb -s EMULATOR_SERIAL shell settings put system font_scale 2.0`; use `shell wm size 840x1000` at 420 dpi for a short 320 dp viewport, then run the named `TodayActivityOptionsSheetTest#constrainedLayoutKeepsDoneVisibleWhileBodyScrolls` method. Restore `font_scale 1.0` and `wm size reset` afterward. A test-local density override outside a native dialog does not establish large-text rendering.
 - Group run delegates to the existing Run together route; authenticated group network/create/join behavior and TalkBack remain separate device checks.
 
 ## Planned workout and group participation

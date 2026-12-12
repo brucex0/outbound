@@ -32,11 +32,11 @@ internal fun TodayActivityOptionsSheet(
     var showingShoes by remember { mutableStateOf(false) }
     fun back() { if (showingShoes) showingShoes = false else onDismiss() }
     ModalBottomSheet(
-        onDismissRequest = ::back,
+        onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        sheetGesturesEnabled = false,
+        sheetGesturesEnabled = true,
         dragHandle = null,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false, shouldDismissOnClickOutside = false),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false, shouldDismissOnClickOutside = true),
     ) {
         // Handle contextual Back in the dialog's separate dispatcher.
         BackHandler(onBack = ::back)

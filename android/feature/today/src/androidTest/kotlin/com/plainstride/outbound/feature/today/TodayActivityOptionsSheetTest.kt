@@ -111,20 +111,38 @@ class TodayActivityOptionsSheetTest {
         ui.onNodeWithText(text(R.string.today_done)).assertIsDisplayed().performClick()
     }
 
-    @Test fun constrainedLayoutKeepsDoneVisibleAndAllowsScrollingWithoutDismissal() {
+    @Test fun constrainedLayoutKeepsDoneVisibleWhileBodyScrolls() {
         mount()
         ui.onNodeWithText(text(R.string.today_done)).assertIsDisplayed()
         screenshot("constrained-root")
-        // Touch outside the sheet in screen coordinates; no product action receives it.
-        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input tap 20 200").use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
-        ui.onNodeWithText(text(R.string.today_done)).assertIsDisplayed()
         ui.onNodeWithText(text(R.string.today_group_run)).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText(text(R.string.today_done)).assertIsDisplayed()
         screenshot("constrained-scrolled")
-        // Downward swipe on the sheet must scroll, never dismiss the options.
-        ui.onNodeWithText(text(R.string.today_activity_options)).performTouchInput { swipeDown() }
         ui.onNodeWithText(text(R.string.today_done)).assertIsDisplayed().performClick()
         ui.runOnIdle { assertFalse(open.value) }
+    }
+
+    @Test fun outsideTapAndNativeSwipeCloseEntireSheetFromRootAndShoes() {
+        mount()
+        ui.onNodeWithText(text(R.string.today_indoor)).performClick()
+        for (fromShoes in listOf(false, true)) {
+            for (swipe in listOf(false, true)) {
+                if (fromShoes) ui.onNodeWithText(context.getString(R.string.today_shoes_selected, "Daily trainers")).performClick()
+                val title = if (fromShoes) R.string.today_shoes else R.string.today_activity_options
+                ui.onNodeWithText(text(title)).assertIsDisplayed()
+                screenshot("dismiss-${if (fromShoes) "shoes" else "root"}-${if (swipe) "swipe" else "outside"}")
+                val bounds = ui.onNodeWithText(text(title)).fetchSemanticsNode().boundsInWindow
+                val command = if (swipe) {
+                    "input swipe ${bounds.center.x.toInt()} ${bounds.center.y.toInt()} ${bounds.center.x.toInt()} ${context.resources.displayMetrics.heightPixels - 50} 400"
+                } else "input tap 20 200"
+                InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+                ui.waitUntil(5_000) { !open.value }
+                ui.onNodeWithText(text(R.string.today_done)).assertDoesNotExist()
+                ui.runOnIdle { assertTrue(indoor.value); open.value = true }
+                ui.waitUntil(5_000) { ui.onNodeWithText(text(R.string.today_done)).isDisplayed() }
+                ui.onNodeWithText(text(R.string.today_indoor)).assertIsSelected()
+            }
+        }
     }
 
     private fun screenshot(name: String) {
