@@ -36,6 +36,10 @@ struct OutboundApp: App {
     @StateObject private var personalizationStore = PersonalizationStore()
     @StateObject private var togetherStore = TogetherStore()
     @State private var invitationFailureID: UUID?
+    @State private var reviewedInvitation: InvitationReview?
+    @State private var confirmedInvitationID: UUID?
+    @State private var invitationReviewPresenter = StableSheetPresenter()
+    @State private var invitationTooltipOwner = UUID()
     @StateObject private var groupStore = GroupStore()
     @StateObject private var cycleAwareStore = CycleAwareStore()
     @StateObject private var situationalWeatherStore = SituationalWeatherStore()
@@ -121,8 +125,13 @@ struct OutboundApp: App {
                     // A link received before sign-in belongs to the initial authenticated
                     // opening. Once classified for an account, it must not cross accounts.
                     liveGroupStore.invalidateAutomaticInvitations()
+                    reviewedInvitation = nil
+                    confirmedInvitationID = nil
+                    invitationReviewPresenter.dismiss()
+                    tooltipCoordinator.setDiscoveryPresentationSuspended(false, owner: invitationTooltipOwner)
                     if let raw = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
-                       let url = URL(string: raw), PlainstrideLinks.activityEventToken(from: url) != nil {
+                       let url = URL(string: raw),
+                       PlainstrideLinks.activityEventToken(from: url) != nil || PlainstrideLinks.requiresInvitationReview(url) {
                         UserDefaults.standard.removeObject(forKey: "pending_plainstride_invite_v1")
                     }
                 }
@@ -356,6 +365,14 @@ struct OutboundApp: App {
                         .accessibilityIdentifier("activity.invitation.failure")
                 }
             }
+            .background {
+                StableSheetPresentationHost(
+                    presenter: invitationReviewPresenter,
+                    onReady: presentInvitationReview
+                )
+                .frame(width: 0, height: 0)
+            }
+            .task(id: reviewedInvitation?.id) { presentInvitationReview() }
             .task(id: invitationFailureID) {
                 guard invitationFailureID != nil else { return }
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
@@ -376,7 +393,8 @@ struct OutboundApp: App {
             .task {
                 // Invitation consent must not wait for unrelated startup refreshes.
                 if let raw = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
-                   let url = URL(string: raw), PlainstrideLinks.activityEventToken(from: url) != nil {
+                   let url = URL(string: raw),
+                   PlainstrideLinks.activityEventToken(from: url) != nil || PlainstrideLinks.requiresInvitationReview(url) {
                     await consumePendingInviteIfPossible()
                 }
             }
@@ -661,11 +679,51 @@ struct OutboundApp: App {
         await consumePendingInviteIfPossible()
     }
 
-    private func consumePendingInviteIfPossible() async {
+    private func presentInvitationReview() {
+        guard let invitation = reviewedInvitation else { return }
+        invitationReviewPresenter.present(
+            diagnosticName: "qr_invitation_review",
+            detents: [.medium(), .large()],
+            whenReady: presentInvitationReview,
+            onDismiss: { finishInvitationReview(invitation) }
+        ) { dismiss in
+            InvitationReviewView(isGroup: PlainstrideLinks.groupInviteToken(from: invitation.url) != nil) { accepted in
+                if accepted { confirmedInvitationID = invitation.id }
+                dismiss()
+            }
+        }
+    }
+
+    private func finishInvitationReview(_ invitation: InvitationReview) {
+        guard reviewedInvitation?.id == invitation.id else { return }
+        let accepted = confirmedInvitationID == invitation.id
+        confirmedInvitationID = nil
+        reviewedInvitation = nil
+        tooltipCoordinator.setDiscoveryPresentationSuspended(false, owner: invitationTooltipOwner)
+        guard invitationAccountKey == invitation.accountKey,
+              invitationAccountRevision == invitation.accountRevision else { return }
+        if !accepted,
+           UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1") == invitation.url.absoluteString {
+            UserDefaults.standard.removeObject(forKey: "pending_plainstride_invite_v1")
+        }
+        Task { await consumePendingInviteIfPossible(confirmed: accepted ? invitation : nil) }
+    }
+
+    private func consumePendingInviteIfPossible(confirmed: InvitationReview? = nil) async {
         guard !isConsumingPendingInvite,
               authStore.isAuthenticated,
-              let rawURL = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
+              reviewedInvitation == nil,
+              let rawURL = confirmed?.url.absoluteString ?? UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
               let url = URL(string: rawURL) else { return }
+        if let confirmed {
+            guard invitationAccountKey == confirmed.accountKey,
+                  invitationAccountRevision == confirmed.accountRevision else { return }
+        } else if PlainstrideLinks.requiresInvitationReview(url) {
+            guard let accountKey = invitationAccountKey else { return }
+            tooltipCoordinator.setDiscoveryPresentationSuspended(true, owner: invitationTooltipOwner)
+            reviewedInvitation = InvitationReview(url: url, accountKey: accountKey, accountRevision: invitationAccountRevision)
+            return
+        }
         isConsumingPendingInvite = true
         let accountKey = invitationAccountKey
         let accountRevision = invitationAccountRevision
@@ -676,7 +734,15 @@ struct OutboundApp: App {
             }
         }
         if let token = PlainstrideLinks.groupInviteToken(from: url) {
-            guard await groupStore.consumeInvite(token: token) else { return }
+            guard await groupStore.consumeInvite(token: token) else {
+                if confirmed != nil, invitationAccountKey == accountKey, invitationAccountRevision == accountRevision {
+                    invitationFailureID = UUID()
+                }
+                return
+            }
+            if confirmed != nil, invitationAccountKey == accountKey, invitationAccountRevision == accountRevision {
+                await analyticsManager.track(.init(.groupInvitationAccepted, properties: [.entrySource: .string("qr_invitation")]))
+            }
         } else if let token = PlainstrideLinks.activityEventToken(from: url) {
             do {
                 let context = try await APIClient.shared.activityEventInvitationContext(token: token)
@@ -692,6 +758,14 @@ struct OutboundApp: App {
                     let acceptedEvent = await togetherStore.acceptActivityEventInvitation(token: token)
                     guard !Task.isCancelled, invitationAccountKey == accountKey,
                           invitationAccountRevision == accountRevision else { return }
+                    if confirmed != nil {
+                        await analyticsManager.track(.init(.activityEventRSVPResult, properties: [
+                            .entrySource: .string("qr_invitation"),
+                            .selectionType: .string("join"),
+                            .result: .string(acceptedEvent == nil ? "failure" : "success")
+                        ]))
+                        guard invitationAccountKey == accountKey, invitationAccountRevision == accountRevision else { return }
+                    }
                     guard let event = acceptedEvent else {
                         invitationFailureID = UUID()
                         return
@@ -731,6 +805,48 @@ struct OutboundApp: App {
         if UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1") == rawURL {
             UserDefaults.standard.removeObject(forKey: "pending_plainstride_invite_v1")
         }
+    }
+}
+
+private struct InvitationReview {
+    let id = UUID()
+    let url: URL
+    let accountKey: String
+    let accountRevision: Int
+}
+
+private struct InvitationReviewView: View {
+    let isGroup: Bool
+    let finish: (Bool) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                    Text(String(localized: isGroup ? "qr.invitation.group.message" : "qr.invitation.activity.message", table: "GroupActivity"))
+                        .outboundTextStyle(.supporting)
+                    Button {
+                        finish(true)
+                    } label: {
+                        Text(String(localized: "qr.invitation.join", table: "GroupActivity"))
+                            .outboundTapTarget()
+                    }
+                    .buttonStyle(OutboundButtonStyle(.primary))
+                    .accessibilityIdentifier("qr.invitation.join")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(OutboundSpacing.screen)
+            }
+            .navigationTitle(String(localized: "qr.invitation.review.title", table: "GroupActivity"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "qr.invitation.cancel", table: "GroupActivity")) { finish(false) }
+                        .accessibilityIdentifier("qr.invitation.cancel")
+                }
+            }
+        }
+        .accessibilityIdentifier("qr.invitation.review")
     }
 }
 

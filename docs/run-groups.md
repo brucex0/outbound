@@ -519,3 +519,10 @@ The iOS foreground coach coalesces reads at a five-second cadence. Consenting iO
 - The card shows a linked group only when present, attendee count and up to three available attendee avatars. Scheduled cards retain details, Join, location sharing and route controls. The direct-room card reopens the existing lobby; authorized Invite opens its QR/invitation surface without creating a room or opting into location sharing.
 - Android retains planned-card coexistence and uses an independent minimize/restore action, with a safe visibility analytics event. The open-group card navigates back to setup and preserves separate Join and Share location choices.
 - Bounded iOS synthetic check: `LaunchControlUITests/testTodayActivityCardThreeContexts` captures all three Today states and checks details/lobby navigation and unchanged Start availability.
+
+## iOS invitation QR codes
+
+- The existing Invite connections picker offers Show QR code for an active Group for owners/admins and for an upcoming scheduled Social activity created by the viewer. Future recurring occurrences retain a direct Show QR code action when the existing targeted picker is unavailable. The activity code targets that occurrence; personal training workouts are not invitation targets.
+- QR presentation includes the Group/activity title, scheduled date/time when applicable, and explicit copy/share actions. Group activity codes remain limited to existing Group members under the server's current eligibility rules.
+- Each QR presentation requests a link and keeps it for copy and share until the screen closes. The server issues a new Group link on each request and reuses eligible activity links. Existing expiry and revocation rules apply.
+- New QR/copy/share links use the `/review` suffix to require explicit Join confirmation on iOS before membership or attendance changes. The receiver needs a version of the iOS app that supports these review links.

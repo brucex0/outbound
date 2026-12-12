@@ -199,6 +199,35 @@ final class GroupRecoveryUITests: XCTestCase {
     }
 
     @MainActor
+    func testPlannedQRInvitationRequiresJoinBeforeRSVP() throws {
+        let fixture = try GroupRecoveryFixture()
+        defer { fixture.stop() }
+        let url = "https://plainstride.ai/invite/activity/ui-planned-token/review"
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundUITestInvitationURL", url
+        ])
+        let acceptance = "POST /social/invitations/token/ui-planned-token/accept"
+        let review = app.navigationBars["Review invitation"]
+        XCTAssertTrue(review.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(fixture.requestCount(acceptance), 0)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Planned QR invitation confirmation"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.buttons["qr.invitation.cancel"].tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(fixture.requestCount(acceptance), 0)
+
+        app.open(URL(string: url)!)
+        XCTAssertTrue(review.waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["qr.invitation.join"].tap()
+        XCTAssertTrue(app.staticTexts["Recovery group run"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(fixture.requestCount(acceptance), 1)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+    }
+
+    @MainActor
     func testPlannedInvitationDetailFailureShowsTemporaryFeedback() throws {
         let fixture = try GroupRecoveryFixture()
         defer { fixture.stop() }

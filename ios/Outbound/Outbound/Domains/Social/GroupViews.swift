@@ -1961,34 +1961,43 @@ private struct GroupInviteView: View {
 
     var body: some View {
         NavigationStack {
-            List(eligible) { connection in
-                SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: selected.contains(connection.person.id) || selected.count < max(0, group.memberLimit - group.memberCount - group.invitations.count)) {
-                    if selected.contains(connection.person.id) {
-                        selected.remove(connection.person.id)
-                    } else {
-                        selected.insert(connection.person.id)
-                    }
-                } label: {
-                    HStack {
-                        Text(connection.person.displayName).foregroundStyle(.primary)
-                        Spacer()
-                        Image(systemName: selected.contains(connection.person.id) ? "checkmark.circle.fill" : "circle")
-                            .accessibilityHidden(true)
+            List {
+                if group.canShareInvitationLink {
+                    Section {
+                        NavigationLink {
+                            SocialInvitationQRCodeView(subject: group.name, source: "group") {
+                                await groupStore.createInviteLink(for: group)
+                            }
+                        } label: {
+                            Label(String(localized: "Show QR code", table: "SocialInvitationQR"), systemImage: "qrcode")
+                        }
+                        .accessibilityIdentifier("group.invite.qr")
                     }
                 }
-                .accessibilityIdentifier("group.invite.connection.\(connection.person.id)")
-                .accessibilityValue(selected.contains(connection.person.id)
-                    ? String(localized: "group.connection.selected", defaultValue: "Selected")
-                    : String(localized: "group.connection.unselected", defaultValue: "Not selected"))
+                ForEach(eligible) { connection in
+                    SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: selected.contains(connection.person.id) || selected.count < max(0, group.memberLimit - group.memberCount - group.invitations.count)) {
+                        if selected.contains(connection.person.id) {
+                            selected.remove(connection.person.id)
+                        } else {
+                            selected.insert(connection.person.id)
+                        }
+                    } label: {
+                        HStack {
+                            Text(connection.person.displayName).foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: selected.contains(connection.person.id) ? "checkmark.circle.fill" : "circle")
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .accessibilityIdentifier("group.invite.connection.\(connection.person.id)")
+                    .accessibilityValue(selected.contains(connection.person.id)
+                        ? String(localized: "group.connection.selected", defaultValue: "Selected")
+                        : String(localized: "group.connection.unselected", defaultValue: "Not selected"))
 
-            }
-            .overlay {
+                }
                 if eligible.isEmpty {
-                    ContentUnavailableView(
-                        String(localized: "group.invite.empty.title", defaultValue: "No connections to invite"),
-                        systemImage: "person.2",
-                        description: Text(String(localized: "group.invite.empty.detail", defaultValue: "Connect with someone first, then invite them to this Group."))
-                    )
+                    Text(String(localized: "group.invite.empty.title", defaultValue: "No connections to invite"))
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(String(localized: "group.invite.more", defaultValue: "Invite connections"))

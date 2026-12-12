@@ -1880,6 +1880,23 @@ struct ActivityEventDetailView: View {
     private var eventEndsAt: Date? { displayedEvent.endsAt }
 
     private var isCancelled: Bool { displayedEvent.status == "cancelled" }
+    private var canShowInvitationQRCode: Bool {
+        displayedEvent.creator.id == AuthStore.currentUserId
+            && displayedEvent.kind != "adhoc"
+            && displayedEvent.status == "scheduled"
+            && displayedEvent.startsAt > Date()
+    }
+    private var invitationQRCodeLink: some View {
+        NavigationLink {
+            SocialInvitationQRCodeView(subject: displayedEvent.title, startsAt: displayedEvent.startsAt,
+                                       membersOnly: displayedEvent.group != nil, source: "scheduled_activity") {
+                await socialStore.invitationURL(forActivityEvent: run.id, publishesLegacyState: false)
+            }
+        } label: {
+            Label(String(localized: "Show QR code", table: "SocialInvitationQR"), systemImage: "qrcode")
+        }
+        .accessibilityIdentifier("activity.invite.qr")
+    }
     private var canCancelActivity: Bool {
         (displayedEvent.currentUserCanCancel ?? isCreator) && displayedEvent.status == "scheduled"
             && displayedEvent.startsAt > Date()
@@ -2083,6 +2100,9 @@ struct ActivityEventDetailView: View {
                         Label("Invite connections", systemImage: "person.badge.plus")
                     }
                 }
+                if canShowInvitationQRCode && !canCancelActivity {
+                    invitationQRCodeLink
+                }
                 if !isCancelled, let invitationURL = socialStore.latestInvitationURL {
                     ShareLink(item: String(localized: "Join me for a run on Plainstride: \(invitationURL.absoluteString)")) {
                         Label("Share invitation", systemImage: "square.and.arrow.up")
@@ -2233,32 +2253,37 @@ struct ActivityEventDetailView: View {
         }
         .sheet(isPresented: $isConnectionPickerPresented) {
             NavigationStack {
-                List(socialStore.connections.filter { $0.status == "accepted" }) { connection in
-                    let isGoing = participantIDs.contains(connection.person.id)
-                    let isInvited = invitedUserIDs.contains(connection.person.id)
-                    let isUnavailable = isGoing || isInvited
-                    SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: !isUnavailable) {
-                        if selectedConnectionIDs.contains(connection.person.id) {
-                            selectedConnectionIDs.remove(connection.person.id)
-                        } else if !isUnavailable {
-                            selectedConnectionIDs.insert(connection.person.id)
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(connection.person.displayName).foregroundStyle(.primary)
-                                Text(isGoing ? String(localized: "Going") : isInvited ? String(localized: "Sent") : "@\(connection.person.username)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: isUnavailable ? "checkmark.circle.fill" : selectedConnectionIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(isUnavailable ? .secondary : selectedConnectionIDs.contains(connection.person.id) ? OutboundPalette.companion : .secondary)
-                        }
+                List {
+                    if canShowInvitationQRCode {
+                        Section { invitationQRCodeLink }
                     }
+                    ForEach(socialStore.connections.filter { $0.status == "accepted" }) { connection in
+                        let isGoing = participantIDs.contains(connection.person.id)
+                        let isInvited = invitedUserIDs.contains(connection.person.id)
+                        let isUnavailable = isGoing || isInvited
+                        SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: !isUnavailable) {
+                            if selectedConnectionIDs.contains(connection.person.id) {
+                                selectedConnectionIDs.remove(connection.person.id)
+                            } else if !isUnavailable {
+                                selectedConnectionIDs.insert(connection.person.id)
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(connection.person.displayName).foregroundStyle(.primary)
+                                    Text(isGoing ? String(localized: "Going") : isInvited ? String(localized: "Sent") : "@\(connection.person.username)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: isUnavailable ? "checkmark.circle.fill" : selectedConnectionIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(isUnavailable ? .secondary : selectedConnectionIDs.contains(connection.person.id) ? OutboundPalette.companion : .secondary)
+                            }
+                        }
 
-                    .accessibilityLabel(isGoing ? "\(connection.person.displayName), going" : isInvited ? "\(connection.person.displayName), already invited" : "Select \(connection.person.displayName)")
+                        .accessibilityLabel(isGoing ? "\(connection.person.displayName), going" : isInvited ? "\(connection.person.displayName), already invited" : "Select \(connection.person.displayName)")
+                    }
                 }
                 .navigationTitle("Invite friends")
                 .toolbar {

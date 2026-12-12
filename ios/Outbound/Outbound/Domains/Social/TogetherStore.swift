@@ -332,14 +332,19 @@ final class TogetherStore: ObservableObject {
         }
     }
 
-    func invitationURL(forActivityEvent id: String) async -> URL? {
+    func invitationURL(forActivityEvent id: String, publishesLegacyState: Bool = true) async -> URL? {
+        let generation = authGeneration
+        guard activeUserID != nil else { return nil }
         do {
             let invitation = try await api.createTogetherInvitation(runID: id)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
             let url = PlainstrideLinks.activityEventInvitation(token: invitation.token)
-            latestInvitationURL = url
+            if publishesLegacyState { latestInvitationURL = url }
             return url
         } catch {
-            errorMessage = error.localizedDescription
+            guard generation == authGeneration, !Self.isCancellation(error) else { return nil }
+            Self.logger.error("Social invitation link failed (\(Self.networkErrorCode(error), privacy: .public))")
+            if publishesLegacyState { errorMessage = String(localized: "Invitation unavailable. Try again.", table: "SocialInvitationQR") }
             return nil
         }
     }

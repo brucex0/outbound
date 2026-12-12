@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "qr.invitation.activity.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join the planned activity from this invitation?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要通过此邀请加入这项计划活动吗？"
+          }
+        }
+      }
+    },
+    "qr.invitation.cancel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "qr.invitation.group.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join the group from this invitation?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要通过此邀请加入该群组吗？"
+          }
+        }
+      }
+    },
+    "qr.invitation.join": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入"
+          }
+        }
+      }
+    },
+    "qr.invitation.review.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review invitation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看邀请"
+          }
+        }
+      }
+    },
     "activity.invitation.open_failed": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "This invitation couldn’t be opened. Please try the link again." } }

@@ -690,3 +690,8 @@ Android Today sport selector discovery uses `feature_exposed(feature=today_sport
 ### Scheduled activity route authoring
 
 - Route changes saved through the shared Plan Activity composer reuse `route_selected` / `route_removed`, with `source_type=scheduled_group_run` for Group-linked events and `source_type=scheduled_activity` for standalone events. Cancel and failed saves emit no route change. No event/Group identifiers, names, geometry, meetup coordinates or user-entered content enter analytics.
+
+### iOS Social invitation QR codes
+
+- `feature_exposed` uses bounded `feature=social_invitation_qr_group|social_invitation_qr_scheduled_activity` and `result=opened|failed|copied|shared`. No invitation URL/token, title, date/time, Group/event/account identity, or roster content is emitted.
+- Explicit QR acceptance uses `group_invitation_accepted` for Groups and `activity_event_rsvp_result` for scheduled activities with `entry_source=qr_invitation`.

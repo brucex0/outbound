@@ -330,24 +330,38 @@ final class GroupStore: ObservableObject {
     }
 
     func createInviteLink(for group: GroupDTO) async -> URL? {
+        let generation = authGeneration
+        guard activeUserID != nil, group.canShareInvitationLink else { return nil }
         do {
             let link = try await api.createGroupInviteLink(id: group.id)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
             guard let url = link.url.flatMap(URL.init(string:)) else {
                 Self.logger.error("Group request failed. operation=create group invite link error=invalid_url")
                 return nil
             }
             toastMessage = String(localized: "group.toast.link_created", defaultValue: "Invite link created.")
             return url
-        } catch { _ = fail(error, operation: "create group invite link"); return nil }
+        } catch {
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            _ = fail(error, operation: "create group invite link")
+            return nil
+        }
     }
 
     func consumeInvite(token: String) async -> Bool {
+        let generation = authGeneration
+        guard activeUserID != nil else { return false }
         do {
             let group = try await api.consumeGroupInvite(token: token)
+            guard generation == authGeneration, !Task.isCancelled else { return false }
             upsert(group)
             toastMessage = String(localized: "group.toast.joined", defaultValue: "You joined the Group.")
             return true
-        } catch { _ = fail(error, operation: "consume group invite"); return false }
+        } catch {
+            guard generation == authGeneration, !Task.isCancelled else { return false }
+            _ = fail(error, operation: "consume group invite")
+            return false
+        }
     }
 
     func setMuted(_ group: GroupDTO, muted: Bool) async -> Bool {

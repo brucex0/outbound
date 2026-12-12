@@ -41,7 +41,7 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
     }
 
     @discardableResult
-    func present<Content: View>(diagnosticName: String, fullScreen: Bool = false, onPresented: @escaping () -> Void = {}, whenReady: (() -> Void)? = nil, onDismiss: @escaping () -> Void = {},
+    func present<Content: View>(diagnosticName: String, fullScreen: Bool = false, detents: [UISheetPresentationController.Detent] = [.large()], onPresented: @escaping () -> Void = {}, whenReady: (() -> Void)? = nil, onDismiss: @escaping () -> Void = {},
                                content: (StableSheetDismissal) -> Content) -> Bool {
         guard controller == nil else { return false }
         guard let root = anchor?.viewIfLoaded?.window?.rootViewController, let appearance, let values = latestAppearanceValues else {
@@ -76,7 +76,7 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
         hosting.onRemoved = { [weak self] in self?.finish(opening: id) }
         hosting.onAppeared = { [weak self] in self?.resumeDismissalAfterTransition(opening: id) }
         hosting.modalPresentationStyle = fullScreen ? .fullScreen : .pageSheet
-        hosting.sheetPresentationController?.detents = [.large()]
+        hosting.sheetPresentationController?.detents = detents
         hosting.presentationController?.delegate = self
         opening = id
         controller = hosting

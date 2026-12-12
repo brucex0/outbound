@@ -95,6 +95,27 @@ final class GroupImprovementsUITests: XCTestCase {
     }
 
     @MainActor
+    func testGroupOwnerCanShowInvitationQRCode() throws {
+        let fixture = try GroupImprovementsFixture()
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        openGroup(app)
+        app.buttons["group.invite.members"].firstMatch.tap()
+
+        let qr = app.buttons["group.invite.qr"]
+        XCTAssertTrue(qr.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(fixture.bodies("POST /social/groups/ui-test-group/invite-links").isEmpty)
+        qr.tap()
+        XCTAssertTrue(app.images["social.invite.qr.image"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Golden Gate Community"].exists)
+        XCTAssertTrue(app.buttons["Share invite link"].exists)
+        XCTAssertEqual(fixture.bodies("POST /social/groups/ui-test-group/invite-links").count, 1)
+        attach(app, name: "Group invitation QR")
+        app.buttons["Copy invite link"].tap()
+        XCTAssertTrue(app.staticTexts["social.invite.qr.copied"].waitForExistence(timeout: 2))
+    }
+
+    @MainActor
     func testOrdinaryMemberCanInviteConnection() throws {
         let fixture = try GroupImprovementsFixture(viewer: "member")
         defer { fixture.stop() }
@@ -102,6 +123,7 @@ final class GroupImprovementsUITests: XCTestCase {
         openGroup(app)
         XCTAssertFalse(app.buttons["Group settings"].exists)
         app.buttons["group.invite.members"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["group.invite.qr"].exists)
         let connection = app.buttons.matching(identifier: "group.invite.connection.fixture-target").matching(NSPredicate(format: "label == %@", "Fixture Connection")).element(boundBy: 0)
         XCTAssertTrue(connection.waitForExistence(timeout: 10), app.debugDescription)
         connection.tap()

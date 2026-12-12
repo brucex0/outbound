@@ -56,6 +56,11 @@ struct GroupDTO: Codable, Identifiable, Sendable {
 }
 
 extension GroupDTO {
+    /// Generic Group links are manager-only; targeted member invitations have a separate policy.
+    var canShareInvitationLink: Bool {
+        lifecycle != "archived" && (role == "owner" || role == "admin")
+    }
+
     var isDetailedPayload: Bool {
         loadedDetailPayload || !members.isEmpty || week.id != GroupWeekDTO.empty.id
     }

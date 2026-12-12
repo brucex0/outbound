@@ -178,6 +178,12 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             reviewIDs.removeAll { $0 == String(parts[parts.count - 2]) }
             return (200, ["group": group(), "status": parts.last == "approve" ? "approved" : "denied"])
         }
+        if method == "POST", path == "/social/groups/ui-test-group/invite-links" {
+            return (201, [
+                "id": "fixture-qr-invite",
+                "url": "https://plainstride.ai/invite/group/fixture-qr-token"
+            ])
+        }
         if path == "/social/groups/ui-test-group/invitations" {
             return (201, ["group": group(), "invitations": [["id": "sent-invite", "recipientUserId": "fixture-target", "status": "sent"]]])
         }
