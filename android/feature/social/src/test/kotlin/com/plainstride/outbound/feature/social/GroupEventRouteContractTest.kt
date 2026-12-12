@@ -11,6 +11,14 @@ class GroupEventRouteContractTest {
     private val body = CreateEventBody("Morning run", "2026-12-20T18:00:00Z")
     private fun encoded(body: CreateEventBody) = PlainstrideJson.parseToJsonElement(PlainstrideJson.encodeToString(body)).jsonObject
 
+    @Test fun scheduledRunsSupportRoutesWithoutGroupLinkage() {
+        assertTrue(supportsEventRoute("running", "scheduled"))
+        assertFalse(supportsEventRoute("running", "adhoc"))
+        assertFalse(supportsEventRoute("cycling", "scheduled"))
+        assertNull(body.groupId)
+        assertNotNull(encoded(body.copy(route = eventRouteMutation(true, true, route, null)))["route"])
+    }
+
     @Test fun unrelatedEditOmitsRouteDespiteEncodeDefaultsAndExplicitNulls() {
         assertFalse(encoded(body).containsKey("route"))
         assertNull(eventRouteMutation(true, false, route, route))

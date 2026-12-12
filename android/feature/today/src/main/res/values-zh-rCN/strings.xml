@@ -264,4 +264,9 @@
     <string name="today_group_route_retry">重试群组路线</string>
     <string name="today_choose_route">选择路线</string>
     <string name="today_group_route_name">群组路线：%1$s</string>
+    <string name="today_activity_route_loading">正在加载活动路线</string>
+    <string name="today_activity_route_failed">活动路线暂不可用。请重试或选择路线。</string>
+    <string name="today_activity_route_retry">重新加载活动路线</string>
+    <string name="today_use_activity_route">使用活动路线</string>
+    <string name="today_activity_route_name">活动路线：%1$s</string>
 </resources>

@@ -267,4 +267,9 @@
     <string name="today_group_route_retry">Retry group route</string>
     <string name="today_choose_route">Choose route</string>
     <string name="today_group_route_name">Group route: %1$s</string>
+    <string name="today_activity_route_loading">Loading activity route</string>
+    <string name="today_activity_route_failed">Activity route unavailable. Retry or choose a route.</string>
+    <string name="today_activity_route_retry">Retry activity route</string>
+    <string name="today_use_activity_route">Use activity route</string>
+    <string name="today_activity_route_name">Activity route: %1$s</string>
 </resources>

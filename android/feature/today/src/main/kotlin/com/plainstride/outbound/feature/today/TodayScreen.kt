@@ -177,7 +177,15 @@ data class TodayRouteSelection(
     val distanceMeters: Double = 0.0,
 )
 
-data class TodayGroupRouteOption(val name:String?,val loading:Boolean,val failed:Boolean,val canUse:Boolean,val onUse:()->Unit,val onRetry:()->Unit)
+data class TodayGroupRouteOption(
+    val name: String?,
+    val loading: Boolean,
+    val failed: Boolean,
+    val canUse: Boolean,
+    val onUse: () -> Unit,
+    val onRetry: () -> Unit,
+    val groupLinked: Boolean = true,
+)
 
 enum class TodayActivityChoice { PLANNED, RUN, WALK, HIKE, BIKE }
 enum class TodayGoalChoice { CURATED, RACE, FREE, DISTANCE, TIME, CALORIES }
@@ -1790,13 +1798,22 @@ private fun ActivityLaunchDock(
                         }
                         Spacer(Modifier.weight(1f))
                         var routeMenu by remember { mutableStateOf(false) }
-                        val routeStatus=if(groupRouteOption?.loading==true)stringResource(R.string.today_group_route_loading) else if(groupRouteOption?.failed==true)stringResource(R.string.today_group_route_failed) else ""
+                        val groupLinked = groupRouteOption?.groupLinked == true
+                        val routeStatus = when {
+                            groupRouteOption?.loading == true -> stringResource(
+                                if (groupLinked) R.string.today_group_route_loading else R.string.today_activity_route_loading,
+                            )
+                            groupRouteOption?.failed == true -> stringResource(
+                                if (groupLinked) R.string.today_group_route_failed else R.string.today_activity_route_failed,
+                            )
+                            else -> ""
+                        }
                         Box(Modifier.semantics { stateDescription=routeStatus }) {
                             CompactDockIcon(stringResource(R.string.today_dock_route), PlainstrideIcons.Routes, routeSelected, { if(groupRouteOption!=null)routeMenu=true else onFindRoute() }, iconDiameter=sideDiameter)
                             if(groupRouteOption?.loading==true) CircularProgressIndicator(Modifier.size(12.dp).align(Alignment.TopEnd),strokeWidth=2.dp)
                             DropdownMenu(expanded=routeMenu,onDismissRequest={routeMenu=false}) {
-                                if(groupRouteOption?.canUse==true) DropdownMenuItem(text={ Column { Text(stringResource(R.string.today_use_group_route));groupRouteOption.name?.let { Text(it,style=MaterialTheme.typography.bodySmall) } } },onClick={routeMenu=false;groupRouteOption.onUse()})
-                                if(groupRouteOption?.failed==true) DropdownMenuItem(text={Text(stringResource(R.string.today_group_route_retry))},onClick={routeMenu=false;groupRouteOption.onRetry()})
+                                if(groupRouteOption?.canUse==true) DropdownMenuItem(text={ Column { Text(stringResource(if (groupLinked) R.string.today_use_group_route else R.string.today_use_activity_route));groupRouteOption.name?.let { Text(it,style=MaterialTheme.typography.bodySmall) } } },onClick={routeMenu=false;groupRouteOption.onUse()})
+                                if(groupRouteOption?.failed==true) DropdownMenuItem(text={Text(stringResource(if (groupLinked) R.string.today_group_route_retry else R.string.today_activity_route_retry))},onClick={routeMenu=false;groupRouteOption.onRetry()})
                                 DropdownMenuItem(text={Text(stringResource(R.string.today_choose_route))},onClick={routeMenu=false;onFindRoute()})
                             }
                         }

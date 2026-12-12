@@ -901,7 +901,7 @@ sealed interface ConnectionEffect {
         ) }
         refresh()
     }
-    fun trackGroupEventRouteSaved(route: ActivityEventRoute?) = analytics.record(AnalyticsEvent(if(route==null) "route_removed" else "route_selected",mapOf(AnalyticsProperty.SourceType to "scheduled_group_run",AnalyticsProperty.SelectionType to (route?.direction?:"removed"))))
+    fun trackGroupEventRouteSaved(route: ActivityEventRoute?, linkedGroup: Boolean = true) = analytics.record(AnalyticsEvent(if(route==null) "route_removed" else "route_selected",mapOf(AnalyticsProperty.SourceType to if (linkedGroup) "scheduled_group_run" else "scheduled_activity",AnalyticsProperty.SelectionType to (route?.direction?:"removed"))))
     fun trackGroupCardMinimized(minimized:Boolean) = analytics.record(AnalyticsEvent("feature_exposed",mapOf(AnalyticsProperty.Feature to "today_group_card",AnalyticsProperty.Result to if(minimized)"minimized" else "restored")))
     fun trackGroupRunScannerOpened() = analytics.record(AnalyticsEvent("feature_exposed",mapOf(AnalyticsProperty.Feature to "group_run_qr_scanner")))
     fun scannerOpened() = analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "connection_qr_scanner")))

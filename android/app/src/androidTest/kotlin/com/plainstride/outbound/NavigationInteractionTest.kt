@@ -1892,15 +1892,25 @@ class NavigationInteractionTest {
         publicScreenshot("join-group-run-explicit-consent")
     }
 
-    private fun scheduledRouteFixture(id:String="fixture-group-route"):SocialEvent {
+    private fun scheduledRouteFixture(
+        id: String = "fixture-group-route",
+        group: SocialGroup? = SocialGroup("fixture-route-group", "Friends"),
+    ): SocialEvent {
         val route=ActivityEventRoute("fixture-attached-route","Evening loop",listOf(EventRoutePoint(47.61,-122.33),EventRoutePoint(47.62,-122.32),EventRoutePoint(47.61,-122.33)),"generated",direction="reverse")
-        val event=SocialEvent(id=id,name="Evening Group Run",startsAt=Instant.now().toString(),endsAt=Instant.now().plusSeconds(3600).toString(),joined=true,group=SocialGroup("fixture-route-group","Friends"),route=route)
+        val event=SocialEvent(id=id,name="Evening Group Run",startsAt=Instant.now().toString(),endsAt=Instant.now().plusSeconds(3600).toString(),joined=true,group=group,route=route)
         responses["/v1/social/activity-events/$id"]=PlainstrideJson.encodeToString(event)
         return event
     }
 
     @Test fun todayGroupRoutePreservesSoloAndRestoresAfterUnjoin() {
-        val event=scheduledRouteFixture()
+        assertTodayEventRouteRetainsSoloChoice(scheduledRouteFixture())
+    }
+
+    @Test fun todayUnlinkedActivityRoutePreservesSoloAndRestoresAfterUnjoin() {
+        assertTodayEventRouteRetainsSoloChoice(scheduledRouteFixture(id = "fixture-activity-route", group = null))
+    }
+
+    private fun assertTodayEventRouteRetainsSoloChoice(event: SocialEvent) {
         launch()
         waitForTag("today.action_rail.group")
         lateinit var model:TodayRouteSelectionViewModel

@@ -11,9 +11,12 @@ data class GroupEventRoutePickerRequest(
     val locationName: String? = null,
 )
 
+/** Group linkage is access context, independent from scheduled-run route support. */
+fun supportsEventRoute(activityType: String, kind: String): Boolean = activityType == "running" && kind == "scheduled"
+
 /** null omits the field, while JsonNull explicitly removes an attachment. */
-fun eventRouteMutation(isScheduledGroupRun: Boolean, changed: Boolean, selected: ActivityEventRoute?, original: ActivityEventRoute?): JsonElement? = when {
-    !isScheduledGroupRun -> if (original != null) JsonNull else null
+fun eventRouteMutation(isScheduledRun: Boolean, changed: Boolean, selected: ActivityEventRoute?, original: ActivityEventRoute?): JsonElement? = when {
+    !isScheduledRun -> if (original != null) JsonNull else null
     !changed -> null
     selected == null -> JsonNull
     else -> PlainstrideJson.encodeToJsonElement(selected)

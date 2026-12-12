@@ -63,7 +63,7 @@ fun GroupActivityComposer(
     var routeJson by rememberSaveable(editingEvent?.id) { mutableStateOf(editingEvent?.route?.let { com.plainstride.outbound.core.network.PlainstrideJson.encodeToString(ActivityEventRoute.serializer(), it) }) }
     val selectedRoute = remember(routeJson) { routeJson?.let { com.plainstride.outbound.core.network.PlainstrideJson.decodeFromString(ActivityEventRoute.serializer(), it) } }
     var routeChanged by rememberSaveable(editingEvent?.id) { mutableStateOf(false) }
-    val isScheduledGroupRun = activity == "running" && (sourceGroupId != null || editingEvent?.group != null) && editingEvent?.kind != "adhoc"
+    val isScheduledRun = supportsEventRoute(activity, editingEvent?.kind ?: "scheduled")
     fun selectRoute(route: ActivityEventRoute?) {
         routeJson = route?.let { com.plainstride.outbound.core.network.PlainstrideJson.encodeToString(ActivityEventRoute.serializer(), it) }
         routeChanged = true
@@ -146,7 +146,7 @@ fun GroupActivityComposer(
                         TextButton({ selectLocation(name, address.latitude, address.longitude, "autocomplete") }) { Text(name) }
                     }
                     TextButton({ mapOpened(); mapOpen = true }) { Text(stringResource(R.string.group_plan_map)) }
-                    if (isScheduledGroupRun && chooseRoute != null) {
+                    if (isScheduledRun && chooseRoute != null) {
                         Text(stringResource(R.string.group_event_route_title), style = MaterialTheme.typography.titleMedium)
                         selectedRoute?.let { route ->
                             GroupEventRoutePreview(route, unitSystem)
@@ -175,7 +175,7 @@ fun GroupActivityComposer(
                     Text(stringResource(R.string.group_plan_virtual_help), style = MaterialTheme.typography.bodySmall)
                     Button(onClick = {
                         submitting = true
-                        create(CreateEventBody(title = title.trim(), startsAt = start.toInstant().toString(), durationMinutes = if (duration == 0) 60 else duration, locationName = location.trim().ifEmpty { null }, latitude = latitude, longitude = longitude, note = note.trim().ifEmpty { null }, activityType = activity, participationMode = if (virtual) "hybrid" else "in_person", recurrence = if (repeats && (editingEvent?.seriesId == null || editScope != "this")) EventRecurrence(zone.id, intervalWeeks, weekdays.sorted(), if (hasEnd) untilDate else null) else null, idempotencyKey = creationKey, scope = editScope, stopRepeating = editingEvent?.seriesId != null && editScope != "this" && !repeats, route = eventRouteMutation(isScheduledGroupRun, routeChanged || editingEvent == null && selectedRoute != null, selectedRoute, editingEvent?.route))) { success -> submitting = false; if (success) { if (routeChanged || editingEvent?.route != null && !isScheduledGroupRun) routeSaved(if (isScheduledGroupRun) selectedRoute else null); close() } else android.widget.Toast.makeText(context, context.getString(R.string.group_repeat_save_failed), android.widget.Toast.LENGTH_LONG).show() }
+                        create(CreateEventBody(title = title.trim(), startsAt = start.toInstant().toString(), durationMinutes = if (duration == 0) 60 else duration, locationName = location.trim().ifEmpty { null }, latitude = latitude, longitude = longitude, note = note.trim().ifEmpty { null }, activityType = activity, participationMode = if (virtual) "hybrid" else "in_person", recurrence = if (repeats && (editingEvent?.seriesId == null || editScope != "this")) EventRecurrence(zone.id, intervalWeeks, weekdays.sorted(), if (hasEnd) untilDate else null) else null, idempotencyKey = creationKey, scope = editScope, stopRepeating = editingEvent?.seriesId != null && editScope != "this" && !repeats, route = eventRouteMutation(isScheduledRun, routeChanged || editingEvent == null && selectedRoute != null, selectedRoute, editingEvent?.route))) { success -> submitting = false; if (success) { if (isScheduledRun && routeChanged || !isScheduledRun && editingEvent?.route != null) routeSaved(if (isScheduledRun) selectedRoute else null); close() } else android.widget.Toast.makeText(context, context.getString(R.string.group_repeat_save_failed), android.widget.Toast.LENGTH_LONG).show() }
                     }, enabled = title.isNotBlank() && start.isAfter(ZonedDateTime.now()) && !submitting && !searching && (!repeats || (start.dayOfWeek.value in weekdays && (!hasEnd || untilDate >= start.toLocalDate().toString()))), modifier = Modifier.fillMaxWidth().testTag("group.activity.save")) {
                         if (submitting) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text(stringResource(if(editingEvent == null) R.string.group_plan_create else R.string.group_membership_save))
                     }

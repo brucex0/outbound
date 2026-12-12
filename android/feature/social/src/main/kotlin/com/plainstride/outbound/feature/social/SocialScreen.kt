@@ -315,7 +315,7 @@ fun SocialGroupDestination(
             inviteGroup = null
         }
     }
-    groupActivity?.let { group -> GroupActivityComposer(close = { groupActivity = null }, sourceGroupId=group.id, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved=viewModel::trackGroupEventRouteSaved, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened) { body, completed -> viewModel.createGroupActivity(group, body, completed) } }
+    groupActivity?.let { group -> GroupActivityComposer(close = { groupActivity = null }, sourceGroupId=group.id, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved={ viewModel.trackGroupEventRouteSaved(it) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened) { body, completed -> viewModel.createGroupActivity(group, body, completed) } }
 
 }
 
@@ -411,7 +411,7 @@ fun SocialActivityEventDestination(
         { viewModel.refreshEvent(event.id) }, groupRun, groupRunJoining, onToggleActivityLiveMap, { onStartActivity(event) }, { editing = true }, state.eventCancelling,
         { person -> viewModel.prepareProfile(person) { onOpenProfile(person) } },
         { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } }, coachContent={coachContent?.invoke(event)})
-    if (editing) GroupActivityComposer(close = { editing = false }, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved=viewModel::trackGroupEventRouteSaved, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
+    if (editing) GroupActivityComposer(close = { editing = false }, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved={ viewModel.trackGroupEventRouteSaved(it, event.group != null) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
     if (inviting) PersonPickerDialog(stringResource(R.string.social_invite), state.home.connections, { inviting = false }) { person ->
         viewModel.inviteToEvent(event, person); inviting = false
     }

@@ -34,6 +34,7 @@ internal data class TodayRouteSelectionSnapshot(
     val groupRouteSelected: Boolean = false,
     val groupRouteLoading: Boolean = false,
     val groupRouteFailed: Boolean = false,
+    val routeEventHasGroup: Boolean = false,
 )
 
 /** Process-owned launch attachment. Never serialized; recording recovery owns its own route. */
@@ -90,7 +91,7 @@ internal class TodayRouteSelectionStore @Inject constructor(
         val request=groupReadGeneration
         val readChoice=choiceRevision
         groupReadJob?.cancel()
-        val solo=soloChoice ?: current.copy(groupEventId=null,availableGroupRoute=null,groupRouteSelected=false,groupRouteLoading=false,groupRouteFailed=false)
+        val solo=soloChoice ?: current.copy(groupEventId=null,availableGroupRoute=null,groupRouteSelected=false,groupRouteLoading=false,groupRouteFailed=false,routeEventHasGroup=false)
         if(eventId==null) { mayAutoSelect=false;mutableSelection.value=solo;soloChoice=null;return }
         if(current.accountId==null)return
         if(current.groupEventId!=eventId) { soloChoice=solo;mayAutoSelect=solo.route==null && solo.planned==null }
@@ -103,12 +104,17 @@ internal class TodayRouteSelectionStore @Inject constructor(
                 val event=withTimeout(3_000) { events.detail(eventId).getOrThrow() }
                 val latest=currentOwnerSelection()
                 if(request!=groupReadGeneration || latest.accountId!=account || latest.generation!=generation || latest.groupEventId!=eventId)return@launch
-                val route=event.route?.takeIf { event.id==eventId && event.kind=="scheduled" && event.group!=null && event.closedAt==null && event.currentUserOutcome==null && event.status in setOf("scheduled","active") && it.usable }
+                val route = event.route?.takeIf {
+                    event.id == eventId && event.kind == "scheduled" &&
+                        (event.activityType == null || event.activityType == "running") &&
+                        event.closedAt == null && event.currentUserOutcome == null &&
+                        event.status in setOf("scheduled", "active") && it.usable
+                }
                 val accepted=route?.asAcceptedPlannerRoute(account)
                 val autoSelect=mayAutoSelect && readChoice==choiceRevision && latest.route==null && latest.planned==null && accepted!=null
                 mutableSelection.value=latest.copy(availableGroupRoute=route,groupRouteLoading=false,groupRouteFailed=false,
-                    planned=if(autoSelect)accepted else latest.planned,reverse=if(autoSelect)accepted!!.reverse else latest.reverse,groupRouteSelected=autoSelect || latest.groupRouteSelected)
-                if(autoSelect) { mayAutoSelect=false;trackGroupRoute("auto_selected") }
+                    planned=if(autoSelect)accepted else latest.planned,reverse=if(autoSelect)accepted!!.reverse else latest.reverse,groupRouteSelected=autoSelect || latest.groupRouteSelected, routeEventHasGroup=event.group != null)
+                if(autoSelect) { mayAutoSelect=false;trackEventRoute("auto_selected", event.group != null) }
             } catch(error: Exception) {
                 if(error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException)throw error
                 val latest=currentOwnerSelection()
@@ -126,14 +132,19 @@ internal class TodayRouteSelectionStore @Inject constructor(
         choiceRevision++
         mayAutoSelect=false
         mutableSelection.value=current.copy(route=null,planned=accepted,reverse=accepted.reverse,groupRouteSelected=true)
-        trackGroupRoute("selected")
+        trackEventRoute("selected", current.routeEventHasGroup)
     }
 
     suspend fun awaitOptionalGroupRoute() {
         if(currentOwnerSelection().let { it.route==null && it.planned==null })groupReadJob?.join()
     }
 
-    private fun trackGroupRoute(result:String) { analytics.record(AnalyticsEvent("route_selected",mapOf(AnalyticsProperty.SourceType to "today_group_run",AnalyticsProperty.SelectionType to result))) }
+    private fun trackEventRoute(result: String, groupLinked: Boolean) {
+        analytics.record(AnalyticsEvent("route_selected", mapOf(
+            AnalyticsProperty.SourceType to if (groupLinked) "today_group_run" else "today_scheduled_activity",
+            AnalyticsProperty.SelectionType to result,
+        )))
+    }
 
     private fun trackSessionOpened() {
         analytics.record(AnalyticsEvent("feature_exposed", mapOf(

@@ -658,8 +658,11 @@ private fun SignedInApp(
         it.kind == "adhoc" && it.isRoomOpen && it.currentUserOutcome == null && it.id == selectedRecordingEventId
     } ?: todayGroupEvent?.takeIf { it.id == selectedRecordingEventId }
     val latestTodayRecordingEvent by rememberUpdatedState(selectedTodayRecordingEvent)
-    LaunchedEffect(accountId,selectedTodayRecordingEvent?.id) {
-        routeSelectionViewModel.selectGroupEvent(selectedTodayRecordingEvent?.takeIf { it.kind=="scheduled" && it.group!=null }?.id)
+    val scheduledRouteEvent = selectedTodayRecordingEvent?.takeIf {
+        it.kind == "scheduled" && (it.activityType == null || it.activityType == "running")
+    }
+    LaunchedEffect(accountId, scheduledRouteEvent?.id) {
+        routeSelectionViewModel.selectGroupEvent(scheduledRouteEvent?.id)
     }
     fun launchTodayRecording(expected: com.plainstride.outbound.core.model.ActivitySuggestion? = null, todayOwner: TodayViewModel? = null) {
         val launchOwner = navController.currentBackStackEntry
@@ -675,7 +678,7 @@ private fun SignedInApp(
         todayStartJob = scope.launch {
             try {
                 if (!allowRecordingAccount()) return@launch
-                routeSelectionViewModel.selectGroupEvent(selectedTodayRecordingEvent?.takeIf { it.kind=="scheduled" && it.group!=null }?.id)
+                routeSelectionViewModel.selectGroupEvent(scheduledRouteEvent?.id)
                 routeSelectionViewModel.awaitOptionalGroupRoute()
                 if(!allowLaunch() || !allowRecordingAccount() || latestTodayRecordingEvent?.id!=requestedConfiguration.activityEventId)return@launch
                 val latestRoute=routeSelectionViewModel.selection.value
@@ -1128,16 +1131,26 @@ private fun SignedInApp(
                                 if(routeSelectionMode!="generate") integrationViewModel.scope(if(routeSelectionMode=="saved")RouteScope.MINE else RouteScope.NEARBY)
                                 navController.navigate(AppDetailRoutes.routeLibrary(true, plannerActivity.name, explicitDistance))
                             },
-                            groupRouteOption = currentSelection.groupEventId?.let {
+                            groupRouteOption = currentSelection.groupEventId?.let { eventId ->
+                                val groupLinked = scheduledRouteEvent?.takeIf { it.id == eventId }?.group != null
                                 val attached=currentSelection.availableGroupRoute?.asAcceptedPlannerRoute(requireNotNull(accountId))
                                 com.plainstride.outbound.feature.today.TodayGroupRouteOption(currentSelection.availableGroupRoute?.name,currentSelection.groupRouteLoading,currentSelection.groupRouteFailed,
                                     attached!=null && (todayPlannedRoute?.candidate?.id!=attached.candidate.id || todayPlannedRoute?.candidate?.source!=attached.candidate.source || todayPlannedRoute?.candidate?.points!=attached.candidate.points || todayRouteReversed!=attached.reverse),
-                                    routeSelectionViewModel::useGroupRoute,{routeSelectionViewModel.selectGroupEvent(currentSelection.groupEventId,force=true)})
+                                    routeSelectionViewModel::useGroupRoute,
+                                    { routeSelectionViewModel.selectGroupEvent(eventId, force = true) },
+                                    groupLinked = groupLinked)
                             },
                             selectedRoute = todayPlannedRoute?.candidate?.let { route ->
                                 val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(route.distanceM, measurementUnitSystem)
                                 val label = resources.getString(TodayR.string.today_route_distance_format, distance.value, if(measurementUnitSystem == MeasurementUnitSystem.metric) "km" else "mi")
-                                TodayRouteSelection(route.id, if(currentSelection.groupRouteSelected)resources.getString(TodayR.string.today_group_route_name,route.name.orEmpty()) else route.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated), label, route.points.map { MapCoordinate(it.latitude,it.longitude) }, todayRouteReversed, route.distanceM)
+                                val routeName = if (currentSelection.groupRouteSelected) {
+                                    val groupLinked = scheduledRouteEvent?.takeIf { it.id == currentSelection.groupEventId }?.group != null
+                                    resources.getString(
+                                        if (groupLinked) TodayR.string.today_group_route_name else TodayR.string.today_activity_route_name,
+                                        route.name.orEmpty(),
+                                    )
+                                } else route.name ?: resources.getString(com.plainstride.outbound.feature.community.R.string.planner_generated)
+                                TodayRouteSelection(route.id, routeName, label, route.points.map { MapCoordinate(it.latitude,it.longitude) }, todayRouteReversed, route.distanceM)
                             } ?: todaySelectedRoute?.let { route ->
                                 val points = route.guidancePoints().map { MapCoordinate(it.latitude, it.longitude) }
                                 val distance = com.plainstride.outbound.core.model.activity.SessionFormatting.distance(route.distanceM, measurementUnitSystem)
