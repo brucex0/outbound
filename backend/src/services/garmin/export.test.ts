@@ -27,13 +27,13 @@ test("workout preserves explicit distance/time, pace direction and RPE instructi
   assert.throws(() => garminWorkout(value), GarminExportError);
 });
 
-function fixture() {
+function fixture(activityType = "run") {
   const rows: any[] = []; let nextID = 0;
   const workout = { id: "workout", userId: "one", planVersionId: "plan", status: "planned", modality: "run", stimulus: "easy", title: "Fixture", scheduledDate: new Date("2026-12-12T00:00:00Z"), durationSeconds: 300, distanceMeters: null, targetCalories: null, intensityModel: "rpe", intensityTarget: null, prescription: {}, edits: [], blocks: [{ sortOrder: 0, blockType: "easy", durationSeconds: 300, repeats: 1, restSeconds: null, steps: [{ label: "Easy", kind: "easy", durationSeconds: 300, target: null }] }] };
   let snapshot: any;
   const db: any = {
     $executeRaw: async () => {}, $transaction: async (work: any) => work(db),
-    route: { findFirst: async ({ where }: any) => where.id === "private" && where.OR[0].ownerId !== "one" ? null : ({ id: "route", activityType: "run", name: "Fixture", distanceM: 1000, elevationGainM: null, geometry: { type: "LineString", coordinates: [[-122, 47], [-122.01, 47.01]] } }) },
+    route: { findFirst: async ({ where }: any) => where.id === "private" && where.OR[0].ownerId !== "one" ? null : ({ id: "route", activityType, name: "Fixture", distanceM: 1000, elevationGainM: null, geometry: { type: "LineString", coordinates: [[-122, 47], [-122.01, 47.01]] } }) },
     plannedWorkout: { findFirst: async ({ where }: any) => where.userId === "one" ? workout : null },
     workoutPrescriptionRevision: { upsert: async ({ create }: any) => { snapshot = { ...create, id: "revision" }; return snapshot; }, findUnique: async () => snapshot },
     garminExport: {
@@ -43,11 +43,13 @@ function fixture() {
       updateMany: async ({ where, data }: any) => { const row = rows.find(row => row.id === where.id && row.state === where.state); if (!row) return { count: 0 }; Object.assign(row, data); return { count: 1 }; },
     },
   };
+  const payloads: any[] = [];
   const calls: string[] = []; let failCreate = false, failSchedule = false, scheduled = false; let rejectCreate = false, rejectSchedule = false;
   const provider = {
     exportAccess: async (user: string) => ({ providerHash: `provider-${user}`, generation: "generation" }),
     exportRequest: async (_user: string, _scope: unknown, path: string, init: RequestInit) => {
       calls.push(`${init.method} ${path}`);
+      if (init.body) payloads.push(JSON.parse(String(init.body)));
       if (path.startsWith("/training-api/schedule?")) return scheduled ? [{ workoutId: 123, scheduleId: 456, date: "2026-12-12" }] : [];
       if (path === "/training-api/schedule/") { if (rejectSchedule) { rejectSchedule = false; throw new GarminProviderFailure(412); } scheduled = true; if (failSchedule) throw new Error("response_lost"); return { scheduleId: 456 }; }
       if (rejectCreate) { rejectCreate = false; throw new GarminProviderFailure(429); }
@@ -55,7 +57,7 @@ function fixture() {
       return path.includes("courses") ? { courseId: 123 } : { workoutId: 123 };
     },
   };
-  return { service: new GarminExports(db as PrismaClient, provider as unknown as GarminProduction, new GarminCipher(Buffer.alloc(32, 4))), calls, rows, workout,
+  return { service: new GarminExports(db as PrismaClient, provider as unknown as GarminProduction, new GarminCipher(Buffer.alloc(32, 4))), calls, payloads, rows, workout,
     rejectCreate: () => { rejectCreate = true; }, rejectSchedule: () => { rejectSchedule = true; },
     loseCreate: () => { failCreate = true; }, loseSchedule: () => { failSchedule = true; }, hideSchedule: () => { scheduled = false; } };
 }
@@ -66,6 +68,25 @@ test("unchanged retries create one course; reverse direction has distinct identi
   assert.equal(f.calls.length, 1);
   await assert.rejects(f.service.send("two", input), GarminExportError); assert.equal(f.calls.length, 1);
   await f.service.send("one", { ...input, reverse: true }); assert.equal(f.calls.length, 2);
+});
+test("published and generated route sports map explicitly without changing geometry or retry identity", async () => {
+  for (const [sport, expected] of [["run", "RUNNING"], ["running", "RUNNING"], ["walk", "HIKING"], ["walking", "HIKING"], ["hiking", "HIKING"], ["bike", "ROAD_CYCLING"], ["cycling", "ROAD_CYCLING"]]) {
+    const f = fixture(sport); const input = { kind: "course" as const, sourceId: "route" };
+    assert.deepEqual(await f.service.send("one", input), { result: "sent" });
+    assert.equal(f.payloads[0].activityType, expected);
+    assert.deepEqual(f.payloads[0].geoPoints, [{ latitude: 47, longitude: -122 }, { latitude: 47.01, longitude: -122.01 }]);
+    assert.deepEqual(await f.service.send("one", input), { result: "already_sent" });
+    assert.equal(f.calls.length, 1);
+    await f.service.send("one", { ...input, reverse: true });
+    assert.deepEqual(f.payloads[1].geoPoints, [...f.payloads[0].geoPoints].reverse());
+  }
+});
+test("unsupported route sports fail before creating a receipt or calling Garmin", async () => {
+  for (const sport of ["swimming", "strength", "mobility", "unknown", ""]) {
+    const f = fixture(sport);
+    await assert.rejects(f.service.send("one", { kind: "course", sourceId: "route" }), (error: any) => error instanceof GarminExportError && error.code === "unsupported");
+    assert.equal(f.calls.length, 0); assert.equal(f.rows.length, 0);
+  }
 });
 test("lost create response durably blocks a duplicate create across retries", async () => {
   const f = fixture(); f.loseCreate(); const input = { kind: "course" as const, sourceId: "route" };

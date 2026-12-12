@@ -14,6 +14,16 @@ const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringi
 const identifier = z.union([z.number().int().positive().safe(), z.string().regex(/^\d+$/)]).transform(String);
 type Receipt = { providerId: string; date?: string };
 
+/** Published routes retain Activity.type; generated routes can use short sport names. */
+function garminCourseActivityType(activityType: string) {
+  switch (activityType) {
+    case "run": case "running": return "RUNNING";
+    case "walk": case "walking": case "hiking": return "HIKING";
+    case "bike": case "cycling": return "ROAD_CYCLING";
+    default: throw new GarminExportError("unsupported");
+  }
+}
+
 /** Preserve explicit time/distance phases and absolute pace. RPE is an instruction,
  * never a fabricated Garmin pace/HR target. Unsupported execution fails closed. */
 export function garminWorkout(effective: StandaloneWorkoutCatalogItem) {
@@ -52,10 +62,11 @@ export class GarminExports {
       await lockPlanningUser(tx, userId);
       if (input.kind === "course") {
         const route = await tx.route.findFirst({ where: { id: input.sourceId, status: "active", OR: [{ ownerId: userId }, { visibility: "public" }] } });
-        if (!route || !["run", "walk", "bike"].includes(route.activityType)) throw new GarminExportError("unsupported");
+        if (!route) throw new GarminExportError("unsupported");
+        const activityType = garminCourseActivityType(route.activityType);
         const geometry = z.object({ type: z.literal("LineString"), coordinates: z.array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]).rest(z.number())).min(2).max(10000) }).parse(route.geometry);
         const points = input.reverse ? [...geometry.coordinates].reverse() : geometry.coordinates;
-        return { data: { courseName: route.name.slice(0, 128), distance: route.distanceM, elevationGain: route.elevationGainM ?? 0, elevationLoss: 0, activityType: route.activityType === "bike" ? "ROAD_CYCLING" : route.activityType === "walk" ? "HIKING" : "RUNNING", coordinateSystem: "WGS84", geoPoints: points.map(([longitude, latitude, elevation]) => ({ latitude, longitude, ...(elevation != null ? { elevation } : {}) })) }, date: undefined };
+        return { data: { courseName: route.name.slice(0, 128), distance: route.distanceM, elevationGain: route.elevationGainM ?? 0, elevationLoss: 0, activityType, coordinateSystem: "WGS84", geoPoints: points.map(([longitude, latitude, elevation]) => ({ latitude, longitude, ...(elevation != null ? { elevation } : {}) })) }, date: undefined };
       }
       const row = await tx.plannedWorkout.findFirst({ where: { id: input.sourceId, userId, status: "planned", modality: "run" }, include: { blocks: true } });
       if (!row || row.blocks.some(b => (b.repeats ?? 1) > 1 || b.restSeconds)) throw new GarminExportError("unsupported");
