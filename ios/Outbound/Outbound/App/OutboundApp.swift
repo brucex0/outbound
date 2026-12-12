@@ -1442,6 +1442,15 @@ final class TrainingPlanStore: ObservableObject {
         completedPlannedWorkoutToday != nil || currentRestRecommendation != nil || isScheduledRestDay
     }
 
+    /// Scheduled Social activities carry their own goal and event attribution,
+    /// independent of personal plan availability. A plan workout paired with an
+    /// event still keeps its prescription and must honor the plan's restrictions.
+    func shouldBlockPlannedLaunch(for intent: SessionIntent?) -> Bool {
+        let isIndependentEvent = intent?.activityEvent != nil
+            && intent?.workoutReference == nil && intent?.workoutSteps.isEmpty == true
+        return shouldBlockPlannedLaunch && !isIndependentEvent
+    }
+
     private var currentRestRecommendation: ActivitySuggestionResponse? {
         activitySuggestion.flatMap { $0.isValid(now: Date()) && $0.status == "restRecommended" ? $0 : nil }
     }

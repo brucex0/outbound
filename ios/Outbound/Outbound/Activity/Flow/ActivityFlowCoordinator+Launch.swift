@@ -797,7 +797,7 @@ extension ActivityFlowCoordinator {
     private func rejectBlockedPlannedStartIfNeeded() -> Bool {
         let phase = self.sessionController.phase
         guard self.setup.selectedWorkoutChoice == .planned,
-              self.dependencies.trainingPlanStore.shouldBlockPlannedLaunch,
+              self.dependencies.trainingPlanStore.shouldBlockPlannedLaunch(for: self.setup.plannedIntent),
               self.recorder.state == .idle,
               self.review.pendingActivity == nil,
               phase == .setup || phase == .preflighting || phase == .countdown
@@ -822,6 +822,9 @@ extension ActivityFlowCoordinator {
             self.sessionController.prepare(intent: self.setup.plannedIntent)
             self.showCamera = false
             self.host.onLiveSurfaceVisibilityChange?(false)
+        }
+        if self.host.isEmbeddedInToday {
+            self.restoreRunAfterUnavailablePlan()
         }
         self.showSetupToast(message)
         return true

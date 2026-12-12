@@ -2,9 +2,9 @@ import XCTest
 
 final class GroupImprovementsUITests: XCTestCase {
     @MainActor
-    private func launch(_ fixture: GroupImprovementsFixture) throws -> XCUIApplication {
+    private func launch(_ fixture: GroupImprovementsFixture, extraArguments: [String] = []) throws -> XCUIApplication {
         continueAfterFailure = false
-        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundGroupNetworkUITest"])
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundGroupNetworkUITest"] + extraArguments)
         XCTAssertTrue(app.buttons["tab.social"].waitForExistence(timeout: 20), app.debugDescription)
         // A first-install permission interruption can consume the first tap.
         // Require the actual Social controls before advancing the scenario.
@@ -404,6 +404,27 @@ final class GroupImprovementsUITests: XCTestCase {
             if title.exists && title.isHittable { break }
             app.swipeDown()
         }
+    }
+
+    @MainActor
+    func testScheduledActivityStartsWhilePersonalPlanIsPaused() throws {
+        let fixture = try GroupImprovementsFixture(attachedRoute: true, startsToday: true)
+        defer { fixture.stop() }
+        let app = try launch(fixture, extraArguments: ["-OutboundUITestPausedPlan",
+            "-OutboundUITestPlannerCacheAccount", "paused-event-" + UUID().uuidString,
+            "-tooltip.today_sport_selector.presentations.v3", "3"])
+        XCTAssertEqual(app.buttons["tab.plan"].label, "Plan, paused")
+        openGroup(app)
+        let event = app.staticTexts["Fixture routed run"].firstMatch
+        reveal(event, in: app)
+        event.tap()
+        let start = app.buttons["Start activity"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10), app.debugDescription)
+        attach(app, name: "Scheduled activity ready while personal plan is paused")
+        start.tap()
+        XCTAssertTrue(app.buttons["HoldToPause"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Your plan is paused. Open Adjust plan in Plan Details when you’re ready to return. Missed workouts won’t be caught up."].exists)
+        attach(app, name: "Independent scheduled activity recording despite paused personal plan")
     }
 
     @MainActor

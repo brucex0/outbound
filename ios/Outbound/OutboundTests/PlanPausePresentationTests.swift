@@ -43,6 +43,26 @@ struct ScheduledPlanDayOffTests {
         #expect(try !store(missingWeek: true).isScheduledPlanDayOff)
     }
 
+    @Test func pausedPlanDoesNotBlockIndependentScheduledActivity() throws {
+        let pausedStore = try store(availability: .init(paused: true, pausedOn: "2020-01-01"))
+        var eventIntent = SessionIntent.freestyleRun
+        eventIntent.activityEvent = ActivityEventLaunchContext(id: "scheduled-event", title: "Scheduled run",
+            role: "participant", attendanceMode: nil, organizerName: "Organizer")
+        #expect(pausedStore.shouldBlockPlannedLaunch)
+        #expect(!pausedStore.shouldBlockPlannedLaunch(for: eventIntent))
+        #expect(pausedStore.shouldBlockPlannedLaunch(for: .freestyleRun))
+        #expect(pausedStore.shouldBlockPlannedLaunch(for: nil))
+        #expect(pausedStore.isPlanActivelyPaused, "Independent recording must never resume the plan")
+
+        let pairedPrescription = SessionIntent(id: "planned", sport: .run, title: "Planned run", detail: "",
+            guideLine: "", startLabel: "Start", workoutReference: .init(source: "planned_workout", id: "workout", version: nil),
+            activityEvent: eventIntent.activityEvent)
+        #expect(pausedStore.shouldBlockPlannedLaunch(for: pairedPrescription),
+                "Joining an event must not bypass restrictions on a personal prescription")
+        let activeStore = try store(missingWeek: true)
+        #expect(!activeStore.shouldBlockPlannedLaunch(for: pairedPrescription), "Ordinary active-plan launches stay available")
+    }
+
     private func store(availability: PlanAvailabilityDTO? = nil, reasons: [String]? = nil,
                        safetyFlags: [String] = [], missingWeek: Bool = false) throws -> TrainingPlanStore {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!

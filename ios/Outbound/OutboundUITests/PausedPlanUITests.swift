@@ -22,6 +22,23 @@ final class PausedPlanUITests: XCTestCase {
         capture(app, "Paused Plan tab preserves Adjust plan entry")
     }
 
+    @MainActor func testPausedPlanRunStartsWithoutSettingManualGoal() {
+        let app = launchFixtureApp(extraArguments: ["-OutboundUITestPausedPlan",
+            "-OutboundUITestPlannerCacheAccount", "paused-run-" + UUID().uuidString,
+            "-tooltip.today_sport_selector.presentations.v3", "3"])
+        XCTAssertTrue(app.buttons["tab.plan"].waitForExistence(timeout: 15), app.debugDescription)
+        let paused = NSPredicate(format: "label == %@", "Plan, paused")
+        expectation(for: paused, evaluatedWith: app.buttons["tab.plan"])
+        waitForExpectations(timeout: 15)
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, "Set goal", "Hydrated paused plan must clear a stale Planned launch")
+        selectLaunchSport("run", in: app)
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, "Set goal")
+        capture(app, "Paused plan leaves ordinary Run ready without target")
+        tapStableElement(app.buttons["tab.start"], in: app)
+        XCTAssertTrue(app.buttons["HoldToPause"].waitForExistence(timeout: 30), app.debugDescription)
+        capture(app, "Ordinary Run records without a manual goal while plan stays paused")
+    }
+
     @MainActor func testFuturePauseKeepsNormalPlanTab() {
         let app = launchFixtureApp(extraArguments: ["-OutboundUITestPausedPlan", "-OutboundUITestFuturePause",
             "-OutboundUITestPlannerCacheAccount", "future-pause-" + UUID().uuidString,

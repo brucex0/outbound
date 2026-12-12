@@ -25,11 +25,14 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private let rescheduleOnUpdate: Bool
     let rescheduledStart = Date().addingTimeInterval(-600)
 
-    init(viewer: String = "owner", attachedRoute: Bool = false, rescheduleOnUpdate: Bool = false, standaloneActivity: Bool = false) throws {
+    init(viewer: String = "owner", attachedRoute: Bool = false, rescheduleOnUpdate: Bool = false, standaloneActivity: Bool = false, startsToday: Bool = false) throws {
         self.standaloneActivity = standaloneActivity
         if standaloneActivity { homeHasUpcomingActivity = true }
         self.rescheduleOnUpdate = rescheduleOnUpdate
         if attachedRoute { eventBody = ["title": "Fixture routed run", "route": Self.route, "latitude": 47.6, "longitude": -122.3, "locationName": "Fixture meetup"] }
+        if startsToday {
+            eventBody = (eventBody ?? [:]).merging(["startsAt": ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600))]) { _, new in new }
+        }
         self.viewer = viewer
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)

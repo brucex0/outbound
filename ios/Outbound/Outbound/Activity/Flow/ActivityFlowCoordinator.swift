@@ -590,11 +590,9 @@ final class ActivityFlowCoordinator: ObservableObject {
     /// Passive Today refreshes update prescription data in the existing draft.
     /// Only receiveLaunch may replace setup for an explicit new entry request.
     func refreshPrescribedIntent(_ intent: SessionIntent?, for launchID: UUID) {
-        let retainsPlannedContext = host.isEmbeddedInToday && dependencies.trainingPlanStore.activePlan != nil && dependencies.trainingPlanStore.shouldBlockPlannedLaunch
         // Bootstrap resolves the initial choice before presentation. A later passive
         // refresh may update Planned data without replacing an exposed manual fallback.
         let needsContextRefresh = intent == nil && setup.selectedWorkoutChoice == .planned
-            && !retainsPlannedContext
         guard lastLaunchID == launchID, !hasUnfinishedSession,
               setup.plannedWorkoutIntent != intent || needsContextRefresh else { return }
         let followsPrescription = setup.selectedWorkoutChoice == .planned

@@ -5,6 +5,9 @@ import MapKit
 
 extension ActivityFlowCoordinator {
     func prepareSetupSurface() {
+        // The embedded setup can appear behind an immediate start from Social.
+        // Preparing it again would reset the preflight or countdown already underway.
+        guard !hasUnfinishedSession else { return }
         self.dependencies.guideCatalog.refreshInstalledVoices()
         self.launchCoordinator.prepare(intent: self.setup.plannedIntent)
         self.sessionController.prepare(intent: self.setup.plannedIntent)
@@ -18,7 +21,7 @@ extension ActivityFlowCoordinator {
     /// available when a runner overrides only this activity's launch target.
     var hasUsablePlannedRun: Bool {
         setup.plannedWorkoutIntent?.resolvedActivityType == .running
-            && !dependencies.trainingPlanStore.shouldBlockPlannedLaunch
+            && !dependencies.trainingPlanStore.shouldBlockPlannedLaunch(for: setup.plannedWorkoutIntent)
     }
 
     var todayWorkoutChoice: LaunchWorkoutChoice {
@@ -29,7 +32,7 @@ extension ActivityFlowCoordinator {
 
     var todayWorkoutChoices: [LaunchWorkoutChoice] {
         let hasPrescription = setup.plannedWorkoutIntent != nil
-            && !dependencies.trainingPlanStore.shouldBlockPlannedLaunch
+            && !dependencies.trainingPlanStore.shouldBlockPlannedLaunch(for: setup.plannedWorkoutIntent)
         return hasPrescription || dependencies.trainingPlanStore.activePlan == nil ? LaunchWorkoutChoice.allCases
             : LaunchWorkoutChoice.supportedManualSports.map(LaunchWorkoutChoice.sport)
     }
@@ -262,17 +265,9 @@ extension ActivityFlowCoordinator {
 
         switch choice {
         case .planned:
-            guard !self.dependencies.trainingPlanStore.shouldBlockPlannedLaunch else {
-                if (self.host.isEmbeddedInToday && self.dependencies.trainingPlanStore.activePlan != nil) || self.dependencies.trainingPlanStore.isScheduledRestDay || self.dependencies.trainingPlanStore.completedPlannedWorkoutToday != nil {
-                    self.setup.selectedWorkoutChoice = .planned
-                    self.setup.selectedGoalMode = .planned
-                    if trackChange {
-                        self.track(.init(.activityConfigurationChanged, properties: [
-                            .changeType: .string("workout_type"),
-                            .selectionType: .string(choice.analyticsValue)
-                        ]))
-                    }
-                    return
+            guard !self.dependencies.trainingPlanStore.shouldBlockPlannedLaunch(for: self.setup.plannedWorkoutIntent) else {
+                if self.host.isEmbeddedInToday {
+                    self.restoreRunAfterUnavailablePlan()
                 }
                 self.showSetupToast(self.dependencies.trainingPlanStore.plannedLaunchBlockedMessage)
                 return
@@ -331,6 +326,14 @@ extension ActivityFlowCoordinator {
                 .selectionType: .string(choice.analyticsValue)
             ]))
         }
+    }
+
+    func restoreRunAfterUnavailablePlan() {
+        setup.plannedWorkoutIntent = nil
+        selectWorkoutChoice(.sport(.run), trackChange: false)
+        track(.init(.featureExposed, properties: [
+            .feature: .string("activity_launch_setup"), .result: .string("unavailable_plan_fallback")
+        ]))
     }
 
     func openCuratedWorkoutPicker() {
