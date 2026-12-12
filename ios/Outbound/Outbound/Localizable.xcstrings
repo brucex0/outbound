@@ -1,6 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "health.import.new_workouts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "New workouts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "新训练"}}}},
+    "health.import.duplicates": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "POSSIBLE DUPLICATES"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "可能重复的训练"}}}},
+    "health.import.duplicates.footer": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Review before importing."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "导入前请确认。"}}}},
+    "health.import.filter": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Filter activity types"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "筛选训练类型"}}}},
+    "health.import.filter.active": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Filter active"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已按类型筛选"}}}},
+    "health.import.filter.all": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "All types"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "所有类型"}}}},
     "record.setup.live_challenge": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Live challenge"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "实时挑战"}}}},
     "record.setup.apple_watch": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Apple Watch"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Apple Watch"}}}},
     "record.watch.available.short": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use when available"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "可用时使用"}}}},

@@ -3,7 +3,6 @@ import SwiftUI
 struct HealthWorkoutImportView: View {
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var healthImportStore: HealthImportStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
@@ -16,86 +15,27 @@ struct HealthWorkoutImportView: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(SportType.allCases) { sport in
-                        Button {
-                            toggleActivityType(sport.activityType)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: typeSelectionState(for: sport.activityType).systemImage)
-                                    .font(.system(size: 22))
-                                    .accessibilityHidden(true)
-                                    .foregroundStyle(typeSelectionState(for: sport.activityType) == .unselected ? Color.secondary : OutboundPalette.companion)
-                                if !dynamicTypeSize.isAccessibilitySize {
-                                    Image(systemName: sport.systemImage)
-                                        .font(.system(size: 22))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 22)
-                                        .accessibilityHidden(true)
-                                }
-                                Text(sport.displayName)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Text(workoutCount(for: sport.activityType).formatted(.number))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize()
-                            }
-                            .outboundTapTarget()
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(typeSelectionState(for: sport.activityType).accessibilityValue)
-                        .accessibilityIdentifier("HealthImport-type-\(sport.activityType.rawValue)")
+                    ForEach(newWorkouts) { workout in
+                        workoutRow(workout)
                     }
                 } header: {
-                    Text(String(localized: "health.import.types.section", defaultValue: "ACTIVITY TYPES"))
-                } footer: {
-                    Text(String(
-                        localized: "health.import.types.footer",
-                        defaultValue: "Activity types select new workouts. Possible duplicates stay unchecked until you choose to import them."
-                    ))
+                    HStack {
+                        Text(String(localized: "health.import.new_workouts", defaultValue: "New workouts"))
+                        Spacer()
+                        activityTypeFilter
+                    }
+                    .textCase(nil)
                 }
 
-                Section {
-                    ForEach(healthImportStore.importCandidates) { workout in
-                        VStack(alignment: .leading, spacing: 6) {
-                            if healthImportStore.possibleDuplicates[workout.id] == nil {
-                                Button { toggleWorkout(workout) } label: { workoutSummary(workout) }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("HealthImport-row-\(workout.id)")
-                                    .accessibilityValue(selectionValue(workout))
-                            } else {
-                                workoutSummary(workout)
-                                    .accessibilityElement(children: .combine)
-                                    .accessibilityIdentifier("HealthImport-row-\(workout.id)")
-                                    .accessibilityValue(selectionValue(workout))
-                            }
-                            if let matches = healthImportStore.possibleDuplicates[workout.id] {
-                                Label(duplicateHint(matches), systemImage: "exclamationmark.triangle")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                ViewThatFits(in: .horizontal) {
-                                    HStack(spacing: 8) { duplicateActions(workout) }
-                                    VStack(alignment: .leading, spacing: 4) { duplicateActions(workout) }
-                                }
-                            }
+                if !duplicateWorkouts.isEmpty {
+                    Section {
+                        ForEach(duplicateWorkouts) { workout in
+                            workoutRow(workout)
                         }
-                        .disabled(isImporting)
-                    }
-                } header: {
-                    Text(String(localized: "health.import.section", defaultValue: "NEW IN APPLE HEALTH"))
-                } footer: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(String(localized: "health.import.footer", defaultValue: "Only selected workouts are added. Activities already imported are excluded."))
-                        if hasWalkingCandidates {
-                            Label {
-                                Text(String(
-                                    localized: "health.import.walking_warning",
-                                    defaultValue: "Walking workouts can make your activity history feel crowded. Uncheck any you don't want to import."
-                                ))
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle")
-                            }
-                        }
+                    } header: {
+                        Text(String(localized: "health.import.duplicates", defaultValue: "POSSIBLE DUPLICATES"))
+                    } footer: {
+                        Text(String(localized: "health.import.duplicates.footer", defaultValue: "Review before importing."))
                     }
                 }
             }
@@ -123,13 +63,79 @@ struct HealthWorkoutImportView: View {
             }
             .onAppear {
                 healthImportStore.updatePossibleDuplicates(savedActivities: activityStore.healthImportReviewActivities)
-                selectedIDs = Set(healthImportStore.importCandidates.filter { healthImportStore.possibleDuplicates[$0.id] == nil }.map(\.id))
-                selectedActivityTypes = Set(ActivityType.allCases)
+                selectedActivityTypes = healthImportStore.preferredActivityTypes
+                selectedIDs = Set(newWorkouts.filter { selectedActivityTypes.contains($0.activityType) }.map(\.id))
                 selectionControlUsage = []
                 if !healthImportStore.possibleDuplicates.isEmpty { trackDuplicateDecision("viewed") }
                 track(.healthImportPromptViewed, properties: [.sourceType: .string("apple_health")])
             }
         }
+    }
+
+    private var newWorkouts: [ImportedWorkout] {
+        healthImportStore.importCandidates.filter { healthImportStore.possibleDuplicates[$0.id] == nil }
+    }
+
+    private var duplicateWorkouts: [ImportedWorkout] {
+        healthImportStore.importCandidates.filter { healthImportStore.possibleDuplicates[$0.id] != nil }
+    }
+
+    private var hasTypeFilter: Bool {
+        selectedActivityTypes != Set(ActivityType.allCases)
+    }
+
+    private var activityTypeFilter: some View {
+        Menu {
+            ForEach(SportType.allCases) { sport in
+                Button { toggleActivityType(sport.activityType) } label: {
+                    Label(sport.displayName, systemImage: selectedActivityTypes.contains(sport.activityType) ? "checkmark.circle.fill" : "circle")
+                }
+                .accessibilityValue(selectedActivityTypes.contains(sport.activityType)
+                    ? String(localized: "health.import.selection.selected", defaultValue: "Selected")
+                    : String(localized: "health.import.selection.unselected", defaultValue: "Not selected"))
+                .accessibilityIdentifier("HealthImport-type-\(sport.activityType.rawValue)")
+            }
+        } label: {
+            Image(systemName: hasTypeFilter ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                .outboundTapTarget()
+        }
+        .menuActionDismissBehavior(.disabled)
+        .buttonStyle(OutboundIconButtonStyle())
+        .accessibilityLabel(String(localized: "health.import.filter", defaultValue: "Filter activity types"))
+        .accessibilityValue(hasTypeFilter
+            ? String(localized: "health.import.filter.active", defaultValue: "Filter active")
+            : String(localized: "health.import.filter.all", defaultValue: "All types"))
+        .accessibilityIdentifier("HealthImport-filter")
+        .simultaneousGesture(TapGesture().onEnded {
+            track(.featureExposed, properties: [.feature: .string("health_import_type_filter"), .result: .string("opened")])
+        })
+        .disabled(isImporting)
+    }
+
+    private func workoutRow(_ workout: ImportedWorkout) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if healthImportStore.possibleDuplicates[workout.id] == nil {
+                Button { toggleWorkout(workout) } label: { workoutSummary(workout) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("HealthImport-row-\(workout.id)")
+                    .accessibilityValue(selectionValue(workout))
+            } else {
+                workoutSummary(workout)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("HealthImport-row-\(workout.id)")
+                    .accessibilityValue(selectionValue(workout))
+            }
+            if let matches = healthImportStore.possibleDuplicates[workout.id] {
+                Label(duplicateHint(matches), systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { duplicateActions(workout) }
+                    VStack(alignment: .leading, spacing: 4) { duplicateActions(workout) }
+                }
+            }
+        }
+        .disabled(isImporting)
     }
 
     private func selectionValue(_ workout: ImportedWorkout) -> String {
@@ -202,46 +208,17 @@ struct HealthWorkoutImportView: View {
         )
     }
 
-    private var hasWalkingCandidates: Bool {
-        healthImportStore.importCandidates.contains { $0.activityType == .walking }
-    }
-
-    private func workoutCount(for activityType: ActivityType) -> Int {
-        healthImportStore.importCandidates.count { $0.activityType == activityType }
-    }
-
-    private func typeSelectionState(for activityType: ActivityType) -> HealthImportTypeSelectionState {
-        let candidateIDs = Set(
-            healthImportStore.importCandidates
-                .filter { $0.activityType == activityType }
-                .map(\.id)
-        )
-        guard !candidateIDs.isEmpty else {
-            return selectedActivityTypes.contains(activityType) ? .selected : .unselected
-        }
-
-        let selectedCount = selectedIDs.intersection(candidateIDs).count
-        if selectedCount == 0 { return .unselected }
-        if selectedCount == candidateIDs.count { return .selected }
-        return .partiallySelected
-    }
-
     private func toggleActivityType(_ activityType: ActivityType) {
         selectionControlUsage.insert(.activityType)
-        let matchingIDs = Set(
-            healthImportStore.importCandidates
-                .filter { $0.activityType == activityType }
-                .map(\.id)
-        )
-
-        switch typeSelectionState(for: activityType) {
-        case .selected, .partiallySelected:
+        let matchingIDs = Set(newWorkouts.filter { $0.activityType == activityType }.map(\.id))
+        if selectedActivityTypes.contains(activityType) {
             selectedActivityTypes.remove(activityType)
             selectedIDs.subtract(matchingIDs)
-        case .unselected:
+        } else {
             selectedActivityTypes.insert(activityType)
-            selectedIDs.formUnion(matchingIDs.filter { healthImportStore.possibleDuplicates[$0] == nil })
+            selectedIDs.formUnion(matchingIDs)
         }
+        healthImportStore.setPreferredActivityTypes(selectedActivityTypes)
     }
 
     private func toggleWorkout(_ workout: ImportedWorkout) {
@@ -253,15 +230,6 @@ struct HealthWorkoutImportView: View {
         }
         if healthImportStore.possibleDuplicates[workout.id] != nil {
             trackDuplicateDecision(selectedIDs.contains(workout.id) ? "import_anyway" : "unchecked")
-        }
-
-        let matchingIDs = healthImportStore.importCandidates
-            .filter { $0.activityType == workout.activityType }
-            .map(\.id)
-        if matchingIDs.contains(where: selectedIDs.contains) {
-            selectedActivityTypes.insert(workout.activityType)
-        } else {
-            selectedActivityTypes.remove(workout.activityType)
         }
     }
 
@@ -300,26 +268,4 @@ struct HealthWorkoutImportView: View {
 private enum HealthImportSelectionControl: Hashable {
     case activityType
     case individualWorkout
-}
-
-private enum HealthImportTypeSelectionState: Equatable {
-    case selected
-    case partiallySelected
-    case unselected
-
-    var systemImage: String {
-        switch self {
-        case .selected: "checkmark.square.fill"
-        case .partiallySelected: "minus.square.fill"
-        case .unselected: "square"
-        }
-    }
-
-    var accessibilityValue: String {
-        switch self {
-        case .selected: String(localized: "health.import.selection.selected", defaultValue: "Selected")
-        case .partiallySelected: String(localized: "health.import.selection.partial", defaultValue: "Partially selected")
-        case .unselected: String(localized: "health.import.selection.unselected", defaultValue: "Not selected")
-        }
-    }
 }

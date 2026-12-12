@@ -670,6 +670,7 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 
 ### Apple Health possible-duplicate review (iOS)
 
+- Opening the workout-type chooser reuses `feature_exposed(feature=health_import_type_filter,result=opened)`. Opening alone does not change import control attribution; type changes retain `activity_type`, individual changes retain `individual_workout`, and combined use retains `mixed`. Restored defaults retain `default`.
 - Reuses `feature_exposed` with fixed `feature=health_import_duplicate_review`, bounded `result=viewed|import_anyway|unchecked|skipped`. Existing Health import completion/selection events remain unchanged.
 - No workout/account/HealthKit identifiers, titles, source app names, timestamps, sport metrics, similarity values or Health contents enter these events.
 

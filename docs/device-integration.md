@@ -49,6 +49,9 @@ Why this order:
 Status:
 - strong yes
 
+- Import review opens on new workouts; the heading's type filter changes bulk selection without hiding individual rows. Type defaults persist on this device per account; individual row changes apply only to the current review.
+- Possible duplicates appear separately and start unchecked. Type filtering never selects or clears an explicit duplicate override; Import Anyway and Skip remain individual decisions.
+
 Best use cases:
 - historical workout import
 - route, distance, duration, calories

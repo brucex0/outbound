@@ -6,10 +6,13 @@ final class HealthImportDuplicateUITests: XCTestCase {
     @MainActor
     func testNarrowDuplicateReviewOverrideSkipAndReopen() throws {
         let app = launch(reset: true)
+        app.buttons["HealthImport-filter"].tap()
+        capture("narrow-type-chooser")
         let type = app.buttons["HealthImport-type-running"]
         XCTAssertTrue(type.waitForExistence(timeout: 5))
         type.tap()
         type.tap()
+        dismissFilter(in: app)
         XCTAssertTrue(app.buttons["Import 1"].exists)
         let row = app.descendants(matching: .any)["HealthImport-row-possible-duplicate"].firstMatch
         reveal(row, in: app)
@@ -66,13 +69,49 @@ final class HealthImportDuplicateUITests: XCTestCase {
         XCTAssertFalse(row.exists)
     }
 
-    @MainActor private func launch(reset: Bool, large: Bool = false) -> XCUIApplication {
+    @MainActor
+    func testTypeDefaultsPersistWhileIndividualSelectionStaysIndependent() throws {
+        let app = launch(reset: true)
+        let filter = app.buttons["HealthImport-filter"]
+        XCTAssertEqual(filter.value as? String, "All types")
+        capture("workouts-first")
+        filter.tap()
+        app.buttons["HealthImport-type-running"].tap()
+        dismissFilter(in: app)
+        XCTAssertEqual(filter.value as? String, "Filter active")
+        XCTAssertFalse(app.buttons["Import 0"].isEnabled)
+        let ordinary = app.buttons["HealthImport-row-distinct-run"]
+        ordinary.tap()
+        XCTAssertTrue(app.buttons["Import 1"].isEnabled)
+        let duplicate = app.descendants(matching: .any)["HealthImport-row-possible-duplicate"].firstMatch
+        XCTAssertEqual(duplicate.value as? String, "Not selected")
+        app.buttons["Not Now"].tap()
+        app.buttons["Review synthetic imports"].tap()
+        XCTAssertTrue(app.buttons["Import 0"].waitForExistence(timeout: 5))
+        XCTAssertEqual(ordinary.value as? String, "Not selected")
+        capture("persisted-type-default")
+        app.terminate()
+        let reopened = launch(reset: false, expectedCount: 0)
+        XCTAssertEqual(reopened.buttons["HealthImport-filter"].value as? String, "Filter active")
+        XCTAssertEqual(reopened.buttons["HealthImport-row-distinct-run"].value as? String, "Not selected")
+        reopened.buttons["HealthImport-filter"].tap()
+        reopened.buttons["HealthImport-type-running"].tap()
+        dismissFilter(in: reopened)
+        XCTAssertTrue(reopened.buttons["Import 1"].isEnabled)
+        XCTAssertEqual(reopened.descendants(matching: .any)["HealthImport-row-possible-duplicate"].firstMatch.value as? String, "Not selected")
+    }
+
+    @MainActor private func dismissFilter(in app: XCUIApplication) {
+        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    @MainActor private func launch(reset: Bool, large: Bool = false, expectedCount: Int = 1) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-OutboundDebugHealthImport", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if reset { app.launchArguments.append("-OutboundDebugHealthImportReset") }
         if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launch()
-        XCTAssertTrue(app.buttons["Import 1"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Import \(expectedCount)"].waitForExistence(timeout: 15))
         return app
     }
 

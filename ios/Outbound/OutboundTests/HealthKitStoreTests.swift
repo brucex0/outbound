@@ -6,6 +6,28 @@ import Testing
 struct HealthKitStoreTests {
 
     @MainActor
+    @Test func importTypeDefaultsPersistPerAccountIncludingEmptySelection() throws {
+        let suite = "health-import-types-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = HealthImportStore(defaults: defaults)
+        store.activateAccount("account-a")
+        #expect(store.preferredActivityTypes == Set(ActivityType.allCases))
+        store.setPreferredActivityTypes([.running])
+        let reopened = HealthImportStore(defaults: defaults)
+        reopened.activateAccount("account-a")
+        #expect(reopened.preferredActivityTypes == [.running])
+        reopened.activateAccount("account-b")
+        #expect(reopened.preferredActivityTypes == Set(ActivityType.allCases))
+        reopened.setPreferredActivityTypes([])
+        #expect(reopened.preferredActivityTypes.isEmpty)
+        reopened.activateAccount("account-a")
+        #expect(reopened.preferredActivityTypes == [.running])
+        reopened.activateAccount("account-b")
+        #expect(reopened.preferredActivityTypes.isEmpty)
+    }
+
+    @MainActor
     @Test func healthImportStoreLoadsRecentWorkoutsFromService() async throws {
         let workout = ImportedWorkout(
             id: "health-workout-1",

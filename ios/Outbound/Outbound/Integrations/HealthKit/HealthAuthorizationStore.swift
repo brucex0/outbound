@@ -115,6 +115,20 @@ final class HealthImportStore: ObservableObject {
     private var scanWaiters: [CheckedContinuation<Void, Never>] = []
     private var dismissedIDsKey: String { "apple_health_import_dismissed_ids_v2.\(accountID ?? "local")" }
 
+    // Defaults stay on this device and use the same account boundary as review decisions.
+    private var preferredTypesKey: String { "apple_health_import_activity_types_v1.\(accountID ?? "local")" }
+
+    var preferredActivityTypes: Set<ActivityType> {
+        guard let values = defaults.stringArray(forKey: preferredTypesKey) else {
+            return Set(ActivityType.allCases)
+        }
+        return Set(values.compactMap(ActivityType.init(rawValue:)))
+    }
+
+    func setPreferredActivityTypes(_ types: Set<ActivityType>) {
+        defaults.set(types.map(\.rawValue).sorted(), forKey: preferredTypesKey)
+    }
+
     func activateAccount(_ id: String?) {
         guard accountID != id else { return }
         accountID = id
