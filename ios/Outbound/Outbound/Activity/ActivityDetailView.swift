@@ -46,6 +46,7 @@ struct ActivityDetailView: View {
     @State private var lightboxPhotoIndex: Int?
     @State private var isPublishRoutePresented = false
     @State private var publishedRouteMessage: String?
+    @State private var groupEventOpenFailureID: UUID?
     @State private var hasTrackedSaveRouteExposure = false
     @State private var hasTrackedSharedSplitsExposure = false
     @State private var hasTrackedCalorieExposure = false
@@ -212,10 +213,28 @@ struct ActivityDetailView: View {
                 activitySheet(height: interactiveSheetHeight, proxy: proxy)
                     .simultaneousGesture(sheetDragGesture(in: proxy))
             }
+            .overlay(alignment: .bottom) {
+                if groupEventOpenFailureID != nil {
+                    Text(String(localized: "group.activity.open_error", table: "GroupActivity"))
+                        .outboundTextStyle(.supporting)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, OutboundSpacing.screen)
+                        .padding(.vertical, OutboundSpacing.compact)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.horizontal, OutboundSpacing.screen)
+                        .padding(.bottom, proxy.safeAreaInsets.bottom + OutboundSpacing.screen)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         .ignoresSafeArea(.container, edges: .bottom)
         .navigationTitle(currentActivity.title)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: groupEventOpenFailureID) {
+            guard let failureID = groupEventOpenFailureID else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            if groupEventOpenFailureID == failureID { groupEventOpenFailureID = nil }
+        }
         .task(id: currentActivity.id) {
             guard usesStoredActivity, showsPrivateDetails else { return }
             await activityStore.refreshActivityDetails(currentActivity.id)
@@ -490,7 +509,6 @@ struct ActivityDetailView: View {
                                 .padding(.top, 14)
                         }
                         statsHeroSection
-                        if currentActivity.activityEventID != nil || eventAttribution != nil { sharedActivitySection }
                         if showsPrivateDetails, showsMetadataSection { metadataSection }
                         if showsPrivateDetails, currentActivity.activityType == .running,
                            let cadence = currentActivity.cadence, !(cadence.samples ?? []).isEmpty {
@@ -518,14 +536,6 @@ struct ActivityDetailView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .ignoresSafeArea(.container, edges: .bottom)
-    }
-
-    private var sharedActivitySection: some View {
-        GroupActivityAttributionView(eventID: currentActivity.activityEventID,
-                                     activityType: currentActivity.activityType.rawValue,
-                                     attribution: eventAttribution)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
     }
 
     private var sheetGrabber: some View {
@@ -731,6 +741,16 @@ struct ActivityDetailView: View {
                                           titleFont: .title3.weight(.bold), fallbackLineLimit: 2)
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 20)
+                if currentActivity.activityEventID != nil || eventAttribution != nil {
+                    GroupActivityAttributionView(
+                        eventID: currentActivity.activityEventID,
+                        activityType: currentActivity.activityType.rawValue,
+                        attribution: eventAttribution,
+                        presentation: .detailSubtitle,
+                        onOpenFailure: { groupEventOpenFailureID = UUID() }
+                    )
+                    .padding(.horizontal, 20)
+                }
                 if !showsPrivateDetails, currentActivity.indoor?.isIndoor == true {
                     SocialIndoorRunLabel(isRunning: currentActivity.activityType == .running).padding(.horizontal, 20)
                 }

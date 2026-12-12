@@ -12,9 +12,16 @@ struct GroupActivityAttribution: Codable, Sendable, Equatable {
 }
 
 struct GroupActivityAttributionView: View {
+    enum Presentation {
+        case standard
+        case detailSubtitle
+    }
+
     var eventID: String? = nil
     let activityType: String
     var attribution: GroupActivityAttribution? = nil
+    var presentation: Presentation = .standard
+    var onOpenFailure: (() -> Void)? = nil
     @Environment(\.socialDestinationAction) private var destinationAction
     @EnvironmentObject private var appNavigationStore: AppNavigationStore
     @EnvironmentObject private var authStore: AuthStore
@@ -27,6 +34,9 @@ struct GroupActivityAttributionView: View {
         let people = context.participants
         var names = people.prefix(2).map(\.person.displayName).joined(separator: ", ")
         if people.count > 2 { names += " +\(people.count - 2)" }
+        if presentation == .detailSubtitle, (activityType == "running" || activityType == "trail_running") {
+            return String(format: String(localized: "group.activity.run_with", table: "GroupActivity"), names)
+        }
         if people.contains(where: { $0.attendanceMode != "in_person" }) {
             return String(format: String(localized: "group.activity.joined_with", table: "GroupActivity"), names)
         }
@@ -42,40 +52,28 @@ struct GroupActivityAttributionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Label {
-                Text(context?.groupName.map { String(format: String(localized: "group.activity.named", table: "GroupActivity"), $0) }
-                     ?? String(localized: "group.activity.label", table: "GroupActivity"))
-            } icon: { Image(systemName: "person.2.fill") }
-            .font(.caption.weight(.semibold))
-            if let title = context?.title { Text(title).font(.caption) }
-            if let companionText { Text(companionText).font(.caption).foregroundStyle(.secondary) }
+        Group {
+            if presentation == .detailSubtitle {
+                if context?.id != nil || eventID != nil {
+                    Button(action: openEvent) {
+                        detailSubtitle.outboundTapTarget()
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    detailSubtitle
+                }
+            } else {
+                standardAttribution
+                    .accessibilityAddTraits(context?.id != nil || eventID != nil ? .isButton : [])
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: openEvent)
+            }
         }
-        .foregroundStyle(OutboundPalette.companion)
-        .accessibilityAddTraits(context?.id != nil || eventID != nil ? .isButton : [])
         .overlay(alignment: .bottom) {
             if navigationFailed {
                 Text(String(localized: "group.activity.open_error", table: "GroupActivity"))
                     .font(.caption).padding(10)
                     .background(.regularMaterial, in: Capsule())
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard let id = context?.id ?? eventID else { return }
-            Task {
-                do {
-                    let detail = try await APIClient.shared.fetchActivityEvent(id: id)
-                    let event = detail.activityEvent
-                    if let destinationAction { destinationAction(.plannedActivity(event, entrySource: "activity_detail")) }
-                    else { appNavigationStore.openSharedDestination(.plannedActivity(event, entrySource: "activity_detail")) }
-                } catch {
-                    if Task.isCancelled { return }
-                    ActivityDiagnosticLog.error(.persistence, "Group activity navigation failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-                    navigationFailed = true
-                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
-                    navigationFailed = false
-                }
             }
         }
         .task(id: eventID) {
@@ -89,6 +87,50 @@ struct GroupActivityAttributionView: View {
             } catch {
                 if Task.isCancelled { return }
                 ActivityDiagnosticLog.error(.persistence, "Group activity attribution fetch failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            }
+        }
+    }
+
+    private var detailSubtitle: some View {
+        Label(companionText ?? String(localized: "group.activity.label", table: "GroupActivity"),
+              systemImage: "person.2.fill")
+            .outboundTextStyle(.supporting)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var standardAttribution: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label {
+                Text(context?.groupName.map { String(format: String(localized: "group.activity.named", table: "GroupActivity"), $0) }
+                     ?? String(localized: "group.activity.label", table: "GroupActivity"))
+            } icon: { Image(systemName: "person.2.fill") }
+            .font(.caption.weight(.semibold))
+            if let title = context?.title { Text(title).font(.caption) }
+            if let companionText { Text(companionText).font(.caption).foregroundStyle(.secondary) }
+        }
+        .foregroundStyle(OutboundPalette.companion)
+    }
+
+    private func openEvent() {
+        guard let id = context?.id ?? eventID else { return }
+        Task {
+            do {
+                let detail = try await APIClient.shared.fetchActivityEvent(id: id)
+                let event = detail.activityEvent
+                if let destinationAction { destinationAction(.plannedActivity(event, entrySource: "activity_detail")) }
+                else { appNavigationStore.openSharedDestination(.plannedActivity(event, entrySource: "activity_detail")) }
+            } catch {
+                if Task.isCancelled { return }
+                ActivityDiagnosticLog.error(.persistence, "Group activity navigation failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                if let onOpenFailure {
+                    onOpenFailure()
+                    return
+                }
+                navigationFailed = true
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                navigationFailed = false
             }
         }
     }
