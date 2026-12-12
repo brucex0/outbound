@@ -37,9 +37,9 @@ internal fun todayGoalDistance(meters: Double, units: MeasurementUnitSystem): St
 @Composable
 internal fun ManualGoalCard(goal: TodayGoalChoice, racePlan: TodayRacePlan?, unitSystem: MeasurementUnitSystem,
     curatedWorkout: StandaloneWorkout?, distanceMeters: Double, durationSeconds: Long, calories: Int,
-    caloriePlan: PlannedCalorieEstimate?, autoStopAtGoal: Boolean, modifier: Modifier, onEdit: () -> Unit,
+    caloriePlan: PlannedCalorieEstimate?, autoStopAtGoal: Boolean, modifier: Modifier, plannedSelected: Boolean = false, plannedTitle: String? = null, plannedPauseAtGoalAvailable: Boolean = false, onEdit: () -> Unit,
 ) {
-    val value = when (goal) {
+    val value = if (plannedSelected) plannedTitle ?: stringResource(R.string.today_planned) else when (goal) {
         TodayGoalChoice.DISTANCE -> todayGoalDistance(distanceMeters, unitSystem)
         TodayGoalChoice.TIME -> stringResource(R.string.today_time_format, durationSeconds / 60)
         TodayGoalChoice.CALORIES -> stringResource(R.string.today_calories_format, calories)
@@ -47,12 +47,12 @@ internal fun ManualGoalCard(goal: TodayGoalChoice, racePlan: TodayRacePlan?, uni
         TodayGoalChoice.RACE -> todayGoalDistance(racePlan?.distanceMeters ?: distanceMeters, unitSystem)
         TodayGoalChoice.FREE -> stringResource(R.string.today_set_goal)
     }
-    val title = if (goal == TodayGoalChoice.FREE) value else stringResource(when (goal) {
+    val title = if (goal == TodayGoalChoice.FREE && !plannedSelected) value else stringResource(if (plannedSelected) R.string.today_goal_summary else when (goal) {
         TodayGoalChoice.CURATED -> R.string.today_workout_summary
         TodayGoalChoice.RACE -> R.string.today_race_summary
         else -> R.string.today_goal_summary
     }, value)
-    val summary = when (goal) {
+    val summary = if (plannedSelected) "" else when (goal) {
         TodayGoalChoice.CURATED -> curatedWorkout?.detail.orEmpty()
         TodayGoalChoice.RACE -> if (racePlan?.pacingStrategy == "effort_based") stringResource(R.string.race_planner_effort)
             else listOfNotNull(racePlan?.goalTimeSeconds?.let(::raceDuration), stringResource(
@@ -61,17 +61,19 @@ internal fun ManualGoalCard(goal: TodayGoalChoice, racePlan: TodayRacePlan?, uni
             todayGoalDistance(it.distanceMeters, unitSystem), (it.durationSeconds / 60.0).roundToInt().coerceAtLeast(1)) }.orEmpty()
         else -> ""
     }
-    Surface(onClick = onEdit, modifier = modifier, shape = if (goal == TodayGoalChoice.FREE) CircleShape else RoundedCornerShape(20.dp),
+    Surface(onClick = onEdit, modifier = modifier, shape = if (goal == TodayGoalChoice.FREE && !plannedSelected) CircleShape else RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = .96f)) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (goal == TodayGoalChoice.FREE) Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+            if (goal == TodayGoalChoice.FREE && !plannedSelected) Icon(Icons.Default.Add, null, Modifier.size(18.dp))
             Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (summary.isNotEmpty()) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (autoStopAtGoal && (goal in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES) ||
-                goal == TodayGoalChoice.CURATED && curatedWorkout?.hasPauseAtGoalEndpoint() == true)) {
+            val pauseAtGoalAvailable = if (plannedSelected) plannedPauseAtGoalAvailable else
+                goal in setOf(TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES) ||
+                    goal == TodayGoalChoice.CURATED && curatedWorkout?.hasPauseAtGoalEndpoint() == true
+            if (autoStopAtGoal && pauseAtGoalAvailable) {
                 val onLabel = stringResource(R.string.today_control_on)
                 Icon(Icons.Default.PauseCircle, stringResource(R.string.today_stop_at_goal), Modifier.size(24.dp).semantics {
                     stateDescription = onLabel
@@ -83,14 +85,20 @@ internal fun ManualGoalCard(goal: TodayGoalChoice, racePlan: TodayRacePlan?, uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GoalModeSheet(activity: TodayActivityChoice, goal: TodayGoalChoice, onDismiss: () -> Unit, onSelect: (TodayGoalChoice) -> Unit) {
+internal fun GoalModeSheet(activity: TodayActivityChoice, goal: TodayGoalChoice, onDismiss: () -> Unit,
+    plannedSelected: Boolean = false, hasUsablePlannedRun: Boolean = false, onSelectPlanned: () -> Unit = {}, onSelect: (TodayGoalChoice) -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            listOf(TodayGoalChoice.FREE, TodayGoalChoice.DISTANCE, TodayGoalChoice.TIME, TodayGoalChoice.CALORIES, TodayGoalChoice.CURATED, TodayGoalChoice.RACE)
-                .filter { it != TodayGoalChoice.RACE || activity == TodayActivityChoice.RUN }
-                .filter { it != TodayGoalChoice.CALORIES || activity in setOf(TodayActivityChoice.RUN, TodayActivityChoice.WALK) }
-                .forEach { choice ->
-                    TextButton(onClick = { onSelect(choice) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = choice == goal }) {
+            if (hasUsablePlannedRun && activity == TodayActivityChoice.RUN) {
+                TextButton(onClick = onSelectPlanned, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = plannedSelected }) {
+                    Icon(Icons.Default.CalendarMonth, null, Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.today_planned), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                    if (plannedSelected) Icon(Icons.Default.Check, null)
+                }
+            }
+            todayManualGoalChoices(activity, plannedSelected).forEach { choice ->
+                    TextButton(onClick = { onSelect(choice) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = !plannedSelected && choice == goal }) {
                         Icon(when(choice) {
                             TodayGoalChoice.FREE -> Icons.Default.AllInclusive
                             TodayGoalChoice.DISTANCE -> Icons.Default.Straighten
@@ -108,7 +116,7 @@ internal fun GoalModeSheet(activity: TodayActivityChoice, goal: TodayGoalChoice,
                             TodayGoalChoice.CURATED -> R.string.today_curated
                             TodayGoalChoice.RACE -> R.string.race_planner_race_day
                         }), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-                        if (choice == goal) Icon(Icons.Default.Check, null)
+                        if (!plannedSelected && choice == goal) Icon(Icons.Default.Check, null)
                     }
                 }
         }

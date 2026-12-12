@@ -755,9 +755,9 @@ class TodayViewModel @Inject constructor(
         ),
     )
 
-    fun trackGoalEditorOpened(activity: TodayActivityChoice, goal: TodayGoalChoice) = analytics.record(
+    fun trackGoalEditorOpened(activity: TodayActivityChoice, goal: TodayGoalChoice, plannedSelected: Boolean) = analytics.record(
         AnalyticsEvent("goal_editor_opened", mapOf(AnalyticsProperty.ActivityType to activity.name.lowercase(),
-            AnalyticsProperty.GoalType to goal.name.lowercase(), AnalyticsProperty.EntrySource to "compact_goal_card")),
+            AnalyticsProperty.GoalType to if (plannedSelected) "planned" else goal.name.lowercase(), AnalyticsProperty.EntrySource to "compact_goal_card")),
     )
 
     fun trackManualWorkoutStarted(activity: TodayActivityChoice, goal: TodayGoalChoice) = analytics.record(

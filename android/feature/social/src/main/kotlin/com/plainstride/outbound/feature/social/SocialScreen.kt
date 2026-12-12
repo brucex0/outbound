@@ -2395,7 +2395,13 @@ fun TodayGroupActivityCard(
                     }
                 }
             }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (event.kind == "adhoc" && event.capabilities.canInvite) {
+                TextButton(onClick = onOpen, colors = ButtonDefaults.textButtonColors(contentColor = foreground)) {
+                    Icon(Icons.Outlined.PersonAdd, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.social_invite))
+                }
+            } else if (event.kind != "adhoc") FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (explicitParticipationAction) {
                     TextButton(onClick = { onJoinChanged(!joined) },
                         colors = ButtonDefaults.textButtonColors(contentColor = foreground)) {

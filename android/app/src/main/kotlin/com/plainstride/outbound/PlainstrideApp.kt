@@ -196,6 +196,7 @@ import com.plainstride.outbound.feature.social.SocialPerson
 import com.plainstride.outbound.feature.social.R as SocialR
 import com.plainstride.outbound.feature.today.WorkoutLaunchIntent
 import com.plainstride.outbound.feature.today.TodayManualLaunch
+import com.plainstride.outbound.feature.social.isEligibleForTodayRecording
 import com.plainstride.outbound.feature.today.TodayActivityChoice
 import com.plainstride.outbound.feature.today.TodayGoalChoice
 import com.plainstride.outbound.feature.today.TodayShoeOption
@@ -567,11 +568,9 @@ private fun SignedInApp(
     LaunchedEffect(accountId, groupLocale) { accountId?.let { sharedSocialViewModel.start(it, groupLocale, trackOpen = false) } }
     val groupRecordingPreferences = remember(accountId) { context.getSharedPreferences("group_recording_${accountId}", android.content.Context.MODE_PRIVATE) }
     var selectedRecordingEventId by remember(accountId) { mutableStateOf(groupRecordingPreferences.getString("selected_event", null)) }
-    val scheduledTodayGroupEvent = groupSocialState.home.upcomingRuns.firstOrNull { event ->
-        event.kind != "adhoc" && event.closedAt == null && event.currentUserOutcome == null && !groupRecordingPreferences.getStringSet("completed_events", emptySet()).orEmpty().contains(event.id) &&
-        (event.joined || event.canParticipate == true) && event.status in setOf("scheduled", "active") &&
-            (event.status == "active" || runCatching { java.time.Instant.parse(event.startsAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now() }.onFailure { android.util.Log.w("PlainstrideGroups", "today_event_start_parse type=${it.javaClass.simpleName}") }.getOrDefault(false))
-    }
+    val completedGroupEventIds = groupRecordingPreferences.getStringSet("completed_events", emptySet()).orEmpty()
+    val eligibleTodayGroupEvents = groupSocialState.home.upcomingRuns.filter { it.isEligibleForTodayRecording(completedGroupEventIds) }
+    val scheduledTodayGroupEvent = eligibleTodayGroupEvents.firstOrNull { it.kind != "adhoc" }
 
     val trustedContacts by cheerPickerViewModel.trustedContacts.collectAsStateWithLifecycle()
     val sharesWithTrustedContactsByDefault by cheerPickerViewModel.sharesWithTrustedContactsByDefault.collectAsStateWithLifecycle()
@@ -654,9 +653,8 @@ private fun SignedInApp(
             integrationViewModel.trackPushPermissionPromptExposed("social")
         }
     }
-    val selectedTodayRecordingEvent = sharedEventRoom?.takeIf {
-        it.kind == "adhoc" && it.isRoomOpen && it.currentUserOutcome == null && it.id == selectedRecordingEventId
-    } ?: todayGroupEvent?.takeIf { it.id == selectedRecordingEventId }
+    val selectedTodayRecordingEvent = (eligibleTodayGroupEvents + listOfNotNull(sharedEventRoom))
+        .firstOrNull { it.id == selectedRecordingEventId && it.isEligibleForTodayRecording(completedGroupEventIds) }
     val latestTodayRecordingEvent by rememberUpdatedState(selectedTodayRecordingEvent)
     val scheduledRouteEvent = selectedTodayRecordingEvent?.takeIf {
         it.kind == "scheduled" && (it.activityType == null || it.activityType == "running")
@@ -1074,10 +1072,16 @@ private fun SignedInApp(
                                     onMinimizedChanged = sharedSocialViewModel::trackGroupCardMinimized,
                                     joined = selectedRecordingEventId == event.id,
                                     onJoinChanged = { joined ->
-                                        selectedRecordingEventId = event.id.takeIf { joined }
-                                        groupRecordingPreferences.edit().putString("selected_event", selectedRecordingEventId).putBoolean("join_choice_${event.id}", joined).apply()
-                                        integrationViewModel.trackGroupRecordingSelection(joined)
-                                        if (!joined && recordingSafetyViewModel.coordinator.isSharingEvent(event.id)) toggleActivityLiveMap(event.id)
+                                        if (!hasActiveSession) {
+                                            selectedRecordingEventId = event.id.takeIf { joined }
+                                            groupRecordingPreferences.edit().putString("selected_event", selectedRecordingEventId).putBoolean("join_choice_${event.id}", joined).apply()
+                                            integrationViewModel.trackGroupRecordingSelection(joined)
+                                            if (!joined) {
+                                                // An explicit opt-out consumes the default before any request or later rejoin.
+                                                groupRecordingPreferences.edit().putBoolean("share_default_applied_${event.id}", true).apply()
+                                                if (recordingSafetyViewModel.coordinator.isSharingEvent(event.id)) toggleActivityLiveMap(event.id)
+                                            }
+                                        }
                                     }) }
                             },
                             completedToday = integration.completedToday,
@@ -1882,7 +1886,7 @@ private fun SignedInApp(
                 RunTogetherDirectInviteRoute(
                     accountId = accountId,
                     onBack = { navController.popAppDetail(entry) },
-                    preferredEventId = todayGroupEvent?.takeIf { it.kind != "adhoc" && it.id == selectedRecordingEventId }?.id,
+                    preferredEventId = selectedTodayRecordingEvent?.takeIf { it.kind != "adhoc" }?.id,
                     onPlanLater = { planningGroupRun = true },
                     onOpenParticipants = { id -> navController.navigate(AppDetailRoutes.event(id, "run_together_setup")) },
                     coachContent={event -> com.plainstride.outbound.feature.safety.GroupCoachEntryAction(event,accountId,{id -> navController.navigate(groupCoachRoute(id))})},
@@ -2235,7 +2239,7 @@ private fun RecordingLaunchConfiguration.withTodayRoute(
 }
 
 private fun TodayManualLaunch.toRecordingLaunch(defaultGearId: String?, athleteReferencePace: Double?): RecordingLaunchConfiguration {
-    val workout = curatedWorkout.takeUnless { goal == TodayGoalChoice.RACE }
+    val workout = curatedWorkout.takeIf { goal == TodayGoalChoice.CURATED }
     val recordingGoal = when (goal) {
         TodayGoalChoice.RACE -> RecordingGoal(RecordingGoalType.DISTANCE, targetDistanceMeters = requireNotNull(racePlan).distanceMeters)
         TodayGoalChoice.DISTANCE -> RecordingGoal(RecordingGoalType.DISTANCE, targetDistanceMeters = distanceMeters)
