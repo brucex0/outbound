@@ -1840,7 +1840,7 @@ class NavigationInteractionTest {
         ui.onNodeWithContentDescription("Social").performClick()
         click("Feed")
         shown("Indoor workout")
-        ui.onAllNodesWithText("Indoor workout").onLast().performScrollTo().assertIsDisplayed()
+        ui.onAllNodesWithText("Indoor workout").onLast().assertIsDisplayed()
         ui.onAllNodesWithText("No route data").assertCountEquals(0)
         publicScreenshot("historical-indoor-feed")
         scenario!!.close()
