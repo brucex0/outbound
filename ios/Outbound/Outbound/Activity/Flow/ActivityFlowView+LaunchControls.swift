@@ -156,8 +156,11 @@ extension ActivityFlowView {
     private func todayRouteControlContent(iconDiameter: CGFloat) -> some View {
         let title = String(localized: "record.setup.route", defaultValue: "Route")
         let route = model.setup.plannedIntent?.preparedRoute
-        let value = model.owner.isLoadingGroupRoute
+        let loading = model.owner.eventRouteIsGroupLinked
             ? String(localized: "today.group.route.loading", defaultValue: "Loading group route", table: "TodayGroupRoute")
+            : String(localized: "today.activity.route.loading", defaultValue: "Loading activity route", table: "TodayGroupRoute")
+        let value = model.owner.isLoadingGroupRoute
+            ? loading
             : route.map { model.owner.routeDisplayName($0) } ?? String(localized: "common.none", defaultValue: "None")
         if model.owner.offersGroupRoute || model.owner.groupRouteSelection.failed {
             ActivityLaunchRouteMenu(title: title, value: value, items: todayRouteMenuItems,
@@ -194,10 +197,19 @@ extension ActivityFlowView {
     var todayRouteMenuItems: [StableLaunchMenuItem] {
         var items: [StableLaunchMenuItem] = []
         if model.owner.offersGroupRoute {
-            items.append(.init(id: "group", title: String(localized: "today.group.route.use", defaultValue: "Use group route", table: "TodayGroupRoute"), symbol: "person.2", subtitle: model.owner.groupRouteSelection.groupRoute?.name))
+            let title = model.owner.eventRouteIsGroupLinked
+                ? String(localized: "today.group.route.use", defaultValue: "Use group route", table: "TodayGroupRoute")
+                : String(localized: "today.activity.route.use", defaultValue: "Use activity route", table: "TodayGroupRoute")
+            items.append(.init(id: "group", title: title, symbol: model.owner.eventRouteIsGroupLinked ? "person.2" : "map", subtitle: model.owner.groupRouteSelection.groupRoute?.name))
         }
         if model.owner.groupRouteSelection.failed {
-            items.append(.init(id: "retry", title: String(localized: "today.group.route.retry", defaultValue: "Retry group route", table: "TodayGroupRoute"), symbol: "arrow.clockwise", subtitle: String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute")))
+            let title = model.owner.eventRouteIsGroupLinked
+                ? String(localized: "today.group.route.retry", defaultValue: "Retry group route", table: "TodayGroupRoute")
+                : String(localized: "today.activity.route.retry", defaultValue: "Retry activity route", table: "TodayGroupRoute")
+            let subtitle = model.owner.eventRouteIsGroupLinked
+                ? String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute")
+                : String(localized: "today.activity.route.failed", defaultValue: "Activity route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute")
+            items.append(.init(id: "retry", title: title, symbol: "arrow.clockwise", subtitle: subtitle))
         }
         items.append(.init(id: "choose", title: String(localized: "record.route.choose", defaultValue: "Choose route"), symbol: "map"))
         return items

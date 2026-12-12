@@ -685,3 +685,7 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 - iOS coach overview sheet changes reuse `feature_exposed` with only `feature=group_coach_overview`, `result=expanded|collapsed|minimized`, and `source_type=coach`. No event, participant, location, voice-content or recording identifiers are included.
 
 Android Today sport selector discovery uses `feature_exposed(feature=today_sport_selector_tip)` once on actual callout mounting in each of three qualifying process launches. Dismissal reuses `activity_configuration_changed(change_type=coordinated_tooltip, source_type=today_sport_selector, selection_type=opened|dismissed)`. No copy, sport, goal, account identifier or user content is collected.
+
+### Scheduled activity route authoring
+
+- Route changes saved through the shared Plan Activity composer reuse `route_selected` / `route_removed`, with `source_type=scheduled_group_run` for Group-linked events and `source_type=scheduled_activity` for standalone events. Cancel and failed saves emit no route change. No event/Group identifiers, names, geometry, meetup coordinates or user-entered content enter analytics.

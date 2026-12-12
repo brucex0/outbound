@@ -175,10 +175,32 @@ final class GroupImprovementsUITests: XCTestCase {
 
     @MainActor
     func testScheduledGroupRouteDraftCancelDirectionAndRemoval() throws {
-        let fixture = try GroupImprovementsFixture(attachedRoute: true)
+        try verifyScheduledRouteDraft(standalone: false)
+    }
+
+    @MainActor
+    func testStandalonePlannedRouteDraftCancelDirectionAndRemoval() throws {
+        try verifyScheduledRouteDraft(standalone: true)
+    }
+
+    @MainActor
+    private func verifyScheduledRouteDraft(standalone: Bool) throws {
+        let fixture = try GroupImprovementsFixture(attachedRoute: true, standaloneActivity: standalone)
         defer { fixture.stop() }
         let app = try launch(fixture)
-        openGroup(app)
+        if standalone {
+            app.buttons["Feed"].tap()
+            app.buttons["Create or add"].tap()
+            app.buttons["Plan an activity"].tap()
+            let choose = app.buttons["group.activity.route.choose"]
+            reveal(choose, in: app, maxSwipes: 12)
+            XCTAssertTrue(choose.exists, "Standalone planning reuses the route-enabled form")
+            attach(app, name: "Standalone Plan activity route controls")
+            app.buttons["Close"].tap()
+            XCTAssertTrue(fixture.bodies("POST /social/activity-events").isEmpty, "Cancel must not persist the draft")
+        } else {
+            openGroup(app)
+        }
         let event = app.staticTexts["Fixture routed run"].firstMatch
         reveal(event, in: app)
         event.tap()

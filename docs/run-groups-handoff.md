@@ -44,3 +44,10 @@ The implementation keeps private and community projections separate. Community q
 - `docs/notifications.md` — durable notification and routing contract.
 - `docs/product-analytics.md` — typed provider-neutral analytics rules.
 - `docs/backend-deploy.md` — deployed schema job for the destructive cutover.
+
+## Shared Plan Activity route support — task brief
+
+- Outcome: reuse the existing Plan Activity form and event-owned route picker for scheduled runs with or without a linked Group. Group linkage remains optional context; keep Group authorization, recurrence capability, and standalone invitations unchanged.
+- Owners: shared iOS/Android composers and existing Social event API; canonical route snapshot persists atomically with event Save. Picker cancel and composer dismissal retain prior persisted state and Today preferences.
+- UX reference: existing Group Plan an activity form → Choose route → preview/reverse/remove → Save; standalone uses the same fields/copy and route controls, with its existing invitation step.
+- Verification: focused route eligibility/serialization/privacy regressions, backend compile, affected mobile compile, isolated named composer route UI checks when available. Independent deep UX review and connected-phone installation coordinated by the root agent.

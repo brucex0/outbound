@@ -4,6 +4,7 @@ import Foundation
 /// remain owned by ActivityLaunchPreferenceStore and are never written here.
 struct TodayGroupRouteSelection {
     private(set) var eventID: String?
+    private(set) var isGroupLinked = false
     private(set) var previousRoute: PreparedRoute?
     private(set) var previousRouteName: String?
     private(set) var groupRoute: PreparedRoute?
@@ -14,8 +15,9 @@ struct TodayGroupRouteSelection {
 
     var awaitsAutomaticSelection: Bool { isLoading && mayAutoSelect }
 
-    mutating func begin(eventID: String, currentRoute: PreparedRoute?, routeName: String? = nil) -> UUID {
+    mutating func begin(eventID: String, currentRoute: PreparedRoute?, routeName: String? = nil, isGroupLinked: Bool = false) -> UUID {
         self.eventID = eventID
+        self.isGroupLinked = isGroupLinked
         previousRoute = currentRoute
         previousRouteName = routeName
         groupRoute = nil

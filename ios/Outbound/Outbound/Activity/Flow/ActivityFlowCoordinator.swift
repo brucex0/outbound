@@ -291,9 +291,15 @@ final class ActivityFlowStore: ObservableObject {
 
     var hasEventRouteScope: Bool { groupRouteSelection.eventID != nil }
     var isLoadingGroupRoute: Bool { groupRouteSelection.isLoading }
+    var eventRouteIsGroupLinked: Bool { groupRouteSelection.isGroupLinked }
+    private var eventRouteAnalyticsType: String { eventRouteIsGroupLinked ? "today_group_route" : "today_activity_route" }
+
+    private func supportsScheduledRoute(_ event: ActivityEventDTO) -> Bool {
+        event.kind != "adhoc" && (event.activityType == nil || event.activityType == "running")
+    }
     var blocksTodayStartForGroupRoute: Bool {
         guard let coordinator, let selected = selectedEventForStart(in: coordinator.dependencies.socialStore.state.upcomingRuns),
-              coordinator.dependencies.socialStore.state.upcomingRuns.contains(where: { $0.id == selected.id && $0.kind != "adhoc" && $0.group != nil && ($0.activityType == nil || $0.activityType == "running") }) else { return false }
+              coordinator.dependencies.socialStore.state.upcomingRuns.contains(where: { $0.id == selected.id && supportsScheduledRoute($0) }) else { return false }
         if groupRouteSelection.eventID == selected.id { return groupRouteSelection.awaitsAutomaticSelection }
         return route == nil && currentIntent?.routeName == nil
     }
@@ -302,15 +308,19 @@ final class ActivityFlowStore: ObservableObject {
         guard let group = groupRouteSelection.groupRoute,
               TodayGroupRouteSelection.sameSelection(group, route) else { return route.name }
         return String.localizedStringWithFormat(
-            String(localized: "today.group.route.selected", defaultValue: "Group route: %@", table: "TodayGroupRoute"), route.name)
+            eventRouteIsGroupLinked
+                ? String(localized: "today.group.route.selected", defaultValue: "Group route: %@", table: "TodayGroupRoute")
+                : String(localized: "today.activity.route.selected", defaultValue: "Activity route: %@", table: "TodayGroupRoute"),
+            route.name)
     }
 
     func ensureGroupRoute(for event: ActivityEventDTO) {
-        guard !hasUnfinishedSession, selectedEvent?.id == event.id, event.kind != "adhoc",
-              event.group != nil, event.activityType == nil || event.activityType == "running",
+        guard !hasUnfinishedSession, selectedEvent?.id == event.id, supportsScheduledRoute(event),
               coordinator != nil, groupRouteSelection.eventID != event.id else { return }
         if groupRouteSelection.eventID != nil { restoreSoloRoute() }
-        let request = groupRouteSelection.begin(eventID: event.id, currentRoute: route, routeName: currentIntent?.routeName)
+        let request = groupRouteSelection.begin(
+            eventID: event.id, currentRoute: route, routeName: currentIntent?.routeName, isGroupLinked: event.group != nil
+        )
         fetchGroupRoute(eventID: event.id, request: request)
     }
     func retryGroupRoute() {
@@ -336,7 +346,7 @@ final class ActivityFlowStore: ObservableObject {
             let selected = groupRouteSelection.receive(detail.route, request: request, currentRoute: route)
             let appliesAutomatically = selected != nil && !hasUnfinishedSession
             if let selected, appliesAutomatically { coordinator.applyRoute(selected.preservingWorkoutContext(), persistsSelection: false, userInitiated: false) }
-            if groupRouteSelection.groupRoute != nil { coordinator.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("today_group_route"), .selectionType: .string(appliesAutomatically ? "automatic" : "available")])) }
+            if groupRouteSelection.groupRoute != nil { coordinator.track(.init(.activityConfigurationChanged, properties: [.changeType: .string(eventRouteAnalyticsType), .selectionType: .string(appliesAutomatically ? "automatic" : "available")])) }
         }
         groupRouteDeadlineTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -352,7 +362,7 @@ final class ActivityFlowStore: ObservableObject {
         guard !hasUnfinishedSession, selectedEvent?.id == groupRouteSelection.eventID,
               let route = groupRouteSelection.groupRoute else { return }
         coordinator?.applyRoute(route.preservingWorkoutContext(), persistsSelection: false)
-        coordinator?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("today_group_route"), .selectionType: .string("explicit")]))
+        coordinator?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string(eventRouteAnalyticsType), .selectionType: .string("explicit")]))
         objectWillChange.send()
     }
     func reconcileGroupRouteEligibility() {
@@ -379,6 +389,7 @@ final class ActivityFlowStore: ObservableObject {
         groupRouteDeadlineTask?.cancel(); groupRouteDeadlineTask = nil
         let previous = groupRouteSelection.previousRoute
         let previousName = groupRouteSelection.previousRouteName
+        let analyticsType = eventRouteAnalyticsType
         groupRouteSelection.reset()
         let unchanged = previous == route && previousName == currentIntent?.routeName
         guard !unchanged else { return }
@@ -387,7 +398,7 @@ final class ActivityFlowStore: ObservableObject {
         if previous == nil, let previousName, let intent = coordinator?.setup.plannedIntent {
             coordinator?.setup.plannedIntent = intent.replacingRouteSelection(route: nil, name: previousName)
         }
-        coordinator?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("today_group_route"), .selectionType: .string("restored")]))
+        coordinator?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string(analyticsType), .selectionType: .string("restored")]))
     }
 
     func resolve(initialIntent: SessionIntent?, dependencies: ActivityFlowDependencies, preferences: ActivityFlowPreferences, host: ActivityFlowHost, reduceMotion: Bool, analyticsManager: AnalyticsManager?) -> ActivityFlowCoordinator {

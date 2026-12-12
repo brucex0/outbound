@@ -265,7 +265,7 @@ struct CreateActivityEventView: View {
                 Text(String(localized: "social.event.meet_at", defaultValue: "Meet at"))
             }
 
-            if isScheduledGroupRun {
+            if isScheduledRun {
                 Section {
                     if let selectedRoute {
                         RoutePreviewMap(points: selectedRoute.directedPoints, showsEndpoints: true)
@@ -490,7 +490,7 @@ struct CreateActivityEventView: View {
             participationMode: joinVirtually ? "hybrid" : "in_person",
             recurrence: recurrenceRequest,
             idempotencyKey: creationKey,
-            route: isScheduledGroupRun ? selectedRoute.map { .attach($0) } : nil
+            route: isScheduledRun ? selectedRoute.map { .attach($0) } : nil
         ))
         if created == nil { submissionFeedback = String(localized: "Activity could not be saved. Try again.", table: "GroupRecurrence") }
         if created != nil { await trackRouteSave() }
@@ -501,19 +501,19 @@ struct CreateActivityEventView: View {
         }
     }
 
-    private var isScheduledGroupRun: Bool {
-        (sourceGroupID != nil || editingActivity?.group != nil) && activityType == ActivityType.running.rawValue
+    private var isScheduledRun: Bool {
+        activityType == ActivityType.running.rawValue && (editingActivity?.kind ?? "scheduled") == "scheduled"
     }
 
     private var routeMutation: ActivityEventRouteMutation? {
         // Editing unrelated fields must not replace or clear another client's route.
-        guard isScheduledGroupRun else { return editingActivity?.route != nil ? .remove : nil }
+        guard isScheduledRun else { return editingActivity?.route != nil ? .remove : nil }
         guard routeChanged else { return nil }
         return selectedRoute.map { .attach($0) } ?? .remove
     }
 
     private func openRoutePicker() {
-        guard isScheduledGroupRun else { return }
+        guard isScheduledRun else { return }
         focusedInput = nil; isLocationFieldFocused = false
         let start = selectedLocationCoordinate.map {
             LoopPlanningPlace(id: UUID(), name: locationName.locationNameForSubmission ?? String(localized: "social.event.meet_at", defaultValue: "Meet at"), coordinate: .init(latitude: $0.latitude, longitude: $0.longitude))
@@ -527,9 +527,12 @@ struct CreateActivityEventView: View {
     }
 
     private func trackRouteSave() async {
-        guard routeChanged || (editingActivity == nil && selectedRoute != nil) else { return }
-        await analyticsManager?.track(.init(selectedRoute == nil ? .routeRemoved : .routeSelected, properties: [
-            .sourceType: .string("scheduled_group_run"), .selectionType: .string(selectedRoute?.direction.rawValue ?? "removed")
+        // A discarded route draft on a non-run never became an attachment.
+        guard isScheduledRun || editingActivity?.route != nil else { return }
+        guard routeChanged || (editingActivity == nil && selectedRoute != nil) || (editingActivity?.route != nil && !isScheduledRun) else { return }
+        let savedRoute = isScheduledRun ? selectedRoute : nil
+        await analyticsManager?.track(.init(savedRoute == nil ? .routeRemoved : .routeSelected, properties: [
+            .sourceType: .string(sourceGroupID != nil || editingActivity?.group != nil ? "scheduled_group_run" : "scheduled_activity"), .selectionType: .string(savedRoute?.direction.rawValue ?? "removed")
         ]))
     }
 
@@ -544,9 +547,7 @@ struct CreateActivityEventView: View {
     }
 
     private var planningTitle: String {
-        sourceGroupID == nil
-            ? String(localized: "social.create.plan", defaultValue: "Plan an activity")
-            : String(localized: "group.event.plan", defaultValue: "Plan an activity")
+        String(localized: "group.event.plan", defaultValue: "Plan an activity")
     }
 
     private func activityTypeTitle(_ rawValue: String) -> String {
@@ -562,27 +563,19 @@ struct CreateActivityEventView: View {
     }
 
     private var eventNameLabel: String {
-        sourceGroupID == nil
-            ? String(localized: "social.event.run_name", defaultValue: "Run name")
-            : String(localized: "group.event.name", defaultValue: "Activity name")
+        String(localized: "group.event.name", defaultValue: "Activity name")
     }
 
     private var eventTitlePlaceholder: String {
-        sourceGroupID == nil
-            ? String(localized: "social.event.title.placeholder", defaultValue: "Saturday easy run")
-            : String(localized: "group.event.title.placeholder", defaultValue: "Saturday morning workout")
+        String(localized: "group.event.title.placeholder", defaultValue: "Saturday morning workout")
     }
 
     private var noteLabel: String {
-        sourceGroupID == nil
-            ? String(localized: "social.event.pace_note", defaultValue: "Pace / note")
-            : String(localized: "group.event.note", defaultValue: "Plan / note")
+        String(localized: "group.event.note", defaultValue: "Plan / note")
     }
 
     private var notePlaceholder: String {
-        sourceGroupID == nil
-            ? String(localized: "social.event.note.placeholder", defaultValue: "Easy, conversational pace")
-            : String(localized: "group.event.note.placeholder", defaultValue: "Walk, ride, gym session—anything that feels good")
+        String(localized: "group.event.note.placeholder", defaultValue: "Walk, ride, gym session—anything that feels good")
     }
 
     private var inviteFriendsLabel: String {

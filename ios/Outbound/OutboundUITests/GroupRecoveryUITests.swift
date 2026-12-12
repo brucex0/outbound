@@ -407,6 +407,26 @@ final class GroupRecoveryUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodayUnlinkedActivityUsesAttachedRoute() throws {
+        let fixture = try GroupRecoveryFixture(includesRoute: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundTodayGroupJoinUITest", "-OutboundTodayGroupRouteUITest",
+            "-OutboundTodayUnlinkedCardUITest",
+        ] + routeDismissedTips)
+        dismissFixturePermissionAlerts(app)
+        let summary = app.buttons["activity.route.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(summary.label.contains("Activity route: Group fixture route"))
+        captureGroupRoute(app, "Today automatically selected unlinked activity route")
+        let join = app.buttons["today.group.join"]
+        XCTAssertTrue(join.exists)
+        tapStableElement(join, in: app)
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testTodayGroupRouteExplicitChoiceRestoreAndRetry() throws {
         continueAfterFailure = false
         let fixture = try GroupRecoveryFixture(includesRoute: true)
