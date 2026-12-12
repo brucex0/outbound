@@ -1585,6 +1585,86 @@ class NavigationInteractionTest {
         Assert.assertFalse(requests.contains("/v1/live/group-runs/activity-events/fixture-direct-run"))
     }
 
+    @Test fun todayPlannedGroupKeepsWorkoutThroughControlsAndSavesBothReferences() {
+        val now = Instant.now()
+        val day = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+        val reference = com.plainstride.outbound.core.model.PerformedWorkoutReference(
+            "fixture-v1", "fixture-issuance", "1", "fixture-workout", "fixture-version", true)
+        val workout = com.plainstride.outbound.core.model.PlannedWorkout(
+            "fixture-workout", day, com.plainstride.outbound.core.model.Modality.run,
+            com.plainstride.outbound.core.model.TrainingStimulus.easyAerobic, "Fixture easy run", 1800, isKeyWorkout = false, status = "planned")
+        val planning = com.plainstride.outbound.core.model.PlanningState(revision = 1,
+            plan = com.plainstride.outbound.core.model.TrainingPlan("fixture-plan", "base", "template"),
+            workouts = listOf(workout), planningStatus = com.plainstride.outbound.core.model.PlanningStatus.stable)
+        val suggestion = com.plainstride.outbound.core.model.ActivitySuggestion(
+            "fixture-exact", "Fixture easy run", com.plainstride.outbound.core.model.Modality.run,
+            com.plainstride.outbound.core.model.TrainingStimulus.easyAerobic, 30, effortLabel = "Easy", intensityModel = "easy",
+            why = "Fixture", steps = listOf("Run easy"), startLabel = "Start", optional = false,
+            plannedWorkoutId = workout.id, performedWorkoutReference = reference)
+        val envelope = com.plainstride.outbound.core.model.ActivitySuggestionEnvelope(
+            "ready", "plan", "planned", suggestion, guideLine = "Easy", planningStatus = com.plainstride.outbound.core.model.PlanningStatus.stable,
+            generatedAt = now.toString(), validForDate = day, validUntil = now.plusSeconds(86400).toString(),
+            activityWatermark = com.plainstride.outbound.core.model.ActivityWatermark(),
+            decision = com.plainstride.outbound.core.model.SuggestionDecision("fixture", emptyList(), emptyList()))
+        val event = SocialEvent(id = "fixture-scheduled", name = "Recovery group run", startsAt = now.toString(),
+            joined = true, canParticipate = true, status = "scheduled")
+        responses["/v1/planning/state"] = PlainstrideJson.encodeToString(planning)
+        responses["/v1/planning/activity-suggestion"] = PlainstrideJson.encodeToString(envelope)
+        responses["/v1/social/home"] = PlainstrideJson.encodeToString(SocialHome(upcomingRuns = listOf(event)))
+        responses["/v1/social/activity-events/${event.id}"] = PlainstrideJson.encodeToString(event)
+        // Consent is intentionally off; merely opening group controls must not enable sharing.
+        context.getSharedPreferences("group_recording_fixture-self", 0).edit().clear()
+            .putBoolean("share_default_applied_${event.id}", true).commit()
+        launch()
+        fun chip(joined: Boolean) = ui.onNodeWithContentDescription(if (joined) "Joined · Recovery group run" else "Group · Recovery group run")
+        fun waitForChip(joined: Boolean) {
+            val description = if (joined) "Joined · Recovery group run" else "Group · Recovery group run"
+            ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(250); ui.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+        }
+        waitForChip(true)
+        shown("Fixture easy run")
+        publicScreenshot("planned-group-today")
+        chip(true).performClick()
+        shown("Share location")
+        publicScreenshot("planned-group-controls")
+        click("Leave")
+        Assert.assertFalse(requests.contains("/v1/live/group-runs/activity-events/${event.id}"))
+        back()
+        waitForChip(false)
+        shown("Fixture easy run")
+        chip(false).performClick()
+        click("Join")
+        back()
+        waitForChip(true)
+        ui.onNode(hasContentDescription("Start with Recovery group run") and isSelected()).performClick()
+        lateinit var model: com.plainstride.outbound.feature.recording.RecordingViewModel
+        scenario!!.onActivity { model = ViewModelProvider(it)[com.plainstride.outbound.feature.recording.RecordingViewModel::class.java] }
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(250); model.state.value.launch.performedWorkoutReference != null }
+        Assert.assertEquals(event.id, model.state.value.launch.activityEventId)
+        Assert.assertEquals(reference, model.state.value.launch.performedWorkoutReference)
+        Assert.assertEquals("Fixture easy run", model.state.value.launch.title)
+        // Exercise the production Save and Room path with a qualifying synthetic recording.
+        val snapshot = com.plainstride.outbound.feature.recording.RecordingSnapshot(
+            sessionId = "fixture-planned-group-save", accountId = "fixture-self",
+            status = com.plainstride.outbound.feature.recording.RecordingStatus.AWAITING_SAVE,
+            startedAtEpochMilliseconds = now.minusSeconds(1800).toEpochMilli(), recordedAtEpochMilliseconds = now.toEpochMilli(),
+            elapsedSeconds = 1800, distanceMeters = 5000.0)
+        responses["/v1/activities"] = """{"id":"fixture-server-activity","clientActivityId":"fixture-planned-group-save","status":"uploaded"}"""
+        val result = runBlocking { model.saveFinished(com.plainstride.outbound.feature.recording.RecordedActivityReview(snapshot, null, null, emptyList(), emptySet()), false) }
+        Assert.assertTrue(result.saved)
+        val saved = requireNotNull(result.activity)
+        val retained = runBlocking { dependencies.activities().activity("fixture-self", saved.id) }!!
+        Assert.assertEquals(event.id, retained.activityEventId)
+        Assert.assertEquals(reference, retained.performedWorkoutReference)
+        Assert.assertEquals(saved.id, retained.id)
+        runBlocking { dependencies.activities().synchronize("fixture-self") }
+        val upload = PlainstrideJson.parseToJsonElement(requireNotNull(requestBodies["/v1/activities"])) as JsonObject
+        Assert.assertEquals(saved.id, (upload["clientActivityId"] as JsonPrimitive).content)
+        Assert.assertEquals(event.id, (upload["activityEventId"] as JsonPrimitive).content)
+        val receipt = (upload["clientData"] as JsonObject)["performedWorkoutReference"]
+        Assert.assertEquals(PlainstrideJson.encodeToJsonElement(com.plainstride.outbound.core.model.PerformedWorkoutReference.serializer(), reference), receipt)
+    }
+
     @Test fun todayRunTogetherPreparesOnceReopensAndClosesWithoutRecreating() {
         val base = directRunFixture()
         launch()

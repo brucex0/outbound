@@ -242,7 +242,7 @@ fun TodayRoute(
     onMessage: suspend (TodayMessage) -> Unit,
     initialWorkoutId: String? = null,
     guidanceContent: @Composable () -> Unit = {},
-    groupActivityContent: (@Composable (planLabel: String?, onOpenPlan: (() -> Unit)?) -> Unit)? = null,
+    groupActivityContent: (@Composable (compact: Boolean) -> Unit)? = null,
     startRequest: Int = 0,
     refreshRequest: Int = 0,
     mapLocation: android.location.Location? = null,
@@ -484,7 +484,7 @@ fun TodayScreen(
     onGoalEditorOpened: (TodayActivityChoice, TodayGoalChoice) -> Unit = { _, _ -> },
     saveGoalWeight: suspend (Double) -> Boolean = { false },
     guidanceContent: @Composable () -> Unit = {},
-    groupActivityContent: (@Composable (planLabel: String?, onOpenPlan: (() -> Unit)?) -> Unit)? = null,
+    groupActivityContent: (@Composable (compact: Boolean) -> Unit)? = null,
     startRequest: Int = 0,
     initialWorkoutId: String? = null,
     locationGranted: Boolean = false,
@@ -868,11 +868,12 @@ fun TodayScreen(
                         }
                     }
                 }
+                val keepsPlannedCard = activityChoice == TodayActivityChoice.PLANNED &&
+                    (suggestion != null || state.completedPlannedWorkoutToday != null ||
+                        state.pendingWorkoutToday != null || state.planTabStatus == PlanTabStatus.Paused ||
+                        state.scheduledRestDay || state.restRecommended)
                 when {
-                    groupActivityContent != null -> groupActivityContent.invoke(
-                        if (hasPlanDetails && activityChoice == TodayActivityChoice.PLANNED) stringResource(R.string.today_plan) else null,
-                        if (hasPlanDetails && activityChoice == TodayActivityChoice.PLANNED) ({ openPlanDetails("today_planned_card_plan") }) else null,
-                    )
+                    groupActivityContent != null && !keepsPlannedCard -> groupActivityContent.invoke(false)
                     state.completedPlannedWorkoutToday != null && activityChoice == TodayActivityChoice.PLANNED -> WorkoutRecommendationCard(
                         suggestion = null, stale = state.isStale, updatedAtEpochMs = state.suggestionUpdatedAtEpochMs,
                         completedToday = false, recoveryChangeRecommended = false, onRecoveryAdviceShown = {},
@@ -960,6 +961,7 @@ fun TodayScreen(
                         onSetUpPlan = onSetUpPlan,
                     )
                 }
+                if (keepsPlannedCard) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { groupActivityContent?.invoke(true) }
                 guidanceContent()
             }
             }

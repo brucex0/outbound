@@ -33,4 +33,7 @@
     <string name="group_activity_collapse">收起参与者</string>
     <string name="group_activity_today">今天和群组一起</string>
     <string name="group_activity_location_accuracy">GPS 精度 ±%1$d 米</string>
+    <string name="group_activity_joined_chip">已参加 · %1$s</string>
+    <string name="group_activity_available_chip">群组 · %1$s</string>
+    <string name="group_activity_start_with">与%1$s一起开始</string>
 </resources>

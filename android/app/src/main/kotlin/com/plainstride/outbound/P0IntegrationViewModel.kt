@@ -94,6 +94,12 @@ data class P0IntegrationState(
             AnalyticsProperty.Result to "opened",
         )))
     }
+    fun trackGroupControlsOpened() {
+        analytics.record(AnalyticsEvent("feature_exposed", mapOf(
+            AnalyticsProperty.Feature to "today_group_controls",
+            AnalyticsProperty.Result to "opened",
+        )))
+    }
     fun trackGroupRecordingSelection(joined: Boolean, entrySource: String = "today") {
         analytics.record(AnalyticsEvent("group_activity_recording_selection_changed", mapOf(
             AnalyticsProperty.SelectionType to if (joined) "joined" else "solo",

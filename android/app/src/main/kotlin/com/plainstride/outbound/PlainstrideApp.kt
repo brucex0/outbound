@@ -649,6 +649,9 @@ private fun SignedInApp(
             integrationViewModel.trackPushPermissionPromptExposed("social")
         }
     }
+    val selectedTodayRecordingEvent = sharedEventRoom?.takeIf {
+        it.kind == "adhoc" && it.isRoomOpen && it.currentUserOutcome == null && it.id == selectedRecordingEventId
+    } ?: todayGroupEvent?.takeIf { it.id == selectedRecordingEventId }
     fun launchTodayRecording(expected: com.plainstride.outbound.core.model.ActivitySuggestion? = null, todayOwner: TodayViewModel? = null) {
         val launchOwner = navController.currentBackStackEntry
         val allowLaunch = { selectedTab == TopLevelDestination.Today.route && navController.currentBackStackEntry === launchOwner && (expected == null || todayOwner?.canLaunch(expected) == true) }
@@ -656,10 +659,9 @@ private fun SignedInApp(
         if (todayStartJob?.isActive == true) return
         if (!allowLaunch() || !allowRecordingAccount()) return
         val cameraAtStart = todayCameraReader?.invoke()?.takeIf { it.zoom > 0f }
-        val changedRun = recordingLaunch.entrySource == "today_changed_run"
         val configuration = recordingLaunch.copy(
-            activityEventId = (sharedEventRoom?.takeIf { it.kind == "adhoc" && it.isRoomOpen && it.currentUserOutcome == null && it.id == selectedRecordingEventId } ?: todayGroupEvent?.takeIf { !changedRun && it.id == selectedRecordingEventId })?.id,
-            activityEventTitle = (sharedEventRoom?.takeIf { it.kind == "adhoc" && it.isRoomOpen && it.currentUserOutcome == null && it.id == selectedRecordingEventId } ?: todayGroupEvent?.takeIf { !changedRun && it.id == selectedRecordingEventId })?.name,
+            activityEventId = selectedTodayRecordingEvent?.id,
+            activityEventTitle = selectedTodayRecordingEvent?.name,
         )
         todayStartJob = scope.launch {
             try {
@@ -928,7 +930,9 @@ private fun SignedInApp(
                                                 TopLevelDestination.Plan -> PlainstrideIcons.Plan
                                                 TopLevelDestination.Me -> Icons.Outlined.AccountCircle
                                             },
-                                            contentDescription = stringResource(when {
+                                            contentDescription = if (isStart && selectedTodayRecordingEvent != null)
+                                                stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_start_with, selectedTodayRecordingEvent.name)
+                                            else stringResource(when {
                                                 isStart -> TodayR.string.today_start
                                                 destination == TopLevelDestination.Plan && planTabStatus == com.plainstride.outbound.feature.today.PlanTabStatus.Paused -> R.string.tab_plan_paused
                                                 destination == TopLevelDestination.Plan && planTabStatus == com.plainstride.outbound.feature.today.PlanTabStatus.RestDay -> R.string.tab_plan_rest_day
@@ -1042,12 +1046,12 @@ private fun SignedInApp(
                             viewModel = todayViewModel,
                             activeSession = hasActiveSession,
                             groupActivityContent = todayGroupEvent?.takeIf { !hasActiveSession }?.let { event ->
-                                { planLabel, onOpenPlan -> com.plainstride.outbound.feature.social.TodayGroupActivityCard(event,
+                                { compact -> com.plainstride.outbound.feature.social.TodayGroupActivity(event,
                                     recordingSafetyViewModel.coordinator.isSharingEvent(event.id), groupRunJoining || recordingSafetyViewModel.coordinator.hasDifferentActiveGroup(event.id),
                                     { navController.navigate(AppDetailRoutes.event(event.id, "today_group_activity")) },
                                     { toggleActivityLiveMap(event.id) },
-                                    planLabel = planLabel,
-                                    onOpenPlan = onOpenPlan,
+                                    compact = compact,
+                                    onControlsOpened = { integrationViewModel.trackGroupControlsOpened() },
                                     joined = selectedRecordingEventId == event.id,
                                     onJoinChanged = { joined ->
                                         selectedRecordingEventId = event.id.takeIf { joined }

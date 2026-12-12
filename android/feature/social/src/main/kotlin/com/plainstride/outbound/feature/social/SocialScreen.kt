@@ -2284,6 +2284,42 @@ private fun profileActionFeedback(): (Boolean) -> Unit {
 }
 
 
+/** Personal goals stay in Today; this surface owns only participation controls. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TodayGroupActivity(
+    event: SocialEvent,
+    sharing: Boolean,
+    busy: Boolean,
+    onOpen: () -> Unit,
+    onToggleLiveMap: () -> Unit,
+    joined: Boolean,
+    onJoinChanged: (Boolean) -> Unit,
+    compact: Boolean,
+    onControlsOpened: () -> Unit = {},
+) {
+    var showingControls by rememberSaveable(event.id) { mutableStateOf(false) }
+    if (compact) {
+        val label = stringResource(if (joined) com.plainstride.outbound.core.designsystem.R.string.group_activity_joined_chip
+            else com.plainstride.outbound.core.designsystem.R.string.group_activity_available_chip, event.name)
+        AssistChip(
+            onClick = { showingControls = true; onControlsOpened() },
+            label = { Text(label, Modifier.clearAndSetSemantics {}, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(Icons.Outlined.People, contentDescription = null) },
+            modifier = Modifier.semantics { contentDescription = label },
+        )
+    } else TodayGroupActivityCard(event, sharing, busy, onOpen, onToggleLiveMap, joined, onJoinChanged)
+    if (showingControls) {
+        ModalBottomSheet(onDismissRequest = { showingControls = false }) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                TodayGroupActivityCard(event, sharing, busy,
+                    onOpen = { showingControls = false; onOpen() },
+                    onToggleLiveMap = onToggleLiveMap, joined = joined, onJoinChanged = onJoinChanged, explicitParticipationAction = true)
+            }
+        }
+    }
+}
+
 @Composable
 fun TodayGroupActivityCard(
     event: SocialEvent,
@@ -2295,6 +2331,7 @@ fun TodayGroupActivityCard(
     onJoinChanged: (Boolean) -> Unit,
     planLabel: String? = null,
     onOpenPlan: (() -> Unit)? = null,
+    explicitParticipationAction: Boolean = false,
 ) {
     val theme = LocalPlainstrideThemeColors.current
     val foreground = theme.heroForeground
@@ -2344,7 +2381,12 @@ fun TodayGroupActivityCard(
             }
             HorizontalDivider(color = foreground.copy(alpha = 0.12f))
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(Modifier.width(IntrinsicSize.Max).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (explicitParticipationAction) {
+                    TextButton(onClick = { onJoinChanged(!joined) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = foreground)) {
+                        Text(stringResource(if (joined) R.string.social_leave else com.plainstride.outbound.core.designsystem.R.string.group_activity_join_short))
+                    }
+                } else Row(Modifier.width(IntrinsicSize.Max).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = joined, onCheckedChange = onJoinChanged,
                         colors = CheckboxDefaults.colors(checkedColor = foreground, uncheckedColor = foreground, checkmarkColor = theme.heroGradient.first()),
                         modifier = Modifier.semantics { contentDescription = joinLabel })
