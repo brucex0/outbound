@@ -15,6 +15,10 @@ final class ActivityStore: ObservableObject {
         }
     }
     @Published private(set) var activityAccountContext = ActivityAccountBoundary.current
+    func hasSavedActivity(forEventID eventID: String) -> Bool {
+        guard activityAccountContext == ActivityAccountBoundary.current else { return false }
+        return activities.contains { $0.activityEventID == eventID }
+    }
     @Published private var workoutLinkRemoteRows: [RemoteActivityRecord] = []
     private var workoutLinkRefreshContext: ActivityAccountContext?
     private var workoutLinkRefreshedAt: Date?

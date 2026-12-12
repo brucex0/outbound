@@ -788,6 +788,60 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodayStandaloneScheduledRunWithPausedPlan() throws {
+        // The older three-context preset is already active and bypasses the
+        // calendar-day branch. Exercise scheduled direct-event network inputs.
+        let now = Date()
+        let day = try XCTUnwrap(Calendar.current.dateInterval(of: .day, for: now))
+        let scheduledStart = now.addingTimeInterval(min(30 * 60, day.end.timeIntervalSince(now) / 2))
+        let fixture = try GroupImprovementsFixture(standaloneActivity: true, scheduledStart: scheduledStart)
+        defer { fixture.stop() }
+        let account = "paused-standalone-" + UUID().uuidString
+        let app = launchControls(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundGroupNetworkUITest", "-OutboundUITestPausedPlan",
+            "-OutboundUITestPlannerCacheAccount", account,
+            // Argument-domain defaults survive the fixture's persistent reset,
+            // reproducing the legacy Finish-before-Save marker for this account.
+            "-group.recording.completed.\(account)", "(fixture-event)"])
+        let paused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Plan, paused"),
+            object: app.buttons["tab.plan"])
+        XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 15), .completed)
+        let card = app.buttons["today.group.card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Golden Gate Community"].exists)
+        XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+        let goal = app.buttons["activity.goal.edit"]
+        XCTAssertEqual(goal.label, "Set goal")
+        capture(app, "Today future scheduled standalone run with paused plan")
+
+        card.tap()
+        XCTAssertTrue(app.navigationBars["Weekly fixture activity"].waitForExistence(timeout: 8), app.debugDescription)
+        capture(app, "Standalone Today card opens existing scheduled activity details")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(goal.label, "Set goal")
+
+        selectLaunchMode("distance", in: app)
+        let custom = app.textFields["activity.goal.custom"]
+        tapStableElement(custom, in: app)
+        if let value = custom.value as? String {
+            custom.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+        }
+        custom.typeText("7")
+        commitLaunchGoal(in: app)
+        let distanceGoal = goal.label
+        XCTAssertTrue(distanceGoal.contains("7"), distanceGoal)
+        XCTAssertTrue(card.exists)
+        app.buttons["tab.social"].tap()
+        XCTAssertTrue(app.staticTexts["Weekly fixture activity"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["tab.today"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(goal.label, distanceGoal)
+        XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+        capture(app, "Standalone event survives Social return with independent distance goal")
+    }
+
+    @MainActor
     func testTodayGroupParticipationKeepsFreeAndDistanceGoals() throws {
         let fixture = try GroupRecoveryFixture()
         defer { fixture.stop() }

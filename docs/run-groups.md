@@ -516,9 +516,11 @@ The iOS foreground coach coalesces reads at a five-second cadence. Consenting iO
 ### Today activity context card
 
 - Today reuses its scheduled activity card for scheduled runs with or without a linked social group and an open Run together room. The joined direct room takes visual priority without changing scheduled participation, route, goal, or recording state. Standalone setup retains its compact room chip.
+- A scheduled event's local completion comes from a durably saved account activity with that event ID, not merely finishing recording. Review, failed saves and discard do not create local completion; legacy Finish-before-Save markers are ignored for scheduled events. Server outcomes still govern confirmed participation, and ad hoc room suppression is unchanged.
 - The card shows a linked group only when present, attendee count and up to three available attendee avatars. Scheduled cards retain details, Join, location sharing and route controls. The direct-room card reopens the existing lobby; authorized Invite opens its QR/invitation surface without creating a room or opting into location sharing.
 - Android retains planned-card coexistence and uses an independent minimize/restore action, with a safe visibility analytics event. The open-group card navigates back to setup and preserves separate Join and Share location choices.
 - Bounded iOS synthetic check: `LaunchControlUITests/testTodayActivityCardThreeContexts` captures all three Today states and checks details/lobby navigation and unchanged Start availability.
+- `LaunchControlUITests/testTodayStandaloneScheduledRunWithPausedPlan` uses network fixture responses for a later-today standalone event with a legacy local Finish marker and a paused personal plan; it checks visibility, details, an independent distance goal and return from Social.
 
 ## iOS invitation QR codes
 

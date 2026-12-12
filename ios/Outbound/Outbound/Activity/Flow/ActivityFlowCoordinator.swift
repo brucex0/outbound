@@ -198,9 +198,11 @@ final class ActivityFlowStore: ObservableObject {
         }
     }
     func selectedEventForStart(in events: [ActivityEventDTO]) -> ActivityEventLaunchContext? {
-        guard let selected = selectedEvent, !hasCompletedEvent(selected.id),
+        guard let selected = selectedEvent,
               (events + (coordinator?.dependencies.liveGroupStore.selectedRoomEvent.map { [$0] } ?? [])).contains(where: { event in
-                  event.id == selected.id && event.closedAt == nil && event.currentUserOutcome == nil
+                  event.id == selected.id
+                    && !(event.kind == "adhoc" ? hasCompletedEvent(event.id) : hasSavedEvent(event.id))
+                    && event.closedAt == nil && event.currentUserOutcome == nil
                     && (event.kind != "adhoc" || (event.endsAt ?? .distantPast) > Date())
                     && ["scheduled", "active"].contains(event.status ?? "scheduled")
                     && (event.currentUserGoing == true || event.canParticipate == true)
@@ -225,12 +227,25 @@ final class ActivityFlowStore: ObservableObject {
     func hasCompletedEvent(_ id: String) -> Bool {
         (UserDefaults.standard.stringArray(forKey: completedKey) ?? []).contains(id)
     }
-    func completeEvent(_ id: String?) {
+    func hasSavedEvent(_ id: String) -> Bool {
+        // Old scheduled-event markers were written at Finish, before Save or
+        // Discard. Only the account's durable activity rows prove a local save.
+        return coordinator?.dependencies.activityStore.hasSavedActivity(forEventID: id) == true
+    }
+    func finishEventRecording(_ id: String?) {
         guard let id else { return }
         objectWillChange.send()
-        var completed = Set(UserDefaults.standard.stringArray(forKey: completedKey) ?? [])
-        completed.insert(id)
-        UserDefaults.standard.set(Array(completed), forKey: completedKey)
+        let liveEvent = coordinator?.dependencies.liveGroupStore.currentEvent
+        let liveSession = coordinator?.dependencies.liveGroupStore.activeSession
+        let isAdhoc = liveEvent?.id == id && liveEvent?.kind == "adhoc"
+            || liveSession?.activityEventId == id && (liveSession?.eventKind == "adhoc" || liveSession?.directInvite == true)
+            || coordinator?.dependencies.socialStore.state.upcomingRuns.contains(where: { $0.id == id && $0.kind == "adhoc" }) == true
+        if isAdhoc {
+            // Keep the existing room suppression independent of scheduled saves.
+            var completed = Set(UserDefaults.standard.stringArray(forKey: completedKey) ?? [])
+            completed.insert(id)
+            UserDefaults.standard.set(Array(completed), forKey: completedKey)
+        }
         if selectedEvent?.id == id {
             restoreSoloRoute()
             UserDefaults.standard.removeObject(forKey: selectionKey)
