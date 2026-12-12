@@ -1242,9 +1242,10 @@ private fun SocialActivityDetail(
                 captionInsets = Modifier.statusBarsPadding().padding(top = TopAppBarDefaults.TopAppBarExpandedHeight),
             )
         } else {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)
+                .then(if (activity.isIndoor) Modifier.padding(bottom = sheetHeight) else Modifier), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Outlined.Route, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(if (activity.isIndoor) Icons.Outlined.Home else Icons.Outlined.Route, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(if (activity.isIndoor) R.string.social_indoor_workout else ActivityR.string.activity_map_no_route), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

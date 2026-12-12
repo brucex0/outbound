@@ -138,6 +138,8 @@ import com.plainstride.outbound.core.model.activity.ActivityTrackPoint
 import com.plainstride.outbound.core.model.activity.ActivityType
 import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import com.plainstride.outbound.core.model.activity.SavedActivity
+import androidx.compose.material.icons.outlined.Home
+import com.plainstride.outbound.core.model.activity.indoorMetadata
 import com.plainstride.outbound.core.model.activity.SessionFormatting
 import com.plainstride.outbound.core.model.activity.WorkoutCalorieEstimator
 import kotlinx.coroutines.launch
@@ -528,6 +530,13 @@ private fun ActivityDetailScreen(
                 bottomContentPadding = sheetHeight,
                 fitRoutePadding = 64.dp,
             )
+        } else if (activity.indoorMetadata()?.isIndoor == true) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(bottom = sheetHeight), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.Home, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.activity_indoor_workout), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         } else {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.activity_map_no_route), color = MaterialTheme.colorScheme.onSurfaceVariant)

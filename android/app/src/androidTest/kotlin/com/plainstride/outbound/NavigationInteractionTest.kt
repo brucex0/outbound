@@ -1753,6 +1753,26 @@ class NavigationInteractionTest {
         Assert.assertTrue(social.state.value.home.posts.any { it.id == post.id })
     }
 
+    @Test fun historicalIndoorWorkoutShowsMaplessFeedAndDetail() {
+        val indoorPost = post.copy(activity = requireNotNull(post.activity).copy(isIndoor = true, indoorArea = null))
+        responses["/v1/social/home"] = PlainstrideJson.encodeToString(SocialHome(posts = listOf(indoorPost)))
+        launch(); me()
+        ui.onNodeWithContentDescription("Social").performClick()
+        click("Feed")
+        shown("Indoor workout")
+        ui.onAllNodesWithText("Indoor workout").onLast().performScrollTo().assertIsDisplayed()
+        ui.onAllNodesWithText("No route data").assertCountEquals(0)
+        publicScreenshot("historical-indoor-feed")
+        scenario!!.close()
+        scenario = null
+        launch("plainstride://notification/post?id=fixture-post")
+        shown("Fixture Morning Run")
+        shown("Indoor workout")
+        ui.onAllNodesWithText("Indoor workout").onFirst().assertIsDisplayed()
+        ui.onAllNodesWithText("No route data").assertCountEquals(0)
+        publicScreenshot("historical-indoor-detail")
+    }
+
     @Test fun indoorWorkoutShowsApproximateAreaInFeedAndDetail() {
         val activity = requireNotNull(post.activity).copy(
             isIndoor = true,

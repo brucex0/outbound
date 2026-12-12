@@ -233,12 +233,19 @@ private fun RoutePreviewPlaceholder(modifier: Modifier = Modifier, indoor: Boole
         ),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.material3.Icon(
-            if (indoor) Icons.Outlined.Home else Icons.Outlined.Route,
-            stringResource(if (indoor) R.string.social_indoor_workout else R.string.social_route),
-            modifier = Modifier.size(54.dp),
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = .65f),
-        )
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            androidx.compose.material3.Icon(
+                if (indoor) Icons.Outlined.Home else Icons.Outlined.Route,
+                if (indoor) null else stringResource(R.string.social_route),
+                modifier = Modifier.size(54.dp),
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = .65f),
+            )
+            if (indoor) androidx.compose.material3.Text(stringResource(R.string.social_indoor_workout),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+        }
     }
 }
 
