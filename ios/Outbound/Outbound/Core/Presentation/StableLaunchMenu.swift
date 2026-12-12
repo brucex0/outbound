@@ -6,6 +6,8 @@ struct StableLaunchMenuItem: Equatable {
     let id: String
     let title: String
     var symbol: String? = nil
+    // Opt in to a semantic icon tint without creating images in SwiftUI bodies.
+    var symbolTint: UIColor? = nil
     // Reuse one cached template image so identical snapshots retain menu identity.
     var image: UIImage? = nil
     var selected: Bool? = nil
@@ -158,7 +160,11 @@ struct StableLaunchMenu: UIViewRepresentable {
         }
 
         func element(_ item: StableLaunchMenuItem) -> UIMenuElement {
-            let image = item.image ?? item.symbol.flatMap { UIImage(systemName: $0) }
+            let image = item.image ?? item.symbol.flatMap { symbol in
+                let image = UIImage(systemName: symbol)
+                guard let tint = item.symbolTint else { return image }
+                return image?.withTintColor(tint, renderingMode: .alwaysOriginal)
+            }
             if !item.children.isEmpty {
                 if returnsToParentAfterSelection {
                     let title = String.localizedStringWithFormat(String(localized: "record.setup.menu.disclosure", defaultValue: "%@ ›"), item.title)

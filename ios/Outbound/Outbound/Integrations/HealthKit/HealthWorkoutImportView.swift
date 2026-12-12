@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct HealthWorkoutImportView: View {
+    @Environment(\.outboundTheme) private var theme
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var activityStore: ActivityStore
@@ -100,6 +101,7 @@ struct HealthWorkoutImportView: View {
                 return StableLaunchMenuItem(
                     id: sport.activityType.rawValue, title: sport.displayName,
                     symbol: selected ? "checkmark.circle.fill" : "circle",
+                    symbolTint: UIColor(theme.accentColor),
                     keepsMenuPresented: true,
                     accessibilityIdentifier: "HealthImport-type-\(sport.activityType.rawValue)",
                     accessibilityValue: selected
