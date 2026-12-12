@@ -416,12 +416,16 @@ final class GroupRecoveryUITests: XCTestCase {
             "-OutboundTodayUnlinkedCardUITest",
         ] + routeDismissedTips)
         dismissFixturePermissionAlerts(app)
+        let join = app.buttons["today.group.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 15), app.debugDescription)
+        if join.value as? String == "0" {
+            tapStableElement(join, in: app)
+        }
+        XCTAssertEqual(join.value as? String, "1")
         let summary = app.buttons["activity.route.summary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(summary.label.contains("Activity route: Group fixture route"))
         captureGroupRoute(app, "Today automatically selected unlinked activity route")
-        let join = app.buttons["today.group.join"]
-        XCTAssertTrue(join.exists)
         tapStableElement(join, in: app)
         XCTAssertTrue(summary.waitForNonExistence(timeout: 5))
     }
