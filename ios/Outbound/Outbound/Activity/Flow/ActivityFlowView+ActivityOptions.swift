@@ -3,7 +3,7 @@ import UIKit
 
 extension ActivityFlowView {
     var activityOptionsSheet: some View {
-        ActivityOptionsPresentation(model: model, isSubmitting: $isGroupInviteSubmitting) {
+        ActivityOptionsPresentation(model: model, groupStore: model.dependencies.liveGroupStore, isSubmitting: $isGroupInviteSubmitting) {
             model.setup.setupSheet = nil
         }
     }
@@ -16,6 +16,7 @@ private enum ActivityOptionsPage: Hashable {
 /// Keep presentation measurement and navigation local to the options sheet.
 private struct ActivityOptionsPresentation: View {
     @ObservedObject var model: ActivityFlowCoordinator
+    @ObservedObject var groupStore: LiveGroupStore
     @Binding var isSubmitting: Bool
     let onDone: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -24,6 +25,7 @@ private struct ActivityOptionsPresentation: View {
     @State private var chromeHeight: CGFloat = 44
     @State private var expandedByUser = false
 
+    private var dismissalBlocked: Bool { isSubmitting || groupStore.isJoining }
     private var expands: Bool { !path.isEmpty || dynamicTypeSize.isAccessibilitySize }
     private var fittedDetent: PresentationDetent { .height(contentHeight + chromeHeight) }
     private var selection: Binding<PresentationDetent> {
@@ -38,7 +40,7 @@ private struct ActivityOptionsPresentation: View {
             ActivityOptionsContent(model: model, contentHeight: $contentHeight, chromeHeight: $chromeHeight)
                 .navigationTitle(String(localized: "record.setup.activity_options", defaultValue: "Activity options"))
                 .navigationBarTitleDisplayMode(.inline)
-                .modifier(ActivityOptionsDone(isSubmitting: isSubmitting, onDone: onDone))
+                .modifier(ActivityOptionsDone(isSubmitting: dismissalBlocked, onDone: onDone))
                 .navigationDestination(for: ActivityOptionsPage.self) { page in
                     Group {
                         switch page {
@@ -54,10 +56,11 @@ private struct ActivityOptionsPresentation: View {
                                 .onAppear { model.trackFeatureExposure("group_run") }
                         }
                     }
-                    .modifier(ActivityOptionsDone(isSubmitting: isSubmitting, onDone: onDone))
+                    .modifier(ActivityOptionsDone(isSubmitting: dismissalBlocked, onDone: onDone))
                 }
         }
-        .interactiveDismissDisabled()
+        .interactiveDismissDisabled(dismissalBlocked)
+        .background(ActivityOptionsBackdropDismissal(isEnabled: !dismissalBlocked && !model.setup.isAddShoePresented, onDismiss: onDone))
         .presentationDetents(expands ? [.large] : [fittedDetent, .large], selection: selection)
     }
 }

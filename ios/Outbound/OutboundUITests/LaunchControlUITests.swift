@@ -248,7 +248,7 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
-    func testActivityOptionsSheetEverySportAppliesImmediatelyAndRequiresDone() {
+    func testActivityOptionsSheetEverySportAppliesImmediatelyAndRetainsDone() {
         let app = launchOptionsFixture()
         for sport in ["run", "walk", "hike", "bike"] {
             selectLaunchSport(sport, in: app)
@@ -278,8 +278,6 @@ final class LaunchControlUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["activity.options.done"].exists)
             }
             capture(app, "Compact Activity options \(sport)")
-            app.navigationBars["Activity options"].swipeDown()
-            XCTAssertTrue(app.buttons["activity.options.done"].exists, "Swipe cannot dismiss options")
             indoor.tap()
             app.buttons["activity.options.done"].tap()
             XCTAssertTrue(app.buttons["activity.options.done"].waitForNonExistence(timeout: 5))
@@ -407,11 +405,39 @@ final class LaunchControlUITests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(invite.waitForExistence(timeout: 5))
         XCTAssertEqual(invite.value as? String, "invalid-test-invite")
-        app.navigationBars["Join group run"].swipeDown()
-        XCTAssertTrue(app.navigationBars["Join group run"].exists, "Group child cannot swipe-dismiss Activity options")
-        returnToActivityOptions(in: app)
-        XCTAssertFalse(app.buttons["More options"].exists)
-        app.buttons["activity.options.done"].tap()
+        swipeOptionsDown(from: app.navigationBars["Join group run"], in: app)
+        XCTAssertTrue(app.buttons["activity.options.done"].waitForNonExistence(timeout: 5), "Idle Group child can swipe-dismiss Activity options")
+    }
+
+    @MainActor
+    func testActivityOptionsOutsideTapAndNativeSwipeDismissWithoutChangingPreferences() {
+        let app = launchOptionsFixture()
+        selectLaunchSport("run", in: app)
+        openLaunchSettings(in: app)
+        let done = app.buttons["activity.options.done"]
+        let indoor = app.segmentedControls["activity.options.environment"].buttons["Indoor"]
+        indoor.tap()
+        expectSelected(indoor)
+        capture(app, "Fitted Activity options before outside dismissal")
+        let outside = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: max(100, done.frame.minY - 100)))
+        XCTAssertGreaterThan(done.frame.minY, 200, "Fitted sheet exposes a real backdrop")
+        outside.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        capture(app, "Today after outside tap is consumed by options backdrop")
+        openLaunchSettings(in: app)
+        expectSelected(indoor)
+        swipeOptionsDown(from: app.navigationBars["Activity options"], in: app)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Native swipe dismisses from fitted height")
+        openLaunchSettings(in: app)
+        app.buttons["activity.options.shoes"].tap()
+        XCTAssertTrue(app.buttons["New Shoe"].waitForExistence(timeout: 5))
+        capture(app, "Expanded Shoes before native swipe dismissal")
+        swipeOptionsDown(from: app.navigationBars["Shoes"], in: app)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Native swipe dismisses full-height child")
+        openLaunchSettings(in: app)
+        expectSelected(indoor)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
     }
 
     @MainActor
@@ -437,6 +463,12 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertTrue(app.buttons["activity.options.group"].isHittable)
         XCTAssertEqual(done.frame, headerFrame, "Done stays pinned while options scroll")
         done.tap()
+    }
+
+    @MainActor private func swipeOptionsDown(from header: XCUIElement, in app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: header.frame.midX, dy: header.frame.midY))
+        let end = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: header.frame.midX, dy: app.frame.maxY - 24))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
     }
 
     @MainActor private func launchOptionsFixture(largeText: Bool = false) -> XCUIApplication {
