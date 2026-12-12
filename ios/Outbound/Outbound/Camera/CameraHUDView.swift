@@ -1467,12 +1467,12 @@ struct SessionStatusCard: View {
             StableActionMenu(
                 accessibilityLabel: String(localized: "Music controls, \(musicPlayback.title)"),
                 items: [
-                    .init(id: "playback", title: musicPlayback.isPlaying ? String(localized: "Pause music") : String(localized: "Play music"),
+                    .init(id: musicPlayback.isPlaying ? "pause" : "play", title: musicPlayback.isPlaying ? String(localized: "Pause music") : String(localized: "Play music"),
                           symbol: musicPlayback.isPlaying ? "pause.fill" : "play.fill"),
                     .init(id: "skip", title: String(localized: "session.music.skip_track", defaultValue: "Skip track"),
                           symbol: "forward.fill", disabled: !musicPlayback.hasActiveQueue)
                 ], onAction: { action in
-                    if action == "playback" { onTogglePlayback() }
+                    if (action == "pause" && musicPlayback.isPlaying) || (action == "play" && !musicPlayback.isPlaying) { onTogglePlayback() }
                     else if action == "skip" { onSkipTrack() }
                 }
             ) {

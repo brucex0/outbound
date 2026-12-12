@@ -15,6 +15,34 @@ final class IndoorTotalsEditorUITests: XCTestCase {
     }
 
     @MainActor
+    func testActionMenuFreezesSnapshotAndRejectsStaleActions() {
+        for staleTitle in ["Removed action", "Disabled action"] {
+            let app = launch("menu-snapshot")
+            let anchor = app.buttons["actionMenuSnapshotAnchor"]
+            XCTAssertTrue(anchor.waitForExistence(timeout: 15))
+            anchor.tap()
+            let stale = app.buttons[staleTitle]
+            XCTAssertTrue(stale.waitForExistence(timeout: 5))
+            let refreshed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                app.staticTexts["actionMenuSnapshot"].label == "Snapshot updated"
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [refreshed], timeout: 5), .completed)
+            XCTAssertTrue(app.buttons["Original action"].exists, "Visible rows must retain their installed snapshot")
+            XCTAssertFalse(app.buttons["Updated action"].exists)
+            stale.tap()
+            XCTAssertTrue(stale.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(app.staticTexts["actionMenuResult"].label, "none", "Stale actions cannot dispatch")
+            anchor.tap()
+            XCTAssertTrue(app.buttons["Updated action"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["Removed action"].exists)
+            XCTAssertFalse(app.buttons["Disabled action"].isEnabled)
+            app.buttons["Updated action"].tap()
+            XCTAssertTrue(app.staticTexts["current-latest"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testEditMenuSurvivesRefreshAndDispatchesEachDestination() {
         let app = launch("menu")
         let edit = app.buttons["Edit workout details"]

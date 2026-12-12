@@ -11,6 +11,12 @@ final class HealthImportDuplicateUITests: XCTestCase {
         let type = app.buttons["HealthImport-type-running"]
         XCTAssertTrue(type.waitForExistence(timeout: 5))
         XCTAssertEqual(type.value as? String, "Selected")
+        let refresh = app.staticTexts["healthImportParentRefresh"]
+        let initialRefresh = refresh.label
+        let parentRefreshed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            refresh.label != initialRefresh && type.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [parentRefreshed], timeout: 5), .completed)
         for _ in 0..<3 {
             type.tap()
             XCTAssertTrue(type.waitForExistence(timeout: 2), "Type menu must remain open after a selection")
@@ -62,6 +68,16 @@ final class HealthImportDuplicateUITests: XCTestCase {
     @MainActor
     func testLargeTextImportOtherThenExplicitOverride() throws {
         let app = launch(reset: true, large: true)
+        app.buttons["HealthImport-filter"].tap()
+        let lastType = app.buttons["HealthImport-type-mobility"]
+        for _ in 0..<8 where !lastType.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(lastType.isHittable, app.debugDescription)
+        lastType.tap()
+        XCTAssertEqual(lastType.value as? String, "Not selected")
+        capture("large-types-last-choice")
+        lastType.tap()
+        XCTAssertEqual(lastType.value as? String, "Selected")
+        dismissFilter(in: app)
         capture("large-types")
         let row = app.descendants(matching: .any)["HealthImport-row-possible-duplicate"].firstMatch
         reveal(row, in: app)
@@ -120,7 +136,13 @@ final class HealthImportDuplicateUITests: XCTestCase {
     }
 
     @MainActor private func dismissFilter(in app: XCUIApplication) {
-        app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Ordinary placement overlaps the navigation bar. Accessibility uses a
+        // wider below-anchor popup, leaving the upper-left area uncovered.
+        let large = app.launchArguments.contains("UICTContentSizeCategoryAccessibilityXXXL")
+        let outside = large ? CGVector(dx: 0.03, dy: 0.15) : CGVector(dx: 0.95, dy: 0.60)
+        app.coordinate(withNormalizedOffset: outside).tap()
+        XCTAssertTrue(app.buttons["HealthImport-type-running"].waitForNonExistence(timeout: 5),
+                      "Outside tap must dismiss the type popup before continuing")
     }
 
     @MainActor private func launch(reset: Bool, large: Bool = false, expectedCount: Int = 1) -> XCUIApplication {

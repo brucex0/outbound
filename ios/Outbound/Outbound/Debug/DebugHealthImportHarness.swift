@@ -7,12 +7,26 @@ struct DebugHealthImportHarness: View {
     @StateObject private var imports = HealthImportStore(service: DebugHealthImportService(), defaults: UserDefaults(suiteName: "health-import-duplicate-fixture")!)
     @StateObject private var measurements = MeasurementPreferences()
     @State private var ready = false
+    @State private var refresh = 0
 
     var body: some View {
         Button("Review synthetic imports") { imports.isReviewPresented = true }
             .disabled(!ready)
             .sheet(isPresented: $imports.isReviewPresented) {
                 HealthWorkoutImportView().environmentObject(activities).environmentObject(imports).environmentObject(measurements)
+                    .overlay(alignment: .bottomTrailing) {
+                        Text("Fixture refresh: \(refresh)")
+                            .font(.caption2)
+                            .accessibilityIdentifier("healthImportParentRefresh")
+                            .allowsHitTesting(false)
+                    }
+                    .task {
+                        // Independent parent invalidation, unrelated to row selection.
+                        while !Task.isCancelled {
+                            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                            refresh += 1
+                        }
+                    }
             }
             .task {
                 do {

@@ -561,10 +561,14 @@ struct DebugIndoorTotalsHarness: View {
         let draft = IndoorActivityDraft()
         draft.configure(id: UUID(), summary: DebugIndoorTotalsFixture.summary, isIndoor: true)
         _draft = StateObject(wrappedValue: draft)
+        _editorPresented = State(initialValue: DebugIndoorTotalsFixture.scenario != "menu-snapshot")
     }
     var body: some View {
         NavigationStack {
             VStack(spacing: OutboundSpacing.screen) {
+                if DebugIndoorTotalsFixture.scenario == "menu-snapshot" {
+                    DebugActionMenuSnapshotFixture()
+                }
                 Text("Indoor totals UI fixture")
                 Button("Open totals") { editorPresented = true }.buttonStyle(OutboundButtonStyle(.primary))
                 Text("Applied fields: " + draft.corrections.editedFields.joined(separator: ", "))
@@ -594,4 +598,36 @@ struct DebugIndoorTotalsHarness: View {
         }
     }
 }
+/// Bounded synthetic coverage for changing snapshots and stale native actions.
+private struct DebugActionMenuSnapshotFixture: View {
+    @State private var refreshed = false
+    @State private var opened = false
+    @State private var result = "none"
+    var body: some View {
+        VStack {
+            Text(refreshed ? "Snapshot updated" : "Initial snapshot")
+                .accessibilityIdentifier("actionMenuSnapshot")
+            Text(result).accessibilityIdentifier("actionMenuResult")
+            StableActionMenu(
+                accessibilityLabel: "Snapshot actions",
+                accessibilityIdentifier: "actionMenuSnapshotAnchor",
+                onOpen: {
+                    guard !opened else { return }
+                    opened = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1))
+                        refreshed = true
+                    }
+                },
+                preservesItemOrder: true,
+                items: (refreshed ? [] : [.init(id: "removed", title: "Removed action")]) + [
+                    .init(id: "disabled", title: "Disabled action", disabled: refreshed),
+                    .init(id: "current", title: refreshed ? "Updated action" : "Original action")
+                ],
+                onAction: { id in result = "\(id)-\(refreshed ? "latest" : "initial")" }
+            ) { Text("Snapshot actions").outboundTapTarget() }
+        }
+    }
+}
+
 #endif
