@@ -20,6 +20,14 @@ Open this when deploying or reconfiguring the GCP backend for Outbound.
 - Ably Pub/Sub uses `ABLY_API_KEY` only on the backend. Local `npm run start:local` loads `~/.config/plainstride/ably.env` when present; production must receive it from Secret Manager. Mobile clients receive short-lived, session-scoped tokens and never receive the API key.
 - The Ably key must grant `publish` and `subscribe` on the `plainstride:*` channel namespace. Disable message history/persistence for that namespace because it carries precise, ephemeral location.
 
+## Standalone scheduled-run routes — 2026-12-11
+
+- Production serves `outbound-api-planned-route-acffba81` at 100%. Cloud Build `53e8f077-7999-42b9-89eb-9d7e9ee83c22` overlaid the three backend files from `acffba81` on the previous serving archive. The 328-file manifest verified that all other source bytes were preserved.
+- Immutable image `sha256:81347007e7fd1292fe00bbcaa3ad40f31e6b0a79dff3501793c81b0ba01eb89b` was built from `gs://outbound-494602_cloudbuild/source/1797055795.981043-c7a10b20f55d45fa912b10206b10c352.tgz#1797055796981900`.
+- Candidate and production health and unauthenticated request checks passed. Runtime settings and existing traffic tags were preserved. The temporary candidate tag was removed, and the new revision showed zero errors or 5xx responses in the rollout observation window. No schema or job changes were needed.
+- An authenticated API probe on the connected Android phone created one future scheduled run with no Group or invitations. Create returned 201 and a separate detail request returned 200 with the same route geometry and reverse direction. The probe cancelled its activity after verification. This verifies backend persistence through the production API. Owner-only evidence is in `/tmp/plainstride-planned-route-rollout`.
+- Rollback targets `outbound-api-indoor-social-0ef6b2ca`. Preserve the existing traffic tags.
+
 ## Indoor Social rollout — 2026-12-11
 
 - Production serves `outbound-api-indoor-social-0ef6b2ca` at 100%. The prior Garmin course release was built from a selective source overlay whose revision label matched a Git commit, while its deployed archive omitted the indoor Social contract. Verify the serving source archive and schema before using a revision label as evidence that a feature is live.
