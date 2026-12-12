@@ -60,6 +60,7 @@ struct SocialIndoorAreaMap: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "social.indoor.approximate_area", defaultValue: "Approximate area", table: "SocialIndoor"))
+        .accessibilityIdentifier("socialIndoorAreaMap")
     }
 }
 
@@ -70,5 +71,34 @@ struct SocialIndoorRunLabel: View {
         Label(isRunning ? String(localized: "social.indoor.run", defaultValue: "Indoor run", table: "SocialIndoor") : String(localized: "social.indoor.workout", defaultValue: "Indoor workout", table: "SocialIndoor"), systemImage: isRunning ? "figure.run.treadmill" : "house")
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
+    }
+}
+
+
+/// Mapless indoor state shared by feed previews and saved/shared activity detail.
+struct IndoorWorkoutPlaceholder: View {
+    var isRunning = true
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [OutboundPalette.companion.opacity(0.16), OutboundPalette.background],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(spacing: OutboundSpacing.compact) {
+                Image(systemName: isRunning ? "figure.run.treadmill" : "house")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(isRunning ? String(localized: "social.indoor.run", defaultValue: "Indoor run", table: "SocialIndoor")
+                     : String(localized: "social.indoor.workout", defaultValue: "Indoor workout", table: "SocialIndoor"))
+                    .font(.headline)
+                Text(String(localized: "social.indoor.location_unavailable", defaultValue: "Location unavailable", table: "SocialIndoor"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            .padding(OutboundSpacing.screen)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("indoorWorkoutPlaceholder")
     }
 }

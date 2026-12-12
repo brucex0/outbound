@@ -48,6 +48,22 @@
           }
         }
       }
+    },
+    "social.indoor.location_unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无位置信息"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

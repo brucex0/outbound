@@ -1137,7 +1137,17 @@ final class TogetherStore: ObservableObject {
                     isCurrentUser: false,
                     user: maya,
                     activity: {
-                        var activity = TogetherActivityDTO(id: "ui-test-social-activity", title: "Presidio Morning Run", durationSecs: 2_040, distanceM: 5_800, avgPace: 352, route: nil)
+                        var fixturePhotos: [TogetherActivityPhotoDTO]? = nil
+                        #if DEBUG && targetEnvironment(simulator)
+                        if ProcessInfo.processInfo.arguments.contains("-OutboundIndoorSocialUITest"),
+                           ProcessInfo.processInfo.arguments.contains("-OutboundIndoorSocialMissingPhotoUITest") {
+                            fixturePhotos = [TogetherActivityPhotoDTO(id: "missing-indoor-photo", clientPhotoId: "missing-indoor-photo",
+                                url: URL(fileURLWithPath: "/missing-indoor-fixture.jpg"),
+                                thumbnailUrl: URL(fileURLWithPath: "/missing-indoor-fixture.jpg"), takenAt: Date(),
+                                paceAtShot: nil, hrAtShot: nil, distAtShot: nil, latitude: nil, longitude: nil, captureContext: nil)]
+                        }
+                        #endif
+                        var activity = TogetherActivityDTO(id: "ui-test-social-activity", title: "Presidio Morning Run", durationSecs: 2_040, distanceM: 5_800, avgPace: 352, route: nil, photos: fixturePhotos)
                         #if DEBUG && targetEnvironment(simulator)
                         if ProcessInfo.processInfo.arguments.contains("-OutboundIndoorSocialUITest") {
                             activity.isIndoor = true

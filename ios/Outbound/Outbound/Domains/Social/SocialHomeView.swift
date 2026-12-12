@@ -4729,25 +4729,20 @@ private struct SocialRoutePreviewImage: View {
             Group {
                 if let primaryPhotoURL {
                     LocalImageView(url: primaryPhotoURL, maxPixelSize: 720) {
-                        placeholder
+                        mapFallback
                     }
                     .id(primaryPhotoURL)
-                } else if let area = activity.indoorArea {
-                    SocialIndoorAreaMap(area: area)
-                } else if activity.isIndoor != true, let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
                 } else {
-                    placeholder
+                    mapFallback
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .allowsHitTesting(false)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(
             primaryPhotoURL == nil
-                ? (activity.indoorArea != nil ? String(localized: "social.indoor.approximate_area", defaultValue: "Approximate area", table: "SocialIndoor") : String(localized: "Activity route preview"))
+                ? (activity.indoorArea != nil ? String(localized: "social.indoor.approximate_area", defaultValue: "Approximate area", table: "SocialIndoor") : (activity.isIndoor == true ? String(localized: "social.indoor.workout", defaultValue: "Indoor workout", table: "SocialIndoor") : String(localized: "Activity route preview")))
                 : String(localized: "Activity photo preview")
         )
         // The compact server polyline is already a content identity. Hashing and
@@ -4757,6 +4752,21 @@ private struct SocialRoutePreviewImage: View {
             guard let preview = await SocialRoutePreviewCache.shared.image(for: activity),
                   !Task.isCancelled else { return }
             image = preview
+        }
+    }
+
+    @ViewBuilder
+    private var mapFallback: some View {
+        if activity.isIndoor == true {
+            if let area = activity.indoorArea {
+                SocialIndoorAreaMap(area: area)
+            } else {
+                IndoorWorkoutPlaceholder(isRunning: activity.type == nil || activity.type == "running")
+            }
+        } else if let image {
+            Image(uiImage: image).resizable().scaledToFit()
+        } else {
+            placeholder
         }
     }
 

@@ -441,6 +441,11 @@ struct ActivityDetailView: View {
             ActivityMapSurface(safeZone: ActivityMapSafeZone(bottomInset: bottomInset)) {
                 IndoorWorkoutLocationMap(location: location)
             }.ignoresSafeArea()
+        } else if currentActivity.indoor?.isIndoor == true {
+            IndoorWorkoutPlaceholder(isRunning: currentActivity.activityType == .running)
+                .safeAreaPadding(.top, topInset)
+                .safeAreaPadding(.bottom, bottomInset)
+                .ignoresSafeArea()
         } else {
         ActivityRouteMapView(
             routeCoordinates: routeCoordinates,
