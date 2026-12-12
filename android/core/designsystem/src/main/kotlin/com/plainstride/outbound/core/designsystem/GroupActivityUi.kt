@@ -56,6 +56,30 @@ fun GroupSpeakingWaveform(contentDescription: String?, modifier: Modifier = Modi
 
 @Composable fun GroupActivityAttributionRow(attribution: GroupActivityAttribution?, activityType: String, modifier: Modifier = Modifier, onOpen: (String) -> Unit = {}) {
     val eventId = attribution?.id
+    if (activityType.lowercase() in setOf("running", "trail_running")) {
+        val names = attribution?.companionFirstNameSummary()
+        Row(
+            modifier.fillMaxWidth().then(
+                if (eventId != null) Modifier.heightIn(min = 48.dp).clickable(
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClick = { onOpen(eventId) },
+                ) else Modifier,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                names?.let { stringResource(R.string.group_activity_run_with, it) }
+                    ?: stringResource(R.string.group_activity_label),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
     Column(modifier.then(if (eventId != null) Modifier.clickable(onClick = { onOpen(eventId) }) else Modifier), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)

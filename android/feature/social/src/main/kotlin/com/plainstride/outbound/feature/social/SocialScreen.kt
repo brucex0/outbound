@@ -1036,11 +1036,17 @@ private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPh
                 IconButton(safety) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.social_more)) }
             }
             post.activity?.let { activity ->
-                Text(activity.title, Modifier.padding(horizontal = 16.dp), fontWeight = FontWeight.SemiBold)
+                val isRun = activity.type.lowercase() in setOf("running", "trail_running")
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(activity.title, fontWeight = FontWeight.SemiBold)
+                    if (isRun) activity.eventAttribution?.let {
+                        com.plainstride.outbound.core.designsystem.GroupActivityAttributionRow(it, activity.type, onOpen = openEvent)
+                    }
+                }
                 if (activity.isIndoor) Text(stringResource(R.string.social_indoor_workout),
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                activity.eventAttribution?.let { com.plainstride.outbound.core.designsystem.GroupActivityAttributionRow(it, activity.type, Modifier.padding(horizontal = 16.dp), openEvent) }
+                if (!isRun) activity.eventAttribution?.let { com.plainstride.outbound.core.designsystem.GroupActivityAttributionRow(it, activity.type, Modifier.padding(horizontal = 16.dp), openEvent) }
                 Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                     SocialRoutePreview(
                         activity = activity,

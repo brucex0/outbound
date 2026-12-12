@@ -11,3 +11,13 @@ import kotlinx.serialization.Serializable
 }
 @Serializable data class GroupActivityCompanion(val person: GroupActivityPerson, val attendanceMode: String? = null)
 @Serializable data class GroupActivityAttribution(val id: String? = null, val title: String? = null, val groupName: String? = null, val participants: List<GroupActivityCompanion> = emptyList())
+
+/** Compact recorded-run attribution; eligibility remains owned by the attribution source. */
+fun GroupActivityAttribution.companionFirstNameSummary(): String? {
+    val names = participants.asSequence().mapNotNull { companion ->
+        companion.person.displayName.trim().takeWhile { !it.isWhitespace() }.takeIf(String::isNotEmpty)
+    }.take(2).toList()
+    if (names.isEmpty()) return null
+    val remaining = participants.size - names.size
+    return names.joinToString(", ") + if (remaining > 0) " +$remaining" else ""
+}

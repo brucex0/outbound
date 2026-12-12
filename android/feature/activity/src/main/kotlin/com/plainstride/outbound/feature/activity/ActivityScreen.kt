@@ -636,6 +636,8 @@ private fun ActivityDetailScreen(
                                 activity = activity,
                                 unitSystem = unitSystem,
                                 calorieEstimate = calorieEstimate,
+                                groupAttribution = groupAttribution,
+                                onOpenGroupActivity = onOpenGroupActivity,
                                 selectedPhotoIndex = selectedPhotoIndex,
                                 onSelectPhoto = { index ->
                                     if (index == selectedPhotoIndex) lightboxPhotoIndex = index else selectedPhotoIndex = index
@@ -643,7 +645,7 @@ private fun ActivityDetailScreen(
                                 photoBytes = photoBytes,
                             )
                         }
-                        if (activity.activityEventId != null) item {
+                        if (activity.activityEventId != null && activity.type != ActivityType.running) item {
                             com.plainstride.outbound.core.designsystem.GroupActivityAttributionRow(
                                 groupAttribution ?: com.plainstride.outbound.core.model.activity.GroupActivityAttribution(id = activity.activityEventId),
                                 activity.type.name.lowercase(), Modifier.padding(horizontal = 18.dp, vertical = 12.dp), onOpenGroupActivity)
@@ -755,6 +757,8 @@ private fun ActivityStatsHero(
     activity: SavedActivity,
     unitSystem: MeasurementUnitSystem,
     calorieEstimate: Int?,
+    groupAttribution: com.plainstride.outbound.core.model.activity.GroupActivityAttribution?,
+    onOpenGroupActivity: (String) -> Unit,
     selectedPhotoIndex: Int,
     onSelectPhoto: (Int) -> Unit,
     photoBytes: (String) -> ByteArray?,
@@ -774,6 +778,12 @@ private fun ActivityStatsHero(
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             com.plainstride.outbound.core.designsystem.CompletedWorkoutTitle(activity.completedWorkoutDisplayTitle, activity.completedWorkoutDisplayContext,
                 titleStyle = MaterialTheme.typography.titleLarge, titleWeight = FontWeight.Bold, fallbackMaxLines = 2)
+            if (activity.activityEventId != null && activity.type == ActivityType.running) {
+                com.plainstride.outbound.core.designsystem.GroupActivityAttributionRow(
+                    groupAttribution ?: com.plainstride.outbound.core.model.activity.GroupActivityAttribution(id = activity.activityEventId),
+                    activity.type.name.lowercase(), onOpen = onOpenGroupActivity,
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (activity.companionType != null) {
                     Text(
