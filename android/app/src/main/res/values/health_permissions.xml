@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="health_policy_open_failed">Open plainstride.ai/privacy in your browser to read the privacy policy.</string>
+    <string name="health_permission_open_failed">Health Connect could not open. Try again from your phone’s Health Connect settings.</string>
+    <string name="health_permission_none_granted">No access was granted. You can try again or use Manage access.</string>
+</resources>

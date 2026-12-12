@@ -1910,7 +1910,7 @@ private fun SignedInApp(
                     },
                 )
             }
-            composable(HEALTH_ROUTE) { entry -> HealthDestination(healthPermissions, healthViewModel::refresh) { navController.popAppDetail(entry) } }
+            composable(HEALTH_ROUTE) { entry -> HealthDestination(healthPermissions, healthViewModel::refresh, { navController.popAppDetail(entry) }, healthViewModel::recordEducationEvent) }
             composable(NOTIFICATIONS_ROUTE) { entry ->
                 LaunchedEffect(Unit) { integrationViewModel.openInbox() }
                 NotificationInbox(integration.notifications, onBack = { navController.popAppDetail(entry) }) { item ->
@@ -2200,13 +2200,69 @@ private fun openAppNotificationSettings(context: android.content.Context) {
         }
 }
 
-@Composable private fun HealthDestination(snapshot: HealthPermissionSnapshot?, refresh:()->Unit, dismiss:()->Unit) {
-    val context=LocalContext.current
-    val launcher=rememberLauncherForActivityResult(androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()){refresh()}
-    if(snapshot==null) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()} else HealthConnectEducation(snapshot,{launcher.launch(it)},{
-        val intent=Intent(androidx.health.connect.client.HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)
-        runCatching{context.startActivity(intent)}.getOrElse{context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:${context.packageName}")))}
-    },dismiss)
+@Composable
+private fun HealthDestination(
+    snapshot: HealthPermissionSnapshot?,
+    refresh: () -> Unit,
+    dismiss: () -> Unit,
+    onAnalyticsEvent: (com.plainstride.outbound.feature.health.HealthEducationAnalyticsEvent) -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val currentRefresh by androidx.compose.runtime.rememberUpdatedState(refresh)
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    fun launchFailed(operation: String, category: String) {
+        android.util.Log.w("HealthPermissions", "$operation failed category=$category")
+        onAnalyticsEvent(com.plainstride.outbound.feature.health.HealthEducationAnalyticsEvent("health_connect_permission_launch", "failed"))
+        scope.launch { snackbar.showSnackbar(context.getString(R.string.health_permission_open_failed)) }
+    }
+    val launcher = rememberLauncherForActivityResult(
+        androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
+    ) { granted ->
+        currentRefresh()
+        onAnalyticsEvent(com.plainstride.outbound.feature.health.HealthEducationAnalyticsEvent(
+            "health_connect_permission_result", if (granted.isEmpty()) "none_granted" else "granted",
+        ))
+        if (granted.isEmpty()) scope.launch {
+            snackbar.showSnackbar(context.getString(R.string.health_permission_none_granted))
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) currentRefresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+        if (snapshot == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else HealthConnectEducation(
+            permissions = snapshot,
+            onRequestPermissions = { requested ->
+                try {
+                    launcher.launch(requested)
+                } catch (error: android.content.ActivityNotFoundException) {
+                    launchFailed("request_permissions", "activity_not_found")
+                } catch (error: SecurityException) {
+                    launchFailed("request_permissions", "security")
+                }
+            },
+            onOpenHealthConnect = {
+                try {
+                    context.startActivity(Intent(androidx.health.connect.client.HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+                } catch (error: android.content.ActivityNotFoundException) {
+                    launchFailed("open_settings", "activity_not_found")
+                } catch (error: SecurityException) {
+                    launchFailed("open_settings", "security")
+                }
+            },
+            onContinueWithoutHealthConnect = dismiss,
+            modifier = Modifier.padding(padding),
+            onAnalyticsEvent = onAnalyticsEvent,
+        )
+    }
 }
 
 @StringRes

@@ -45,6 +45,13 @@ For shared coach-wording or fallback-resource changes, a focused compile is suff
 
 `backend/scripts/verify-live-coach-cues.mjs` also checks current Android fallback keys and all three locales against the shared recorded catalog. It does not establish Android device audibility.
 
+## Health Connect permission recovery
+
+- The app manifest registers both the legacy rationale action and the Android 14+ protected permission-usage alias, and declares provider package visibility. Both open the published `https://plainstride.ai/privacy` policy used by authentication.
+- Health Connect education requests permissions through the platform contract, refreshes its snapshot when resuming from settings, and reports launch failures or an empty permission result with temporary feedback. Denial never grants access or imports workouts.
+- The focused `HealthConnectManifestTest` checks that both policy intents resolve and that the Android 14+ alias is protected. For runtime verification, open Me → Settings → Health Connect → Choose permissions on a supported device, then use Back to confirm return and no-grant feedback.
+- Android import parity remains incomplete: Me's activity-history import action and Health Connect row currently open permission education. The onboarding importer saves supported runs/walks/rides from the last eight weeks with source-identity deduplication; it has no workout review, persistent type defaults, or possible-duplicate override/skip UI.
+
 ## Variants
 
 Android 12+ uses `plainstride_splash_icon` with proportional padding to keep the

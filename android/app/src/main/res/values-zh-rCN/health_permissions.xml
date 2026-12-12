@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="health_policy_open_failed">请在浏览器中打开 plainstride.ai/privacy 查看隐私政策。</string>
+    <string name="health_permission_open_failed">无法打开 Health Connect。请在手机的 Health Connect 设置中重试。</string>
+    <string name="health_permission_none_granted">尚未授予访问权限。你可以重试或选择“管理访问权限”。</string>
+</resources>

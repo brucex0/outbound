@@ -696,3 +696,9 @@ Android Today sport selector discovery uses `feature_exposed(feature=today_sport
 
 - `feature_exposed` uses bounded `feature=social_invitation_qr_group|social_invitation_qr_scheduled_activity` and `result=opened|failed|copied|shared`. No invitation URL/token, title, date/time, Group/event/account identity, or roster content is emitted.
 - Explicit QR acceptance uses `group_invitation_accepted` for Groups and `activity_event_rsvp_result` for scheduled activities with `entry_source=qr_invitation`.
+
+### Android Health Connect permissions
+
+- Health education now forwards its existing `health_connect_education_viewed` and `health_connect_permission_requested` events through product analytics. Only bounded availability/state or `all|partial` results are included.
+- Permission callbacks emit `health_connect_permission_result` with `result=none_granted|granted`; `granted` means a nonempty returned set, not full access. Platform launch failures emit `health_connect_permission_launch(result=failed)`.
+- Events omit permission names, health contents, identifiers, package names and exception text. Normal cancellation is not an error log; launch diagnostics include only operation and normalized failure category.

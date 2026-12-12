@@ -17,6 +17,7 @@ import com.plainstride.outbound.feature.recording.RecordedActivityReview
 @HiltViewModel
 class HealthIntegrationViewModel @Inject constructor(
     private val health: HealthConnectRepository,
+    private val analytics: com.plainstride.outbound.core.analytics.ProductAnalytics,
     private val activities: ActivityRepository,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -26,6 +27,12 @@ class HealthIntegrationViewModel @Inject constructor(
 
     fun start(accountId: String) { this.accountId = accountId; refresh() }
     fun refresh() = viewModelScope.launch { mutablePermissions.value = health.permissionSnapshot() }
+
+    fun recordEducationEvent(event: HealthEducationAnalyticsEvent) {
+        analytics.record(com.plainstride.outbound.core.analytics.AnalyticsEvent(
+            event.name, mapOf(com.plainstride.outbound.core.analytics.AnalyticsProperty.Result to event.result),
+        ))
+    }
 
     fun export(review: RecordedActivityReview) = viewModelScope.launch {
         val snapshot = review.snapshot
