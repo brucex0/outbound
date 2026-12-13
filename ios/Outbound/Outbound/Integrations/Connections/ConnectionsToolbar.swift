@@ -50,7 +50,7 @@ struct ConnectionsButton: View {
     }
     private var items: [StableLaunchMenuItem] {
         providers.map { provider in
-            .init(id: provider, title: connectionTitle(provider), symbol: connectionSymbol(provider),
+            .init(id: provider, title: connectionTitle(provider), symbol: provider == "watch" ? "applewatch" : "", image: provider == "garmin" ? GarminConnectionIcon.menuImage : nil,
                   selected: provider == focused, subtitle: provider == "watch" && connections.isWatchWorkoutDisconnected ? connectionsText("unavailable") : connectionSubtitle(provider), showsSubtitle: true)
         } + [.init(id: "add", title: connectionsText("add"), symbol: "plus")]
     }
@@ -81,7 +81,7 @@ struct ConnectionsButton: View {
     }
     private var glyph: some View {
         HStack(spacing: 2) {
-            Image(systemName: focused.map(connectionSymbol) ?? "applewatch")
+            ConnectionProviderIcon(provider: focused ?? "watch")
                 .overlay(alignment: .topTrailing) {
                     if providers.isEmpty {
                         Image(systemName: "plus.circle.fill").font(.caption2)
@@ -117,10 +117,10 @@ struct ConnectionDestinationView: View {
         case .add:
             List {
                 NavigationLink { WatchConnectionDetails() } label: {
-                    Label { VStack(alignment: .leading) { Text(connectionTitle("watch")); Text(connectionSubtitle("watch")).font(.subheadline).foregroundStyle(.secondary) } } icon: { Image(systemName: connectionSymbol("watch")) }
+                    Label { VStack(alignment: .leading) { Text(connectionTitle("watch")); Text(connectionSubtitle("watch")).font(.subheadline).foregroundStyle(.secondary) } } icon: { ConnectionProviderIcon(provider: "watch") }
                 }
                 NavigationLink { GarminSettingsView() } label: {
-                    Label { VStack(alignment: .leading) { Text(connectionTitle("garmin")); Text(connectionSubtitle("garmin")).font(.subheadline).foregroundStyle(.secondary) } } icon: { Image(systemName: connectionSymbol("garmin")) }
+                    Label { VStack(alignment: .leading) { Text(connectionTitle("garmin")); Text(connectionSubtitle("garmin")).font(.subheadline).foregroundStyle(.secondary) } } icon: { ConnectionProviderIcon(provider: "garmin") }
                 }
             }
             .navigationTitle(connectionsText("add"))
@@ -159,7 +159,30 @@ private struct WatchConnectionDetails: View {
 private func connectionTitle(_ provider: String) -> String {
     provider == "watch" ? String(localized: "record.setup.apple_watch", defaultValue: "Apple Watch") : String(localized: "garmin.title", defaultValue: "Garmin Connect")
 }
-private func connectionSymbol(_ provider: String) -> String { provider == "watch" ? "applewatch" : "cloud" }
+private enum GarminConnectionIcon {
+    static let size: CGFloat = 20
+    // Keep the official app tile in original colors in the native menu as well as SwiftUI.
+    static let menuImage: UIImage? = UIImage(named: "GarminConnect").map { source in
+        UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
+            source.draw(in: CGRect(x: 0, y: 0, width: size, height: size))
+        }.withRenderingMode(.alwaysOriginal)
+    }
+}
+
+private struct ConnectionProviderIcon: View {
+    let provider: String
+    var body: some View {
+        if provider == "garmin" {
+            Image("GarminConnect")
+                .renderingMode(.original)
+                .resizable()
+                .scaledToFit()
+                .frame(width: GarminConnectionIcon.size, height: GarminConnectionIcon.size)
+        } else {
+            Image(systemName: "applewatch")
+        }
+    }
+}
 private func connectionSubtitle(_ provider: String) -> String { connectionsText(provider == "watch" ? "watch_role" : "garmin_role") }
 private func connectionsText(_ key: String) -> String {
     switch key {
