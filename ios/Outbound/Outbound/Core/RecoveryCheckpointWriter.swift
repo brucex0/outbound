@@ -17,7 +17,8 @@ nonisolated final class RecoveryCheckpointWriter: @unchecked Sendable {
         points: [JournalTrackPoint],
         metadataURL: URL,
         trackURL: URL,
-        force: Bool
+        force: Bool,
+        onSuccess: (@Sendable () -> Void)? = nil
     ) {
         let operation: @Sendable () -> Void = { [self] in
             pendingPoints.append(contentsOf: points)
@@ -34,6 +35,7 @@ nonisolated final class RecoveryCheckpointWriter: @unchecked Sendable {
                 }
                 try metadataData.write(to: metadataURL, options: .atomic)
                 hasReportedCheckpointFailure = false
+                onSuccess?()
                 if force {
                     FeedbackDiagnosticHistory.shared.record(.checkpointSaved)
                     logger.notice("Recovery checkpoint stage=\(metadata.recoveryStage?.rawValue ?? "recording", privacy: .public) result=success")

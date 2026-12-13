@@ -161,6 +161,7 @@ extension ActivityFlowCoordinator {
 
     func cancelLocationWait() {
         guard self.isWaitingForLocation else { return }
+        pendingStartMarker?.clear()
         self.isWaitingForLocation = false
         self.launchCoordinator.cancel()
         if self.recorder.state == .idle {
@@ -586,6 +587,13 @@ extension ActivityFlowCoordinator {
     }
 
     func beginStartCountdown() {
+        if let account = AuthStore.currentUserId {
+            let marker = PendingActivityStartMarker(accountID: account)
+            marker.mark()
+            pendingStartMarker = marker
+        }
+        FeedbackDiagnosticHistory.shared.record(.startAccepted)
+        let generation = startProtection.start()
         self.countdown.countdownTask?.cancel()
         self.launchCoordinator.beginCountdown()
         self.sessionController.beginCountdown()
@@ -597,7 +605,10 @@ extension ActivityFlowCoordinator {
         self.countdown.begin(
             reduceMotion: { [weak self] in self?.reduceMotion ?? false },
             onStep: self.announceCountdownFeedback,
-            onComplete: self.completeStartCountdown
+            onComplete: { [weak self] in
+                guard let self, self.startProtection.generation == generation else { return }
+                self.completeStartCountdown()
+            }
         )
     }
 
@@ -614,6 +625,7 @@ extension ActivityFlowCoordinator {
     }
 
     func completeStartCountdown() {
+        defer { startProtection.finish() }
         if self.dependencies.phoneWorkoutCoordinator.watchFinishedBeforePhoneStart {
             self.cancelStartCountdown(returnToSetup: true, preserveWatchSession: true)
             return
@@ -622,6 +634,8 @@ extension ActivityFlowCoordinator {
         guard self.recorder.state == .idle,
               self.review.pendingActivity == nil,
               self.sessionController.phase == .countdown || self.sessionController.phase == .preflighting else {
+            pendingStartMarker?.clear()
+            pendingStartMarker = nil
             self.countdown.countdownStep = nil
             self.countdown.countdownTask = nil
             return
@@ -639,6 +653,8 @@ extension ActivityFlowCoordinator {
            !self.recorder.locationManager.isLocationPermissionGranted {
             // Revoked permission still requires explicit consent. GPS quality,
             // however, must not park a completed countdown behind another wait.
+            pendingStartMarker?.clear()
+            pendingStartMarker = nil
             self.dependencies.phoneWorkoutCoordinator.cancelPreparation()
             self.handleMissingLocationPermissionForStart(isUserInitiated: true)
             return
@@ -699,6 +715,7 @@ extension ActivityFlowCoordinator {
     }
 
     func startRecorder(routeGuidance: ActiveRouteGuidanceJournal?) {
+        recorder.pendingStartMarker = pendingStartMarker
 #if DEBUG
         if self.isRunSimulationEnabled,
            let routeGuidance {
@@ -772,7 +789,11 @@ extension ActivityFlowCoordinator {
     }
 
     func cancelStartCountdown(returnToSetup: Bool, preserveWatchSession: Bool = false) {
-        guard self.isCountingDown else { return }
+        guard self.isCountingDown || startProtection.generation != nil else { return }
+        FeedbackDiagnosticHistory.shared.record(.startCancelled)
+        startProtection.finish()
+        pendingStartMarker?.clear()
+        pendingStartMarker = nil
         self.countdown.countdownTask?.cancel()
         self.countdown.countdownTask = nil
         self.countdown.countdownStep = nil
@@ -808,6 +829,9 @@ extension ActivityFlowCoordinator {
             || self.isCountingDown || self.launchCoordinator.phase != .idle
             || self.showCamera
         if hasPendingStart {
+            startProtection.finish()
+            pendingStartMarker?.clear()
+            pendingStartMarker = nil
             self.countdown.countdownTask?.cancel()
             self.countdown.countdownTask = nil
             self.countdown.countdownStep = nil

@@ -5,6 +5,8 @@ import OSLog
 nonisolated enum FeedbackDiagnosticEvent: String, Codable, Sendable {
     case appLaunched, sceneActive, sceneInactive, sceneBackground
     case preflight, countdownStarted, countdownCompleted, countdownCancelled
+    case startAccepted, startHostDisappeared, startCancelled, startInterrupted, startRecoveryPrecedence
+    case startBackgroundGranted, startBackgroundDenied, startBackgroundExpired
     case setup, recordingActive, recordingPaused, review, saving, postSave
     case recorderStarted, recorderPaused, recorderResumed, recorderFinished
     case recoveryRestored, recoveryReadFailed, recoveryCleared, recoveryClearFailed

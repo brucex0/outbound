@@ -111,6 +111,7 @@ extension ActivityFlowCoordinator {
 #endif
         self.restoreInterruptedPhotosIfNeeded()
         self.restoreInterruptedSessionIfNeeded()
+        self.reportInterruptedStartIfNeeded()
 #if DEBUG
         self.configureRequestedGroupRecoveryTestIfNeeded()
         self.configureRequestedRunSimulationIfNeeded()
@@ -161,6 +162,34 @@ extension ActivityFlowCoordinator {
         if let request = self.coachingPreparationRequest {
             LiveCoachPreparationStore.shared.prepare(request, contextVersion: self.dependencies.personalizationStore.snapshot.modelVersion)
         }
+    }
+
+    func handleHostDisappearance(launchID: UUID) {
+        guard lastLaunchID == launchID else { return }
+        if startProtection.generation != nil {
+            FeedbackDiagnosticHistory.shared.record(.startHostDisappeared)
+            ActivityDiagnosticLog.notice(.lifecycle, "Workout start retained reason=host_disappeared")
+            return
+        }
+        cancelLocationWait()
+    }
+
+    func reportInterruptedStartIfNeeded() {
+        guard let account = AuthStore.currentUserId, checkedPendingStartAccount != account else { return }
+        checkedPendingStartAccount = account
+        // A live in-process start owns this marker. Only a cold/retained return
+        // without a committed start may consume an earlier interrupted intent.
+        guard startProtection.generation == nil else { return }
+        let marker = PendingActivityStartMarker(accountID: account, consumeExisting: true)
+        guard marker.exists else { return }
+        marker.clear()
+        if recorder.recoveredSession || recorder.state != .idle || review.pendingActivity != nil {
+            FeedbackDiagnosticHistory.shared.record(.startRecoveryPrecedence)
+            return
+        }
+        FeedbackDiagnosticHistory.shared.record(.startInterrupted)
+        track(.init(.activityRecoveryPresentation, properties: [.result: .string("interrupted_start"), .sourceType: .string("pending_start")]))
+        showSetupToast(String(localized: "record.start.interrupted", defaultValue: "Recording didn’t start. Try again.", table: "ActivityStart"), isInterruptedStart: true)
     }
 
     func handleScenePhase(_ newPhase: ScenePhase) {

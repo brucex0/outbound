@@ -289,6 +289,8 @@ extension ActivityFlowCoordinator {
     }
 
     func clearSessionRecoveryArtifacts(reason: ActiveSessionClearReason) {
+        pendingStartMarker?.clear()
+        recorder.pendingStartMarker?.clear()
         ActiveSessionJournal.clear(reason: reason)
         let photosCleared = ActiveSessionPhotoJournal.clear()
         ActivityDiagnosticLog.notice(

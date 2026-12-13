@@ -121,8 +121,7 @@ extension ActivityFlowView {
             model.track(.init(.musicPlaybackStarted, properties: [.result: .string("success")]))
         }
         .onDisappear {
-            model.cancelStartCountdown(returnToSetup: model.recorder.state == .idle)
-            model.cancelLocationWait()
+            model.handleHostDisappearance(launchID: launchID)
         }
     }
 
@@ -248,7 +247,7 @@ extension ActivityFlowView {
             model.showSetupToast(message)
         }
         .overlay(alignment: .top) {
-            if let setupToastMessage = model.setupToastMessage {
+            if let setupToastMessage = model.setupToastMessage, !(host.isEmbeddedInToday && model.setupToastIsInterruptedStart) {
                 Text(setupToastMessage)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)

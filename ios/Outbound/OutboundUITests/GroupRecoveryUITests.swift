@@ -246,6 +246,60 @@ final class GroupRecoveryUITests: XCTestCase {
     }
 
     @MainActor
+    func testCountdownBackgroundAndInterruptedStartReturn() throws {
+        try verifyCountdownInterruption(extraArguments: [])
+    }
+
+    @MainActor
+    func testCountdownInterruptedStartLargeText() throws {
+        try verifyCountdownInterruption(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"])
+    }
+
+    @MainActor
+    private func verifyCountdownInterruption(extraArguments: [String]) throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture()
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundUITestPlannerCacheAccount", "lock-safe-start-fixture"] + routeDismissedTips + extraArguments)
+        // Settle first-install permission prompts before testing a committed start.
+        app.terminate()
+        app.launchArguments.append("-OutboundGroupRecoveryUITestSetup")
+        app.launch()
+        dismissFixturePermissionAlerts(app)
+        let start = app.buttons["tab.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        tapStableElement(start, in: app)
+        let cancel = app.buttons["Cancel activity start"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        tapStableElement(start, in: app)
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-OutboundUITestResetRecording" || $0 == "-OutboundGroupRecoveryUITestSetup" }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Recording didn’t start. Try again."].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["Resume activity"].exists)
+        XCTAssertFalse(app.buttons["Pause activity"].exists)
+        captureGroupRoute(app, "Interrupted countdown returns to setup with toast")
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        tapStableElement(start, in: app)
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 5) // Keep the app backgrounded past the actual countdown.
+        app.activate()
+        XCTAssertTrue(app.activeRecordingControl("Pause activity").waitForExistence(timeout: 15))
+        captureGroupRoute(app, "Countdown survives background return")
+        app.terminate()
+        app.launch()
+        dismissFixturePermissionAlerts(app)
+        XCTAssertTrue(app.buttons["Resume activity"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Recording didn’t start. Try again."].exists)
+        captureGroupRoute(app, "Durable recording restores paused without start toast")
+    }
+
+    @MainActor
     func testSingleGroupRecordingSurvivesSceneReentryAndRestarts() throws {
         continueAfterFailure = false
         let fixture = try GroupRecoveryFixture()

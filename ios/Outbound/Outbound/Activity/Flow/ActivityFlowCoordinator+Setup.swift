@@ -487,9 +487,10 @@ extension ActivityFlowCoordinator {
         }
     }
 
-    func showSetupToast(_ message: String?) {
+    func showSetupToast(_ message: String?, isInterruptedStart: Bool = false) {
         guard let message, !message.isEmpty else { return }
         self.setupToastTask?.cancel()
+        self.setupToastIsInterruptedStart = isInterruptedStart
         withAnimation { self.setupToastMessage = message }
         self.setupToastTask = Task {
             try? await Task.sleep(for: .seconds(3))

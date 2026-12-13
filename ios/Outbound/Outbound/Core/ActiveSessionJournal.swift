@@ -138,7 +138,7 @@ struct ActiveSessionJournal {
         }
     }
 
-    func checkpoint(newTrackPoints: [JournalTrackPoint], force: Bool) {
+    func checkpoint(newTrackPoints: [JournalTrackPoint], force: Bool, onSuccess: (@Sendable () -> Void)? = nil) {
         let metadata = Metadata(
             startedAt: startedAt,
             elapsedSeconds: elapsedSeconds,
@@ -170,7 +170,7 @@ struct ActiveSessionJournal {
         RecoveryCheckpointWriter.shared.submit(
             metadata: metadata, points: newTrackPoints,
             metadataURL: Self.fileURL, trackURL: ActiveSessionTrackJournal.fileURL,
-            force: force
+            force: force, onSuccess: onSuccess
         )
     }
 

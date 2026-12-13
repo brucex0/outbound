@@ -162,6 +162,8 @@ final class ActivityRecorder: ObservableObject {
         restoreJournalIfPresent()
     }
 
+    var pendingStartMarker: PendingActivityStartMarker?
+
     func start(
         activityType: ActivityType = .running,
         movingTimeDetectionEnabled: Bool = true,
@@ -1002,7 +1004,7 @@ final class ActivityRecorder: ObservableObject {
             liveGroupSessionID: recordingLiveGroupSessionID,
             goalDistanceAdjustmentMeters: goalDistanceAdjustmentMeters,
             runSimulation: simulation
-        ).checkpoint(newTrackPoints: newTrackPoints, force: force)
+        ).checkpoint(newTrackPoints: newTrackPoints, force: force, onSuccess: { [marker = pendingStartMarker] in marker?.clear() })
     }
 
     private func currentElapsedSeconds(at now: Date) -> Int {

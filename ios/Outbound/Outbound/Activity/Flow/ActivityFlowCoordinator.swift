@@ -32,6 +32,10 @@ final class ActivityFlowStore: ObservableObject {
             || coordinator.setup.isPreActivityCameraPresented
             || coordinator.setup.isPreActivityPhotoPreviewPresented
     }
+    var interruptedStartToastMessage: String? {
+        guard let coordinator, coordinator.host.isEmbeddedInToday, coordinator.setupToastIsInterruptedStart else { return nil }
+        return coordinator.setupToastMessage
+    }
     var shouldShowActionRailLabels: Bool { actionRailHints.shouldShowLabels(accountID: AuthStore.currentUserId) }
     func recordActionRailRunStarted() {
         actionRailHints.recordRunStarted(accountID: AuthStore.currentUserId)
@@ -445,6 +449,9 @@ final class ActivityFlowCoordinator: ObservableObject {
     let live = LiveActivityViewModel()
     let review = ActivityReviewViewModel()
     let countdown = ActivityCountdownViewModel()
+    let startProtection = ActivityStartProtection()
+    var pendingStartMarker: PendingActivityStartMarker?
+    var checkedPendingStartAccount: String?
     let recorder: ActivityRecorder
     let launchCoordinator = ActivityLaunchCoordinator()
     let sessionController = ActivitySessionController()
@@ -469,6 +476,7 @@ final class ActivityFlowCoordinator: ObservableObject {
     @Published var didRestoreSession = false
     @Published var didAutoStopAtGoal = false
     @Published var setupToastMessage: String? = nil
+    @Published var setupToastIsInterruptedStart = false
     @Published var setupToastTask: Task<Void, Never>? = nil
     @Published var didTrackSetupView = false
     @Published var exposedFeatures: Set<String> = []
@@ -490,7 +498,7 @@ final class ActivityFlowCoordinator: ObservableObject {
     private var observations = Set<AnyCancellable>()
     private var setupObservation: AnyCancellable?
     private var launchPreferenceObservation: AnyCancellable?
-    fileprivate var lastLaunchID: UUID?
+    private(set) var lastLaunchID: UUID?
     private var needsAccountSetupReset = false
 
     var hasUnfinishedSession: Bool {

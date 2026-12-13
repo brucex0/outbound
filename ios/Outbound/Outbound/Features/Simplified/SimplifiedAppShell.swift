@@ -1274,6 +1274,14 @@ private struct SimplifiedTodayView: View {
         .overlay(alignment: .top) {
             if let workoutChangeToast { ProfileToastView(toast: workoutChangeToast).padding(.top, OutboundSpacing.standard) }
         }
+        .overlay(alignment: .center) {
+            if let message = activityFlowStore.interruptedStartToastMessage, isSelected, !isActivityFullscreenVisible {
+                ProfileToastView(toast: ProfileToast(text: message, style: .error))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, OutboundSpacing.screen)
+                    .allowsHitTesting(false)
+            }
+        }
         .task(id: workoutChangeToast?.id) {
             guard workoutChangeToast != nil else { return }
             try? await Task.sleep(for: .seconds(4))
