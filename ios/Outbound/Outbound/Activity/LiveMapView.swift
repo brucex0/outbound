@@ -33,6 +33,7 @@ struct LiveMapView: View {
     var reservesAssistantSpace = false
 
     private let coach = GroupCoachStore.shared
+    @StateObject private var locationNotice = LiveLocationSharingNotice()
     @State private var isCoachMode = false
     @State private var hasFittedCoachGroup = false
     @State private var coachSelection: String?
@@ -352,13 +353,15 @@ struct LiveMapView: View {
         if isSharingEventLiveMap {
             liveGroupStore.leave()
         } else if let event = intent?.activityEvent {
-            Task {
-                track(.init(.groupRunJoinAttempted))
-                await liveGroupStore.joinActivityEvent(event.id)
-                if isSharingEventLiveMap {
-                    track(.init(.groupRunJoined, properties: [
-                        .participantCountBucket: .string(ProductAnalyticsBucket.count(liveGroupStore.participants.count))
-                    ]))
+            locationNotice.request(isValid: { intent?.activityEvent?.id == event.id && !liveGroupStore.isSharing && !liveGroupStore.isJoining }) {
+                Task {
+                    track(.init(.groupRunJoinAttempted))
+                    await liveGroupStore.joinActivityEvent(event.id)
+                    if isSharingEventLiveMap {
+                        track(.init(.groupRunJoined, properties: [
+                            .participantCountBucket: .string(ProductAnalyticsBucket.count(liveGroupStore.participants.count))
+                        ]))
+                    }
                 }
             }
         }
@@ -375,6 +378,7 @@ struct LiveMapView: View {
                     onParticipantsLoaded: { eventParticipants = $0 },
                     showsParticipantRoster: false
                 )
+                .liveLocationSharingNotice(locationNotice, contextID: intent?.activityEvent?.id)
                 .padding(12)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 .padding(.horizontal, 16)

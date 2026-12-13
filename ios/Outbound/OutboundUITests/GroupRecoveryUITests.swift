@@ -432,6 +432,35 @@ final class GroupRecoveryUITests: XCTestCase {
     }
 
     @MainActor
+    func testLiveLocationNoticeCancelAndConfirm() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture()
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start()])
+        app.terminate()
+        app.launchArguments.append("-OutboundTodayGroupJoinUITest")
+        app.launch()
+        dismissFixturePermissionAlerts(app)
+        let share = app.switches["today.group.shareLocation"]
+        XCTAssertTrue(share.waitForExistence(timeout: 15))
+        waitForSharing(false, switch: share)
+        let notice = app.alerts["Share live location?"]
+        tapStableElement(share, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        captureGroupRoute(app, "Today precise live location notice")
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        notice.buttons["Cancel"].tap()
+        waitForSharing(false, switch: share)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        tapStableElement(share, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        notice.buttons["Share live location"].tap()
+        waitForSharing(true, switch: share)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 1)
+        app.terminate()
+    }
+
+    @MainActor
     func testTodayJoinAndIndependentLocationSharing() throws {
         continueAfterFailure = false
         let fixture = try GroupRecoveryFixture()
@@ -475,6 +504,16 @@ final class GroupRecoveryUITests: XCTestCase {
                        "Reselecting or relaunching must not enable sharing")
 
         tapStableElement(share, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
+        let notice = app.alerts["Share live location?"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        captureGroupRoute(app, "Today precise live location notice")
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        notice.buttons["Cancel"].tap()
+        waitForSharing(false, switch: share)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        tapStableElement(share, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        notice.buttons["Share live location"].tap()
         waitForSharing(true, switch: share)
         XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 1)
         // This scenario verifies social sharing, independently of a blocked rest-day plan.

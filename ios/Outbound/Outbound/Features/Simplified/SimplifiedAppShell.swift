@@ -1011,6 +1011,7 @@ struct SharedActivityEventButton<Label: View>: View {
 }
 
 private struct SimplifiedTodayView: View {
+    @StateObject private var locationNotice = LiveLocationSharingNotice()
     @EnvironmentObject private var activityFlowStore: ActivityFlowStore
     private var activitySessionState: ActivitySessionPortalState { activityFlowStore.sessionState }
     private var isActivityFullscreenVisible: Bool { activityFlowStore.isFullscreenVisible }
@@ -1622,6 +1623,7 @@ private struct SimplifiedTodayView: View {
             onSharingChange: { enabled in
                 if enabled != isSharingLiveMap(for: event) { toggleTodayActivityLiveMapSharing(for: event) }
             })
+        .liveLocationSharingNotice(locationNotice, contextID: activityFlowStore.selectedEvent?.id)
     }
 
     private func openTodayRoom() {
@@ -1677,13 +1679,15 @@ private struct SimplifiedTodayView: View {
             return
         }
 
-        Task {
-            await analyticsManager?.track(.init(.groupRunJoinAttempted))
-            await liveGroupStore.joinActivityEvent(event.id)
-            if isSharingLiveMap(for: event) {
-                await analyticsManager?.track(.init(.groupRunJoined, properties: [
-                    .participantCountBucket: .string(ProductAnalyticsBucket.count(liveGroupStore.participants.count))
-                ]))
+        locationNotice.request(isValid: { activityFlowStore.selectedEvent?.id == event.id && !liveGroupStore.isSharing && !liveGroupStore.isJoining }) {
+            Task {
+                await analyticsManager?.track(.init(.groupRunJoinAttempted))
+                await liveGroupStore.joinActivityEvent(event.id)
+                if isSharingLiveMap(for: event) {
+                    await analyticsManager?.track(.init(.groupRunJoined, properties: [
+                        .participantCountBucket: .string(ProductAnalyticsBucket.count(liveGroupStore.participants.count))
+                    ]))
+                }
             }
         }
     }

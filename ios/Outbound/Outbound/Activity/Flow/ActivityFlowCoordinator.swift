@@ -428,6 +428,7 @@ final class ActivityFlowStore: ObservableObject {
 
 @MainActor
 final class ActivityFlowCoordinator: ObservableObject {
+    let locationNotice = LiveLocationSharingNotice()
     unowned let owner: ActivityFlowStore
     let dependencies: ActivityFlowDependencies
     let routePlannerPresenter = StableSheetPresenter()

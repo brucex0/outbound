@@ -60,6 +60,7 @@ extension ActivityFlowView {
                     isLiveMapBusy: model.dependencies.liveGroupStore.isJoining || (model.dependencies.liveGroupStore.isSharing && !model.isSharingRecordingEventLiveMap),
                     onToggleLiveMap: model.toggleRecordingEventLiveMap
                 )
+                    .liveLocationSharingNotice(model.locationNotice, contextID: (model.activeIntent ?? model.setup.plannedIntent)?.activityEvent?.id)
                     .padding(12)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                     .padding(.horizontal, 16)

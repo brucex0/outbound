@@ -528,3 +528,9 @@ iOS and Android send GPS for the matching recording through authenticated `PATCH
 - QR presentation includes the Group/activity title, scheduled date/time when applicable, and explicit copy/share actions. Group activity codes remain limited to existing Group members under the server's current eligibility rules.
 - Each QR presentation requests a link and keeps it for copy and share until the screen closes. The server issues a new Group link on each request and reuses eligible activity links. Existing expiry and revocation rules apply.
 - New QR/copy/share links use the `/review` suffix to require explicit Join confirmation on iOS before membership or attendance changes. The receiver needs a version of the iOS app that supports these review links.
+
+### iOS precise location notice
+
+- Explicitly enabling an existing run’s live location from Today, activity detail, recording, or the lobby shows the native “Share live location?” alert. Cancel keeps sharing off; confirmation uses the existing opt-in. Stopping stays immediate, and restored consent does not prompt.
+- Invitation review retains one Join and share action with the same inline notice. New direct-host setup keeps sharing off initially and shows the notice beside its checkbox before Start now.
+- The notice explains that sharing participants and the organizer can see precise location, pace, and distance during recording. Exposure reuses `feature_exposed(feature=run_together_consent, result=opened)` without personal data.

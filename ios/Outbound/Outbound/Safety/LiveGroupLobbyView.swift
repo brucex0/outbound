@@ -8,6 +8,7 @@ struct LiveGroupLobbyView: View {
     @Binding var isSubmittingInvite: Bool
     var joinOnly = false
     @Environment(\.analyticsManager) private var analyticsManager
+    @StateObject private var locationNotice = LiveLocationSharingNotice()
     @State private var inviteText = ""
     @State private var eventDetail: ActivityEventDetailDTO?
     @State private var showsJoin = false
@@ -65,11 +66,14 @@ struct LiveGroupLobbyView: View {
                         : String(localized: "record.group.event.detail", defaultValue: "Members can join this activity’s live map without an RSVP. Each participant chooses whether to share."))
                         .outboundTextStyle(.supporting)
                         .foregroundStyle(.secondary)
-                    Text(String(localized: "run_together.consent", defaultValue: "Joining shares your live location with this run’s participants while you record. You can stop sharing at any time."))
-                        .outboundTextStyle(.supporting)
-                        .foregroundStyle(.secondary)
+                    if eventID == nil {
+                        Text(LiveLocationSharingNotice.message)
+                            .outboundTextStyle(.supporting)
+                            .foregroundStyle(.primary)
+                    }
                     Button {
-                        Task { await createOrJoinEvent() }
+                        if let eventID { requestLocationSharing(eventID) }
+                        else { Task { await createOrJoinEvent() } }
                     } label: {
                         Text(store.isCreating || store.isJoining
                             ? String(localized: "run_together.preparing", defaultValue: "Preparing…")
@@ -114,6 +118,7 @@ struct LiveGroupLobbyView: View {
             }
 #endif
         }
+        .liveLocationSharingNotice(locationNotice, contextID: eventID ?? store.activeSession?.activityEventId)
         .interactiveDismissDisabled(isSubmittingInvite || store.isJoining)
         .sheet(isPresented: $showsScanner) {
             SocialConnectionQRScannerView(onGroupInvite: { payload in
@@ -149,7 +154,7 @@ struct LiveGroupLobbyView: View {
     @ViewBuilder private var managementActions: some View {
         if !store.isSharing, let eventID = eventID ?? store.activeSession?.activityEventId {
             Button(String(localized: "record.group.event.share", defaultValue: "Share live map with attendees")) {
-                Task { await store.joinActivityEvent(eventID) }
+                requestLocationSharing(eventID)
             }
             .buttonStyle(OutboundButtonStyle(.secondary))
             .frame(minHeight: 44)
@@ -195,6 +200,18 @@ struct LiveGroupLobbyView: View {
         inviteToReview = trimmed
     }
 
+    private func requestLocationSharing(_ requestedID: String) {
+        locationNotice.request(isValid: {
+            (eventID ?? store.activeSession?.activityEventId) == requestedID && !store.isSharing && !store.isJoining
+        }) { Task {
+            await analyticsManager?.track(.init(.groupRunJoinAttempted))
+            await store.joinActivityEvent(requestedID)
+            if store.isSharing { await analyticsManager?.track(.init(.groupRunJoined, properties: [
+                .participantCountBucket: .string(ProductAnalyticsBucket.count(store.participants.count))
+            ])) }
+        } }
+    }
+
     private func createOrJoinEvent() async {
         guard !store.isSharing, !store.isJoining, !store.isCreating else { return }
         if let eventID {
@@ -236,9 +253,9 @@ struct LiveGroupJoinConsentView: View {
             Text(String(localized: "run_together.invite_context", defaultValue: "This invitation opens a shared live map for an unscheduled run. Start and finish your own recording from Today."))
                 .outboundTextStyle(.supporting)
                 .foregroundStyle(.secondary)
-            Text(String(localized: "run_together.consent", defaultValue: "Joining shares your live location with this run’s participants while you record. You can stop sharing at any time."))
+            Text(LiveLocationSharingNotice.message)
                 .outboundTextStyle(.supporting)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
             if store.isSharing {
                 Text(String(localized: "run_together.active_conflict", defaultValue: "You’re already sharing with another run. Leave or end that run before joining this one."))
                     .outboundTextStyle(.supporting)

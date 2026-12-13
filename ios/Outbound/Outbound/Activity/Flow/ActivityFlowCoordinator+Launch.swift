@@ -69,13 +69,15 @@ extension ActivityFlowCoordinator {
         if self.isSharingRecordingEventLiveMap {
             self.dependencies.liveGroupStore.leave()
         } else if let event = (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent {
-            Task {
-                self.track(.init(.groupRunJoinAttempted))
-                await self.dependencies.liveGroupStore.joinActivityEvent(event.id)
-                if self.isSharingRecordingEventLiveMap {
-                    self.track(.init(.groupRunJoined, properties: [
-                        .participantCountBucket: .string(ProductAnalyticsBucket.count(self.dependencies.liveGroupStore.participants.count))
-                    ]))
+            locationNotice.request(isValid: { (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent?.id == event.id && !self.dependencies.liveGroupStore.isSharing && !self.dependencies.liveGroupStore.isJoining }) {
+                Task {
+                    self.track(.init(.groupRunJoinAttempted))
+                    await self.dependencies.liveGroupStore.joinActivityEvent(event.id)
+                    if self.isSharingRecordingEventLiveMap {
+                        self.track(.init(.groupRunJoined, properties: [
+                            .participantCountBucket: .string(ProductAnalyticsBucket.count(self.dependencies.liveGroupStore.participants.count))
+                        ]))
+                    }
                 }
             }
         }

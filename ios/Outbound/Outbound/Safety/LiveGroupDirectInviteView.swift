@@ -5,6 +5,7 @@ struct LiveGroupDirectInviteView: View {
     @ObservedObject var store: LiveGroupStore
     let intent: SessionIntent?
     @Environment(\.analyticsManager) private var analyticsManager
+    @StateObject private var locationNotice = LiveLocationSharingNotice()
     @State private var isPreparing = false
     @State private var sharesLocation = false
     @State private var stoppedHere = false
@@ -69,7 +70,7 @@ struct LiveGroupDirectInviteView: View {
                     locationCheckbox
                 } else if !store.isSharing, let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
                     Button(String(localized: "record.group.event.share", defaultValue: "Share live map with attendees")) {
-                        Task { await store.joinActivityEvent(eventID) }
+                        requestLocationSharing(eventID)
                     }
                     .buttonStyle(OutboundButtonStyle(.secondary))
                     .frame(minHeight: 44)
@@ -100,6 +101,9 @@ struct LiveGroupDirectInviteView: View {
                 Text(String(localized: "run_together.setup_intro", defaultValue: "Start a group run and invite friends by QR code or invite link. Participants can share their live location and see each other on the map, send private voice messages. You can message the whole group and give other runners permission to do the same."))
                     .outboundTextStyle(.body)
                 locationCheckbox
+                Text(LiveLocationSharingNotice.message)
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.primary)
                 Text(String(localized: "run_together.setup_location_consent", defaultValue: "With Share location selected, Start now enables your live map. Your personal recording starts separately."))
                     .outboundTextStyle(.supporting)
                     .foregroundStyle(.secondary)
@@ -124,6 +128,7 @@ struct LiveGroupDirectInviteView: View {
                     .accessibilityIdentifier("group.setup.toast")
             }
         }
+        .liveLocationSharingNotice(locationNotice, contextID: store.currentEvent?.id ?? store.activeSession?.activityEventId)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button { dismiss() } label: {
@@ -172,6 +177,12 @@ struct LiveGroupDirectInviteView: View {
         }
     }
 
+    private func requestLocationSharing(_ requestedID: String) {
+        locationNotice.request(isValid: {
+            (store.currentEvent?.id ?? store.activeSession?.activityEventId) == requestedID && !store.isSharing && !isBusy
+        }) { Task { await store.joinActivityEvent(requestedID) } }
+    }
+
     private var locationCheckbox: some View {
         let enabled = hasActiveRun ? store.isSharing : sharesLocation
         return Button {
@@ -179,7 +190,7 @@ struct LiveGroupDirectInviteView: View {
             trackSetupChoice(next ? "share_location_on" : "share_location_off")
             if hasActiveRun {
                 if next, let eventID = store.currentEvent?.id ?? store.activeSession?.activityEventId {
-                    Task { await store.joinActivityEvent(eventID) }
+                    requestLocationSharing(eventID)
                 } else { store.leave() }
             } else { sharesLocation = next }
         } label: {

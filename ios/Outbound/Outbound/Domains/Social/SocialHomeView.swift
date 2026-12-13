@@ -1895,6 +1895,7 @@ private struct SocialGroupsView: View {
 }
 
 struct ActivityEventDetailView: View {
+    @StateObject private var locationNotice = LiveLocationSharingNotice()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.analyticsManager) private var analyticsManager
@@ -2067,6 +2068,7 @@ struct ActivityEventDetailView: View {
                            isOn: Binding(get: { isSharingLiveMapForThisActivity }, set: { enabled in
                         if enabled != isSharingLiveMapForThisActivity { toggleActivityLiveMapSharing() }
                     }))
+                    .liveLocationSharingNotice(locationNotice, contextID: displayedEvent.id)
                     .disabled(liveGroupStore.isJoining || hasDifferentActiveLiveMap)
 
                     if isSharingLiveMapForThisActivity {
@@ -2411,13 +2413,15 @@ struct ActivityEventDetailView: View {
             return
         }
 
-        Task {
-            await analyticsManager?.track(.init(.groupRunJoinAttempted))
-            await liveGroupStore.joinActivityEvent(run.id)
-            if isSharingLiveMapForThisActivity {
-                await analyticsManager?.track(.init(.groupRunJoined, properties: [
-                    .participantCountBucket: .string(ProductAnalyticsBucket.count(liveGroupStore.participants.count))
-                ]))
+        locationNotice.request(isValid: { canManageActivityLiveMap && !liveGroupStore.isSharing && !liveGroupStore.isJoining }) {
+            Task {
+                await analyticsManager?.track(.init(.groupRunJoinAttempted))
+                await liveGroupStore.joinActivityEvent(run.id)
+                if isSharingLiveMapForThisActivity {
+                    await analyticsManager?.track(.init(.groupRunJoined, properties: [
+                        .participantCountBucket: .string(ProductAnalyticsBucket.count(liveGroupStore.participants.count))
+                    ]))
+                }
             }
         }
     }
