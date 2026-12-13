@@ -21,11 +21,15 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private var invitationStatus = "pending"
     private var eventBody: [String: Any]?
     private var rejectFirstActivity = true
+    private let hasEditablePost: Bool
+    private var hidesPostRouteEndpoints = true
+    private var rejectsFirstMapVisibilityUpdate = true
     private let standaloneActivity: Bool
     private let rescheduleOnUpdate: Bool
     let rescheduledStart = Date().addingTimeInterval(-600)
 
-    init(viewer: String = "owner", attachedRoute: Bool = false, rescheduleOnUpdate: Bool = false, standaloneActivity: Bool = false, startsToday: Bool = false, scheduledStart: Date? = nil) throws {
+    init(viewer: String = "owner", attachedRoute: Bool = false, rescheduleOnUpdate: Bool = false, standaloneActivity: Bool = false, startsToday: Bool = false, scheduledStart: Date? = nil, hasEditablePost: Bool = false) throws {
+        self.hasEditablePost = hasEditablePost
         self.standaloneActivity = standaloneActivity
         if standaloneActivity { homeHasUpcomingActivity = true }
         self.rescheduleOnUpdate = rescheduleOnUpdate
@@ -210,8 +214,17 @@ final class GroupImprovementsFixture: @unchecked Sendable {
         if path == "/social/activity-events/fixture-event/cancel" { return (200, event(cancelled: true)) }
         if path == "/routes/capabilities" { return (200, ["hybridEnabled": false, "mapFirstRouteFinderEnabled": false]) }
         if path == "/routes" || path == "/routes/mine" || path == "/routes/nearby" { return (200, ["routes": []]) }
+        if path == "/social/posts/fixture-privacy-post/map-visibility", method == "PATCH",
+           hasEditablePost, let hideEndpoints = body["hideRouteEndpoints"] as? Bool {
+            if rejectsFirstMapVisibilityUpdate {
+                rejectsFirstMapVisibilityUpdate = false
+                return (503, ["error": "synthetic_retry"])
+            }
+            hidesPostRouteEndpoints = hideEndpoints
+            return (200, editablePost())
+        }
         if path == "/social/home" || path == "/social/together" {
-            return (200, ["upcomingRuns": homeHasUpcomingActivity ? [event()] : [], "pastEvents": [], "groups": [], "posts": [], "nextFeedCursor": NSNull()])
+            return (200, ["upcomingRuns": homeHasUpcomingActivity ? [event()] : [], "pastEvents": [], "groups": [], "posts": hasEditablePost ? [editablePost()] : [], "nextFeedCursor": NSNull()])
         }
         if path == "/social/connections" {
             return (200, ["connections": [["id": "fixture-connection", "person": person("fixture-target", "Fixture Connection"), "status": "accepted", "direction": "outgoing"]], "nextCursor": NSNull()])
@@ -220,6 +233,17 @@ final class GroupImprovementsFixture: @unchecked Sendable {
         if path == "/social/blocks" { return (200, ["blocks": []]) }
         if path == "/recognition" { return (200, ["awards": []]) }
         return (404, ["error": "synthetic_fixture_unavailable"])
+    }
+
+    private func editablePost() -> [String: Any] {
+        let now = ISO8601DateFormatter().string(from: Date())
+        return [
+            "id": "fixture-privacy-post", "createdAt": now, "isCurrentUser": true,
+            "user": person("ui-test-user", "Fixture Athlete"), "hideRouteEndpoints": hidesPostRouteEndpoints,
+            "reactionCount": 0, "currentUserCheered": false, "commentCount": 0, "comments": [],
+            "activity": ["id": "fixture-privacy-activity", "type": "running", "title": "Fixture privacy run",
+                         "startedAt": now, "durationSecs": 360, "distanceM": 700],
+        ]
     }
 
     private func person(_ id: String, _ name: String) -> [String: Any] {

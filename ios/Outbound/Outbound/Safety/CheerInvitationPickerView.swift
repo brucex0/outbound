@@ -25,6 +25,10 @@ struct CheerInvitationPickerView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Text(String(localized: "record.cheer.invitee_only", defaultValue: "Only invited Plainstride members can view your live location."))
+                        .font(.footnote)
+                }
                 Section("Trusted contacts") {
                     if !socialStore.hasLoadedConnections {
                         ProgressView("Loading your people…")

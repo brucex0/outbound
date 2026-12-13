@@ -986,6 +986,10 @@ final class APIClient {
         )
     }
 
+    func updateSocialPostMapVisibility(postID: String, hideRouteEndpoints: Bool) async throws -> TogetherPostDTO {
+        try await patch("/social/posts/\(postID)/map-visibility", body: ["hideRouteEndpoints": hideRouteEndpoints])
+    }
+
     func deleteSocialPost(id: String) async throws -> SocialConnectionMutationDTO {
         try await delete("/social/posts/\(id)")
     }

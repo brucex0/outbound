@@ -66,7 +66,7 @@ final class TogetherStore: ObservableObject {
     private let api: APIClient
     private let defaults: UserDefaults
     private let legacyCacheKey = "together_state_v1"
-    private let cacheKeyPrefix = "together_state_v1_account_"
+    private let cacheKeyPrefix = "together_state_v2_account_"
     private let connectionsCacheKeyPrefix = "social_connections_v1_account_"
     private let viewedFeedPostKeyPrefix = "social_viewed_feed_post_v1_account_"
     private var activeUserID: String?
@@ -1475,6 +1475,41 @@ final class TogetherStore: ObservableObject {
         }
     }
 
+    func setPostMapVisibility(_ post: TogetherPostDTO, hideRouteEndpoints: Bool) async -> Bool {
+        guard !isSocialMutationPending, activeUserID != nil, post.isCurrentUser else { return false }
+        let generation = authGeneration
+        isSocialMutationPending = true
+        defer {
+            if generation == authGeneration { isSocialMutationPending = false }
+        }
+        do {
+            let replacement = try await api.updateSocialPostMapVisibility(
+                postID: post.id, hideRouteEndpoints: hideRouteEndpoints
+            )
+            guard generation == authGeneration else { return false }
+            func applyingVisibility(to current: TogetherPostDTO) -> TogetherPostDTO {
+                var updated = current
+                updated.hideRouteEndpoints = replacement.hideRouteEndpoints
+                updated.activity = replacement.activity
+                return updated
+            }
+            // Any read begun before the mutation may still contain the old route.
+            feedRevision += 1
+            isLoading = false
+            isLoadingMorePosts = false
+            state = replacingPosts(state.posts.map { $0.id == post.id ? applyingVisibility(to: $0) : $0 })
+            if let current = profilePostsByID[post.id] {
+                profilePostsByID[post.id] = applyingVisibility(to: current)
+            }
+            persist()
+            return true
+        } catch {
+            guard generation == authGeneration, !Self.isCancellation(error) else { return false }
+            Self.logger.error("Social map visibility update failed (\(Self.networkErrorCode(error), privacy: .public))")
+            return false
+        }
+    }
+
     func deletePost(_ post: TogetherPostDTO) async {
         do {
             _ = try await api.deleteSocialPost(id: post.id)
@@ -1564,7 +1599,8 @@ final class TogetherStore: ObservableObject {
                 cheers: current.cheers,
                 currentUserCheered: current.currentUserCheered,
                 commentCount: max(0, current.commentCount + commentCountDelta),
-                comments: current.comments
+                comments: current.comments,
+                hideRouteEndpoints: current.hideRouteEndpoints
             )
         }
         let posts = state.posts.map { $0.id == post.id ? updatedPost($0) : $0 }

@@ -32,6 +32,6 @@ enum SocialCheerUpdate {
         TogetherPostDTO(id: post.id, caption: post.caption, createdAt: post.createdAt,
             isCurrentUser: post.isCurrentUser, user: post.user, activity: post.activity,
             reactionCount: reactionCount, cheers: cheers, currentUserCheered: currentUserCheered,
-            commentCount: post.commentCount, comments: post.comments)
+            commentCount: post.commentCount, comments: post.comments, hideRouteEndpoints: post.hideRouteEndpoints)
     }
 }

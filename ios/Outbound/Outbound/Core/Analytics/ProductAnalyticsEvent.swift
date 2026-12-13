@@ -93,6 +93,7 @@ enum ProductEventName: String, Sendable, CaseIterable {
     case progressInsightsExposed = "progress_insights_exposed"
     case connectionsOpened = "connections_opened"
     case connectionsSearchCompleted = "connections_search_completed"
+    case socialPostMapVisibilityChanged = "social_post_map_visibility_changed"
     case socialContentReported = "social_content_reported"
     case socialConnectionRemoved = "social_connection_removed"
     case socialProfileOpened = "social_profile_opened"
@@ -473,6 +474,7 @@ enum ProductAnalyticsSchema {
         .progressInsightsExposed: [.countBucket, .sourceType],
         .connectionsOpened: [.entrySource],
         .connectionsSearchCompleted: [.sourceType, .inputScript, .queryLengthBucket, .countBucket, .matchMode, .result],
+        .socialPostMapVisibilityChanged: [.selectionType, .result],
         .socialContentReported: [.result],
         .socialConnectionRemoved: [.result],
         .socialProfileOpened: [.entrySource],

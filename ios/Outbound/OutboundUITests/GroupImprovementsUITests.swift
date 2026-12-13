@@ -2,7 +2,7 @@ import XCTest
 
 final class GroupImprovementsUITests: XCTestCase {
     @MainActor
-    private func launch(_ fixture: GroupImprovementsFixture, extraArguments: [String] = []) throws -> XCUIApplication {
+    private func launch(_ fixture: GroupImprovementsFixture, extraArguments: [String] = [], selectGroups: Bool = true) throws -> XCUIApplication {
         continueAfterFailure = false
         let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundGroupNetworkUITest"] + extraArguments)
         XCTAssertTrue(app.buttons["tab.social"].waitForExistence(timeout: 20), app.debugDescription)
@@ -14,8 +14,45 @@ final class GroupImprovementsUITests: XCTestCase {
             dismissFixturePermissionAlerts(app)
         }
         XCTAssertTrue(app.buttons["Groups"].waitForExistence(timeout: 10), app.debugDescription)
-        app.buttons["Groups"].tap()
+        app.buttons[selectGroups ? "Groups" : "Feed"].tap()
         return app
+    }
+
+    @MainActor
+    func testPostMapVisibilityCancelsRetriesAndUpdates() throws {
+        let fixture = try GroupImprovementsFixture(hasEditablePost: true)
+        defer { fixture.stop() }
+        let app = try launch(fixture, selectGroups: false)
+        let path = "PATCH /social/posts/fixture-privacy-post/map-visibility"
+        XCTAssertTrue(app.staticTexts["Fixture privacy run"].waitForExistence(timeout: 10))
+
+        func openVisibility() -> XCUIElement {
+            tapStableElement(app.buttons["Post actions"], in: app)
+            XCTAssertTrue(app.buttons["Map visibility"].waitForExistence(timeout: 5))
+            app.buttons["Map visibility"].tap()
+            let alert = app.alerts["Map visibility"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            return alert
+        }
+
+        let hidden = openVisibility()
+        XCTAssertTrue(hidden.buttons["Show full route"].exists)
+        attach(app, name: "Map visibility initially hides route endpoints")
+        hidden.buttons["Cancel"].tap()
+        XCTAssertTrue(fixture.bodies(path).isEmpty)
+
+        openVisibility().buttons["Show full route"].tap()
+        XCTAssertTrue(app.staticTexts["Couldn’t update map visibility. Try again."].waitForExistence(timeout: 5))
+        XCTAssertEqual(fixture.bodies(path).last?["hideRouteEndpoints"] as? Bool, false)
+
+        openVisibility().buttons["Show full route"].tap()
+        XCTAssertTrue(app.staticTexts["Map visibility updated."].waitForExistence(timeout: 5))
+        let visible = openVisibility()
+        XCTAssertTrue(visible.buttons["Hide start and end"].exists)
+        attach(app, name: "Map visibility after explicit full route choice")
+        visible.buttons["Hide start and end"].tap()
+        waitFor { fixture.bodies(path).count == 3 }
+        XCTAssertEqual(fixture.bodies(path).last?["hideRouteEndpoints"] as? Bool, true)
     }
 
     @MainActor

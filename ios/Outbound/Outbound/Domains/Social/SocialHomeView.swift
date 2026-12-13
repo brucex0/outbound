@@ -41,6 +41,7 @@ struct SocialHomeView: View {
     @State private var postPendingReport: TogetherPostDTO?
     @State private var postPendingBlock: TogetherPostDTO?
     @State private var postPendingDeletion: TogetherPostDTO?
+    @State private var postPendingMapVisibility: TogetherPostDTO?
     @State private var hasTrackedActiveNowExposure = false
     @State private var hasTrackedUpcomingExposure = false
     @State private var hasTrackedFirstFeedCard = false
@@ -326,6 +327,7 @@ struct SocialHomeView: View {
             } message: {
                 Text(String(localized: "social.block.confirmation.message", defaultValue: "Blocking removes the connection and hides each person’s content."))
             }
+            .background { postMapVisibilityAlert }
             .confirmationDialog(
                 String(localized: "social.delete.post.confirmation.title", defaultValue: "Delete this post?"),
                 isPresented: Binding(
@@ -345,6 +347,32 @@ struct SocialHomeView: View {
                 Text(String(localized: "social.delete.post.confirmation.message", defaultValue: "This removes the post from Social. Your saved activity is not deleted."))
             }
         }
+    }
+
+    private var postMapVisibilityAlert: some View {
+        Color.clear
+            .alert(
+                String(localized: "social.post.map_visibility", defaultValue: "Map visibility"),
+                isPresented: Binding(
+                    get: { postPendingMapVisibility != nil },
+                    set: { if !$0 { postPendingMapVisibility = nil } }
+                ),
+                presenting: postPendingMapVisibility
+            ) { post in
+                let isHidden = post.hideRouteEndpoints == true
+                Button(isHidden
+                    ? String(localized: "social.post.show_full_route", defaultValue: "Show full route")
+                    : String(localized: "social.post.hide_route_ends", defaultValue: "Hide start and end")
+                ) {
+                    updateMapVisibility(for: post, hideRouteEndpoints: !isHidden)
+                }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            } message: { post in
+                Text(post.hideRouteEndpoints == true
+                    ? String(localized: "social.post.route_ends_hidden", defaultValue: "The area within 200 m of the start and end is hidden in this post.")
+                    : String(localized: "social.post.route_ends_visible", defaultValue: "The full route, including its start and end, is visible in this post."))
+            }
+            .tint(.primary)
     }
 
     private var badgeAnalyticsSignature: String {
@@ -1064,6 +1092,12 @@ struct SocialHomeView: View {
                 Spacer()
                 Menu {
                     if post.isCurrentUser {
+                        if post.hideRouteEndpoints != nil {
+                            Button(String(localized: "social.post.map_visibility", defaultValue: "Map visibility")) {
+                                postPendingMapVisibility = post
+                            }
+                            .disabled(socialStore.isSocialMutationPending)
+                        }
                         Button("Delete post", role: .destructive) {
                             if skipsPostDeletionConfirmation {
                                 Task { await socialStore.deletePost(post) }
@@ -1209,6 +1243,19 @@ struct SocialHomeView: View {
                   hasInitializedFeatureTab,
                   selectedFeatureTab == .feed else { return }
             trackFirstFeedCardVisibilityIfNeeded()
+        }
+    }
+
+    private func updateMapVisibility(for post: TogetherPostDTO, hideRouteEndpoints: Bool) {
+        Task {
+            let success = await socialStore.setPostMapVisibility(post, hideRouteEndpoints: hideRouteEndpoints)
+            toastMessage = success
+                ? String(localized: "social.post.map_visibility_saved", defaultValue: "Map visibility updated.")
+                : String(localized: "social.post.map_visibility_failed", defaultValue: "Couldn’t update map visibility. Try again.")
+            await analyticsManager?.track(.init(.socialPostMapVisibilityChanged, properties: [
+                .selectionType: .string(hideRouteEndpoints ? "hide_endpoints" : "show_full_route"),
+                .result: .string(success ? "success" : "failure")
+            ]))
         }
     }
 
@@ -4294,6 +4341,7 @@ struct SocialActivityDetailView: View {
                 activity: activity.savedActivity(
                     postCreatedAt: currentPost.createdAt,
                     photosOverride: fullPhotoMetadata,
+                    hidePhotoCoordinates: currentPost.hideRouteEndpoints == true,
                     localPhotosOverride: currentPost.isCurrentUser ? activityStore.activities.first(where: { $0.sync?.serverActivityId == activity.id })?.photos : nil
                 ),
                 eventAttribution: activity.eventAttribution,
@@ -4335,7 +4383,7 @@ struct SocialActivityDetailView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
-            .task(id: currentPost.id) {
+            .task(id: [currentPost.id, String(describing: currentPost.hideRouteEndpoints)]) {
                 await loadAllPhotos(for: currentPost)
             }
         } else {
@@ -4546,7 +4594,7 @@ private struct ActivityMilestoneCompactBanner: View {
 }
 
 private extension TogetherActivityDTO {
-    func savedActivity(postCreatedAt: Date, photosOverride: [TogetherActivityPhotoDTO]? = nil, localPhotosOverride: [SavedPhoto]? = nil) -> SavedActivity {
+    func savedActivity(postCreatedAt: Date, photosOverride: [TogetherActivityPhotoDTO]? = nil, hidePhotoCoordinates: Bool = false, localPhotosOverride: [SavedPhoto]? = nil) -> SavedActivity {
         let duration = max(0, durationSecs ?? 0)
         let resolvedStartedAt = startedAt ?? postCreatedAt.addingTimeInterval(TimeInterval(-duration))
         let resolvedEndedAt = endedAt ?? resolvedStartedAt.addingTimeInterval(TimeInterval(duration))
@@ -4604,7 +4652,7 @@ private extension TogetherActivityDTO {
             indoor: isIndoor == true ? ActivityIndoorMetadata(isIndoor: true, mode: nil) : nil,
             route: routePoints.isEmpty ? nil : SavedRoute(points: routePoints),
             photos: (localPhotosOverride ?? savedPhotos).map { photo in
-                guard isIndoor == true else { return photo }
+                guard isIndoor == true || hidePhotoCoordinates else { return photo }
                 return SavedPhoto(id: photo.id, takenAt: photo.takenAt, paceAtShot: photo.paceAtShot,
                                   hrAtShot: photo.hrAtShot, distAtShot: photo.distAtShot,
                                   coordinate: nil, captureContext: photo.captureContext,

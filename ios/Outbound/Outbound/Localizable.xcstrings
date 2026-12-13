@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "record.cheer.invitee_only": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Only invited Plainstride members can view your live location."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"只有受邀的 Plainstride 用户才能查看你的实时位置。"}}}},
     "connections.unavailable": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Unavailable"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "不可用"}}}},
     "connections.add": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Add connection"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "添加连接"}}}},
     "connections.future_workouts": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Applies to future workouts started on iPhone. Your current workout stays unchanged."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "适用于今后从 iPhone 开始的运动，不会更改当前运动。"}}}},
@@ -250,6 +251,118 @@
     "indoor.bike": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Stationary bike"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "室内单车"}}}},
     "indoor.scan.preparing": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Preparing photo…"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在准备照片…"}}}},
     "indoor.scan.results": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Review results"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "核对结果"}}}},
+    "social.post.map_visibility" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Map visibility"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地图可见范围"
+          }
+        }
+      }
+    },
+    "social.post.show_full_route" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show full route"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示完整路线"
+          }
+        }
+      }
+    },
+    "social.post.hide_route_ends" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide start and end"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏起点和终点"
+          }
+        }
+      }
+    },
+    "social.post.route_ends_hidden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The area within 200 m of the start and end is hidden in this post."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这篇动态会隐藏起点和终点周围 200 米内的路线。"
+          }
+        }
+      }
+    },
+    "social.post.route_ends_visible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The full route, including its start and end, is visible in this post."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这篇动态会显示完整路线，包括起点和终点。"
+          }
+        }
+      }
+    },
+    "social.post.map_visibility_saved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Map visibility updated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已更新地图可见范围。"
+          }
+        }
+      }
+    },
+    "social.post.map_visibility_failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t update map visibility. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新地图可见范围，请重试。"
+          }
+        }
+      }
+    },
     "social.profile.connection_required" : {"comment": "Profile activity access and identity loading. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Connect to see shared activities."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "添加好友后即可查看分享的活动。"}}}},
     "social.profile.load_failed" : {"comment": "Profile activity access and identity loading. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Could not load this profile. Pull to refresh and try again."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法加载此个人主页，请下拉刷新重试。"}}}},
     "plan_catalog.activating" : {"comment": "Shown while a server plan selection is being saved. [android:plan_catalog]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Confirming plan…"}}, "es": {"stringUnit": {"state": "translated", "value": "Confirmando el plan…"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在确认训练计划…"}}}},

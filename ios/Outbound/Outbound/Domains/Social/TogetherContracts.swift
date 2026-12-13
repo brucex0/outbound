@@ -605,12 +605,13 @@ struct TogetherPostDTO: Codable, Identifiable, Sendable, Equatable {
     let createdAt: Date
     let isCurrentUser: Bool
     let user: TogetherPersonDTO
-    let activity: TogetherActivityDTO?
+    var activity: TogetherActivityDTO?
     let reactionCount: Int
     let cheers: [SocialPersonDTO]
     let currentUserCheered: Bool
     let commentCount: Int
     let comments: [TogetherCommentDTO]
+    var hideRouteEndpoints: Bool? = nil
 
     var activityTimestamp: Date {
         guard let activity else { return createdAt }
@@ -641,6 +642,7 @@ extension TogetherPostDTO {
         currentUserCheered = try container.decode(Bool.self, forKey: .currentUserCheered)
         commentCount = try container.decode(Int.self, forKey: .commentCount)
         comments = try container.decode([TogetherCommentDTO].self, forKey: .comments)
+        hideRouteEndpoints = try container.decodeIfPresent(Bool.self, forKey: .hideRouteEndpoints)
     }
 }
 
