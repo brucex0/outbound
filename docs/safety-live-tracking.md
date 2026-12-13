@@ -109,6 +109,41 @@ Rules:
 - location updates should be rate-limited and tolerate dropped updates
 - end or expire sessions server-side even if the app crashes
 
+## Personal Live-Share Retention
+
+- `backend/src/services/personalLiveShareRetention.ts` owns the 24-hour policy. Effective end is `min(endedAt, expiresAt)` with missing `endedAt` treated as expiry. Late or repeated end requests never extend retention; concurrent end requests preserve the first stored end.
+- Authenticated invited detail reads return the same `404` as a missing share at or after the cutoff. Active invitation lists exclude ended/expired shares. Snapshot responses use `Cache-Control: no-store`. The dormant legacy token viewer is guarded by the same cutoff but is not mounted in the server.
+- The cutoff governs server retrieval. It does not remove copies already displayed or cached on a recipient device. Existing realtime tokens only authorize active sessions; this cleanup does not change realtime delivery or provider history configuration.
+- Cleanup atomically deletes eligible `SafetyLiveShare` rows using `endedAt <= now - 24h OR expiresAt <= now - 24h`, regardless of status. Existing database cascades remove points, recipient rows and associated voice cheers. `activityId` is a plain field, not an ownership relation to `Activity`; the saved workout/route, posts, group sessions, and trusted contacts are untouched. No schema migration is required.
+- Operational instrumentation is aggregate-only: operation, status, dry-run flag, eligible or purged share count; failures expose safe technical category/code. No IDs, locations, audio or payloads are logged. Client live-share analytics remain unchanged.
+
+### Cleanup Operations
+
+Run from a built backend image, with its usual `DATABASE_URL` secret and database access:
+
+```sh
+node dist/scripts/purgePersonalLiveShares.js --dry-run
+node dist/scripts/purgePersonalLiveShares.js
+```
+
+The first command counts eligible rows without changes (`dryRun: true`, `eligibleShares`). The second deletes eligible shares (`dryRun: false`, `purgedShares`). Both return aggregate JSON; failures return nonzero with a safe diagnostic. Unknown arguments are rejected without cleanup. Repeated runs are safe.
+
+Production setup uses a separate Cloud Run job `outbound-personal-live-share-purge` and Cloud Scheduler trigger `outbound-personal-live-share-purge-quarter-hourly` every 15 minutes (`*/15 * * * *`). This is independent of daily planning maintenance. The cadence is not an exact deletion-time guarantee: missed executions leave rows stored while read-time enforcement still blocks snapshots. Before enabling the schedule, run `--dry-run` against the intended database and verify job credentials and aggregate results. Production activation is a separate deployment step, not established by a local test.
+
+When deploying a backend release, refresh this job's image in place to the same verified image digest; preserve its runtime identity, database secret, Cloud SQL/network configuration and scheduler identity. Do not recreate or alter the daily planning job. To pause cleanup, pause only this scheduler; the API cutoff remains in force. For rollback, pause the scheduler first, roll back the service/job image consistently, and reconcile the published policy if the rollback removes cutoff enforcement. Already purged share rows cannot be restored by an image rollback; original saved workouts are unaffected.
+
+### Focused Backend Verification
+
+```sh
+cd backend
+npm ci
+npm run db:generate
+npm run build
+node scripts/test-personal-live-share-retention.mjs
+```
+
+The fixture refuses existing database/production configuration, creates a disposable PostgreSQL instance with the actual production Prisma schema, and deletes it on completion. It covers the exact 24-hour boundary, delayed cleanup read denial, authentication/recipient access, active/recent retention, abandoned expiry, late/concurrent/retried end, actual child cascades, byte-for-byte saved-workout preservation and its authenticated activity read, dry-run/invalid arguments, and repeat cleanup. It does not contact production, test device caches or exercise Ably delivery.
+
 ## iOS Shape
 
 New modules:

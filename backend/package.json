@@ -17,6 +17,7 @@
     "migrate:activity-routes": "npm run build && node dist/scripts/migrateActivityRoutes.js",
     "seed:training-plans": "node dist/scripts/seedTrainingPlanTemplates.js",
     "seed:e2e": "npm run build && node dist/scripts/seedTestPersonas.js",
+    "live-shares:purge": "node dist/scripts/purgePersonalLiveShares.js",
     "planning:maintenance": "node dist/scripts/runPlanningMaintenance.js",
     "rewards:issue-code": "npm run build && node dist/scripts/issueEntitlementCode.js",
     "live-coach:list-audio": "npm run build && node dist/scripts/generateLiveCoachAudio.js --list",

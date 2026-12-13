@@ -13,6 +13,8 @@ import { hasActiveCapability } from "../services/entitlements.js";
 import { liveVoiceAudio } from "../services/liveVoiceAudio.js";
 import { compactPerson } from "../services/apiAssetURLs.js";
 
+import { personalLiveShareSnapshotAvailable } from "../services/personalLiveShareRetention.js";
+
 const router = new Hono<AppEnv>();
 
 const createLiveShareSchema = z.object({
@@ -208,7 +210,7 @@ router.get("/live-shares/invited", async (c) => {
   const unavailable = requireDatabase(c); if (unavailable) return unavailable;
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const shares = await getPrismaClient().safetyLiveShare.findMany({
-    where: { recipients: { some: { recipientId: user.id } }, status: "active", expiresAt: { gt: new Date() } },
+    where: { recipients: { some: { recipientId: user.id } }, status: "active", endedAt: null, expiresAt: { gt: new Date() } },
     include: {
       user: { select: { id: true, displayName: true, username: true, avatarUrl: true } },
       cheers: {
@@ -220,7 +222,8 @@ router.get("/live-shares/invited", async (c) => {
     },
     orderBy: { startedAt: "desc" }, take: 50,
   });
-  return c.json({ sessions: shares.map(followerPayload) });
+  c.header("Cache-Control", "no-store");
+  return c.json({ sessions: shares.filter(share => personalLiveShareSnapshotAvailable(share)).map(followerPayload) });
 });
 
 router.get("/live-shares/invited/:id", async (c) => {
@@ -238,7 +241,8 @@ router.get("/live-shares/invited/:id", async (c) => {
       },
     },
   });
-  if (!share) return c.json({ error: "Live session not found." }, 404);
+  if (!share || !personalLiveShareSnapshotAvailable(share)) return c.json({ error: "Live session not found." }, 404);
+  c.header("Cache-Control", "no-store");
   return c.json(followerPayload(share));
 });
 
@@ -428,13 +432,18 @@ router.post("/live-shares/:id/end", async (c) => {
   });
   if (!share) return c.json({ error: "Live share not found." }, 404);
 
-  const updated = await prisma.safetyLiveShare.update({
-    where: { id: share.id },
+  // First writer wins, including concurrent/retried end requests. Expiry independently
+  // bounds retention when this first end arrives after an abandoned share expired.
+  await prisma.safetyLiveShare.updateMany({
+    where: { id: share.id, userId: user.id, endedAt: null },
     data: {
-      status: share.status === "active" ? "ended" : share.status,
-      endedAt: share.endedAt ?? new Date(),
+      ...(share.status === "active" ? { status: "ended" } : {}),
+      endedAt: new Date(),
     },
   });
+  const updated = await prisma.safetyLiveShare.findFirst({ where: { id: share.id, userId: user.id } });
+  // Scheduled deletion may win the race after the initial lookup.
+  if (!updated) return c.json({ error: "Live share not found." }, 404);
 
   return c.json(liveShareAppPayload(updated));
 });
@@ -443,6 +452,7 @@ export async function liveShareViewer(c: Context<AppEnv>) {
   const unavailable = requireDatabase(c);
   if (unavailable) return unavailable;
 
+  c.header("Cache-Control", "no-store");
   const token = c.req.param("token");
   if (!token) {
     return c.html(notFoundHTML(), 404);
@@ -460,7 +470,7 @@ export async function liveShareViewer(c: Context<AppEnv>) {
 }
 
 function followerPayload(share: any) {
-  return { id: share.id, status: share.status, runner: share.user ? compactPerson(share.user) : null, sport: share.sport ?? "run", title: share.title ?? "Live run", voiceCheerEnabled: share.voiceCheerEnabled, startedAt: share.startedAt, expiresAt: share.expiresAt, endedAt: share.endedAt, lastLocationAt: share.lastLocationAt, lastLocation: share.lastLocation, routePreview: share.routePreview, elapsedSeconds: share.elapsedSeconds, distanceM: share.distanceM, currentPaceSecsPerKm: share.currentPaceSecsPerKm, heartRate: share.heartRate, latestCheer: share.cheers?.[0] ? cheerReceiptPayload(share.cheers[0]) : null };
+  return { id: share.id, status: share.status === "active" && share.expiresAt <= new Date() ? "expired" : share.status, runner: share.user ? compactPerson(share.user) : null, sport: share.sport ?? "run", title: share.title ?? "Live run", voiceCheerEnabled: share.voiceCheerEnabled, startedAt: share.startedAt, expiresAt: share.expiresAt, endedAt: share.endedAt, lastLocationAt: share.lastLocationAt, lastLocation: share.lastLocation, routePreview: share.routePreview, elapsedSeconds: share.elapsedSeconds, distanceM: share.distanceM, currentPaceSecsPerKm: share.currentPaceSecsPerKm, heartRate: share.heartRate, latestCheer: share.cheers?.[0] ? cheerReceiptPayload(share.cheers[0]) : null };
 }
 
 function cheerReceiptPayload(cheer: {
@@ -484,7 +494,7 @@ async function publicLiveSharePayload(token: string) {
   const share = await prisma.safetyLiveShare.findUnique({
     where: { tokenHash: hashToken(token) },
   });
-  if (!share) return null;
+  if (!share || !personalLiveShareSnapshotAvailable(share)) return null;
 
   const now = new Date();
   const computedStatus =
