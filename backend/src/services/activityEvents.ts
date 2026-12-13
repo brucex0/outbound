@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma, type ActivityEvent } from "@prisma/client";
 import { getPrismaClient } from "./prisma.js";
-import { assertNoBlockedGroupMember, GroupDomainError } from "./groups.js";
+import { assertNoBlockedGroupMember, blockedPairWhere, GroupDomainError } from "./groups.js";
 import { activityEventInviteURL } from "./appInvitationLinks.js";
+import { compactPerson } from "./apiAssetURLs.js";
 
 // Event policy is shared by transport and Social adapters. Timing-completed scheduled
 // events retain their existing explicit map opt-in; explicit closure never reopens.
@@ -96,29 +97,74 @@ export async function createEventInvitation(eventId: string, senderId: string, r
   });
 }
 
-export async function eligibleEventInvitation(userId: string, lookup: { id?: string; token?: string }, attendanceMode?: string) {
-  const prisma = getPrismaClient();
+export async function eligibleEventInvitation(userId: string, lookup: { id: string } | { token: string }, attendanceMode?: string, prisma: Prisma.TransactionClient = getPrismaClient()) {
   const invitation = await prisma.invitation.findFirst({ where: {
-    ...(lookup.token ? { tokenHash: createHash("sha256").update(lookup.token).digest("hex") } : { id: lookup.id, recipientId: userId }),
-    status: { in: ["pending", "accepted"] }, expiresAt: { gt: new Date() },
+    ...("token" in lookup ? { tokenHash: createHash("sha256").update(lookup.token).digest("hex") } : { id: lookup.id, recipientId: userId }),
+    kind: "activityEvent", status: { in: ["pending", "accepted"] }, expiresAt: { gt: new Date() },
   }, include: { activityEvent: true } });
   const event = invitation?.activityEvent;
   if (!invitation || !event || event.closedAt || event.status === "cancelled" || (event.kind === "adhoc" && event.endsAt <= new Date()) || (invitation.recipientId && invitation.recipientId !== userId)) return null;
   if (attendanceMode === "virtual" && event.participationMode !== "hybrid") return null;
   const blocked = await prisma.socialBlock.findFirst({ where: { OR: [
-    { blockerId: userId, blockedId: event.creatorId }, { blockerId: event.creatorId, blockedId: userId },
-    { blockerId: userId, blockedId: invitation.senderId }, { blockerId: invitation.senderId, blockedId: userId },
+    ...blockedPairWhere(userId, event.creatorId).OR,
+    ...blockedPairWhere(userId, invitation.senderId).OR,
   ] } });
   if (blocked) return null;
   if (event.groupId) {
     if (!await prisma.groupMember.findFirst({ where: { groupId: event.groupId, userId, status: "active" } })) return null;
-    try { await assertNoBlockedGroupMember(event.groupId, userId); }
+    try { await assertNoBlockedGroupMember(event.groupId, userId, prisma); }
     catch (error) { if (error instanceof GroupDomainError) return null; throw error; }
   }
   return invitation;
 }
 
-export async function acceptEventInvitation(userId: string, lookup: { id?: string; token?: string }, attendanceMode?: string) {
+export function activityEventInvitationReview(userId: string, token: string) {
+  return getPrismaClient().$transaction(async (db) => {
+    const invitation = await eligibleEventInvitation(userId, { token }, undefined, db);
+    const authorized = invitation?.activityEvent;
+    if (!invitation || !authorized || !invitation.expiresAt) return null;
+    if (authorized.endsAt <= new Date() && !await db.activityEventParticipant.findUnique({
+      where: { activityEventId_userId: { activityEventId: authorized.id, userId } }, select: { id: true },
+    })) return null;
+    const person = { id: true, username: true, displayName: true, avatarUrl: true } as const;
+    const [event, inviter, participantCount] = await Promise.all([
+      db.activityEvent.findUniqueOrThrow({ where: { id: authorized.id }, select: {
+        id: true, kind: true, title: true, activityType: true, startsAt: true, endsAt: true, locationName: true, note: true,
+        group: { select: { name: true, city: true, lifecycle: true } }, creator: { select: person },
+        options: { orderBy: { sortOrder: "asc" }, take: 3, select: {
+          label: true, distanceMeters: true, paceMinSeconds: true, paceMaxSeconds: true,
+        } },
+      } }),
+      db.user.findUniqueOrThrow({ where: { id: invitation.senderId }, select: person }),
+      db.activityEventParticipant.count({ where: {
+        activityEventId: authorized.id, status: { in: ["going", "participating"] }, user: {
+          socialBlocksCreated: { none: { blockedId: userId } },
+          socialBlocksReceived: { none: { blockerId: userId } },
+        },
+      } }),
+    ]);
+    if (event.group?.lifecycle === "archived") return null;
+    const targeted = invitation.recipientId === userId;
+    return { kind: event.kind, review: {
+      eventId: event.id,
+      title: event.title,
+      activityType: event.activityType,
+      startsAt: event.startsAt,
+      endsAt: event.endsAt,
+      expiresAt: new Date(Math.min(invitation.expiresAt.getTime(), event.endsAt.getTime())),
+      groupName: event.group?.name ?? null,
+      inviter: compactPerson(inviter),
+      organizer: event.creator.id === inviter.id ? null : compactPerson(event.creator),
+      participantCount,
+      // A reusable QR may be forwarded. Only a targeted invite exposes detailed meetup text and notes.
+      meetupName: (targeted ? event.locationName : null) ?? event.group?.city ?? null,
+      note: targeted ? event.note : null,
+      options: event.options,
+    } };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export async function acceptEventInvitation(userId: string, lookup: { id: string } | { token: string }, attendanceMode?: string) {
   const prisma = getPrismaClient();
   const invitation = await eligibleEventInvitation(userId, lookup, attendanceMode);
   const event = invitation?.activityEvent;

@@ -32,7 +32,7 @@ import {
   RewardCodeError,
 } from "../services/entitlements.js";
 
-import { existingOpenRoomInvitation, activityEventCapabilities, closeExpiredAdhocEvents, eligibleEventInvitation, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
+import { existingOpenRoomInvitation, activityEventCapabilities, activityEventInvitationReview, closeExpiredAdhocEvents, eligibleEventInvitation, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
 import { eligibleActivityEvent, startEventParticipation } from "../services/activityEventParticipation.js";
 
 import { recurrenceSchema, occurrenceScopeSchema, createActivitySeries, ensureGroupActivityOccurrences, updateActivitySeries, cancelActivitySeries, SeriesError } from "../services/groupActivitySeries.js";
@@ -1118,8 +1118,14 @@ router.post("/invitations/:id/decline", async (c) => {
 
 // Read-only routing context; receiving a link never accepts or enables GPS.
 router.get("/invitations/token/:token", async (c) => {
+  c.header("Cache-Control", "private, no-store");
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
+  if (c.req.query("review") === "true") {
+    const preview = await activityEventInvitationReview(user.id, c.req.param("token"));
+    if (!preview) return c.json({ error: "Invitation not found." }, 404);
+    return c.json(preview);
+  }
   const invitation = await eligibleEventInvitation(user.id, { token: c.req.param("token") });
   if (!invitation?.activityEvent) return c.json({ error: "Invitation not found." }, 404);
   return c.json({ kind: invitation.activityEvent.kind });

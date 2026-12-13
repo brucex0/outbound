@@ -78,8 +78,7 @@ export async function assertGroupMember(groupId: string, userId: string, allowPe
   throw new GroupDomainError("not_a_member", "Group membership is required.");
 }
 
-export async function assertNoBlockedGroupMember(groupId: string, userId: string) {
-  const prisma = getPrismaClient();
+export async function assertNoBlockedGroupMember(groupId: string, userId: string, prisma: Prisma.TransactionClient = getPrismaClient()) {
   const activeMembers = await prisma.groupMember.findMany({ where: { groupId, status: "active", userId: { not: userId } }, select: { userId: true } });
   if (!activeMembers.length) return;
   const block = await prisma.socialBlock.findFirst({ where: { OR: activeMembers.flatMap((active) => blockedPairWhere(userId, active.userId).OR) } });
