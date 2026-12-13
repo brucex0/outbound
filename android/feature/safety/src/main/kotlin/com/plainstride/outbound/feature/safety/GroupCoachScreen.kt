@@ -1,8 +1,5 @@
 package com.plainstride.outbound.feature.safety
 
-import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
-import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
-
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -127,7 +124,7 @@ fun GroupCoachContent(
         if (!voiceBusy) { selected = person.userId; onChoose(person); scope.launch { sheetState.expand() } }
     }
     Scaffold(topBar = {
-        ConnectionsTopAppBar(title = { Column { Text(stringResource(R.string.coach_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis); snapshot?.title?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } } }, navigationIcon = {
+        TopAppBar(title = { Column { Text(stringResource(R.string.coach_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis); snapshot?.title?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } } }, navigationIcon = {
             IconButton(onClose) { Icon(if (backToWorkout) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.Close, stringResource(if (backToWorkout) R.string.coach_back_to_workout else R.string.coach_close)) }
         })
     }) { insets ->

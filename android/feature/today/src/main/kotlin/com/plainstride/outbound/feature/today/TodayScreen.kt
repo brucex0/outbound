@@ -1332,6 +1332,7 @@ fun TodayScreen(
 internal fun PlanPickerDialog(
     picker: PlanPickerUiState,
     embedded: Boolean = false,
+    headerActions: @Composable () -> Unit = {},
     hasActivePlan: Boolean,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
@@ -1357,6 +1358,7 @@ internal fun PlanPickerDialog(
         val template = recommendation.template
         PlanPage(
             asDialog = !embedded,
+            headerActions = headerActions,
             showsDismissButton = !embedded,
             title = stringResource(R.string.plan_details_title),
             onDismiss = { if (!picker.replacing) onSelect(null) },
@@ -1439,6 +1441,7 @@ internal fun PlanPickerDialog(
     } else {
         PlanPage(
             asDialog = !embedded,
+            headerActions = headerActions,
             showsDismissButton = !embedded,
             title = stringResource(R.string.plan_picker_title),
             onDismiss = onDismiss,

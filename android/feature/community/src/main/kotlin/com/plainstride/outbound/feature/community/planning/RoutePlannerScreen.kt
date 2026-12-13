@@ -235,7 +235,6 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                         PlannerIconButton(filled = state.mapFirst, onClick = { radiusDraft = state.nearbyRadiusM; climbingDraft = state.lessClimbing; shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
                     }
                 }
-                if (!embedded) com.plainstride.outbound.core.designsystem.ConnectionsAction()
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(if (state.mapFirst) Modifier.padding(bottom = 8.dp) else Modifier), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {

@@ -1288,9 +1288,6 @@ private fun LiveRecordingScreen(
             val controlColor = if (mode == RecordingSurfaceMode.CAMERA) Color.Black.copy(alpha = 0.52f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
             val controlContentColor = if (mode == RecordingSurfaceMode.CAMERA) Color.White else MaterialTheme.colorScheme.onSurface
             Surface(shape = CircleShape, color = controlColor, contentColor = controlContentColor, tonalElevation = 6.dp) {
-                com.plainstride.outbound.core.designsystem.ConnectionsAction()
-            }
-            Surface(shape = CircleShape, color = controlColor, contentColor = controlContentColor, tonalElevation = 6.dp) {
                 IconButton(onClick = onOpenAssistant) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = stringResource(R.string.recording_open_assistant))
                 }
@@ -1814,7 +1811,6 @@ private fun ExpandedSessionDashboard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            com.plainstride.outbound.core.designsystem.ConnectionsAction()
             if (configuration.companionType != null) {
                 Icon(
                     imageVector = PlainstrideIcons.Dog,
@@ -2122,7 +2118,6 @@ private fun ReflectionScreen(
                         IconButton(onClick = onClose, enabled = !saving) { Icon(Icons.Default.Close, stringResource(R.string.recording_discard)) }
                     }
                     Row(Modifier.align(Alignment.TopEnd).padding(start = 80.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(shape = CircleShape, tonalElevation = 6.dp) { com.plainstride.outbound.core.designsystem.ConnectionsAction() }
                     Button(
                         onClick = onSave,
                         enabled = snapshot.saveEligibility == ActivitySaveEligibility.ELIGIBLE && !saving,

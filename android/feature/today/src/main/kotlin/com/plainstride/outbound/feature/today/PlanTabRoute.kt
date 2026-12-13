@@ -35,7 +35,7 @@ fun PlanTabRoute(
     val planning = state.planningSnapshot
     if (planning?.plan != null) {
         ActivePlanDetailsSheet(
-            planning = planning, embedded = true, onAdjustPlan = { adjusting = true },
+            planning = planning, embedded = true, headerActions = { com.plainstride.outbound.core.designsystem.ConnectionsAction() }, onAdjustPlan = { adjusting = true },
             suggestion = (state.suggestion as? CachedResource.Available)?.value,
             suggestionStale = state.isStale, units = unitSystem,
             busy = state.mutationInFlight, stale = (state.planning as? CachedResource.Available)?.isStale == true,
@@ -59,12 +59,12 @@ fun PlanTabRoute(
             RaceGoalCard(planning, unitSystem, viewModel::trackRaceGoalOpened, viewModel::updateRaceGoal)
         }
     } else if (state.hasConfirmedNoPlan) {
-        PlanPickerDialog(picker = picker.copy(selected = null), embedded = true, hasActivePlan = false,
+        PlanPickerDialog(picker = picker.copy(selected = null), embedded = true, headerActions = { com.plainstride.outbound.core.designsystem.ConnectionsAction() }, hasActivePlan = false,
             onDismiss = viewModel::closePlanTabPicker, onRetry = { viewModel.openPlanTabPicker("plan_tab", refreshRequestedByUser = true) },
             onSelect = viewModel::selectPlanTabRecommendation, onUse = viewModel::confirmPlanTabRecommendation,
             onBuild = onBuildPlan)
     } else {
-        PlanPage(title = stringResource(R.string.plan_details_title), asDialog = false, showsDismissButton = false, onDismiss = {}) {
+        PlanPage(title = stringResource(R.string.plan_details_title), asDialog = false, showsDismissButton = false, headerActions = { com.plainstride.outbound.core.designsystem.ConnectionsAction() }, onDismiss = {}) {
             Text(stringResource(R.string.plan_details_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (state.refreshing || state.planning is CachedResource.Loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             OutlinedButton(onClick = viewModel::refresh, enabled = !state.refreshing) { Text(stringResource(R.string.today_retry)) }

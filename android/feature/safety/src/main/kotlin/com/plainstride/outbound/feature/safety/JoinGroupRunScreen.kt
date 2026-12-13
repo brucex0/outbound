@@ -1,8 +1,5 @@
 package com.plainstride.outbound.feature.safety
 
-import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
-import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +23,7 @@ fun JoinGroupRunScreen(onBack: () -> Unit, onInvite: (String) -> Unit, onScanner
         com.plainstride.outbound.feature.social.ActivityInvitationScannerDestination(onCode={ scanning=false;onInvite(it) },onBack={ scanning=false })
         return
     }
-    Scaffold(topBar={ ConnectionsCenterAlignedTopAppBar(title={ Text(stringResource(R.string.run_together_join_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },navigationIcon={ IconButton(onBack) { Icon(Icons.Outlined.Close,stringResource(R.string.run_together_close)) } }) }) { padding ->
+    Scaffold(topBar={ CenterAlignedTopAppBar(title={ Text(stringResource(R.string.run_together_join_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },navigationIcon={ IconButton(onBack) { Icon(Icons.Outlined.Close,stringResource(R.string.run_together_close)) } }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             Text(stringResource(R.string.run_together_join_help),style=MaterialTheme.typography.bodyMedium)
             OutlinedTextField(value=invite,onValueChange={invite=it},modifier=Modifier.fillMaxWidth(),label={Text(stringResource(R.string.safety_group_invite))},singleLine=true)

@@ -1,8 +1,5 @@
 package com.plainstride.outbound.feature.safety
 
-import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
-import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
-
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.IosShare
@@ -82,7 +79,7 @@ fun RunTogetherDirectInviteScreen(
     val listState=rememberLazyListState()
     LaunchedEffect(open) { if(open)listState.scrollToItem(0) }
     val inviteURL = invitation ?: matchingRun?.inviteURL
-    Scaffold(topBar = { ConnectionsCenterAlignedTopAppBar(
+    Scaffold(topBar = { CenterAlignedTopAppBar(
         title = { Text(stringResource(R.string.run_together_title), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
         navigationIcon = { IconButton(onDone) { Icon(Icons.Outlined.Close, stringResource(R.string.run_together_close)) } },

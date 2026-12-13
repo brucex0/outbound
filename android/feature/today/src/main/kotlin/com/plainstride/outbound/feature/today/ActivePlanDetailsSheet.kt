@@ -91,6 +91,7 @@ internal fun ActivePlanDetailsSheet(
     onPlanScheduleWeekToggled: (Boolean) -> Unit = {},
     onUpdateRunningBenchmark: suspend (String, com.plainstride.outbound.core.model.RunningBenchmarkReport?) -> Boolean = { _, _ -> false },
     embedded: Boolean = false,
+    headerActions: @Composable () -> Unit = {},
     onAdjustPlan: () -> Unit = {},
 ) {
     val plan = planning.plan ?: return
@@ -104,7 +105,7 @@ internal fun ActivePlanDetailsSheet(
     var selectedWorkoutId by rememberSaveable(plan.id) { mutableStateOf<String?>(null) }
     var showsRaceGoal by rememberSaveable(plan.id) { mutableStateOf(false) }
     var confirmsEnd by rememberSaveable(plan.id) { mutableStateOf(false) }
-    PlanDetailsSheet(onDismiss = onDismiss, embedded = embedded) {
+    PlanDetailsSheet(onDismiss = onDismiss, embedded = embedded, headerActions = headerActions) {
         PlanDetailsHeading(
             title = listOfNotNull(planTitle(planning), planning.goal?.targetDistanceMeters?.let { workoutDistance(it, units) }).joinToString(" · "),
             subtitle = null,
@@ -250,9 +251,9 @@ internal fun DailyRecommendationDetailsSheet(
 /** Shared hierarchy for active plans and the daily recommendation, matching the iOS plan page. */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun PlanDetailsSheet(onDismiss: () -> Unit, embedded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+private fun PlanDetailsSheet(onDismiss: () -> Unit, embedded: Boolean = false, headerActions: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     if (embedded) {
-        PlanPage(title = stringResource(R.string.plan_details_title), asDialog = false, showsDismissButton = false, onDismiss = onDismiss, content = content)
+        PlanPage(title = stringResource(R.string.plan_details_title), asDialog = false, showsDismissButton = false, onDismiss = onDismiss, headerActions = headerActions, content = content)
         return
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -270,7 +271,6 @@ private fun PlanDetailsSheet(onDismiss: () -> Unit, embedded: Boolean = false, c
         Column(Modifier.fillMaxWidth().fillMaxHeight(.94f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                com.plainstride.outbound.core.designsystem.ConnectionsAction()
                 TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_done)) }
             }
             Text(

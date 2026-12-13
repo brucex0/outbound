@@ -56,7 +56,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
   Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
    IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.planner_back))}
    Text(stringResource(R.string.route_mode_title),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
-   com.plainstride.outbound.core.designsystem.ConnectionsAction()
   }
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
    listOf("generate" to R.string.route_mode_generate,"nearby" to R.string.routes_nearby,"saved" to R.string.route_discovery_saved).forEach { (value,label) ->
@@ -165,7 +164,6 @@ private fun SharedCommunityRouteLibrary(
    if(selectionMode && !embeddedSelection) Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
     androidx.compose.material3.IconButton(onClick=onDismissSelection){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.routes_close))}
     Text(stringResource(R.string.route_library_title_select),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-    com.plainstride.outbound.core.designsystem.ConnectionsAction()
    }
    if(!embeddedSelection) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
     FilterChip(selected=scope!=RouteScope.MINE,onClick={navigationViewModel.trackLibraryTab("nearby");query="";submittedQuery=false;onScope(RouteScope.NEARBY)},label={Text(stringResource(R.string.routes_nearby))})
@@ -258,7 +256,6 @@ fun CommunityRouteDetailDestination(
    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
    IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.routes_close)) }
        Spacer(Modifier.weight(1f))
-       com.plainstride.outbound.core.designsystem.ConnectionsAction()
    }
    if (loading) CircularProgressIndicator() else {
     Text(stringResource(R.string.route_library_detail_unavailable_title))
@@ -293,7 +290,7 @@ private fun RouteFeedback(viewModel: RouteDestinationViewModel) {
  Box(Modifier.fillMaxSize()) {
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
    Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClose){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.routes_close))};Text(stringResource(R.string.route_import_preview_title),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);com.plainstride.outbound.core.designsystem.ConnectionsAction()}
+    Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClose){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.routes_close))};Text(stringResource(R.string.route_import_preview_title),Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(20.dp),horizontalAlignment=Alignment.CenterHorizontally) {
      val points=route.coordinates()
      if(points.size>1)PlainstrideRouteMap(if(reverse)points.reversed() else points,Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(18.dp)))
@@ -322,7 +319,7 @@ private fun routeDistanceLabel(meters:Double,unitSystem:com.plainstride.outbound
  Box(Modifier.fillMaxSize()) {
   Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
    Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClose){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.routes_close))};Text(route.name,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);com.plainstride.outbound.core.designsystem.ConnectionsAction()}
+    Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){IconButton(onClose){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.routes_close))};Text(route.name,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis);}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
      item {
       Box(Modifier.fillMaxWidth().height(310.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){

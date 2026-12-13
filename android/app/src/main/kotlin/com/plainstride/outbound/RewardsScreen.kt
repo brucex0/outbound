@@ -1,8 +1,5 @@
 package com.plainstride.outbound
 
-import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
-import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
-
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -247,7 +244,7 @@ class RewardsViewModel @Inject constructor(
         )
         return
     }
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { ConnectionsTopAppBar(title = { Text(stringResource(R.string.rewards_plus), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { TopAppBar(title = { Text(stringResource(R.string.rewards_plus), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.rewards_back)) }
     }) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -314,7 +311,7 @@ class RewardsViewModel @Inject constructor(
             viewModel.clearMessage()
         }
     }
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { ConnectionsTopAppBar(title = { Text(stringResource(R.string.rewards_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { TopAppBar(title = { Text(stringResource(R.string.rewards_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.rewards_back)) }
     }) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -368,7 +365,7 @@ class RewardsViewModel @Inject constructor(
             viewModel.clearMessage()
         }
     }
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { ConnectionsTopAppBar(title = { Text(stringResource(R.string.rewards_redeem), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { TopAppBar(title = { Text(stringResource(R.string.rewards_redeem), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.rewards_back)) }
     }) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -401,7 +398,7 @@ class RewardsViewModel @Inject constructor(
             viewModel.clearMessage()
         }
     }
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { ConnectionsTopAppBar(title = { Text(stringResource(R.string.rewards_my_invitation_code), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = { TopAppBar(title = { Text(stringResource(R.string.rewards_my_invitation_code), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, navigationIcon = {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.rewards_back)) }
     }) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

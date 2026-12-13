@@ -1,7 +1,6 @@
 package com.plainstride.outbound.feature.social
 
-import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
-import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+import androidx.compose.material3.TopAppBar
 
 import android.Manifest
 import android.content.Context
@@ -122,7 +121,7 @@ internal fun ConnectionQrScannerScreen(
 
     Surface(Modifier.fillMaxSize(), color = Color.Black) {
         Column {
-            ConnectionsTopAppBar(
+            TopAppBar(
                 title = { Text(stringResource(R.string.social_scan_qr_code), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClose) {

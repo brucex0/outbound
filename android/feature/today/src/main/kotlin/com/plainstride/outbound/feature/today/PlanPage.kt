@@ -41,6 +41,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 @Composable
 internal fun PlanPage(
     title: String,
+    headerActions: @Composable () -> Unit = {},
     asDialog: Boolean = true,
     showsDismissButton: Boolean = true,
     doneLabel: String? = null,
@@ -54,7 +55,7 @@ internal fun PlanPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val page: @Composable () -> Unit = {
-        PlanPageContent(title, onDismiss, onDone, dismissEnabled, contentSpacing, onBack, bottomActions, showsDismissButton, doneLabel, refreshingLabel, content)
+        PlanPageContent(title, onDismiss, onDone, dismissEnabled, contentSpacing, onBack, bottomActions, showsDismissButton, doneLabel, refreshingLabel, headerActions, content)
     }
     if (!asDialog) { page(); return }
     Dialog(
@@ -80,6 +81,7 @@ private fun PlanPageContent(
     title: String, onDismiss: () -> Unit, onDone: () -> Unit, dismissEnabled: Boolean,
     contentSpacing: Dp, onBack: (() -> Unit)?, bottomActions: (@Composable () -> Unit)?,
     showsDismissButton: Boolean, doneLabel: String?, refreshingLabel: String?,
+    headerActions: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
         val scrollState = rememberScrollState()
@@ -95,7 +97,7 @@ private fun PlanPageContent(
                     if (scrollState.value > collapsedTitleThreshold) {
                         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     } else Spacer(Modifier.weight(1f))
-                    com.plainstride.outbound.core.designsystem.ConnectionsAction()
+                    headerActions()
                     if (showsDismissButton) TextButton(onClick = onDone, enabled = dismissEnabled, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(doneLabel ?: stringResource(R.string.today_done))
                     }

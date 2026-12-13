@@ -138,7 +138,6 @@ fun ProgressScreen(
         else if (state.isCached) item { Text(stringResource(R.string.statistics_cached), style = MaterialTheme.typography.bodySmall) }
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.progress_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            com.plainstride.outbound.core.designsystem.ConnectionsAction()
         } }
         if (state.stats.eligibleActivityCount == 0) {
             item { EmptyProgressState() }

@@ -30,7 +30,6 @@ internal fun PublicRoutesBrowser(
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back))
             }
             Text(stringResource(R.string.public_routes_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            com.plainstride.outbound.core.designsystem.ConnectionsAction()
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val selected = state.selected

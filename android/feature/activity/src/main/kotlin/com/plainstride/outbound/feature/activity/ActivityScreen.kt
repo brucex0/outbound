@@ -1,7 +1,6 @@
 package com.plainstride.outbound.feature.activity
 
-import com.plainstride.outbound.core.designsystem.ConnectionsTopAppBar
-import com.plainstride.outbound.core.designsystem.ConnectionsCenterAlignedTopAppBar
+import androidx.compose.material3.TopAppBar
 
 import android.content.Context
 import android.content.Intent
@@ -330,7 +329,6 @@ fun ActivityDetailDestination(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.activity_back)) }
                 Spacer(Modifier.weight(1f))
-                com.plainstride.outbound.core.designsystem.ConnectionsAction()
             }
             if (state.detailFailed) {
                 Text(stringResource(R.string.activity_detail_unavailable))
@@ -392,7 +390,7 @@ private fun ActivityHistoryScreen(
     onResolveWatch: (String, Boolean) -> Unit,
 ) {
     var manualEntry by rememberSaveable { mutableStateOf(false) }
-    Scaffold(modifier, contentWindowInsets = WindowInsets.safeDrawing, topBar = { ConnectionsTopAppBar(
+    Scaffold(modifier, contentWindowInsets = WindowInsets.safeDrawing, topBar = { TopAppBar(
         title = { Text(stringResource(R.string.activity_history), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.activity_back)) } },
         actions = { IconButton(onClick = { manualEntry = true }) { Icon(Icons.Outlined.Add, stringResource(R.string.activity_add_manual)) } },
@@ -571,7 +569,7 @@ private fun ActivityDetailScreen(
             }
         }
 
-        ConnectionsTopAppBar(
+        TopAppBar(
             title = { com.plainstride.outbound.core.designsystem.CompletedWorkoutTitle(activity.completedWorkoutDisplayTitle, activity.completedWorkoutDisplayContext,
                 titleStyle = MaterialTheme.typography.titleLarge) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.activity_back)) } },
@@ -1079,7 +1077,7 @@ fun ActivitySharePreview(export: ActivityExport, close: () -> Unit, save: () -> 
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            topBar = { ConnectionsTopAppBar(
+            topBar = { TopAppBar(
                 title = { Text(stringResource(R.string.activity_share_preview_title), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = { TextButton(close) { Text(stringResource(R.string.activity_share_close)) } },
             ) },
