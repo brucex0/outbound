@@ -1,5 +1,6 @@
 package com.plainstride.outbound
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -121,9 +123,12 @@ internal fun ConnectionsPresentation(
 }
 
 @Composable private fun ConnectionIcon(kind: ConnectionKind?, description: String?) {
+    if (kind == ConnectionKind.GARMIN) {
+        Image(painterResource(R.drawable.garmin_connect), description, Modifier.size(24.dp))
+        return
+    }
     val icon: ImageVector = when (kind) {
         ConnectionKind.HEALTH -> Icons.Outlined.FavoriteBorder
-        ConnectionKind.GARMIN -> Icons.Outlined.Cloud
         else -> Icons.Outlined.Watch
     }
     Icon(icon, description, Modifier.size(24.dp))
