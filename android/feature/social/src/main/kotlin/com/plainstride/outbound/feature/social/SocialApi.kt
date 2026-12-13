@@ -84,6 +84,13 @@ interface SocialApiService {
     @PUT("v1/social/posts/{id}/cheer") suspend fun cheer(@Header("Authorization") auth: String, @Path("id") id: String): Response<Unit>
     @DELETE("v1/social/posts/{id}/cheer") suspend fun removeCheer(@Header("Authorization") auth: String, @Path("id") id: String): Response<Unit>
     @GET("v1/social/posts/{id}/photos") suspend fun postPhotos(@Header("Authorization") auth: String, @Path("id") id: String): Response<SocialPostPhotosResponse>
+    @PATCH("v1/social/posts/{id}/map-visibility")
+    suspend fun setPostMapVisibility(
+        @Header("Authorization") auth: String,
+        @Path("id") id: String,
+        @Body body: PostMapVisibilityBody,
+    ): Response<SocialPost>
+
     @DELETE("v1/social/posts/{id}") suspend fun deletePost(@Header("Authorization") auth: String, @Path("id") id: String): Response<Unit>
     @POST("v1/social/reports") suspend fun reportPost(@Header("Authorization") auth: String, @Body body: ReportBody): Response<Unit>
     @POST("v1/social/users/{id}/block") suspend fun block(@Header("Authorization") auth: String, @Path("id") id: String): Response<Unit>
@@ -142,3 +149,6 @@ fun createSocialApi(baseUrl: String, client: OkHttpClient): SocialApiService = R
     .client(client)
     .addConverterFactory(PlainstrideJson.asConverterFactory("application/json".toMediaType()))
     .build().create(SocialApiService::class.java)
+
+@kotlinx.serialization.Serializable
+data class PostMapVisibilityBody(val hideRouteEndpoints: Boolean)

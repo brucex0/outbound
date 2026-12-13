@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="social_post_actions">Post actions</string>
+    <string name="social_post_map_visibility">Map visibility</string>
+    <string name="social_post_show_full_route">Show full route</string>
+    <string name="social_post_hide_route_ends">Hide start and end</string>
+    <string name="social_post_route_ends_hidden">The area within 200 m of the start and end is hidden in this post.</string>
+    <string name="social_post_route_ends_visible">The full route, including its start and end, is visible in this post.</string>
+    <string name="social_post_map_visibility_saved">Map visibility updated.</string>
+    <string name="social_post_map_visibility_failed">Couldn’t update map visibility. Try again.</string>
+</resources>

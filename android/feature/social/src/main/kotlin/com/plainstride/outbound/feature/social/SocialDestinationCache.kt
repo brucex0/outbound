@@ -71,7 +71,7 @@ class SocialDestinationCache @Inject constructor(private val cache: AccountCache
             Log.w("PlainstrideSocial", "group_cache_remove failed type=${error.javaClass.simpleName}")
         }
     }
-    private fun namespace(kind: String) = if (kind in setOf("group", "event", "invitation")) "social.detail.$kind.v2" else "social.detail.$kind"
+    private fun namespace(kind: String) = if (kind in setOf("group", "event", "invitation", "post")) "social.detail.$kind.v2" else "social.detail.$kind"
     private fun groupKey(id: String, invitation: String?) = "$id:${invitation.orEmpty()}"
     private suspend inline fun <reified T> read(account: String, kind: String, id: String): T? = try {
         cache.get(account, namespace(kind), id, "und")?.let { PlainstrideJson.decodeFromString<T>(it.payloadJson) }

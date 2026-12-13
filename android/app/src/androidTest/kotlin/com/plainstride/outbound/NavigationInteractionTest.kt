@@ -216,6 +216,53 @@ class NavigationInteractionTest {
         }
         screenshot.recycle()
     }
+    @Test fun activityPostMapVisibilityCancelsAndSaves() {
+        val owned = post.copy(isCurrentUser = true, hideRouteEndpoints = true)
+        val path = "/v1/social/posts/fixture-post/map-visibility"
+        responses["/v1/social/home"] = PlainstrideJson.encodeToString(SocialHome(posts = listOf(owned)))
+        responses[path] = PlainstrideJson.encodeToString(owned.copy(hideRouteEndpoints = false))
+        launch()
+        me()
+        ui.onNodeWithContentDescription("Social").performClick()
+        click("Feed")
+        shown("Fixture Morning Run")
+        val results = java.util.Collections.synchronizedList(mutableListOf<SocialMessage>())
+        scenario!!.onActivity { activity ->
+            val social = ViewModelProvider(activity)["shared_social_fixture-self", SocialViewModel::class.java]
+            activity.lifecycleScope.launch { social.messages.collect { results.add(it) } }
+        }
+
+        fun openVisibility() {
+            ui.onNodeWithContentDescription("Post actions").performClick()
+            click("Map visibility")
+        }
+
+        openVisibility()
+        shown("Show full route")
+        publicScreenshot("post-map-hidden")
+        click("Cancel")
+        Assert.assertFalse(requests.contains(path))
+        statuses[path] = 503
+        openVisibility()
+        click("Show full route")
+        ui.waitUntil(10_000) { results.contains(SocialMessage.MAP_VISIBILITY_FAILED) }
+        publicScreenshot("post-map-save-failed")
+        statuses.remove(path)
+        openVisibility()
+        click("Show full route")
+        ui.waitUntil(10_000) { requestBodies[path]?.contains("false") == true }
+        ui.waitUntil(10_000) {
+            ui.mainClock.advanceTimeBy(500)
+            runBlocking {
+                (dependencies.social().observeHome("fixture-self", context.resources.configuration.locales[0].toLanguageTag())
+                    .first() as? CachedSocialHome.Available)?.value?.posts?.firstOrNull()?.hideRouteEndpoints == false
+            }
+        }
+        openVisibility()
+        shown("Hide start and end")
+        publicScreenshot("post-map-visible")
+    }
+
     @Test fun workoutCandidateCoverageReusesFreshEmptyReadsAndFencesRefreshes() = runBlocking {
         val coverageToken = "fixture-workout-coverage-access"
         val authorization = "Bearer $coverageToken"

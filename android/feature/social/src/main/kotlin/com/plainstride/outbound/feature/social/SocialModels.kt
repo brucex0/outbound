@@ -73,6 +73,7 @@ import kotlinx.serialization.json.JsonElement
     val cheers: List<SocialPerson> = emptyList(),
     val isCurrentUser: Boolean = false,
     val createdAt: String? = null,
+    val hideRouteEndpoints: Boolean? = null,
 ) {
     val activityTimestamp: String?
         get() {

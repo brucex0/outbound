@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="social_post_actions">动态操作</string>
+    <string name="social_post_map_visibility">地图可见范围</string>
+    <string name="social_post_show_full_route">显示完整路线</string>
+    <string name="social_post_hide_route_ends">隐藏起点和终点</string>
+    <string name="social_post_route_ends_hidden">这篇动态会隐藏起点和终点周围 200 米内的路线。</string>
+    <string name="social_post_route_ends_visible">这篇动态会显示完整路线，包括起点和终点。</string>
+    <string name="social_post_map_visibility_saved">已更新地图可见范围。</string>
+    <string name="social_post_map_visibility_failed">无法更新地图可见范围，请重试。</string>
+</resources>

@@ -32,4 +32,5 @@
     <string name="run_together_invite_action">邀请</string>
     <string name="run_together_end_short">结束</string>
     <string name="run_together_join_help">粘贴邀请链接或扫描二维码，加入群组跑步。</string>
+    <string name="cheer_picker_invitee_only">只有受邀的 Plainstride 用户才能查看你的实时位置。</string>
 </resources>

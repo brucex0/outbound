@@ -34,6 +34,7 @@ data class SocialUiState(
     val selectedPost:SocialPost?=null,val comments:List<SocialComment> = emptyList(),
     val commentsLoading: Boolean = false,
     val selectedActivityPost: SocialPost? = null,
+    val pendingMapVisibilityPosts: Set<String> = emptySet(),
     val activityDetailPhotos: List<ActivityPhoto> = emptyList(),
     val activityDetailPhotosLoading: Boolean = false,
     val activityDetailPhotoBytes: Map<String, ByteArray> = emptyMap(),
@@ -47,7 +48,7 @@ data class SocialUiState(
     val connectionProfileLoading: Boolean = false, val connectionProfileCode: String? = null,
     val connectionProfileIsSelf: Boolean = false,
 )
-enum class SocialMessage { ACTION_COMPLETE, ACTION_FAILED, FEED_REFRESH_FAILED, REPORTED, BLOCKED, GROUP_CREATED, GROUP_CREATION_FAILED, GROUP_SETTINGS_SAVED, GROUP_SETTINGS_FAILED, GROUP_JOINED, GROUP_MEMBERSHIP_PENDING, GROUP_DECLINED, GROUP_INVITATION_FAILED, EVENT_JOINED, EVENT_LEFT, EVENT_RSVP_FAILED, EVENT_CANCELLATION_FAILED }
+enum class SocialMessage { ACTION_COMPLETE, ACTION_FAILED, MAP_VISIBILITY_SAVED, MAP_VISIBILITY_FAILED, FEED_REFRESH_FAILED, REPORTED, BLOCKED, GROUP_CREATED, GROUP_CREATION_FAILED, GROUP_SETTINGS_SAVED, GROUP_SETTINGS_FAILED, GROUP_JOINED, GROUP_MEMBERSHIP_PENDING, GROUP_DECLINED, GROUP_INVITATION_FAILED, EVENT_JOINED, EVENT_LEFT, EVENT_RSVP_FAILED, EVENT_CANCELLATION_FAILED }
 enum class ConnectionFeedback { REQUESTED, ALREADY_PENDING, INCOMING_PENDING, ALREADY_CONNECTED, SELF, UPDATED, REQUEST_FAILED, PROFILE_LOAD_FAILED, INVITE_LINK_FAILED }
 sealed interface ConnectionEffect {
     data class Feedback(val value: ConnectionFeedback, val closeScanner: Boolean) : ConnectionEffect
@@ -744,6 +745,41 @@ sealed interface ConnectionEffect {
     fun joinGroup(group: GroupSummary) = mutate("social_group_membership_changed") { repository.setGroupMembership(group.id, group.role == null).getOrThrow(); if(group.role == null && group.joinPolicy == "request") analytics.record(AnalyticsEvent("group_membership_request_submitted",mapOf(AnalyticsProperty.SourceType to "self_join"))); refresh(); refreshGroupDirectory() }
     fun reportPerson(person: SocialPerson, reason: ReportReason, feedback: (Boolean) -> Unit) = mutate("social_content_reported", SocialMessage.REPORTED, feedback) { repository.reportPerson(person.id, reason).getOrThrow() }
     fun report(post: SocialPost, reason: String) = mutate("social_content_reported", SocialMessage.REPORTED) { repository.reportPost(post.id, ReportReason.entries.firstOrNull { it.wireValue == reason } ?: ReportReason.OTHER).getOrThrow() }
+    fun setPostMapVisibility(post: SocialPost, hideRouteEndpoints: Boolean) {
+        val account = accountId ?: return
+        if (!post.isCurrentUser || post.id in mutableState.value.pendingMapVisibilityPosts) return
+        mutableState.update { it.copy(pendingMapVisibilityPosts = it.pendingMapVisibilityPosts + post.id) }
+        viewModelScope.launch {
+            try {
+                connectionRefreshLock.withLock {
+                    if (accountId != account) return@withLock
+                    val updated = repository.setPostMapVisibility(post.id, hideRouteEndpoints).getOrThrow()
+                    if (accountId != account) return@withLock
+                    updatePost(post.id) { it.copy(activity = updated.activity, hideRouteEndpoints = updated.hideRouteEndpoints) }
+                    persistPost(post.id)
+                }
+                if (accountId == account) messages.emit(SocialMessage.MAP_VISIBILITY_SAVED)
+                trackPostMapVisibility(hideRouteEndpoints, "success")
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                logPresenceFailure("post_map_visibility_update", error)
+                if (accountId == account) messages.emit(SocialMessage.MAP_VISIBILITY_FAILED)
+                trackPostMapVisibility(hideRouteEndpoints, "failure")
+            } finally {
+                if (accountId == account) {
+                    mutableState.update { it.copy(pendingMapVisibilityPosts = it.pendingMapVisibilityPosts - post.id) }
+                }
+            }
+        }
+    }
+
+    private fun trackPostMapVisibility(hideRouteEndpoints: Boolean, result: String) {
+        analytics.record(AnalyticsEvent("social_post_map_visibility_changed", mapOf(
+            AnalyticsProperty.SelectionType to if (hideRouteEndpoints) "hide_endpoints" else "show_full_route",
+            AnalyticsProperty.Result to result,
+        )))
+    }
+
     fun deletePost(post: SocialPost) = mutate("social_post_deleted") { repository.deletePost(post.id).getOrThrow(); refresh() }
     fun block(post: SocialPost) = mutate("social_person_blocked", SocialMessage.BLOCKED) {
         val account = accountId ?: return@mutate

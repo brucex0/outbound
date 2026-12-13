@@ -48,6 +48,7 @@ interface SocialRepository {
     suspend fun reportPerson(personId: String, reason: ReportReason): Result<Unit>
     suspend fun reportComment(commentId: String): Result<Unit>
     suspend fun reportPost(postId: String, reason: ReportReason): Result<Unit>
+    suspend fun setPostMapVisibility(postId: String, hideRouteEndpoints: Boolean): Result<SocialPost>
     suspend fun deletePost(postId: String): Result<Unit>
     suspend fun block(personId: String): Result<Unit>
     suspend fun blockedAccounts(): Result<List<BlockedAccount>>
@@ -345,6 +346,10 @@ class OfflineFirstSocialRepository @Inject constructor(
     override suspend fun reportPerson(personId: String, reason: ReportReason) = authenticated { apiCall { api.reportPost(it, ReportBody("user", personId, reason.wireValue)) } }
     override suspend fun reportComment(commentId: String) = authenticated { apiCall { api.reportPost(it, ReportBody("comment", commentId, "other")) } }
     override suspend fun reportPost(postId: String, reason: ReportReason) = authenticated { apiCall { api.reportPost(it, ReportBody("post", postId, reason.wireValue)) } }
+    override suspend fun setPostMapVisibility(postId: String, hideRouteEndpoints: Boolean) = authenticated {
+        apiCall { api.setPostMapVisibility(it, postId, PostMapVisibilityBody(hideRouteEndpoints)) }
+    }
+
     override suspend fun deletePost(postId: String) = authenticated { apiCall { api.deletePost(it, postId) } }
     override suspend fun block(personId: String) = authenticated { apiCall { api.block(it, personId) } }
     override suspend fun blockedAccounts() = authenticated { apiCall { api.blocks(it) } }.map { it.blocks }
@@ -410,7 +415,7 @@ class OfflineFirstSocialRepository @Inject constructor(
         connectionDirection = value?.direction,
     )
 
-    private companion object { const val PROFILE = "social.profile"; const val NAMESPACE = "social.home.groups_v2"; const val HOME = "current"; const val CACHE_TTL = 5 * 60_000L }
+    private companion object { const val PROFILE = "social.profile"; const val NAMESPACE = "social.home.groups_v3"; const val HOME = "current"; const val CACHE_TTL = 5 * 60_000L }
 }
 
 private fun ApiFailure.toSocialError() = when (code) {

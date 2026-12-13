@@ -306,6 +306,14 @@ fun CheerInvitationPickerDialog(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    item {
+                        Text(
+                            stringResource(R.string.cheer_picker_invitee_only),
+                            Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     item { Text(stringResource(R.string.cheer_picker_trusted), Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall) }
                     if (trusted.isEmpty()) {
                         item {

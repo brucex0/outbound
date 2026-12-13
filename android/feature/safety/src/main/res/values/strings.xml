@@ -32,4 +32,5 @@
     <string name="run_together_invite_action">Invite</string>
     <string name="run_together_end_short">End</string>
     <string name="run_together_join_help">Paste an invite link or scan a QR code to join a group run.</string>
+    <string name="cheer_picker_invitee_only">Only invited Plainstride members can view your live location.</string>
 </resources>

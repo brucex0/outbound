@@ -194,6 +194,8 @@ private fun SocialFeedback(viewModel: SocialViewModel) {
                 SocialMessage.GROUP_SETTINGS_SAVED -> R.string.group_toast_saved
                 SocialMessage.GROUP_SETTINGS_FAILED -> R.string.group_toast_save_failed
                 SocialMessage.FEED_REFRESH_FAILED -> R.string.social_feed_refresh_failed
+                SocialMessage.MAP_VISIBILITY_SAVED -> R.string.social_post_map_visibility_saved
+                SocialMessage.MAP_VISIBILITY_FAILED -> R.string.social_post_map_visibility_failed
                 SocialMessage.ACTION_FAILED -> R.string.social_profile_action_failed
                 else -> null
             }
@@ -551,6 +553,7 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
     var safetyPost by remember { mutableStateOf<SocialPost?>(null) }
     var blockConfirmationPost by remember { mutableStateOf<SocialPost?>(null) }
     var deletionConfirmationPost by remember { mutableStateOf<SocialPost?>(null) }
+    var mapVisibilityPost by remember { mutableStateOf<SocialPost?>(null) }
     val context = LocalContext.current
     val deletionPreferences = remember { context.getSharedPreferences("social_preferences", android.content.Context.MODE_PRIVATE) }
     var skipDeletionConfirmation by rememberSaveable { mutableStateOf(deletionPreferences.getBoolean("skip_post_deletion_confirmation", false)) }
@@ -690,7 +693,19 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
                     LaunchedEffect(post.id, post.activity?.isIndoor, post.activity?.indoorArea) {
                         post.activity?.let { viewModel.trackIndoorExposed(it) }
                     }
-                    PostCard(post, unitSystem, viewModel::loadFeedPhotoThumbnail, { openProfile(post.author) }, { if (post.activity != null) openActivity(post) }, { cheer(post) }, { comments(post) }, { openProfile(it) }, { if (post.isCurrentUser) { if (skipDeletionConfirmation) deletePost(post) else deletionConfirmationPost = post } else safetyPost = post }, { id -> openTarget("event", id) }) }
+                    PostCard(
+                        post, unitSystem, viewModel::loadFeedPhotoThumbnail, { openProfile(post.author) },
+                        { if (post.activity != null) openActivity(post) }, { cheer(post) }, { comments(post) }, openProfile,
+                        safety = {
+                            if (post.isCurrentUser) {
+                                if (skipDeletionConfirmation) deletePost(post) else deletionConfirmationPost = post
+                            } else safetyPost = post
+                        },
+                        openEvent = { id -> openTarget("event", id) },
+                        mapVisibility = { mapVisibilityPost = post },
+                        isMapVisibilityPending = post.id in state.pendingMapVisibilityPosts,
+                    )
+                }
                 if (!state.loading && state.home.posts.isEmpty()) item {
                     Box(Modifier.padding(horizontal = 16.dp)) { SocialCard {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -765,6 +780,30 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
     }
     safetyPost?.takeUnless(SocialPost::isCurrentUser)?.let { post -> var reason by remember { mutableStateOf(ReportReason.OTHER) }; AlertDialog(onDismissRequest = { safetyPost = null }, title = { Text(stringResource(R.string.social_safety_title)) }, text = { Column { Text(stringResource(R.string.social_safety_body)); ReportReason.entries.forEach { option -> Row(verticalAlignment=Alignment.CenterVertically){RadioButton(reason==option,{reason=option});Text(reportReasonLabel(option))} } } }, confirmButton = { TextButton({ report(post, reason.wireValue); safetyPost = null }) { Text(stringResource(R.string.social_report)) } }, dismissButton = { TextButton({ blockConfirmationPost = post; safetyPost = null }) { Text(stringResource(R.string.social_block)) } }) }
     blockConfirmationPost?.let { post -> AlertDialog(onDismissRequest = { blockConfirmationPost = null }, title = { Text(stringResource(R.string.social_block_confirmation_title)) }, text = { Text(stringResource(R.string.social_block_confirmation_message)) }, confirmButton = { TextButton({ block(post); blockConfirmationPost = null }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.social_block)) } }, dismissButton = { TextButton({ blockConfirmationPost = null }) { Text(stringResource(R.string.social_cancel)) } }) }
+    mapVisibilityPost?.let { post ->
+        val isHidden = post.hideRouteEndpoints == true
+        AlertDialog(
+            onDismissRequest = { mapVisibilityPost = null },
+            title = { Text(stringResource(R.string.social_post_map_visibility)) },
+            text = {
+                Text(stringResource(if (isHidden) R.string.social_post_route_ends_hidden else R.string.social_post_route_ends_visible))
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.setPostMapVisibility(post, hideRouteEndpoints = !isHidden)
+                    mapVisibilityPost = null
+                }) {
+                    Text(stringResource(if (isHidden) R.string.social_post_show_full_route else R.string.social_post_hide_route_ends))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { mapVisibilityPost = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                ) { Text(stringResource(R.string.social_cancel)) }
+            },
+        )
+    }
     deletionConfirmationPost?.let { post -> AlertDialog(onDismissRequest = { deletionConfirmationPost = null; skipFutureDeletionConfirmations = false }, title = { Text(stringResource(R.string.social_delete_post_confirmation_title)) }, text = { Column { Text(stringResource(R.string.social_delete_post_confirmation_message)); Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(skipFutureDeletionConfirmations, { skipFutureDeletionConfirmations = it }); Text(stringResource(R.string.social_dont_ask_again)) } } }, confirmButton = { TextButton({ if (skipFutureDeletionConfirmations) { skipDeletionConfirmation = true; deletionPreferences.edit().putBoolean("skip_post_deletion_confirmation", true).apply() }; deletePost(post); deletionConfirmationPost = null }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.social_delete_post)) } }, dismissButton = { TextButton({ deletionConfirmationPost = null; skipFutureDeletionConfirmations = false }) { Text(stringResource(R.string.social_cancel)) } }) }
 }
 
@@ -1011,7 +1050,7 @@ private fun groupDisplayName(group: GroupSummary, all: List<GroupSummary>): Stri
 }
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPhotoThumbnail: suspend (String) -> ByteArray?, profile: () -> Unit, openActivity:()->Unit, cheer: () -> Unit, comments:()->Unit, openProfile: (SocialPerson) -> Unit, safety: () -> Unit, openEvent: (String) -> Unit) {
+private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPhotoThumbnail: suspend (String) -> ByteArray?, profile: () -> Unit, openActivity:()->Unit, cheer: () -> Unit, comments:()->Unit, openProfile: (SocialPerson) -> Unit, safety: () -> Unit, openEvent: (String) -> Unit, mapVisibility: () -> Unit, isMapVisibilityPending: Boolean) {
     var cheerersOpen by rememberSaveable(post.id) { mutableStateOf(false) }
     Card(
         Modifier
@@ -1037,7 +1076,27 @@ private fun PostCard(post: SocialPost, unitSystem: MeasurementUnitSystem, loadPh
                         post.activityTimestamp?.let { RelativeActivityTime(it) }
                     }
                 }
-                IconButton(safety) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.social_more)) }
+                if (post.isCurrentUser && post.hideRouteEndpoints != null) {
+                    Box {
+                        var actionsOpen by remember { mutableStateOf(false) }
+                        IconButton({ actionsOpen = true }) {
+                            Icon(Icons.Outlined.MoreVert, stringResource(R.string.social_post_actions))
+                        }
+                        DropdownMenu(actionsOpen, { actionsOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.social_post_map_visibility)) },
+                                enabled = !isMapVisibilityPending,
+                                onClick = { actionsOpen = false; mapVisibility() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.social_delete_post)) },
+                                onClick = { actionsOpen = false; safety() },
+                            )
+                        }
+                    }
+                } else {
+                    IconButton(safety) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.social_post_actions)) }
+                }
             }
             post.activity?.let { activity ->
                 val isRun = activity.type.lowercase() in setOf("running", "trail_running")
@@ -1181,8 +1240,8 @@ private fun SocialActivityDetail(
         onDismiss = { publishRoute = false },
     )
     val context = LocalContext.current
-    val mapPhotos = remember(photos, photoBytes) {
-        photos.map { photo -> ActivityMapPhoto(photo.id, photo.latitude, photo.longitude, activity.title, photoBytes[photo.id]) }
+    val mapPhotos = remember(photos, photoBytes, post.hideRouteEndpoints) {
+        if (post.hideRouteEndpoints == true) emptyList() else photos.map { photo -> ActivityMapPhoto(photo.id, photo.latitude, photo.longitude, activity.title, photoBytes[photo.id]) }
     }
     val markers = rememberActivityPhotoMarkers(mapPhotos, photos.getOrNull(selectedPhotoIndex)?.id, mapLoaded)
     LaunchedEffect(photos) {
@@ -1696,7 +1755,9 @@ private fun FeedActivity.toSavedActivity(post: SocialPost, photoMetadata: List<A
         indoorJson = if (isIndoor) "{\"isIndoor\":true}" else null,
         socialIndoorArea = indoorArea?.takeIf { isIndoor && it.isValid },
         photos = photoMetadata.map { photo -> com.plainstride.outbound.core.model.activity.ActivityPhoto(
-            id = photo.id, takenAt = photo.takenAt, latitude = photo.latitude, longitude = photo.longitude,
+            id = photo.id, takenAt = photo.takenAt,
+            latitude = photo.latitude.takeUnless { post.hideRouteEndpoints == true },
+            longitude = photo.longitude.takeUnless { post.hideRouteEndpoints == true },
             paceAtShot = photo.paceAtShot, heartRateAtShot = photo.hrAtShot, distanceAtShotM = photo.distAtShot,
             captureContext = photo.captureContext, remotePhotoId = photo.id,
         ) },
