@@ -139,6 +139,7 @@ data class ProgressStatsSnapshot(
     val racePredictions: List<ProgressRacePrediction>,
     val momentumNote: ProgressMomentumNote?,
     val eligibleActivityCount: Int,
+    val includesGarminActivities: Boolean = false,
 )
 
 interface ProgressRepository {

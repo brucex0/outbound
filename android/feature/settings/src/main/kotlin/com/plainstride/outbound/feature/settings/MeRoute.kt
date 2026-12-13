@@ -172,6 +172,7 @@ fun MeRoute(
     onRefreshToday: () -> Unit = {},
     statisticsAvailable: Boolean = false,
     statisticsCached: Boolean = false,
+    includesGarminActivities: Boolean = false,
     onMyQrCode: () -> Unit = {},
     onMyRoutes: () -> Unit = {},
     onOpenPlan: () -> Unit = {},
@@ -210,7 +211,7 @@ fun MeRoute(
         MePage.Overview -> MeOverview(
             state, onSettings = { page = MePage.Settings }, onRefresh = { viewModel.refresh(); onRefreshStatistics(); onRefreshToday() },
             insights, personalMilestones, planSummary,
-            accountWeeklyMinutes, accountWeeklyDistanceMeters, weeklyRunGoal, statisticsAvailable, statisticsCached,
+            accountWeeklyMinutes, accountWeeklyDistanceMeters, weeklyRunGoal, statisticsAvailable, statisticsCached, includesGarminActivities,
             onMyQrCode = onMyQrCode,
             onMyRoutes = { onMeDestination("my_routes"); onMyRoutes() },
             onOpenPlan = { onMeDestination("plan"); onOpenPlan() },
@@ -259,6 +260,7 @@ private fun MeOverview(
     weeklyRunGoal: com.plainstride.outbound.core.model.WeeklyRunGoal?,
     statisticsAvailable: Boolean,
     statisticsCached: Boolean,
+    includesGarminActivities: Boolean,
     onMyQrCode: () -> Unit,
     onMyRoutes: () -> Unit,
     onOpenPlan: () -> Unit,
@@ -333,6 +335,7 @@ private fun MeOverview(
                         if (!statisticsAvailable) {
                             Text(stringResource(R.string.me_week_statistics_unavailable))
                         } else {
+                        if (includesGarminActivities) Text(stringResource(R.string.me_garmin_attribution), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (statisticsCached) Text(stringResource(R.string.statistics_cached), style = MaterialTheme.typography.bodySmall)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             SummaryStat(accountWeeklyMinutes.toString(), stringResource(R.string.minutes), Modifier.weight(1f))

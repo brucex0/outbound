@@ -20,7 +20,7 @@ import javax.inject.Singleton
 
 internal enum class ConnectionKind { WEAR, GARMIN, HEALTH }
 internal data class AppConnection(val id: String, val kind: ConnectionKind, val name: String? = null, val reachable: Boolean = false)
-internal data class ConnectionsSnapshot(val accountId: String? = null, val items: List<AppConnection> = emptyList(), val lastImportedAt: String? = null)
+internal data class ConnectionsSnapshot(val accountId: String? = null, val items: List<AppConnection> = emptyList(), val lastImportedAt: String? = null, val garmin: com.plainstride.outbound.core.network.GarminConnectionStatus? = null, val garminError: Boolean = false)
 
 /** One account-scoped cache, shared by every header. Failed reads retain useful current-account data. */
 @Singleton
@@ -44,9 +44,11 @@ internal class ConnectionsRepository @Inject constructor(
         var items = mutableState.value.items
         var imported = mutableState.value.lastImportedAt
         var success = true
+        var garmin = mutableState.value.garmin
+        var garminError = false
         suspend fun attempt(operation: String, block: suspend () -> Unit) {
             try { block() } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { success = false; Log.w("Connections", "$operation failed category=${error.javaClass.simpleName}") }
+            catch (error: Exception) { success = false; if (operation == "garmin_status") garminError = true; Log.w("Connections", "$operation failed category=${error.javaClass.simpleName}") }
         }
         attempt("wear_capabilities") {
             val capability = Wearable.getCapabilityClient(context).getCapability(CAPABILITY, CapabilityClient.FILTER_ALL).await()
@@ -60,20 +62,49 @@ internal class ConnectionsRepository @Inject constructor(
             items = items.filterNot { it.kind == ConnectionKind.HEALTH } + if (permissions.grantedPermissions.any { it in permissions.requestedPermissions }) listOf(AppConnection("health", ConnectionKind.HEALTH)) else emptyList()
         }
         attempt("garmin_status") {
-            val token = tokens.validAccessToken(request) ?: return@attempt
+            val token = tokens.validAccessToken(request) ?: run { success = false; garminError = true; return@attempt }
             val response = api.garminStatus("Bearer $token")
-            if (!response.isSuccessful) { success = false; Log.w("Connections", "garmin_status failed http=${response.code()}") }
+            if (!response.isSuccessful) { success = false; garminError = true; Log.w("Connections", "garmin_status failed http=${response.code()}") }
             else {
                 val body = response.body() ?: error("missing_status")
+                garmin = body
                 val linked = body.connected
                 items = items.filterNot { it.kind == ConnectionKind.GARMIN } + if (linked) listOf(AppConnection("garmin", ConnectionKind.GARMIN)) else emptyList()
                 imported = body.lastImportedAt
             }
         }
         if (account == accountId && tokens.isCurrent(request)) {
-            mutableState.value = ConnectionsSnapshot(accountId, items, imported)
+            mutableState.value = ConnectionsSnapshot(accountId, items, imported, garmin, garminError)
             if (success) refreshedAt = android.os.SystemClock.elapsedRealtime()
         }
+    }
+    /** Mutations share the credential generation and never publish another account's response. */
+    suspend fun authorize(accountId: String): String? {
+        val request = tokens.captureAccount(accountId) ?: return null
+        val token = tokens.validAccessToken(request) ?: return null
+        return try {
+            val response = api.garminAuthorize("Bearer $token")
+            if (!response.isSuccessful) { Log.w("Connections", "garmin_authorize failed http=${response.code()}"); null }
+            else response.body()?.authorizationUrl?.takeIf { url ->
+                val uri = java.net.URI(url)
+                val valid = uri.scheme == "https" && uri.host == "connect.garmin.com" && uri.path == "/oauth2Confirm" && uri.userInfo == null && uri.fragment == null && uri.port == -1
+                if (!valid) Log.w("Connections", "garmin_authorize failed category=invalid_browser_url")
+                valid && tokens.isCurrent(request)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { Log.w("Connections", "garmin_authorize failed category=${error.javaClass.simpleName}"); null }
+    }
+    suspend fun disconnect(accountId: String): Boolean {
+        val request = tokens.captureAccount(accountId) ?: return false
+        val token = tokens.validAccessToken(request) ?: return false
+        val success = try {
+            val response = api.garminDisconnect("Bearer $token")
+            if (!response.isSuccessful) Log.w("Connections", "garmin_disconnect failed http=${response.code()}")
+            response.isSuccessful && tokens.isCurrent(request)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { Log.w("Connections", "garmin_disconnect failed category=${error.javaClass.simpleName}"); false }
+        if (tokens.isCurrent(request)) refresh(accountId, force = true)
+        return success
     }
     suspend fun reconcileHealth(accountId: String, permissions: HealthPermissionSnapshot) = mutex.withLock {
         val request = tokens.captureAccount(accountId) ?: return@withLock

@@ -4,6 +4,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
 @Serializable data class ActivitySource(val kind: String = "outbound", val displayName: String = "Plainstride", val deviceName: String? = null, @SerialName("externalID") val externalId: String? = null, val importedAt: String? = null)
+/** Garmin Activity API device attribution; never substitute an untrusted source label. */
+val ActivitySource.garminAttribution: String?
+    get() {
+        if (kind != "garmin") return null
+        val name = deviceName?.trim()?.takeIf { it.isNotEmpty() && it.length <= 200 && it.none(Char::isISOControl) && it.lowercase() !in setOf("unknown", "n/a", "garmin") } ?: return "Garmin"
+        return if (name.startsWith("garmin ", ignoreCase = true)) "Garmin" + name.drop(6) else "Garmin $name"
+    }
+
 @Serializable data class ActivityReflection(val title: String, val body: String, val highlight: String, val progressNote: String? = null)
 @Serializable data class ActivityTrackPoint(val timestamp: String, val latitude: Double, val longitude: Double, val altitude: Double? = null, val verticalAccuracy: Double? = null, val startsNewSegment: Boolean = false)
 

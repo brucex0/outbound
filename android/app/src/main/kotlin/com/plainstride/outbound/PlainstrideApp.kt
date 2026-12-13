@@ -1226,6 +1226,7 @@ private fun SignedInApp(
                             onRefreshStatistics = integrationViewModel::refreshStatistics,
                             onRefreshToday = todayViewModel::refresh,
                             statisticsCached = integration.progress.isCached,
+                            includesGarminActivities = integration.progress.stats.includesGarminActivities,
                             onMyQrCode = { navController.navigate(MY_QR_ROUTE) { launchSingleTop = true } },
                             onMyRoutes = {
                                 integrationViewModel.scope(com.plainstride.outbound.feature.community.RouteScope.MINE)
@@ -1316,6 +1317,7 @@ private fun SignedInApp(
                                 SettingsGroupTitle(stringResource(SettingsR.string.settings_health_and_body))
                                 accountId?.let { CycleAwareSection(it,cycleViewModel) }
                                 SettingsGroupTitle(stringResource(ProgressR.string.progress_gear))
+                                if (integration.progress.stats.includesGarminActivities) Text(stringResource(ProgressR.string.progress_garmin_attribution), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 GearSettingsSection(
                                     summaries = integration.gearMileage,
                                     statisticsAvailable = integration.progress.isAvailable,

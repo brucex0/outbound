@@ -135,6 +135,7 @@ object FoundationModule {
                 val request = chain.request().newBuilder()
                     .header("X-Plainstride-Time-Zone", java.time.ZoneId.systemDefault().id)
                     .header("X-Plainstride-First-Weekday", "2")
+                    .header("X-Plainstride-Garmin-Capability", "android-summary-import-v1")
                     .build()
                 val route = "${request.url.scheme}://${request.url.host}${request.url.encodedPath}"
                 val startedAt = System.nanoTime()

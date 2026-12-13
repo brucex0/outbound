@@ -75,6 +75,8 @@ import retrofit2.http.PUT
 )
 
 interface AccountApiService {
+    @retrofit2.http.POST("v1/integrations/garmin/oauth/start") suspend fun garminAuthorize(@Header("Authorization") authorization: String): Response<GarminAuthorization>
+    @retrofit2.http.DELETE("v1/integrations/garmin") suspend fun garminDisconnect(@Header("Authorization") authorization: String): Response<kotlinx.serialization.json.JsonObject>
     @GET("v1/integrations/garmin/status") suspend fun garminStatus(@Header("Authorization") authorization: String): Response<GarminConnectionStatus>
     @GET("v1/auth/me/configuration") suspend fun configuration(@Header("Authorization") authorization: String): Response<kotlinx.serialization.json.JsonObject>
     @PATCH("v1/auth/me/configuration") suspend fun updateConfiguration(@Header("Authorization") authorization: String, @Body body: kotlinx.serialization.json.JsonObject): Response<kotlinx.serialization.json.JsonObject>
@@ -94,4 +96,6 @@ fun createAccountApi(baseUrl: String, client: OkHttpClient): AccountApiService =
     .create(AccountApiService::class.java)
 
 @kotlinx.serialization.Serializable
-data class GarminConnectionStatus(val connected: Boolean, val lastImportedAt: String? = null)
+data class GarminConnectionStatus(val connected: Boolean = false, val lastImportedAt: String? = null, val available: Boolean = false, val activityImportEnabled: Boolean = false, val disconnectPending: Boolean = false, val clientImportReady: Boolean = false)
+@kotlinx.serialization.Serializable
+data class GarminAuthorization(val authorizationUrl: String)

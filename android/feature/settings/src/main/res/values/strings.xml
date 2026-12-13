@@ -126,4 +126,5 @@
     <string name="recognition_first_half_marathon_detail">You carried the effort through 21.1 kilometers. That belongs in your history.</string>
     <string name="recognition_first_marathon_title">First Marathon</string>
     <string name="recognition_first_marathon_detail">42.2 kilometers, start to finish. You earned a milestone that lasts.</string>
+    <string name="me_garmin_attribution">Account statistics include Garmin activity data.</string>
 </resources>

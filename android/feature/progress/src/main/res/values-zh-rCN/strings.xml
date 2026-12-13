@@ -137,4 +137,5 @@
     <string name="progress_trend_history">趋势记录</string>
     <string name="progress_view_insights">查看洞察</string>
     <string name="progress_vs_last_week_format">较上周 %+d%%</string>
+    <string name="progress_garmin_attribution">账号统计包含 Garmin 运动数据。</string>
 </resources>

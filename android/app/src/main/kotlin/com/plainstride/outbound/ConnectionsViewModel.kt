@@ -15,9 +15,12 @@ import javax.inject.Inject
 internal class ConnectionsViewModel @Inject constructor(
     private val repository: ConnectionsRepository,
     private val analytics: ProductAnalytics,
+    private val activities: com.plainstride.outbound.core.data.ActivityRepository,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     val state = repository.state
+    val busy = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val messages = kotlinx.coroutines.flow.MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
     private var accountId: String? = null
     private var listening = false
     private val listener = CapabilityClient.OnCapabilityChangedListener { refresh(force = true) }
@@ -41,7 +44,33 @@ internal class ConnectionsViewModel @Inject constructor(
             }
         }
     }
-    private fun refresh(force: Boolean = false) { accountId?.let { account -> viewModelScope.launch { repository.refresh(account, force) } } }
+    private fun refresh(force: Boolean = false) { accountId?.let { account -> viewModelScope.launch { repository.refresh(account, force); if (repository.state.value.garmin?.connected == true) activities.synchronize(account) } } }
+    fun authorize(onUrl: (String) -> Unit) {
+        val account = accountId ?: return
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val url = repository.authorize(account)
+                if (accountId == account) {
+                    record(if (url != null) "garmin_authorize_started" else "garmin_authorize_failed", ConnectionKind.GARMIN)
+                    if (url != null) onUrl(url) else messages.tryEmit(false)
+                }
+            } finally { busy.value = false }
+        }
+    }
+    fun disconnect() {
+        val account = accountId ?: return
+        if (busy.value) return
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val success = repository.disconnect(account)
+                if (accountId == account) { record(if (success) "garmin_disconnected" else "garmin_disconnect_failed", ConnectionKind.GARMIN); messages.tryEmit(success) }
+            } finally { busy.value = false }
+        }
+    }
+    fun retry() = refresh(force = true)
     fun healthPermissionsChanged(account: String?, permissions: com.plainstride.outbound.feature.health.HealthPermissionSnapshot?) {
         if (account != null && permissions != null) viewModelScope.launch { repository.reconcileHealth(account, permissions) }
     }

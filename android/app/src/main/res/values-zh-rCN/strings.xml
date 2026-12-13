@@ -131,4 +131,24 @@
     <string name="connectivity_workout_conflict">训练已保存。请重试同步计划。</string>
     <string name="connectivity_retry">重试</string>
     <string name="tab_plan">计划</string>
+    <string name="garmin_connected">已连接 · 自动导入已开启</string>
+    <string name="garmin_paused">已连接 · 导入已暂停</string>
+    <string name="garmin_disconnect_pending">已停止导入 · 断开连接待完成</string>
+    <string name="garmin_not_connected">未连接</string>
+    <string name="garmin_checking">正在检查连接…</string>
+    <string name="garmin_unavailable">Garmin 连接目前不可用，请稍后重试。</string>
+    <string name="garmin_last_import">上次成功导入：%1$s</string>
+    <string name="garmin_consent">连接 Garmin 账号后，设备同步至 Garmin Connect 的新跑步会自动导入。请在 Garmin 页面授权，然后返回这里。不会导入以往的运动。</string>
+    <string name="garmin_failed">暂时无法更新 Garmin，请检查网络连接后重试。</string>
+    <string name="garmin_retry">重试</string>
+    <string name="garmin_connect">连接 Garmin</string>
+    <string name="garmin_disconnect">断开连接</string>
+    <string name="garmin_retry_disconnect">重试断开连接</string>
+    <string name="garmin_data_privacy">数据与隐私</string>
+    <string name="garmin_disconnect_confirm">要断开 Garmin Connect 吗？</string>
+    <string name="garmin_disconnect_detail">将停止后续导入，已导入的运动会保留在 Plainstride 中。</string>
+    <string name="garmin_privacy_detail">Garmin Connect 同步后，新跑步摘要会自动导入，可能需要几分钟。摘要可能包括时间、距离、配速、心率、热量及海拔。Garmin 数据不会发送给 AI。断开连接会停止后续导入，并保留已有运动。</string>
+    <string name="garmin_privacy_notice">Garmin 隐私声明</string>
+    <string name="garmin_disconnected_feedback">已断开 Garmin 连接</string>
+    <string name="connections_back">返回</string>
 </resources>

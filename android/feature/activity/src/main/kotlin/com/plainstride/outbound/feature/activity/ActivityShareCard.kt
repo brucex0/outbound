@@ -1,5 +1,7 @@
 package com.plainstride.outbound.feature.activity
 
+import com.plainstride.outbound.core.model.activity.garminAttribution
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -195,6 +197,7 @@ internal fun ActivityShareCard(activity: SavedActivity, unitSystem: MeasurementU
             Spacer(Modifier.height(34.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FittedShareText(activity.title, 872, 62, 44, FontWeight.Bold, maxLines = 2)
+                activity.source.garminAttribution?.let { Text(it, color = Color.White, fontSize = 24.sp, lineHeight = 28.8.sp) } // design-system-allow: existing white share-card foreground on the dark export canvas
                 activity.companionType?.let { Text(stringResource(R.string.activity_share_with_dog), color = Color.White.copy(alpha = .86f), fontSize = 24.sp, lineHeight = 28.8.sp, fontWeight = FontWeight.SemiBold) }
                 if (activity.indoorMetadata()?.isIndoor == true) Text(
                     stringResource(if (map != null) R.string.activity_indoor_approximate_area else R.string.activity_indoor_workout),

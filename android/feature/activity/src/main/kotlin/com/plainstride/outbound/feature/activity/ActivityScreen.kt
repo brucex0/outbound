@@ -1,5 +1,7 @@
 package com.plainstride.outbound.feature.activity
 
+import com.plainstride.outbound.core.model.activity.garminAttribution
+
 import androidx.compose.material3.TopAppBar
 
 import android.content.Context
@@ -271,6 +273,7 @@ private fun CompactRecentActivityRow(
                 titleStyle = MaterialTheme.typography.bodyMedium,
                 titleWeight = FontWeight.SemiBold,
             )
+            activity.source.garminAttribution?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(activityShortDate(activity.startedAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 kilocalories?.let { stringResource(R.string.activity_completed_duration_calories_format, minutes, it) }
@@ -428,6 +431,7 @@ private fun ActivityHistoryScreen(
                     com.plainstride.outbound.core.designsystem.CompletedWorkoutTitle(activity.completedWorkoutDisplayTitle, activity.completedWorkoutDisplayContext,
                         titleWeight = FontWeight.SemiBold)
                     Text(activityDate(activity.startedAt), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    activity.source.garminAttribution?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     ActivityTypeBadge(activity.type)
@@ -654,6 +658,7 @@ private fun ActivityDetailScreen(
                                 groupAttribution ?: com.plainstride.outbound.core.model.activity.GroupActivityAttribution(id = activity.activityEventId),
                                 activity.type.name.lowercase(), Modifier.padding(horizontal = 18.dp, vertical = 12.dp), onOpenGroupActivity)
                         }
+                        activity.source.garminAttribution?.let { attribution -> item { Text(attribution, Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                         if (hasActivityMetadata(activity)) item { ActivityMetadataSection(activity) }
                         if (activity.type == ActivityType.running && cadence != null &&
                             (cadence.averageStepsPerMinute != null || cadence.maxStepsPerMinute != null)) item {

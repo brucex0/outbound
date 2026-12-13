@@ -131,4 +131,24 @@
     <string name="connectivity_workout_conflict">Workout saved. Plan sync needs a retry.</string>
     <string name="connectivity_retry">Retry</string>
     <string name="tab_plan">Plan</string>
+    <string name="garmin_connected">Connected · automatic import on</string>
+    <string name="garmin_paused">Connected · import paused</string>
+    <string name="garmin_disconnect_pending">Imports stopped · disconnect pending</string>
+    <string name="garmin_not_connected">Not connected</string>
+    <string name="garmin_checking">Checking connection…</string>
+    <string name="garmin_unavailable">Garmin linking is not currently available. Try again later.</string>
+    <string name="garmin_last_import">Last successful import: %1$s</string>
+    <string name="garmin_consent">Connect your Garmin account to import new runs after your device syncs with Garmin Connect. Approve access on Garmin, then return here. Earlier activities are not imported.</string>
+    <string name="garmin_failed">Garmin could not be updated. Check your connection and try again.</string>
+    <string name="garmin_retry">Try again</string>
+    <string name="garmin_connect">Connect Garmin</string>
+    <string name="garmin_disconnect">Disconnect</string>
+    <string name="garmin_retry_disconnect">Retry disconnect</string>
+    <string name="garmin_data_privacy">Data and privacy</string>
+    <string name="garmin_disconnect_confirm">Disconnect Garmin Connect?</string>
+    <string name="garmin_disconnect_detail">Future imports stop. Activities already imported stay in Plainstride.</string>
+    <string name="garmin_privacy_detail">New run summaries import automatically after Garmin Connect syncs and may take a few minutes. Summaries can include time, distance, pace, heart rate, calories, and elevation. Garmin data is not sent to AI. Disconnecting stops future imports and keeps existing activities.</string>
+    <string name="garmin_privacy_notice">Garmin privacy notice</string>
+    <string name="garmin_disconnected_feedback">Garmin disconnected</string>
+    <string name="connections_back">Back</string>
 </resources>

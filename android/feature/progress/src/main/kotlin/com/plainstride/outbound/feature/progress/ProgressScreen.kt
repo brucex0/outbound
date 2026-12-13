@@ -139,6 +139,7 @@ fun ProgressScreen(
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.progress_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         } }
+        if (state.stats.includesGarminActivities) item { Text(stringResource(R.string.progress_garmin_attribution), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (state.stats.eligibleActivityCount == 0) {
             item { EmptyProgressState() }
         } else {

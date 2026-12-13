@@ -392,6 +392,7 @@ class OfflineFirstActivityRepository(
     private suspend fun cacheCompletionCandidate(owner: com.plainstride.outbound.core.network.AccountRequestContext, remote: RemoteActivityDto) {
         if (!current(owner)) throw CancellationException()
         val cache = database.accountCacheDao()
+        if (remote.clientData.obj("source")?.string("kind") == "garmin") return
         val expiresAt = parseEpoch(remote.startedAt) + 30L * 86400 * 1000
         if (expiresAt <= now().toEpochMilli()) return // History reads can include years of ineligible rows.
         val old = cache.get(owner.accountId, "workout-link-summary-v1", remote.id, "und")
@@ -424,7 +425,7 @@ class OfflineFirstActivityRepository(
         val localsById = locals.associateBy { it.activityId }
         val localsByServerId = locals.mapNotNull { local -> local.serverActivityId?.let { it to local } }.toMap()
         val pendingIds = database.syncOutboxDao().activityMutationIds(accountId).toSet()
-        fun localExcluded(local: ActivityEntity): Boolean = local.deletedAtEpochMs != null || local.performedWorkoutReferenceJson != null
+        fun localExcluded(local: ActivityEntity): Boolean = PlainstrideJson.decodeFromString<ActivitySource>(local.sourceJson).kind == "garmin" || local.deletedAtEpochMs != null || local.performedWorkoutReferenceJson != null
             || local.activityId in associated || local.serverActivityId in excluded || local.activityId in pendingIds
         // Existing synced history is authoritative even before the summary namespace has been seeded.
         // Summary-only rows avoid hydrating routes/photos or issuing per-candidate Room queries on tap.

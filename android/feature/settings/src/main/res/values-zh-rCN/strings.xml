@@ -126,4 +126,5 @@
     <string name="recognition_first_half_marathon_detail">你把这份努力坚持了 21.1 公里。它值得被写进你的记录。</string>
     <string name="recognition_first_marathon_title">首次马拉松</string>
     <string name="recognition_first_marathon_detail">从起点到终点，完成 42.2 公里。这个里程碑值得长久铭记。</string>
+    <string name="me_garmin_attribution">账号统计包含 Garmin 运动数据。</string>
 </resources>

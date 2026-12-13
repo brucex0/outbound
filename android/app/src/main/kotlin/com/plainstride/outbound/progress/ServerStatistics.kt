@@ -47,6 +47,6 @@ fun JsonObject.progressSnapshot(zone: ZoneId): ProgressStatsSnapshot {
         array("insights").map { it.insight() }, array("bestEfforts").map { it.effort() },
         array("personalRecords").map { ProgressPersonalRecord(it.text("title"), it.number("targetMeters"), it.obj("effort").effort()) },
         array("racePredictions").map { ProgressRacePrediction(it.text("title"), it.number("targetMeters"), it.integer("predictedSeconds"), PredictionConfidence.valueOf(it.text("confidence").enumKey())) },
-        momentum, integer("eligibleActivityCount"),
+        momentum, integer("eligibleActivityCount"), get("includesGarminActivities")?.jsonPrimitive?.booleanOrNull == true,
     )
 }

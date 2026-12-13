@@ -704,3 +704,8 @@ Android Today sport selector discovery uses `feature_exposed(feature=today_sport
 - Health education now forwards its existing `health_connect_education_viewed` and `health_connect_permission_requested` events through product analytics. Only bounded availability/state or `all|partial` results are included.
 - Permission callbacks emit `health_connect_permission_result` with `result=none_granted|granted`; `granted` means a nonempty returned set, not full access. Platform launch failures emit `health_connect_permission_launch(result=failed)`.
 - Events omit permission names, health contents, identifiers, package names and exception text. Normal cancellation is not an error log; launch diagnostics include only operation and normalized failure category.
+
+### Garmin connected devices parity
+
+- Android reuses `connections_action` with bounded `control=garmin_authorize_started|garmin_authorize_failed|garmin_disconnected|garmin_disconnect_failed|garmin_privacy` and `source_type=garmin`. Root, Add and provider-details actions retain the existing connection event family. No account/provider/activity IDs, consent URLs, dates, device names or imported metrics are collected.
+- iOS keeps `feature_exposed`, `feature=garmin_connection`, with existing bounded results for connection actions; toolbar entry records `feature=connections_toolbar`, `result=root_opened`. Attribution/layout changes introduce no health-data analytics.

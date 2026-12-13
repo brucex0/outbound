@@ -139,4 +139,5 @@
     <string name="progress_trend_history">Trend History</string>
     <string name="progress_view_insights">View insights</string>
     <string name="progress_vs_last_week_format">%+d%% vs last week</string>
+    <string name="progress_garmin_attribution">Account statistics include Garmin activity data.</string>
 </resources>

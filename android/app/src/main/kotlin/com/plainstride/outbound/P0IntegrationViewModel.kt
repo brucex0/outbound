@@ -147,8 +147,9 @@ data class P0IntegrationState(
                 if (payload == null || this@P0IntegrationViewModel.accountId != accountId) return@collect
                 try {
                     val zone = java.time.ZoneId.of(payload.getValue("timeZone").jsonPrimitive.content)
-                    val all = payload.getValue("all").jsonObject.progressSnapshot(zone)
-                    val sports = payload.getValue("sports").jsonObject.mapValues { it.value.jsonObject.progressSnapshot(zone) }
+                    val garmin = payload["includesGarminActivities"]?.jsonPrimitive?.contentOrNull == "true"
+                    val all = payload.getValue("all").jsonObject.progressSnapshot(zone).copy(includesGarminActivities = garmin)
+                    val sports = payload.getValue("sports").jsonObject.mapValues { it.value.jsonObject.progressSnapshot(zone).copy(includesGarminActivities = garmin) }
                     val weeklyRunGoal = payload["weeklyRunGoal"]?.jsonObject?.let { goal ->
                         com.plainstride.outbound.core.model.WeeklyRunGoal(
                             completedRuns = goal.getValue("completedRuns").jsonPrimitive.content.toInt(),
