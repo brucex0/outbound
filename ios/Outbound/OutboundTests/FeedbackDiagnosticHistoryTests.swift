@@ -26,7 +26,7 @@ struct FeedbackDiagnosticHistoryTests {
         let text = try #require(attachment.contents)
         #expect(text.contains("event=countdownStarted"))
         #expect(text.contains("event=sceneBackground"))
-        #expect(text.contains("Current-process OSLog: lookback<=15m; status=unavailable"))
+        #expect(text.contains("account_cutoff_UTC=none; status=unavailable"))
         #expect(text.contains("Durable available UTC:"))
         #expect(text.contains("omitted_at_attachment=0"))
         #expect(text.contains("retention<=8h"))
@@ -107,6 +107,50 @@ struct FeedbackDiagnosticHistoryTests {
         relaunched.record(.sceneActive)
         launchQueue.resume()
         #expect(relaunched.snapshot().records.map(\.event) == [.sceneActive])
+    }
+
+    @Test func accountLogWindowPreservesFirstRestoreAndCutsOffEveryLaterTransition() {
+        var window = ActivityAccountBoundary.LogWindow()
+        let initial = Date(timeIntervalSince1970: 1_800_000_000)
+        window.accountDidChange(wasSignedIn: false, now: initial)
+        #expect(window.cutoff == nil)
+        window.accountDidChange(wasSignedIn: true, now: initial.addingTimeInterval(10))
+        #expect(window.cutoff == initial.addingTimeInterval(10)) // Sign out.
+        window.accountDidChange(wasSignedIn: false, now: initial.addingTimeInterval(20))
+        #expect(window.cutoff == initial.addingTimeInterval(20)) // Sign in again; exclude switch-gap callbacks.
+        window.accountDidChange(wasSignedIn: true, now: initial.addingTimeInterval(30))
+        #expect(window.cutoff == initial.addingTimeInterval(30)) // Direct account switch.
+    }
+
+    @Test func automaticReportFiltersPreviousAccountAndSwitchGapLogs() throws {
+        let now = Date()
+        let cutoff = now.addingTimeInterval(-120)
+        let attachment = FeedbackLogCollector.snapshot(now: now, recentLogCutoff: cutoff,
+            history: { .init(records: [], status: "available") },
+            recent: { .init(lines: [
+                .init(date: now.addingTimeInterval(-1800), text: "outside_15m"),
+                .init(date: cutoff.addingTimeInterval(-120), text: "previous_account"),
+                .init(date: cutoff.addingTimeInterval(-1), text: "switch_gap_callback"),
+                .init(date: cutoff, text: "new_account_boundary"),
+                .init(date: now.addingTimeInterval(-1), text: "new_account_event"),
+                .init(date: now.addingTimeInterval(1), text: "future_event")
+            ], status: "available") })
+        let text = try #require(attachment.contents)
+        #expect(!text.contains("outside_15m"))
+        #expect(!text.contains("previous_account"))
+        #expect(!text.contains("switch_gap_callback"))
+        #expect(!text.contains("future_event"))
+        #expect(text.contains("new_account_boundary"))
+        #expect(text.contains("new_account_event"))
+        #expect(text.contains("account_cutoff_UTC="))
+        let initialProcess = FeedbackLogCollector.snapshot(now: now,
+            history: { .init(records: [], status: "available") },
+            recent: { .init(lines: [.init(date: cutoff.addingTimeInterval(-120), text: "startup_event")], status: "available") })
+        #expect(initialProcess.contents?.contains("startup_event") == true)
+        let recentOnly = FeedbackLogCollector.snapshot(now: now, recentLogCutoff: now.addingTimeInterval(-3600),
+            history: { .init(records: [], status: "available") },
+            recent: { .init(lines: [.init(date: now.addingTimeInterval(-1800), text: "outside_15m")], status: "available") })
+        #expect(recentOnly.contents == nil) // A cutoff never expands the normal lookback.
     }
 
     @Test func legacyLogScrubRemovesSensitivePatternsAndPhysicalNewlines() {

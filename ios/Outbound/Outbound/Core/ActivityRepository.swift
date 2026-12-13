@@ -7,9 +7,23 @@ nonisolated struct ActivityAccountContext: Equatable, Sendable {
 }
 
 nonisolated enum ActivityAccountBoundary {
+  /// Process-only cutoff for legacy logs, which do not carry an account epoch.
+  struct LogWindow: Sendable {
+    private var hasEstablishedAccount = false
+    private(set) var cutoff: Date?
+
+    mutating func accountDidChange(wasSignedIn: Bool, now: Date) {
+      // Preserve startup diagnostics on the first restored account only. Every later
+      // sign-out, switch and sign-in cuts off callbacks from the preceding identity/gap.
+      if hasEstablishedAccount || wasSignedIn { cutoff = now }
+      hasEstablishedAccount = true
+    }
+  }
+
   private final class State: @unchecked Sendable {
     let lock = NSLock()
     var value = ActivityAccountContext(owner: "guest", epoch: 0)
+    var logWindow = LogWindow()
   }
   private static let state = State()
   @TaskLocal static var operation: ActivityAccountContext?
@@ -19,12 +33,18 @@ nonisolated enum ActivityAccountBoundary {
     defer { state.lock.unlock() }
     return state.value
   }
+  static var feedbackReportContext: (account: ActivityAccountContext, recentLogCutoff: Date?) {
+    state.lock.lock()
+    defer { state.lock.unlock() }
+    return (state.value, state.logWindow.cutoff)
+  }
   static var context: ActivityAccountContext { operation ?? current }
   static func activate(_ userID: String?) {
     state.lock.lock()
     defer { state.lock.unlock() }
     let owner = userID.map { "account:\($0)" } ?? "guest"
     guard state.value.owner != owner else { return }
+    state.logWindow.accountDidChange(wasSignedIn: state.value.owner != "guest", now: Date())
     state.value = .init(owner: owner, epoch: state.value.epoch &+ 1)
   }
   static func validate(_ context: ActivityAccountContext? = nil) throws {

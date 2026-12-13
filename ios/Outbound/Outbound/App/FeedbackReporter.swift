@@ -232,10 +232,11 @@ struct FeedbackForm: View {
         let diagnostics = includesDiagnostics ? FeedbackDiagnostics.summary : nil
         let submittedKind = kind.apiValue
         let submittedMessage = trimmedMessage
-        let submittedAccount = ActivityAccountBoundary.current
+        let reportContext = ActivityAccountBoundary.feedbackReportContext
+        let submittedAccount = reportContext.account
         Task {
             let logSnapshot = await Task.detached(priority: .utility) {
-                FeedbackLogCollector.snapshot()
+                FeedbackLogCollector.snapshot(recentLogCutoff: reportContext.recentLogCutoff)
             }.value
             let request = FeedbackSubmissionRequest(
                 kind: submittedKind,
@@ -498,11 +499,15 @@ nonisolated enum FeedbackLogCollector {
     /// Every deliberate report submission collects available, bounded diagnostics.
     static func snapshot(
         now: Date = Date(),
+        recentLogCutoff: Date? = nil,
         history: (() -> FeedbackDiagnosticHistory.Snapshot)? = nil,
         recent: (() -> Recent)? = nil
     ) -> FeedbackLogSnapshot {
         let saved = history?() ?? FeedbackDiagnosticHistory.shared.snapshot(now: now)
-        let current = recent?() ?? recentSnapshot(now: now)
+        let start = max(now.addingTimeInterval(-lookback), recentLogCutoff ?? .distantPast)
+        let source = recent?() ?? recentSnapshot(now: now, start: start)
+        // Also filter injected/source snapshots defensively before their coverage or text is attached.
+        let current = Recent(lines: source.lines.filter { $0.date >= start && $0.date <= now }, status: source.status)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let durable = saved.records.map {
@@ -528,7 +533,7 @@ nonisolated enum FeedbackLogCollector {
             "Best-effort event edges, not continuous recording; missing events do not prove an action did not occur.",
             "Durable history: retention<=\(Int(FeedbackDiagnosticHistory.retention / 3600))h, storage<=256 events/65536 bytes; status=\(saved.status)",
             "Durable available UTC: \(range(durable.map(\.date))) (\(durable.count) events)",
-            "Current-process OSLog: lookback<=15m; status=\(current.status); available UTC: \(range(current.lines.map(\.date)))",
+            "Current-process OSLog: lookback<=15m; account_cutoff_UTC=\(recentLogCutoff.map(formatter.string(from:)) ?? "none"); status=\(current.status); available UTC: \(range(current.lines.map(\.date)))",
             "Attached UTC: \(range(selected.map(\.date))) (\(selected.count) events)",
             "Attachment limits: 200 lines/30000 UTF-16 units; omitted_at_attachment=\(omitted); durable evidence prioritized.",
             "OSLog source may be incomplete; source tail limited to 200 entries. Capacity trimming/expiry and app termination may remove evidence.",
@@ -541,10 +546,10 @@ nonisolated enum FeedbackLogCollector {
         return .attached((header + selected.map(\.text)).joined(separator: "\n"))
     }
 
-    static func recentSnapshot(now: Date = Date()) -> Recent {
+    private static func recentSnapshot(now: Date, start: Date) -> Recent {
         do {
             let store = try OSLogStore(scope: .currentProcessIdentifier)
-            let position = store.position(date: now.addingTimeInterval(-lookback))
+            let position = store.position(date: start)
             let entries = try store.getEntries(at: position)
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -552,7 +557,7 @@ nonisolated enum FeedbackLogCollector {
             var lines: [Line] = []
             var trimmed = false
             for case let entry as OSLogEntryLog in entries {
-                guard entry.date <= now, entry.date >= now.addingTimeInterval(-lookback),
+                guard entry.date <= now, entry.date >= start,
                       appSubsystems.contains(entry.subsystem), allowedCategories.contains(entry.category) else { continue }
                 // Older versions printed arbitrary server error descriptions here. Exclude their payload too.
                 guard !entry.composedMessage.hasPrefix("Companion action decision failed:") else { continue }
