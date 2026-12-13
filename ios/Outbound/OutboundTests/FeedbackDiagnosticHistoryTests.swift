@@ -8,18 +8,19 @@ struct FeedbackDiagnosticHistoryTests {
         return (FileManager.default.temporaryDirectory.appendingPathComponent(id), UserDefaults(suiteName: id)!)
     }
 
-    @Test func earlierEventsSurviveWriterRecreationAndConsentGatesEveryRead() throws {
+    @Test func earlierEventsSurviveWriterRecreationAndAttachAutomatically() throws {
         let (directory, defaults) = fixture()
         defer { try? FileManager.default.removeItem(at: directory) }
         let now = Date()
         let morning = now.addingTimeInterval(-7 * 60 * 60)
         let writer = FeedbackDiagnosticHistory(directory: directory, defaults: defaults)
+        writer.record(.recorderFinished, at: now.addingTimeInterval(-9 * 3600))
         writer.record(.appLaunched, at: morning)
         writer.record(.countdownStarted, at: morning.addingTimeInterval(10))
         writer.record(.sceneBackground, at: morning.addingTimeInterval(11))
-        #expect(writer.snapshot(now: now).records.count == 3) // Drain the real atomic writer before termination.
+        #expect(writer.snapshot(now: morning.addingTimeInterval(60)).records.count == 4) // Drain an older archive before upgrade/relaunch.
         let relaunched = FeedbackDiagnosticHistory(directory: directory, defaults: defaults)
-        let attachment = FeedbackLogCollector.snapshot(includingLogs: true, now: now,
+        let attachment = FeedbackLogCollector.snapshot(now: now,
             history: { relaunched.snapshot(now: now) },
             recent: { .init(lines: [], status: "unavailable") })
         let text = try #require(attachment.contents)
@@ -28,15 +29,14 @@ struct FeedbackDiagnosticHistoryTests {
         #expect(text.contains("Current-process OSLog: lookback<=15m; status=unavailable"))
         #expect(text.contains("Durable available UTC:"))
         #expect(text.contains("omitted_at_attachment=0"))
-        let excluded = FeedbackLogCollector.snapshot(includingLogs: false,
-            history: { Issue.record("Excluded report read durable history"); return .init(records: [], status: "available") },
-            recent: { Issue.record("Excluded report read OSLog"); return .init(lines: [], status: "empty") })
-        #expect(excluded.contents == nil)
-        #expect(excluded.analyticsValue == "logs_excluded")
+        #expect(text.contains("retention<=8h"))
+        #expect(!text.contains("event=recorderFinished"))
+        #expect(relaunched.snapshot(now: now).records.count == 3)
         let request = FeedbackSubmissionRequest(kind: "bug", message: "Synthetic report", currentPage: "settings",
-            diagnostics: nil, recentLogs: excluded.contents, screenshotBase64: nil, screenshotContentType: nil)
+            diagnostics: nil, recentLogs: attachment.contents, screenshotBase64: nil, screenshotContentType: nil)
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
-        #expect(json["recentLogs"] == nil)
+        #expect(json["recentLogs"] as? String == text)
+        #expect(json["diagnostics"] == nil) // Optional device details never gate the automatic logs.
     }
 
     @Test func retentionCapacityCorruptionAndAccountPurge() throws {
@@ -44,7 +44,7 @@ struct FeedbackDiagnosticHistoryTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let now = Date()
         let writer = FeedbackDiagnosticHistory(directory: directory, defaults: defaults)
-        writer.record(.countdownStarted, at: now.addingTimeInterval(-49 * 3600))
+        writer.record(.countdownStarted, at: now.addingTimeInterval(-9 * 3600))
         writer.record(.recorderStarted, at: now.addingTimeInterval(-7 * 3600))
         #expect(writer.snapshot(now: now).records.map(\.event) == [.recorderStarted])
         for index in 0..<300 { writer.record(.sceneActive, at: now.addingTimeInterval(-Double(300 - index))) }
@@ -70,7 +70,20 @@ struct FeedbackDiagnosticHistoryTests {
         #expect(recovered.status == "invalid_archive_replaced")
         #expect(recovered.records.map(\.event) == [.appLaunched])
         #expect(!String(decoding: try Data(contentsOf: url), as: UTF8.self).contains("user text"))
-        #expect(reopened.snapshot(now: now.addingTimeInterval(49 * 3600)).records.isEmpty)
+        #expect(reopened.snapshot(now: now.addingTimeInterval(9 * 3600)).records.isEmpty)
+    }
+
+    @Test func eightHourBoundaryExpiresOnReadAndNextWrite() {
+        let (directory, defaults) = fixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date()
+        let writer = FeedbackDiagnosticHistory(directory: directory, defaults: defaults)
+        writer.record(.countdownStarted, at: now.addingTimeInterval(-8 * 3600))
+        writer.record(.sceneBackground, at: now.addingTimeInterval(-7 * 3600))
+        #expect(writer.snapshot(now: now).records.count == 2)
+        #expect(writer.snapshot(now: now.addingTimeInterval(1)).records.map(\.event) == [.sceneBackground])
+        writer.record(.appLaunched, at: now.addingTimeInterval(2 * 3600))
+        #expect(writer.snapshot(now: now.addingTimeInterval(2 * 3600)).records.map(\.event) == [.appLaunched])
     }
 
     @Test func accountClearSuppressesQueuedOldEventsAndRelaunchRetriesPendingPurge() throws {
@@ -110,7 +123,7 @@ struct FeedbackDiagnosticHistoryTests {
         let noisy = (0..<200).map { index in
             FeedbackLogCollector.Line(date: now, text: "current_\(index) " + String(repeating: "🙂", count: 1000))
         }
-        let attachment = FeedbackLogCollector.snapshot(includingLogs: true, now: now,
+        let attachment = FeedbackLogCollector.snapshot(now: now,
             history: { .init(records: [.init(date: earlier, event: .countdownStarted)], status: "available") },
             recent: { .init(lines: noisy, status: "tail_trimmed") })
         let text = try #require(attachment.contents)

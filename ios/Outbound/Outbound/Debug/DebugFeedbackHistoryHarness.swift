@@ -15,10 +15,11 @@ struct DebugFeedbackHistoryHarness: View {
                     await Task.detached {
                         FeedbackDiagnosticHistory.shared.clearForAccountChange()
                         let earlier = Date().addingTimeInterval(-7 * 3600)
+                        FeedbackDiagnosticHistory.shared.record(.recorderFinished, at: earlier.addingTimeInterval(-2 * 3600))
                         FeedbackDiagnosticHistory.shared.record(.appLaunched, at: earlier)
                         FeedbackDiagnosticHistory.shared.record(.countdownStarted, at: earlier.addingTimeInterval(1))
                         FeedbackDiagnosticHistory.shared.record(.sceneBackground, at: earlier.addingTimeInterval(2))
-                        _ = FeedbackDiagnosticHistory.shared.snapshot() // Drain real writes before process termination.
+                        _ = FeedbackDiagnosticHistory.shared.snapshot(now: earlier.addingTimeInterval(60)) // Drain real writes before process termination.
                     }.value
                 }
                 ready = true

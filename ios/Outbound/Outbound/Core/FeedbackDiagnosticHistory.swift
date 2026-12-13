@@ -24,7 +24,7 @@ nonisolated enum FeedbackDiagnosticEvent: String, Codable, Sendable {
 /// Queue confinement keeps disk I/O off the UI executor. Each edge replaces a small, atomic file;
 /// interrupted writes preserve the previous file. Caches may be purged by iOS; this is best effort.
 nonisolated final class FeedbackDiagnosticHistory: @unchecked Sendable {
-    static let retention: TimeInterval = 48 * 60 * 60
+    static let retention: TimeInterval = 8 * 60 * 60
     static let maximumRecords = 256
     static let maximumBytes = 65_536
     static let shared = FeedbackDiagnosticHistory(

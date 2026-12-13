@@ -111,7 +111,6 @@ struct FeedbackForm: View {
     @State private var kind: FeedbackKind = .bug
     @State private var message = ""
     @State private var includesDiagnostics = true
-    @State private var includesRecentLogs = true
     @State private var screenshot: UIImage?
     @State private var isAnnotating = false
     @State private var isSubmitting = false
@@ -162,9 +161,8 @@ struct FeedbackForm: View {
 
                 Section {
                     Toggle("Include app and device details", isOn: $includesDiagnostics)
-                    Toggle("Include recent app logs", isOn: $includesRecentLogs)
                 } footer: {
-                    Text(String(localized: "feedback.diagnostics.disclosure", defaultValue: "App and device details include the app version, specific device model, and iOS version. Logs can include selected app and workout events from the past 48 hours, even after relaunch, plus recent logs from the last 15 minutes of this session. Logs may be incomplete. Private values, health data, and precise locations are excluded. Your account ID, email, and current page are attached to every report."))
+                    Text(String(localized: "feedback.diagnostics.disclosure", defaultValue: "Submitted reports automatically include available app logs. These can cover selected app and workout events from the past 8 hours across launches, plus recent logs from the last 15 minutes of this session. Logs may be incomplete. Private values, health data, and precise locations are excluded. Optional app and device details include app version, device model, and iOS version. Your account ID, email, and current page are attached to every report."))
                 }
 
                 Section {
@@ -230,7 +228,6 @@ struct FeedbackForm: View {
         isMessageFocused = false
         isSubmitting = true
         toast = nil
-        let includeLogs = includesRecentLogs
         let screenshotData = screenshot?.jpegData(compressionQuality: 0.82)?.base64EncodedString()
         let screenshotContentType = screenshot == nil ? nil : "image/jpeg"
         let diagnostics = includesDiagnostics ? FeedbackDiagnostics.summary : nil
@@ -239,7 +236,7 @@ struct FeedbackForm: View {
         let submittedAccount = ActivityAccountBoundary.current
         Task {
             let logSnapshot = await Task.detached(priority: .utility) {
-                FeedbackLogCollector.snapshot(includingLogs: includeLogs)
+                FeedbackLogCollector.snapshot()
             }.value
             let request = FeedbackSubmissionRequest(
                 kind: submittedKind,
@@ -500,14 +497,12 @@ nonisolated enum FeedbackLogCollector {
         let status: String
     }
 
-    /// The opt-in boundary: excluded reports never read either diagnostics source.
+    /// Every deliberate report submission collects available, bounded diagnostics.
     static func snapshot(
-        includingLogs: Bool,
         now: Date = Date(),
         history: (() -> FeedbackDiagnosticHistory.Snapshot)? = nil,
         recent: (() -> Recent)? = nil
     ) -> FeedbackLogSnapshot {
-        guard includingLogs else { return .excluded }
         let saved = history?() ?? FeedbackDiagnosticHistory.shared.snapshot(now: now)
         let current = recent?() ?? recentSnapshot(now: now)
         let formatter = ISO8601DateFormatter()
@@ -533,7 +528,7 @@ nonisolated enum FeedbackLogCollector {
         let header = [
             "Plainstride diagnostic attachment v1; UTC timestamps; prepared=\(formatter.string(from: now))",
             "Best-effort event edges, not continuous recording; missing events do not prove an action did not occur.",
-            "Durable history: retention<=48h, storage<=256 events/65536 bytes; status=\(saved.status)",
+            "Durable history: retention<=\(Int(FeedbackDiagnosticHistory.retention / 3600))h, storage<=256 events/65536 bytes; status=\(saved.status)",
             "Durable available UTC: \(range(durable.map(\.date))) (\(durable.count) events)",
             "Current-process OSLog: lookback<=15m; status=\(current.status); available UTC: \(range(current.lines.map(\.date)))",
             "Attached UTC: \(range(selected.map(\.date))) (\(selected.count) events)",
@@ -614,7 +609,6 @@ nonisolated enum FeedbackLogCollector {
 }
 
 nonisolated enum FeedbackLogSnapshot: Sendable {
-    case excluded
     case empty
     case unavailable
     case attached(String)
@@ -626,7 +620,6 @@ nonisolated enum FeedbackLogSnapshot: Sendable {
 
     var analyticsValue: String {
         switch self {
-        case .excluded: "logs_excluded"
         case .empty: "logs_empty"
         case .unavailable: "logs_unavailable"
         case .attached: "logs_attached"

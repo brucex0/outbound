@@ -148,8 +148,8 @@ swift test
 
 ### Focused delayed feedback diagnostics
 
-- Run `-only-testing:OutboundTests/FeedbackDiagnosticHistoryTests` with the focused `Outbound` command above for real writer recreation, age/capacity/corruption/account purge, consent exclusion, privacy scrubbing, and whole-line/UTF-16 attachment limits.
-- On a dedicated simulator, use scheme `OutboundAppTests` with `-only-testing:OutboundUITests/FeedbackHistoryUITests/testEarlierHistoryAcrossProcessRelaunchAndExcludedReport`. The Debug simulator-only harness seeds seven-hour-old enum events through the real writer, drains it, terminates/relaunches the process, then submits the real Feedback form to a loopback fixture with logs included and excluded. It retains consent-form screenshots and the synthetic attachment in the result bundle. No production feedback is submitted.
+- Run `-only-testing:OutboundTests/FeedbackDiagnosticHistoryTests` with the focused `Outbound` command above for real writer recreation, 8-hour upgrade/boundary expiry, capacity/corruption/account purge, automatic attachment, privacy scrubbing, and whole-line/UTF-16 attachment limits.
+- On a dedicated simulator, use scheme `OutboundAppTests` with `-only-testing:OutboundUITests/FeedbackHistoryUITests/testAutomaticEightHourHistoryAcrossProcessRelaunch`. The Debug simulator-only harness seeds seven-hour-old and nine-hour-old enum events through the real writer, drains it, terminates/relaunches the process, then submits the real Feedback form to a loopback fixture. It verifies automatic logs contain the seven-hour events and exclude the nine-hour event even with optional app/device details turned off. It retains the disclosure screenshot and synthetic attachment in the result bundle. No production feedback is submitted.
 - Simulator results do not verify Data Protection before/after device unlock, exact suspension/termination timing, or persistence through iOS cache eviction. History is best effort; it does not replay workout data or recover an unsaved run.
 
 ### Focused Route-Planner Presentation Regression
