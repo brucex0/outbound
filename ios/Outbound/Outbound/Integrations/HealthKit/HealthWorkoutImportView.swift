@@ -3,6 +3,7 @@ import SwiftUI
 struct HealthWorkoutImportView: View {
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var healthImportStore: HealthImportStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
@@ -117,11 +118,14 @@ struct HealthWorkoutImportView: View {
     private func workoutRow(_ workout: ImportedWorkout) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if healthImportStore.possibleDuplicates[workout.id] == nil {
-                Button { toggleWorkout(workout) } label: { workoutSummary(workout) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("HealthImport-row-\(workout.id)")
-                    .accessibilityValue(selectionValue(workout))
-                skipButton(workout)
+                HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: OutboundSpacing.compact) {
+                    Button { toggleWorkout(workout) } label: { workoutSummary(workout, isInline: true) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("HealthImport-row-\(workout.id)")
+                        .accessibilityValue(selectionValue(workout))
+                    skipButton(workout)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             } else {
                 workoutSummary(workout)
                     .accessibilityElement(children: .combine)
@@ -147,21 +151,43 @@ struct HealthWorkoutImportView: View {
             : String(localized: "health.import.selection.unselected", defaultValue: "Not selected")
     }
 
-    private func workoutSummary(_ workout: ImportedWorkout) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: selectedIDs.contains(workout.id) ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(selectedIDs.contains(workout.id) ? OutboundPalette.companion : .secondary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(workout.activityName).font(.headline).foregroundStyle(.primary)
-                Text(workout.startedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(workout.summaryLine(unitSystem: measurementPreferences.unitSystem))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    private func workoutSummary(_ workout: ImportedWorkout, isInline: Bool = false) -> some View {
+        Group {
+            if isInline && dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .top, spacing: 12) {
+                        selectionIndicator(workout)
+                        Text(workout.activityName).font(.headline).foregroundStyle(.primary)
+                    }
+                    workoutMetadata(workout)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    selectionIndicator(workout)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(workout.activityName).font(.headline).foregroundStyle(.primary)
+                        workoutMetadata(workout)
+                    }
+                    Spacer(minLength: 0)
+                }
             }
-            Spacer(minLength: 0)
         }
         .outboundTapTarget()
+    }
+
+    private func selectionIndicator(_ workout: ImportedWorkout) -> some View {
+        Image(systemName: selectedIDs.contains(workout.id) ? "checkmark.circle.fill" : "circle")
+            .foregroundStyle(selectedIDs.contains(workout.id) ? OutboundPalette.companion : .secondary)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func workoutMetadata(_ workout: ImportedWorkout) -> some View {
+        Text(workout.startedAt.formatted(date: .abbreviated, time: .shortened))
+            .font(.caption).foregroundStyle(.secondary)
+        Text(workout.summaryLine(unitSystem: measurementPreferences.unitSystem))
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
     }
 
     private func duplicateHint(_ matches: [String]) -> String {
