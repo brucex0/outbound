@@ -33,6 +33,7 @@ struct ConnectionsButton: View {
             NavigationStack {
                 ConnectionDestinationView(destination: target, providerSnapshot: providers) { destination = nil }
             }
+            .presentationBackground(Color(uiColor: .systemGroupedBackground))
             .presentationDetents([.medium, .large])
         }
     }
@@ -72,11 +73,16 @@ struct ConnectionDestinationView: View {
     @ObservedObject private var garmin = GarminConnectionStore.shared
     @EnvironmentObject private var authStore: AuthStore
     var body: some View {
-        content.toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "Done"), action: onDone)
+        content
+            .foregroundStyle(OutboundPalette.primaryText)
+            .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Done"), action: onDone)
+                        .tint(OutboundPalette.primaryText)
+                }
             }
-        }
     }
 
     @ViewBuilder private var content: some View {
@@ -85,22 +91,26 @@ struct ConnectionDestinationView: View {
             List {
                 if providerSnapshot?.contains("watch") ?? connections.isWatchPaired {
                     NavigationLink { ConnectionDestinationView(destination: .watch, onDone: onDone) } label: {
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(connectionTitle("watch"))
-                                Text(connections.isWatchWorkoutDisconnected ? connectionsText("unavailable") : connectionSubtitle("watch"))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        } icon: { ConnectionProviderIcon(provider: "watch") }
+                        ConnectionProviderLabel(
+                            provider: "watch",
+                            subtitle: connections.isWatchWorkoutDisconnected ? connectionsText("unavailable") : connectionSubtitle("watch")
+                        )
                     }
+                    .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
                 }
                 if providerSnapshot?.contains("garmin") ?? (garmin.status(accountID: authStore.user?.id)?.connected == true) {
                     NavigationLink { ConnectionDestinationView(destination: .garmin, onDone: onDone) } label: {
-                        Label { VStack(alignment: .leading) { Text(connectionTitle("garmin")); Text(connectionSubtitle("garmin")).font(.subheadline).foregroundStyle(.secondary) } } icon: { ConnectionProviderIcon(provider: "garmin") }
+                        ConnectionProviderLabel(provider: "garmin")
                     }
+                    .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
                 }
-                NavigationLink { ConnectionDestinationView(destination: .add, onDone: onDone) } label: { Label(connectionsText("add"), systemImage: "plus") }
+                NavigationLink { ConnectionDestinationView(destination: .add, onDone: onDone) } label: {
+                    Label(connectionsText("add"), systemImage: "plus")
+                        .foregroundStyle(OutboundPalette.primaryText)
+                }
+                .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
             }
+            .modifier(ConnectionListSurface())
             .listRowSeparator(.hidden)
             .navigationTitle(connectionsText("title"))
             .navigationBarTitleDisplayMode(.inline)
@@ -109,17 +119,50 @@ struct ConnectionDestinationView: View {
         case .add:
             List {
                 NavigationLink { ConnectionDestinationView(destination: .watch, onDone: onDone) } label: {
-                    Label { VStack(alignment: .leading) { Text(connectionTitle("watch")); Text(connectionSubtitle("watch")).font(.subheadline).foregroundStyle(.secondary) } } icon: { ConnectionProviderIcon(provider: "watch") }
+                    ConnectionProviderLabel(provider: "watch")
                 }
+                .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
                 NavigationLink { ConnectionDestinationView(destination: .garmin, onDone: onDone) } label: {
-                    Label { VStack(alignment: .leading) { Text(connectionTitle("garmin")); Text(connectionSubtitle("garmin")).font(.subheadline).foregroundStyle(.secondary) } } icon: { ConnectionProviderIcon(provider: "garmin") }
+                    ConnectionProviderLabel(provider: "garmin")
                 }
+                .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
             }
+            .modifier(ConnectionListSurface())
             .navigationTitle(connectionsText("add"))
             .navigationBarTitleDisplayMode(.inline)
         }
     }
 }
+// These sheets can sit above vivid map/hero content; keep list surfaces opaque.
+private struct ConnectionListSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .background(Color(uiColor: .systemGroupedBackground))
+    }
+}
+
+private struct ConnectionProviderLabel: View {
+    let provider: String
+    var subtitle: String? = nil
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading) {
+                Text(connectionTitle(provider))
+                    .outboundTextStyle(.body)
+                    .foregroundStyle(OutboundPalette.primaryText)
+                Text(subtitle ?? connectionSubtitle(provider))
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(OutboundPalette.secondaryText)
+            }
+        } icon: {
+            ConnectionProviderIcon(provider: provider)
+                .foregroundStyle(OutboundPalette.primaryText)
+        }
+    }
+}
+
 private struct WatchConnectionDetails: View {
     @ObservedObject private var connections = ConnectionsStore.shared
     @AppStorage("watch.startWatchApp") private var useForWorkouts = true
@@ -132,13 +175,16 @@ private struct WatchConnectionDetails: View {
                     .foregroundStyle(.secondary)
                 Text(connectionsText("watch_role")).font(.subheadline).foregroundStyle(.secondary)
             }
+            .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
             Section {
                 Toggle(connectionsText("use_for_workouts"), isOn: $useForWorkouts)
                     .disabled(!connections.isWatchPaired || !connections.isWatchInstalled)
                     .accessibilityIdentifier("connections.watch.use_for_workouts")
                 Text(connectionsText("future_workouts")).font(.subheadline).foregroundStyle(.secondary)
             }
+            .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
         }
+        .modifier(ConnectionListSurface())
         .navigationTitle(connectionTitle("watch"))
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: useForWorkouts) { _, enabled in
