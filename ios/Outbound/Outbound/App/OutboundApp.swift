@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct OutboundApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let analyticsManager: AnalyticsManager
     @StateObject private var authStore: AuthStore
@@ -61,6 +62,7 @@ struct OutboundApp: App {
     @State private var invitationAccountRevision = 0
 
     init() {
+        FeedbackDiagnosticHistory.shared.record(.appLaunched)
 #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-OutboundUITestResetActionRailPreferences"),
            ProcessInfo.processInfo.arguments.contains("-OutboundUITestSeedData") {
@@ -102,6 +104,14 @@ struct OutboundApp: App {
         WindowGroup {
             rootView
                 .nutritionPresentationRoot()
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    switch phase {
+                    case .active: FeedbackDiagnosticHistory.shared.record(.sceneActive)
+                    case .inactive: FeedbackDiagnosticHistory.shared.record(.sceneInactive)
+                    case .background: FeedbackDiagnosticHistory.shared.record(.sceneBackground)
+                    @unknown default: break
+                    }
+                }
                 .tint(guideCatalogStore.selectedTheme.accentColor)
                 .environment(\.outboundTheme, guideCatalogStore.selectedTheme)
                 .environment(\.analyticsManager, analyticsManager)
@@ -213,6 +223,8 @@ struct OutboundApp: App {
                 .environmentObject(activityStore)
         } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugHealthImport") {
             DebugHealthImportHarness()
+        } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugFeedbackHistory") {
+            DebugFeedbackHistoryHarness()
         } else { standardRootView }
         #else
         standardRootView
@@ -2751,7 +2763,7 @@ final class AssistantStore: ObservableObject {
             pendingCompanionConfirmation = nil
             persistMessages()
         } catch {
-            Self.logger.error("Companion action decision failed: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Companion action decision failed category=\(ActivityDiagnosticLog.errorCategory(error), privacy: .public)")
             messages.append(AssistantMessage(author: .assistant, text: String(localized: "I couldn’t apply that change, so your original workout is unchanged."), capability: .plan))
             pendingCompanionConfirmation = nil
             persistMessages()

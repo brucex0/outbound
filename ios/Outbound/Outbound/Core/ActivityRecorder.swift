@@ -246,6 +246,7 @@ final class ActivityRecorder: ObservableObject {
                 "Recording started without valid location fix permission_granted=\(locationManager.isLocationPermissionGranted)"
             )
         }
+        FeedbackDiagnosticHistory.shared.record(.recorderStarted)
         ActivityDiagnosticLog.notice(
             .lifecycle,
             "Recording started type=\(activityType.rawValue) route_selected=\(routeGuidance != nil)"
@@ -296,6 +297,7 @@ final class ActivityRecorder: ObservableObject {
         }
         liveSnapshot = makeSnapshot()
         persistJournal(force: true)
+        FeedbackDiagnosticHistory.shared.record(.recorderPaused)
         ActivityDiagnosticLog.notice(
             .lifecycle,
             "Recording paused trigger=\(autoTriggered ? "automatic" : "manual") duration=\(ActivityDiagnosticLog.durationBucket(seconds: elapsedSeconds))"
@@ -319,6 +321,7 @@ final class ActivityRecorder: ObservableObject {
         currentSegmentStartDate = now
         updateSessionMetrics(now: now)
         persistJournal(force: true)
+        FeedbackDiagnosticHistory.shared.record(.recorderResumed)
         ActivityDiagnosticLog.notice(
             .lifecycle,
             "Recording resumed source=\(wasAutoPaused ? "automatic_pause" : "manual_pause") recovered_duration=\(ActivityDiagnosticLog.durationBucket(seconds: lastAutoPauseRecoveredDurationSeconds))"
@@ -387,6 +390,7 @@ final class ActivityRecorder: ObservableObject {
             trackPoints: reconciledTrack.points,
             trackSegmentStartIndices: reconciledTrack.segmentStartIndices
         )
+        FeedbackDiagnosticHistory.shared.record(.recorderFinished)
         ActivityDiagnosticLog.notice(
             .lifecycle,
             "Recording finished moving_time_method=\(isIndoor ? "indoor_active_duration" : "gps_observations_v2") stopped_duration=\(ActivityDiagnosticLog.durationBucket(seconds: max(0, elapsedSeconds - summary.durationSecs))) duration=\(ActivityDiagnosticLog.durationBucket(seconds: summary.durationSecs)) distance=\(ActivityDiagnosticLog.distanceBucket(meters: summary.distanceM)) track_points=\(ActivityDiagnosticLog.countBucket(summary.trackPoints.count)) segments=\(ActivityDiagnosticLog.countBucket(summary.trackSegmentStartIndices.count)) recovery_stage=awaiting_save"
@@ -910,6 +914,7 @@ final class ActivityRecorder: ObservableObject {
         heartRateEffort = recoveredHeartRate.effort
         heartRateSignalState = recoveredHeartRate.currentBPM == nil ? .waitingForFirstReading : .available
         liveSnapshot = makeSnapshot()
+        FeedbackDiagnosticHistory.shared.record(.recoveryRestored)
         ActivityDiagnosticLog.notice(
             .recovery,
             "Session recovered stage=\(journal.recoveryStage.rawValue) type=\(activityType.rawValue) duration=\(ActivityDiagnosticLog.durationBucket(seconds: elapsedSeconds)) track_points=\(ActivityDiagnosticLog.countBucket(points.count)) route_selected=\(routeGuidance != nil)"

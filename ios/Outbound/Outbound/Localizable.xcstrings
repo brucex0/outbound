@@ -34467,6 +34467,16 @@
         }
       }
     },
+    "feedback.diagnostics.disclosure": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用和设备详情包括应用版本、具体设备型号和 iOS 版本。日志可能包括过去 48 小时内的部分应用和运动事件（重启后仍可提供），以及本次使用过程最近 15 分钟的日志。日志可能不完整。私密值、健康数据和精确位置不会被收集。每份报告都会附上你的账户 ID、邮箱和当前页面。"
+          }
+        }
+      }
+    },
     "Include recent app logs": {
       "localizations": {
         "es": {

@@ -104,7 +104,7 @@ extension View {
     }
 }
 
-private struct FeedbackForm: View {
+struct FeedbackForm: View {
     @FocusState private var isMessageFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analyticsManager
@@ -164,7 +164,7 @@ private struct FeedbackForm: View {
                     Toggle("Include app and device details", isOn: $includesDiagnostics)
                     Toggle("Include recent app logs", isOn: $includesRecentLogs)
                 } footer: {
-                    Text("App and device details include the app version, specific device model, and iOS version. Recent logs cover up to the last 15 minutes of this Plainstride session. Private values, health data, and precise locations are excluded. Your account ID, email, and current page are attached to every report.")
+                    Text(String(localized: "feedback.diagnostics.disclosure", defaultValue: "App and device details include the app version, specific device model, and iOS version. Logs can include selected app and workout events from the past 48 hours, even after relaunch, plus recent logs from the last 15 minutes of this session. Logs may be incomplete. Private values, health data, and precise locations are excluded. Your account ID, email, and current page are attached to every report."))
                 }
 
                 Section {
@@ -230,20 +230,33 @@ private struct FeedbackForm: View {
         isMessageFocused = false
         isSubmitting = true
         toast = nil
-        let logSnapshot = includesRecentLogs ? FeedbackLogCollector.snapshot() : .excluded
-        let request = FeedbackSubmissionRequest(
-            kind: kind.apiValue,
-            message: trimmedMessage,
-            currentPage: currentPage,
-            diagnostics: includesDiagnostics ? FeedbackDiagnostics.summary : nil,
-            recentLogs: logSnapshot.contents,
-            screenshotBase64: screenshot?.jpegData(compressionQuality: 0.82)?.base64EncodedString(),
-            screenshotContentType: screenshot == nil ? nil : "image/jpeg"
-        )
-
+        let includeLogs = includesRecentLogs
+        let screenshotData = screenshot?.jpegData(compressionQuality: 0.82)?.base64EncodedString()
+        let screenshotContentType = screenshot == nil ? nil : "image/jpeg"
+        let diagnostics = includesDiagnostics ? FeedbackDiagnostics.summary : nil
+        let submittedKind = kind.apiValue
+        let submittedMessage = trimmedMessage
+        let submittedAccount = ActivityAccountBoundary.current
         Task {
+            let logSnapshot = await Task.detached(priority: .utility) {
+                FeedbackLogCollector.snapshot(includingLogs: includeLogs)
+            }.value
+            let request = FeedbackSubmissionRequest(
+                kind: submittedKind,
+                message: submittedMessage,
+                currentPage: currentPage,
+                diagnostics: diagnostics,
+                recentLogs: logSnapshot.contents,
+                screenshotBase64: screenshotData,
+                screenshotContentType: screenshotContentType
+            )
+
             do {
-                _ = try await APIClient.shared.submitFeedback(request)
+                // Log collection suspends; never submit a prepared report under a different account.
+                try await ActivityAccountBoundary.$operation.withValue(submittedAccount) {
+                    try ActivityAccountBoundary.validate()
+                    _ = try await APIClient.shared.submitFeedback(request)
+                }
                 await analyticsManager?.track(
                     .init(
                         .feedbackReportSubmitted,
@@ -258,6 +271,9 @@ private struct FeedbackForm: View {
                 try? await Task.sleep(for: .seconds(1.2))
                 dismiss()
             } catch {
+                if !(error is CancellationError) {
+                    ActivityDiagnosticLog.error(.sync, "Feedback submission failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                }
                 await analyticsManager?.track(
                     .init(
                         .feedbackReportSubmitted,
@@ -279,7 +295,7 @@ private struct FeedbackForm: View {
     }
 }
 
-struct FeedbackSubmissionRequest: Encodable {
+nonisolated struct FeedbackSubmissionRequest: Encodable {
     let kind: String
     let message: String
     let currentPage: String
@@ -463,7 +479,7 @@ private enum FeedbackDiagnostics {
     }
 }
 
-private enum FeedbackLogCollector {
+nonisolated enum FeedbackLogCollector {
     private static let lookback: TimeInterval = 15 * 60
     private static let maximumLines = 200
     private static let maximumCharacters = 30_000
@@ -475,7 +491,64 @@ private enum FeedbackLogCollector {
         "Weather"
     ]).union(ActivityDiagnosticCategory.allCases.map(\.rawValue))
 
-    static func snapshot(now: Date = Date()) -> FeedbackLogSnapshot {
+    struct Line: Sendable {
+        let date: Date
+        let text: String
+    }
+    struct Recent: Sendable {
+        let lines: [Line]
+        let status: String
+    }
+
+    /// The opt-in boundary: excluded reports never read either diagnostics source.
+    static func snapshot(
+        includingLogs: Bool,
+        now: Date = Date(),
+        history: (() -> FeedbackDiagnosticHistory.Snapshot)? = nil,
+        recent: (() -> Recent)? = nil
+    ) -> FeedbackLogSnapshot {
+        guard includingLogs else { return .excluded }
+        let saved = history?() ?? FeedbackDiagnosticHistory.shared.snapshot(now: now)
+        let current = recent?() ?? recentSnapshot(now: now)
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let durable = saved.records.map {
+            Line(date: $0.date, text: "\(formatter.string(from: $0.date)) [notice] [\($0.event.category)] durable event=\($0.event.rawValue)")
+        }
+        // Reserve space for coverage/status; prioritize durable evidence over noisy current logs.
+        var selected: [Line] = []
+        var characters = 0
+        for line in durable.reversed() + current.lines.reversed() {
+            let size = line.text.utf16.count + 1
+            guard selected.count < maximumLines - 9, characters + size <= maximumCharacters - 2_500 else { continue }
+            selected.append(line)
+            characters += size
+        }
+        selected.sort { $0.date < $1.date }
+        func range(_ dates: [Date]) -> String {
+            guard let first = dates.min(), let last = dates.max() else { return "none" }
+            return "\(formatter.string(from: first)) .. \(formatter.string(from: last))"
+        }
+        let omitted = durable.count + current.lines.count - selected.count
+        let header = [
+            "Plainstride diagnostic attachment v1; UTC timestamps; prepared=\(formatter.string(from: now))",
+            "Best-effort event edges, not continuous recording; missing events do not prove an action did not occur.",
+            "Durable history: retention<=48h, storage<=256 events/65536 bytes; status=\(saved.status)",
+            "Durable available UTC: \(range(durable.map(\.date))) (\(durable.count) events)",
+            "Current-process OSLog: lookback<=15m; status=\(current.status); available UTC: \(range(current.lines.map(\.date)))",
+            "Attached UTC: \(range(selected.map(\.date))) (\(selected.count) events)",
+            "Attachment limits: 200 lines/30000 UTF-16 units; omitted_at_attachment=\(omitted); durable evidence prioritized.",
+            "OSLog source may be incomplete; source tail limited to 200 entries. Capacity trimming/expiry and app termination may remove evidence.",
+            "---"
+        ]
+        if selected.isEmpty {
+            return saved.status == "unavailable" || saved.status == "account_reset_pending" || current.status == "unavailable"
+                ? .unavailable : .empty
+        }
+        return .attached((header + selected.map(\.text)).joined(separator: "\n"))
+    }
+
+    static func recentSnapshot(now: Date = Date()) -> Recent {
         do {
             let store = try OSLogStore(scope: .currentProcessIdentifier)
             let position = store.position(date: now.addingTimeInterval(-lookback))
@@ -483,24 +556,26 @@ private enum FeedbackLogCollector {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             let appSubsystems = Set([Bundle.main.bundleIdentifier, "plainstride.outbound"].compactMap { $0 })
-            var lines: [String] = []
-
+            var lines: [Line] = []
+            var trimmed = false
             for case let entry as OSLogEntryLog in entries {
-                guard appSubsystems.contains(entry.subsystem), allowedCategories.contains(entry.category) else {
-                    continue
-                }
-                let line = "\(formatter.string(from: entry.date)) [\(levelName(entry.level))] [\(entry.category)] \(redacted(entry.composedMessage))"
-                lines.append(line)
+                guard entry.date <= now, entry.date >= now.addingTimeInterval(-lookback),
+                      appSubsystems.contains(entry.subsystem), allowedCategories.contains(entry.category) else { continue }
+                // Older versions printed arbitrary server error descriptions here. Exclude their payload too.
+                guard !entry.composedMessage.hasPrefix("Companion action decision failed:") else { continue }
+                let line = "\(formatter.string(from: entry.date)) [\(levelName(entry.level))] [\(entry.category)] \(safeMessage(entry.composedMessage))"
+                lines.append(Line(date: entry.date, text: line))
                 if lines.count > maximumLines {
                     lines.removeFirst(lines.count - maximumLines)
+                    trimmed = true
                 }
             }
-
-            guard !lines.isEmpty else { return .empty }
-            let joined = lines.joined(separator: "\n")
-            return .attached(String(joined.suffix(maximumCharacters)))
+            return Recent(lines: lines, status: trimmed ? "tail_trimmed" : (lines.isEmpty ? "empty" : "available"))
         } catch {
-            return .unavailable
+            let code = (error as NSError).code
+            Logger(subsystem: "plainstride.outbound", category: "ActivityPersistence")
+                .error("Feedback OSLog read failed code=\(code, privacy: .public)")
+            return Recent(lines: [], status: "unavailable")
         }
     }
 
@@ -514,6 +589,10 @@ private enum FeedbackLogCollector {
         case .fault: "fault"
         @unknown default: "unknown"
         }
+    }
+
+    static func safeMessage(_ message: String) -> String {
+        redacted(message).split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 
     private static func redacted(_ message: String) -> String {
@@ -534,7 +613,7 @@ private enum FeedbackLogCollector {
     }
 }
 
-private enum FeedbackLogSnapshot {
+nonisolated enum FeedbackLogSnapshot: Sendable {
     case excluded
     case empty
     case unavailable

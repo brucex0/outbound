@@ -48,6 +48,7 @@ final class AuthStore: ObservableObject {
     private static var cachedUserID: String? {
         didSet {
             if let oldValue, oldValue != cachedUserID {
+                FeedbackDiagnosticHistory.shared.clearForAccountChange()
                 ActivityLaunchPreferenceStore.purgeSelectedRoute(owner: "account:" + oldValue)
             }
             ActivityAccountBoundary.activate(cachedUserID)

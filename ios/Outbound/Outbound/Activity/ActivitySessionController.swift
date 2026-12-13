@@ -32,7 +32,24 @@ final class ActivitySessionController: ObservableObject {
         }
     }
 
-    @Published private(set) var phase: Phase = .setup
+    @Published private(set) var phase: Phase = .setup {
+        didSet {
+            guard phase != oldValue else { return }
+            let event: FeedbackDiagnosticEvent
+            switch phase {
+            case .setup: event = .setup
+            case .preflighting: event = .preflight
+            case .countdown: event = .countdownStarted
+            case .recording(.active): event = .recordingActive
+            case .recording(.paused): event = .recordingPaused
+            case .recording(.idle): event = .setup
+            case .review: event = .review
+            case .saving: event = .saving
+            case .postSave: event = .postSave
+            }
+            FeedbackDiagnosticHistory.shared.record(event)
+        }
+    }
     @Published private(set) var preparedIntent: SessionIntent?
     @Published var mapSafeZone = ActivityMapSafeZone.zero
 

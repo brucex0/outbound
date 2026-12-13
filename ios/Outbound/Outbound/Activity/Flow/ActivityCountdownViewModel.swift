@@ -15,7 +15,10 @@ final class ActivityCountdownViewModel: ObservableObject {
     ) {
         countdownTask = Task { @MainActor in
             for step in ActivityStartCountdownStep.sequence {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {
+                    FeedbackDiagnosticHistory.shared.record(.countdownCancelled)
+                    return
+                }
                 withAnimation(.easeInOut(duration: reduceMotion() ? 0.12 : 0.22)) {
                     self.countdownStep = step
                 }
@@ -23,10 +26,15 @@ final class ActivityCountdownViewModel: ObservableObject {
                 do {
                     try await Task.sleep(nanoseconds: step.durationNanoseconds)
                 } catch {
+                    FeedbackDiagnosticHistory.shared.record(.countdownCancelled)
                     return // Countdown cancellation is normal control flow.
                 }
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else {
+                FeedbackDiagnosticHistory.shared.record(.countdownCancelled)
+                return
+            }
+            FeedbackDiagnosticHistory.shared.record(.countdownCompleted)
             onComplete()
         }
     }

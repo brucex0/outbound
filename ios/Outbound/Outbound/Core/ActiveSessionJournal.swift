@@ -129,6 +129,7 @@ struct ActiveSessionJournal {
                 trackPoints: ActiveSessionTrackJournal.load()
             )
         } catch {
+            FeedbackDiagnosticHistory.shared.record(.recoveryReadFailed)
             ActivityDiagnosticLog.error(
                 .recovery,
                 "Recovery metadata load failed error=\(ActivityDiagnosticLog.errorCategory(error))"
@@ -182,6 +183,7 @@ struct ActiveSessionJournal {
         let trackCleared = ActiveSessionTrackJournal.clear()
         let routeCleared = ActiveRouteGuidanceSnapshot.clear()
         let succeeded = metadataCleared && trackCleared && routeCleared
+        FeedbackDiagnosticHistory.shared.record(succeeded ? .recoveryCleared : .recoveryClearFailed)
         ActivityDiagnosticLog.notice(
             .recovery,
             "Recovery artifacts cleared reason=\(reason.rawValue) metadata_present=\(metadataPresent) result=\(succeeded ? "success" : "failure")"

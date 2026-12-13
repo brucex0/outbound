@@ -8,6 +8,7 @@ nonisolated final class RecoveryCheckpointWriter: @unchecked Sendable {
     private let queue = DispatchQueue(label: "plainstride.recovery-checkpoints", qos: .utility)
     private let logger = Logger(subsystem: "plainstride.outbound", category: "ActivityRecovery")
     private var pendingPoints: [JournalTrackPoint] = []
+    private var hasReportedCheckpointFailure = false
 
     private init() {}
 
@@ -32,10 +33,16 @@ nonisolated final class RecoveryCheckpointWriter: @unchecked Sendable {
                     pendingPoints.removeAll(keepingCapacity: true)
                 }
                 try metadataData.write(to: metadataURL, options: .atomic)
+                hasReportedCheckpointFailure = false
                 if force {
+                    FeedbackDiagnosticHistory.shared.record(.checkpointSaved)
                     logger.notice("Recovery checkpoint stage=\(metadata.recoveryStage?.rawValue ?? "recording", privacy: .public) result=success")
                 }
             } catch {
+                if !hasReportedCheckpointFailure {
+                    FeedbackDiagnosticHistory.shared.record(.checkpointFailed)
+                    hasReportedCheckpointFailure = true
+                }
                 let technical = error as NSError
                 logger.error("Recovery checkpoint failed domain=\(technical.domain, privacy: .public) code=\(technical.code, privacy: .public)")
                 // Keep any uncommitted points; the next checkpoint retries them.
@@ -46,7 +53,10 @@ nonisolated final class RecoveryCheckpointWriter: @unchecked Sendable {
     }
 
     func drainAndReset() {
-        queue.sync { pendingPoints.removeAll() }
+        queue.sync {
+            pendingPoints.removeAll()
+            hasReportedCheckpointFailure = false
+        }
     }
 
     private func append(_ data: Data, to url: URL) throws {
