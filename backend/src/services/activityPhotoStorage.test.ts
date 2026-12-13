@@ -5,6 +5,7 @@ import {
   activityPhotoThumbnailMaxEdge,
   activityPhotoThumbnailStorageKey,
   createActivityPhotoThumbnail,
+  photoWithoutLocationMetadata,
 } from "./activityPhotoStorage.js";
 
 test("activity photo thumbnail key stays beside the original photo", () => {
@@ -30,4 +31,26 @@ test("activity photo thumbnail is oriented, downscaled, and remains JPEG", async
   assert.ok((metadata.width ?? 0) <= activityPhotoThumbnailMaxEdge);
   assert.ok((metadata.height ?? 0) <= activityPhotoThumbnailMaxEdge);
   assert.ok(thumbnail.length < source.length);
+});
+
+
+test("protected Social photo content strips geotags and preserves its oriented full-size image", async () => {
+  const source = await sharp({ create: { width: 40, height: 25, channels: 3, background: "red" } })
+    .jpeg()
+    .withExif({
+      IFD3: { GPSLatitude: "47/1 30/1 0/1", GPSLatitudeRef: "N" },
+    })
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  const original = await sharp(source).metadata();
+  assert.equal(original.orientation, 6);
+  assert.ok(original.exif);
+
+  const protectedPhoto = await photoWithoutLocationMetadata(source);
+  const result = await sharp(protectedPhoto).metadata();
+  assert.equal(result.exif, undefined);
+  assert.equal(result.orientation, undefined);
+  assert.equal(result.width, 25);
+  assert.equal(result.height, 40);
+  assert.equal(await photoWithoutLocationMetadata(protectedPhoto), protectedPhoto);
 });

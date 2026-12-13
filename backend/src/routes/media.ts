@@ -11,6 +11,7 @@ import {
   deleteActivityPhoto,
   ensureActivityPhotoThumbnail,
   maximumActivityPhotoBytes,
+  photoWithoutLocationMetadata,
   readActivityPhoto,
   signedActivityPhotoThumbnailURL,
   signedActivityPhotoURL,
@@ -99,7 +100,7 @@ router.get("/activity-photos/:id/thumbnail", async (c) => {
     include: { activity: { select: { userId: true, deletedAt: true } } },
   });
   if (!photo || photo.activity.deletedAt) return c.json({ error: "Photo not found." }, 404);
-  if (!(await canReadActivityPhoto(user.id, photo.activityId, photo.activity.userId))) {
+  if (!(await activityPhotoAccess(user.id, photo.activityId, photo.activity.userId))) {
     return c.json({ error: "Photo not found." }, 404);
   }
 
@@ -128,11 +129,22 @@ router.get("/activity-photos/:id/content", async (c) => {
   });
   if (!photo || photo.activity.deletedAt) return c.json({ error: "Photo not found." }, 404);
 
-  if (!(await canReadActivityPhoto(user.id, photo.activityId, photo.activity.userId))) {
-    return c.json({ error: "Photo not found." }, 404);
-  }
+  const access = await activityPhotoAccess(user.id, photo.activityId, photo.activity.userId);
+  if (!access) return c.json({ error: "Photo not found." }, 404);
 
   const localData = await readActivityPhoto(photo.storageKey);
+  if (access === "protected") {
+    if (!localData) return c.json({ error: "Photo content not found." }, 404);
+    try {
+      const shareSafeData = await photoWithoutLocationMetadata(localData);
+      return new Response(new Uint8Array(shareSafeData), {
+        headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, no-store" },
+      });
+    } catch (error) {
+      console.error("[activity-photo] protected download failed", { category: error instanceof Error ? error.name : "unknown" });
+      return c.json({ error: "Photo content is unavailable." }, 503);
+    }
+  }
   if (localData) {
     return new Response(new Uint8Array(localData), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
   }
@@ -189,18 +201,19 @@ router.post("/moments/:id/share", zValidator("json", z.object({ visibility: z.en
   return c.json(sharedMoment(moment));
 });
 
-async function canReadActivityPhoto(userId: string, activityId: string, ownerId: string) {
-  if (ownerId === userId) return true;
+async function activityPhotoAccess(userId: string, activityId: string, ownerId: string): Promise<"original" | "protected" | null> {
+  if (ownerId === userId) return "original";
   const post = await getPrismaClient().post.findFirst({
     where: {
       activityId,
       deletedAt: null,
       OR: [{ visibility: "public" }, { visibility: "connections" }],
     },
-    select: { userId: true, visibility: true },
+    select: { userId: true, visibility: true, hideRouteEndpoints: true },
   });
-  if (post?.visibility === "public") return true;
-  if (post?.visibility !== "connections") return false;
+  if (!post) return null;
+  const access = post.hideRouteEndpoints ? "protected" : "original";
+  if (post.visibility === "public") return access;
   const connection = await getPrismaClient().connection.findFirst({
     where: {
       status: "accepted",
@@ -211,7 +224,7 @@ async function canReadActivityPhoto(userId: string, activityId: string, ownerId:
     },
     select: { id: true },
   });
-  return connection !== null;
+  return connection ? access : null;
 }
 
 async function requireUser(c: Context<AppEnv>) {

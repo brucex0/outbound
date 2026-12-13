@@ -53,6 +53,15 @@ export async function createActivityPhotoThumbnail(data: Buffer) {
     .toBuffer();
 }
 
+export async function photoWithoutLocationMetadata(data: Buffer): Promise<Buffer> {
+  const source = sharp(data, { failOn: "error", limitInputPixels: 100_000_000 });
+  const { exif, iptc, xmp, comments } = await source.metadata();
+  if (!exif && !iptc && !xmp && !comments?.length) return data;
+  // Bake in rotation/mirroring and preserve the embedded color profile.
+  // Keep the stored original and preserve pixel dimensions for the shared copy.
+  return source.autoOrient().keepIccProfile().jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer();
+}
+
 export async function saveActivityPhoto(storageKey: string, data: Buffer) {
   if (data.length === 0 || data.length > maximumActivityPhotoBytes) {
     throw new Error("Activity photo must be between 1 byte and 5 MB.");

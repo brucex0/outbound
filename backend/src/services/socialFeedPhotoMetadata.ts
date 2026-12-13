@@ -20,10 +20,12 @@ export function socialFeedPhotoMetadata(
   totalPhotoCount: number,
   maxPhotos = socialFeedPhotoMetadataLimit,
   clientData?: unknown,
+  hideCoordinates = false,
 ) {
   const ordered = orderedActivityPhotos(photos, clientData);
   const cover = activityPhotoOrder(clientData)[0];
   // Do not temporarily promote a later upload while the intentional cover is pending.
+  const showCoordinates = !hideCoordinates && !isIndoorActivity(clientData);
   const coverReady = !cover || ordered[0]?.clientPhotoId.toLowerCase() === cover;
   return {
     photoCount: totalPhotoCount,
@@ -36,8 +38,8 @@ export function socialFeedPhotoMetadata(
       paceAtShot: photo.paceAtShot,
       hrAtShot: photo.hrAtShot,
       distAtShot: photo.distAtShot,
-      latitude: isIndoorActivity(clientData) ? null : photo.lat,
-      longitude: isIndoorActivity(clientData) ? null : photo.lng,
+      latitude: showCoordinates ? photo.lat : null,
+      longitude: showCoordinates ? photo.lng : null,
       captureContext: photo.captureContext,
     })),
   };

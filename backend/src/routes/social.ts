@@ -22,6 +22,7 @@ import { assertGroupMember } from "../services/groups.js";
 import { activitySplits } from "../services/activitySplits.js";
 import { decodeStoredActivityRoute } from "../services/activityRouteCodec.js";
 import { socialFeedPhotoMetadata } from "../services/socialFeedPhotoMetadata.js";
+import { protectSocialRoute } from "../services/socialRoutePrivacy.js";
 import { compactPerson } from "../services/apiAssetURLs.js";
 import {
   claimReferral,
@@ -1222,7 +1223,7 @@ router.post("/referrals/:code/claim", async (c) => {
   }
 });
 
-router.post("/activity-shares", zValidator("json", z.object({ activityId: z.string().min(1), caption: z.string().trim().max(1000).nullable().optional(), visibility: z.enum(["connections", "public"]).default("connections") })), async (c) => {
+router.post("/activity-shares", zValidator("json", z.object({ activityId: z.string().min(1), caption: z.string().trim().max(1000).nullable().optional(), visibility: z.enum(["connections", "public"]).default("connections"), hideRouteEndpoints: z.boolean().optional() })), async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
   const input = c.req.valid("json");
@@ -1236,11 +1237,11 @@ router.post("/activity-shares", zValidator("json", z.object({ activityId: z.stri
   const post = existingPost
     ? await getPrismaClient().post.update({
         where: { id: existingPost.id },
-        data: { caption: input.caption ?? null, visibility: input.visibility },
+        data: { caption: input.caption ?? null, visibility: input.visibility, hideRouteEndpoints: input.hideRouteEndpoints },
         include: socialPostInclude,
       })
     : await getPrismaClient().post.create({
-        data: { userId: user.id, activityId: activity.id, caption: input.caption ?? null, visibility: input.visibility, indoorArea: newSocialIndoorArea(activity.clientData) },
+        data: { userId: user.id, activityId: activity.id, caption: input.caption ?? null, visibility: input.visibility, hideRouteEndpoints: input.hideRouteEndpoints, indoorArea: newSocialIndoorArea(activity.clientData) },
         include: socialPostInclude,
       });
   if (activity._count.photos > 0) {
@@ -1251,6 +1252,24 @@ router.post("/activity-shares", zValidator("json", z.object({ activityId: z.stri
     });
   }
   return c.json(await postPayload(post, user.id), existingPost ? 200 : 201);
+});
+
+router.patch("/posts/:id/map-visibility", zValidator("json", z.object({ hideRouteEndpoints: z.boolean() })), async (c) => {
+  const user = await requireSocialUser(c);
+  if (user instanceof Response) return user;
+  try {
+    const post = await getPrismaClient().post.update({
+      where: { id: c.req.param("id"), userId: user.id, deletedAt: null, activity: { deletedAt: null } },
+      data: { hideRouteEndpoints: c.req.valid("json").hideRouteEndpoints },
+      include: socialPostInclude,
+    });
+    return c.json(await postPayload(post, user.id));
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return c.json({ error: "Post not found." }, 404);
+    }
+    throw error;
+  }
 });
 
 router.put("/posts/:id/cheer", async (c) => {
@@ -1273,6 +1292,7 @@ router.get("/posts/:id/photos", async (c) => {
   const post = await getPrismaClient().post.findUnique({
     where: { id: visible.id },
     select: {
+      hideRouteEndpoints: true,
       activity: {
         select: {
           clientData: true,
@@ -1296,7 +1316,7 @@ router.get("/posts/:id/photos", async (c) => {
   });
   const photos = post?.activity?.photos ?? [];
   return c.json({
-    photos: socialFeedPhotoMetadata(photos, photos.length, photos.length, post?.activity?.clientData).photos,
+    photos: socialFeedPhotoMetadata(photos, photos.length, photos.length, post?.activity?.clientData, post?.hideRouteEndpoints ?? true).photos,
   });
 });
 
@@ -1585,11 +1605,12 @@ async function postPayload(
       }
     }
   }
+  const hasOutdoorRoute = post.activity?.routeBlob?.length > 0 && !isIndoorActivity(post.activity.clientData);
   const activity = post.activity
     ? {
         ...post.activity,
         ...socialIndoorPresentation(post.activity.clientData, post.indoorArea),
-        route: isIndoorActivity(post.activity.clientData) ? null : socialRoutePayload(post.activity.routeBlob, post.activity.routeMetadata),
+        route: hasOutdoorRoute ? socialRoutePayload(post.activity.routeBlob, post.activity.routeMetadata, post.hideRouteEndpoints) : null,
         routeBlob: undefined,
         routeMetadata: undefined,
         _count: undefined,
@@ -1599,6 +1620,7 @@ async function postPayload(
           post.activity._count?.photos ?? post.activity.photos.length,
           undefined,
           post.activity.clientData,
+          post.hideRouteEndpoints,
         ),
         recognitions: resolvedRecognitions,
         eventAttribution,
@@ -1610,6 +1632,7 @@ async function postPayload(
     createdAt: post.createdAt,
     visibility: post.visibility,
     isCurrentUser: post.userId === currentUserId,
+    hideRouteEndpoints: hasOutdoorRoute ? post.hideRouteEndpoints : undefined,
     user: compactPerson(post.user),
     activity,
     reactionCount: post.reactions.length,
@@ -1620,7 +1643,7 @@ async function postPayload(
   };
 }
 
-function socialRoutePayload(routeBlob: Uint8Array | null | undefined, routeMetadata: unknown) {
+function socialRoutePayload(routeBlob: Uint8Array | null | undefined, routeMetadata: unknown, hideRouteEndpoints: boolean) {
   const route = decodeStoredActivityRoute(routeBlob, routeMetadata);
   if (!route || route.points.length < 2) return null;
   const sourcePoints = route.points.filter((point) => (
@@ -1632,17 +1655,22 @@ function socialRoutePayload(routeBlob: Uint8Array | null | undefined, routeMetad
     && point.longitude <= 180
   ));
   if (sourcePoints.length < 2) return null;
-  const points = simplifySocialRoute(sourcePoints, socialRoutePreviewMaxPoints);
-  const bounds = sourcePoints.reduce((result, point) => ({
+  const simplify = (points: typeof sourcePoints) => simplifySocialRoute(points, socialRoutePreviewMaxPoints);
+  const points = hideRouteEndpoints
+    ? protectSocialRoute(sourcePoints, simplify, socialRoutePreviewMaxPoints)
+    : simplify(sourcePoints);
+  if (points.length < 2) return null;
+  const boundsPoints = hideRouteEndpoints ? points : sourcePoints;
+  const bounds = boundsPoints.reduce((result, point) => ({
     south: Math.min(result.south, point.latitude),
     west: Math.min(result.west, point.longitude),
     north: Math.max(result.north, point.latitude),
     east: Math.max(result.east, point.longitude),
   }), {
-    south: sourcePoints[0].latitude,
-    west: sourcePoints[0].longitude,
-    north: sourcePoints[0].latitude,
-    east: sourcePoints[0].longitude,
+    south: boundsPoints[0].latitude,
+    west: boundsPoints[0].longitude,
+    north: boundsPoints[0].latitude,
+    east: boundsPoints[0].longitude,
   });
   return {
     format: "polyline5",
@@ -1780,7 +1808,7 @@ function activityEventInclude(_currentUserId: string) {
         user: { select: { ...socialPersonSelect, activeWorkoutPresence: { select: { expiresAt: true } } } },
         recordedActivity: { select: {
           ...socialPostActivitySelect,
-          posts: { where: { deletedAt: null, visibility: { in: ["public", "connections"] as string[] } }, select: { id: true }, take: 1 },
+          posts: { where: { deletedAt: null, visibility: { in: ["public", "connections"] as string[] } }, select: { hideRouteEndpoints: true }, take: 1 },
         } },
       },
       orderBy: { joinedAt: "asc" as const },
@@ -1913,6 +1941,7 @@ function activityEventResultsPayload(activity: any, currentUserId: string, conne
           participant.userId === currentUserId || participant.recordedActivity.posts.length > 0 ? participant.recordedActivity._count.photos : 0,
           undefined,
           participant.recordedActivity.clientData,
+          participant.recordedActivity.posts[0]?.hideRouteEndpoints ?? (participant.userId !== currentUserId),
         ),
       } : null,
     })),

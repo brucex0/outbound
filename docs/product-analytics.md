@@ -470,6 +470,9 @@ Android Social home/feed refresh emits `social_feed_refresh_result` with only `s
 
 Android shared inbox/roster refresh emits `social_state_refresh_result` with only `source_type=foreground|push` and `result=success|failure`. It excludes notification content, relationship/account IDs, names, and exact counts.
 
+iOS and Android emit `social_post_map_visibility_changed` for a confirmed activity-post privacy update. It includes only `selection_type=hide_endpoints|show_full_route` and `result=success|failure`. There are no post, activity, or user identifiers, geometry, or coordinates.
+
+
 - iOS and Android `workout_feedback_opened` record `source_type=finish_review` when the save-review Feedback entry opens the reusable editor. It includes no selections, workout identifiers, coaching text, or sensor values. Existing submission events are unchanged.
 
 ### Single recording entry

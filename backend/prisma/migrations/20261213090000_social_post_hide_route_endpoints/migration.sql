@@ -1,0 +1,1 @@
+ALTER TABLE "Post" ADD COLUMN "hideRouteEndpoints" BOOLEAN NOT NULL DEFAULT true;
