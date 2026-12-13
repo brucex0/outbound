@@ -1,21 +1,21 @@
 import { Prisma } from "@prisma/client";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { requireDatabase } from "../services/database.js";
 import { getAuthenticatedAppUser } from "../services/currentUser.js";
 import { getPrismaClient } from "../services/prisma.js";
 import type { AppEnv } from "../types/hono.js";
-import { ablyChannel, publishAbly } from "../services/ably.js";
-
-import { eligibleActivityEvent } from "../services/activityEventParticipation.js";
 import { activityEventCapabilities } from "../services/activityEvents.js";
-
-import { coachSnapshot, GroupCoachDenied } from "../services/groupCoachAuthorization.js";
+import { coachSnapshot, eventAudience, GroupCoachDenied, groupLocationEligibility, hasGroupLocationConsent } from "../services/groupCoachAuthorization.js";
 
 const router = new Hono<AppEnv>();
-router.get("/group-runs/activity-events/:activityEventId/coach-view", async c => {
+router.use("/group-runs/*", async (c, next) => {
   c.header("Cache-Control", "private, no-store");
+  await next();
+});
+
+router.get("/group-runs/activity-events/:activityEventId/coach-view", async c => {
   const unavailable = requireDatabase(c); if (unavailable) return unavailable;
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   try {
@@ -31,56 +31,67 @@ router.get("/group-runs/activity-events/:activityEventId/coach-view", async c =>
   }
 });
 
-router.post("/group-runs/activity-events/:activityEventId", async (c) => {
-  const unavailable = requireDatabase(c);
-  if (unavailable) return unavailable;
+const groupRunInclude = { participants: true, activityEvent: true } satisfies Prisma.LiveGroupSessionInclude;
+type GroupRun = Prisma.LiveGroupSessionGetPayload<{ include: typeof groupRunInclude }>;
+const readIsolation = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead };
+const liveMapDurationMs = 4 * 60 * 60_000;
+const clearLocation = { lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull };
+const explicitJoinSchema = z.object({ explicitLocationConsent: z.literal(true) });
 
-  const user = await getAuthenticatedAppUser(c);
-  if (!user) return c.json({ error: "Authentication is required." }, 401);
-
-  const prisma = getPrismaClient();
+router.post("/group-runs/activity-events/:activityEventId", zValidator("json", explicitJoinSchema), async (c) => {
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const activityEventId = c.req.param("activityEventId");
-  const event = await eligibleActivityEvent(user.id, activityEventId);
-  if (!event) {
-    console.warn("group_live_map_join", { result: "rejected", reason: "ineligible", status: 403 });
-    return c.json({ error: "Activity live map is unavailable." }, 403);
-  }
-  if (!activityEventCapabilities(event, user.id).mapJoin) {
-    console.warn("group_live_map_join", { result: "rejected", reason: "event_closed", status: 410 });
-    return c.json({ error: "This Group live map has ended." }, 410);
-  }
-  const updated = await prisma.$transaction(async (tx) => {
-    const gate = await tx.activityEvent.updateMany({ where: { id: activityEventId, closedAt: null, status: { not: "cancelled" }, ...(event.kind === "adhoc" ? { endsAt: { gt: new Date() } } : {}) }, data: { updatedAt: new Date() } });
-    if (!gate.count) return null;
+  const prisma = getPrismaClient();
+
+  const result = await prisma.$transaction(async tx => {
+    const event = await tx.activityEvent.findUnique({ where: { id: activityEventId } });
+    if (!event) return { denied: 403 as const };
+    if (!activityEventCapabilities(event, user.id).mapJoin) return { denied: 410 as const };
+
+    // Serialize renewal with event closure and other joins.
+    const gate = await tx.activityEvent.updateMany({
+      where: { id: activityEventId, closedAt: null, status: { not: "cancelled" }, ...(event.kind === "adhoc" ? { endsAt: { gt: new Date() } } : {}) },
+      data: { updatedAt: new Date() },
+    });
+    if (!gate.count) return { denied: 410 as const };
     const now = new Date();
-    let session = await tx.liveGroupSession.findUnique({ where: { activityEventId } });
-    if (!session) session = await tx.liveGroupSession.create({ data: { activityEventId, startedAt: now, expiresAt: new Date(now.getTime() + 4 * 60 * 60_000) } });
+    const existing = await tx.liveGroupSession.findUnique({ where: { activityEventId }, include: groupRunInclude });
+    const access = await locationAccess(tx, activityEventId, user.id, existing?.participants ?? [], now);
+    if (!access.eligible(user.id)) return { denied: 403 as const };
+
+    const expiresAt = new Date(now.getTime() + liveMapDurationMs);
+    const session = existing ?? await tx.liveGroupSession.create({ data: { activityEventId, startedAt: now, expiresAt } });
     if (session.status !== "active" || session.endedAt || session.expiresAt <= now) {
       await tx.liveGroupParticipant.updateMany({ where: { sessionId: session.id }, data: {
-        status: "left", leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
+        status: "left", locationConsentConfirmed: false, leftAt: now, ...clearLocation,
       } });
       await tx.liveGroupSession.update({ where: { id: session.id }, data: {
-        status: "active", endedAt: null, startedAt: now, expiresAt: new Date(now.getTime() + 4 * 60 * 60_000),
+        status: "active", endedAt: null, startedAt: now, expiresAt,
       } });
     }
+    const displayName = user.displayName || user.username;
     await tx.liveGroupParticipant.upsert({
       where: { sessionId_userId: { sessionId: session.id, userId: user.id } },
-      update: { status: "active", joinedAt: now, leftAt: null, displayName: user.displayName || user.username, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull },
-      create: { sessionId: session.id, userId: user.id, displayName: user.displayName || user.username },
+      update: { status: "active", locationConsentConfirmed: true, joinedAt: now, leftAt: null, displayName, ...clearLocation },
+      create: { sessionId: session.id, userId: user.id, displayName, joinedAt: now, locationConsentConfirmed: true },
     });
-    return tx.liveGroupSession.findUniqueOrThrow({ where: { id: session.id }, include: { participants: true, activityEvent: true } });
+    const run = await tx.liveGroupSession.findUniqueOrThrow({ where: { id: session.id }, include: groupRunInclude });
+    return { payload: groupRunPayload(run, user.id, access, now), phase: run.activityEvent.status };
   });
-  if (!updated) return c.json({ error: "This Group live map has ended." }, 410);
-  void publishAbly(ablyChannel("group_run", updated.id), "participant.changed", {}).catch(() => false);
+  if (result.denied) {
+    console.warn("group_live_map_join", { result: "rejected", reason: result.denied === 403 ? "ineligible" : "event_closed", status: result.denied });
+    return c.json({ error: "Activity live map is unavailable." }, result.denied);
+  }
   console.info("group_live_map_join", {
-    result: "joined", phase: event.status, kind: event.kind,
+    result: "joined", phase: result.phase, kind: result.payload.activityEventKind,
   });
-  return c.json(groupRunPayload(updated, user.id));
+  return c.json(result.payload);
 });
 
 const liveLocationSchema = z.object({
   recordedAt: z.string().datetime({ offset: true }),
-  sharingStartedAt: z.string().datetime({ offset: true }).optional(),
+  sharingStartedAt: z.string().datetime({ offset: true }),
   latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180),
   altitudeM: z.number().finite().optional().nullable(),
@@ -91,249 +102,175 @@ const liveLocationSchema = z.object({
 });
 
 router.get("/group-runs/:id", async (c) => {
-  const unavailable = requireDatabase(c);
-  if (unavailable) return unavailable;
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  const id = c.req.param("id");
 
-  const user = await getAuthenticatedAppUser(c);
-  if (!user) return c.json({ error: "Authentication is required." }, 401);
+  const payload = await readGroupRun(id, user.id);
 
-  const session = await requireParticipantSession(c.req.param("id"), user.id);
-  if (!session) return c.json({ error: "Live group not found." }, 404);
-
-  const refreshedSession = await refreshSessionStatus(session.id);
-  return c.json(groupRunPayload(refreshedSession ?? session, user.id));
+  if (!payload) return c.json({ error: "Live group not found." }, 404);
+  return c.json(payload);
 });
 
-router.patch(
-  "/group-runs/:id/participants/me/location",
-  zValidator("json", liveLocationSchema),
-  async (c) => {
-    const unavailable = requireDatabase(c);
-    if (unavailable) return unavailable;
+router.patch("/group-runs/:id/participants/me/location", zValidator("json", liveLocationSchema), async (c) => {
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  const id = c.req.param("id");
+  const { sharingStartedAt, recordedAt: timestamp, latitude, longitude, altitudeM, accuracyM, elapsedSeconds, distanceM, paceSecondsPerKM } = c.req.valid("json");
+  const recordedAt = new Date(timestamp);
+  const joinedAt = new Date(sharingStartedAt);
+  const now = new Date();
 
-    const user = await getAuthenticatedAppUser(c);
-    if (!user) return c.json({ error: "Authentication is required." }, 401);
+  if (recordedAt.getTime() > now.getTime() + 5_000 || recordedAt.getTime() < now.getTime() - 120_000) {
+    console.info("group_live_location_update", { result: "rejected", reason: "measurement_age", status: 422 });
+    return c.json({ error: "Location measurement is outside the live window." }, 422);
+  }
 
-    const session = await requireParticipantSession(c.req.param("id"), user.id);
-    if (!session) return c.json({ error: "Live group not found." }, 404);
+  const prisma = getPrismaClient();
+  const result = await prisma.$transaction(async tx => {
+    const run = await findParticipantRun(tx, id, user.id);
+    if (!run) return { denied: 404 as const };
+    const access = await locationAccess(tx, run.activityEventId, user.id, run.participants, now);
+    if (!access.eligible(user.id)) return { denied: 404 as const };
+    if (!isMapOpen(run, now)) return { denied: 410 as const };
 
-    const activeSession = await requireActiveSession(session.id);
-    if (!activeSession) return c.json({ error: "Live group has ended." }, 410);
-
-    const body = c.req.valid("json");
-    const recordedAt = new Date(body.recordedAt);
-    if (recordedAt.getTime() > Date.now() + 5_000 || recordedAt.getTime() < Date.now() - 120_000) {
-      console.info("group_live_location_update", { result: "rejected", reason: "measurement_age", status: 422 });
-      return c.json({ error: "Location measurement is outside the live window." }, 422);
-    }
-    const location = {
-      latitude: body.latitude,
-      longitude: body.longitude,
-      altitudeM: body.altitudeM ?? null,
-      accuracyM: body.accuracyM ?? null,
-    };
-    const activitySnapshot = {
-      elapsedSeconds: body.elapsedSeconds,
-      distanceM: body.distanceM,
-      paceSecondsPerKM: body.paceSecondsPerKM ?? null,
-    };
-
-    // Consent is owned by join/leave, never by a delayed location checkpoint.
-    // The predicate and write must be atomic with concurrent leave/finish.
-    const checkpoint = await getPrismaClient().liveGroupParticipant.updateMany({
-      where: { sessionId: session.id, userId: user.id, status: { in: ["active", "stale"] }, ...(body.sharingStartedAt ? { joinedAt: new Date(body.sharingStartedAt) } : { joinedAt: { lte: recordedAt } }), OR: [{ lastLocationAt: null }, { lastLocationAt: { lt: recordedAt } }], session: { status: "active", endedAt: null, expiresAt: { gt: new Date() }, activityEvent: { closedAt: null, status: { not: "cancelled" }, OR: [{ kind: { not: "adhoc" } }, { endsAt: { gt: new Date() } }] } } },
+    // Leave and rejoin win over delayed writes. An old fix cannot cross the consent boundary.
+    const checkpoint = await tx.liveGroupParticipant.updateMany({
+      where: {
+        sessionId: id, userId: user.id, status: { in: ["active", "stale"] },
+        locationConsentConfirmed: true, joinedAt: { equals: joinedAt, lte: recordedAt },
+        OR: [{ lastLocationAt: null }, { lastLocationAt: { lt: recordedAt } }],
+        session: { status: "active", endedAt: null, expiresAt: { gt: new Date() }, activityEvent: {
+          closedAt: null, status: { not: "cancelled" },
+          OR: [{ kind: { not: "adhoc" } }, { endsAt: { gt: new Date() } }],
+        } },
+      },
       data: {
-        status: "active",
-        leftAt: null,
-        lastLocationAt: recordedAt,
-        lastLocation: location,
-        lastActivitySnapshot: activitySnapshot,
+        status: "active", lastLocationAt: recordedAt,
+        lastLocation: { latitude, longitude, altitudeM: altitudeM ?? null, accuracyM: accuracyM ?? null },
+        lastActivitySnapshot: { elapsedSeconds, distanceM, paceSecondsPerKM: paceSecondsPerKM ?? null },
       },
     });
-
-    if (checkpoint.count === 0) {
-      const current = await getPrismaClient().liveGroupParticipant.findUnique({ where: { sessionId_userId: { sessionId: session.id, userId: user.id } } });
-      // Duplicate and out-of-order checkpoints are successful no-ops within the same consent.
-      if (current && ["active", "stale"].includes(current.status) && current.lastLocationAt && current.lastLocationAt >= recordedAt
-        && (body.sharingStartedAt ? current.joinedAt.getTime() === new Date(body.sharingStartedAt).getTime() : current.joinedAt <= recordedAt)) {
-        const updated = await getPrismaClient().liveGroupSession.findUniqueOrThrow({ where: { id: session.id }, include: { participants: true, activityEvent: true } });
-        return c.json(groupRunPayload(updated, user.id));
-      }
-      console.info("group_live_location_update", { result: "rejected", reason: "not_sharing", status: 409 });
-      return c.json({ error: "Location sharing is off." }, 409);
+    if (!checkpoint.count) {
+      const current = await tx.liveGroupParticipant.findUnique({ where: { sessionId_userId: { sessionId: id, userId: user.id } } });
+      // Older checkpoints are successful no-ops within the same current consent.
+      if (!current || !hasGroupLocationConsent(current) || current.joinedAt.getTime() !== joinedAt.getTime()
+        || recordedAt < joinedAt || !current.lastLocationAt || current.lastLocationAt < recordedAt) return { denied: 409 as const };
     }
+    return { updated: true as const };
+  });
 
-    const updated = await getPrismaClient().liveGroupSession.findUniqueOrThrow({
-      where: { id: session.id },
-      include: { participants: true, activityEvent: true },
-    });
-
-    return c.json(groupRunPayload(updated, user.id));
+  if (result.denied) {
+    console.info("group_live_location_update", { result: "rejected", reason: "sharing_inactive", status: result.denied });
+    return c.json({ error: "Location sharing is off or unavailable." }, result.denied);
   }
-);
 
-router.post("/group-runs/:id/participants/me/leave", async (c) => {
-  const unavailable = requireDatabase(c);
-  if (unavailable) return unavailable;
-
-  const user = await getAuthenticatedAppUser(c);
-  if (!user) return c.json({ error: "Authentication is required." }, 401);
-
-  const session = await requireParticipantSession(c.req.param("id"), user.id);
-  if (!session) return c.json({ error: "Live group not found." }, 404);
-
-  await getPrismaClient().liveGroupParticipant.update({
-    where: { sessionId_userId: { sessionId: session.id, userId: user.id } },
-    data: {
-      status: "left",
-      leftAt: new Date(),
-      lastLocationAt: null,
-      lastLocation: Prisma.DbNull,
-      lastActivitySnapshot: Prisma.DbNull,
-    },
-  });
-
-  // Leaving an event live map opts out only this attendee. Keep the
-  // event-scoped session open so a going attendee can opt back in later.
-  const updated = (await refreshSessionStatus(session.id)) ?? session;
-
-  void publishAbly(ablyChannel("group_run", session.id), "participant.changed", {}).catch(() => false);
-  return c.json(groupRunPayload(updated, user.id));
+  // Resolve the response using a fresh authorization snapshot after the write.
+  const payload = await readGroupRun(id, user.id);
+  if (!payload) return c.json({ error: "Live group not found." }, 404);
+  return c.json(payload);
 });
 
-router.post("/group-runs/:id/participants/me/finish", async (c) => {
-  const unavailable = requireDatabase(c);
-  if (unavailable) return unavailable;
+router.post("/group-runs/:id/participants/me/leave", c => stopSharing(c, c.req.param("id"), "left"));
+router.post("/group-runs/:id/participants/me/finish", c => stopSharing(c, c.req.param("id"), "finished"));
 
-  const user = await getAuthenticatedAppUser(c);
-  if (!user) return c.json({ error: "Authentication is required." }, 401);
-
-  const session = await requireParticipantSession(c.req.param("id"), user.id);
-  if (!session) return c.json({ error: "Live group not found." }, 404);
-
-  await getPrismaClient().liveGroupParticipant.update({
-    where: { sessionId_userId: { sessionId: session.id, userId: user.id } },
-    data: {
-      status: "finished",
-      leftAt: new Date(),
-      lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
-    },
-  });
-
-  const updated = (await refreshSessionStatus(session.id)) ?? session;
-
-  void publishAbly(ablyChannel("group_run", session.id), "participant.changed", {}).catch(() => false);
-  return c.json(groupRunPayload(updated, user.id));
-});
-
-async function requireParticipantSession(sessionId: string, userId: string) {
+async function stopSharing(c: Context<AppEnv>, id: string, status: "left" | "finished") {
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const prisma = getPrismaClient();
-  const session = await prisma.liveGroupSession.findFirst({
-    where: { id: sessionId, participants: { some: { userId } } },
-    include: { participants: true, activityEvent: true },
-  });
-  if (!session) return null;
-  if (await eligibleActivityEvent(userId, session.activityEventId)) return session;
-  // Parent authorization is authoritative even after an earlier transport opt-in.
-  await prisma.liveGroupParticipant.updateMany({ where: { sessionId, userId }, data: {
-    status: "left", leftAt: new Date(), lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
-  } });
-  console.info("group_live_access", { result: "revoked", reason: "event_ineligible", status: 404 });
-  return null;
-}
-
-async function refreshSessionStatus(sessionId: string) {
-  const prisma = getPrismaClient();
-  const session = await prisma.liveGroupSession.findUnique({
-    where: { id: sessionId },
-    include: { participants: true, activityEvent: true },
-  });
-  if (!session) return null;
-  if (session.status !== "active" || session.endedAt) return session;
-  if (session.expiresAt > new Date()) return session;
-
   const now = new Date();
-  await prisma.$transaction(async (transaction) => {
-    // An older in-flight read must not expire a session another join renewed.
-    const expired = await transaction.liveGroupSession.updateMany({
-      where: { id: session.id, status: "active", endedAt: null, expiresAt: session.expiresAt },
-      data: { status: "expired", endedAt: now },
-    });
-    if (expired.count > 0) {
-      await transaction.liveGroupParticipant.updateMany({
-        where: { sessionId: session.id, status: "active" },
-        data: { status: "finished", leftAt: now },
-      });
-    }
+
+  // A runner can erase their fix even after losing event access.
+  const changed = await prisma.liveGroupParticipant.updateMany({
+    where: { sessionId: id, userId: user.id },
+    data: { status, locationConsentConfirmed: false, leftAt: now, ...clearLocation },
   });
-  return prisma.liveGroupSession.findUnique({
-    where: { id: session.id },
-    include: { participants: true, activityEvent: true },
+  if (!changed.count) return c.json({ error: "Live group not found." }, 404);
+
+  const payload = await prisma.$transaction(async tx => {
+    const run = await findParticipantRun(tx, id, user.id);
+    if (!run) return null;
+    const access = await locationAccess(tx, run.activityEventId, user.id, run.participants, now);
+    return groupRunPayload(run, user.id, access, now, false);
+  }, readIsolation);
+  if (!payload) return c.json({ error: "Live group not found." }, 404);
+  return c.json(payload);
+}
+
+function readGroupRun(id: string, viewerId: string) {
+  return getPrismaClient().$transaction(async tx => {
+    const run = await findParticipantRun(tx, id, viewerId);
+    if (!run) return null;
+    const now = new Date();
+    const access = await locationAccess(tx, run.activityEventId, viewerId, run.participants, now);
+    return access.eligible(viewerId) ? groupRunPayload(run, viewerId, access, now) : null;
+  }, readIsolation);
+}
+
+function findParticipantRun(db: Prisma.TransactionClient, id: string, userId: string) {
+  return db.liveGroupSession.findFirst({
+    where: { id, participants: { some: { userId } } },
+    include: groupRunInclude,
   });
 }
 
-async function requireActiveSession(sessionId: string) {
-  const session = await refreshSessionStatus(sessionId);
-  if (!session || session.status !== "active" || session.endedAt || !activityEventCapabilities(session.activityEvent, session.activityEvent.creatorId).mapJoin) return null;
-  return session;
+async function locationAccess(db: Prisma.TransactionClient, eventId: string, viewerId: string, participants: GroupRun["participants"], now: Date) {
+  const userIds = [...new Set([viewerId, ...participants.map(p => p.userId)])];
+  const audience = await eventAudience(db, eventId, now, userIds);
+  return { eligible: await groupLocationEligibility(db, audience, userIds, now), blocked: audience.blocked };
+}
+
+function isMapOpen(run: GroupRun, now: Date) {
+  return run.status === "active" && !run.endedAt && run.expiresAt > now
+    && activityEventCapabilities(run.activityEvent, run.activityEvent.creatorId).mapJoin;
 }
 
 function groupRunPayload(
-  session: {
-    id: string;
-    activityEventId: string;
-    activityEvent: { title: string; activityType: string | null; creatorId: string; kind: string; closedAt: Date | null; status: string; endsAt: Date };
-    status: string;
-    startedAt: Date;
-    expiresAt: Date;
-    endedAt: Date | null;
-    participants: Array<{
-      id: string;
-      userId: string;
-      displayName: string;
-      status: string;
-      joinedAt: Date;
-      leftAt: Date | null;
-      lastLocationAt: Date | null;
-      lastLocation: unknown;
-      lastActivitySnapshot: unknown;
-    }>;
-  },
-  currentUserId: string
+  run: GroupRun,
+  viewerId: string,
+  access: Awaited<ReturnType<typeof locationAccess>>,
+  now: Date,
+  mayReadLocations = true
 ) {
-  const now = Date.now();
+  const viewerEligible = access.eligible(viewerId);
+  const mapOpen = isMapOpen(run, now);
+  const viewer = run.participants.find(p => p.userId === viewerId);
+  const mayView = mayReadLocations && mapOpen && viewerEligible && !!viewer && hasGroupLocationConsent(viewer);
+  const endedStatus = run.expiresAt <= now ? "expired" : "ended";
   return {
-    id: session.id,
-    activityEventId: session.activityEventId,
-    activityEventKind: session.activityEvent.kind,
-    eventClosedAt: session.activityEvent.closedAt,
-    capabilities: activityEventCapabilities(session.activityEvent, currentUserId),
-    status: session.status,
-    title: session.activityEvent.title,
-    sport: session.activityEvent.activityType,
-    creatorUserId: session.activityEvent.creatorId,
-    currentUserId,
-    startedAt: session.startedAt,
-    expiresAt: session.expiresAt,
-    endedAt: session.endedAt,
-    participants: session.participants.map((participant) => {
-      const lastLocationAt = participant.lastLocationAt;
-      const stale =
-        participant.status === "active" &&
-        Boolean(lastLocationAt) &&
-        now - (lastLocationAt?.getTime() ?? 0) > 60_000;
-      return {
-        id: participant.id,
-        userId: participant.userId,
-        displayName: participant.displayName,
-        status: stale ? "stale" : participant.status,
-        joinedAt: participant.joinedAt,
-        leftAt: participant.leftAt,
-        lastLocationAt,
-        lastLocation: participant.lastLocation,
-        lastActivitySnapshot: participant.lastActivitySnapshot,
-      };
-    }),
+    id: run.id,
+    locationAuthorizationVersion: 1,
+    activityEventId: run.activityEventId,
+    activityEventKind: run.activityEvent.kind,
+    eventClosedAt: run.activityEvent.closedAt,
+    capabilities: activityEventCapabilities(run.activityEvent, viewerId),
+    status: mapOpen ? "active" : run.status === "active" ? endedStatus : run.status,
+    title: run.activityEvent.title,
+    sport: run.activityEvent.activityType,
+    creatorUserId: run.activityEvent.creatorId,
+    currentUserId: viewerId,
+    startedAt: run.startedAt,
+    expiresAt: run.expiresAt,
+    endedAt: run.endedAt ?? (mapOpen ? null : run.expiresAt <= now ? run.expiresAt : now),
+    participants: run.participants
+      .filter(person => person.userId === viewerId || (viewerEligible && access.eligible(person.userId) && !access.blocked(viewerId, person.userId)))
+      .map(person => {
+        const consent = mapOpen && access.eligible(person.userId) && hasGroupLocationConsent(person);
+        const visible = mayView && consent;
+        const stale = person.lastLocationAt && now.getTime() - person.lastLocationAt.getTime() > 60_000;
+        const status = consent ? (visible && stale ? "stale" : "active") : person.status === "finished" ? "finished" : "left";
+        return {
+          id: person.id,
+          userId: person.userId,
+          displayName: person.displayName,
+          status,
+          joinedAt: person.joinedAt,
+          leftAt: person.leftAt,
+          lastLocationAt: visible ? person.lastLocationAt : null,
+          lastLocation: visible ? person.lastLocation : null,
+          lastActivitySnapshot: visible ? person.lastActivitySnapshot : null,
+        };
+      }),
   };
 }
 

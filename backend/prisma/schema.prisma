@@ -685,6 +685,7 @@ model LiveGroupParticipant {
   user                 User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   displayName          String
   status               String           @default("active")
+  locationConsentConfirmed Boolean      @default(false)
   joinedAt             DateTime         @default(now())
   leftAt               DateTime?
   lastLocationAt       DateTime?

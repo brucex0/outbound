@@ -605,7 +605,7 @@ router.post("/:id/leave", async (c) => {
     if (!changed.count) throw new Error("Group membership changed during leave");
     await tx.activityEventParticipant.updateMany({ where: { userId: user.id, startedAt: { not: null }, activityEvent: { groupId } }, data: { voiceEndedAt: now } });
     await tx.activityEventParticipant.updateMany({ where: { userId: user.id, status: "going", activityEvent: { groupId, startsAt: { gt: now } } }, data: { status: "left", arrivedAt: null } });
-    await tx.liveGroupParticipant.updateMany({ where: { userId: user.id, status: "active", session: { activityEvent: { groupId } } }, data: { status: "left", leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull } });
+    await tx.liveGroupParticipant.updateMany({ where: { userId: user.id, status: { in: ["active", "stale"] }, session: { activityEvent: { groupId } } }, data: { status: "left", locationConsentConfirmed: false, leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull } });
   });
   await normalizeGroupAfterMembershipChange(c.req.param("id"), user.id);
   return c.json({ ok: true });
@@ -625,6 +625,7 @@ router.delete("/:id/members/:memberUserId", async (c) => {
   await getPrismaClient().$transaction(async tx => {
     await tx.groupMember.update({ where: { groupId_userId: { groupId: socialGroup.id, userId: c.req.param("memberUserId") } }, data: { status: "removed", removedAt: new Date() } });
     await tx.activityEventParticipant.updateMany({ where: { userId: c.req.param("memberUserId"), startedAt: { not: null }, activityEvent: { groupId: socialGroup.id } }, data: { voiceEndedAt: new Date() } });
+    await tx.liveGroupParticipant.updateMany({ where: { userId: c.req.param("memberUserId"), status: { in: ["active", "stale"] }, session: { activityEvent: { groupId: socialGroup.id } } }, data: { status: "left", locationConsentConfirmed: false, leftAt: new Date(), lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull } });
   });
   await normalizeGroupAfterMembershipChange(socialGroup.id, c.req.param("memberUserId"));
   return c.json(await groupPayload(socialGroup.id, user.id, true));

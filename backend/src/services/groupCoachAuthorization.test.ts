@@ -10,7 +10,7 @@ function fixture() {
   const roster = ["coach", "runner", "gps-off"].map(userId => ({ id: `event-${userId}`, userId, startedAt: new Date(+now - 60_000), voiceEndedAt: null as Date | null, outcome: null as string | null, resolvedAt: null as Date | null, status: "participating" }));
   const members = roster.map(p => ({ userId: p.userId, joinedAt: event.createdAt }));
   const blocks: { blockerId: string; blockedId: string }[] = [];
-  const sharing = { id: "sharing-runner", userId: "runner", displayName: "Runner", status: "active", joinedAt: now, lastLocationAt: now, lastLocation: { latitude: 47, longitude: -122, accuracyM: 8 }, lastActivitySnapshot: { distanceM: 10 } };
+  const sharing = { id: "sharing-runner", userId: "runner", displayName: "Runner", status: "active", locationConsentConfirmed: true, joinedAt: now, lastLocationAt: now, lastLocation: { latitude: 47, longitude: -122, accuracyM: 8 }, lastActivitySnapshot: { distanceM: 10 } };
   const session = { id: "session", participants: [sharing], status: "active", endedAt: null, expiresAt: new Date(+now + 3600_000) };
   let paywall = false, entitled = true, archived = false;
   const db = {

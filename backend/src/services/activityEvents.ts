@@ -150,7 +150,7 @@ export async function closeActivityEvent(eventId: string, userId: string) {
     await tx.invitation.updateMany({ where: { activityEventId: eventId, status: "pending" }, data: { status: "cancelled", expiresAt: now } });
     await tx.liveGroupSession.updateMany({ where: { activityEventId: eventId }, data: { status: "ended", endedAt: now } });
     await tx.liveGroupParticipant.updateMany({ where: { session: { activityEventId: eventId } }, data: {
-      status: "left", leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
+      status: "left", locationConsentConfirmed: false, leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
     } });
     return true;
   });
@@ -161,7 +161,7 @@ export async function leaveActivityEvent(eventId: string, userId: string) {
   return prisma.$transaction(async (tx) => {
     await tx.activityEventParticipant.updateMany({ where: { activityEventId: eventId, userId }, data: { status: "left", arrivedAt: null, voiceEndedAt: new Date() } });
     await tx.liveGroupParticipant.updateMany({ where: { userId, session: { activityEventId: eventId } }, data: {
-      status: "left", leftAt: new Date(), lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
+      status: "left", locationConsentConfirmed: false, leftAt: new Date(), lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
     } });
   });
 }

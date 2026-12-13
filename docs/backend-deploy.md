@@ -690,7 +690,7 @@ Coaching preplanning adds `LiveCoachPreparation` and `LiveCoachSession.preparati
 
 ## Per-user live location consent guard
 
-`PATCH /v1/live/group-runs/:id/participants/me/location` updates only an active/stale membership through one conditional database write. A checkpoint arriving after Leave or Finish returns `409` and cannot reactivate that participant. Only an explicit join can enable sharing again. `group_live_location_update` logs bounded rejection result/reason/status without identifiers or location. No schema migration or data reset is required.
+Apply the additive `LiveGroupParticipant.locationConsentConfirmed` schema change before deploying the API. For the exact runtime image, use the schema-only `npx prisma db push --skip-generate` command. The default is false, so existing memberships must opt in again. Only updated app builds can opt in, with `explicitLocationConsent: true`. The location checkpoint requires the returned `joinedAt` generation. Updated apps require `locationAuthorizationVersion: 1` before using group locations. Roll out the backend and mobile updates together. After the API changes, the retired group channel issues no new credentials. Previously issued credentials expire within two minutes. Keep existing Safety and voice channel configuration.
 
 
 ## Structured Live Coaching Contract — 2026-11-14
