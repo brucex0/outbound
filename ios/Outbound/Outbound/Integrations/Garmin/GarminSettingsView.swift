@@ -9,6 +9,7 @@ struct GarminSettingsView: View {
     @StateObject private var connection: GarminConnectionStore
     @State private var confirmsDisconnect = false
     @State private var toast: String?
+    @State private var showsPrivacy = false
 
     @MainActor
     init(store: GarminConnectionStore? = nil) {
@@ -18,98 +19,85 @@ struct GarminSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: OutboundSpacing.section) {
-                OutboundCard {
-                    VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-                        HStack {
-                            Text(String(localized: "garmin.title", defaultValue: "Garmin Connect"))
-                                .outboundTextStyle(.title)
-                            Spacer()
-                            if connection.isBusy { ProgressView() }
-                        }
-                        Text(statusTitle).outboundTextStyle(.sectionHeading)
-                        Text(statusDetail)
-                            .outboundTextStyle(.supporting)
-                            .foregroundStyle(.secondary)
-                        if connection.hasError {
-                            Text(String(localized: "garmin.error", defaultValue: "Garmin could not be updated. Check your connection and try again."))
-                                .outboundTextStyle(.supporting)
-                            Button {
-                                Task { await refresh() }
-                            } label: {
-                                Text(String(localized: "garmin.retry", defaultValue: "Try again"))
-                                    .padding(.horizontal, OutboundSpacing.standard)
-                                    .outboundTapTarget()
-                            }
-                            .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-                        }
-                        if connection.status?.available == true && connection.status?.connected != true && connection.status?.needsDisconnectRetry != true {
-                            Button {
-                                Task { await connect() }
-                            } label: {
-                                Text(String(localized: "garmin.connect", defaultValue: "Connect Garmin"))
-                                    .padding(.horizontal, OutboundSpacing.standard)
-                                    .outboundTapTarget()
-                            }
-                            .buttonStyle(OutboundButtonStyle(.primary, compact: true))
-                            .accessibilityIdentifier("garmin.connect")
-                        }
-                        if connection.status?.needsDisconnectRetry == true {
-                            Button {
-                                Task { await disconnect() }
-                            } label: {
-                                Text(String(localized: "garmin.disconnect.retry", defaultValue: "Retry disconnect"))
-                                    .padding(.horizontal, OutboundSpacing.standard)
-                                    .outboundTapTarget()
-                            }
-                            .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-                            .accessibilityIdentifier("garmin.disconnect.retry")
-                        }
-                        if connection.status?.connected == true {
-                            if let date = connection.status?.lastImportDate {
-                                LabeledContent(String(localized: "garmin.last_import", defaultValue: "Last import")) {
-                                    Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
-                                }
-                                .outboundTextStyle(.caption)
-                            }
-                            Button(role: .destructive) {
-                                confirmsDisconnect = true
-                            } label: {
-                                Text(String(localized: "garmin.disconnect", defaultValue: "Disconnect"))
-                                    .foregroundStyle(Color.red)
-                                    .outboundTapTarget()
-                            }
-                            .buttonStyle(OutboundButtonStyle(.secondary))
-                            .tint(.red)
-                            .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
-                            .accessibilityIdentifier("garmin.disconnect")
-                        }
+                VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                    if connection.isBusy { ProgressView() }
+                    Text(statusTitle).outboundTextStyle(.body).foregroundStyle(Color.primary)
+                    if showsStatusDetail {
+                        Text(statusDetail).outboundTextStyle(.supporting).foregroundStyle(Color.secondary)
                     }
-                    .disabled(connection.isBusy)
-                }
-                OutboundCard {
-                    VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-                        Text(String(localized: "garmin.automatic.title", defaultValue: "Automatic activity import"))
-                            .outboundTextStyle(.sectionHeading)
-                        Text(String(localized: "garmin.automatic.body", defaultValue: "After you connect and approve access on Garmin, new runs import automatically after your device syncs with Garmin Connect. Import may take a few minutes. Earlier activities are not imported."))
-                            .outboundTextStyle(.supporting)
-                        Text(String(localized: "garmin.privacy.body", defaultValue: "Imported run summaries can include time, distance, pace, heart rate, calories, and elevation. See the Garmin privacy notice and our general Privacy Policy for how Plainstride handles your data. Disconnecting stops future imports and keeps activities already imported."))
-                            .outboundTextStyle(.supporting)
-                        Link(String(localized: "garmin.privacy.link", defaultValue: "Garmin privacy notice"), destination: URL(string: "https://run.plainstride.com/privacy/garmin")!)
+                    if let date = connection.status?.lastImportDate {
+                        LabeledContent(String(localized: "garmin.last_import", defaultValue: "Last import")) {
+                            Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
+                        }
+                        .outboundTextStyle(.caption)
+                        .foregroundStyle(Color.secondary)
+                    }
+                    if connection.hasError {
+                        Text(String(localized: "garmin.error", defaultValue: "Garmin could not be updated. Check your connection and try again."))
+                            .outboundTextStyle(.supporting).foregroundStyle(Color.primary)
+                        Button {
+                            Task { await refresh() }
+                        } label: {
+                            Text(String(localized: "garmin.retry", defaultValue: "Try again"))
+                            .padding(.horizontal, OutboundSpacing.standard)
                             .outboundTapTarget()
+                        }
+                        .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
                     }
-                    .foregroundStyle(.secondary)
+                    if connection.status?.available == true && connection.status?.connected != true && connection.status?.needsDisconnectRetry != true {
+                        Button {
+                            Task { await connect() }
+                        } label: {
+                            Text(String(localized: "garmin.connect", defaultValue: "Connect Garmin"))
+                            .padding(.horizontal, OutboundSpacing.standard)
+                            .outboundTapTarget()
+                        }
+                        .buttonStyle(OutboundButtonStyle(.primary, compact: true))
+                        .accessibilityIdentifier("garmin.connect")
+                    }
+                    if connection.status?.needsDisconnectRetry == true {
+                        Button {
+                            Task { await disconnect() }
+                        } label: {
+                            Text(String(localized: "garmin.disconnect.retry", defaultValue: "Retry disconnect"))
+                            .padding(.horizontal, OutboundSpacing.standard)
+                            .outboundTapTarget()
+                        }
+                        .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
+                        .accessibilityIdentifier("garmin.disconnect.retry")
+                    }
+                    Button { showsPrivacy = true } label: {
+                        Text(String(localized: "garmin.data_privacy", defaultValue: "Data and privacy"))
+                            .outboundTextStyle(.supporting).foregroundStyle(.tint).outboundTapTarget()
+                    }
+                    .buttonStyle(.plain)
+                    if connection.status?.connected == true {
+                        Button(role: .destructive) {
+                            confirmsDisconnect = true
+                        } label: {
+                            Text(String(localized: "garmin.disconnect", defaultValue: "Disconnect"))
+                            .foregroundStyle(Color.red)
+                            .outboundTapTarget()
+                        }
+                        .buttonStyle(.plain)
+                        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                        .accessibilityIdentifier("garmin.disconnect")
+                    }
                 }
-                NavigationLink {
-                    ConnectionDestinationView(destination: .add)
-                } label: {
-                    Label(String(localized: "connections.add", defaultValue: "Add connection"), systemImage: "plus")
-                        .outboundTapTarget()
-                }
+                .disabled(connection.isBusy)
             }
             .padding()
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle(String(localized: "garmin.title", defaultValue: "Garmin Connect"))
+        .navigationTitle("")
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: OutboundSpacing.compact) {
+                    Image("GarminConnect").resizable().scaledToFit().frame(width: 24, height: 24).accessibilityHidden(true)
+                    Text(String(localized: "garmin.title", defaultValue: "Garmin Connect")).font(.headline).foregroundStyle(Color.primary)
+                }
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: authStore.user?.id) {
             await connection.activate(accountID: authStore.user?.id)
@@ -120,6 +108,21 @@ struct GarminSettingsView: View {
             if phase == .active { Task { await refresh() } }
         }
         .refreshable { await refresh() }
+        .sheet(isPresented: $showsPrivacy) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                        Text(String(localized: "garmin.automatic.body", defaultValue: "After you connect and approve access on Garmin, new runs import automatically after your device syncs with Garmin Connect. Import may take a few minutes. Earlier activities are not imported."))
+                        Text(String(localized: "garmin.privacy.body", defaultValue: "Imported run summaries can include time, distance, pace, heart rate, calories, and elevation. See the Garmin privacy notice and our general Privacy Policy for how Plainstride handles your data. Disconnecting stops future imports and keeps activities already imported."))
+                        Link(String(localized: "garmin.privacy.link", defaultValue: "Garmin privacy notice"), destination: URL(string: "https://run.plainstride.com/privacy/garmin")!).outboundTapTarget()
+                    }.padding()
+                }
+                .navigationTitle(String(localized: "garmin.data_privacy", defaultValue: "Data and privacy"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(String(localized: "Done")) { showsPrivacy = false } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
         .confirmationDialog(String(localized: "garmin.disconnect.confirm", defaultValue: "Disconnect Garmin Connect?"), isPresented: $confirmsDisconnect, titleVisibility: .visible) {
             Button(String(localized: "garmin.disconnect", defaultValue: "Disconnect"), role: .destructive) {
                 Task {
@@ -143,6 +146,13 @@ struct GarminSettingsView: View {
             do { try await Task.sleep(for: .seconds(3)); toast = nil }
             catch { /* A newer toast or view dismissal cancels its expiration. */ }
         }
+    }
+
+    private var showsStatusDetail: Bool {
+        if connection.awaitingAuthorization { return true }
+        guard let status = connection.status else { return false }
+        if status.needsDisconnectRetry { return true }
+        return !connection.hasError && (!status.connected || !status.activityImportEnabled)
     }
 
     private var statusTitle: String {

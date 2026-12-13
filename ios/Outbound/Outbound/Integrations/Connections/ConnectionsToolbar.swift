@@ -24,34 +24,16 @@ struct ConnectionsButton: View {
         if let selected = connections.focusedProvider(accountID: authStore.user?.id), providers.contains(selected) { return selected }
         return providers.first
     }
-    private var items: [StableLaunchMenuItem] {
-        providers.map { provider in
-            .init(id: provider, title: connectionTitle(provider), symbol: provider == "watch" ? "applewatch" : "", image: provider == "garmin" ? GarminConnectionIcon.menuImage : nil,
-                  selected: provider == focused, subtitle: provider == "watch" && connections.isWatchWorkoutDisconnected ? connectionsText("unavailable") : connectionSubtitle(provider), showsSubtitle: true)
-        } + [.init(id: "add", title: connectionsText("add"), symbol: "plus")]
-    }
     var body: some View {
-        Group {
-            if providers.count > 1 {
-                StableActionMenu(accessibilityLabel: connectionsText("title"), accessibilityValue: connectionTitle(focused ?? ""),
-                    accessibilityIdentifier: "connections.toolbar", onOpen: { track("menu_opened") }, preservesItemOrder: true,
-                    items: items, onAction: open) { glyph }
-            } else {
-                Button { open(focused ?? "add") } label: { glyph }
-                    .accessibilityLabel(providers.isEmpty ? connectionsText("add") : connectionTitle(focused ?? ""))
-                    .accessibilityValue(focused.map(connectionTitle) ?? connectionsText("add"))
-                    .accessibilityIdentifier("connections.toolbar")
-            }
-        }
+        Button { open(focused ?? "add") } label: { glyph }
+            .accessibilityLabel(connectionsText("title"))
+            .accessibilityValue(focused.map(connectionTitle) ?? connectionsText("add"))
+            .accessibilityIdentifier("connections.toolbar")
         .sheet(item: $destination) { target in
             NavigationStack {
-                ConnectionDestinationView(destination: target)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(String(localized: "Done")) { destination = nil }
-                        }
-                    }
+                ConnectionDestinationView(destination: target, providerSnapshot: providers) { destination = nil }
             }
+            .presentationDetents([.medium, .large])
         }
     }
     private var glyph: some View {
@@ -63,7 +45,6 @@ struct ConnectionsButton: View {
                             .background(.background, in: Circle()).offset(x: 7, y: -5)
                     }
                 }
-            if providers.count > 1 { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)) }
         }
         .font(.body.weight(.semibold))
         .outboundTapTarget()
@@ -71,8 +52,8 @@ struct ConnectionsButton: View {
     private func open(_ provider: String) {
         connections.activate(accountID: authStore.user?.id)
         if providers.contains(provider) { connections.focus(provider) }
-        destination = ConnectionDestination(rawValue: provider) ?? .add
-        track(provider == "add" ? "add_opened" : "\(provider)_opened")
+        destination = .root
+        track("root_opened")
     }
     private func track(_ result: String) {
         Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("connections_toolbar"), .result: .string(result)])) }
@@ -80,21 +61,57 @@ struct ConnectionsButton: View {
 }
 
 enum ConnectionDestination: String, Identifiable {
-    case add, watch, garmin
+    case root, add, watch, garmin
     var id: String { rawValue }
 }
 struct ConnectionDestinationView: View {
     let destination: ConnectionDestination
+    var providerSnapshot: [String]? = nil
+    let onDone: () -> Void
+    @ObservedObject private var connections = ConnectionsStore.shared
+    @ObservedObject private var garmin = GarminConnectionStore.shared
+    @EnvironmentObject private var authStore: AuthStore
     var body: some View {
+        content.toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(String(localized: "Done"), action: onDone)
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         switch destination {
-        case .garmin: GarminSettingsView()
-        case .watch: WatchConnectionDetails()
+        case .root:
+            List {
+                if providerSnapshot?.contains("watch") ?? connections.isWatchPaired {
+                    NavigationLink { ConnectionDestinationView(destination: .watch, onDone: onDone) } label: {
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text(connectionTitle("watch"))
+                                Text(connections.isWatchWorkoutDisconnected ? connectionsText("unavailable") : connectionSubtitle("watch"))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        } icon: { ConnectionProviderIcon(provider: "watch") }
+                    }
+                }
+                if providerSnapshot?.contains("garmin") ?? (garmin.status(accountID: authStore.user?.id)?.connected == true) {
+                    NavigationLink { ConnectionDestinationView(destination: .garmin, onDone: onDone) } label: {
+                        Label { VStack(alignment: .leading) { Text(connectionTitle("garmin")); Text(connectionSubtitle("garmin")).font(.subheadline).foregroundStyle(.secondary) } } icon: { ConnectionProviderIcon(provider: "garmin") }
+                    }
+                }
+                NavigationLink { ConnectionDestinationView(destination: .add, onDone: onDone) } label: { Label(connectionsText("add"), systemImage: "plus") }
+            }
+            .listRowSeparator(.hidden)
+            .navigationTitle(connectionsText("title"))
+            .navigationBarTitleDisplayMode(.inline)
+        case .garmin: GarminSettingsView().onAppear { connections.focus("garmin") }
+        case .watch: WatchConnectionDetails().onAppear { connections.focus("watch") }
         case .add:
             List {
-                NavigationLink { WatchConnectionDetails() } label: {
+                NavigationLink { ConnectionDestinationView(destination: .watch, onDone: onDone) } label: {
                     Label { VStack(alignment: .leading) { Text(connectionTitle("watch")); Text(connectionSubtitle("watch")).font(.subheadline).foregroundStyle(.secondary) } } icon: { ConnectionProviderIcon(provider: "watch") }
                 }
-                NavigationLink { GarminSettingsView() } label: {
+                NavigationLink { ConnectionDestinationView(destination: .garmin, onDone: onDone) } label: {
                     Label { VStack(alignment: .leading) { Text(connectionTitle("garmin")); Text(connectionSubtitle("garmin")).font(.subheadline).foregroundStyle(.secondary) } } icon: { ConnectionProviderIcon(provider: "garmin") }
                 }
             }
@@ -121,7 +138,6 @@ private struct WatchConnectionDetails: View {
                     .accessibilityIdentifier("connections.watch.use_for_workouts")
                 Text(connectionsText("future_workouts")).font(.subheadline).foregroundStyle(.secondary)
             }
-            NavigationLink { ConnectionDestinationView(destination: .add) } label: { Label(connectionsText("add"), systemImage: "plus") }
         }
         .navigationTitle(connectionTitle("watch"))
         .navigationBarTitleDisplayMode(.inline)
