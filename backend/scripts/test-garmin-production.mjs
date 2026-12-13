@@ -90,6 +90,25 @@ try {
     assert.equal(activity.avgHeartRate, 144); assert.equal(activity.routeBlob, null); assert.equal(activity.routeMetadata, null);
     await delivery.receive(payload, "activities"); await delivery.process(); assert.equal(await db.activity.count(), 1);
   }
+  // Same-account phones consume a shared canonical row, including cached/offline reconciliation.
+  const { Hono } = await import("hono");
+  const { default: activities } = await import("../dist/routes/activities.js");
+  const app = new Hono();
+  app.use("*", async (c, next) => { c.set("auth", { internalUserId: "one" }); await next(); });
+  app.route("/activities", activities);
+  for (const capability of ["ios-summary-import-v1", "android-summary-import-v1"]) {
+    const headers = { "X-Plainstride-Garmin-Capability": capability };
+    const list = await (await app.request("/activities", { headers })).json();
+    assert.deepEqual(list.activities.map(row => row.id), [activity.id]);
+    const detail = await (await app.request(`/activities/${activity.id}`, { headers })).json();
+    assert.equal(detail.id, activity.id);
+    const changed = await (await app.request("/activities/cached-changes", { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ records: [{ id: activity.id, updatedAt: null }] }) })).json();
+    assert.deepEqual(changed.activities.map(row => row.id), [activity.id]);
+  }
+  await delivery.receive(payload, "activities");
+  await Promise.all([delivery.process(), delivery.process()]);
+  assert.equal(await db.activity.count(), 1, "cross-phone reads and delivery replay retain one canonical activity");
+  assert.equal((await db.activity.findFirstOrThrow()).id, activity.id);
   // Owner canary: auth, status, receipt, manual-feed replay and drain each
   // independently enforce one account. A pre-existing other-account backlog is untouched.
   const ownerConfig = { ...config, productionCanaryImportEnabled: true, productionCanaryDetailsEnabled: true, canaryUserIds: ["one"] };

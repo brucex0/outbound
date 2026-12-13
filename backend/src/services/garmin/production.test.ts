@@ -95,11 +95,12 @@ test("general details requires explicit feed, import, privacy and ingress readin
   } finally { for (const name of names) { if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name]; } }
 });
 
-test("new links require current iOS capability except explicit singleton owner canary", () => {
+test("new links require an explicit ready platform capability except explicit singleton owner canary", () => {
   const config = { clientId: "fixture", clientSecret: "fixture", key: Buffer.alloc(32, 4), importEnabled: false };
   const general = new GarminProduction({} as never, config);
-  for (const capability of [undefined, "", "android-summary-import-v1", "ios-summary-import-v0"]) assert.equal(general.clientCanLink("other", capability), false);
+  for (const capability of [undefined, "", "android-summary-import-v0", "ios-summary-import-v0"]) assert.equal(general.clientCanLink("other", capability), false);
   assert.equal(general.clientCanLink("other", "ios-summary-import-v1"), true);
+  assert.equal(general.clientCanLink("other", "android-summary-import-v1"), true);
   const canary = new GarminProduction({} as never, { ...config, productionCanaryImportEnabled: true, canaryUserIds: ["owner"] });
   assert.equal(canary.clientCanLink("owner", undefined), true);
   assert.equal(canary.clientCanLink("other", undefined), false);

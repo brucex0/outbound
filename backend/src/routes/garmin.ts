@@ -23,7 +23,7 @@ export function createGarminRouter(
     try {
       const status = await service.status(user.id);
       // Eligibility limits new linking, never visibility of existing cleanup.
-      return c.json({ ...status, available: status.available && (status.connected || service.clientCanLink(user.id, c.req.header("X-Plainstride-Garmin-Capability"))) });
+      return c.json({ ...status, clientImportReady: service.clientCanLink(user.id, c.req.header("X-Plainstride-Garmin-Capability")), available: status.available && (status.connected || service.clientCanLink(user.id, c.req.header("X-Plainstride-Garmin-Capability"))) });
     }
     catch { console.warn("[garmin] operation failed", { operation: "status", category: "persistence" }); return c.json({ error: "Garmin status unavailable.", code: "garmin_unavailable" }, 503); }
   });

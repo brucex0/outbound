@@ -1,4 +1,4 @@
-import { GARMIN_IOS_CAPABILITY, isGarminCanaryOwner } from "./rollout.js";
+import { isGarminImportClient, isGarminCanaryOwner } from "./rollout.js";
 import { createCipheriv, createDecipheriv, createHmac, createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
@@ -66,7 +66,7 @@ export class GarminProduction {
   clientCanLink(userId: string, capability: string | undefined) {
     // Preserve the explicitly authorized singleton owner test on existing builds.
     return isGarminCanaryOwner(this.config.productionCanaryImportEnabled, this.config.canaryUserIds, userId)
-      || capability === GARMIN_IOS_CAPABILITY;
+      || isGarminImportClient(capability);
   }
   async status(userId: string) {
     const row = await this.db.garminConnection.findUnique({ where: { userId } });

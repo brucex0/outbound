@@ -100,9 +100,10 @@ test("unsafe automatic completions retain weather/native evidence and lookup fai
   await assert.rejects(getRelevantSituationalSignals(prisma, "owner"), /lookup unavailable/);
 });
 
-test("legacy adapter isolates current iOS capability without changing other clients", () => {
+test("legacy adapter isolates current import-ready clients without changing older clients", () => {
   assert.equal(legacyAssistantConversationKey("ios-summary-import-v1"), "legacy-assistant-ios-summary-import-v1");
-  for (const capability of [undefined, "", "android-summary-import-v1", "ios-summary-import-v0"]) {
+  assert.equal(legacyAssistantConversationKey("android-summary-import-v1"), "legacy-assistant-android-summary-import-v1");
+  for (const capability of [undefined, "", "android-summary-import-v0", "ios-summary-import-v0"]) {
     assert.equal(legacyAssistantConversationKey(capability), "legacy-assistant");
   }
 });

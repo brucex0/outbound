@@ -53,7 +53,7 @@ try {
   process.env.GARMIN_STORAGE_KEY = "invalid";
   delete process.env.GARMIN_PRODUCTION_CANARY_IMPORT_ENABLED;
   delete process.env.GARMIN_CANARY_USER_IDS;
-  for (const headers of [{}, { "X-Plainstride-Garmin-Capability": "ios-summary-import-v0" }, { "X-Plainstride-Garmin-Capability": "android-summary-import-v1" }]) {
+  for (const headers of [{}, { "X-Plainstride-Garmin-Capability": "ios-summary-import-v0" }, { "X-Plainstride-Garmin-Capability": "android-summary-import-v0" }]) {
     assert.deepEqual(await ids("", headers), normal);
     assert.deepEqual(await ids(`?ids=${definitions.map(([id]) => id).join(",")}`, headers), normal);
     assert.deepEqual((await ids("/cached-changes", headers, cached)).sort(), [...normal].sort());
@@ -71,6 +71,13 @@ try {
   }
   assert.deepEqual(await ids("", capability), [...direct, ...normal]);
   assert.deepEqual((await ids("/cached-changes", capability, cached)).sort(), [...direct, ...normal].sort());
+  // Both phones reconcile the same canonical IDs; reading never creates a server clone.
+  const android = { "X-Plainstride-Garmin-Capability": "android-summary-import-v1" };
+  assert.deepEqual(await ids("", android), await ids("", capability));
+  assert.deepEqual(await ids("/cached-changes", android, cached), await ids("/cached-changes", capability, cached));
+  assert.deepEqual(await ids("?ids=key,json", android), ["key", "json"]);
+  assert.equal((await request("/json", android)).status, 200);
+  assert.equal(await db.activity.count({ where: { id: "json" } }), 1);
   const keyResponse = await request("/key", capability);
   assert.equal(keyResponse.status, 200);
   assert.deepEqual((await keyResponse.json()).clientData.source, { kind: "outbound" });

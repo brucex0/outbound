@@ -1,4 +1,4 @@
-import { GARMIN_IOS_CAPABILITY } from "../garmin/rollout.js";
+import { isGarminImportClient } from "../garmin/rollout.js";
 import type { PrismaClient } from "@prisma/client";
 import { isDirectGarminActivity } from "../aiActivityPrivacy.js";
 import type { CompanionTurnRequest } from "./contracts.js";
@@ -70,5 +70,5 @@ export async function sanitizeAutomaticTodayRequest(prisma: PrismaClient, userId
 
 /** Current import-only clients must not replay pre-boundary aggregate checkpoints. */
 export function legacyAssistantConversationKey(capability: string | undefined): string {
-  return capability === GARMIN_IOS_CAPABILITY ? `legacy-assistant-${GARMIN_IOS_CAPABILITY}` : "legacy-assistant";
+  return isGarminImportClient(capability) ? `legacy-assistant-${capability}` : "legacy-assistant";
 }

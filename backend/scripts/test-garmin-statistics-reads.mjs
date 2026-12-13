@@ -26,7 +26,7 @@ try {
   const app = new Hono();
   app.use("*", async (c, next) => { c.set("auth", { internalUserId: c.req.header("X-Fixture-User") ?? "one" }); await next(); });
   app.route("/statistics", statistics);
-  const capability = { "X-Plainstride-Garmin-Capability": "ios-summary-import-v1" };
+  const capability = { "X-Plainstride-Garmin-Capability": "android-summary-import-v1" };
   for (const userId of ["one", "two"]) {
     await db.trainingGoal.create({ data: { userId, type: "consistency", priority: "normal", daysPerWeekTarget: 3 } });
     for (const [suffix, distanceM, extra] of [
@@ -76,7 +76,7 @@ try {
   process.env.GARMIN_CANARY_USER_IDS = "one";
   assert.equal((await get("one", false)).lifetime.activityCount, 1);
   assert.equal((await get("one", true)).lifetime.activityCount, 3);
-  const unsupported = await app.request("/statistics", { headers: { "X-Plainstride-Garmin-Capability": "android-summary-import-v1" } });
+  const unsupported = await app.request("/statistics", { headers: { "X-Plainstride-Garmin-Capability": "android-summary-import-v0" } });
   assert.equal((await unsupported.json()).lifetime.activityCount, 1);
   console.info("Garmin statistics reads passed: both cache orders, lifetime/week/gear/goals/pace, canonical provenance, strict legacy canary exclusion");
 } finally {
