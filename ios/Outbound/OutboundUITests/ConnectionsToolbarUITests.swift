@@ -43,15 +43,11 @@ final class ConnectionsToolbarUITests: XCTestCase {
         XCTAssertEqual(anchor.value as? String, "Garmin Connect")
         app.buttons["Open pushed page"].tap()
         XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["connections.toolbar"].isHittable)
+        XCTAssertFalse(app.buttons["connections.toolbar"].exists)
         capture("connections-pushed-save-back")
-        app.buttons["connections.toolbar"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Apple Watch")).firstMatch.waitForExistence(timeout: 5))
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Apple Watch")).firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 5))
-        app.buttons["Done"].tap()
-        XCTAssertEqual(app.buttons["connections.toolbar"].value as? String, "Apple Watch")
-        XCTAssertTrue(app.buttons["Save"].exists)
+        app.navigationBars["Details"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(anchor.waitForExistence(timeout: 5))
+        XCTAssertEqual(anchor.value as? String, "Garmin Connect")
     }
 
     @MainActor func testLargeTextAddAndKeyboardHeader() {

@@ -258,7 +258,6 @@ struct CommunityRouteLibraryView: View {
                 }
             }
         }
-        .connectionsToolbar(isEnabled: !embedded)
         .navigationTitle(
             embedded
                 ? (unifiedLibraryMode == nil ? "" : String(localized: "record.setup.route", defaultValue: "Route"))
@@ -965,7 +964,6 @@ private struct PreparedRoutePreview: View {
                 zip(points, points.dropFirst()).reduce(0.0) { $0 + MKMapPoint($1.0.locationCoordinate).distance(to: MKMapPoint($1.1.locationCoordinate)) }
             }.value
         }
-        .connectionsToolbar()
         .navigationTitle(String(localized: "route.import.preview.title", defaultValue: "Preview Route"))
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(isDeleting)

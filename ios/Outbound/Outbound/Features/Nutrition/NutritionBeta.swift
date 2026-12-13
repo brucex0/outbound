@@ -357,7 +357,6 @@ private struct NutritionJournalView: View {
                 }
             }
             .background(OutboundPalette.background)
-            .connectionsToolbar()
             .navigationTitle(NutritionText.value(showsRootGuidance ? "guidance" : "title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(NutritionText.value("done"), action: onClose) } }
@@ -371,7 +370,6 @@ private struct NutritionJournalView: View {
                         guidanceDraft = entry; guidance = nil
                     }.padding(OutboundSpacing.screen) }
                         .background(OutboundPalette.background)
-                        .connectionsToolbar()
                         .navigationTitle(NutritionText.value("guidance"))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button(NutritionText.value("done")) { guidance = nil } } }
@@ -674,7 +672,6 @@ private struct NutritionLogEditor: View {
                     }
                 } footer: { Text(NutritionText.value("association_hint")) }
             }
-            .connectionsToolbar()
             .navigationTitle(NutritionText.value("log_title"))
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)

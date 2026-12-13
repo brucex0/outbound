@@ -109,7 +109,6 @@ struct GarminSettingsView: View {
             .padding()
         }
         .background(Color(.systemGroupedBackground))
-        .connectionsToolbar()
         .navigationTitle(String(localized: "garmin.title", defaultValue: "Garmin Connect"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: authStore.user?.id) {

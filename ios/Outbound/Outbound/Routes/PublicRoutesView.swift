@@ -48,7 +48,6 @@ struct PublicRoutesView: View {
                 }
             }
         }
-        .connectionsToolbar()
         .navigationTitle(String(localized: "route.public.title", defaultValue: "Public routes"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: retry) {
@@ -81,7 +80,6 @@ struct PublicRoutesView: View {
                     }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.enabled)
                 }.padding(OutboundSpacing.screen)
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "route.import.preview.title", defaultValue: "Preview Route"))
             .navigationBarTitleDisplayMode(.inline)
         }

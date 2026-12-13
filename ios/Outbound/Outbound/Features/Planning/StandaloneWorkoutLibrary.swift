@@ -264,7 +264,6 @@ struct StandaloneWorkoutPickerView: View {
                 .padding(.vertical, OutboundSpacing.standard)
             }
             .background(OutboundPalette.background)
-            .connectionsToolbar()
             .navigationTitle(String(localized: "library.workouts", defaultValue: "Workouts"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -348,7 +347,6 @@ private struct StandaloneWorkoutUseView: View {
             }.padding(OutboundSpacing.screen).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(OutboundPalette.background)
-        .connectionsToolbar()
         .navigationTitle(String(localized: "today.change.workout_details", defaultValue: "Workout details"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(busy)

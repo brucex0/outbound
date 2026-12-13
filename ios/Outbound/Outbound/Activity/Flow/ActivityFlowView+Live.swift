@@ -150,7 +150,6 @@ extension ActivityFlowView {
 
     var embeddedActivityAssistantButton: some View {
         HStack(spacing: OutboundSpacing.compact) {
-            ConnectionsButton().outboundMapIconSurface()
             AssistantLauncherButton(
             accentColor: model.dependencies.guideCatalog.selectedTheme.accentColor,
             analyticsDestination: "live_activity",

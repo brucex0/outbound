@@ -248,7 +248,6 @@ struct StretchSessionView<Header: View>: View {
                         ForEach(routines) { stretchProgramOption($0) }
                     }.padding(24)
                 }
-                .connectionsToolbar()
                 .navigationTitle(stretchUI("routines"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button(stretchCatalogText("ui.done")) { showingLibrary = false } } }
@@ -260,7 +259,6 @@ struct StretchSessionView<Header: View>: View {
                     Toggle(stretchText("post_workout_stretch.voice_over", "Speak posture titles"), isOn: $speaksInstructions)
                     Toggle(stretchText("post_workout_stretch.feedback", "Transition sound & haptics"), isOn: $transitionFeedback)
                 }
-                .connectionsToolbar()
                 .navigationTitle(stretchUI("options"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button(stretchCatalogText("ui.done")) { showingOptions = false } } }
@@ -364,7 +362,6 @@ struct StretchSessionView<Header: View>: View {
                 Text(timer.routine.title).font(.headline).lineLimit(2)
             }
             Spacer()
-            ConnectionsButton()
             Button { showingOptions = true } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                 .accessibilityLabel(stretchUI("options"))
         }.padding(.horizontal, 12)

@@ -116,7 +116,6 @@ struct RacePlannerView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "race.planner.title", defaultValue: "Plan this race"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -252,7 +251,6 @@ private struct RaceDurationPicker: View {
                 .pickerStyle(.wheel)
                 .frame(width: 100)
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "race.planner.use_target", defaultValue: "Time goal"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

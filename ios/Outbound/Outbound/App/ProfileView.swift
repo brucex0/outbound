@@ -61,7 +61,6 @@ struct SafetyContactsSettingsView: View {
                 }
             }
         }
-        .connectionsToolbar()
         .navigationTitle("Trusted Contacts")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -318,7 +317,6 @@ struct AddShoeView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .connectionsToolbar()
             .navigationTitle("Add Shoe")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
@@ -465,7 +463,6 @@ struct AssistantView: View {
                     .padding()
                 }
                 .background(Color(.systemGroupedBackground))
-                .connectionsToolbar()
                 .navigationTitle("Assistant")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbarContent }
@@ -1414,7 +1411,6 @@ struct AppleHealthSettingsView: View {
                 .padding()
         }
         .background(Color(.systemGroupedBackground))
-        .connectionsToolbar()
         .navigationTitle("Apple Health")
         .navigationBarTitleDisplayMode(.inline)
     }

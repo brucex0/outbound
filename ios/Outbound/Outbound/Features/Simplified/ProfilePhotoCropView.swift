@@ -92,7 +92,6 @@ struct ProfilePhotoCropView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(OutboundPalette.background)
-            .connectionsToolbar()
             .navigationTitle(String(
                 localized: "profile.photo.crop.title",
                 defaultValue: "Crop Photo"

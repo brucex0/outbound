@@ -71,7 +71,6 @@ struct GroupMembershipSettingsView: View {
                 Text(String(localized: "Membership requests", table: "GroupMembership"))
             }
         }
-        .connectionsToolbar()
         .navigationTitle(String(localized: "Membership and invitations", table: "GroupMembership"))
         .toolbar {
             if current.role == "owner" {

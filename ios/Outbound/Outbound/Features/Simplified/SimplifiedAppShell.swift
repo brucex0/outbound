@@ -271,11 +271,16 @@ struct SimplifiedAppShell: View {
 
             tabRoot {
                 NavigationStack {
-                    if trainingPlanStore.activePlan != nil || !trainingPlanStore.hasAuthoritativeNoPlan {
-                        ActiveTrainingPlanDetailsProjectionView(store: trainingPlanStore, accentColor: theme.accentColor,
-                            onChangePlan: changePlanFromDetails, onEndPlan: endPlanFromDetails, showsDismissButton: false)
-                    } else {
-                        planPicker(showsDismissButton: false)
+                    Group {
+                        if trainingPlanStore.activePlan != nil || !trainingPlanStore.hasAuthoritativeNoPlan {
+                            ActiveTrainingPlanDetailsProjectionView(store: trainingPlanStore, accentColor: theme.accentColor,
+                                onChangePlan: changePlanFromDetails, onEndPlan: endPlanFromDetails, showsDismissButton: false)
+                        } else {
+                            planPicker(showsDismissButton: false)
+                        }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) { ConnectionsButton() }
                     }
                 }
             }
@@ -2015,7 +2020,6 @@ private struct SimplifiedTodayView: View {
                 .padding(OutboundSpacing.screen)
             }
             .background(OutboundPalette.background)
-            .connectionsToolbar()
             .navigationTitle("Details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2549,7 +2553,6 @@ struct ThemeChooserView: View {
                     }
                 }
             }
-            .connectionsToolbar()
             .navigationTitle("Appearance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2753,7 +2756,6 @@ private struct WeatherDetailSheet: View {
                 }
             }
             .padding(OutboundSpacing.screen)
-            .connectionsToolbar()
             .navigationTitle(snapshot?.placeName ?? "Local conditions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3279,7 +3281,6 @@ private struct SimplifiedMeView: View {
                         Text("Choose and connect music from the Music section before starting an activity.")
                     }
                 }
-                .connectionsToolbar()
                 .navigationTitle("Music")
             case .guideSettings:
                 GuideSelectionView()
@@ -3798,7 +3799,6 @@ private struct SimplifiedSettingsView: View {
                 .disabled(authStore.isBusy)
             }
         }
-        .connectionsToolbar()
         .navigationTitle("Settings")
         .task {
             _ = await pushNotifications.refreshAuthorizationStatus()
@@ -4134,7 +4134,6 @@ private struct SimplifiedProfileEditorView: View {
                 }
             }
         }
-        .connectionsToolbar()
         .navigationTitle("Profile")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showsQRCode) {
@@ -4530,7 +4529,6 @@ private struct ProfilePhotoPreviewView: View {
             }
             .padding(OutboundSpacing.screen)
             .background(OutboundPalette.background)
-            .connectionsToolbar()
             .navigationTitle(String(localized: "profile.photo.title", defaultValue: "Profile Photo"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

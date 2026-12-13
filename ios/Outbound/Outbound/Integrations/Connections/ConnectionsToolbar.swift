@@ -1,29 +1,5 @@
 import SwiftUI
 
-private struct ConnectionsToolbarEnabledKey: EnvironmentKey {
-    static let defaultValue = false
-}
-extension EnvironmentValues {
-    var connectionsToolbarEnabled: Bool {
-        get { self[ConnectionsToolbarEnabledKey.self] }
-        set { self[ConnectionsToolbarEnabledKey.self] = newValue }
-    }
-}
-extension View {
-    func connectionsToolbar(isEnabled: Bool = true) -> some View { modifier(ConnectionsToolbarModifier(isEnabled: isEnabled)) }
-}
-private struct ConnectionsToolbarModifier: ViewModifier {
-    let isEnabled: Bool
-    @Environment(\.connectionsToolbarEnabled) private var enabled
-    func body(content: Content) -> some View {
-        content.toolbar {
-            if enabled && isEnabled {
-                ToolbarItem(placement: .topBarTrailing) { ConnectionsButton() }
-            }
-        }
-    }
-}
-
 struct ConnectionsButton: View {
     @ObservedObject private var connections = ConnectionsStore.shared
     @ObservedObject private var garmin = GarminConnectionStore.shared
@@ -76,7 +52,6 @@ struct ConnectionsButton: View {
                         }
                     }
             }
-            .environment(\.connectionsToolbarEnabled, false)
         }
     }
     private var glyph: some View {

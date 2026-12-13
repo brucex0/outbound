@@ -115,7 +115,6 @@ struct OutboundApp: App {
                 .tint(guideCatalogStore.selectedTheme.accentColor)
                 .environment(\.outboundTheme, guideCatalogStore.selectedTheme)
                 .environment(\.analyticsManager, analyticsManager)
-                .environment(\.connectionsToolbarEnabled, authStore.user != nil)
                 .environmentObject(authStore)
                 .environmentObject(activityStore)
                 .environmentObject(appearancePreferences)
@@ -345,7 +344,6 @@ struct OutboundApp: App {
 
     private var mainRoot: some View {
         mainContent
-            .environment(\.connectionsToolbarEnabled, true)
             .environmentObject(authStore)
             .environmentObject(guideStore)
             .environmentObject(guideCatalogStore)
@@ -863,7 +861,6 @@ private struct InvitationReviewView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(OutboundSpacing.screen)
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "qr.invitation.review.title", table: "GroupActivity"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

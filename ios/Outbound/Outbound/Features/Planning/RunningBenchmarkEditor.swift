@@ -132,7 +132,6 @@ struct RunningBenchmarkEditor: View {
                 Section { Button(benchmarkText("remove"), role: .destructive) { removes = true }.frame(minHeight: 44) }
             }
         }
-        .connectionsToolbar()
         .navigationTitle(benchmarkText("title"))
         .disabled(saving)
         .interactiveDismissDisabled(saving)

@@ -107,7 +107,6 @@ extension ActivityFlowView {
                 }
             }
             .padding(20)
-            .connectionsToolbar()
             .navigationTitle(String(localized: "record.photo.preview", defaultValue: "Activity photo"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

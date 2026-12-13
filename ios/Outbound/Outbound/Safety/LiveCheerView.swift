@@ -215,7 +215,6 @@ struct LiveCheerView: View {
 
                 }
                 .padding()
-                .connectionsToolbar()
                 .navigationTitle(
                     String(
                         format: String(localized: "cheer.navigation.title", defaultValue: "Cheer %@ on"),

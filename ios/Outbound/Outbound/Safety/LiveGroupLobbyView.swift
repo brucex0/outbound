@@ -127,7 +127,6 @@ struct LiveGroupLobbyView: View {
                     LiveGroupInviteContent(store: store, intent: intent)
                         .padding(OutboundSpacing.screen)
                 }
-                .connectionsToolbar()
                 .navigationTitle(String(localized: "common.invite", defaultValue: "Invite"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -461,7 +460,6 @@ private struct LiveGroupInvitationReviewView: View {
                 }
                 .padding(OutboundSpacing.screen)
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "run_together.join_title", defaultValue: "Join a run"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

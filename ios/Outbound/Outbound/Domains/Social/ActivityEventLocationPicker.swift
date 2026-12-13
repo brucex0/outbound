@@ -234,7 +234,6 @@ struct ActivityEventMapPicker: View {
             .safeAreaInset(edge: .bottom) {
                 selectionCard
             }
-            .connectionsToolbar()
             .navigationTitle(
                 String(localized: "social.event.location.map.title", defaultValue: "Choose meetup point")
             )

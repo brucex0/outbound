@@ -186,7 +186,6 @@ struct FeedbackForm: View {
                     .disabled(trimmedMessage.isEmpty || isSubmitting)
                 }
             }
-            .connectionsToolbar()
             .navigationTitle("Send feedback")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -392,7 +391,6 @@ private struct ScreenshotAnnotator: View {
                     .gesture(drawGesture(in: imageRect))
                 }
             }
-            .connectionsToolbar()
             .navigationTitle("Mark up screenshot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

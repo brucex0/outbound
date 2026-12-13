@@ -53,7 +53,6 @@ struct SocialConnectionQRScannerView: View {
                     )
                 }
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "Scan QR Code", table: "ConnectionQRCode"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarColorScheme(.dark, for: .navigationBar)

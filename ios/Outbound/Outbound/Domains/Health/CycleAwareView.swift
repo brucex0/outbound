@@ -32,7 +32,6 @@ struct CycleAwareView: View {
                 }
             }
         }
-        .connectionsToolbar()
         .navigationTitle(String(localized: "cycle.title", defaultValue: "Cycle-aware guidance"))
         .navigationBarTitleDisplayMode(.inline)
     }

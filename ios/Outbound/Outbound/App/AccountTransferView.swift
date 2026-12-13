@@ -59,7 +59,6 @@ struct AccountTransferView: View {
                 Text(String(localized: "account_transfer.security_note", table: "AccountTransfer"))
             }
         }
-        .connectionsToolbar()
         .navigationTitle(String(localized: "account_transfer.title", table: "AccountTransfer"))
         .overlay(alignment: .bottom) {
             if copied {

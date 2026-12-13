@@ -41,7 +41,6 @@ struct HealthWorkoutImportView: View {
                     }
                 }
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "health.import.title", defaultValue: "Import Workouts"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

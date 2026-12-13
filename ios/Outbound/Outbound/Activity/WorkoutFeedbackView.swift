@@ -26,7 +26,6 @@ struct WorkoutFeedbackView: View {
                 }
                 .padding(.vertical)
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "workout.feedback.title", defaultValue: "Feedback"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -72,7 +72,6 @@ struct StretchRoutineEditor: View {
                     Button(stretchCatalogText("ui.reset"), role: .destructive) { if onSave(nil) { dismiss() } else { failure = stretchCatalogText("ui.failed") } }
                 }
             }
-            .connectionsToolbar()
             .navigationTitle(stretchCatalogText("ui.editor"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(stretchCatalogText("ui.cancel")) { dismiss() } }
@@ -128,7 +127,6 @@ struct StretchRoutineEditor: View {
                 }
                 }.padding(20)
             }
-            .connectionsToolbar()
             .navigationTitle(stretchCatalogText(replacing == nil ? "ui.add" : "ui.replace"))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(stretchCatalogText("ui.cancel")) { picking = false } } }
         }

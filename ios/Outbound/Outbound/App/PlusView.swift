@@ -70,7 +70,6 @@ struct PlusView: View {
                     : "rewards.plus_options_detail"))
             }
         }
-        .connectionsToolbar()
         .navigationTitle(text("rewards.plus"))
         .task { await refresh() }
         .overlay(alignment: .bottom) {

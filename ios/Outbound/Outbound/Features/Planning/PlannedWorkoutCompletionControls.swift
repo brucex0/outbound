@@ -338,7 +338,6 @@ struct SelectedWorkoutCompletionControls: View {
                 let requestID = pickerID
                 await refreshPicker(requestID: requestID, showFailure: false)
             }
-            .connectionsToolbar()
             .navigationTitle(manualCompletionText("link"))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel")) { choosing = false } } }
         }

@@ -66,7 +66,6 @@ struct UnifiedRouteSelectionHost: View {
                 }
                 }
             }
-            .connectionsToolbar()
             .navigationTitle(String(localized: "record.setup.route", defaultValue: "Route"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(mapFirstEnabled ? .hidden : .automatic, for: .navigationBar)
