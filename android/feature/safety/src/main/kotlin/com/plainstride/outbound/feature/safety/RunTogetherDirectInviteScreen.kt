@@ -50,7 +50,7 @@ fun RunTogetherDirectInviteScreen(
     onOpenParticipants: (String) -> Unit = {},
     coachContent: (@Composable (SocialEvent) -> Unit)? = null,
 ) {
-    var sharesLocation by rememberSaveable { mutableStateOf(true) }
+    var sharesLocation by rememberSaveable { mutableStateOf(false) }
     val theme = LocalPlainstrideThemeColors.current
     val eventId = room?.id ?: run?.activityEventId
     val open = phase != DirectInvitePhase.Closed && (room?.isRoomOpen

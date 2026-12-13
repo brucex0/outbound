@@ -632,13 +632,6 @@ private fun SignedInApp(
             groupRecordingPreferences.edit().putString("selected_event", event.id).putBoolean(joinChoiceKey, true).apply()
             integrationViewModel.trackGroupRecordingSelection(true, "today_rsvp_default")
         }
-        val shareDefaultKey = "share_default_applied_${event.id}"
-        if (event.kind != "adhoc" && selectedRecordingEventId == event.id && !groupRecordingPreferences.getBoolean(shareDefaultKey, false)
-            && !recordingSafetyViewModel.coordinator.hasDifferentActiveGroup(event.id) && !groupRunJoining) {
-            // Apply once, before the request: a refresh or later Stop sharing must never re-enable it.
-            groupRecordingPreferences.edit().putBoolean(shareDefaultKey, true).apply()
-            if (!recordingSafetyViewModel.coordinator.isSharingEvent(event.id)) toggleActivityLiveMap(event.id)
-        }
     }
     val stopActivityLiveMap: () -> Unit = {
         recordingSafetyViewModel.coordinator.group.value?.let { run ->

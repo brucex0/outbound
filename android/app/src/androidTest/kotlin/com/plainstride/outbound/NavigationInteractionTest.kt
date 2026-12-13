@@ -1343,7 +1343,7 @@ class NavigationInteractionTest {
     }
 
     @Test fun liveAndGroupRunDetailsResolveWithoutSafetySettingsAnchor() {
-        responses["/v1/live/group-runs/fixture-live-group"] = PlainstrideJson.encodeToString(GroupRun("fixture-live-group", "ended", activityEventId="fixture-event",activityEventKind="scheduled",capabilities=com.plainstride.outbound.feature.social.EventCapabilities(), title="Fixture Live Group", creatorUserId="fixture-self", currentUserId="fixture-self", startedAt="2026-10-30T08:00:00Z", expiresAt="2026-10-31T08:00:00Z"))
+        responses["/v1/live/group-runs/fixture-live-group"] = PlainstrideJson.encodeToString(GroupRun("fixture-live-group", "ended",locationAuthorizationVersion=1, activityEventId="fixture-event",activityEventKind="scheduled",capabilities=com.plainstride.outbound.feature.social.EventCapabilities(), title="Fixture Live Group", creatorUserId="fixture-self", currentUserId="fixture-self", startedAt="2026-10-30T08:00:00Z", expiresAt="2026-10-31T08:00:00Z"))
         launch("plainstride://notification/group_run?id=fixture-live-group")
         shown("Fixture Live Group")
         ui.onNodeWithText("Trusted contacts").assertDoesNotExist()
@@ -1551,7 +1551,7 @@ class NavigationInteractionTest {
             }
         }
         responses["$base/close"] = "{}"
-        val run = GroupRun("fixture-direct-map", "active", title = event.name, creatorUserId = "fixture-self",
+        val run = GroupRun("fixture-direct-map", "active",locationAuthorizationVersion=1, title = event.name, creatorUserId = "fixture-self",
             currentUserId = "fixture-self", startedAt = event.startsAt, expiresAt = requireNotNull(event.endsAt),
             activityEventId = event.id, activityEventKind = "adhoc", capabilities = capabilities,
             participants = listOf(GroupRunParticipant("fixture-direct-person", "fixture-self", "Fixture Self", "active")))
@@ -1575,7 +1575,7 @@ class NavigationInteractionTest {
         val capabilities=EventCapabilities(canInvite=true,canClose=true,mapJoin=true,directInvite=true)
         val event=SocialEvent(id=eventId,name="Recovery group run",kind="adhoc",status="active",startsAt=now.toString(),endsAt=now.plusSeconds(7200).toString(),joined=true,attendeeCount=7,startedCount=7,capabilities=capabilities,
             participants=names.mapIndexed { index,name -> SocialEventParticipant(SocialPerson(ids[index],name),startedAt=now.toString(),isRecording=true) })
-        val run=GroupRun("fixture-direct-map","active",title=event.name,creatorUserId="fixture-self",currentUserId="fixture-self",startedAt=event.startsAt,expiresAt=requireNotNull(event.endsAt),activityEventId=eventId,activityEventKind="adhoc",capabilities=capabilities,
+        val run=GroupRun("fixture-direct-map","active",locationAuthorizationVersion=1,title=event.name,creatorUserId="fixture-self",currentUserId="fixture-self",startedAt=event.startsAt,expiresAt=requireNotNull(event.endsAt),activityEventId=eventId,activityEventKind="adhoc",capabilities=capabilities,
             participants=names.mapIndexed { index,name -> GroupRunParticipant("live-$index",ids[index],name,"active",now.toString(),GroupRunPoint(47.67+index*.001,-122.12,accuracyM=8.0)) })
         responses["/v1/social/activity-events/$eventId"]=PlainstrideJson.encodeToString(event)
         responses["/v1/live/group-runs/activity-events/$eventId"]=PlainstrideJson.encodeToString(run)
@@ -1859,13 +1859,90 @@ class NavigationInteractionTest {
         ui.waitForIdle()
     }
 
+    @Test fun groupLocationLeaseClearsPinsWhenRefreshFails() = runBlocking {
+        val eventId = "fixture-expiring-location"
+        val now = Instant.now()
+        val capabilities = EventCapabilities(mapJoin = true)
+        val event = SocialEvent(id = eventId, name = "Privacy run", startsAt = now.toString(),
+            endsAt = now.plusSeconds(7200).toString(), joined = true, capabilities = capabilities)
+        val run = GroupRun("fixture-expiring-map", "active",locationAuthorizationVersion=1, creatorUserId = "fixture-self", currentUserId = "fixture-self",
+            startedAt = now.toString(), expiresAt = now.plusSeconds(7200).toString(), activityEventId = eventId,
+            activityEventKind = "scheduled", capabilities = capabilities,
+            participants = listOf("fixture-self", "fixture-peer").map { id ->
+                GroupRunParticipant(id, id, id, "active", now.toString(), GroupRunPoint(47.6, -122.3), GroupRunProgress(60, 100.0), now.toString())
+            })
+        responses["/v1/social/activity-events/$eventId"] = PlainstrideJson.encodeToString(event)
+        responses["/v1/live/group-runs/activity-events/$eventId"] = PlainstrideJson.encodeToString(run)
+        val transport = "/v1/live/group-runs/${run.id}"
+        responses[transport] = PlainstrideJson.encodeToString(run)
+        statuses[transport] = 503
+        val coordinator = dependencies.liveShare()
+        coordinator.activateAccount(null)
+        coordinator.activateAccount("fixture-self")
+        coordinator.joinActivityGroupRun(eventId).getOrThrow()
+        Assert.assertTrue(coordinator.group.value!!.participants.any { it.lastLocation != null })
+        withTimeout(35_000) { while (coordinator.group.value!!.participants.any { it.lastLocation != null }) delay(100) }
+        Assert.assertEquals(2, coordinator.group.value!!.participants.size)
+        Assert.assertTrue(coordinator.isSharingEvent(eventId))
+        Assert.assertTrue(coordinator.group.value!!.participants.all { it.lastLocationAt == null && it.lastActivitySnapshot == null })
+        Assert.assertTrue(requests.contains(transport))
+        coordinator.activateAccount(null)
+    }
+
+    @Test fun groupLocationConsentFencesWorkoutAndClearsServerScrubsAndLeave() = runBlocking {
+        val eventId = "fixture-location-event"
+        val now = Instant.now()
+        val capabilities = EventCapabilities(mapJoin = true)
+        val event = SocialEvent(id = eventId, name = "Privacy run", startsAt = now.toString(),
+            endsAt = now.plusSeconds(7200).toString(), joined = true, capabilities = capabilities)
+        val run = GroupRun("fixture-location-map", "active",locationAuthorizationVersion=1, creatorUserId = "fixture-self", currentUserId = "fixture-self",
+            startedAt = now.toString(), expiresAt = now.plusSeconds(7200).toString(), activityEventId = eventId,
+            activityEventKind = "scheduled", capabilities = capabilities,
+            participants = listOf("fixture-self", "fixture-peer").map { id ->
+                GroupRunParticipant(id, id, id, "active", now.toString(), GroupRunPoint(47.6, -122.3), GroupRunProgress(60, 100.0), now.toString())
+            })
+        val join = "/v1/live/group-runs/activity-events/$eventId"
+        val transport = "/v1/live/group-runs/${run.id}"
+        val location = "$transport/participants/me/location"
+        responses["/v1/social/activity-events/$eventId"] = PlainstrideJson.encodeToString(event)
+        responses[join] = PlainstrideJson.encodeToString(run)
+        responses[transport] = PlainstrideJson.encodeToString(run)
+        responses[location] = PlainstrideJson.encodeToString(run)
+        responses["$transport/participants/me/leave"] = PlainstrideJson.encodeToString(run.copy(participants = run.participants.map {
+            if (it.userId == "fixture-self") it.copy(status = "left", lastLocation = null, lastLocationAt = null, lastActivitySnapshot = null) else it
+        }))
+        val coordinator = dependencies.liveShare()
+        coordinator.activateAccount(null)
+        coordinator.activateAccount("fixture-self")
+        coordinator.joinActivityGroupRun(eventId).getOrThrow()
+        Assert.assertEquals("{\"explicitLocationConsent\":true}", requestBodies[join])
+        val point = LiveLocation(recordedAt = Instant.now().toString(), latitude = 47.6, longitude = -122.3, elapsedSeconds = 60, distanceM = 100.0)
+        coordinator.updateRecording(point, null, activityEventId = "unrelated-workout")
+        delay(150)
+        Assert.assertFalse(requests.contains(location))
+        coordinator.updateRecording(point, null, activityEventId = eventId)
+        withTimeout(5_000) { while (!requests.contains(location)) delay(25) }
+        val scrubbed = run.copy(participants = run.participants.map { it.copy(lastLocation = null, lastLocationAt = null, lastActivitySnapshot = null) })
+        responses[transport] = PlainstrideJson.encodeToString(scrubbed)
+        coordinator.groupRun(run.id).getOrThrow()
+        Assert.assertTrue(coordinator.group.value!!.participants.all { it.lastLocation == null })
+        coordinator.leaveGroupRun(run.id, false).getOrThrow()
+        Assert.assertTrue(coordinator.group.value!!.participants.all { it.lastLocation == null && it.lastActivitySnapshot == null })
+        // A stale pre-leave snapshot must not revive local consent or another runner's pin.
+        responses[transport] = PlainstrideJson.encodeToString(run)
+        coordinator.groupRun(run.id).getOrThrow()
+        Assert.assertFalse(coordinator.isSharingEvent(eventId))
+        Assert.assertTrue(coordinator.group.value!!.participants.all { it.lastLocation == null })
+        coordinator.activateAccount(null)
+    }
+
     @Test fun todayRunTogetherPreparesOnceReopensAndClosesWithoutRecreating() {
         val base = directRunFixture()
         launch()
         openDirectRunFromToday()
         shown("Start now")
         Assert.assertFalse(requests.contains("/v1/social/activity-events/adhoc"))
-        ui.onNode(hasText("Share location") and isToggleable()).assertIsOn()
+        ui.onNode(hasText("Share location") and isToggleable()).assertIsOff()
         publicScreenshot("run-together-start-choices")
         click("Start now")
         shown("Invite")
@@ -1906,7 +1983,7 @@ class NavigationInteractionTest {
         launch()
         openDirectRunFromToday()
         shown("Start now")
-        ui.onNode(hasText("Share location") and isToggleable()).assertIsOn().performClick()
+        ui.onNode(hasText("Share location") and isToggleable()).assertIsOff()
         click("Start now")
         shown("Invite")
         Assert.assertEquals(1, requestCounts["/v1/social/activity-events/adhoc"])
@@ -1961,7 +2038,7 @@ class NavigationInteractionTest {
         context.getSharedPreferences("group_recording_fixture-self", 0).edit()
             .putString("selected_event", eventId).putBoolean("share_default_applied_$eventId", true).commit()
 
-        val run = GroupRun("fixture-scheduled-map", "active", title = event.name, creatorUserId = "fixture-self",
+        val run = GroupRun("fixture-scheduled-map", "active",locationAuthorizationVersion=1, title = event.name, creatorUserId = "fixture-self",
             currentUserId = "fixture-self", startedAt = event.startsAt, expiresAt = requireNotNull(event.endsAt),
             activityEventId = eventId, activityEventKind = "scheduled", capabilities = capabilities,
             participants = listOf(GroupRunParticipant("fixture-scheduled-person", "fixture-self", "Fixture Self", "active")))
@@ -2087,7 +2164,7 @@ class NavigationInteractionTest {
     }
 
     @Test fun groupRunLeaveUsesTheViewedIdAndReturnsToCaller() {
-        val group=GroupRun("fixture-leave-group","active",activityEventId="fixture-event",activityEventKind="scheduled",capabilities=com.plainstride.outbound.feature.social.EventCapabilities(),title="Leave Fixture Group",creatorUserId="fixture-self",currentUserId="fixture-self",startedAt="2026-10-30T08:00:00Z",expiresAt="2026-10-31T08:00:00Z",participants=listOf(GroupRunParticipant("fixture-participant","fixture-self","Fixture Self","active")))
+        val group=GroupRun("fixture-leave-group","active",locationAuthorizationVersion=1,activityEventId="fixture-event",activityEventKind="scheduled",capabilities=com.plainstride.outbound.feature.social.EventCapabilities(),title="Leave Fixture Group",creatorUserId="fixture-self",currentUserId="fixture-self",startedAt="2026-10-30T08:00:00Z",expiresAt="2026-10-31T08:00:00Z",participants=listOf(GroupRunParticipant("fixture-participant","fixture-self","Fixture Self","active")))
         val path="/v1/live/group-runs/fixture-leave-group"
         responses[path]=PlainstrideJson.encodeToString(group)
         responses["$path/participants/me/leave"]=PlainstrideJson.encodeToString(group.copy(status="ended"))

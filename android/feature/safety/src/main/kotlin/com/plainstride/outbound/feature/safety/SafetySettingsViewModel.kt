@@ -33,6 +33,13 @@ import java.time.Instant
  val eventRoom=liveShare.eventRoom
  val eventInvitation=liveShare.eventInvitation
  val groupRun=liveShare.group
+ init {
+  viewModelScope.launch {
+   liveShare.groupLocationsExpired.collect { id ->
+    mutableGroupDetail.value?.takeIf { it.id==id }?.let { mutableGroupDetail.value=it.withoutGroupLocations() }
+   }
+  }
+ }
  val groupJoining=liveShare.groupJoining
  val selectedRecipientIds=liveShare.selectedRecipientIds
  private val mutableFollower=MutableStateFlow<InvitedLiveShare?>(null);val follower=mutableFollower.asStateFlow()
@@ -122,7 +129,7 @@ import java.time.Instant
   )))
   prepareDirectInvite(title,preferredEventId,allowCreate=false)
  }
- private var directInviteSharesLocation=true
+ private var directInviteSharesLocation=false
  private var directInviteCreationAuthorized=false
  fun startDirectInvite(title:String,sharesLocation:Boolean) {
   directInviteCreationAuthorized=true

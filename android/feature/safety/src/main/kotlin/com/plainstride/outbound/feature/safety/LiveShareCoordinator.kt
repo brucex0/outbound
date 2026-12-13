@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,13 +42,25 @@ class LiveShareCoordinator @Inject constructor(
     private val followerSnapshots = java.util.concurrent.ConcurrentHashMap<String, InvitedLiveShare>()
     private val applicationContext = context.applicationContext
     private val groupSnapshots = java.util.concurrent.ConcurrentHashMap<String, GroupRun>()
+    private val groupLocationExpiryJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private val mutableGroupLocationsExpired = MutableSharedFlow<String>(extraBufferCapacity = 32)
+    internal val groupLocationsExpired = mutableGroupLocationsExpired.asSharedFlow()
     fun cachedGroupRun(id: String) = mutableGroup.value?.takeIf { it.id == id } ?: groupSnapshots[id]
-    suspend fun groupRunDetail(id: String) = authenticated { auth -> apiCall { api.groupRun(auth, id) } }.onSuccess {
-        if (groupSnapshots.size >= 32) groupSnapshots.clear()
-        groupSnapshots[id] = it
-        // Viewing another session must not replace the user's active participation.
-        if (mutableGroup.value?.id == id) saveGroup(it)
-    }.onFailure { if ((it as? SafetyRequestException)?.status in setOf(403, 404)) groupSnapshots.remove(id) }
+    suspend fun groupRunDetail(id: String): Result<GroupRun> = groupSnapshotLock.withLock {
+        val revision = groupConsentRevision.get()
+        authenticated { auth -> apiCall { api.groupRun(auth, id) } }.mapCatching {
+            check(groupConsentRevision.get() == revision) { "group_detail_superseded" }
+            it.withAuthorizedGroupLocations()
+        }.onSuccess {
+            if (groupSnapshots.size >= 32) groupSnapshots.clear()
+            groupSnapshots[id] = it
+            renewGroupLocationLease(id)
+            // Viewing another session must not replace active participation.
+            if (mutableGroup.value?.id == id) saveGroup(it)
+        }.onFailure {
+            if ((it as? SafetyRequestException)?.status in setOf(403, 404, 410)) revokeGroupAccess(id)
+        }
+    }
     fun cachedInvitedShare(id: String) = followerSnapshots[id]
     private val preferences = context.getSharedPreferences("live_share_state", Context.MODE_PRIVATE)
     private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -82,14 +95,13 @@ class LiveShareCoordinator @Inject constructor(
     val cheerSignals = mutableCheerSignals
     private var lastGroupSentAt = 0L
     private var lastGroupPoint: LiveLocation? = null
-    private var groupRealtime: AblySessionTransport? = null
-    private var groupRealtimeId: String? = null
     private var groupRosterTask: Job? = null
     private var groupRosterSessionId:String?=null
     private var roomHydrationEventId:String?=null
     private var roomMetadataTask:Job?=null
     private var roomMetadataEventId:String?=null
     private val groupRosterLock = Mutex()
+    private val groupSnapshotLock = Mutex()
     private var lastGroupCheckpointAt = 0L
     private var groupCheckpointJob: Job? = null
     private var groupCheckpointFailure = false
@@ -119,7 +131,15 @@ class LiveShareCoordinator @Inject constructor(
         preferences.edit().putString(OWNER, accountId).putBoolean(EXPLICIT_RECIPIENTS, explicit).apply()
         savedArmed?.let { raw -> decodeSaved<CreateLiveShareRequest>(raw)?.let(::saveArmed) }
         mutableSelectedRecipients.value = armed?.recipientUserIds.orEmpty()
-        savedGroup?.let { raw -> decodeSaved<GroupRun>(raw)?.let { saveGroup(it, allowConsent = true) } }
+        // Persisted membership is only a lookup hint, never consent or map content.
+        savedGroup?.let { raw -> decodeSaved<GroupRun>(raw)?.id?.let { id ->
+            val revision = groupConsentRevision.get()
+            realtimeScope.launch {
+                authenticated { auth -> apiCall { api.groupRun(auth, id) } }.onSuccess {
+                    if (groupConsentRevision.get() == revision) { saveGroup(it, allowConsent = true);renewGroupLocationLease(it.id) }
+                }.onFailure { Log.w(REALTIME_TAG, "group_restore failed type=${it.javaClass.simpleName} status=${(it as? SafetyRequestException)?.status}") }
+            }
+        } }
         savedRoomId?.let { preferences.edit().putString(ROOM, it).apply() }
         roomRestoreJob = realtimeScope.launch { restoreOpenRoom(savedRoomId) }
         savedActive?.let { raw -> decodeSaved<LiveShare>(raw)?.takeIf { it.status == "active" }?.let(::saveActive) }
@@ -242,7 +262,7 @@ class LiveShareCoordinator @Inject constructor(
   lastPoint=null; lastShareCheckpointAt=0; lastSentAt=0; lastSentRecordedAt=null
   preferences.edit().remove(ACTIVE).remove(ARMED).apply()
  }
- fun clear(){recordingSessionId=null;mutableSelectedRecipients.value=emptyList();groupSnapshots.clear();followerSnapshots.clear();shareRealtime?.close();shareRealtime=null;shareRealtimeId=null;followerRealtime?.close();followerRealtime=null;armed=null;mutableArmed.value=null;mutableActive.value=null;lastPoint=null;lastShareCheckpointAt=0;lastSentAt=0;lastSentRecordedAt=null;preferences.edit().clear().putString(OWNER,activeAccountId).apply()}
+ fun clear(){recordingSessionId=null;mutableSelectedRecipients.value=emptyList();groupSnapshots.clear();groupLocationExpiryJobs.values.forEach { it.cancel() };groupLocationExpiryJobs.clear();followerSnapshots.clear();shareRealtime?.close();shareRealtime=null;shareRealtimeId=null;followerRealtime?.close();followerRealtime=null;armed=null;mutableArmed.value=null;mutableActive.value=null;lastPoint=null;lastShareCheckpointAt=0;lastSentAt=0;lastSentRecordedAt=null;preferences.edit().clear().putString(OWNER,activeAccountId).apply()}
  suspend fun registerToken(token:String,bundle:String,locale:String)=authenticated{apiCall{api.register(it,PushDeviceRequest(token,appBundle=bundle,locale=locale))}}.map{Unit}
  suspend fun unregisterToken(token:String)=authenticated{apiCall{api.unregister(it,token)}}.map{Unit}
  suspend fun inbox()=authenticated{apiCall{api.inbox(it)}}
@@ -311,7 +331,7 @@ class LiveShareCoordinator @Inject constructor(
   analytics.record(AnalyticsEvent("group_run_room_operation",mapOf(AnalyticsProperty.SelectionType to "restore",AnalyticsProperty.Result to "success")))
   Result.success(Unit)
  }
- suspend fun prepareDirectInvite(title:String,preferredEventId:String?=null,enableLocationSharing:Boolean=true,allowCreate:Boolean=true):Result<com.plainstride.outbound.feature.social.SocialEvent> {
+ suspend fun prepareDirectInvite(title:String,preferredEventId:String?=null,enableLocationSharing:Boolean=false,allowCreate:Boolean=true):Result<com.plainstride.outbound.feature.social.SocialEvent> {
   if (!allowCreate) restoreOpenRoom(preferredEventId).getOrElse { return Result.failure(it) }
   val room=mutableEventRoom.value?.takeIf { it.isRoomOpen }
   val run=mutableGroup.value?.takeIf { it.eventClosedAt==null && it.capabilities.mapJoin && it.status=="active" }
@@ -341,7 +361,7 @@ class LiveShareCoordinator @Inject constructor(
   }
   return Result.success(event)
  }
- suspend fun createAdhocEvent(title:String,activityType:String="running",enableLocationSharing:Boolean=true):Result<com.plainstride.outbound.feature.social.SocialEvent> = eventActionLock.withLock {
+ suspend fun createAdhocEvent(title:String,activityType:String="running",enableLocationSharing:Boolean=false):Result<com.plainstride.outbound.feature.social.SocialEvent> = eventActionLock.withLock {
   if(mutableGroup.value?.let(::isGroupSharingActive)==true) return@withLock Result.failure(IllegalStateException("another_group_active"))
   val account=activeAccountId
   val revision=groupConsentRevision.get()
@@ -455,9 +475,9 @@ class LiveShareCoordinator @Inject constructor(
   run?.takeIf{it.activityEventId==eventId}?.let{leaveGroupRun(it.id,false)}
   return events.leave(eventId)
  }
- suspend fun groupRun(id:String):Result<GroupRun> {
+ suspend fun groupRun(id:String):Result<GroupRun> = groupSnapshotLock.withLock {
   val revision=groupConsentRevision.get()
-  return authenticated{apiCall{api.groupRun(it,id)}}.onSuccess{if(groupConsentRevision.get()==revision)saveGroup(it)}
+  authenticated{apiCall{api.groupRun(it,id)}}.onSuccess{if(groupConsentRevision.get()==revision){saveGroup(it);renewGroupLocationLease(id)}}
  }
  suspend fun refreshGroup(id:String)=groupRun(id)
  suspend fun joinActivityGroupRun(activityEventId:String):Result<GroupRun>{
@@ -469,7 +489,7 @@ class LiveShareCoordinator @Inject constructor(
   try {
    val event=events.forMapOptIn(activityEventId).getOrElse { return Result.failure(it) }
    val result=authenticated { auth ->
-    val response = apiCall { api.joinActivityGroupRun(auth, activityEventId) }
+    val response = apiCall { api.joinActivityGroupRun(auth, activityEventId, GroupMapConsent(explicitLocationConsent=true)) }
     currentCoroutineContext().ensureActive()
     if (response is ApiResult.Failure) Log.w(REALTIME_TAG, "event_live_map_join status=${response.error.httpStatus} category=${response.error.code}")
     response
@@ -479,7 +499,9 @@ class LiveShareCoordinator @Inject constructor(
     authenticated{auth->apiCall{api.leaveGroupRun(auth,run.id)}}.onFailure{Log.w(REALTIME_TAG,"cancelled_event_join_leave failed type=${it.javaClass.simpleName}")}
     return Result.failure(IllegalStateException("join_superseded"))
    }
+   lastGroupCheckpointAt=0L;lastGroupPoint=null;lastGroupSentAt=0L
    saveGroup(run,allowConsent=true)
+   renewGroupLocationLease(run.id)
    mutableEventRoom.value=event
    rememberEventSelection(event)
    val count = when(run.participants.size) { 0 -> "0"; 1 -> "1"; in 2..3 -> "2_3"; in 4..7 -> "4_7"; else -> "8_plus" }
@@ -487,7 +509,7 @@ class LiveShareCoordinator @Inject constructor(
    return result
   } finally { mutableGroupJoining.value=false }
  }
- private fun isGroupSharingActive(run:GroupRun):Boolean=run.status=="active"&&run.eventClosedAt==null&&run.capabilities.mapJoin
+ private fun isGroupSharingActive(run:GroupRun):Boolean=run.locationAuthorizationVersion==1&&run.status=="active"&&run.eventClosedAt==null&&run.capabilities.mapJoin
   && (mutableEventRoom.value?.takeIf{it.id==run.activityEventId}?.isRoomOpen != false)
   && run.participants.any{it.userId==run.currentUserId&&it.status in setOf("active","stale")}
  fun isSharingEvent(activityEventId:String):Boolean=mutableGroup.value?.let{it.activityEventId==activityEventId&&isGroupSharingActive(it)}==true
@@ -528,10 +550,14 @@ class LiveShareCoordinator @Inject constructor(
   return authenticated { apiCall { api.markVoiceCheerPlayed(it,share.id,cheer.id) } }
  }
  suspend fun acknowledgeVoiceCheer(shareId:String,cheerId:String,expectedAccountId:String?=activeAccountId)=authenticated(expectedAccountId) { apiCall { api.acknowledgeVoiceCheer(it,shareId,cheerId) } }
- suspend fun updateGroupRun(id:String,point:GroupLocationUpdate):Result<GroupRun> {
+ suspend fun updateGroupRun(id:String,point:GroupLocationUpdate):Result<GroupRun> = groupSnapshotLock.withLock {
+  val current=mutableGroup.value?.takeIf { it.id==id && isGroupSharingActive(it) }
+   ?:return@withLock Result.failure(IllegalStateException("group_consent_revoked"))
+  if(point.sharingStartedAt!=null && current.participants.firstOrNull { it.userId==current.currentUserId }?.joinedAt!=point.sharingStartedAt)
+   return@withLock Result.failure(IllegalStateException("group_consent_superseded"))
   val revision=groupConsentRevision.get()
-  return authenticated{apiCall{api.updateGroupLocation(it,id,point)}}.onSuccess{response->
-  if(groupConsentRevision.get()==revision && mutableGroup.value?.let{run->run.id==id&&run.participants.any{it.userId==run.currentUserId&&it.status in setOf("active","stale") && (point.sharingStartedAt==null || it.joinedAt==point.sharingStartedAt)}}==true)saveGroup(response)
+  authenticated{apiCall{api.updateGroupLocation(it,id,point)}}.onSuccess{response->
+  if(groupConsentRevision.get()==revision && mutableGroup.value?.let{run->run.id==id&&run.participants.any{it.userId==run.currentUserId&&it.status in setOf("active","stale") && (point.sharingStartedAt==null || it.joinedAt==point.sharingStartedAt)}}==true){saveGroup(response);renewGroupLocationLease(id)}
   }
  }
  suspend fun leaveGroupRun(finished:Boolean):Result<Unit>{
@@ -540,6 +566,9 @@ class LiveShareCoordinator @Inject constructor(
  }
  suspend fun leaveGroupRun(id:String,finished:Boolean):Result<GroupRun> {
   groupConsentRevision.incrementAndGet()
+  groupCheckpointJob?.cancel();groupCheckpointJob=null
+  groupSnapshots.remove(id)
+  mutableGroupLocationsExpired.tryEmit(id)
   mutableGroupJoining.value=true
   try {
   val run=mutableGroup.value?.takeIf{it.id==id}
@@ -548,10 +577,12 @@ class LiveShareCoordinator @Inject constructor(
     applicationContext.getSharedPreferences("group_recording_${run.currentUserId}", Context.MODE_PRIVATE)
      .edit().putBoolean("share_default_applied_${eventId}", true).apply()
    }
-   saveGroup(run.copy(participants=run.participants.map{if(it.userId==run.currentUserId)it.copy(status=if(finished)"finished" else "left",lastLocationAt=null,lastLocation=null,lastActivitySnapshot=null)else it}))
+   saveGroup(run.copy(participants=run.participants.map{it.copy(status=if(it.userId==run.currentUserId) { if(finished)"finished" else "left" } else it.status,lastLocationAt=null,lastLocation=null,lastActivitySnapshot=null)}))
   }
   val result=authenticated{auth->apiCall{if(finished)api.finishGroupRun(auth,id)else api.leaveGroupRun(auth,id)}}
-  result.onFailure{Log.w(REALTIME_TAG,"event_sharing_leave failed type=${it.javaClass.simpleName}")}
+  result.onSuccess { response ->
+   if(mutableGroup.value?.id==id)saveGroup(response)
+  }.onFailure{Log.w(REALTIME_TAG,"event_sharing_leave failed type=${it.javaClass.simpleName}")}
   analytics.record(AnalyticsEvent("group_activity_location_sharing_changed",mapOf(AnalyticsProperty.SelectionType to "off",AnalyticsProperty.Result to if(result.isSuccess)"success" else "failure")))
   return result
   } finally { mutableGroupJoining.value=false }
@@ -566,20 +597,22 @@ class LiveShareCoordinator @Inject constructor(
   if(!isFreshMeasurement(point))return
   val prior=lastGroupPoint
   val measuredAt=Instant.parse(point.recordedAt)
-  if(prior!=null && (!measuredAt.isAfter(Instant.parse(prior.recordedAt)) || now-lastGroupSentAt<1_000))return
-  if(prior==null)analytics.record(AnalyticsEvent("live_location_stream_started",mapOf(AnalyticsProperty.SourceType to "group_run",AnalyticsProperty.SelectionType to if(isSimulated)"one_second_simulated" else "one_second_gps")))
-  groupRealtime?.publishLocation(mapOf("recordedAt" to point.recordedAt,"latitude" to point.latitude,"longitude" to point.longitude,"altitudeM" to point.altitudeM,"accuracyM" to point.accuracyM,"elapsedSeconds" to point.elapsedSeconds,"distanceM" to point.distanceM,"paceSecondsPerKM" to paceSecondsPerKilometer))
+  if(prior!=null && (!measuredAt.isAfter(Instant.parse(prior.recordedAt)) || now-lastGroupSentAt<5_000))return
+  if(prior==null)analytics.record(AnalyticsEvent("live_location_stream_started",mapOf(AnalyticsProperty.SourceType to "group_run",AnalyticsProperty.SelectionType to if(isSimulated)"five_second_simulated" else "five_second_gps")))
+
   lastGroupSentAt=now;lastGroupPoint=point
   if(lastGroupCheckpointAt==0L||now-lastGroupCheckpointAt>=5_000){
    lastGroupCheckpointAt=now
    val revision=groupConsentRevision.get()
    val sharingStartedAt=current.participants.firstOrNull { it.userId==current.currentUserId }?.joinedAt
-   groupCheckpointJob?.cancel()
+   if(groupCheckpointJob?.isActive==true)return
    groupCheckpointJob=realtimeScope.launch {
+    if(groupConsentRevision.get()!=revision || mutableGroup.value?.id!=current.id || !isSharingEvent(current.activityEventId))return@launch
     updateGroupRun(current.id,GroupLocationUpdate(point.recordedAt,point.latitude,point.longitude,point.altitudeM,point.accuracyM,point.elapsedSeconds,point.distanceM,paceSecondsPerKilometer,sharingStartedAt)).onSuccess { groupCheckpointFailure=false }.onFailure{
      if(it is kotlinx.coroutines.CancellationException || groupConsentRevision.get()!=revision || mutableGroup.value?.id!=current.id)return@onFailure
      if(!groupCheckpointFailure)Log.w(REALTIME_TAG,"group_location_checkpoint failed type=${it.javaClass.simpleName} status=${(it as? SafetyRequestException)?.status}")
      groupCheckpointFailure=true
+     if((it as? SafetyRequestException)?.status in setOf(403,404,410))revokeGroupAccess(current.id)
     }
    }
   }
@@ -592,18 +625,16 @@ class LiveShareCoordinator @Inject constructor(
   }
   val previous=mutableGroup.value?.takeIf{it.id==response.id}?.participants?.firstOrNull{it.userId==response.currentUserId}
   val currentRun=mutableGroup.value?.takeIf{it.id==response.id}
-  val merged=response.copy(inviteURL=if(response.eventClosedAt!=null)null else response.inviteURL?:currentRun?.inviteURL,participants=response.participants.map { incoming ->
-   val old=currentRun?.participants?.firstOrNull{it.userId==incoming.userId}
-   if(incoming.status in setOf("active","stale") && old?.status in setOf("active","stale") && old?.lastLocationAt!=null &&
-      (incoming.lastLocationAt==null || isOlderMeasurement(incoming.lastLocationAt,old.lastLocationAt))) incoming.copy(status=old.status,lastLocationAt=old.lastLocationAt,lastLocation=old.lastLocation,lastActivitySnapshot=old.lastActivitySnapshot) else incoming
-  })
+  // Authenticated snapshots are authoritative, including a server privacy scrub.
+  // Never restore coordinates from an older local participant snapshot.
+  val merged=response.copy(inviteURL=if(response.eventClosedAt!=null)null else response.inviteURL?:currentRun?.inviteURL)
   val candidate=if(!allowConsent&&previous!=null&&previous.status !in setOf("active","stale"))merged.copy(participants=merged.participants.map{if(it.userId==response.currentUserId)previous else it})else merged
   val roomOpen=candidate.eventClosedAt==null && candidate.capabilities.mapJoin
    && (mutableEventRoom.value?.takeIf{it.id==candidate.activityEventId}?.isRoomOpen != false)
-  val value=if(roomOpen)candidate else candidate.copy(status=if(candidate.eventClosedAt!=null)"ended" else "expired",inviteURL=null,
+  val value=if(roomOpen)candidate.withAuthorizedGroupLocations() else candidate.copy(status=if(candidate.eventClosedAt!=null)"ended" else "expired",inviteURL=null,
    participants=candidate.participants.map{it.copy(status="left",lastLocationAt=null,lastLocation=null,lastActivitySnapshot=null)})
   mutableGroup.value=value
-  preferences.edit().putString(GROUP,PlainstrideJson.encodeToString(value.copy(inviteURL=null))).apply()
+  preferences.edit().putString(GROUP,PlainstrideJson.encodeToString(value.withoutGroupLocations().copy(inviteURL=null))).apply()
   if(!roomOpen) {
    if(value.eventClosedAt!=null)mutableEventRoom.value=mutableEventRoom.value?.copy(closedAt=value.eventClosedAt)
    mutableEventInvitation.value=null
@@ -623,16 +654,19 @@ class LiveShareCoordinator @Inject constructor(
      }
     }
    }
-  if(roomOpen&&value.status=="active"&&value.participants.any{it.userId==value.currentUserId&&it.status in setOf("active","stale")})connectGroupRealtime(value.id)
-  else {
-   groupRealtime?.close();groupRealtime=null;groupRealtimeId=null
-   lastGroupPoint=null;lastGroupSentAt=0
+  if(!isGroupSharingActive(value)) {
+   lastGroupPoint=null;lastGroupSentAt=0;lastGroupCheckpointAt=0
   }
  }
  private fun ensureGroupRosterPolling(id:String) {
   if(groupRosterSessionId==id&&groupRosterTask?.isActive==true)return
   groupRosterTask?.cancel();groupRosterSessionId=id
-  groupRosterTask=realtimeScope.launch { while(groupRosterSessionId==id) { refreshGroupRoster(id);delay(15_000) } }
+  groupRosterTask=realtimeScope.launch { while(groupRosterSessionId==id) {
+   // Successful location PATCH responses already carry the current roster.
+   val checkpointRecent=lastGroupCheckpointAt!=0L && SystemClock.elapsedRealtime()-lastGroupCheckpointAt<5_000
+   if(groupCheckpointJob?.isActive!=true && (!checkpointRecent || groupCheckpointFailure))refreshGroupRoster(id)
+   delay(5_000)
+  } }
  }
 
  private fun saveActive(value:LiveShare){mutableActive.value=value;preferences.edit().putString(ACTIVE,PlainstrideJson.encodeToString(value)).apply();connectShareRealtime(value.id)}
@@ -654,19 +688,27 @@ class LiveShareCoordinator @Inject constructor(
   if(BuildConfig.DEBUG) Log.d(REALTIME_TAG,"follower_socket_transport_created=${followerRealtime!=null}")
  }
  fun stopWatchingFollower(){followerRealtime?.close();followerRealtime=null}
- private fun clearGroup(){roomMetadataTask?.cancel();roomMetadataTask=null;roomMetadataEventId=null;mutableEventRoom.value=null;mutableEventInvitation.value=null;roomHydrationEventId=null;groupRosterSessionId=null;groupRosterTask?.cancel();groupRosterTask=null;groupRealtime?.close();groupRealtime=null;groupRealtimeId=null;mutableGroup.value=null;lastGroupPoint=null;lastGroupSentAt=0;preferences.edit().remove(GROUP).apply()}
- private fun connectGroupRealtime(id:String){
-  if(groupRealtimeId==id)return
-  groupRealtime?.close();groupRealtimeId=id
-  lastGroupCheckpointAt=0;lastGroupSentAt=0;lastGroupPoint=null
-  groupRealtime=AblySessionTransport.connect(channelName="plainstride:group_run:$id",tokenProvider={issueRealtimeToken("group_run",id)},onMessage={name,clientId,data->
-   if(mutableGroup.value?.let{it.id==id&&it.participants.any{p->p.userId==it.currentUserId&&p.status in setOf("active","stale")}}!=true)return@connect
-   if(name=="location"&&clientId!=null) {
-    if(mutableGroup.value?.participants?.any{it.userId==clientId&&it.status in setOf("active","stale")}==true)applyGroupLocation(clientId,data)
-    else realtimeScope.launch { refreshGroupRoster(id); if(groupRealtimeId==id)applyGroupLocation(clientId,data) }
-   } else if(name=="participant.changed")realtimeScope.launch{refreshGroupRoster(id)}
-  },onChannelAttached={realtimeScope.launch{refreshGroupRoster(id)}},onPublishResult={trackLocationPublishResult("group_run",it)})
-
+ private fun clearGroup(){roomMetadataTask?.cancel();roomMetadataTask=null;roomMetadataEventId=null;mutableEventRoom.value=null;mutableEventInvitation.value=null;roomHydrationEventId=null;groupRosterSessionId=null;groupRosterTask?.cancel();groupRosterTask=null;groupCheckpointJob?.cancel();groupCheckpointJob=null;mutableGroup.value=null;lastGroupPoint=null;lastGroupSentAt=0;preferences.edit().remove(GROUP).apply()}
+ private fun renewGroupLocationLease(id:String) {
+  groupLocationExpiryJobs.remove(id)?.cancel()
+  val account=activeAccountId
+  groupLocationExpiryJobs[id]=realtimeScope.launch {
+   delay(30_000)
+   if(activeAccountId!=account)return@launch
+   groupSnapshots.computeIfPresent(id) { _,run -> run.withoutGroupLocations() }
+   mutableGroup.value?.takeIf { it.id==id }?.let { saveGroup(it.withoutGroupLocations()) }
+   mutableGroupLocationsExpired.emit(id)
+  }
+ }
+ private fun revokeGroupAccess(id:String) {
+  groupConsentRevision.incrementAndGet()
+  groupSnapshots.remove(id)
+  groupLocationExpiryJobs.remove(id)?.cancel()
+  mutableGroupLocationsExpired.tryEmit(id)
+  groupCheckpointJob?.cancel();groupCheckpointJob=null
+  mutableGroup.value?.takeIf { it.id==id }?.let { run ->
+   saveGroup(run.withoutGroupLocations().copy(status="expired",capabilities=run.capabilities.copy(mapJoin=false)))
+  }
  }
  private suspend fun refreshGroupRoster(id:String) {
   if(!groupRosterLock.tryLock())return
@@ -679,23 +721,11 @@ class LiveShareCoordinator @Inject constructor(
     if(groupRosterSessionId!=id || groupConsentRevision.get()!=revision)return@onFailure
     val status=(error as? SafetyRequestException)?.status
     Log.w(REALTIME_TAG,"group_roster_refresh failed type=${error.javaClass.simpleName} status=$status")
-    if(status in setOf(403,404,410))clearGroup()
+    if(status in setOf(403,404,410))revokeGroupAccess(id)
    }
   } finally { groupRosterLock.unlock() }
  }
  private suspend fun issueRealtimeToken(kind:String,id:String):RealtimeToken = authenticated{auth->apiCall{api.realtimeToken(auth,RealtimeTokenRequest(kind,id))}}.getOrThrow()
- private fun applyGroupLocation(senderId:String,value:Any?){
-  val map=value as? Map<*,*>?:return
-  val old=mutableGroup.value?:return
-  if(old.participants.none{it.userId==senderId&&it.status in setOf("active","stale")})return
-  val lat=(map["latitude"] as? Number)?.toDouble()?:return;val lon=(map["longitude"] as? Number)?.toDouble()?:return
-  val timestamp=map["recordedAt"] as? String?:return
-  val measuredAt=runCatching{Instant.parse(timestamp)}.getOrNull()?:return
-  if(!lat.isFinite()||!lon.isFinite()||lat !in -90.0..90.0||lon !in -180.0..180.0)return
-  val previous=old.participants.firstOrNull{it.userId==senderId}?.lastLocationAt?.let{runCatching{Instant.parse(it)}.getOrNull()}
-  if(previous!=null && !measuredAt.isAfter(previous))return
-  mutableGroup.value=old.copy(participants=old.participants.map{p->if(p.userId!=senderId)p else p.copy(status="active",lastLocationAt=timestamp,lastLocation=GroupRunPoint(lat,lon,(map["altitudeM"] as? Number)?.toDouble(),(map["accuracyM"] as? Number)?.toDouble()),lastActivitySnapshot=GroupRunProgress((map["elapsedSeconds"] as? Number)?.toInt()?:0,(map["distanceM"] as? Number)?.toDouble()?:0.0,(map["paceSecondsPerKM"] as? Number)?.toDouble()))})
- }
  private suspend fun<T:Any>authenticated(expectedAccountId:String?=activeAccountId,call:suspend(String)->ApiResult<T>):Result<T>{
   val account=activeAccountId?:return Result.failure(IllegalStateException("signed_out"))
   if(account!=expectedAccountId)throw kotlinx.coroutines.CancellationException("safety_account_changed")
@@ -710,11 +740,6 @@ class LiveShareCoordinator @Inject constructor(
   val measuredAt=runCatching{Instant.parse(point.recordedAt)}.getOrNull()?:return false
   val age=Duration.between(measuredAt,Instant.now()).toMillis()
   return age in -5_000L..15_000L
- }
- private fun isOlderMeasurement(incoming:String,previous:String):Boolean {
-  val next=runCatching{Instant.parse(incoming)}.getOrNull()?:return true
-  val old=runCatching{Instant.parse(previous)}.getOrNull()?:return false
-  return next.isBefore(old)
  }
 
  private companion object{const val OWNER="owner_account";const val EXPLICIT_RECIPIENTS="explicit_recipients";const val ACTIVE="active";const val ARMED="armed";const val GROUP="group";const val ROOM="room_id";const val REALTIME_TAG="PlainstrideRealtime"}
