@@ -68,6 +68,19 @@ try {
   await Promise.all([delivery.receive(payload, "activities"), delivery.receive(payload, "activities")]);
   assert.equal(await db.garminDelivery.count(), 1);
   assert.equal(await db.activity.count(), 0, "receipt acknowledges before health processing");
+  const { durationInSeconds: _duration, timerDurationInSeconds: _timer, elapsedTimeInSeconds: _elapsed,
+    movingDurationInSeconds: _moving, clockDurationInSeconds: _clock, ...missingTiming } = payload.activities[0];
+  await delivery.receive({ activities: [{ ...missingTiming, activityId: "missing-timing" }, ...payload.activities] }, "activities");
+  await delivery.receive({ activities: [{ ...missingTiming, activityId: "missing-timing-only" }] }, "activities");
+  await delivery.receive({ manuallyUpdatedActivities: [{ ...payload.activities[0], activityId: "general-manual-update" }] }, "activities");
+  assert.equal(await db.garminDelivery.count(), 1, "only valid siblings persist; skipped timing/manual records leave no raw payload or receipt");
+  const rawReceipt = await db.garminDelivery.findFirstOrThrow();
+  const receiptCipher = new GarminCipher(config.key);
+  assert.deepEqual(receiptCipher.open(rawReceipt.encryptedPayload, `delivery:${rawReceipt.id}`),
+    { activities: (await import("../dist/services/garmin/delivery.js")).normalizeGarminDeliveryEnvelope(payload).activities });
+  await assert.rejects(() => delivery.receive({ activities: [...payload.activities, { ...missingTiming, durationInSeconds: null }] }, "activities"));
+  assert.equal(await db.garminDelivery.count(), 1, "malformed sibling rejects before any additional receipt");
+
   await Promise.all([delivery.process(), delivery.process()]);
   assert.equal(await db.activity.count(), 1);
   const activity = await db.activity.findFirstOrThrow();

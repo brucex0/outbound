@@ -20,6 +20,14 @@ Open this when deploying or reconfiguring the GCP backend for Outbound.
 - Ably Pub/Sub uses `ABLY_API_KEY` only on the backend. Local `npm run start:local` loads `~/.config/plainstride/ably.env` when present; production must receive it from Secret Manager. Mobile clients receive short-lived, session-scoped tokens and never receive the API key.
 - The Ably key must grant `publish` and `subscribe` on the `plainstride:*` channel namespace. Disable message history/persistence for that namespace because it carries precise, ephemeral location.
 
+## Garmin receiver acknowledgement fix — 2026-12-12
+
+- `garmin-production-receiver` serves revision `garmin-production-receiver-garmin-webhook-bb5afb6d` at 100%. Cloud Build `93358538-1de4-41b7-a654-5826138eba6f` overlaid five reviewed source and test files on the generation-pinned preceding receiver source. The resulting image digest is `sha256:26e65cbb812220a091a46c57aa405433bd442057eaffd358b342adcc1c4e1887`.
+- The exact image passed 41 focused tests. Repository verification passed 54 focused tests and the isolated PostgreSQL regression. The private candidate rejected unauthenticated requests with 403. IAM, runtime configuration, and existing traffic tags were preserved. The temporary candidate tag was removed. The public API, schema, drain job and App Engine edge required no update.
+- Partner Verification was rerun after promotion. Endpoint setup passed. Coverage still lacked Activity Details and Consumer Permissions, active users were 0 of 2 and the rolling HTTP test reported 45 gateway 502s from before promotion. Consult [the Garmin integration contract](garmin-integration.md#production-linkingimport-implementation-disabled-pending-rollout) for the supported acknowledgement and import policy.
+- The enabled [Garmin receiver delivery alert](https://console.cloud.google.com/monitoring/alerting/policies/12861919070611154324?project=outbound-494602) matches a webhook POST returning HTTP 400 or 5xx on the production receiver's three Garmin routes. It uses the existing operator email channel, limits notifications to one per hour and closes after one hour without a match. The policy includes read-only triage commands. Its filter matched historical receiver failures. The policy operates on receiver request logs, so check App Engine gateway logs when failures never reach Cloud Run.
+- Roll back receiver traffic to `garmin-production-receiver-garmin-iphone-general` if needed. Preserve the existing tags and do not purge Garmin receipts or credentials.
+
 ## Standalone scheduled-run routes — 2026-12-11
 
 - Production serves `outbound-api-planned-route-acffba81` at 100%. Cloud Build `53e8f077-7999-42b9-89eb-9d7e9ee83c22` overlaid the three backend files from `acffba81` on the previous serving archive. The 328-file manifest verified that all other source bytes were preserved.

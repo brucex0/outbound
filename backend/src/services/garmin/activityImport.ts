@@ -34,6 +34,21 @@ function measuredDuration(value: unknown) {
   return timer.success ? { ...item, durationInSeconds: timer.data } : value;
 }
 const timedSummary = z.preprocess(measuredDuration, summary);
+// Receipt-only contract: a valid summary with no timing measurements cannot
+// become an activity. Keep importer duration required; never infer a metric.
+export const garminReceiptSummary = z.preprocess((value, context) => {
+  const measured = measuredDuration(value);
+  if (typeof measured !== "object" || measured === null || Array.isArray(measured)) return measured;
+  const item = measured as Record<string, unknown>;
+  if (item.durationInSeconds === undefined && ["elapsedTimeInSeconds", "movingDurationInSeconds", "timerDurationInSeconds", "clockDurationInSeconds"].some(field => Object.hasOwn(item, field))) {
+    // Preserve rejection of malformed timer fields and unsupported clock/moving
+    // substitutes. Only genuinely absent timing may be acknowledged as skipped.
+    context.addIssue({ code: z.ZodIssueCode.invalid_type, path: ["durationInSeconds"], expected: "number", received: "undefined", fatal: true });
+    return z.NEVER;
+  }
+  return measured;
+}, summary.extend({ durationInSeconds: durationSeconds.optional() }));
+
 // Activity API §6.3 places identity outside the summary. Only selected summary
 // metrics survive parsing; samples, coordinates and other detail fields do not.
 const detail = z.object({

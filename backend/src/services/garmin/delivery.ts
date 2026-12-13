@@ -2,7 +2,7 @@ import { timingSafeEqual, createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
 import { GarminCipher, garminUserAllowed, type GarminConfig } from "./production.js";
-import { garminActivityDetailsEnvelope, garminActivityEnvelope, normalizeGarminPush, persistGarminRows } from "./activityImport.js";
+import { garminActivityDetailsEnvelope, garminActivityEnvelope, garminReceiptSummary, normalizeGarminPush, persistGarminRows } from "./activityImport.js";
 import { lockPlanningUser } from "../planning/persistence.js";
 
 // Only a trusted source-filtering gateway may set this header. The gateway must
@@ -69,25 +69,30 @@ export function garminValidationIssues(error: z.ZodError, payload?: unknown) {
     };
   });
 }
+type IgnoredActivityReason = "manual_update_disabled" | "missing_duration";
 export function normalizeGarminDeliveryEnvelope(payload: unknown, allowCanaryFeeds = false, allowDetails = false, allowGeneralDetails = false) {
   if (((allowCanaryFeeds && allowDetails) || allowGeneralDetails) && typeof payload === "object" && payload !== null && "activityDetails" in payload) {
     const parsed = garminActivityDetailsEnvelope.strict().parse(payload);
     return { activities: parsed.activityDetails.map(item => ({ ...item.summary,
-      userId: item.userId, summaryId: item.summaryId, activityId: item.activityId })) };
+      userId: item.userId, summaryId: item.summaryId, activityId: item.activityId })), ignoredReasons: [] as IgnoredActivityReason[] };
   }
-  if (allowCanaryFeeds && typeof payload === "object" && payload !== null && "manuallyUpdatedActivities" in payload) {
-    const parsed = z.object({ manuallyUpdatedActivities: garminActivityEnvelope.shape.activities }).strict().parse(payload);
-    // Same canonical summary identity and receipt content across both feeds;
-    // manual feed does not become a second source or overwrite user edits.
-    return { activities: parsed.manuallyUpdatedActivities };
+  const manual = typeof payload === "object" && payload !== null && "manuallyUpdatedActivities" in payload;
+  const feed = manual ? "manuallyUpdatedActivities" : "activities";
+  // Validate every selected field in every sibling before any receipt is written.
+  // Strict envelopes prevent an unrelated/unknown feed being acknowledged.
+  const parsed = z.object({ [feed]: z.array(garminReceiptSummary).min(1).max(100) }).strict().parse(payload);
+  const activities: z.infer<typeof garminActivityEnvelope>["activities"] = [];
+  const ignoredReasons = new Set<IgnoredActivityReason>();
+  for (const item of parsed[feed]) {
+    if (manual && !allowCanaryFeeds) ignoredReasons.add("manual_update_disabled");
+    else if (item.durationInSeconds === undefined) ignoredReasons.add("missing_duration");
+    else {
+      // Only importable standard summaries need a canonical shared identity.
+      if (allowGeneralDetails && !manual && item.activityId === undefined) throw new Error("garmin_activity_id_required");
+      activities.push({ ...item, durationInSeconds: item.durationInSeconds });
+    }
   }
-  const normalized = garminActivityEnvelope.strict().parse(payload);
-  // General Details and standard summaries may coexist only with a shared,
-  // stable provider activity ID. Never create a second summary-only identity.
-  if (allowGeneralDetails && normalized.activities.some(item => item.activityId === undefined)) {
-    throw new Error("garmin_activity_id_required");
-  }
-  return normalized;
+  return { activities, ignoredReasons: [...ignoredReasons] };
 }
 export class GarminDeliveryService {
   private cipher: GarminCipher;
@@ -95,8 +100,11 @@ export class GarminDeliveryService {
   async receive(payload: unknown, kind: "activities" | "deregistrations" | "userPermissionsChange") {
     if (kind === "activities" && !this.config.importEnabled) throw new Error("garmin_import_disabled");
     const groups = new Map<string, unknown[]>();
+    let ignoredReasons: IgnoredActivityReason[] = [];
     if (kind === "activities") {
-      for (const item of normalizeGarminDeliveryEnvelope(payload, this.config.productionCanaryImportEnabled, this.config.productionCanaryDetailsEnabled, this.config.importEnabled && this.config.generalDetailsEnabled).activities) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
+      const normalized = normalizeGarminDeliveryEnvelope(payload, this.config.productionCanaryImportEnabled, this.config.productionCanaryDetailsEnabled, this.config.importEnabled && this.config.generalDetailsEnabled);
+      for (const item of normalized.activities) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
+      ignoredReasons = normalized.ignoredReasons;
     } else if (kind === "userPermissionsChange") {
       for (const item of permissionChanges.parse(payload).userPermissionsChange) groups.set(item.userId, [...(groups.get(item.userId) ?? []), item]);
     } else {
@@ -104,7 +112,7 @@ export class GarminDeliveryService {
     }
     // Persist before acknowledging. No health calculations or network calls in
     // the receiving request. An identical retry creates no extra processing.
-    await this.db.$transaction(async tx => {
+    if (groups.size) await this.db.$transaction(async tx => {
       for (const [providerId, items] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
         let link = await tx.garminConnection.findUnique({ where: { providerHash: this.cipher.hash(`provider:${providerId}`) } });
         if (!link || !garminUserAllowed(this.config, link.userId) || (kind === "activities" && !link.active)) continue; // Unknown/disconnected providers need no retained health payload.
@@ -139,6 +147,8 @@ export class GarminDeliveryService {
       }
     });
     this.emit("accepted");
+    // Bounded result categories only; no provider identity or health metrics.
+    for (const reason of ignoredReasons) this.emit(reason);
   }
   async process(limit = 20) {
     if (!this.config.importEnabled) throw new Error("garmin_import_disabled");

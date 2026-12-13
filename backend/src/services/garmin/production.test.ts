@@ -63,10 +63,12 @@ test("singleton production canary is explicit, fail-closed and independent of gl
     for (const name of names) saved[name] === undefined ? delete process.env[name] : process.env[name] = saved[name];
   }
 });
-test("canary manual feed shares canonical envelope and rejects mixed/unapproved feeds", () => {
+test("canary manual feed shares canonical envelope and general import acknowledges without importing", () => {
   const item = { userId: "fixture", summaryId: "fixture", activityType: "RUNNING", startTimeInSeconds: 1700000000, durationInSeconds: 600 };
   assert.deepEqual(normalizeGarminDeliveryEnvelope({ activities: [item] }, true), normalizeGarminDeliveryEnvelope({ manuallyUpdatedActivities: [item] }, true));
-  assert.throws(() => normalizeGarminDeliveryEnvelope({ manuallyUpdatedActivities: [item] }));
+  const ignored = normalizeGarminDeliveryEnvelope({ manuallyUpdatedActivities: [item] });
+  assert.deepEqual(ignored.activities, []);
+  assert.deepEqual(ignored.ignoredReasons, ["manual_update_disabled"]);
   assert.throws(() => normalizeGarminDeliveryEnvelope({ manuallyUpdatedActivities: [item], activities: [item] }, true));
 });
 test("disabled import cannot bypass gates by calling delivery service directly", async () => {
@@ -101,4 +103,26 @@ test("new links require current iOS capability except explicit singleton owner c
   const canary = new GarminProduction({} as never, { ...config, productionCanaryImportEnabled: true, canaryUserIds: ["owner"] });
   assert.equal(canary.clientCanLink("owner", undefined), true);
   assert.equal(canary.clientCanLink("other", undefined), false);
+});
+
+
+test("wholly ignored valid activity payloads need no database and do not bypass disabled import", async () => {
+  const config = { clientId: "fixture", clientSecret: "fixture", key: Buffer.alloc(32), importEnabled: true };
+  // Any accidental persistence access fails: ignored deliveries have no work to retain.
+  const service = new GarminDeliveryService({} as never, config);
+  const item = { userId: "fixture", summaryId: "fixture", activityType: "RUNNING", startTimeInSeconds: 1700000000 };
+  await service.receive({ activities: [item] }, "activities");
+  await service.receive({ manuallyUpdatedActivities: [{ ...item, durationInSeconds: 600 }] }, "activities");
+  await assert.rejects(() => service.receive({ activities: [item, { ...item, durationInSeconds: 600 }] }, "activities"), TypeError);
+  await assert.rejects(() => service.receive({ manuallyUpdatedActivities: [{ ...item, durationInSeconds: null }] }, "activities"));
+  const disabled = new GarminDeliveryService({} as never, { ...config, importEnabled: false });
+  await assert.rejects(() => disabled.receive({ activities: [item] }, "activities"), /import_disabled/);
+});
+
+test("mixed activity deliveries keep persistence failures retryable", async () => {
+  const failure = new Error("fixture persistence failure");
+  const service = new GarminDeliveryService({ $transaction: async () => { throw failure; } } as never,
+    { clientId: "fixture", clientSecret: "fixture", key: Buffer.alloc(32), importEnabled: true });
+  const item = { userId: "fixture", summaryId: "fixture", activityType: "RUNNING", startTimeInSeconds: 1700000000 };
+  await assert.rejects(() => service.receive({ activities: [item, { ...item, durationInSeconds: 600 }] }, "activities"), error => error === failure);
 });
