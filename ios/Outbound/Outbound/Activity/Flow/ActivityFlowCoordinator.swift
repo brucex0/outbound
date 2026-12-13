@@ -268,14 +268,6 @@ final class ActivityFlowStore: ObservableObject {
         UserDefaults.standard.set(true, forKey: shareDefaultKey(eventID))
     }
 
-    func consumeLocationSharingDefault(_ event: ActivityEventDTO) -> Bool {
-        guard event.kind != "adhoc", !hasUnfinishedSession, selectedEvent?.id == event.id,
-              !UserDefaults.standard.bool(forKey: shareDefaultKey(event.id)) else { return false }
-        // Consume before the request so refreshes and later opt-outs cannot re-enable sharing.
-        UserDefaults.standard.set(true, forKey: shareDefaultKey(event.id))
-        return true
-    }
-
     func setJoined(_ event: ActivityEventDTO, joined: Bool, entrySource: String = "today") {
         guard !hasUnfinishedSession else { return }
         objectWillChange.send()

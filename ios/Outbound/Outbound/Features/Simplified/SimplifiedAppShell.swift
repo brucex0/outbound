@@ -1593,9 +1593,7 @@ private struct SimplifiedTodayView: View {
             guard isSelected, event.kind != "adhoc" else { return }
             activityFlowStore.applyParticipationDefault(event)
             activityFlowStore.ensureGroupRoute(for: event)
-            guard !hasDifferentActiveLiveMap(for: event), !liveGroupStore.isJoining,
-                  activityFlowStore.consumeLocationSharingDefault(event) else { return }
-            if !isSharingLiveMap(for: event) { toggleTodayActivityLiveMapSharing(for: event) }
+
         }
     }
 

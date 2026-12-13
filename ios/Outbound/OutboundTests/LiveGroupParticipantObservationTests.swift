@@ -49,4 +49,66 @@ struct LiveGroupParticipantObservationTests {
         store.reconcileParticipants([])
         #expect(roomChanges == 4)
     }
+    @Test func publishingRequiresTheRecordingEventToMatchTheMap() {
+        #expect(!LiveGroupStore.canPublish(recordingEventID: nil, mapEventID: "event-a"))
+        #expect(!LiveGroupStore.canPublish(recordingEventID: "event-b", mapEventID: "event-a"))
+        #expect(LiveGroupStore.canPublish(recordingEventID: "event-a", mapEventID: "event-a"))
+    }
+
+    @Test func sanitizedMembershipClearsCachedGPSAndRetainsRoster() throws {
+        let store = LiveGroupStore()
+        store.reconcileParticipants([person()])
+        let response = LiveGroupSessionResponse(locationAuthorizationVersion: 1, id: "session", activityEventId: "event", status: "active",
+            title: nil, sport: nil, creatorUserId: "owner", currentUserId: "me",
+            startedAt: Date(), expiresAt: Date().addingTimeInterval(3600), endedAt: nil,
+            activityEventKind: "scheduled", eventClosedAt: nil,
+            capabilities: .init(canInvite: false, canClose: false, mapJoin: true, directInvite: false),
+            participants: [LiveGroupParticipantResponse(id: "participant", userId: "runner", displayName: "Runner",
+                status: "active", joinedAt: Date(), leftAt: nil, lastLocationAt: nil,
+                lastLocation: nil, lastActivitySnapshot: nil)])
+        store.apply(response)
+        #expect(store.participants.count == 1)
+        #expect(store.participants.first?.displayName == "Runner")
+        #expect(store.participants.first?.coordinate == nil)
+        #expect(store.participants.first?.distanceM == nil)
+        #expect(store.visibleParticipants.isEmpty)
+        #expect(!store.isSharing)
+    }
+
+    @Test func cachedGPSExpiresAfterThirtySecondsWithoutAnAuthorizedSnapshot() {
+        let store = LiveGroupStore()
+        let now = ContinuousClock.now
+        store.reconcileParticipants([person()])
+        store.recordAuthorizedSnapshot(now: now)
+        store.expireAuthorizedSnapshot(now: now.advanced(by: .seconds(29)))
+        #expect(store.participants.first?.coordinate != nil)
+        store.expireAuthorizedSnapshot(now: now.advanced(by: .seconds(30)))
+        #expect(store.participants.count == 1)
+        #expect(store.participants.first?.displayName == "Runner")
+        #expect(store.participants.first?.coordinate == nil)
+        #expect(store.participants.first?.lastLocationAt == nil)
+        #expect(store.participants.first?.distanceM == nil)
+    }
+
+    @Test func snapshotsWithoutTheAuthorizationContractFailClosed() {
+        let store = LiveGroupStore()
+        let now = Date()
+        for version in [nil, 0, 2] as [Int?] {
+            store.reconcileParticipants([person()])
+            store.apply(.init(locationAuthorizationVersion: version,
+                id: "session", activityEventId: "event", status: "active", title: nil, sport: nil,
+                creatorUserId: "owner", currentUserId: "me", startedAt: now,
+                expiresAt: now.addingTimeInterval(3600), endedAt: nil, activityEventKind: "scheduled",
+                eventClosedAt: nil, capabilities: .init(canInvite: false, canClose: false, mapJoin: true, directInvite: false),
+                participants: [.init(id: "peer", userId: "peer", displayName: "Peer", status: "active",
+                    joinedAt: now, leftAt: nil, lastLocationAt: now,
+                    lastLocation: .init(latitude: 47, longitude: -122, altitudeM: nil, accuracyM: 5),
+                    lastActivitySnapshot: nil)]))
+            #expect(store.visibleParticipants.isEmpty)
+            #expect(store.participants.first?.displayName == "Peer")
+            #expect(store.participants.first?.coordinate == nil)
+            #expect(!store.isSharing)
+        }
+    }
+
 }

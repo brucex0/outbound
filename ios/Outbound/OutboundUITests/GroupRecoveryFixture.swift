@@ -83,7 +83,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 self.lock.lock(); let fail = self.failsInvitationLookup; let hasInvite = self.existingInvitation; let closed = self.roomClosed; self.lock.unlock()
                 var room: [String: Any] = ["activityEventId": "ui-recovery-event", "invitationURL": NSNull()]
                 if hasInvite { room["invitationURL"] = "https://plainstride.ai/invite/activity/ui-local-lobby" }
-                payload = fail ? ["error": "synthetic_invitation_lookup_failure"] : closed ? ["room": NSNull()] : ["room": room]
+                payload = fail ? ["error": "synthetic_invitation_lookup_failure"] : (closed || !self.adhocLobby) ? ["room": NSNull()] : ["room": room]
                 status = fail ? 503 : 200
             } else if path == "/social/invitations/token/ui-review-token" {
                 payload = ["kind": "adhoc"]; status = 200
@@ -102,8 +102,10 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 payload = event; status = 200
             } else if self.adhocLobby && path == "/social/activity-events/adhoc" {
                 self.lock.lock(); let fail = self.failsCreation; self.lock.unlock()
+                self.lock.lock(); if !fail { self.roomClosed = false }; self.lock.unlock()
                 payload = fail ? ["error": "synthetic_creation_failure"] : self.event(); status = fail ? 503 : 200
             } else if self.adhocLobby && path == "/social/activity-events/ui-recovery-event/close" {
+                self.lock.lock(); self.roomClosed = true; self.lock.unlock()
                 payload = ["ok": true]; status = 200
             } else if self.adhocLobby && path == "/social/activity-events/ui-recovery-event/invitations" {
                 self.lock.lock(); self.existingInvitation = true; self.lock.unlock()
@@ -156,7 +158,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private static func group() -> [String: Any] {
         ["id": "ui-recovery-live", "activityEventId": "ui-recovery-event", "status": "active",
          "title": "Recovery group run", "sport": "run", "creatorUserId": "person-1", "currentUserId": "person-1",
-         "startedAt": timestamp(-60), "expiresAt": timestamp(3_600), "endedAt": NSNull(), "activityEventKind": "scheduled",
+         "startedAt": timestamp(-60), "expiresAt": timestamp(3_600), "endedAt": NSNull(), "activityEventKind": "scheduled", "locationAuthorizationVersion": 1,
             "capabilities": ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": false],
          "inviteToken": NSNull(), "inviteURL": NSNull(),
          "participants": people.enumerated().map { index, person -> [String: Any] in

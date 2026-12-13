@@ -965,6 +965,7 @@ final class LaunchControlUITests: XCTestCase {
     @MainActor
     func testTodayRunningTogetherCardReopensExistingLocalLobby() throws {
         let fixture = try GroupRecoveryFixture(adhocLobby: true)
+        fixture.setRoomClosed(true)
         let baseURL = try fixture.start()
         defer { fixture.stop() }
         for (index, appearance) in ["light", "dark"].enumerated() {
@@ -996,14 +997,13 @@ final class LaunchControlUITests: XCTestCase {
             XCTAssertTrue(create.waitForExistence(timeout: 5))
             XCTAssertEqual(fixture.requestCount("POST /social/activity-events/adhoc"), index * 2, "Planning and cancelling do not create a spontaneous room")
             let locationChoice = app.buttons["group.setup.share_map"]
-            XCTAssertEqual(locationChoice.value as? String, "On", "Sharing defaults checked before explicit Start now")
+            XCTAssertEqual(locationChoice.value as? String, "Off", "Sharing requires an explicit opt-in")
             for _ in 0..<8 where !locationChoice.isHittable || locationChoice.frame.minY < lobby.frame.maxY {
                 app.scrollViews["group.setup.scroll"].swipeDown()
             }
             XCTAssertTrue(locationChoice.isHittable)
             XCTAssertGreaterThanOrEqual(locationChoice.frame.minY, lobby.frame.maxY)
-            capture(app, "Group setup default location checked \(appearance)")
-            locationChoice.tap()
+            capture(app, "Group setup default location off \(appearance)")
             XCTAssertEqual(locationChoice.value as? String, "Off")
             fixture.setCreationFailure(true)
             create.tap()

@@ -446,17 +446,16 @@ final class GroupRecoveryUITests: XCTestCase {
 
         let join = app.buttons["today.group.join"]
         XCTAssertTrue(join.waitForExistence(timeout: 15), app.debugDescription)
-        // Going attendees default to joined and sharing once per account/event.
+        // RSVP selects the event, but never consents to location sharing.
         XCTAssertEqual(join.value as? String, "1")
         let share = app.switches["today.group.shareLocation"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches.matching(identifier: "today.group.shareLocation").count, 1)
-        waitForSharing(true, switch: share)
-        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 1)
-
-        // Explicit opt-out must survive reselecting Join and relaunching.
-        tapStableElement(share, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
         waitForSharing(false, switch: share)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+
+        captureGroupRoute(app, "Today RSVP with sharing off")
+        // Selection and relaunch must preserve the private default.
         XCTAssertEqual(join.value as? String, "1")
         join.tap()
         XCTAssertEqual(join.value as? String, "0")
@@ -472,12 +471,12 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertTrue(join.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(join.value as? String, "1")
         waitForSharing(false, switch: share)
-        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 1,
-                       "Reselecting or relaunching must not reapply sharing after an explicit opt-out")
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0,
+                       "Reselecting or relaunching must not enable sharing")
 
         tapStableElement(share, in: app, offset: CGVector(dx: 0.9, dy: 0.5))
         waitForSharing(true, switch: share)
-        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 2)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 1)
         // This scenario verifies social sharing, independently of a blocked rest-day plan.
         selectLaunchSport("run", in: app)
         let start = app.buttons["tab.start"]
@@ -497,8 +496,8 @@ final class GroupRecoveryUITests: XCTestCase {
         let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: liveSwitch)
         XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed)
         XCTAssertEqual(app.buttons["live.group.participant.person-1"].value as? String, "Not sharing location")
-        XCTAssertTrue((app.buttons["live.group.participant.person-2"].value as? String)?.hasPrefix("Sharing location") == true,
-                      "Stopping my sharing must preserve the other attendee's status")
+        XCTAssertTrue(app.buttons["live.group.participant.person-2"].exists,
+                      "Stopping sharing preserves the attendee roster")
         panel.tap()
         app.activeRecordingControl("Finish activity").tap()
         XCTAssertTrue(app.buttons["ClosePostRunSummaryButton"].waitForExistence(timeout: 10))

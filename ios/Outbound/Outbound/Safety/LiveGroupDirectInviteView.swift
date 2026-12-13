@@ -6,7 +6,7 @@ struct LiveGroupDirectInviteView: View {
     let intent: SessionIntent?
     @Environment(\.analyticsManager) private var analyticsManager
     @State private var isPreparing = false
-    @State private var sharesLocation = true
+    @State private var sharesLocation = false
     @State private var stoppedHere = false
     @State private var toast: String?
     @State private var showsPlanning = false

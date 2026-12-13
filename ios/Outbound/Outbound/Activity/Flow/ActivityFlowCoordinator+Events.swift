@@ -7,9 +7,9 @@ extension ActivityFlowCoordinator {
     func handleLiveSnapshot(_ snapshot: ActiveSessionSnapshot) {
         self.guide.ingest(snapshot)
         self.dependencies.liveShareStore.ingest(snapshot)
-        if self.dependencies.liveGroupStore.ingest(snapshot) {
+        if self.dependencies.liveGroupStore.ingest(snapshot, activityEventID: self.recorder.recordingActivityEvent?.id) {
             self.track(.init(.liveLocationStreamStarted, properties: [
-                .sourceType: .string("group_run"), .selectionType: .string(snapshot.isSimulated ? "one_second_simulated" : "one_second_gps")
+                .sourceType: .string("group_run"), .selectionType: .string(snapshot.isSimulated ? "five_second_simulated" : "five_second_gps")
             ]))
         }
         self.updateLiveActivity(
@@ -300,14 +300,7 @@ extension ActivityFlowCoordinator {
     func joinGroupFromInvite() {
         let invite = self.setup.groupInviteText
         self.setup.groupInviteText = ""
-        self.track(.init(.groupRunJoinAttempted))
-        Task {
-            await self.dependencies.liveGroupStore.joinGroup(invite: invite)
-            if self.dependencies.liveGroupStore.isSharing {
-                self.track(.init(.groupRunJoined, properties: [
-                    .participantCountBucket: .string(ProductAnalyticsBucket.count(self.dependencies.liveGroupStore.participants.count))
-                ]))
-            }
-        }
+        guard !invite.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        self.dependencies.liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: invite)
     }
 }

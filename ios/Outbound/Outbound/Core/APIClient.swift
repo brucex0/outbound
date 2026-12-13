@@ -1209,7 +1209,8 @@ final class APIClient {
     }
 
     func joinLiveGroupRun(activityEventID: String) async throws -> LiveGroupSessionResponse {
-        try await post("/live/group-runs/activity-events/\(activityEventID)", body: EmptyBody())
+        struct Consent: Encodable { let explicitLocationConsent = true }
+        return try await post("/live/group-runs/activity-events/\(activityEventID)", body: Consent())
     }
 
     func fetchLiveGroupRun(sessionID: String) async throws -> LiveGroupSessionResponse {
@@ -3270,6 +3271,7 @@ struct LiveGroupLocationUpdateRequest: Encodable {
 }
 
 struct LiveGroupSessionResponse: Decodable {
+    var locationAuthorizationVersion: Int? = nil
     let id: String
     let activityEventId: String
     let status: String

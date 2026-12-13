@@ -1,7 +1,6 @@
 import Combine
 import CoreLocation
 import Foundation
-import Ably
 
 struct LiveGroupInvitation: Identifiable {
     let id = UUID()
@@ -183,12 +182,15 @@ final class LiveGroupStore: ObservableObject {
     private var lastSentMeasurementAt: Date?
     private var updateTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
-    private var realtime: AblySessionTransport?
-    private var realtimeSessionID: String?
+    private var snapshotSessionID: String?
     private var sharingRevision = 0
     private var hasLocationConsent = false
+    private var hasVerifiedLocationAuthorization = false
     private var lastCheckpointAt: Date?
     private var isRefreshingRoster = false
+    private var snapshotRevision = 0
+    private var authorizedSnapshotAt: ContinuousClock.Instant?
+    private var authorizationExpiryTask: Task<Void, Never>?
 #if DEBUG
     private var isDebugTestGroupRun = false
 #endif
@@ -367,6 +369,7 @@ final class LiveGroupStore: ObservableObject {
 #if DEBUG
         if isDebugTestGroupRun { return true }
 #endif
+        guard hasVerifiedLocationAuthorization else { return false }
         return participants.contains { $0.isCurrentUser && ($0.status == "active" || $0.status == "stale") }
     }
 
@@ -438,7 +441,7 @@ final class LiveGroupStore: ObservableObject {
         return LiveGroupStartPresentation(url: url, message: shareMessage(url: url, intent: intent, title: displayTitle))
     }
 
-    func createGroup(intent: SessionIntent?, enableLocationSharing: Bool = true) async -> LiveGroupStartPresentation? {
+    func createGroup(intent: SessionIntent?, enableLocationSharing: Bool = false) async -> LiveGroupStartPresentation? {
         guard !isCreating, !isJoining else { return nil }
         if let existing = invitePresentation(intent: intent) { return existing }
         guard !isSharing else { return nil }
@@ -477,7 +480,7 @@ final class LiveGroupStore: ObservableObject {
             hasLocationConsent = true
             apply(response)
             selectEventForPersonalRecording(event)
-            connectRealtime(sessionID: response.id)
+            startSnapshotRefresh(sessionID: response.id)
             return invitePresentation(intent: intent)
         } catch {
             guard revision == sharingRevision else { return nil }
@@ -525,7 +528,7 @@ final class LiveGroupStore: ObservableObject {
             hasLocationConsent = true
             apply(response)
             selectEventForPersonalRecording(event)
-            connectRealtime(sessionID: response.id)
+            startSnapshotRefresh(sessionID: response.id)
             return isSharing && activeSession?.activityEventId == event.id
         } catch {
             guard revision == sharingRevision else { return false }
@@ -564,7 +567,8 @@ final class LiveGroupStore: ObservableObject {
         do {
             let response = try await api.fetchLiveGroupRun(sessionID: sessionID)
             guard activeSession == nil, revision == sharingRevision else { return }
-            guard response.status == "active", response.endedAt == nil, response.expiresAt > Date(),
+            guard response.locationAuthorizationVersion == 1,
+                  response.status == "active", response.endedAt == nil, response.expiresAt > Date(),
                   response.participants.contains(where: { $0.userId == response.currentUserId && ($0.status == "active" || $0.status == "stale") }) else { return }
             let restoredEvent = try await api.fetchActivityEvent(id: response.activityEventId)
             let restoredURL = restoredEvent.capabilities?.canInvite == true
@@ -576,7 +580,7 @@ final class LiveGroupStore: ObservableObject {
             currentInvitationURL = restoredURL
             hasLocationConsent = true
             apply(response)
-            connectRealtime(sessionID: response.id)
+            startSnapshotRefresh(sessionID: response.id)
             ActivityDiagnosticLog.notice(.recovery, "Live group recovery completed")
         } catch {
             if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return }
@@ -609,7 +613,7 @@ final class LiveGroupStore: ObservableObject {
             hasLocationConsent = true
             apply(response)
             selectEventForPersonalRecording(event)
-            connectRealtime(sessionID: response.id)
+            startSnapshotRefresh(sessionID: response.id)
         } catch {
             if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return }
             ActivityDiagnosticLog.error(.persistence, "Event live map join failed error=\(ActivityDiagnosticLog.errorCategory(error))")
@@ -618,8 +622,9 @@ final class LiveGroupStore: ObservableObject {
     }
 
     @discardableResult
-    func ingest(_ snapshot: ActiveSessionSnapshot) -> Bool {
-        guard let session = activeSession, isSharing, snapshot.isActive else { return false }
+    func ingest(_ snapshot: ActiveSessionSnapshot, activityEventID: String?) -> Bool {
+        guard let session = activeSession, isSharing, snapshot.isActive,
+              Self.canPublish(recordingEventID: activityEventID, mapEventID: session.activityEventId) else { return false }
         guard let location = snapshot.location else { return false }
 #if DEBUG && targetEnvironment(simulator)
         if isDebugTestGroupRun {
@@ -634,21 +639,13 @@ final class LiveGroupStore: ObservableObject {
 #endif
         guard shouldSend(snapshot: snapshot) else { return false }
 
+        guard !isUpdating, lastCheckpointAt.map({ snapshot.recordedAt.timeIntervalSince($0) >= 5 }) ?? true else { return false }
         let startsStream = lastSentAt == nil
         lastSentMeasurementAt = location.measuredAt
         lastSentAt = snapshot.recordedAt
-        realtime?.publishLocation([
-            "recordedAt": LiveLocationTimestamp.string(from: location.measuredAt),
-            "latitude": location.latitude,
-            "longitude": location.longitude,
-            "altitudeM": location.altitudeMeters.isFinite ? location.altitudeMeters : NSNull(),
-            "accuracyM": location.horizontalAccuracyMeters.isFinite ? location.horizontalAccuracyMeters : NSNull(),
-            "elapsedSeconds": snapshot.elapsedSeconds,
-            "distanceM": snapshot.distanceMeters,
-            "paceSecondsPerKM": snapshot.currentPaceSecsPerKm as Any? ?? NSNull(),
-        ])
-        guard lastCheckpointAt.map({ snapshot.recordedAt.timeIntervalSince($0) >= 5 }) ?? true else { return startsStream }
         lastCheckpointAt = snapshot.recordedAt
+        snapshotRevision += 1
+        let checkpointRevision = snapshotRevision
         let sharingStartedAt = participants.first(where: { $0.isCurrentUser })?.joinedAt
         let revision = sharingRevision
         isUpdating = true
@@ -673,7 +670,7 @@ final class LiveGroupStore: ObservableObject {
                     guard !Task.isCancelled, revision == sharingRevision,
                           activeSession?.id == session.id, isSharing,
                           participants.first(where: { $0.isCurrentUser })?.joinedAt == sharingStartedAt else { return }
-                    apply(response)
+                    if checkpointRevision == snapshotRevision { apply(response) }
                     isUpdating = false
                     if lastErrorMessage != nil { lastErrorMessage = nil }
                 }
@@ -689,6 +686,9 @@ final class LiveGroupStore: ObservableObject {
                           participants.first(where: { $0.isCurrentUser })?.joinedAt == sharingStartedAt else { return }
                     ActivityDiagnosticLog.error(.sync, "Group location checkpoint failed error=\(ActivityDiagnosticLog.errorCategory(error))")
                     isUpdating = false
+                    if case let APIError.http(status, _, _) = error, [403, 404, 410].contains(status) {
+                        markCurrentUserInactive(status: "left")
+                    }
                     let message = String(localized: "run_together.signal_stale", defaultValue: "Group signal is stale.")
                     if lastErrorMessage != message { lastErrorMessage = message }
                 }
@@ -720,12 +720,15 @@ final class LiveGroupStore: ObservableObject {
 
     private func markCurrentUserInactive(status: String) {
         hasLocationConsent = false
+        authorizationExpiryTask?.cancel()
+        authorizationExpiryTask = nil
+        authorizedSnapshotAt = nil
         sharingRevision += 1
         updateTask?.cancel()
         updateTask = nil
-        realtime?.close()
-        realtime = nil
-        realtimeSessionID = nil
+        pollingTask?.cancel()
+        pollingTask = nil
+        snapshotSessionID = nil
         lastSentAt = nil
         isUpdating = false
         participants = participants.map { old in
@@ -734,6 +737,7 @@ final class LiveGroupStore: ObservableObject {
                 status: status, joinedAt: old.joinedAt, leftAt: Date(), lastLocationAt: nil,
                 coordinate: nil, distanceM: nil, paceSecondsPerKM: nil, isCurrentUser: true)
         }
+        clearParticipantTelemetry()
         // Retain the roster; local consent is not the group's lifetime.
     }
 
@@ -820,34 +824,21 @@ final class LiveGroupStore: ObservableObject {
         ]))
     }
 
-    private func connectRealtime(sessionID: String) {
-        guard realtimeSessionID != sessionID else { return }
-        realtime?.close()
-        realtimeSessionID = sessionID
+    /// Group GPS is read only through participant-authorized HTTP snapshots.
+    private func startSnapshotRefresh(sessionID: String) {
+        guard isSharing, snapshotSessionID != sessionID else { return }
+        snapshotSessionID = sessionID
         lastCheckpointAt = nil
         lastSentAt = nil
-        realtime = AblySessionTransport(kind: "group_run", sessionID: sessionID, api: api) { [weak self] message in
-            guard message.name == "location" || message.name == "participant.changed" else { return }
-            Task { @MainActor [weak self] in
-                guard let self, self.activeSession?.id == sessionID, self.isSharing else { return }
-                if message.name == "location", let senderID = message.clientId, let payload = message.data as? [String: Any] {
-                    self.applyRealtimeLocation(senderID: senderID, payload: payload)
-                    if !self.participants.contains(where: { $0.userId == senderID && ($0.status == "active" || $0.status == "stale") }) {
-                        await self.refreshRoster(sessionID: sessionID)
-                        guard self.activeSession?.id == sessionID, self.isSharing else { return }
-                        self.applyRealtimeLocation(senderID: senderID, payload: payload)
-                    }
-                } else {
-                    await self.refreshRoster(sessionID: sessionID)
-                }
-            }
-        }
         pollingTask?.cancel()
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, self.activeSession?.id == sessionID, self.hasOpenRoom else { return }
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                guard let self, self.activeSession?.id == sessionID, self.isSharing else { return }
+                // A checkpoint response already includes the authorized roster.
+                guard !self.isUpdating,
+                      self.lastCheckpointAt.map({ Date().timeIntervalSince($0) >= 5 }) ?? true else { continue }
                 await self.refreshRoster(sessionID: sessionID)
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
     }
@@ -857,54 +848,33 @@ final class LiveGroupStore: ObservableObject {
         isRefreshingRoster = true
         defer { isRefreshingRoster = false }
         let revision = sharingRevision
+        snapshotRevision += 1
+        let readRevision = snapshotRevision
         do {
             let response = try await api.fetchLiveGroupRun(sessionID: sessionID)
-            guard activeSession?.id == sessionID, revision == sharingRevision else { return }
+            guard activeSession?.id == sessionID, revision == sharingRevision,
+                  readRevision == snapshotRevision else { return }
             apply(response)
         } catch {
             if Task.isCancelled { return }
             ActivityDiagnosticLog.error(.sync, "Live group roster refresh failed error=\(ActivityDiagnosticLog.errorCategory(error))")
             guard activeSession?.id == sessionID, revision == sharingRevision else { return }
             if case let APIError.http(status, _, _) = error, [403, 404, 410].contains(status) {
-                stopLocalState(markEnded: true)
+                markCurrentUserInactive(status: "left")
             }
         }
     }
 
-    private func applyRealtimeLocation(senderID: String, payload: [String: Any]) {
-        guard let index = participants.firstIndex(where: { $0.userId == senderID }),
-              let latitude = (payload["latitude"] as? NSNumber)?.doubleValue,
-              let longitude = (payload["longitude"] as? NSNumber)?.doubleValue else { return }
-        let old = participants[index]
-        guard old.status == "active" || old.status == "stale" else { return }
-        guard let timestamp = payload["recordedAt"] as? String,
-              let recordedAt = LiveLocationTimestamp.date(from: timestamp),
-              old.lastLocationAt.map({ recordedAt > $0 }) ?? true,
-              latitude.isFinite, longitude.isFinite, abs(latitude) <= 90, abs(longitude) <= 180
-        else { return }
-        participants[index] = LiveGroupParticipant(
-            id: old.id, userId: old.userId, displayName: old.displayName, status: "active",
-            joinedAt: old.joinedAt, leftAt: nil,
-            lastLocationAt: recordedAt,
-            coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
-            distanceM: (payload["distanceM"] as? NSNumber)?.doubleValue,
-            paceSecondsPerKM: (payload["paceSecondsPerKM"] as? NSNumber)?.doubleValue,
-            isCurrentUser: old.isCurrentUser,
-            accuracyMeters: (payload["accuracyM"] as? NSNumber)?.doubleValue
-        )
-        // Receiving another runner's pin does not establish that our outbound
-        // recovery checkpoint succeeded. Only its success clears that failure.
-    }
-
     private func stopLocalState(markEnded: Bool) {
+        authorizationExpiryTask?.cancel()
+        authorizationExpiryTask = nil
+        authorizedSnapshotAt = nil
         hasLocationConsent = false
         updateTask?.cancel()
         pollingTask?.cancel()
-        realtime?.close()
-        realtime = nil
-        realtimeSessionID = nil
-        updateTask = nil
         pollingTask = nil
+        snapshotSessionID = nil
+        updateTask = nil
 
         let sessionID = activeSession?.id
         if markEnded, var session = activeSession {
@@ -1002,6 +972,38 @@ final class LiveGroupStore: ObservableObject {
     }
 #endif
 
+    static func canPublish(recordingEventID: String?, mapEventID: String) -> Bool {
+        recordingEventID == mapEventID
+    }
+
+    /// An outage cannot indefinitely extend authorization to cached peer GPS.
+    func recordAuthorizedSnapshot(now: ContinuousClock.Instant = .now) {
+        authorizedSnapshotAt = now
+        authorizationExpiryTask?.cancel()
+        let revision = sharingRevision
+        authorizationExpiryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            guard let self, revision == self.sharingRevision else { return }
+            self.expireAuthorizedSnapshot()
+        }
+    }
+
+    func expireAuthorizedSnapshot(now: ContinuousClock.Instant = .now) {
+        guard let authorizedSnapshotAt, authorizedSnapshotAt.duration(to: now) >= .seconds(30) else { return }
+        clearParticipantTelemetry()
+        // Consent and roster survive temporary network failures. A successful
+        // authorized snapshot can restore pins without another opt-in.
+    }
+
+    private func clearParticipantTelemetry() {
+        participants = participants.map { old in
+            LiveGroupParticipant(id: old.id, userId: old.userId, displayName: old.displayName,
+                status: old.status, joinedAt: old.joinedAt, leftAt: old.leftAt,
+                lastLocationAt: nil, coordinate: nil, distanceM: nil, paceSecondsPerKM: nil,
+                isCurrentUser: old.isCurrentUser)
+        }
+    }
+
     private func shouldSend(snapshot: ActiveSessionSnapshot) -> Bool {
         guard let location = snapshot.location,
               snapshot.recordedAt.timeIntervalSince(location.measuredAt) <= 15,
@@ -1012,7 +1014,8 @@ final class LiveGroupStore: ObservableObject {
         return snapshot.recordedAt.timeIntervalSince(lastSentAt) >= 1
     }
 
-    private func apply(_ response: LiveGroupSessionResponse) {
+    func apply(_ response: LiveGroupSessionResponse) {
+        hasVerifiedLocationAuthorization = response.locationAuthorizationVersion == 1
         if currentEvent?.id != response.activityEventId {
             if currentEvent != nil { currentEvent = nil }
             if currentInvitationURL != nil { currentInvitationURL = nil }
@@ -1035,31 +1038,34 @@ final class LiveGroupStore: ObservableObject {
             directInvite: response.capabilities.directInvite
         )
         if activeSession != nextSession { activeSession = nextSession }
-        participants = response.participants
-            .map { incoming in
-                let next = Self.participant(incoming, currentUserID: response.currentUserId)
-                if next.isCurrentUser, !hasLocationConsent,
-                   let old = participants.first(where: { $0.isCurrentUser }),
-                   old.status == "left" || old.status == "finished" { return old }
-                // A recovery checkpoint must not move a live pin backwards. Lifecycle status stays server-owned.
-                guard next.status == "active" || next.status == "stale",
-                      let old = participants.first(where: { $0.id == next.id }),
-                      old.status == "active" || old.status == "stale",
-                      let oldTime = old.lastLocationAt,
-                      next.lastLocationAt.map({ $0 < oldTime }) ?? true
-                else { return next }
-                return old
-            }
+        participants = response.participants.map { incoming in
+            let next = Self.participant(incoming, currentUserID: response.currentUserId)
+            // Redaction always wins. Retain a newer fix only when this authorized
+            // response still grants GPS and the membership generation is unchanged.
+            guard next.coordinate != nil, let nextTime = next.lastLocationAt,
+                  next.status == "active" || next.status == "stale",
+                  let old = participants.first(where: { $0.id == next.id && $0.joinedAt == next.joinedAt }),
+                  old.status == "active" || old.status == "stale",
+                  let oldTime = old.lastLocationAt, oldTime > nextTime else { return next }
+            return old
+        }
         // Membership history is the lobby's source of truth. Map visibility is
         // a separate projection (`visibleParticipants`), never a roster filter.
         if response.eventClosedAt != nil {
             roomClosed = true; currentInvitationURL = nil; hasLocationConsent = false
             ActivityFlowStore.shared.clearEventSelection(for: response.activityEventId)
         }
-        if !isSharing {
-            realtime?.close()
-            realtime = nil
-            realtimeSessionID = nil
+        if isSharing {
+            recordAuthorizedSnapshot()
+        } else {
+            authorizationExpiryTask?.cancel()
+            authorizationExpiryTask = nil
+            authorizedSnapshotAt = nil
+            hasLocationConsent = false
+            pollingTask?.cancel()
+            pollingTask = nil
+            snapshotSessionID = nil
+            clearParticipantTelemetry()
         }
     }
 
