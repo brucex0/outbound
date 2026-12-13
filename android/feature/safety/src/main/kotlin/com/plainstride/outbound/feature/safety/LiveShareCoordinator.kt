@@ -589,10 +589,10 @@ class LiveShareCoordinator @Inject constructor(
  }
  suspend fun updateRecording(point:LiveLocation,paceSecondsPerKilometer:Double?,activityEventId:String?=null,isSimulated:Boolean=false){
   update(point.copy(currentPaceSecsPerKm=paceSecondsPerKilometer))
-  val run=mutableGroup.value?:return
-  if(run.activityEventId!=activityEventId || !isGroupSharingActive(run))return
+  // One snapshot owns the workout fence and the consent generation for this fix.
+  val current=mutableGroup.value?:return
+  if(current.activityEventId!=activityEventId || !isGroupSharingActive(current))return
   val now=SystemClock.elapsedRealtime()
-  val current=mutableGroup.value?:run
   if(current.participants.none{it.userId==current.currentUserId&&it.status in setOf("active","stale")})return
   if(!isFreshMeasurement(point))return
   val prior=lastGroupPoint
