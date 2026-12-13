@@ -37,6 +37,7 @@ struct OutboundApp: App {
     @StateObject private var personalizationStore = PersonalizationStore()
     @StateObject private var togetherStore = TogetherStore()
     @State private var invitationFailureID: UUID?
+    @State private var showsAcceptedRunRoom = false
     @State private var reviewedInvitation: InvitationReview?
     @State private var confirmedInvitationID: UUID?
     @State private var invitationReviewPresenter = StableSheetPresenter()
@@ -140,6 +141,7 @@ struct OutboundApp: App {
                     // opening. Once classified for an account, it must not cross accounts.
                     liveGroupStore.invalidateAutomaticInvitations()
                     reviewedInvitation = nil
+                    showsAcceptedRunRoom = false
                     confirmedInvitationID = nil
                     invitationReviewPresenter.dismiss()
                     tooltipCoordinator.setDiscoveryPresentationSuspended(false, owner: invitationTooltipOwner)
@@ -371,11 +373,24 @@ struct OutboundApp: App {
             .environmentObject(liveGroupStore)
             .overlay(alignment: .top) {
                 if authStore.isAuthenticated, startupDestination == .main {
-                    LiveGroupInvitationInboxView(store: liveGroupStore) {
-                        appNavigationStore.closeAllSharedDestinations()
-                        appNavigationStore.open(AssistantNavigationTarget(destination: .today))
+                    LiveGroupInvitationInboxView(store: liveGroupStore) { event in
+                        if event.kind == "adhoc" {
+                            showsAcceptedRunRoom = true
+                        } else {
+                            appNavigationStore.openSharedDestination(.plannedActivity(event.activityEvent, entrySource: "activity_invitation"))
+                            Task { await togetherStore.refresh(); await togetherStore.refreshNotifications() }
+                        }
                     }
+                    .environmentObject(measurementPreferences)
                     .id(invitationAccountKey)
+                }
+            }
+            .onChange(of: invitationAccountKey) { _, _ in showsAcceptedRunRoom = false }
+            .sheet(isPresented: $showsAcceptedRunRoom) {
+                NavigationStack {
+                    LiveGroupDirectInviteView(store: liveGroupStore, intent: nil)
+                        .navigationTitle(String(localized: "run_together.join_title", defaultValue: "Join a run"))
+                        .navigationBarTitleDisplayMode(.inline)
                 }
             }
             .overlay(alignment: .top) {
@@ -742,7 +757,7 @@ struct OutboundApp: App {
         if let confirmed {
             guard invitationAccountKey == confirmed.accountKey,
                   invitationAccountRevision == confirmed.accountRevision else { return }
-        } else if PlainstrideLinks.requiresInvitationReview(url) {
+        } else if PlainstrideLinks.requiresInvitationReview(url), PlainstrideLinks.activityEventToken(from: url) == nil {
             guard let accountKey = invitationAccountKey else { return }
             tooltipCoordinator.setDiscoveryPresentationSuspended(true, owner: invitationTooltipOwner)
             reviewedInvitation = InvitationReview(url: url, accountKey: accountKey, accountRevision: invitationAccountRevision)
@@ -772,32 +787,9 @@ struct OutboundApp: App {
                 let context = try await APIClient.shared.activityEventInvitationContext(token: token)
                 guard !Task.isCancelled, invitationAccountKey == accountKey,
                       invitationAccountRevision == accountRevision, accountKey != nil else { return }
-                if context.kind == "adhoc" {
-                    // Present explicit consent at the authenticated app root. Duplicate
-                    // link deliveries cannot replace a review already in progress.
-                    if liveGroupStore.pendingInvitation?.invite != token, liveGroupStore.invitationUnderReview?.invite != token {
-                        liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: token, automaticallyReview: true)
-                    }
-                } else {
-                    let acceptedEvent = await togetherStore.acceptActivityEventInvitation(token: token)
-                    guard !Task.isCancelled, invitationAccountKey == accountKey,
-                          invitationAccountRevision == accountRevision else { return }
-                    if confirmed != nil {
-                        await analyticsManager.track(.init(.activityEventRSVPResult, properties: [
-                            .entrySource: .string("qr_invitation"),
-                            .selectionType: .string("join"),
-                            .result: .string(acceptedEvent == nil ? "failure" : "success")
-                        ]))
-                        guard invitationAccountKey == accountKey, invitationAccountRevision == accountRevision else { return }
-                    }
-                    guard let event = acceptedEvent else {
-                        invitationFailureID = UUID()
-                        return
-                    }
-                    invitationFailureID = nil
-                    appNavigationStore.openSharedDestination(.plannedActivity(event, entrySource: "activity_invitation"))
-                    await togetherStore.refresh()
-                    await togetherStore.refreshNotifications()
+                // All activity invitations share one contextual, accept-only review.
+                if liveGroupStore.pendingInvitation?.invite != token, liveGroupStore.invitationUnderReview?.invite != token {
+                    liveGroupStore.pendingInvitation = LiveGroupInvitation(invite: token, automaticallyReview: true, context: context)
                 }
             } catch {
                 guard !Task.isCancelled, invitationAccountKey == accountKey,

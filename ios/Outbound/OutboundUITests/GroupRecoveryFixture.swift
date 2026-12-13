@@ -13,6 +13,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private var roomClosed = false
     private var existingInvitation: Bool
     private var failsInvitationLookup = false
+    private var acceptedReview = false
     private var failsCreation = false
     private var failsRoute: Bool
     private var routeDelay: Double
@@ -86,9 +87,12 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 payload = fail ? ["error": "synthetic_invitation_lookup_failure"] : (closed || !self.adhocLobby) ? ["room": NSNull()] : ["room": room]
                 status = fail ? 503 : 200
             } else if path == "/social/invitations/token/ui-review-token" {
-                payload = ["kind": "adhoc"]; status = 200
+                payload = ["kind": "adhoc", "review": self.invitationReview()]; status = 200
             } else if ["/social/invitations/token/ui-planned-token", "/social/invitations/token/ui-second-token", "/social/invitations/token/ui-missing-token"].contains(path) {
-                payload = ["kind": "scheduled"]; status = 200
+                payload = ["kind": "scheduled", "review": self.invitationReview()]; status = 200
+            } else if path == "/social/invitations/token/ui-review-token/accept" {
+                self.lock.lock(); self.acceptedReview = true; self.lock.unlock()
+                payload = ["ok": true, "activityEventId": "ui-recovery-event"]; status = 200
             } else if path == "/social/invitations/token/ui-planned-token/accept" {
                 payload = ["ok": true, "activityEventId": "ui-recovery-event"]; status = 200
             } else if path == "/social/invitations/token/ui-second-token/accept" {
@@ -135,15 +139,24 @@ final class GroupRecoveryFixture: @unchecked Sendable {
         }
     }
 
+    private func invitationReview() -> [String: Any] {
+        ["eventId": "ui-recovery-event", "title": adhocLobby ? "Waterfront easy 5K" : "Recovery group run",
+         "activityType": "running", "startsAt": Self.timestamp(-60), "endsAt": Self.timestamp(3600),
+         "expiresAt": Self.timestamp(3600), "groupName": "Saturday runners", "inviter": Self.people[3],
+         "organizer": Self.people[0], "participantCount": 7, "meetupName": "Waterfront park entrance",
+         "note": "An easy conversational run along the water.",
+         "options": [["label": "Easy 5K", "distanceMeters": 5000, "paceMinSeconds": 360, "paceMaxSeconds": 420]]]
+    }
+
     private func event() -> [String: Any] {
         var event = Self.event()
-        lock.lock(); let closed = roomClosed; lock.unlock()
+        lock.lock(); let closed = roomClosed; let guest = acceptedReview; lock.unlock()
         if closed { event["closedAt"] = Self.timestamp(); event["status"] = "completed" }
         if adhocLobby {
             event["kind"] = "adhoc"
-            event["title"] = "Run together"
+            event["title"] = "Waterfront easy 5K"
             event["createdForAdhocRequest"] = true
-            event["capabilities"] = ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": true]
+            event["capabilities"] = ["canInvite": !guest, "canClose": !guest, "mapJoin": true, "directInvite": true]
         }
         return event
     }

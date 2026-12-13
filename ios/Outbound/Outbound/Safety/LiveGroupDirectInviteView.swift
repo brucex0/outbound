@@ -51,7 +51,7 @@ struct LiveGroupDirectInviteView: View {
                     .accessibilityIdentifier("group.setup.retry_invite")
                 } else if store.isRestoringRoom && store.currentInvitationURL == nil {
                     ProgressView()
-                } else if !canPrepareInvitation {
+                } else if !canPrepareInvitation, store.currentInvitationURL != nil {
                     LiveGroupInviteContent(store: store, intent: intent, showsShareButton: false)
                 }
                 Text(store.isSharing

@@ -6,6 +6,7 @@ struct LiveGroupInvitation: Identifiable {
     let id = UUID()
     let invite: String
     var automaticallyReview = false
+    var context: ActivityEventInvitationContext? = nil
 }
 
 struct LiveGroupSession: Identifiable, Hashable {
@@ -176,6 +177,7 @@ final class LiveGroupStore: ObservableObject {
 
     private let api: APIClient
     private let defaults: UserDefaults
+    private var acceptedInvitationToOpen: (invite: String, eventID: String)?
     private var accountID: String?
     private var restorationRevision = 0
     private var lastSentAt: Date?
@@ -214,6 +216,7 @@ final class LiveGroupStore: ObservableObject {
         roomClosed = false
         isRestoringRoom = false
         invitationLookupFailed = false
+        acceptedInvitationToOpen = nil
         accountID = userID
 #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-OutboundUITestResetRecording"), let key = roomCacheKey {
@@ -500,10 +503,12 @@ final class LiveGroupStore: ObservableObject {
     }
 
     @discardableResult
-    func joinGroup(invite: String) async -> Bool {
-        guard !isSharing, !isCreating, !isJoining else { return false }
+    func joinGroup(invite: String) async -> ActivityEventDetailDTO? {
+        guard !isSharing, !isCreating, !isJoining else { return nil }
+        let account = ActivityAccountBoundary.context
+        guard account == ActivityAccountBoundary.current else { return nil }
         let trimmed = invite.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard !trimmed.isEmpty else { return nil }
 #if DEBUG
         isDebugTestGroupRun = false
 #endif
@@ -513,30 +518,49 @@ final class LiveGroupStore: ObservableObject {
         lastErrorMessage = nil
         defer { isJoining = false }
         do {
-            let event = try await ActivityEventRoomService(api: api).accept(invite: trimmed)
-            guard revision == sharingRevision else { return false }
-            let response = try await api.joinLiveGroupRun(activityEventID: event.id)
-            guard revision == sharingRevision else {
-                _ = try await api.leaveLiveGroupRun(sessionID: response.id)
-                return false
+            let eventID: String
+            if let accepted = acceptedInvitationToOpen, accepted.invite == trimmed {
+                eventID = accepted.eventID
+            } else {
+                eventID = try await ActivityEventRoomService(api: api).acceptEventID(invite: trimmed)
+                guard revision == sharingRevision, account == ActivityAccountBoundary.current else { return nil }
+                acceptedInvitationToOpen = (trimmed, eventID)
             }
-            currentEvent = event
-            hasRoomMembership = true
-            currentInvitationURL = nil // Only organizers issue invitation URLs.
-            roomClosed = false
-            rememberRoom()
-            hasLocationConsent = true
-            apply(response)
-            selectEventForPersonalRecording(event)
-            startSnapshotRefresh(sessionID: response.id)
-            return isSharing && activeSession?.activityEventId == event.id
+            let event = try await api.fetchActivityEvent(id: eventID)
+            guard revision == sharingRevision, account == ActivityAccountBoundary.current else { return nil }
+            // Accepting membership is independent of live location consent.
+            if event.kind == "adhoc" {
+                stopLocalState(markEnded: false)
+                currentEvent = event
+                hasRoomMembership = true
+                currentInvitationURL = nil
+                roomClosed = false
+                hasLocationConsent = false
+                rememberRoom()
+                // Preserve any personal recording already in progress.
+                ActivityFlowStore.shared.rememberLocationSharingChoice(for: event.id)
+                ActivityFlowStore.shared.setJoined(event.activityEvent, joined: true, entrySource: "run_invitation")
+            }
+            acceptedInvitationToOpen = nil
+            return event
         } catch {
-            guard revision == sharingRevision else { return false }
-            if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return false }
+            guard revision == sharingRevision, account == ActivityAccountBoundary.current else { return nil }
+            if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return nil }
             ActivityDiagnosticLog.error(.sync, "Activity invitation join failed error=\(ActivityDiagnosticLog.errorCategory(error))")
-            lastErrorMessage = String(localized: "run_together.join_error", defaultValue: "Could not join this run. Check the invite and try again.")
-            return false
+            lastErrorMessage = hasAcceptedInvitationToOpen(invite: trimmed)
+                ? String(localized: "run_together.review.open_retry", defaultValue: "You joined, but the run couldn’t be opened. Tap Retry to open it.")
+                : String(localized: "run_together.join_error", defaultValue: "Could not join this run. Check the invite and try again.")
+            return nil
         }
+    }
+
+    func hasAcceptedInvitationToOpen(invite: String) -> Bool {
+        acceptedInvitationToOpen?.invite == invite.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func invitationContext(invite: String) async throws -> ActivityEventInvitationContext {
+        let token = URL(string: invite).flatMap(PlainstrideLinks.activityEventToken(from:)) ?? invite
+        return try await api.activityEventInvitationContext(token: token)
     }
 
     func restoreSession(

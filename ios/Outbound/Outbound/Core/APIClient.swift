@@ -1201,7 +1201,7 @@ final class APIClient {
     }
 
     func activityEventInvitationContext(token: String) async throws -> ActivityEventInvitationContext {
-        try await get("/social/invitations/token/\(token)")
+        try await get("/social/invitations/token/\(token)", queryItems: [URLQueryItem(name: "review", value: "true")])
     }
 
     func closeActivityEvent(id: String) async throws -> SocialConnectionMutationDTO {
@@ -3236,7 +3236,32 @@ struct AdhocActivityEventRequest: Encodable {
     let activityType: String
 }
 
-struct ActivityEventInvitationContext: Decodable { let kind: String }
+struct ActivityEventInvitationContext: Decodable {
+    let kind: String
+    let review: ActivityInvitationReviewDTO?
+}
+
+struct ActivityInvitationReviewDTO: Decodable {
+    let eventId: String
+    let title: String
+    let activityType: String?
+    let startsAt: Date
+    let endsAt: Date?
+    let expiresAt: Date
+    let groupName: String?
+    let inviter: TogetherPersonDTO
+    let organizer: TogetherPersonDTO?
+    let participantCount: Int
+    let meetupName: String?
+    let note: String?
+    let options: [Option]
+    struct Option: Decodable {
+        let label: String
+        let distanceMeters: Double?
+        let paceMinSeconds: Double?
+        let paceMaxSeconds: Double?
+    }
+}
 
 struct LiveGroupLocationUpdateRequest: Encodable {
     var sharingStartedAt: Date? = nil

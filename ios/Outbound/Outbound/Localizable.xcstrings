@@ -1,6 +1,14 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "run_together.review.open_retry": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "You joined, but the run couldn’t be opened. Tap Retry to open it."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "你已加入，但暂时无法打开这次跑步。请点按“重试”重新打开。"}}}},
+    "run_together.review.open_now": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Happening now"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在进行"}}}},
+    "run_together.review.one_participant": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%lld participant"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "%lld 人参加"}}}},
+    "run_together.review.expires": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Invitation expires %@"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "邀请有效期至 %@"}}}},
+    "run_together.review.organizer": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Organized by %@"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "组织者：%@"}}}},
+    "run_together.review.location_choice": {"comment": "Context shown before accepting a run invitation.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "You can choose whether to share your location after joining."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "加入后，你可以自行选择是否共享位置。"}}}},
+    "run_together.review.participant_count": {"comment": "Context shown before accepting a run invitation.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "%lld participants"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "%lld 人参加"}}}},
+    "run_together.review.invited_by": {"comment": "Context shown before accepting a run invitation.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Invited you"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "邀请你参加"}}}},
     "record.cheer.invitee_only": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Only invited Plainstride members can view your live location."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"只有受邀的 Plainstride 用户才能查看你的实时位置。"}}}},
     "connections.unavailable": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Unavailable"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "不可用"}}}},
     "connections.add": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Add connection"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "添加连接"}}}},
