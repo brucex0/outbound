@@ -20,6 +20,13 @@ Open this when deploying or reconfiguring the GCP backend for Outbound.
 - Ably Pub/Sub uses `ABLY_API_KEY` only on the backend. Local `npm run start:local` loads `~/.config/plainstride/ably.env` when present; production must receive it from Secret Manager. Mobile clients receive short-lived, session-scoped tokens and never receive the API key.
 - The Ably key must grant `publish` and `subscribe` on the `plainstride:*` channel namespace. Disable message history/persistence for that namespace because it carries precise, ephemeral location.
 
+## Activity post map privacy rollout — 2026-12-13
+
+- Production serves `outbound-api-post-map-privacy-56f1554a-r2` at 100%. Cloud Build `6ce04168-868d-4682-b8b2-79a6087b774a` built immutable digest `sha256:1d97382ef0c272b9641fafd7ca58be5cc4138860fa00b793737adff4b9f63ce0` by overlaying the nine backend paths from `56f1554a` on the pinned preceding source archive. The uploaded archive matched the 331-file manifest. Keep packaged source paths readable by the Node runtime user when staging in a private rollout directory.
+- Transactional migration `outbound-post-privacy-schema-56f1554a-jrhvx` added `Post.hideRouteEndpoints BOOLEAN NOT NULL DEFAULT true`. All 516 existing post rows received the default, including 262 with recorded routes. Row counts and other columns matched across the migration.
+- Authenticated production probe `outbound-post-privacy-verify-56f1554a-47gb4` verified the default for automatic and explicitly shared new posts, protected rendering for an existing fixture, persistent owner-only opt-out, and re-enabling on the same post. A separate post stayed protected. The probe removed its synthetic accounts and posts. Production health, IAM and runtime settings were verified. Evidence is under `/tmp/plainstride-post-privacy-deploy/`.
+- Roll forward with an image that enforces the stored post setting. The preceding image predates endpoint masking and may show the full route of a protected post.
+
 ## Garmin receiver acknowledgement fix — 2026-12-12
 
 - `garmin-production-receiver` serves revision `garmin-production-receiver-garmin-webhook-bb5afb6d` at 100%. Cloud Build `93358538-1de4-41b7-a654-5826138eba6f` overlaid five reviewed source and test files on the generation-pinned preceding receiver source. The resulting image digest is `sha256:26e65cbb812220a091a46c57aa405433bd442057eaffd358b342adcc1c4e1887`.
