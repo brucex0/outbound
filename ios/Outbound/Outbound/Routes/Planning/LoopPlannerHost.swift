@@ -370,36 +370,44 @@ private struct LoopPlannerScreen: View {
             .padding(OutboundSpacing.compact)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
     }
-    @ViewBuilder private var mapFirstHeaderEntry: some View {
-        if selectionContext.selectsForGarminExport {
-            Button {
-                startSearchFocused = false
-                presentation.openSavedRoutes()
-            } label: {
-                Text(String(localized: "route.discovery.saved", defaultValue: "Saved"))
-                    .outboundTapTarget()
-            }
-            .buttonStyle(OutboundButtonStyle(.secondary))
-            .accessibilityIdentifier("loop.saved_routes")
-        } else {
-            mapFirstTitleLabel
+    private var mapFirstSavedButton: some View {
+        Button {
+            startSearchFocused = false
+            presentation.openSavedRoutes()
+        } label: {
+            Text(String(localized: "route.discovery.saved", defaultValue: "Saved"))
+                .outboundTextStyle(.compactButton)
+                .padding(.horizontal, OutboundSpacing.compact / 2)
+                .outboundTapTarget()
         }
+        .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
+        .accessibilityIdentifier("loop.saved_routes")
     }
 
     private var mapFirstTopControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: OutboundSpacing.compact) {
                 mapFirstCloseButton.fixedSize()
-                mapFirstHeaderEntry.fixedSize()
-                Spacer(minLength: 0)
+                if selectionContext.selectsForGarminExport {
+                    mapFirstTitleLabel.frame(maxWidth: .infinity, alignment: .leading)
+                    mapFirstSavedButton.fixedSize()
+                } else {
+                    mapFirstTitleLabel.fixedSize()
+                    Spacer(minLength: 0)
+                }
                 distanceButton.fixedSize(); optionsButton
             }
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                 HStack(spacing: OutboundSpacing.compact) {
                     mapFirstCloseButton.fixedSize()
-                    mapFirstHeaderEntry.frame(maxWidth: .infinity, alignment: .leading)
+                    mapFirstTitleLabel.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                HStack(spacing: OutboundSpacing.compact) { Spacer(minLength: 0); distanceButton; optionsButton }
+                HStack(spacing: OutboundSpacing.compact) {
+                    if selectionContext.selectsForGarminExport { mapFirstSavedButton }
+                    Spacer(minLength: 0)
+                    distanceButton
+                    optionsButton
+                }
             }
         }
         .buttonStyle(.plain)

@@ -179,6 +179,8 @@ final class ConnectionsToolbarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["loop.generate"].exists)
         XCTAssertTrue(app.buttons["loop.distance"].exists)
         XCTAssertTrue(app.buttons["loop.options"].exists)
+        XCTAssertTrue(app.staticTexts["Nearby routes"].exists)
+        XCTAssertTrue(app.buttons["loop.saved_routes"].exists)
         let chooseStart = app.buttons["Choose a start"]
         if chooseStart.waitForExistence(timeout: 3) {
             let messages = app.staticTexts.matching(identifier: "Choose a start on the map or enable location access in Settings.")
