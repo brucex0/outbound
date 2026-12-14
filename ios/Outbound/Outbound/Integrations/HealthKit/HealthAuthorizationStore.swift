@@ -45,28 +45,40 @@ final class HealthAuthorizationStore: ObservableObject {
     @Published private(set) var lastErrorMessage: String?
 
     private let service: HealthKitServing
+    private var authorizationRevision = 0
 
     init(service: HealthKitServing? = nil) {
+#if DEBUG && targetEnvironment(simulator)
+        let resolvedService: HealthKitServing = service ?? (ProcessInfo.processInfo.arguments.contains("-OutboundDebugConnections") ? DebugConnectionsHealthService() : HealthKitService())
+#else
         let resolvedService = service ?? HealthKitService()
+#endif
         self.service = resolvedService
         self.snapshot = resolvedService.currentAuthorizationSnapshot()
     }
 
     func refresh() async {
+        guard !isRefreshing, !isRequestingAccess else { return }
         isRefreshing = true
-        snapshot = await service.refreshAuthorizationSnapshot()
+        let revision = authorizationRevision
+        let refreshedSnapshot = await service.refreshAuthorizationSnapshot()
         isRefreshing = false
+        guard revision == authorizationRevision else { return }
+        snapshot = refreshedSnapshot
+        if refreshedSnapshot.requestState == .reviewed { lastErrorMessage = nil }
     }
 
     func requestAuthorization() async {
-        guard snapshot.isHealthDataAvailable else { return }
+        guard snapshot.isHealthDataAvailable, !isRequestingAccess else { return }
 
+        authorizationRevision += 1
         isRequestingAccess = true
         lastErrorMessage = nil
 
         do {
             snapshot = try await service.requestAuthorization()
         } catch {
+            ActivityDiagnosticLog.error(.healthKit, "Health settings operation=request_authorization error=\(ActivityDiagnosticLog.errorCategory(error))")
             lastErrorMessage = HealthAuthorizationStore.message(for: error)
             snapshot = await service.refreshAuthorizationSnapshot()
         }
@@ -111,6 +123,7 @@ final class HealthImportStore: ObservableObject {
     private let lastCheckKey = "apple_health_import_last_check_v1"
     private var accountID: String?
     private var accountRevision = 0
+    private var recentWorkoutRefreshID: UUID?
     private var scanRevision: Int?
     private var scanWaiters: [CheckedContinuation<Void, Never>] = []
     private var dismissedIDsKey: String { "apple_health_import_dismissed_ids_v2.\(accountID ?? "local")" }
@@ -161,19 +174,35 @@ final class HealthImportStore: ObservableObject {
     }
 
     init(service: HealthKitServing? = nil, defaults: UserDefaults = .standard, accountProvider: @escaping @MainActor () -> String? = { AuthStore.currentUserId }) {
+#if DEBUG && targetEnvironment(simulator)
+        self.service = service ?? (ProcessInfo.processInfo.arguments.contains("-OutboundDebugConnections") ? DebugConnectionsHealthService() : HealthKitService())
+#else
         self.service = service ?? HealthKitService()
+#endif
         self.defaults = defaults
         self.accountProvider = accountProvider
     }
 
     func refreshRecentWorkouts(limit: Int = 3) async {
+        let refreshID = UUID()
+        recentWorkoutRefreshID = refreshID
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            if recentWorkoutRefreshID == refreshID {
+                recentWorkoutRefreshID = nil
+                isLoading = scanRevision != nil
+            }
+        }
 
         do {
-            recentWorkouts = try await service.fetchRecentWorkouts(limit: limit)
+            let workouts = try await service.fetchRecentWorkouts(limit: limit)
+            guard recentWorkoutRefreshID == refreshID, !Task.isCancelled else { return }
+            recentWorkouts = workouts
             lastErrorMessage = nil
+        } catch is CancellationError {
+            return
         } catch {
+            guard recentWorkoutRefreshID == refreshID, !Task.isCancelled else { return }
             recentWorkouts = []
             if let localizedError = error as? LocalizedError,
                let description = localizedError.errorDescription {
@@ -209,7 +238,7 @@ final class HealthImportStore: ObservableObject {
         isLoading = true
         defer {
             scanRevision = nil
-            isLoading = false
+            isLoading = recentWorkoutRefreshID != nil
             let waiting = scanWaiters
             scanWaiters = []
             waiting.forEach { $0.resume() }

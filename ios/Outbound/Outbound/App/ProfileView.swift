@@ -1421,75 +1421,87 @@ private struct AppleHealthSettingsCard: View {
     @EnvironmentObject var healthImportStore: HealthImportStore
     @EnvironmentObject var measurementPreferences: MeasurementPreferences
 
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.analyticsManager) private var analytics
+    @State private var checkedUnknownAccess = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Apple Health")
-                        .font(.title3.bold())
-                    Text(healthAuthorizationStore.snapshot.statusTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
-
-                Spacer()
-
-                if healthAuthorizationStore.isRefreshing || healthAuthorizationStore.isRequestingAccess {
-                    ProgressView()
-                } else {
-                    Image(systemName: "heart.text.square.fill")
-                        .font(.title2)
-                        .foregroundStyle(.red)
-                }
+        VStack(alignment: .leading, spacing: OutboundSpacing.section) {
+            Text(String(localized: "health.settings.summary", defaultValue: "Import workouts and save activities to Apple Health."))
+                .outboundTextStyle(.body)
+            if healthAuthorizationStore.snapshot.workoutShareState == .authorized {
+                Text(String(localized: "health.settings.saving_on", defaultValue: "Saving workouts: On")).outboundTextStyle(.supporting)
+            } else if healthAuthorizationStore.snapshot.workoutShareState == .denied {
+                Text(String(localized: "health.settings.saving_off", defaultValue: "Saving workouts: Off")).outboundTextStyle(.supporting)
             }
-
-            Text(healthAuthorizationStore.snapshot.statusDetail)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !healthAuthorizationStore.snapshot.readDataTypeTitles.isEmpty {
-                Text(healthAuthorizationStore.snapshot.readDataTypeTitles.joined(separator: " • "))
-                    .font(.caption)
+            if healthAuthorizationStore.isRefreshing || healthAuthorizationStore.isRequestingAccess {
+                ProgressView()
+            }
+            if !healthAuthorizationStore.snapshot.isHealthDataAvailable {
+                Text(String(localized: "health.settings.unavailable", defaultValue: "Apple Health isn’t available on this device."))
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let lastErrorMessage = healthAuthorizationStore.lastErrorMessage {
-                Text(lastErrorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            recentHealthWorkouts
-
-            if healthAuthorizationStore.snapshot.isHealthDataAvailable {
+            } else if healthAuthorizationStore.snapshot.requestState == .notRequested {
                 Button {
                     Task {
+                        await track("authorization_requested")
                         await healthAuthorizationStore.requestAuthorization()
                         await healthImportStore.refreshRecentWorkouts()
                     }
                 } label: {
-                    HStack {
-                        Text(healthAuthorizationStore.actionLabel)
-                            .font(.subheadline.bold())
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                    Text(String(localized: "Connect Apple Health")).outboundTapTarget()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OutboundButtonStyle(.primary))
+                .accessibilityIdentifier("health.connect")
                 .disabled(healthAuthorizationStore.isRequestingAccess)
+            } else {
+                VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                    Text(String(localized: "health.settings.manage", defaultValue: "Change access in Health"))
+                        .outboundTextStyle(.sectionHeading)
+                    Text(String(localized: "health.settings.steps", defaultValue: "Open Health → Summary → your profile picture → Apps under Privacy → Plainstride."))
+                        .outboundTextStyle(.supporting)
+                    Text(String(localized: "health.settings.privacy", defaultValue: "Apple keeps read permissions private."))
+                        .outboundTextStyle(.caption).foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("health.access.instructions")
+                if healthAuthorizationStore.snapshot.requestState == .unknown {
+                    Button {
+                        Task {
+                            await track("access_checked")
+                            await refresh()
+                            checkedUnknownAccess = healthAuthorizationStore.snapshot.requestState == .unknown
+                        }
+                    } label: {
+                        Text(String(localized: "health.settings.check", defaultValue: "Check access again")).outboundTapTarget()
+                    }
+                    .buttonStyle(OutboundButtonStyle(.primary))
+                    .disabled(healthAuthorizationStore.isRefreshing || healthAuthorizationStore.isRequestingAccess)
+                    if checkedUnknownAccess {
+                        Text(String(localized: "health.settings.check_unknown", defaultValue: "Access couldn’t be checked. Use the steps above to review it in Health."))
+                            .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                    }
+                }
             }
+            if let message = healthAuthorizationStore.lastErrorMessage {
+                Text(message).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+            }
+            recentHealthWorkouts
         }
-        .padding()
-        .background(.red.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task { await refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await refresh() } }
+        }
+    }
+
+    private func refresh() async {
+        await healthAuthorizationStore.refresh()
+        if healthAuthorizationStore.snapshot.requestState == .reviewed {
+            await healthImportStore.refreshRecentWorkouts()
+        }
+    }
+
+    private func track(_ result: String) async {
+        await analytics?.track(.init(.featureExposed, properties: [.feature: .string("health_access_settings"), .result: .string(result)]))
     }
 
     @ViewBuilder

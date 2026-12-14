@@ -37,4 +37,21 @@ struct DebugConnectionsHarness: View {
         }
     }
 }
+/// Deterministic permission states, with no Health samples or system authorization.
+struct DebugConnectionsHealthService: HealthKitServing {
+    func currentAuthorizationSnapshot() -> HealthAuthorizationSnapshot {
+        let arguments = ProcessInfo.processInfo.arguments
+        let state = arguments.firstIndex(of: "-OutboundDebugHealthState").flatMap { index in
+            arguments.indices.contains(index + 1) ? arguments[index + 1] : nil
+        } ?? "reviewed"
+        return .init(isHealthDataAvailable: true, requestState: state == "notRequested" ? .notRequested : (state == "unknown" ? .unknown : .reviewed), workoutShareState: .unknown, readDataTypeTitles: [])
+    }
+    func refreshAuthorizationSnapshot() async -> HealthAuthorizationSnapshot { currentAuthorizationSnapshot() }
+    func requestAuthorization() async throws -> HealthAuthorizationSnapshot { currentAuthorizationSnapshot() }
+    func fetchRecentWorkouts(limit: Int) async throws -> [ImportedWorkout] { [] }
+    func fetchPersonalizationData(since: Date) async throws -> HealthPersonalizationData {
+        .init(dateOfBirth: nil, biologicalSex: .notSpecified, heightCentimeters: nil, weightKilograms: nil, recentWorkouts: [])
+    }
+    func saveWorkout(_ activity: SavedActivity, sport: SportType, energyKilocalories: Double?) async throws { }
+}
 #endif

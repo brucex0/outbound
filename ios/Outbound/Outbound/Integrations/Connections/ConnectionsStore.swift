@@ -33,7 +33,8 @@ final class ConnectionsStore: NSObject, ObservableObject, WCSessionDelegate {
 
     func refreshWatch() {
 #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugConnections") {
+        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugConnections"),
+           !ProcessInfo.processInfo.arguments.contains("system") {
             let arguments = ProcessInfo.processInfo.arguments
             let state = arguments.firstIndex(of: "-OutboundDebugWatchState").flatMap { index in
                 arguments.indices.contains(index + 1) ? WatchSetupState(rawValue: arguments[index + 1]) : nil
@@ -50,6 +51,7 @@ final class ConnectionsStore: NSObject, ObservableObject, WCSessionDelegate {
         let session = WCSession.default
         if session.delegate == nil { session.delegate = self }
         guard session.activationState == .activated else {
+            watchSetupState = .checking
             session.activate()
             return
         }

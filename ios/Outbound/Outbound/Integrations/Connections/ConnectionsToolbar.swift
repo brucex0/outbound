@@ -76,6 +76,7 @@ struct ConnectionDestinationView: View {
     @EnvironmentObject private var authStore: AuthStore
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
     @Environment(\.analyticsManager) private var analytics
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var status: GarminConnectionStatus? { garmin.status(accountID: authStore.user?.id) }
     private var canConnect: Bool {
@@ -97,7 +98,7 @@ struct ConnectionDestinationView: View {
                         ConnectionProviderLabel(provider: "watch", subtitle: watchSubtitle(connections))
                     }
                     .accessibilityIdentifier("connections.watch.disclosure")
-                .listRowSeparator(.hidden)
+                    .listRowSeparator(.hidden)
                 }
             }
             Section(connectionsText("accounts")) {
@@ -106,64 +107,47 @@ struct ConnectionDestinationView: View {
                         .onAppear { connections.focus("garmin"); track("garmin_opened") }
                         .modifier(ConnectionSheetDone(onDone: onDone))
                 } label: {
-                    HStack {
+                    let layout = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: OutboundSpacing.standard))
+                        : AnyLayout(HStackLayout())
+                    layout {
                         ConnectionProviderLabel(provider: "garmin", subtitle: garminSubtitle)
-                        Spacer()
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                         Text(canConnect ? connectionsText("connect") : connectionsText("manage"))
                             .outboundTextStyle(.supporting).foregroundStyle(.secondary)
                     }
                 }
                 .accessibilityIdentifier("connections.garmin")
                 .listRowSeparator(.hidden)
-            }
-            Section(connectionsText("transfers")) {
-                NavigationLink {
-                    ActivityHistoryView().onAppear { track("history_opened") }
-                        .modifier(ConnectionSheetDone(onDone: onDone))
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(connectionsText("garmin_runs"))
-                        Text(importSubtitle).outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                        if let date = status?.lastImportDate {
-                            HStack {
-                                Text(String(localized: "garmin.last_import", defaultValue: "Last import"))
-                                Text(date, format: .dateTime.month(.abbreviated).day().hour().minute())
-                            }
-                            .outboundTextStyle(.caption).foregroundStyle(.secondary)
+                if status?.connected == true {
+                    NavigationLink {
+                        ActivityHistoryView().onAppear { track("history_opened") }
+                            .modifier(ConnectionSheetDone(onDone: onDone))
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(connectionsText("garmin_runs"))
+                            Text(importSubtitle).outboundTextStyle(.supporting).foregroundStyle(.secondary)
                         }
                     }
-                }
-                .accessibilityIdentifier("connections.history")
-                .listRowSeparator(.hidden)
-                if status?.exportEnabled == true {
-                    DisclosureGroup(connectionsText("send")) {
-                        NavigationLink(connectionsText("workouts")) {
-                            ActiveTrainingPlanDetailsProjectionView(store: trainingPlanStore, accentColor: .accentColor, showsDismissButton: false)
-                                .onAppear { track("plan_opened") }
-                        .modifier(ConnectionSheetDone(onDone: onDone))
-                        }
-                        NavigationLink(connectionsText("routes")) {
-                            CommunityRouteLibraryView(mode: .mine).onAppear { track("routes_opened") }
-                        .modifier(ConnectionSheetDone(onDone: onDone))
-                        }
-                        Text(connectionsText("send_help")).outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                    }
+                    .accessibilityIdentifier("connections.history")
                     .listRowSeparator(.hidden)
-                }
-                DisclosureGroup(connectionsText("file")) {
-                    NavigationLink(connectionsText("activity_files")) {
-                        ConnectionActivityFileImport().onAppear { track("activity_file_opened") }
-                        .modifier(ConnectionSheetDone(onDone: onDone))
+                    if status?.exportEnabled == true && status?.needsDisconnectRetry != true {
+                        DisclosureGroup(connectionsText("send")) {
+                            NavigationLink(connectionsText("workouts")) {
+                                ActiveTrainingPlanDetailsProjectionView(store: trainingPlanStore, accentColor: .accentColor, showsDismissButton: false)
+                                    .onAppear { track("plan_opened") }
+                                    .modifier(ConnectionSheetDone(onDone: onDone))
+                            }
+                            NavigationLink(connectionsText("routes")) {
+                                CommunityRouteLibraryView(mode: .mine).onAppear { track("routes_opened") }
+                                    .modifier(ConnectionSheetDone(onDone: onDone))
+                            }
+                        }
+                        .listRowSeparator(.hidden)
                     }
-                    .accessibilityIdentifier("connections.activity_files")
-                    NavigationLink(connectionsText("route_files")) {
-                        CommunityRouteLibraryView(mode: .mine).onAppear { track("route_file_opened") }
-                        .modifier(ConnectionSheetDone(onDone: onDone))
-                    }
-                    .accessibilityIdentifier("connections.route_files")
                 }
-                .accessibilityIdentifier("connections.files")
-                .listRowSeparator(.hidden)
+            }
+            Section(String(localized: "connections.health_group", defaultValue: "Health")) {
                 NavigationLink {
                     AppleHealthSettingsView().onAppear { track("health_opened") }
                         .modifier(ConnectionSheetDone(onDone: onDone))
@@ -171,6 +155,20 @@ struct ConnectionDestinationView: View {
                     Label(String(localized: "Apple Health"), systemImage: "heart")
                 }
                 .accessibilityIdentifier("connections.health")
+                .listRowSeparator(.hidden)
+            }
+            Section(connectionsText("file")) {
+                NavigationLink(connectionsText("activity_files")) {
+                    ConnectionActivityFileImport().onAppear { track("activity_file_opened") }
+                        .modifier(ConnectionSheetDone(onDone: onDone))
+                }
+                .accessibilityIdentifier("connections.activity_files")
+                .listRowSeparator(.hidden)
+                NavigationLink(connectionsText("route_files")) {
+                    CommunityRouteLibraryView(mode: .mine).onAppear { track("route_file_opened") }
+                        .modifier(ConnectionSheetDone(onDone: onDone))
+                }
+                .accessibilityIdentifier("connections.route_files")
                 .listRowSeparator(.hidden)
             }
         }
@@ -207,7 +205,7 @@ struct ConnectionDestinationView: View {
 
     private var importSubtitle: String {
         if status?.needsDisconnectRetry == true { return String(localized: "garmin.disconnect.pending.title", defaultValue: "Imports stopped · disconnect pending") }
-        guard let status, status.connected else { return connectionsText("link_import") }
+        guard let status else { return "" }
         if !status.activityImportEnabled { return String(localized: "garmin.paused.title", defaultValue: "Connected · import paused") }
         return connectionsText(status.lastImportDate == nil ? "waiting" : "automatic")
     }
@@ -250,19 +248,29 @@ private struct ConnectionProviderLabel: View {
     let provider: String
     var subtitle: String? = nil
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        Label {
-            VStack(alignment: .leading) {
-                Text(connectionTitle(provider))
-                    .outboundTextStyle(.body)
+        if dynamicTypeSize.isAccessibilitySize {
+            text
+        } else {
+            Label {
+                text
+            } icon: {
+                ConnectionProviderIcon(provider: provider)
                     .foregroundStyle(OutboundPalette.primaryText)
-                Text(subtitle ?? connectionSubtitle(provider))
-                    .outboundTextStyle(.supporting)
-                    .foregroundStyle(OutboundPalette.secondaryText)
             }
-        } icon: {
-            ConnectionProviderIcon(provider: provider)
+        }
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading) {
+            Text(connectionTitle(provider))
+                .outboundTextStyle(.body)
                 .foregroundStyle(OutboundPalette.primaryText)
+            Text(subtitle ?? connectionSubtitle(provider))
+                .outboundTextStyle(.supporting)
+                .foregroundStyle(OutboundPalette.secondaryText)
         }
     }
 }
@@ -307,32 +315,29 @@ private func watchSetupMessage(_ state: ConnectionsStore.WatchSetupState) -> Str
 }
 private func connectionsText(_ key: String) -> String {
     switch key {
-    case "title": String(localized: "connections.title", defaultValue: "Connections")
+    case "title": String(localized: "connections.title", defaultValue: "Devices & Accounts")
     case "add": String(localized: "connections.add", defaultValue: "Add connection")
     case "watch_role": String(localized: "connections.watch.role", defaultValue: "Workout companion")
     case "garmin_role": String(localized: "connections.garmin.role", defaultValue: "Linked account · Activity sync")
     case "unavailable": String(localized: "connections.unavailable", defaultValue: "Unavailable")
-    case "watch_install_short": String(localized: "connections.watch.install_short", defaultValue: "Install Plainstride on your watch")
+    case "watch_install_short": String(localized: "connections.watch.install_short", defaultValue: "Check watch app")
     case "watch_pair_short": String(localized: "connections.watch.pair_short", defaultValue: "Pair with this iPhone")
     case "watch_checking_short": String(localized: "connections.watch.checking_short", defaultValue: "Checking watch setup…")
     case "watch_unavailable": String(localized: "connections.watch.unavailable_help", defaultValue: "Your watch setup couldn’t be checked. Keep your watch near this iPhone, then reopen this page.")
     case "watch_pair": String(localized: "connections.watch.pair", defaultValue: "Open the Watch app on this iPhone to pair your Apple Watch. Then install Plainstride on the watch.")
-    case "watch_install": String(localized: "connections.watch.install", defaultValue: "On iPhone, open Watch → My Watch. Under Available Apps, tap Install next to Plainstride. Then open Plainstride on your watch.")
-    case "watch_group": String(localized: "connections.flow.watch_group", defaultValue: "Watch app")
+    case "watch_install": String(localized: "connections.watch.install", defaultValue: "Open Plainstride on your watch. If it’s missing, open Watch on this iPhone → My Watch → Available Apps to install it.")
+    case "watch_group": String(localized: "connections.flow.watch_group", defaultValue: "Devices")
     case "accounts": String(localized: "connections.flow.accounts", defaultValue: "Accounts")
-    case "transfers": String(localized: "connections.flow.transfers", defaultValue: "Import & export")
     case "connect": String(localized: "connections.flow.connect", defaultValue: "Connect")
     case "manage": String(localized: "connections.flow.manage", defaultValue: "Manage")
     case "installed": String(localized: "connections.flow.installed", defaultValue: "App installed")
     case "linked": String(localized: "connections.flow.linked", defaultValue: "Linked")
     case "garmin_runs": String(localized: "connections.flow.garmin_runs", defaultValue: "Runs from Garmin")
-    case "link_import": String(localized: "connections.flow.link_import", defaultValue: "Link Garmin to import new runs")
     case "waiting": String(localized: "connections.flow.waiting", defaultValue: "Automatic · Waiting for your first run")
     case "automatic": String(localized: "connections.flow.automatic", defaultValue: "New runs import automatically")
     case "send": String(localized: "connections.flow.send", defaultValue: "Send to Garmin")
     case "workouts": String(localized: "connections.flow.workouts", defaultValue: "Planned workouts")
     case "routes": String(localized: "connections.flow.routes", defaultValue: "Saved routes")
-    case "send_help": String(localized: "connections.flow.send_help", defaultValue: "Open a workout or route, then tap Send to Garmin. Sync your compatible device in Garmin Connect.")
     case "file": String(localized: "connections.flow.file", defaultValue: "Import a file")
     case "activity_files": String(localized: "connections.flow.activity_files", defaultValue: "Activities · Strava ZIP, GPX or TCX")
     case "route_files": String(localized: "connections.flow.route_files", defaultValue: "Routes · GPX or GeoJSON")

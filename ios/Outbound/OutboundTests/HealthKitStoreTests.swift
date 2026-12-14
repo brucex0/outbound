@@ -50,6 +50,35 @@ struct HealthKitStoreTests {
     }
 
     @MainActor
+    @Test func latestRecentWorkoutRefreshOwnsResultsErrorsAndLoading() async {
+        var reads: [CheckedContinuation<[ImportedWorkout], Error>] = []
+        let service = MockHealthKitService(recentWorkoutsLoader: {
+            try await withCheckedThrowingContinuation { reads.append($0) }
+        })
+        let store = HealthImportStore(service: service)
+        let outdatedSuccess = Task { await store.refreshRecentWorkouts() }
+        while reads.count < 1 { await Task.yield() }
+        let outdatedFailure = Task { await store.refreshRecentWorkouts() }
+        while reads.count < 2 { await Task.yield() }
+        let current = Task { await store.refreshRecentWorkouts() }
+        while reads.count < 3 { await Task.yield() }
+
+        reads[1].resume(throwing: MockError.healthUnavailable)
+        await outdatedFailure.value
+        #expect(store.isLoading)
+        #expect(store.lastErrorMessage == nil)
+
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let outdated = ImportedWorkout(id: "outdated", activityName: "Run", sourceName: "Health", startedAt: start, endedAt: start.addingTimeInterval(900), durationSeconds: 900, distanceMeters: nil, energyBurnedKilocalories: nil, activityType: .running)
+        reads[2].resume(returning: [])
+        await current.value
+        reads[0].resume(returning: [outdated])
+        await outdatedSuccess.value
+        #expect(store.recentWorkouts.isEmpty)
+        #expect(!store.isLoading)
+    }
+
+    @MainActor
     @Test func ownedHealthCandidatesRespectEitherSaveThresholdAndExternalImportsStayAvailable() async throws {
         let suite = "health-short-session-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -317,6 +346,44 @@ struct HealthKitStoreTests {
         #expect(store.snapshot == snapshot)
         #expect(store.actionLabel == "Connect Apple Health")
     }
+
+    @MainActor
+    @Test func authorizationRequestWinsOverOlderRefresh() async {
+        let initial = HealthAuthorizationSnapshot(isHealthDataAvailable: true, requestState: .notRequested, workoutShareState: .notDetermined, readDataTypeTitles: [])
+        let reviewed = HealthAuthorizationSnapshot(isHealthDataAvailable: true, requestState: .reviewed, workoutShareState: .authorized, readDataTypeTitles: [])
+        var resumeRefresh: CheckedContinuation<HealthAuthorizationSnapshot, Never>?
+        var service = MockHealthKitService(snapshot: initial)
+        service.requestAuthorizationResult = .success(reviewed)
+        service.authorizationRefreshLoader = { await withCheckedContinuation { resumeRefresh = $0 } }
+        let store = HealthAuthorizationStore(service: service)
+        let refresh = Task { await store.refresh() }
+        while resumeRefresh == nil { await Task.yield() }
+        await store.requestAuthorization()
+        #expect(store.snapshot == reviewed)
+        resumeRefresh?.resume(returning: initial)
+        await refresh.value
+        #expect(store.snapshot == reviewed)
+    }
+    @MainActor
+    @Test func reviewedRefreshClearsPreviousAuthorizationError() async {
+        let unknown = HealthAuthorizationSnapshot(isHealthDataAvailable: true, requestState: .unknown, workoutShareState: .unknown, readDataTypeTitles: [])
+        let reviewed = HealthAuthorizationSnapshot(isHealthDataAvailable: true, requestState: .reviewed, workoutShareState: .denied, readDataTypeTitles: [])
+        var refreshedSnapshot = unknown
+        let service = MockHealthKitService(
+            snapshot: unknown,
+            requestAuthorizationResult: .failure(MockError.healthUnavailable),
+            authorizationRefreshLoader: { refreshedSnapshot }
+        )
+        let store = HealthAuthorizationStore(service: service)
+        await store.requestAuthorization()
+        #expect(store.snapshot == unknown)
+        #expect(store.lastErrorMessage != nil)
+
+        refreshedSnapshot = reviewed
+        await store.refresh()
+        #expect(store.snapshot == reviewed)
+        #expect(store.lastErrorMessage == nil)
+    }
 }
 
 private struct MockHealthKitService: HealthKitServing {
@@ -329,6 +396,8 @@ private struct MockHealthKitService: HealthKitServing {
     var requestAuthorizationResult: Result<HealthAuthorizationSnapshot, Error>?
     var recentWorkouts: [ImportedWorkout] = []
     var fetchRecentWorkoutsError: Error?
+    var recentWorkoutsLoader: (() async throws -> [ImportedWorkout])?
+    var authorizationRefreshLoader: (() async -> HealthAuthorizationSnapshot)?
     var personalizationLoader: (() async throws -> HealthPersonalizationData)?
 
     func currentAuthorizationSnapshot() -> HealthAuthorizationSnapshot {
@@ -336,7 +405,8 @@ private struct MockHealthKitService: HealthKitServing {
     }
 
     func refreshAuthorizationSnapshot() async -> HealthAuthorizationSnapshot {
-        snapshot
+        if let authorizationRefreshLoader { return await authorizationRefreshLoader() }
+        return snapshot
     }
 
     func requestAuthorization() async throws -> HealthAuthorizationSnapshot {
@@ -351,6 +421,7 @@ private struct MockHealthKitService: HealthKitServing {
     }
 
     func fetchRecentWorkouts(limit: Int) async throws -> [ImportedWorkout] {
+        if let recentWorkoutsLoader { return try await recentWorkoutsLoader() }
         if let fetchRecentWorkoutsError {
             throw fetchRecentWorkoutsError
         }

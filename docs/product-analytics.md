@@ -716,3 +716,7 @@ Android Today sport selector discovery uses `feature_exposed(feature=today_sport
 ### iOS Connections setup and transfers
 
 Connections reuses `feature_exposed` with `feature=connections_toolbar` and bounded `result=root_opened|garmin_opened|history_opened|plan_opened|routes_opened|activity_file_opened|route_file_opened|health_opened`. These describe navigation only; existing Garmin consent/export and import-completion events remain authoritative for outcomes. No account/device IDs, import dates, file names, activities, route geometry or credentials are included.
+
+### Apple Health access settings (iOS)
+
+- Reuses `feature_exposed`, fixed `feature=health_access_settings`, bounded `result=authorization_requested|access_checked`. These describe explicit user actions only, with no grant inference or permission, Health sample, account/device, date or identifier properties.
