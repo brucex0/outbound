@@ -1890,11 +1890,15 @@ class NavigationInteractionTest {
         val goalBounds = goal.fetchSemanticsNode().boundsInRoot
         Assert.assertTrue(ui.onNode(sharingSwitch).fetchSemanticsNode().boundsInRoot.bottom <= goalBounds.top)
         ui.onNodeWithContentDescription("Minimize group run").performClick()
+        publicScreenshot("planned-share-collapsed")
         val restore = ui.onNodeWithContentDescription("Group run").assertIsDisplayed()
         Assert.assertTrue(restore.fetchSemanticsNode().boundsInRoot.bottom <= goalBounds.top)
         Assert.assertEquals(goalBounds, goal.fetchSemanticsNode().boundsInRoot)
-        publicScreenshot("planned-share-collapsed")
         restore.performClick()
+        ui.waitUntil(10_000) {
+            ui.mainClock.advanceTimeByFrame()
+            ui.onAllNodes(sharingSwitch).fetchSemanticsNodes().isNotEmpty()
+        }
         Assert.assertEquals(goalBounds, goal.fetchSemanticsNode().boundsInRoot)
         ui.onNode(sharingSwitch).assertIsOff().performClick()
         shown("Share live location?")
