@@ -1886,6 +1886,16 @@ class NavigationInteractionTest {
         launch()
         val sharingSwitch = hasContentDescription("Share live location") and isToggleable()
         ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(250); ui.onAllNodes(sharingSwitch).fetchSemanticsNodes().isNotEmpty() }
+        val goal = ui.onNodeWithTag("today.goal.pill")
+        val goalBounds = goal.fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue(ui.onNode(sharingSwitch).fetchSemanticsNode().boundsInRoot.bottom <= goalBounds.top)
+        ui.onNodeWithContentDescription("Minimize group run").performClick()
+        val restore = ui.onNodeWithContentDescription("Group run").assertIsDisplayed()
+        Assert.assertTrue(restore.fetchSemanticsNode().boundsInRoot.bottom <= goalBounds.top)
+        Assert.assertEquals(goalBounds, goal.fetchSemanticsNode().boundsInRoot)
+        publicScreenshot("planned-share-collapsed")
+        restore.performClick()
+        Assert.assertEquals(goalBounds, goal.fetchSemanticsNode().boundsInRoot)
         ui.onNode(sharingSwitch).assertIsOff().performClick()
         shown("Share live location?")
         ui.onNode(hasText("Do not show again") and isToggleable()).assertIsOff()

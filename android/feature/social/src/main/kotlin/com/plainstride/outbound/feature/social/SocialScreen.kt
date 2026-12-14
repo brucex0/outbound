@@ -2412,17 +2412,41 @@ fun TodayGroupActivity(
 ) {
     var showingControls by rememberSaveable(event.id) { mutableStateOf(false) }
     var minimized by rememberSaveable(event.id) { mutableStateOf(false) }
-    if (minimized && !compact) {
-        AssistChip(onClick = { minimized=false; onMinimizedChanged(false); onControlsOpened() }, label = { Text(stringResource(R.string.group_run_restore)) }, leadingIcon = { Icon(Icons.Outlined.People, null) })
-    } else if (compact) {
-        val label = stringResource(if (joined) com.plainstride.outbound.core.designsystem.R.string.group_activity_joined_chip
-            else com.plainstride.outbound.core.designsystem.R.string.group_activity_available_chip, event.name)
-        AssistChip(
-            onClick = { showingControls = true; onControlsOpened() },
-            label = { Text(label, Modifier.clearAndSetSemantics {}, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(Icons.Outlined.People, contentDescription = null) },
-            modifier = Modifier.semantics { contentDescription = label },
-        )
+    if (minimized || compact) {
+        val theme = LocalPlainstrideThemeColors.current
+        val label = if (compact) stringResource(
+            if (joined) com.plainstride.outbound.core.designsystem.R.string.group_activity_joined_chip
+            else com.plainstride.outbound.core.designsystem.R.string.group_activity_available_chip, event.name
+        ) else stringResource(R.string.group_run_restore)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Surface(
+                onClick = {
+                    if (compact) showingControls = true
+                    else {
+                        minimized = false
+                        onMinimizedChanged(false)
+                    }
+                    onControlsOpened()
+                },
+                modifier = Modifier.semantics { contentDescription = label },
+                shape = RoundedCornerShape(24.dp),
+                color = theme.heroGradient.first(),
+                contentColor = theme.heroForeground,
+                shadowElevation = 4.dp,
+            ) {
+                Row(
+                    Modifier.background(Brush.linearGradient(theme.heroGradient)).heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Outlined.People, contentDescription = null)
+                    Text(label, Modifier.weight(1f, fill = false).clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Icon(Icons.Outlined.ExpandMore, contentDescription = null)
+                }
+            }
+        }
     } else TodayGroupActivityCard(event, sharing, busy, onOpen, onToggleLiveMap, joined, onJoinChanged, onMinimize = { minimized=true; onMinimizedChanged(true) })
     if (showingControls) {
         ModalBottomSheet(onDismissRequest = { showingControls = false }) {

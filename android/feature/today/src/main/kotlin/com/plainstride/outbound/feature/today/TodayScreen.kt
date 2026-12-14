@@ -885,26 +885,29 @@ fun TodayScreen(
                     .padding(bottom = mapAttributionLaneHeight)
                     .heightIn(max = summaryHeight)
                     .onSizeChanged { mapOverlayBottomPadding = with(density) { it.height.toDp() } + mapAttributionLaneHeight }
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState(), reverseScrolling = groupActivityContent != null)
                     .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TodayLaunchSummaryLayout(Modifier.fillMaxWidth()) {
-                    selectedRoute?.let { route ->
-                        SelectedRoutePill(route, Modifier, findRoute, onRemoveRoute, onRouteDirectionChanged,
-                            goalMeters = if (activityChoice == TodayActivityChoice.PLANNED) suggestion?.effectiveWorkout?.targetDistanceMeters
-                                else if (goalChoice == TodayGoalChoice.DISTANCE) distanceMeters else if (goalChoice == TodayGoalChoice.RACE) racePlan?.distanceMeters
-                                else if (goalChoice == TodayGoalChoice.CURATED) curatedWorkout?.targetDistanceMeters else null,
-                            units = unitSystem)
-                    }
-                    if (!state.activeSession) {
-                        ManualGoalCard(goalChoice, racePlan, unitSystem, curatedWorkout, distanceMeters, durationSeconds, calories, caloriePlan, autoStopAtGoal, Modifier.testTag("today.goal.pill"), plannedSelected = activityChoice == TodayActivityChoice.PLANNED, plannedTitle = suggestion?.title, plannedPauseAtGoalAvailable = suggestion?.hasPauseAtGoalEndpoint() == true) {
-                            cancelPendingGoalRequest()
-                            onGoalEditorOpened(selectedSport, goalChoice, activityChoice == TodayActivityChoice.PLANNED)
-                            choosingGoalMode = true
+                val launchSummary: @Composable () -> Unit = {
+                    TodayLaunchSummaryLayout(Modifier.fillMaxWidth()) {
+                        selectedRoute?.let { route ->
+                            SelectedRoutePill(route, Modifier, findRoute, onRemoveRoute, onRouteDirectionChanged,
+                                goalMeters = if (activityChoice == TodayActivityChoice.PLANNED) suggestion?.effectiveWorkout?.targetDistanceMeters
+                                    else if (goalChoice == TodayGoalChoice.DISTANCE) distanceMeters else if (goalChoice == TodayGoalChoice.RACE) racePlan?.distanceMeters
+                                    else if (goalChoice == TodayGoalChoice.CURATED) curatedWorkout?.targetDistanceMeters else null,
+                                units = unitSystem)
+                        }
+                        if (!state.activeSession) {
+                            ManualGoalCard(goalChoice, racePlan, unitSystem, curatedWorkout, distanceMeters, durationSeconds, calories, caloriePlan, autoStopAtGoal, Modifier.testTag("today.goal.pill"), plannedSelected = activityChoice == TodayActivityChoice.PLANNED, plannedTitle = suggestion?.title, plannedPauseAtGoalAvailable = suggestion?.hasPauseAtGoalEndpoint() == true) {
+                                cancelPendingGoalRequest()
+                                onGoalEditorOpened(selectedSport, goalChoice, activityChoice == TodayActivityChoice.PLANNED)
+                                choosingGoalMode = true
+                            }
                         }
                     }
                 }
+                if (groupActivityContent == null) launchSummary()
                 val keepsPlannedCard = showsScheduleCard &&
                     (suggestion != null || state.completedPlannedWorkoutToday != null ||
                         state.pendingWorkoutToday != null || planning?.planUnavailableToday() == true ||
@@ -999,6 +1002,7 @@ fun TodayScreen(
                     )
                 }
                 if (keepsPlannedCard) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { groupActivityContent?.invoke(true) }
+                if (groupActivityContent != null) launchSummary()
                 guidanceContent()
             }
             }
