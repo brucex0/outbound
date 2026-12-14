@@ -237,7 +237,9 @@ private fun TodayConditionsHeader(
         // while retaining a leading screen inset for its compact fallback.
         val bellX = width - railInset - target - regularGap - bell.width
         val connection = subcompose("connections") {
-            com.plainstride.outbound.core.designsystem.ConnectionsAction()
+            com.plainstride.outbound.core.designsystem.ConnectionsAction(
+                modifier = Modifier.size(ControlTarget).railButtonBacking(backing),
+            )
         }.singleOrNull()?.measure(Constraints.fixed(target, target))
         val connectionWidth = connection?.let { it.width + regularGap } ?: 0
         val weatherCapacity = (bellX - regularGap - inset - connectionWidth).coerceAtLeast(0)

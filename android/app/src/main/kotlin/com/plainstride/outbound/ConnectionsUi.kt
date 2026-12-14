@@ -77,12 +77,12 @@ internal fun ConnectionsPresentation(
         detailId = null
     }
     fun select(item: AppConnection) { detailId = item.id; onRecord("details", item.kind) }
-    CompositionLocalProvider(LocalConnectionsAction provides {
+    CompositionLocalProvider(LocalConnectionsAction provides { modifier ->
         if (accountId != null) {
             IconButton(onClick = {
                 root = true
                 if (items.isEmpty()) onRecord("add", null) else onRecord("details", items.singleOrNull()?.kind)
-            }) {
+            }, modifier = modifier) {
                 Icon(Icons.Outlined.Watch, stringResource(R.string.connections_title), Modifier.size(24.dp))
             }
         }
