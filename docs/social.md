@@ -1,5 +1,31 @@
 # Social
 
+## Completed Social map privacy
+
+### Status and operational switch (2026-12-13)
+
+- The feature gate defaults to **endpoint masking paused** for Connections-only completed posts. See the [backend deployment receipt](backend-deploy.md#connections-map-privacy-pause--2026-12-13) for the live revision. The masking algorithm, schema, saved `hideRouteEndpoints` values and existing mobile controls are retained.
+- `SOCIAL_CONNECTIONS_ROUTE_MASKING_ENABLED=true` explicitly re-enables Connections masking and its control; unset or any other value pauses it. Public posts and unknown/wider audiences retain their stored masking behavior regardless of this setting. The shared `socialRoutePrivacyPolicy` is authoritative for completed-post presentation and preference mutation eligibility; media metadata protection deliberately continues using the stored preference.
+- While paused, authorized Feed/profile payloads (also used by Social activity detail) show the full recorded outdoor route within the existing preview simplification limit. They omit the `hideRouteEndpoints` capability, hiding the existing iOS and Android Map visibility menu after refresh. Photo pins return in feed/detail/carousel metadata and connection-authorized event results for eligible shared posts. Indoor activities retain their approximate area display and suppression of route traces and photo pins.
+- Map-visibility PATCH and explicit `hideRouteEndpoints` writes through activity-share/upsert return 409 for Connections posts while paused, without changing their saved preference. Normal sharing/automatic sharing still works. Safe `social_map_visibility_update_rejected` diagnostics carry only bounded operation/reason/status, without location, user/post identifiers or content; existing client mutation-result analytics remain in place.
+- Reading a paused post never rewrites its preference. Re-enabling applies saved flags immediately, including existing defaults. When enabled (and for public posts), protection removes the area within 200 m of recorded endpoints, retains the longest safe connected span and can omit the map entirely if none remains. Owners can use the retained control to change their preference.
+- Photos stay visible. Media access, original-source handling and EXIF stripping remain unchanged: non-owner photo responses for stored protected rows still remove embedded location metadata even while map masking is paused; owners retain original media access. Restored photo pins and visible image content can reveal locations. Completed-post policy does not change live/group location consent, audience authorization, connection/block checks, auto-sharing or private activity history.
+- Existing client caches may show the previous route/menu until refreshed; no client cache invalidation or forced update is introduced. A preference update racing an audience change is constrained to the audience checked by the server; a mismatched row returns the existing not-found response and leaves the preference unchanged.
+
+### Rationale and competitive analysis
+
+The immediate product intent is connection with trusted contacts, so useful complete routes take priority while the privacy and usefulness tradeoff is reconsidered. Accepted connections establish an authorization relationship. Personal trust and location safety still depend on whom a runner accepts. Routes, repeated visits, map pins and photo content can reveal home, work or other sensitive places. Revisit this decision before extending visibility to larger audiences.
+
+The 200 m endpoint implementation can make short loops or a track disappear, or show only a fragment. This observed limitation of our current single-polyline policy requires an explicit privacy/usefulness decision. Competitor controls offer useful design options but do not establish a universal visible-route threshold:
+
+| Product | Officially documented behavior | Implication |
+| --- | --- | --- |
+| Strava | [Default 200 m endpoint hiding and owner/viewer distinction](https://partners.strava.com/resources/managing-the-visibility-of-your-data-on-strava); [address zones, per-activity adjustments and whole-map hiding](https://communityhub.strava.com/insider-journal-9/hiding-your-activity-map-from-others-1516); [no map when the whole route is inside a hidden zone](https://support.strava.com/en-us/articles/15401579-why-is-there-no-map-on-my-activity). | Multiple explicit controls help balance contexts. We have not verified a minimum visible length/percentage or special track exception. |
+| Garmin | [Address-based privacy zones apply to publicly shared activities](https://support.garmin.com/en-US/?faq=B9dlXYxQIr97DQwho5TBR7). | Privacy zones can have an explicit audience scope. |
+| Runkeeper | [Activity and map audiences are separate settings](https://help.runkeeper.com/en/hc/how-to-change-activity-privacy-settings-on-runkeeper.com). | Map disclosure can be a separate decision from sharing workout statistics. |
+
+These sources were reviewed on 2026-12-13. Deferred ideas include an automatic-sharing opt-out, private places added with a map pin and adjustable radius, separate activity and map audiences, a viewer preview, and whole-map hiding. Short loops and track laps need a legible partial-map or map-free treatment when protection is active. Photo options include keeping images taken in hidden areas private by default and letting the runner explicitly share selected images without a pin or embedded GPS.
+
 ## iOS Create/Add menu stability
 
 - Social reuses `StableActionMenu` for its existing four Create/Add actions, localized labels, SF Symbols/custom Group mark, native anchor, and analytics. Unchanged item snapshots retain the native menu while callbacks stay current; destination changes run after the UIKit action turn.
@@ -76,7 +102,7 @@ The production Social tab participates in the account-backed recognition layer. 
 
 The support loop is API-backed: each newly synced activity automatically creates one Connections-visible post. Social home repairs missing posts for older synced activities, while soft-deleted posts preserve the runner's opt-out and are not recreated. Later syncs do not duplicate posts. A runner can Cheer or remove a Cheer, open the full comment sheet, and add a comment. Post reads and mutations verify connection visibility on the server. Private reflections and guidance context are never included in Social responses.
 
-Activity posts hide the area within 200 m of recorded start and end coordinates by default, including existing posts. The author can open the post’s overflow menu, choose **Map visibility**, then show the full route or hide the start and end again. The server applies the choice to feed and profile previews, photo map coordinates, and Social activity details. Protected routes use one contiguous visible trace and may omit the map when there is no safe span. Photos remain visible. While protection is on, Social hides their map coordinates and strips embedded location metadata from the image sent to viewers. The original recording and its private details remain available in activity history. Apply the backend schema change before using the new post control.
+Completed-activity map policy and the current pause are documented in [Completed Social map privacy](#completed-social-map-privacy).
 
 
 Authenticated profile lookup returns the same basic identity exposed by People for existing unblocked runners, even without an accepted connection. It includes the current pending/accepted relationship (or null after disconnect), so profiles opened by ID can show Connect, Sent, or incoming actions. Shareable milestones remain restricted to self and accepted connections; blocked profiles in either direction and missing profiles return the same 404. This requires a backend deployment, with no schema change.

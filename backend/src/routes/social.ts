@@ -22,7 +22,7 @@ import { assertGroupMember } from "../services/groups.js";
 import { activitySplits } from "../services/activitySplits.js";
 import { decodeStoredActivityRoute } from "../services/activityRouteCodec.js";
 import { socialFeedPhotoMetadata } from "../services/socialFeedPhotoMetadata.js";
-import { protectSocialRoute } from "../services/socialRoutePrivacy.js";
+import { protectSocialRoute, socialRoutePrivacyPolicy } from "../services/socialRoutePrivacy.js";
 import { compactPerson } from "../services/apiAssetURLs.js";
 import {
   claimReferral,
@@ -1233,6 +1233,10 @@ router.post("/activity-shares", zValidator("json", z.object({ activityId: z.stri
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
   const input = c.req.valid("json");
+  if (input.hideRouteEndpoints !== undefined && !socialRoutePrivacyPolicy({ visibility: input.visibility, hideRouteEndpoints: input.hideRouteEndpoints }).canEditMapVisibility) {
+    console.info("social_map_visibility_update_rejected", { operation: "activity_share", reason: "connections_masking_paused", status: 409 });
+    return c.json({ error: "Map visibility changes are paused for Connections posts." }, 409);
+  }
   if (input.caption && !isAcceptableText(input.caption)) return c.json({ error: "Please revise the caption before sharing." }, 422);
   const activity = await getPrismaClient().activity.findFirst({
     where: { id: input.activityId, userId: user.id, deletedAt: null },
@@ -1264,8 +1268,17 @@ router.patch("/posts/:id/map-visibility", zValidator("json", z.object({ hideRout
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
   try {
-    const post = await getPrismaClient().post.update({
+    const existing = await getPrismaClient().post.findFirst({
       where: { id: c.req.param("id"), userId: user.id, deletedAt: null, activity: { deletedAt: null } },
+      select: { visibility: true, hideRouteEndpoints: true },
+    });
+    if (!existing) return c.json({ error: "Post not found." }, 404);
+    if (!socialRoutePrivacyPolicy(existing).canEditMapVisibility) {
+      console.info("social_map_visibility_update_rejected", { operation: "map_visibility", reason: "connections_masking_paused", status: 409 });
+      return c.json({ error: "Map visibility changes are paused for Connections posts." }, 409);
+    }
+    const post = await getPrismaClient().post.update({
+      where: { id: c.req.param("id"), userId: user.id, visibility: existing.visibility, deletedAt: null, activity: { deletedAt: null } },
       data: { hideRouteEndpoints: c.req.valid("json").hideRouteEndpoints },
       include: socialPostInclude,
     });
@@ -1298,6 +1311,7 @@ router.get("/posts/:id/photos", async (c) => {
   const post = await getPrismaClient().post.findUnique({
     where: { id: visible.id },
     select: {
+      visibility: true,
       hideRouteEndpoints: true,
       activity: {
         select: {
@@ -1322,7 +1336,7 @@ router.get("/posts/:id/photos", async (c) => {
   });
   const photos = post?.activity?.photos ?? [];
   return c.json({
-    photos: socialFeedPhotoMetadata(photos, photos.length, photos.length, post?.activity?.clientData, post?.hideRouteEndpoints ?? true).photos,
+    photos: socialFeedPhotoMetadata(photos, photos.length, photos.length, post?.activity?.clientData, post ? socialRoutePrivacyPolicy(post).hideRouteEndpoints : true).photos,
   });
 });
 
@@ -1611,12 +1625,13 @@ async function postPayload(
       }
     }
   }
+  const routePrivacy = socialRoutePrivacyPolicy(post);
   const hasOutdoorRoute = post.activity?.routeBlob?.length > 0 && !isIndoorActivity(post.activity.clientData);
   const activity = post.activity
     ? {
         ...post.activity,
         ...socialIndoorPresentation(post.activity.clientData, post.indoorArea),
-        route: hasOutdoorRoute ? socialRoutePayload(post.activity.routeBlob, post.activity.routeMetadata, post.hideRouteEndpoints) : null,
+        route: hasOutdoorRoute ? socialRoutePayload(post.activity.routeBlob, post.activity.routeMetadata, routePrivacy.hideRouteEndpoints) : null,
         routeBlob: undefined,
         routeMetadata: undefined,
         _count: undefined,
@@ -1626,7 +1641,7 @@ async function postPayload(
           post.activity._count?.photos ?? post.activity.photos.length,
           undefined,
           post.activity.clientData,
-          post.hideRouteEndpoints,
+          routePrivacy.hideRouteEndpoints,
         ),
         recognitions: resolvedRecognitions,
         eventAttribution,
@@ -1638,7 +1653,7 @@ async function postPayload(
     createdAt: post.createdAt,
     visibility: post.visibility,
     isCurrentUser: post.userId === currentUserId,
-    hideRouteEndpoints: hasOutdoorRoute ? post.hideRouteEndpoints : undefined,
+    hideRouteEndpoints: hasOutdoorRoute && routePrivacy.canEditMapVisibility ? post.hideRouteEndpoints : undefined,
     user: compactPerson(post.user),
     activity,
     reactionCount: post.reactions.length,
@@ -1814,7 +1829,7 @@ function activityEventInclude(_currentUserId: string) {
         user: { select: { ...socialPersonSelect, activeWorkoutPresence: { select: { expiresAt: true } } } },
         recordedActivity: { select: {
           ...socialPostActivitySelect,
-          posts: { where: { deletedAt: null, visibility: { in: ["public", "connections"] as string[] } }, select: { hideRouteEndpoints: true }, take: 1 },
+          posts: { where: { deletedAt: null, visibility: { in: ["public", "connections"] as string[] } }, select: { visibility: true, hideRouteEndpoints: true }, take: 1 },
         } },
       },
       orderBy: { joinedAt: "asc" as const },
@@ -1947,7 +1962,9 @@ function activityEventResultsPayload(activity: any, currentUserId: string, conne
           participant.userId === currentUserId || participant.recordedActivity.posts.length > 0 ? participant.recordedActivity._count.photos : 0,
           undefined,
           participant.recordedActivity.clientData,
-          participant.recordedActivity.posts[0]?.hideRouteEndpoints ?? (participant.userId !== currentUserId),
+          participant.recordedActivity.posts[0]
+            ? socialRoutePrivacyPolicy(participant.recordedActivity.posts[0]).hideRouteEndpoints
+            : participant.userId !== currentUserId,
         ),
       } : null,
     })),

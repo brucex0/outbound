@@ -1,5 +1,16 @@
 import type { ActivityRoutePoint } from "./activityRouteCodec.js";
 
+// Completed Social posts only. Unknown/wider audiences retain protection.
+// Read at the policy boundary so deployment configuration is the single switch.
+export function socialRoutePrivacyPolicy(post: { visibility: string; hideRouteEndpoints: boolean }) {
+  const paused = post.visibility === "connections"
+    && process.env.SOCIAL_CONNECTIONS_ROUTE_MASKING_ENABLED !== "true";
+  return {
+    canEditMapVisibility: !paused,
+    hideRouteEndpoints: !paused && post.hideRouteEndpoints,
+  };
+}
+
 type Coordinate = Pick<ActivityRoutePoint, "latitude" | "longitude">;
 
 // Leave room for coordinate rounding when serializing the public polyline.
