@@ -8,8 +8,10 @@ struct DebugConnectionsHarness: View {
         let linked = arguments.firstIndex(of: "-OutboundDebugConnectionsCount").map { index in
             arguments.indices.contains(index + 1) && arguments[index + 1] == "2"
         } ?? false
+        let paused = arguments.contains("-OutboundDebugGarminImportPaused")
+        let waiting = arguments.contains("-OutboundDebugGarminImportWaiting")
         var status = GarminConnectionStatus(available: true, connected: linked,
-            activityImportEnabled: linked, lastImportedAt: linked ? "2026-12-12T16:42:00Z" : nil)
+            activityImportEnabled: linked && !paused, lastImportedAt: linked && !waiting ? "2026-12-12T16:42:00Z" : nil)
         status.exportEnabled = true
         return status
     }

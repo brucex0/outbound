@@ -3,11 +3,12 @@ import XCTest
 final class ConnectionsToolbarUITests: XCTestCase {
     override func setUp() { super.setUp(); continueAfterFailure = false }
 
-    @MainActor private func launch(_ count: Int, largeText: Bool = false, watchState: String = "ready", healthState: String = "reviewed") -> XCUIApplication {
+    @MainActor private func launch(_ count: Int, largeText: Bool = false, watchState: String = "ready", healthState: String = "reviewed", garminImportArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
             "-OutboundDebugConnections", "-OutboundDebugConnectionsCount", String(count),
             "-OutboundDisableFirebase", "-OutboundDisableAuthentication", "-OutboundDebugWatchState", watchState, "-OutboundDebugHealthState", healthState]
+            + garminImportArguments
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launch()
         XCTAssertTrue(app.buttons["connections.toolbar"].waitForExistence(timeout: 15))
@@ -20,7 +21,7 @@ final class ConnectionsToolbarUITests: XCTestCase {
             app.buttons["connections.toolbar"].tap()
             XCTAssertTrue(app.navigationBars["Devices & Accounts"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["connections.garmin"].exists)
-            XCTAssertFalse(app.buttons["connections.history"].exists)
+            XCTAssertFalse(app.buttons["connections.garmin_runs"].exists)
             XCTAssertFalse(app.buttons["Send to Garmin"].exists)
             XCTAssertTrue(app.buttons["connections.activity_files"].exists)
             XCTAssertFalse(app.switches["connections.watch.use_for_workouts"].exists)
@@ -66,20 +67,56 @@ final class ConnectionsToolbarUITests: XCTestCase {
         XCTAssertEqual(anchor.value as? String, "Garmin Connect")
     }
 
-    @MainActor func testLinkedGarminHistoryAndExportDestinations() {
+    @MainActor func testLinkedGarminImportHelpAndExportDestinations() {
         let app = launch(2)
         app.buttons["connections.toolbar"].tap()
         XCTAssertTrue(app.navigationBars["Devices & Accounts"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Linked"].exists)
-        capture("connections-linked-root")
-        app.buttons["connections.history"].tap()
-        XCTAssertTrue(app.navigationBars["My Activities"].waitForExistence(timeout: 5))
-        capture("connections-activity-history")
-        app.navigationBars["My Activities"].buttons["BackButton"].tap()
+        let importRow = app.buttons["connections.garmin_runs"]
+        let instructions = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sync your device with Garmin Connect")).firstMatch
+        XCTAssertFalse(instructions.exists)
+        capture("connections-linked-import-collapsed")
+        importRow.tap()
+        XCTAssertTrue(instructions.waitForExistence(timeout: 5))
+        XCTAssertTrue(instructions.label.contains("My Activities"))
+        XCTAssertTrue(app.staticTexts["Last import"].exists)
+        XCTAssertTrue(app.navigationBars["Devices & Accounts"].exists)
+        XCTAssertFalse(app.navigationBars["My Activities"].exists)
+        XCTAssertFalse(app.buttons["Select"].exists)
+        capture("connections-linked-import-expanded")
+        importRow.tap()
+        XCTAssertTrue(instructions.waitForNonExistence(timeout: 5))
         app.buttons["Send to Garmin"].tap()
         XCTAssertTrue(app.buttons["Planned workouts"].exists)
         XCTAssertTrue(app.buttons["Saved routes"].exists)
         capture("connections-export-destinations")
+    }
+
+    @MainActor func testGarminImportHelpShowsPausedGuidance() {
+        let app = launch(2, garminImportArguments: ["-OutboundDebugGarminImportPaused"])
+        app.buttons["connections.toolbar"].tap()
+        XCTAssertTrue(app.staticTexts["Connected · import paused"].waitForExistence(timeout: 5))
+        app.buttons["connections.garmin_runs"].tap()
+        XCTAssertTrue(app.staticTexts["Your account is linked, but activity import is not currently enabled. Please try again later."].waitForExistence(timeout: 5))
+        capture("connections-import-paused")
+    }
+
+    @MainActor func testGarminFirstImportHelpAtLargeText() {
+        let app = launch(2, largeText: true, garminImportArguments: ["-OutboundDebugGarminImportWaiting"])
+        app.buttons["connections.toolbar"].tap()
+        let importRow = app.buttons["connections.garmin_runs"]
+        XCTAssertTrue(importRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Automatic · Waiting for your first run"].exists)
+        let scrollStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.86))
+        let scrollEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+        scrollStart.press(forDuration: 0.1, thenDragTo: scrollEnd)
+        importRow.tap()
+        capture("connections-first-import-large-text-header")
+        scrollStart.press(forDuration: 0.1, thenDragTo: scrollEnd)
+        let instructions = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sync your device with Garmin Connect")).firstMatch
+        XCTAssertTrue(instructions.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Last import"].exists)
+        capture("connections-first-import-large-text-help")
     }
 
     @MainActor func testLargeTextAddAndKeyboardHeader() {

@@ -119,19 +119,12 @@ struct ConnectionDestinationView: View {
                 }
                 .accessibilityIdentifier("connections.garmin")
                 .listRowSeparator(.hidden)
-                if status?.connected == true {
-                    NavigationLink {
-                        ActivityHistoryView().onAppear { track("history_opened") }
-                            .modifier(ConnectionSheetDone(onDone: onDone))
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(connectionsText("garmin_runs"))
-                            Text(importSubtitle).outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                        }
+                if let status, status.connected {
+                    GarminRunImportDisclosure(status: status) {
+                        track("garmin_import_help_opened")
                     }
-                    .accessibilityIdentifier("connections.history")
-                    .listRowSeparator(.hidden)
-                    if status?.exportEnabled == true && status?.needsDisconnectRetry != true {
+                    .id(authStore.user?.id)
+                    if status.exportEnabled == true && !status.needsDisconnectRetry {
                         DisclosureGroup(connectionsText("send")) {
                             NavigationLink(connectionsText("workouts")) {
                                 ActiveTrainingPlanDetailsProjectionView(store: trainingPlanStore, accentColor: .accentColor, showsDismissButton: false)
@@ -203,17 +196,68 @@ struct ConnectionDestinationView: View {
         return String(localized: "garmin.disconnected.title", defaultValue: "Not connected")
     }
 
-    private var importSubtitle: String {
-        if status?.needsDisconnectRetry == true { return String(localized: "garmin.disconnect.pending.title", defaultValue: "Imports stopped · disconnect pending") }
-        guard let status else { return "" }
-        if !status.activityImportEnabled { return String(localized: "garmin.paused.title", defaultValue: "Connected · import paused") }
-        return connectionsText(status.lastImportDate == nil ? "waiting" : "automatic")
-    }
-
     private func track(_ result: String) {
         Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("connections_toolbar"), .result: .string(result)])) }
     }
 }
+
+private struct GarminRunImportDisclosure: View {
+    let status: GarminConnectionStatus
+    let onExpand: () -> Void
+    @State private var isExpanded = false
+
+    var body: some View {
+        let lastImport = status.lastImportDate
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                Text(importHelp)
+                    .outboundTextStyle(.supporting)
+                    .accessibilityIdentifier("connections.garmin_runs.help")
+                if let lastImport {
+                    LabeledContent(String(localized: "garmin.last_import", defaultValue: "Last import")) {
+                        Text(lastImport, format: .dateTime.month(.abbreviated).day().hour().minute())
+                            .foregroundStyle(OutboundPalette.primaryText)
+                    }
+                    .outboundTextStyle(.caption)
+                }
+            }
+            .foregroundStyle(OutboundPalette.primaryText)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(connectionsText("garmin_runs")).outboundTextStyle(.body)
+                Text(importSubtitle(lastImport: lastImport))
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("connections.garmin_runs")
+        .listRowSeparator(.hidden)
+        .onChange(of: isExpanded) { _, expanded in
+            if expanded { onExpand() }
+        }
+    }
+
+    private func importSubtitle(lastImport: Date?) -> String {
+        if status.needsDisconnectRetry {
+            return String(localized: "garmin.disconnect.pending.title", defaultValue: "Imports stopped · disconnect pending")
+        }
+        if !status.activityImportEnabled {
+            return String(localized: "garmin.paused.title", defaultValue: "Connected · import paused")
+        }
+        return connectionsText(lastImport == nil ? "waiting" : "automatic")
+    }
+
+    private var importHelp: String {
+        if status.needsDisconnectRetry {
+            return String(localized: "connections.flow.garmin_import_disconnect_help", defaultValue: "Open Garmin Connect settings above to finish disconnecting.")
+        }
+        if !status.activityImportEnabled {
+            return String(localized: "garmin.paused.body", defaultValue: "Your account is linked, but activity import is not currently enabled. Please try again later.")
+        }
+        return String(localized: "connections.flow.garmin_import_help", defaultValue: "Sync your device with Garmin Connect. New runs can take a few minutes to appear in My Activities. Connecting Garmin doesn’t import your past runs.")
+    }
+}
+
 private struct ConnectionSheetDone: ViewModifier {
     let onDone: () -> Void
     func body(content: Content) -> some View {
