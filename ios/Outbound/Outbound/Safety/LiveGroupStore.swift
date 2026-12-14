@@ -636,6 +636,11 @@ final class LiveGroupStore: ObservableObject {
             rememberRoom()
             hasLocationConsent = true
             apply(response)
+            guard isSharing else {
+                ActivityDiagnosticLog.error(.sync, "Event live map join rejected snapshot authorizationVersion=\(response.locationAuthorizationVersion ?? -1) active=\(response.status == "active") unexpired=\(response.expiresAt > Date()) currentParticipant=\(response.participants.contains { $0.userId == response.currentUserId && ["active", "stale"].contains($0.status) })")
+                lastErrorMessage = String(localized: "group.activity.live_error", table: "GroupActivity")
+                return
+            }
             selectEventForPersonalRecording(event)
             startSnapshotRefresh(sessionID: response.id)
         } catch {

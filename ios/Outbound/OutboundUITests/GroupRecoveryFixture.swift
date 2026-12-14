@@ -12,6 +12,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private let adhocLobby: Bool
     private let rosterPreview: [String]?
     private let startsAsInvitee: Bool
+    private var omitsLocationAuthorization = false
     private var roomClosed = false
     private var existingInvitation: Bool
     private var failsInvitationLookup = false
@@ -31,6 +32,8 @@ final class GroupRecoveryFixture: @unchecked Sendable {
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
         listener = try NWListener(using: parameters)
     }
+
+    func setMissingLocationAuthorization(_ missing: Bool) { lock.lock(); defer { lock.unlock() }; omitsLocationAuthorization = missing }
 
     func setInvitationLookupFailure(_ fails: Bool) { lock.lock(); defer { lock.unlock() }; failsInvitationLookup = fails }
 
@@ -130,6 +133,8 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 payload = fail ? ["error": "synthetic_route_failure"] : event; status = fail ? 503 : 200
             } else if path.hasPrefix("/live/group-runs/") {
                 var group = Self.group()
+                self.lock.lock(); let missingAuthorization = self.omitsLocationAuthorization; self.lock.unlock()
+                if missingAuthorization { group.removeValue(forKey: "locationAuthorizationVersion") }
                 if self.adhocLobby {
                     group["activityEventKind"] = "adhoc"
                     group["capabilities"] = ["canInvite": true, "canClose": true, "mapJoin": true, "directInvite": true]

@@ -4,8 +4,9 @@ Open this when deciding how Outbound should ingest health, wearable, or third-pa
 
 For the Apple Workout coexistence and standalone Watch running implementation, see `docs/apple-watch-running-parity.md`.
 
-## iOS Devices & Accounts
+## Devices & Accounts (iOS and Android)
 
+- iOS and Android use a fixed native watch icon in toolbar tint for zero, one or multiple connected providers, without a plus badge. Provider-specific icons remain inside the destination. The toolbar label, tap target, navigation and analytics are unchanged.
 - The existing Today, Social, Plan and Me toolbar glyph opens **Devices & Accounts**, grouped into Devices, Accounts, Health and Import a file. Provider focus, Done, Back and contextual page actions remain intact.
 - Apple Watch reads pairing/app status only after `WCSession` activation; sleeping reachability does not determine installation. A negative app report shows **Check watch app**, with conditional installation help, rather than claiming an installed standalone app is missing. App activation refreshes setup status. Today → Activity Options still owns `watch.startWatchApp`.
 - Garmin management remains available while disconnected, loading, paused or awaiting recovery. A connected account shows **Runs from Garmin** directly below Garmin. Expand it for Garmin Connect device-sync instructions, import status and the last successful import when known. New runs appear in My Activities automatically after syncing, and earlier runs are not backfilled. The disclosure uses the existing account-scoped status and makes no separate request. **Send to Garmin** still requires export capability and no pending disconnect. Consent and actual sends remain contextual to a selected workout or route.

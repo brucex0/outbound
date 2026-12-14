@@ -39,17 +39,9 @@ struct ConnectionsButton: View {
         }
     }
     private var glyph: some View {
-        HStack(spacing: 2) {
-            ConnectionProviderIcon(provider: focused ?? "watch")
-                .overlay(alignment: .topTrailing) {
-                    if providers.isEmpty {
-                        Image(systemName: "plus.circle.fill").font(.caption2)
-                            .background(.background, in: Circle()).offset(x: 7, y: -5)
-                    }
-                }
-        }
-        .font(.body.weight(.semibold))
-        .outboundTapTarget()
+        Image(systemName: "applewatch")
+            .font(.body.weight(.semibold))
+            .outboundTapTarget()
     }
     private func open(_ provider: String) {
         connections.activate(accountID: authStore.user?.id)

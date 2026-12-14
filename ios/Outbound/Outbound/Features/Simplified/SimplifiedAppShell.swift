@@ -1687,7 +1687,12 @@ private struct SimplifiedTodayView: View {
                     await analyticsManager?.track(.init(.groupRunJoined, properties: [
                         .participantCountBucket: .string(ProductAnalyticsBucket.count(liveGroupStore.participants.count))
                     ]))
+                } else if let message = liveGroupStore.lastErrorMessage {
+                    workoutChangeToast = ProfileToast(text: message, style: .error)
                 }
+                await analyticsManager?.track(.init(.groupActivityLocationSharingChanged, properties: [
+                    .selectionType: .string("on"), .result: .string(isSharingLiveMap(for: event) ? "success" : "failure")
+                ]))
             }
         }
     }
