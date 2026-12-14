@@ -29,9 +29,14 @@ import {
 } from "../services/groups.js";
 
 import { lockedGroup } from "../services/groupLock.js";
-import { assertInvitationEligibility, notifyMembershipReview, membershipTransaction } from "../services/groupMembership.js";
+import { assertInvitationEligibility, notifyMembershipReview, membershipTransaction, requestCommunityMembership } from "../services/groupMembership.js";
+
+import { saveGroupImage, signedGroupImage } from "../services/groupImageStorage.js";
+
+import { createCommunityShare, communitySharePreview } from "../services/communitySharing.js";
 
 const router = new Hono<AppEnv>();
+
 const focusMode = z.enum(["theme", "personal_targets", "shared_target", "none"]);
 const themeKey = z.enum([
   "build_consistency",
@@ -164,8 +169,9 @@ router.get("/", async (c) => {
     contextLabel: socialGroup.city ?? socialGroup.owner?.displayName ?? null,
     canJoin: socialGroup.trustPolicy === "community" && !socialGroup.members.some((member) => member.userId === user.id),
   }));
+  const groupsWithImages = await Promise.all(visibleGroups.map(async group => ({ ...group, imageUrl: await signedGroupImage(group.id, page.find(row => row.id === group.id)?.imageStorageKey) })));
   return c.json({
-    groups: visibleGroups,
+    groups: groupsWithImages,
     nextCursor: rows.length > take ? page.at(-1)?.id ?? null : null,
     scope,
     policy: { memberLimit: configuredGroupMemberLimit() },
@@ -185,6 +191,36 @@ router.post("/", zValidator("json", createSchema), async (c) => {
   } catch (error) {
     return groupError(c, error);
   }
+});
+
+// Dedicated capability: older servers cannot silently ignore setup policy.
+router.post("/setup", zValidator("json", createSchema.omit({ template: true }).extend({
+  name: z.string().trim().min(1).max(80), visibility: z.enum(["public", "unlisted"]), joinPolicy: z.enum(["open", "request"]),
+})), async (c) => {
+  const user = await requireGroupUser(c);
+  if (user instanceof Response) return user;
+  const input = c.req.valid("json");
+  const id = await createGroup(user.id, { ...input, template: "activities", locale: c.get("locale"), idempotencyKey: input.idempotencyKey ?? c.req.header("Idempotency-Key") });
+  const created = await getPrismaClient().socialGroup.findUniqueOrThrow({ where: { id }, include: { invitations: { where: { status: "pending" } } } });
+  for (const invitation of created.invitations) await notify(invitation.recipientId, user.id, "groupInvitation", invitation.id, `${user.displayName} invited you to ${created.name}.`, id, false);
+  return c.json(await groupPayload(id, user.id), 201);
+});
+router.patch("/:id/image", zValidator("json", z.object({ base64: z.string().min(1).max(3000000), contentType: z.enum(["image/jpeg", "image/png"]) })), async c => {
+  const user = await requireGroupUser(c); if (user instanceof Response) return user;
+  const member = await assertGroupMember(c.req.param("id"), user.id);
+  if (!member || !["owner", "admin"].includes(member.role) || member.group.lifecycle !== "active") return c.json({ error: "Group management access is required." }, 403);
+  const input = c.req.valid("json"); const bytes = Buffer.from(input.base64, "base64");
+  if (!bytes.length || bytes.length > 2 * 1024 * 1024 || bytes.toString("base64").replace(/=+$/, "") !== input.base64.replace(/=+$/, "")) return c.json({ error: "Image data is invalid." }, 400);
+  const imageStorageKey = await saveGroupImage(member.groupId, bytes);
+  await getPrismaClient().socialGroup.update({ where: { id: member.groupId }, data: { imageStorageKey } });
+  return c.json(await groupPayload(member.groupId, user.id));
+});
+router.post("/:id/share-links", async c => {
+  c.header("Cache-Control", "no-store");
+  const user = await requireGroupUser(c);
+  if (user instanceof Response) return user;
+  const token = await createCommunityShare(c.req.param("id"), user.id);
+  return c.json({ url: `https://plainstride.ai/invite/community/${token}`, preview: await communitySharePreview(token) }, 201);
 });
 
 router.get("/:id", async (c) => {
@@ -237,33 +273,10 @@ router.patch("/:id", zValidator("json", renameSchema), async (c) => {
 router.post("/:id/join-requests", async (c) => {
   const user = await requireGroupUser(c);
   if (user instanceof Response) return user;
-  const prisma = getPrismaClient();
-  const result = await membershipTransaction(async (tx) => {
-    const group = await tx.socialGroup.findUnique({ where: { id: c.req.param("id") } });
-    if (!group || group.trustPolicy !== "community" || group.lifecycle === "archived") throw new GroupDomainError("group_unavailable", "This Group is unavailable.");
-    await lockedGroup(tx, group.id);
-    const existing = await tx.groupMember.findUnique({ where: { groupId_userId: { groupId: group.id, userId: user.id } } });
-    if (existing?.status === "active") return { groupId: group.id, request: null };
-    const members = await tx.groupMember.findMany({ where: { groupId: group.id, status: "active" }, select: { userId: true } });
-    const block = await tx.socialBlock.findFirst({ where: { OR: members.flatMap((member) => [{ blockerId: user.id, blockedId: member.userId }, { blockerId: member.userId, blockedId: user.id }]) }, select: { id: true } });
-    if (block) throw new GroupDomainError("blocked", "This Group is unavailable.");
-    if (members.length >= group.memberLimit) throw new GroupDomainError("capacity", "This Group is full.");
-    if (group.joinPolicy === "open") {
-      await tx.groupMember.upsert({ where: { groupId_userId: { groupId: group.id, userId: user.id } }, create: { groupId: group.id, userId: user.id, role: "member", displayNameSnapshot: user.displayName, avatarUrlSnapshot: user.avatarUrl }, update: { status: "active", role: "member", joinedAt: new Date(), removedAt: null, displayNameSnapshot: user.displayName, avatarUrlSnapshot: user.avatarUrl } });
-      await tx.groupJoinRequest.updateMany({ where: { groupId: group.id, requesterId: user.id, status: "pending" }, data: { status: "approved", decisionAt: new Date() } });
-      await tx.groupInvitation.updateMany({ where: { groupId: group.id, recipientId: user.id, status: "awaiting_approval" }, data: { status: "accepted" } });
-      await tx.socialGroup.update({ where: { id: group.id }, data: { lifecycle: "active" } });
-      return { groupId: group.id, request: null };
-    }
-    const prior = await tx.groupJoinRequest.findUnique({ where: { groupId_requesterId: { groupId: group.id, requesterId: user.id } } });
-    const request = prior?.status === "pending" ? prior : await tx.groupJoinRequest.upsert({ where: { groupId_requesterId: { groupId: group.id, requesterId: user.id } }, create: { groupId: group.id, requesterId: user.id, idempotencyKey: c.req.header("Idempotency-Key") ?? crypto.randomUUID() }, update: { sourceInvitationId: null, status: "pending", reviewerId: null, decisionAt: null, createdAt: new Date() } });
-    return { groupId: group.id, request };
-  });
+  const result = await requestCommunityMembership(c.req.param("id"), user, c.req.header("Idempotency-Key"));
   if (result.request) {
-    await notifyMembershipReview(result.groupId, user.id, result.request.id);
     return c.json({ request: result.request, group: await groupPayload(result.groupId, user.id, true) }, 201);
   }
-  await prisma.socialNotification.deleteMany({ where: { type: "groupJoinRequest", objectId: result.groupId, actorId: user.id } });
   return c.json(await groupPayload(result.groupId, user.id, true), 201);
 });
 

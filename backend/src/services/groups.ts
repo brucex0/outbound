@@ -5,6 +5,8 @@ import { ensureGroupActivityOccurrences } from "./groupActivitySeries.js";
 import type { SupportedLocale } from "../middleware/locale.js";
 import { compactPerson } from "./apiAssetURLs.js";
 
+import { signedGroupImage } from "./groupImageStorage.js";
+
 export const GROUP_MEMBER_LIMIT_DEFAULT = 500;
 export const GROUP_MEMBER_LIMIT_MAXIMUM = 5000;
 const shareSafeMemberSelect = { id: true, displayName: true, avatarUrl: true } as const;
@@ -21,6 +23,8 @@ export function configuredGroupMemberLimit(env: NodeJS.ProcessEnv = process.env)
 
 export type GroupInput = {
   template?: "motivation" | "activities";
+  visibility?: "public" | "unlisted";
+  joinPolicy?: "open" | "request";
   name?: string;
   description?: string | null;
   city?: string | null;
@@ -98,7 +102,10 @@ export async function createGroup(ownerId: string, input: GroupInput) {
   if (template === "activities" && !input.name?.trim()) throw new GroupDomainError("name_required", "A community Group needs a name.");
   if (input.idempotencyKey) {
     const existing = await prisma.socialGroup.findUnique({ where: { creationIdempotencyKey: input.idempotencyKey } });
-    if (existing) return existing.id;
+    if (existing) {
+      if (existing.ownerId !== ownerId || existing.trustPolicy !== (template === "motivation" ? "trusted_private" : "community") || (input.visibility && existing.visibility !== input.visibility) || (input.joinPolicy && existing.joinPolicy !== input.joinPolicy)) throw new GroupDomainError("idempotency_conflict", "This creation key is unavailable.");
+      return existing.id;
+    }
   }
   for (const memberId of memberIds) {
     if (template === "motivation") await assertAcceptedConnection(ownerId, memberId);
@@ -118,8 +125,8 @@ export async function createGroup(ownerId: string, input: GroupInput) {
         city: input.city?.trim() || null,
         activityInterests: input.activityInterests ?? [],
         trustPolicy: template === "motivation" ? "trusted_private" : "community",
-        visibility: template === "motivation" ? "private" : "public",
-        joinPolicy: template === "motivation" ? "invite_only" : "open",
+        visibility: template === "motivation" ? "private" : input.visibility ?? "public",
+        joinPolicy: template === "motivation" ? "invite_only" : input.joinPolicy ?? "open",
         lifecycle: "active",
         memberLimit,
         weeklyThemeEnabled: template === "motivation",
@@ -368,6 +375,7 @@ export async function groupPayload(groupId: string, viewerId: string, includeHis
   const payload = {
     id: socialGroup.id,
     name: socialGroup.name,
+    imageUrl: await signedGroupImage(socialGroup.id, socialGroup.imageStorageKey),
     lifecycle: socialGroup.lifecycle,
     role: socialGroup.members.find((m) => m.userId === viewerId)?.role ?? null,
     owner: socialGroup.owner ? compactPerson(socialGroup.owner) : null,
@@ -482,6 +490,7 @@ async function communityGroupPayload(group: any, viewerId: string) {
   return {
     id: group.id,
     name: group.name,
+    imageUrl: await signedGroupImage(group.id, group.imageStorageKey),
     normalizedName: group.normalizedName,
     description: group.description,
     city: group.city,

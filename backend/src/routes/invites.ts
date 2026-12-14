@@ -3,8 +3,13 @@ import { createHash } from "node:crypto";
 import { getPrismaClient } from "../services/prisma.js";
 import { requireDatabase } from "../services/database.js";
 import { getAuthenticatedAppUser } from "../services/currentUser.js";
-import { assertAcceptedConnection, assertNoBlockedGroupMember, groupPayload } from "../services/groups.js";
+import { assertAcceptedConnection, assertNoBlockedGroupMember, groupPayload, GroupDomainError } from "../services/groups.js";
 import type { AppEnv } from "../types/hono.js";
+
+import { communitySharePreview, loadCommunityShare } from "../services/communitySharing.js";
+import { requestCommunityMembership } from "../services/groupMembership.js";
+
+import { readGroupImage } from "../services/groupImageStorage.js";
 
 const router = new Hono<AppEnv>();
 
@@ -57,6 +62,60 @@ router.get("/.well-known/assetlinks.json", (c) => {
 router.get("/invite", inviteLanding);
 router.get("/invite/group/:token", groupInvitePreview);
 router.post("/invite/group/:token/consume", groupInviteConsume);
+router.get("/invite/community/:token/image", async c => {
+  c.header("Cache-Control", "no-store"); c.header("Referrer-Policy", "no-referrer");
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  try {
+    const link = await loadCommunityShare(c.req.param("token"));
+    if (!link.group.imageStorageKey) return c.notFound();
+    c.header("Content-Type", "image/jpeg"); c.header("X-Content-Type-Options", "nosniff");
+    return c.body(new Uint8Array(await readGroupImage(link.groupId)));
+  } catch (error) { return communityShareError(c, error); }
+});
+router.get("/invite/community/:token/preview", async c => {
+  c.header("Cache-Control", "no-store");
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  try {
+    const token = c.req.param("token");
+    const preview = await communitySharePreview(token);
+    const user = await getAuthenticatedAppUser(c);
+    if (!user) return c.json(preview);
+    await assertNoBlockedGroupMember(preview.groupId, user.id);
+    const db = getPrismaClient();
+    const [member, request] = await Promise.all([
+      db.groupMember.findUnique({ where: { groupId_userId: { groupId: preview.groupId, userId: user.id } }, select: { status: true } }),
+      db.groupJoinRequest.findUnique({ where: { groupId_requesterId: { groupId: preview.groupId, requesterId: user.id } }, select: { status: true } }),
+    ]);
+    const membershipStatus = member?.status === "active" ? "joined" : request?.status === "pending" ? "pending" : null;
+    return c.json({ ...preview, membershipStatus });
+  }
+  catch (error) { return communityShareError(c, error); }
+});
+router.get("/invite/community/:token", async c => {
+  c.header("Cache-Control", "no-store");
+  c.header("Referrer-Policy", "no-referrer");
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  try {
+    const preview = await communitySharePreview(c.req.param("token"));
+    const link = await loadCommunityShare(c.req.param("token"));
+    const eventTime = preview.nextEvent ? new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium", timeStyle: "short", timeZone: link.group.timeZone,
+    }).format(preview.nextEvent.startsAt) + ` (${link.group.timeZone})` : "";
+    const canonical = `https://plainstride.ai/invite/community/${encodeURIComponent(c.req.param("token"))}`;
+    return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="apple-itunes-app" content="app-id=${IOS_APP_STORE_ID}, app-argument=${escapeHTML(canonical)}"><title>${escapeHTML(preview.name)} · Plainstride</title><style>body{font-family:system-ui;background:#f2f1ec;color:#171714;margin:0;padding:2rem}main{max-width:32rem;margin:3rem auto;padding:2rem;background:white;border-radius:1.5rem}p{line-height:1.5}a{display:inline-block;margin:.4rem .7rem .4rem 0;color:#394800}img{max-width:100%;border-radius:1rem}</style></head><body><main>${preview.imageUrl ? `<img src="${escapeHTML(preview.imageUrl)}" alt="">` : ""}<h1>${escapeHTML(preview.name)}</h1>${preview.city ? `<p>${escapeHTML(preview.city)}</p>` : ""}${preview.description ? `<p>${escapeHTML(preview.description)}</p>` : ""}${preview.nextEvent ? `<h2>Next activity</h2><p>${escapeHTML(preview.nextEvent.title)} · ${escapeHTML(eventTime)} · ${preview.nextEvent.durationMinutes} min</p>` : ""}<p>${preview.joinPolicy === "request" ? "Request to join in Plainstride. A group organizer will review your request." : "Open Plainstride to review and join this group."}</p><p>Already installed? Tap OPEN in the Plainstride app banner when it appears, or open the original invitation from your message.</p><p>Need the app? Install Plainstride, then return to the original invitation message and tap the same link again.</p><a href="${escapeHTML(process.env.IOS_APP_STORE_URL?.trim() || DEFAULT_IOS_STORE_URL)}">App Store</a><a href="${escapeHTML(process.env.ANDROID_PLAY_STORE_URL?.trim() || DEFAULT_ANDROID_STORE_URL)}">Google Play</a></main></body></html>`);
+  } catch (error) { return communityShareError(c, error); }
+});
+router.post("/invite/community/:token/join", async c => {
+  c.header("Cache-Control", "no-store");
+  const unavailable = requireDatabase(c); if (unavailable) return unavailable;
+  const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
+  try {
+    const token = c.req.param("token");
+    const link = await loadCommunityShare(token);
+    const result = await requestCommunityMembership(link.groupId, user, c.req.header("Idempotency-Key"), tx => loadCommunityShare(token, tx));
+    return result.request ? c.json({ status: "pending" }) : c.json({ status: "joined", group: await groupPayload(result.groupId, user.id, true) });
+  } catch (error) { return communityShareError(c, error); }
+});
 router.get("/invite/*", inviteLanding);
 router.get("/connect/:token", inviteLanding);
 
@@ -169,7 +228,7 @@ async function groupInvitePreview(c: Context<AppEnv>) {
   if (unavailable) return unavailable;
   const digest = createHash("sha256").update(c.req.param("token") ?? "").digest("hex");
   const link = await getPrismaClient().groupInviteLink.findUnique({ where: { tokenDigest: digest }, include: { group: { select: { id: true, name: true, description: true, city: true, trustPolicy: true, visibility: true, joinPolicy: true, lifecycle: true, featured: true, organizationVerificationState: true, _count: { select: { members: true } } } } } });
-  if (!link || link.revokedAt || (link.expiresAt && link.expiresAt <= new Date()) || (link.maxUses != null && link.useCount >= link.maxUses) || link.group.lifecycle === "archived") return c.json({ error: "This Group invitation is no longer available." }, 404);
+  if (!link || link.purpose !== "direct_invite" || link.revokedAt || (link.expiresAt && link.expiresAt <= new Date()) || (link.maxUses != null && link.useCount >= link.maxUses) || link.group.lifecycle === "archived") return c.json({ error: "This Group invitation is no longer available." }, 404);
   return c.json({ group: { ...link.group, joinPolicy: link.group.trustPolicy === "community" && link.group.joinPolicy === "invite_only" ? "request" : link.group.joinPolicy, memberCount: link.group._count.members, _count: undefined }, expiresAt: link.expiresAt });
 }
 
@@ -181,7 +240,7 @@ async function groupInviteConsume(c: Context<AppEnv>) {
   const digest = createHash("sha256").update(c.req.param("token") ?? "").digest("hex");
   const prisma = getPrismaClient();
   const link = await prisma.groupInviteLink.findUnique({ where: { tokenDigest: digest }, include: { group: true } });
-  if (!link || link.revokedAt || (link.expiresAt && link.expiresAt <= new Date()) || (link.maxUses != null && link.useCount >= link.maxUses) || link.group.lifecycle === "archived") return c.json({ error: "This Group invitation is no longer available." }, 404);
+  if (!link || link.purpose !== "direct_invite" || link.revokedAt || (link.expiresAt && link.expiresAt <= new Date()) || (link.maxUses != null && link.useCount >= link.maxUses) || link.group.lifecycle === "archived") return c.json({ error: "This Group invitation is no longer available." }, 404);
   try {
     await assertNoBlockedGroupMember(link.groupId, user.id);
     if (link.group.trustPolicy === "trusted_private") await assertAcceptedConnection(user.id, link.group.ownerId ?? "");
@@ -199,6 +258,13 @@ async function groupInviteConsume(c: Context<AppEnv>) {
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : "This Group invitation is unavailable." }, 403);
   }
+}
+
+function communityShareError(c: Context<AppEnv>, error: unknown) {
+  const code = error instanceof GroupDomainError ? error.code : "internal";
+  const status = code === "invitation_unavailable" ? 404 : error instanceof GroupDomainError ? 409 : 500;
+  console.warn("[communityShare] operation failed", { operation: `${c.req.method} ${c.req.routePath}`, status, code });
+  return c.json({ error: error instanceof GroupDomainError ? error.message : "Group invitation unavailable.", code }, status);
 }
 
 function referralCodeFromPath(pathname: string) {

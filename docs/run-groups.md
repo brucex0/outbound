@@ -10,7 +10,7 @@ Consolidate Circle and Group into one user-facing **Group** product, one Social 
 
 - A private motivation Group carries forward Circle's weekly theme, optional commitments, workout contributions, and preset Cheers.
 - A community activity Group carries forward Group discovery and membership, then adds notices, administration, and scheduled activities.
-- Creation starts from `Stay motivated together` or `Organize activities`. These are editable templates that choose safe defaults, not permanent entity types.
+- Creation offers private accountability and community activity setup. `Create a run club` opens community activity setup with running selected. The setup choices seed defaults and permissions are evaluated from the saved Group and membership.
 - Features are independent capabilities. A Group may enable a weekly theme, notices, or scheduled activities without being re-created.
 - A server-owned trust policy remains a hard security boundary. It is not a marketing label and does not grant administrative authority.
 - `Circle` stops being a destination, entity, API namespace, analytics namespace, and user-facing noun after migration.
@@ -46,7 +46,7 @@ Do not use `official`, `formal`, `club`, or `Circle` as overloaded state. Editor
 
 - Group display names are not globally unique. Common names such as `Morning Crew` are legitimate in different places and relationships.
 - The immutable `SocialGroup.id`, never the name, is the database and API identity.
-- Invitation and share links use a revocable, unguessable token such as `/invite/group/:token`; they do not use the display name or a user-chosen slug.
+- Invitation and share links use distinct, revocable opaque tokens. `/invite/group/:token` is an admission invitation. `/invite/community/:token` is a preview and normal join path. Both resolve the stable Group ID.
 - Store a normalized, indexed name only for case- and compatibility-insensitive search; do not place a uniqueness constraint on it. Private Groups never enter search.
 - Creation accepts an idempotency key so a retry cannot create an accidental duplicate. Name uniqueness is not used as retry protection.
 - Lists and search disambiguate duplicate names with the Group image or member avatars, privacy badge, city when supplied, organizer or mutual-member context when authorized, and member count.
@@ -126,14 +126,22 @@ Social has four destinations after consolidation:
 ### Organize activities
 
 - Promise: coordinate a community, publish updates, and plan activities.
-- Defaults: `community`, public, open-to-join, notices and scheduled activities enabled, weekly theme/contributions/Cheers disabled.
-- The tailored form asks for a name, optional description, city, activity interests, and initial invitations. It does not require a first notice or activity.
+- Defaults: `community`, listed and open to join, with notices and scheduled activities enabled. The organizer can choose unlisted or approval required before saving.
+- Use a shared profile with name, optional description, home city, image, and activity interests. The organizer can leave setup without scheduling an activity.
 - Activity interests such as running, walking, hiking, cycling, swimming, strength, or mixed improve discovery but never restrict which activities the Group may schedule.
-- After creation, offer `Plan an activity`, `Post an update`, or `Invite people`.
+- After creation, offer the existing activity composer and Group sharing. The run-club preset opens the same composer with running selected and weekly repetition offered.
 
 The choice is a template, not stored authority. Management shows the resulting settings and capabilities. Advanced settings do not expose invalid combinations.
 
 Use one scrollable form after template selection rather than a multi-step configuration wizard. API results use transient toast feedback unless the result requires action.
+
+### Community setup and share links
+
+- `POST /v1/social/groups/setup` validates and saves visibility and join policy in the same transaction as Group creation and owner membership. A retry uses the original creation idempotency key. Existing callers continue using their existing creation contract.
+- The Group owns its profile and access. A series owns its recurring schedule, meetup, route, and common run guidance. An occurrence owns its date-specific changes, RSVP, attendance, and recording attribution. Use the event note for pace and no-drop guidance during the pilot.
+- A manager-issued community share link opens a limited preview with the group’s public-facing profile and an upcoming activity summary. The preview excludes exact meetup, route geometry, member identities, and personal workout data. A recipient must explicitly join or request membership. Admission applies the current policy, membership capacity, and block rules.
+- A group invitation is the existing pre-approved manager invitation. Use the share link when posting where membership approval should apply.
+- Rollout requires the additive `SocialGroup.imageStorageKey` and `GroupInviteLink.purpose` fields. Apply the [pinned schema job](backend-deploy.md) before serving the new backend and distributing clients that use setup. Existing Groups and invitation tokens require no reset.
 
 ## Group Detail UX
 

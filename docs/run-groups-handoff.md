@@ -36,6 +36,13 @@ Read `docs/run-groups.md` for the canonical product and technical contract. This
 
 The implementation keeps private and community projections separate. Community queries do not select member workout fields, and community membership never attaches unrelated personal activity. This file is retained as an implementation record; `docs/run-groups.md` remains the only product contract.
 
+## Organizer setup task brief
+
+- Outcome — A captain creates a run club through the shared Group model, chooses discovery and approval before saving, and can schedule and share the first run. The generic community setup uses the same profile and policy controls. The private accountability flow keeps its existing trust policy.
+- UX sketch — Create Group → Create a run club or Organize activities → Group profile and access → Plan first run or Share Group. The run preset opens the existing running composer with weekly repetition offered. Recipients see a limited Group and next-event preview, then explicitly join or request membership.
+- Ownership — Backend validates create-time access, owns share-link scope and existing membership admission, and returns a limited preview. iOS and Android use the same contract. The Group owns profile data, and the series and event own run details. Keep pre-approved invitations distinct from share links.
+- Verification — Target policy persistence, open and approval-required joins, limited previews, repeat defaults, and preserved private setup. Compile both clients, inspect an isolated UI path, and coordinate independent UX review and device installation.
+
 ## Key Pointers
 
 - `docs/run-groups.md` — canonical consolidated product, UX, privacy, data, API, client, analytics, rollout, and acceptance contract.

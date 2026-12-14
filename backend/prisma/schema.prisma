@@ -1444,6 +1444,7 @@ model SocialGroup {
   creationIdempotencyKey String?            @unique
   name                   String
   normalizedName         String
+  imageStorageKey        String?
   description            String?
   city                   String?
   activityInterests      Json?
@@ -1629,6 +1630,7 @@ model GroupInviteLink {
   creatorId   String
   creator     User        @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   tokenDigest String      @unique
+  purpose     String      @default("direct_invite")
   expiresAt   DateTime?
   maxUses     Int?
   useCount    Int         @default(0)
