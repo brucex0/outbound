@@ -35,6 +35,7 @@ fun GroupActivityComposer(
     locationSelected: (String) -> Unit,
     mapOpened: () -> Unit,
     editingEvent: SocialEvent? = null,
+    runClubPreset: Boolean = false,
     sourceGroupId: String? = null,
     chooseRoute: ((GroupEventRoutePickerRequest, (ActivityEventRoute?) -> Unit) -> Unit)? = null,
     routeSaved: (ActivityEventRoute?) -> Unit = {},
@@ -59,7 +60,7 @@ fun GroupActivityComposer(
     var latitude by rememberSaveable { mutableStateOf<Double?>(editingEvent?.latitude) }
     var longitude by rememberSaveable { mutableStateOf<Double?>(editingEvent?.longitude) }
     var note by rememberSaveable { mutableStateOf(editingEvent?.paceNote.orEmpty()) }
-    var virtual by rememberSaveable { mutableStateOf(editingEvent?.participationMode != "in_person") }
+    var virtual by rememberSaveable { mutableStateOf(if(editingEvent==null && runClubPreset) false else editingEvent?.participationMode != "in_person") }
     var routeJson by rememberSaveable(editingEvent?.id) { mutableStateOf(editingEvent?.route?.let { com.plainstride.outbound.core.network.PlainstrideJson.encodeToString(ActivityEventRoute.serializer(), it) }) }
     val selectedRoute = remember(routeJson) { routeJson?.let { com.plainstride.outbound.core.network.PlainstrideJson.decodeFromString(ActivityEventRoute.serializer(), it) } }
     var routeChanged by rememberSaveable(editingEvent?.id) { mutableStateOf(false) }

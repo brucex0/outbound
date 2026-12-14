@@ -182,4 +182,36 @@
     <string name="group_run_running_together">Running together</string>
     <string name="group_run_scan_instruction">Scan a Plainstride group run invitation.</string>
     <string name="group_run_scan_invalid">This is not a group run invitation.</string>
+
+    <string name="community_run_club">Create a run club</string>
+    <string name="community_run_club_detail">Set up your community, plan a first run, and share it with runners.</string>
+    <string name="community_description">Description (optional)</string>
+    <string name="community_interests">Activities</string>
+    <string name="community_visibility">Who can find your group?</string>
+    <string name="community_visibility_detail">Listed groups appear in discovery. Unlisted groups are accessible through their shared link.</string>
+    <string name="community_listed">Listed</string>
+    <string name="community_unlisted">Unlisted</string>
+    <string name="community_membership">How do people join?</string>
+    <string name="community_open">Open to join</string>
+    <string name="community_approval">Approval required</string>
+    <string name="community_open_detail">Anyone with this link can join.</string>
+    <string name="community_approval_detail">A group organizer approves requests to join.</string>
+    <string name="community_share">Share Group</string>
+    <string name="community_next_run">Next activity</string>
+    <string name="community_qr">Scan to preview this group</string>
+    <string name="community_copy">Copy link</string>
+    <string name="community_copied">Group link copied</string>
+    <string name="community_load_failed">Couldn’t load the group preview. Please try again.</string>
+    <string name="community_join_failed">Couldn’t join the group. Please try again.</string>
+    <string name="community_created">Your group is ready</string>
+    <string name="community_next_step">Plan your first run or share your group with others.</string>
+    <string name="community_plan_first">Plan first run</string>
+    <string name="community_photo">Add photo (optional)</string>
+    <string name="community_photo_selected">Change selected photo</string>
+    <string name="community_photo_failed">Couldn’t prepare that photo. Try another image.</string>
+    <string name="community_photo_upload_failed">Group created, but the photo couldn’t be uploaded.</string>
+    <string name="community_photo_retry">Retry group photo upload</string>
+    <string name="community_view_group">View Group</string>
+    <string name="community_mixed">Mixed activities</string>
+    <string name="community_next_activity_step">Plan an activity or share your group with others.</string>
 </resources>

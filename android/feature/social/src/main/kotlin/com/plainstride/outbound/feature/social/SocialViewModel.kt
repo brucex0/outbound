@@ -31,6 +31,7 @@ data class SocialUiState(
     val selectedGroupId: String? = null, val selectedGroupInvitationId: String? = null, val groupLoading: Boolean = false,
     val groupLoadFailed: Boolean = false, val groupUnavailable: Boolean = false,
     val groupInvitationResponding: Boolean = false,
+    val pendingGroupPhotoIds: Set<String> = emptySet(), val groupPhotoRetrying: Boolean = false,
     val selectedPost:SocialPost?=null,val comments:List<SocialComment> = emptyList(),
     val commentsLoading: Boolean = false,
     val selectedActivityPost: SocialPost? = null,
@@ -48,7 +49,7 @@ data class SocialUiState(
     val connectionProfileLoading: Boolean = false, val connectionProfileCode: String? = null,
     val connectionProfileIsSelf: Boolean = false,
 )
-enum class SocialMessage { ACTION_COMPLETE, ACTION_FAILED, MAP_VISIBILITY_SAVED, MAP_VISIBILITY_FAILED, FEED_REFRESH_FAILED, REPORTED, BLOCKED, GROUP_CREATED, GROUP_CREATION_FAILED, GROUP_SETTINGS_SAVED, GROUP_SETTINGS_FAILED, GROUP_JOINED, GROUP_MEMBERSHIP_PENDING, GROUP_DECLINED, GROUP_INVITATION_FAILED, EVENT_JOINED, EVENT_LEFT, EVENT_RSVP_FAILED, EVENT_CANCELLATION_FAILED }
+enum class SocialMessage { ACTION_COMPLETE, ACTION_FAILED, MAP_VISIBILITY_SAVED, MAP_VISIBILITY_FAILED, FEED_REFRESH_FAILED, REPORTED, BLOCKED, GROUP_CREATED, GROUP_PHOTO_FAILED, GROUP_CREATION_FAILED, GROUP_SETTINGS_SAVED, GROUP_SETTINGS_FAILED, GROUP_JOINED, GROUP_MEMBERSHIP_PENDING, GROUP_DECLINED, GROUP_INVITATION_FAILED, EVENT_JOINED, EVENT_LEFT, EVENT_RSVP_FAILED, EVENT_CANCELLATION_FAILED }
 enum class ConnectionFeedback { REQUESTED, ALREADY_PENDING, INCOMING_PENDING, ALREADY_CONNECTED, SELF, UPDATED, REQUEST_FAILED, PROFILE_LOAD_FAILED, INVITE_LINK_FAILED }
 sealed interface ConnectionEffect {
     data class Feedback(val value: ConnectionFeedback, val closeScanner: Boolean) : ConnectionEffect
@@ -83,6 +84,7 @@ sealed interface ConnectionEffect {
     private var connectionPagesLoaded = 1
     private val connectionRefreshLock = Mutex()
 
+    private val pendingGroupPhotos=mutableMapOf<String,String>()
     private var trackHomeExposure = false
     fun start(accountId: String, localeTag: String, trackOpen: Boolean = true) {
         if (trackOpen) analytics.record(AnalyticsEvent("social_opened", mapOf(AnalyticsProperty.Source to "tab")))
@@ -99,7 +101,8 @@ sealed interface ConnectionEffect {
         profileRefreshJob?.cancel()
         profileObservationJob?.cancel()
         profileRevision++
-        mutableState.value = SocialUiState()
+        if(this.accountId!=accountId) pendingGroupPhotos.clear()
+        mutableState.value = SocialUiState(pendingGroupPhotoIds=pendingGroupPhotos.keys.toSet())
         this.accountId = accountId; this.localeTag = localeTag
         groupLoadJob?.cancel()
         groupCacheJob?.cancel()
@@ -1030,6 +1033,45 @@ sealed interface ConnectionEffect {
                 },
             )
         }
+    }
+    fun setupCommunity(body:SetupGroupBody, photo:String?, completed:(GroupSummary?)->Unit)=viewModelScope.launch {
+        val account=accountId
+        repository.setupGroup(body).fold(onSuccess={ created ->
+            if(accountId!=account) return@fold
+            val group=if(photo!=null) {
+                pendingGroupPhotos[created.id]=photo
+                repository.uploadGroupImage(created.id,photo).fold(onSuccess={ updated -> pendingGroupPhotos.remove(created.id); analytics.record(AnalyticsEvent("group_photo_upload",mapOf(AnalyticsProperty.Result to "success"))); updated },onFailure={ logGroupFailure("group_image_upload",it); analytics.record(AnalyticsEvent("group_photo_upload",mapOf(AnalyticsProperty.Result to "failure"))); messages.emit(SocialMessage.GROUP_PHOTO_FAILED); created })
+            } else created
+            if(accountId!=account) return@fold
+            mutableState.update{it.copy(selectedGroupDetail=group,pendingGroupPhotoIds=pendingGroupPhotos.keys.toSet())}; refresh()
+            analytics.record(AnalyticsEvent("group_creation_completed",mapOf(AnalyticsProperty.SelectionType to "community",AnalyticsProperty.SourceType to body.joinPolicy)))
+            completed(group)
+        },onFailure={ if(accountId==account) { logGroupFailure("group_setup",it); messages.emit(SocialMessage.GROUP_CREATION_FAILED); completed(null) } })
+    }
+    fun retryGroupPhoto(group:GroupSummary, completed:(Boolean)->Unit={})=viewModelScope.launch {
+        if(mutableState.value.groupPhotoRetrying) return@launch
+        val photo=pendingGroupPhotos[group.id] ?: return@launch
+        val account=accountId
+        mutableState.update{it.copy(groupPhotoRetrying=true)}
+        try {
+            repository.uploadGroupImage(group.id,photo).fold(onSuccess={ updated ->
+                if(accountId!=account) return@fold
+                pendingGroupPhotos.remove(group.id)
+                analytics.record(AnalyticsEvent("group_photo_upload",mapOf(AnalyticsProperty.Result to "success",AnalyticsProperty.SourceType to "retry")))
+                mutableState.update{it.copy(selectedGroupDetail=if(it.selectedGroupId==group.id) updated else it.selectedGroupDetail,pendingGroupPhotoIds=pendingGroupPhotos.keys.toSet())}
+                refresh(); messages.emit(SocialMessage.ACTION_COMPLETE); completed(true)
+            },onFailure={ if(accountId==account) { logGroupFailure("group_image_retry",it); analytics.record(AnalyticsEvent("group_photo_upload",mapOf(AnalyticsProperty.Result to "failure",AnalyticsProperty.SourceType to "retry"))); messages.emit(SocialMessage.GROUP_PHOTO_FAILED); completed(false) } })
+        } finally { if(accountId==account) mutableState.update{it.copy(groupPhotoRetrying=false)} }
+    }
+    suspend fun shareCommunity(id:String):Result<CommunityShareLink> = repository.shareCommunity(id).also { result ->
+        result.onFailure { logGroupFailure("group_share_link",it) }
+        analytics.record(AnalyticsEvent("group_share_link_created",mapOf(AnalyticsProperty.Result to if(result.isSuccess) "success" else "failure")))
+    }
+    suspend fun previewCommunity(token:String):Result<CommunityPreview> = repository.previewCommunity(token).also { result -> result.onFailure { logGroupFailure("community_preview",it) }; analytics.record(AnalyticsEvent("group_share_preview",mapOf(AnalyticsProperty.Result to if(result.isSuccess) "success" else "failure"))) }
+    suspend fun joinCommunity(token:String):Result<CommunityJoinResult> = repository.joinCommunity(token).also { result ->
+        result.onFailure { logGroupFailure("community_join",it) }
+        result.onSuccess { response -> response.group?.let { group -> mutableState.update{it.copy(selectedGroupDetail=group)} }; refresh() }
+        analytics.record(AnalyticsEvent("group_share_join",mapOf(AnalyticsProperty.Result to (result.getOrNull()?.status ?: "failure"))))
     }
     fun createGroup(template:String,name:String?,city:String?,members:List<SocialPerson>,timeZone:String?,onComplete:(Boolean)->Unit={})=viewModelScope.launch {
         repository.createGroup(template,name,city,members.map{it.id},timeZone).fold(

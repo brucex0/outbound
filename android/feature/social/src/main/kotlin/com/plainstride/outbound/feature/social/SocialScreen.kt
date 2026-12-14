@@ -140,7 +140,11 @@ fun SocialRoute(
         onOpenGroupInvitation = { id, invitation -> onOpenGroup(id, "invitation", invitation) },
     )
     if (createGroup) GroupCreateScreen(state.home.connections.filter { it.relationship in setOf("accepted", "connected") },
-        { createGroup = false }, viewModel::trackGroupTemplateSelected) { template, name, city, people, complete ->
+        { createGroup = false }, viewModel::trackGroupTemplateSelected,
+        createCommunity = { body, runClub, photo, complete -> viewModel.setupCommunity(body,photo) { group ->
+            complete(group)
+            if(group!=null) { createGroup=false; onOpenGroup(group.id,if(runClub) "creation_run_club" else "creation_community",null) }
+        } }) { template, name, city, people, complete ->
         viewModel.createGroup(template, name, city, people, java.util.TimeZone.getDefault().id) { success ->
             complete(success)
             if (success) {
@@ -189,6 +193,7 @@ private fun SocialFeedback(viewModel: SocialViewModel) {
                 SocialMessage.GROUP_MEMBERSHIP_PENDING -> R.string.group_membership_pending
                 SocialMessage.GROUP_DECLINED -> R.string.group_toast_declined
                 SocialMessage.GROUP_INVITATION_FAILED -> R.string.group_invitation_action_failed
+                SocialMessage.GROUP_PHOTO_FAILED -> R.string.community_photo_upload_failed
                 SocialMessage.GROUP_CREATED -> R.string.group_toast_created
                 SocialMessage.GROUP_CREATION_FAILED -> R.string.group_creation_failed
                 SocialMessage.GROUP_SETTINGS_SAVED -> R.string.group_toast_saved
@@ -246,8 +251,12 @@ fun SocialGroupDestination(
     unitSystem: MeasurementUnitSystem, onOpenEvent: (String, String) -> Unit,
     onOpenProfile: (SocialPerson, String) -> Unit,
     onBack: () -> Unit, viewModel: SocialViewModel = hiltViewModel(),
+    photoViewModel: SocialViewModel = viewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val photoState by photoViewModel.state.collectAsStateWithLifecycle()
+    var showSetupNext by rememberSaveable(groupId) { mutableStateOf(entrySource in setOf("creation_run_club","creation_community")) }
+    var shareGroup by remember { mutableStateOf<GroupSummary?>(null) }
     var inviteGroup by remember { mutableStateOf<GroupSummary?>(null) }
     var groupActivity by remember { mutableStateOf<GroupSummary?>(null) }
     var opened by remember { mutableStateOf(false) }
@@ -268,6 +277,7 @@ fun SocialGroupDestination(
     }
     SocialForegroundRefresh(viewModel)
     SocialFeedback(viewModel)
+    if (photoViewModel !== viewModel) SocialFeedback(photoViewModel)
     if (state.selectedGroupDetail == null) {
         BackHandler { onBack() }
         GroupLoadingScreen(state.groupLoading, state.groupUnavailable, viewModel::retryGroup, onBack)
@@ -285,6 +295,12 @@ fun SocialGroupDestination(
             saveTheme = { draft, completed -> viewModel.saveGroupTheme(group, draft, completed) },
             archive = { viewModel.setGroupArchived(group, group.lifecycle != "archived") },
             invite = { viewModel.trackGroupInvitePickerOpened(); inviteGroup = group },
+            shareGroup = { shareGroup=group },
+            retryPhoto = if(group.id in photoState.pendingGroupPhotoIds) ({
+                photoViewModel.retryGroupPhoto(group) { success -> if(success) viewModel.refreshSelectedGroup() }
+                Unit
+            }) else null,
+            photoRetrying = photoState.groupPhotoRetrying,
             saveSettings = { name, city, day, zone, apply, muted, applyChanged, allowMembersToPlan -> viewModel.saveGroupSettings(group, name, city, day, zone, apply, muted, applyChanged, allowMembersToPlan) },
             leave = { viewModel.leaveGroup(group) },
             remove = { userId -> viewModel.removeGroupMember(group, userId) },
@@ -317,7 +333,26 @@ fun SocialGroupDestination(
             inviteGroup = null
         }
     }
-    groupActivity?.let { group -> GroupActivityComposer(close = { groupActivity = null }, sourceGroupId=group.id, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved={ viewModel.trackGroupEventRouteSaved(it) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened) { body, completed -> viewModel.createGroupActivity(group, body, completed) } }
+    if (showSetupNext && state.selectedGroupDetail != null) {
+        val runClub = entrySource == "creation_run_club"
+        AlertDialog(
+            onDismissRequest = { showSetupNext = false },
+            title = { Text(stringResource(R.string.community_created)) },
+            text = { Text(stringResource(if (runClub) R.string.community_next_step else R.string.community_next_activity_step)) },
+            confirmButton = {
+                TextButton({ showSetupNext = false; groupActivity = state.selectedGroupDetail }) {
+                    Text(stringResource(if (runClub) R.string.community_plan_first else R.string.group_plan_activity))
+                }
+            },
+            dismissButton = {
+                TextButton({ showSetupNext = false; shareGroup = state.selectedGroupDetail }) {
+                    Text(stringResource(R.string.community_share))
+                }
+            },
+        )
+    }
+    shareGroup?.let{CommunityShareSheet(it,viewModel){shareGroup=null}}
+    groupActivity?.let { group -> GroupActivityComposer(close = { groupActivity = null }, runClubPreset=entrySource=="creation_run_club", sourceGroupId=group.id, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved={ viewModel.trackGroupEventRouteSaved(it) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened) { body, completed -> viewModel.createGroupActivity(group, body, completed) } }
 
 }
 
@@ -496,6 +531,7 @@ fun SocialInvitationDestination(
 
 @Composable
 fun GroupInviteDestination(token: String, viewModel: SocialViewModel, onResolved: (String) -> Unit, onBack: () -> Unit) {
+    if(token.startsWith("community:")) { CommunityInviteDestination(token.removePrefix("community:"),viewModel,onResolved,onBack); return }
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(token) { viewModel.resolveGroupInvite(token, onResolved) }
     SocialFeedback(viewModel)

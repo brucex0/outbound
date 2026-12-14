@@ -83,6 +83,11 @@ interface SocialRepository {
     suspend fun deleteComment(commentId:String):Result<Unit>
     suspend fun setEventRsvp(eventId:String,going:Boolean,attendanceMode:String="in_person"):Result<Unit>
     suspend fun inviteToEvent(eventId:String,personId:String?):Result<EventInvitation>
+    suspend fun uploadGroupImage(id:String,base64:String):Result<GroupSummary>
+    suspend fun setupGroup(body:SetupGroupBody):Result<GroupSummary>
+    suspend fun shareCommunity(id:String):Result<CommunityShareLink>
+    suspend fun previewCommunity(token:String):Result<CommunityPreview>
+    suspend fun joinCommunity(token:String):Result<CommunityJoinResult>
     suspend fun createGroup(template:String,name:String?,city:String?,memberIds:List<String>,timeZone:String?=null):Result<GroupSummary>
     suspend fun inviteToGroup(groupId:String,memberIds:List<String>,idempotencyKey:String):Result<GroupSummary>
     suspend fun consumeGroupInvite(token: String): Result<GroupSummary>
@@ -382,6 +387,11 @@ class OfflineFirstSocialRepository @Inject constructor(
     override suspend fun setEventRsvp(eventId:String,going:Boolean,attendanceMode:String)=authenticated{auth->apiCall{if(going)api.rsvp(auth,eventId,AttendanceBody(attendanceMode))else api.leaveEvent(auth,eventId)}}
     override suspend fun event(id:String)=authenticated{apiCall{api.event(it,id)}}
     override suspend fun inviteToEvent(eventId:String,personId:String?)=authenticated{apiCall{api.inviteEvent(it,eventId,EventInviteBody(personId))}}
+    override suspend fun uploadGroupImage(id:String,base64:String)=authenticated{apiCall{api.uploadGroupImage(it,id,GroupImageBody(base64))}}
+    override suspend fun setupGroup(body:SetupGroupBody)=authenticated{apiCall{api.setupGroup(it,body)}}
+    override suspend fun shareCommunity(id:String)=authenticated{apiCall{api.shareCommunity(it,id)}}
+    override suspend fun previewCommunity(token:String)=authenticated{apiCall{api.previewCommunity(it,token)}}
+    override suspend fun joinCommunity(token:String)=authenticated{apiCall{api.joinCommunity(it,token)}}
     override suspend fun createGroup(template:String,name:String?,city:String?,memberIds:List<String>,timeZone:String?)=authenticated{apiCall{api.createGroup(it,CreateGroupBody(template=template,name=name?.trim()?.takeIf(String::isNotEmpty),city=city?.trim()?.takeIf(String::isNotEmpty),memberUserIds=memberIds.distinct(),timeZone=timeZone))}}
     override suspend fun inviteToGroup(groupId:String,memberIds:List<String>,idempotencyKey:String)=authenticated{apiCall{api.inviteGroup(it,groupId,GroupInviteBody(memberIds.distinct(),idempotencyKey))}}.map{it.group}
     override suspend fun consumeGroupInvite(token: String)=authenticated{apiCall{api.consumeGroupInvite(it,token)}}

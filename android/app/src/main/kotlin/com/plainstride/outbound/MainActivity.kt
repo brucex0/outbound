@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
     private fun Intent.groupInviteToken(): String? {
         val uri = data ?: return null
         val segments = uri.pathSegments
-        if (uri.scheme != "https" || uri.host != "plainstride.ai" || segments.size != 3 || segments[0] != "invite" || segments[1] != "group") return null
-        return segments[2].takeIf { it.isNotBlank() }
+        if (uri.scheme != "https" || uri.host != "plainstride.ai" || segments.size != 3 || segments[0] != "invite" || segments[1] !in setOf("group", "community")) return null
+        return segments[2].takeIf { it.isNotBlank() }?.let { if(segments[1]=="community") "community:$it" else it }
     }
 }

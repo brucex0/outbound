@@ -1,5 +1,6 @@
 package com.plainstride.outbound.feature.social
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,13 +30,32 @@ class GroupImprovementsScreenTest {
     private val applicant = SocialPerson("fixture-applicant", "Fixture Applicant")
     private val request = GroupJoinRequest("fixture-request", applicant, inviter, "2026-11-06T12:00:00Z")
 
+    @Test fun communitySetupRequiresExplicitAccessAndKeepsRunningPreset() {
+        var draft: SetupGroupBody? = null
+        compose.setContent { PlainstrideTheme {
+            CommunitySetupForm(true, {}, { body, _, _, completed -> draft=body; completed(null) })
+        } }
+        compose.onNodeWithText(label(R.string.group_create_action)).assertIsNotEnabled()
+        compose.onNodeWithText(label(R.string.group_create_name)).performTextInput("Fixture Run Club")
+        compose.onNodeWithText(label(R.string.group_plan_running)).assertIsSelected()
+        compose.onNodeWithText(label(R.string.community_unlisted)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.group_create_action)).assertIsNotEnabled()
+        compose.onNodeWithText(label(R.string.community_approval)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.group_create_action)).assertIsEnabled()
+        val image=compose.onRoot().captureToImage()
+        val file=java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "community-setup.png")
+        image.asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,file.outputStream())
+        compose.onNodeWithText(label(R.string.group_create_action)).performClick()
+        compose.runOnIdle { assertEquals("unlisted",draft?.visibility); assertEquals("request",draft?.joinPolicy); assertEquals(listOf("running"),draft?.activityInterests) }
+    }
+
     @Test fun ownerChangesInvitationApprovalAndApprovesRequest() {
         val group = mutableStateOf(GroupSummary("fixture-group", "Fixture Group", "active", role = "owner", trustPolicy = "community", joinPolicy = "request", joinRequests = listOf(request), pendingRequestCount = 1))
         var saved: Pair<String, Boolean>? = null
         var approved = false
         compose.setContent {
             PlainstrideTheme {
-                GroupMembershipDialog(group.value, {}, { policy, required, complete -> saved = policy to required; complete(true) }, { _, decision, complete ->
+                GroupMembershipDialog(group.value, {}, { policy, required, _, complete -> saved = policy to required; complete(true) }, { _, decision, complete ->
                     approved = decision
                     group.value = group.value.copy(joinRequests = emptyList(), pendingRequestCount = 0)
                     complete(true)
@@ -54,7 +74,7 @@ class GroupImprovementsScreenTest {
         var declined = false
         val group = GroupSummary("fixture-group", "Fixture Group", "active", role = "admin", joinRequests = listOf(request), pendingRequestCount = 1)
         compose.setContent {
-            PlainstrideTheme { GroupMembershipDialog(group, {}, { _, _, _ -> fail("Admin cannot save owner policies") }, { _, approve, complete -> declined = !approve; complete(true) }) }
+            PlainstrideTheme { GroupMembershipDialog(group, {}, { _, _, _, _ -> fail("Admin cannot save owner policies") }, { _, approve, complete -> declined = !approve; complete(true) }) }
         }
         compose.onNodeWithTag("group.membership.approval_required").assertDoesNotExist()
         compose.onNodeWithTag("group.membership.save").assertDoesNotExist()

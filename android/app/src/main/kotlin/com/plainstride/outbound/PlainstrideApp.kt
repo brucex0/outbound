@@ -1470,6 +1470,7 @@ private fun SignedInApp(
             }
             composable(AppDetailRoutes.Group) { entry ->
                 SocialGroupDestination(
+                    photoViewModel = sharedSocialViewModel,
                     accountId = requireNotNull(accountId), localeTag = groupLocale,
                     groupId = entry.arguments?.getString("groupId").orEmpty(),
                     invitationId = entry.arguments?.getString("invitation")?.takeIf(String::isNotBlank),

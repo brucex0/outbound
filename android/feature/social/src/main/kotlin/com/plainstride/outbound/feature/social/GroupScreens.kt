@@ -31,11 +31,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.LazyListScope
 
-@Composable fun GroupCreateScreen(connections:List<SocialPerson>,close:()->Unit,selectTemplate:(String)->Unit,create:(String,String?,String?,List<SocialPerson>,(Boolean)->Unit)->Unit)=Dialog(onDismissRequest=close){
+@Composable fun GroupCreateScreen(connections:List<SocialPerson>,close:()->Unit,selectTemplate:(String)->Unit,createCommunity:((SetupGroupBody,Boolean,String?,(GroupSummary?)->Unit)->Unit)?=null,create:(String,String?,String?,List<SocialPerson>,(Boolean)->Unit)->Unit)=Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
  var template by rememberSaveable{mutableStateOf<String?>(null)};var creating by rememberSaveable{mutableStateOf(false)}
  var name by rememberSaveable{mutableStateOf("")};var city by rememberSaveable{mutableStateOf("")};var selected by remember{mutableStateOf(setOf<String>())}
  Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-  if(template==null) GroupTemplateChooser(close){selectTemplate(it);template=it} else Column {
+  if(template==null) GroupTemplateChooser(close){selectTemplate(it);template=it} else if(template!="motivation" && createCommunity!=null) CommunitySetupForm(template=="run_club",close,createCommunity) else Column {
    Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){IconButton(close){Icon(Icons.Outlined.Close,stringResource(R.string.social_done))};Text(stringResource(R.string.group_create_title),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
    LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
     item{GroupCreationHero(template!!)}
@@ -56,6 +56,7 @@ import androidx.compose.foundation.lazy.LazyListScope
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){IconButton(close){Icon(Icons.Outlined.Close,stringResource(R.string.social_done))};Text(stringResource(R.string.social_groups_create_choose_title),Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)}
   Text(stringResource(R.string.social_groups_create_choose_detail),color=MaterialTheme.colorScheme.onSurfaceVariant)
+  GroupTemplateCard(R.string.community_run_club,R.string.community_run_club_detail,true){choose("run_club")}
   GroupTemplateCard(R.string.social_groups_template_private_title,R.string.social_groups_template_private_detail,false){choose("motivation")}
   GroupTemplateCard(R.string.social_groups_template_community_title,R.string.social_groups_template_community_detail,true){choose("activities")}
  }
@@ -99,6 +100,9 @@ fun GroupDetailScreen(
     saveTheme: (GroupThemeDraft, (Boolean) -> Unit) -> Unit,
     archive: () -> Unit,
     invite: () -> Unit,
+    shareGroup: () -> Unit = {},
+    retryPhoto: (() -> Unit)? = null,
+    photoRetrying: Boolean = false,
     saveSettings: (String, String, Int, String, String, Boolean, Boolean, Boolean) -> Unit,
     leave: () -> Unit,
     remove: (String) -> Unit,
@@ -172,6 +176,7 @@ fun GroupDetailScreen(
                                 if (group.featured) Text(stringResource(R.string.group_featured_badge), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                 if (group.organizationVerificationState == "verified") Text(stringResource(R.string.group_verified_badge), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             }
+                            group.imageUrl?.let { SocialAvatar(SocialPerson(group.id,group.name,avatarUrl=it),size=72.dp) }
                             Text(group.description ?: stringResource(R.string.group_detail_inspiration), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             if (isCommunity && !group.city.isNullOrBlank()) {
                                 Text(group.city, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -180,7 +185,9 @@ fun GroupDetailScreen(
                         }
                     }
                 }
+                if(retryPhoto!=null && canManage) item { OutlinedButton(retryPhoto,enabled=!photoRetrying){Text(stringResource(R.string.community_photo_retry))} }
                 if (isCommunity) {
+                    if(canManage) item { OutlinedButton(shareGroup) { Icon(Icons.Outlined.Share,null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.community_share)) } }
                     if (group.currentUserRole == null && !isMember && group.joinPolicy != "invite_only") item {
                         Button(requestJoin, Modifier.fillMaxWidth(), enabled = group.joinPolicy != "request" || group.pendingRequest?.status != "pending") {
                             Text(stringResource(when {

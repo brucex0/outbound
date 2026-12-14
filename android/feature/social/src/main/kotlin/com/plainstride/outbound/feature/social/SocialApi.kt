@@ -34,6 +34,12 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class EventInviteBody(@EncodeDefault(EncodeDefault.Mode.NEVER) val recipientUserId:String?=null)
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class CreateGroupBody(val template:String="motivation",val name:String?=null,val description:String?=null,val city:String?=null,val activityInterests:List<String> = emptyList(),val memberUserIds:List<String> = emptyList(),@EncodeDefault(EncodeDefault.Mode.NEVER) val timeZone:String?=null,@EncodeDefault(EncodeDefault.Mode.NEVER) val resetWeekday:Int?=null,@EncodeDefault(EncodeDefault.Mode.NEVER) val idempotencyKey:String?=null)
+@Serializable data class SetupGroupBody(val template:String="activities",val name:String,val description:String?=null,val city:String?=null,val activityInterests:List<String>,val visibility:String,val joinPolicy:String,val timeZone:String,val idempotencyKey:String)
+@Serializable data class GroupImageBody(val base64:String,val contentType:String="image/jpeg")
+@Serializable data class CommunityNextEvent(val title:String,val activityType:String,val startsAt:String,val durationMinutes:Int?=null)
+@Serializable data class CommunityPreview(val groupId:String,val name:String,val description:String?=null,val city:String?=null,val joinPolicy:String,val imageUrl:String?=null,val nextEvent:CommunityNextEvent?=null,val membershipStatus:String?=null)
+@Serializable data class CommunityShareLink(val url:String,val preview:CommunityPreview)
+@Serializable data class CommunityJoinResult(val status:String,val group:GroupSummary?=null)
 @Serializable data class GroupInviteBody(val recipientUserIds:List<String>,val idempotencyKey:String?=null)
 @Serializable data class GroupFocusBody(val themeKey: String, val customThemeTitle: String? = null, val customThemeNote: String? = null, val apply: String = "now", val mode: String = "theme")
 @Serializable data class RenameGroupBody(val name:String? = null, val city:String? = null, val memberActivityCreation:Boolean? = null)
@@ -132,6 +138,11 @@ interface SocialApiService {
     @POST("v1/social/groups/{id}/transfer") suspend fun transferGroupOwnership(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:GroupTransferBody):Response<GroupSummary>
     @POST("v1/social/groups/{id}/invitations/{invitationId}/cancel") suspend fun cancelGroupInvitation(@Header("Authorization") auth:String,@Path("id") id:String,@Path("invitationId") invitationId:String):Response<GroupMutationResponse>
     @POST("v1/social/groups/{id}/cheers") suspend fun groupCheer(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: CheerBody): Response<Unit>
+    @PATCH("v1/social/groups/{id}/image") suspend fun uploadGroupImage(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:GroupImageBody):Response<GroupSummary>
+    @POST("v1/social/groups/setup") suspend fun setupGroup(@Header("Authorization") auth:String,@Body body:SetupGroupBody):Response<GroupSummary>
+    @POST("v1/social/groups/{id}/share-links") suspend fun shareCommunity(@Header("Authorization") auth:String,@Path("id") id:String):Response<CommunityShareLink>
+    @GET("invite/community/{token}/preview") suspend fun previewCommunity(@Header("Authorization") auth:String,@Path("token") token:String):Response<CommunityPreview>
+    @POST("invite/community/{token}/join") suspend fun joinCommunity(@Header("Authorization") auth:String,@Path("token") token:String):Response<CommunityJoinResult>
     @POST("v1/social/groups") suspend fun createGroup(@Header("Authorization") auth:String,@Body body:CreateGroupBody):Response<GroupSummary>
     @POST("v1/social/groups/{id}/invitations") suspend fun inviteGroup(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:GroupInviteBody):Response<GroupMutationResponse>
     @POST("v1/social/groups/{id}/focus") suspend fun focusGroup(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:GroupFocusBody):Response<GroupSummary>

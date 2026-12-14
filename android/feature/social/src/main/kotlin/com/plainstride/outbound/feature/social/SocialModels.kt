@@ -184,6 +184,7 @@ val SocialEvent.isRoomOpen: Boolean
     val lifecycle: String,
     val role: String? = null,
     val membershipRole: String? = null,
+    val imageUrl: String? = null,
     val trustPolicy: String? = null,
     val visibility: String? = null,
     val joinPolicy: String? = null,
