@@ -556,6 +556,7 @@ private struct LiveGroupInvitationReviewView: View {
                     }
                 } else { ProgressView() }
             }
+            .navigationTitle(String(localized: "run_together.details.title", defaultValue: "Run details"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

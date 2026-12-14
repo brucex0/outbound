@@ -1983,6 +1983,15 @@ struct ActivityEventDetailView: View {
     }
 
     var body: some View {
+        if invitation == nil {
+            detailContent.navigationTitle(displayedEvent.title)
+        } else {
+            // The invitation presenter owns its stable title through Join.
+            detailContent
+        }
+    }
+
+    private var detailContent: some View {
         List {
             if invitation != nil {
                 Section {
@@ -2212,7 +2221,6 @@ struct ActivityEventDetailView: View {
             }
             }
         }
-        .navigationTitle(invitation == nil ? displayedEvent.title : String(localized: "run_together.details.title", defaultValue: "Run details"))
         .overlay(alignment: .top) {
             if let cancellationToast {
                 Text(cancellationToast)
