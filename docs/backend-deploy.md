@@ -20,6 +20,13 @@ Open this when deploying or reconfiguring the GCP backend for Outbound.
 - Ably Pub/Sub uses `ABLY_API_KEY` only on the backend. Local `npm run start:local` loads `~/.config/plainstride/ably.env` when present; production must receive it from Secret Manager. Mobile clients receive short-lived, session-scoped tokens and never receive the API key.
 - The Ably key must grant `publish` and `subscribe` on the `plainstride:*` channel namespace. Disable message history/persistence for that namespace because it carries precise, ephemeral location.
 
+## Garmin inline courses — 2026-12-13
+
+- Production was verified at 100% on `outbound-api-direct-course-cfd07e6f`. The [inline course contract](garmin-integration.md#inline-course-export-contract) accepts confirmed device routes without saving a Plainstride route. No schema, credential, import job or export flag changes were needed.
+- Cloud Build `098b1191-cfc1-4525-a946-f89892ff6025` applied only the Garmin export handler, service and their two test diffs from `cfd07e6f` to the generation-pinned planned-share archive. All 334 uploaded file hashes matched. Image digest `sha256:eb5136ff4d69f07a27646f37cf111f6e5318de54aba6c6b1d8b13591fce5bca6`.
+- All 20 focused tests passed locally and inside the image with networking disabled. Candidate and production returned 200 for health and 401 for an unauthenticated export. Runtime configuration, IAM and previous tags were preserved. No real Garmin send or watch delivery was tested.
+- Rollback to `outbound-api-planned-share-da8f5e82` retains the sharing fix but disables inline sends. Preserve export receipts, including unconfirmed writes.
+
 ## Planned run live location — 2026-12-13
 
 - Production serves `outbound-api-planned-share-da8f5e82` at 100%. The preceding image accepted live map joins without returning `locationAuthorizationVersion`. Current clients require version 1 and an active authorized participant, so the switch reverted to off even after HTTP 200.

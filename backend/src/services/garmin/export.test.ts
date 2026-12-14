@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@prisma/client";
-import { GarminExports, GarminExportError, garminWorkout } from "./export.js";
+import { GarminExports, GarminExportError, garminWorkout, garminExportInput } from "./export.js";
 import { GarminCipher, GarminProviderFailure, type GarminProduction } from "./production.js";
 import type { StandaloneWorkoutCatalogItem } from "../../data/standaloneWorkouts.js";
 
@@ -28,12 +28,13 @@ test("workout preserves explicit distance/time, pace direction and RPE instructi
 });
 
 function fixture(activityType = "run") {
-  const rows: any[] = []; let nextID = 0;
+  const rows: any[] = []; let nextID = 0; let routeReads = 0;
+  const access: string[] = [];
   const workout = { id: "workout", userId: "one", planVersionId: "plan", status: "planned", modality: "run", stimulus: "easy", title: "Fixture", scheduledDate: new Date("2026-12-12T00:00:00Z"), durationSeconds: 300, distanceMeters: null, targetCalories: null, intensityModel: "rpe", intensityTarget: null, prescription: {}, edits: [], blocks: [{ sortOrder: 0, blockType: "easy", durationSeconds: 300, repeats: 1, restSeconds: null, steps: [{ label: "Easy", kind: "easy", durationSeconds: 300, target: null }] }] };
   let snapshot: any;
   const db: any = {
     $executeRaw: async () => {}, $transaction: async (work: any) => work(db),
-    route: { findFirst: async ({ where }: any) => where.id === "private" && where.OR[0].ownerId !== "one" ? null : ({ id: "route", activityType, name: "Fixture", distanceM: 1000, elevationGainM: null, geometry: { type: "LineString", coordinates: [[-122, 47], [-122.01, 47.01]] } }) },
+    route: { findFirst: async ({ where }: any) => { routeReads++; return where.id === "private" && where.OR[0].ownerId !== "one" ? null : ({ id: "route", activityType, name: "Fixture", distanceM: 1000, elevationGainM: null, geometry: { type: "LineString", coordinates: [[-122, 47], [-122.01, 47.01]] } }); } },
     plannedWorkout: { findFirst: async ({ where }: any) => where.userId === "one" ? workout : null },
     workoutPrescriptionRevision: { upsert: async ({ create }: any) => { snapshot = { ...create, id: "revision" }; return snapshot; }, findUnique: async () => snapshot },
     garminExport: {
@@ -45,8 +46,9 @@ function fixture(activityType = "run") {
   };
   const payloads: any[] = [];
   const calls: string[] = []; let failCreate = false, failSchedule = false, scheduled = false; let rejectCreate = false, rejectSchedule = false;
+  let createBarrier: { reached: () => void; wait: Promise<void> } | undefined;
   const provider = {
-    exportAccess: async (user: string) => ({ providerHash: `provider-${user}`, generation: "generation" }),
+    exportAccess: async (user: string, permission: string) => { access.push(permission); return { providerHash: `provider-${user}`, generation: "generation" }; },
     exportRequest: async (_user: string, _scope: unknown, path: string, init: RequestInit) => {
       calls.push(`${init.method} ${path}`);
       if (init.body) payloads.push(JSON.parse(String(init.body)));
@@ -54,10 +56,17 @@ function fixture(activityType = "run") {
       if (path === "/training-api/schedule/") { if (rejectSchedule) { rejectSchedule = false; throw new GarminProviderFailure(412); } scheduled = true; if (failSchedule) throw new Error("response_lost"); return { scheduleId: 456 }; }
       if (rejectCreate) { rejectCreate = false; throw new GarminProviderFailure(429); }
       if (failCreate) throw new Error("response_lost");
+      if (createBarrier) { createBarrier.reached(); await createBarrier.wait; }
       return path.includes("courses") ? { courseId: 123 } : { workoutId: 123 };
     },
   };
-  return { service: new GarminExports(db as PrismaClient, provider as unknown as GarminProduction, new GarminCipher(Buffer.alloc(32, 4))), calls, payloads, rows, workout,
+  return { service: new GarminExports(db as PrismaClient, provider as unknown as GarminProduction, new GarminCipher(Buffer.alloc(32, 4))), calls, payloads, rows, workout, access, routeReads: () => routeReads,
+    pauseCreate: () => {
+      let reached!: () => void, release!: () => void;
+      const started = new Promise<void>(resolve => { reached = resolve; });
+      createBarrier = { reached, wait: new Promise<void>(resolve => { release = resolve; }) };
+      return { started, release };
+    },
     rejectCreate: () => { rejectCreate = true; }, rejectSchedule: () => { rejectSchedule = true; },
     loseCreate: () => { failCreate = true; }, loseSchedule: () => { failSchedule = true; }, hideSchedule: () => { scheduled = false; } };
 }
@@ -160,4 +169,95 @@ test("failed permission lookup preserves committed rotated credentials", async (
   } finally {
     if (previous === undefined) delete process.env.GARMIN_EXPORT_ENABLED; else process.env.GARMIN_EXPORT_ENABLED = previous;
   }
+});
+
+const inlineInput = () => garminExportInput.parse({ kind: "course", course: {
+  name: "  Private local course  ", activityType: "running",
+  coordinates: [[0, 0, 10], [0, 0.01, 30], [0, 0.02, 25]],
+} });
+
+test("inline courses validate strictly before credentials or receipts", async () => {
+  const valid = inlineInput() as any;
+  assert.equal(valid.course.name, "Private local course");
+  for (const patch of [
+    { name: "   " }, { name: "a".repeat(129) }, { activityType: "run" },
+    { coordinates: [[0, 0]] }, { coordinates: Array(10001).fill([0, 0]) },
+    { coordinates: [[181, 0], [0, 0]] }, { coordinates: [[0, -91], [0, 0]] },
+    { coordinates: [[NaN, 0], [0, 0]] }, { coordinates: [[0, 0, Infinity], [0, 0]] },
+    { coordinates: [[0, 0, 0, 0], [0, 0]] }, { attribution: "unsupported provider field" },
+  ]) {
+    const f = fixture();
+    await assert.rejects(f.service.send("one", { ...valid, course: { ...valid.course, ...patch } }));
+    assert.equal(f.access.length, 0); assert.equal(f.rows.length, 0); assert.equal(f.calls.length, 0);
+  }
+  for (const input of [{ ...valid, sourceId: "route" }, { ...valid, kind: "workout" }, { ...valid, unexpected: true }]) {
+    assert.equal(garminExportInput.safeParse(input).success, false);
+  }
+});
+
+test("inline provider payload derives distance and directional elevation without route reads or persistence", async () => {
+  const f = fixture(), input = inlineInput();
+  assert.deepEqual(await f.service.send("one", input), { result: "sent" });
+  const forward = f.payloads[0];
+  assert.equal(forward.courseName, "Private local course");
+  assert.ok(Math.abs(forward.distance - 2223.8985) < 0.01);
+  assert.equal(forward.elevationGain, 20); assert.equal(forward.elevationLoss, 5);
+  assert.equal(f.routeReads(), 0); assert.deepEqual(f.access, ["COURSE_IMPORT"]);
+  assert.match(f.rows[0].sourceKey, /^course:inline:[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(f.rows).includes("Private local course"));
+  assert.deepEqual(await f.service.send("one", { ...input, reverse: false }), { result: "already_sent" });
+  await f.service.send("one", { ...input, reverse: true });
+  const reverse = f.payloads[1];
+  assert.deepEqual(reverse.geoPoints, [...forward.geoPoints].reverse());
+  assert.equal(reverse.distance, forward.distance);
+  assert.equal(reverse.elevationGain, 5); assert.equal(reverse.elevationLoss, 20);
+  assert.notEqual(f.rows[0].sourceKey, f.rows[1].sourceKey);
+  await f.service.send("two", input);
+  assert.equal(f.rows.length, 3); assert.equal(f.calls.length, 3);
+});
+
+test("inline retries preserve ambiguous-write protection and allow definite rejection retry", async () => {
+  const f = fixture(), input = inlineInput(); f.loseCreate();
+  await assert.rejects(f.service.send("one", input));
+  await assert.rejects(f.service.send("one", input), (error: any) => error.code === "unknown");
+  assert.equal(f.calls.length, 1);
+  const g = fixture(); g.rejectCreate();
+  await assert.rejects(g.service.send("one", input));
+  assert.deepEqual(await g.service.send("one", input), { result: "sent" });
+  assert.equal(g.calls.length, 2); assert.equal(g.rows.length, 1);
+});
+
+test("inline courses preserve optional altitude and explicit supported sports", async () => {
+  for (const [activityType, expected] of [["running", "RUNNING"], ["walking", "HIKING"], ["hiking", "HIKING"], ["cycling", "ROAD_CYCLING"]]) {
+    const f = fixture();
+    await f.service.send("one", garminExportInput.parse({ kind: "course", course: {
+      name: "Fixture", activityType, coordinates: [[179.99, 0, 30], [-179.99, 0], [-179.98, 0, 40]],
+    } }));
+    assert.equal(f.payloads[0].activityType, expected);
+    assert.ok(f.payloads[0].distance < 4000);
+    assert.equal(f.payloads[0].elevationGain, 0); assert.equal(f.payloads[0].elevationLoss, 0);
+    assert.deepEqual(f.payloads[0].geoPoints[1], { longitude: -179.99, latitude: 0 });
+  }
+});
+
+test("zero-distance and overflowing elevation courses fail before a receipt or provider write", async () => {
+  for (const coordinates of [[[0, 0], [0, 0]], [[0, 0, -1e308], [0, 1, 1e308]]]) {
+    const f = fixture();
+    await assert.rejects(f.service.send("one", garminExportInput.parse({ kind: "course", course: {
+      name: "Fixture", activityType: "running", coordinates,
+    } })), (error: any) => error instanceof GarminExportError && error.code === "unsupported");
+    assert.equal(f.rows.length, 0); assert.equal(f.calls.length, 0);
+  }
+});
+
+test("concurrent inline retry observes durable creating claim before first provider response", async () => {
+  const f = fixture(), input = inlineInput(), barrier = f.pauseCreate();
+  const first = f.service.send("one", input);
+  await barrier.started;
+  try {
+    await assert.rejects(f.service.send("one", input), (error: any) => error.code === "unknown");
+    assert.equal(f.calls.length, 1); assert.equal(f.rows.length, 1);
+  } finally { barrier.release(); }
+  assert.deepEqual(await first, { result: "sent" });
+  assert.deepEqual(await f.service.send("one", input), { result: "already_sent" });
 });

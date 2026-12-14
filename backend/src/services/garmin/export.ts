@@ -6,7 +6,18 @@ import { lockPlanningUser } from "../planning/persistence.js";
 import { issueWorkout } from "../planning/workoutIssuance.js";
 import type { StandaloneWorkoutCatalogItem } from "../../data/standaloneWorkouts.js";
 
-export const garminExportInput = z.object({ kind: z.enum(["course", "workout"]), sourceId: z.string().min(1).max(160), reverse: z.boolean().optional() }).strict();
+const inlineCourse = z.object({
+  name: z.string().trim().min(1).max(128),
+  activityType: z.enum(["running", "walking", "cycling", "hiking"]),
+  coordinates: z.unknown().refine(value => Array.isArray(value) && value.length >= 2 && value.length <= 10000, "Expected 2–10000 coordinates").pipe(z.array(z.union([
+    z.tuple([z.number().finite().min(-180).max(180), z.number().finite().min(-90).max(90)]),
+    z.tuple([z.number().finite().min(-180).max(180), z.number().finite().min(-90).max(90), z.number().finite()]),
+  ])).min(2).max(10000)),
+}).strict();
+export const garminExportInput = z.union([
+  z.object({ kind: z.enum(["course", "workout"]), sourceId: z.string().min(1).max(160), reverse: z.boolean().optional() }).strict(),
+  z.object({ kind: z.literal("course"), reverse: z.boolean().optional(), course: inlineCourse }).strict(),
+]);
 export class GarminExportError extends Error {
   constructor(readonly code: "unsupported" | "changed" | "unknown" | "unavailable") { super(code); }
 }
@@ -22,6 +33,28 @@ function garminCourseActivityType(activityType: string) {
     case "bike": case "cycling": return "ROAD_CYCLING";
     default: throw new GarminExportError("unsupported");
   }
+}
+
+/** Inline geometry is canonical forward order; direction is applied only here.
+ * Missing altitude breaks an elevation pair rather than inventing a sample. */
+export function garminInlineCourse(course: z.infer<typeof inlineCourse>, reverse = false) {
+  const points = reverse ? [...course.coordinates].reverse() : course.coordinates;
+  let distance = 0, elevationGain = 0, elevationLoss = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!;
+    const rad = Math.PI / 180;
+    const h = Math.sin((b[1] - a[1]) * rad / 2) ** 2
+      + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((b[0] - a[0]) * rad / 2) ** 2;
+    distance += 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)));
+    if (a[2] != null && b[2] != null) {
+      const delta = b[2] - a[2];
+      if (delta > 0) elevationGain += delta; else elevationLoss -= delta;
+    }
+  }
+  if (distance <= 0 || ![distance, elevationGain, elevationLoss].every(Number.isFinite)) throw new GarminExportError("unsupported");
+  return { courseName: course.name, distance, elevationGain, elevationLoss,
+    activityType: garminCourseActivityType(course.activityType), coordinateSystem: "WGS84",
+    geoPoints: points.map(([longitude, latitude, elevation]) => ({ latitude, longitude, ...(elevation != null ? { elevation } : {}) })) };
 }
 
 /** Preserve explicit time/distance phases and absolute pace. RPE is an instruction,
@@ -57,10 +90,14 @@ export function garminWorkout(effective: StandaloneWorkoutCatalogItem) {
 export class GarminExports {
   constructor(private db: PrismaClient, private provider: GarminProduction, private cipher: GarminCipher) {}
   async send(userId: string, input: z.infer<typeof garminExportInput>) {
+    // Validate even when invoked outside the HTTP adapter. No malformed input may
+    // reach credentials, receipts, or provider writes.
+    input = garminExportInput.parse(input);
     const scope = await this.provider.exportAccess(userId, input.kind === "course" ? "COURSE_IMPORT" : "WORKOUT_IMPORT");
     const payload = await this.db.$transaction(async tx => {
       await lockPlanningUser(tx, userId);
       if (input.kind === "course") {
+        if ("course" in input) return { data: garminInlineCourse(input.course, input.reverse), date: undefined };
         const route = await tx.route.findFirst({ where: { id: input.sourceId, status: "active", OR: [{ ownerId: userId }, { visibility: "public" }] } });
         if (!route) throw new GarminExportError("unsupported");
         const activityType = garminCourseActivityType(route.activityType);
@@ -76,7 +113,12 @@ export class GarminExports {
       const effective = (revision.snapshot as unknown as { effectiveWorkout: StandaloneWorkoutCatalogItem }).effectiveWorkout;
       return { data: garminWorkout(effective), date: row.scheduledDate.toISOString().slice(0, 10) };
     });
-    const sourceKey = `${input.kind}:${input.sourceId}:${input.reverse === true ? "reverse" : "forward"}`;
+    // Inline receipts retain only an opaque content identity, never names,
+    // coordinates or a caller-selected identifier. Account/provider
+    // scope and durable ambiguous-write handling are shared with canonical sends.
+    const sourceKey = "course" in input
+      ? `course:inline:${fingerprint({ course: input.course, reverse: input.reverse === true })}`
+      : `${input.kind}:${input.sourceId}:${input.reverse === true ? "reverse" : "forward"}`;
     const revision = fingerprint(payload);
     let receipt = await this.db.$transaction(async tx => {
       await lockPlanningUser(tx, userId);

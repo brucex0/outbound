@@ -5,6 +5,33 @@ import { getPrismaClient } from "../services/prisma.js";
 import { GarminExports, GarminExportError, garminExportInput } from "../services/garmin/export.js";
 import { GarminCipher, GarminProduction, garminConfig } from "../services/garmin/production.js";
 
+const maximumExportBytes = 1024 * 1024;
+/** Count actual streamed bytes, including chunked bodies and dishonest lengths.
+ * Never retain or log invalid private geometry or user-entered course names. */
+async function exportJSON(request: Request): Promise<{ oversized: boolean; value?: unknown }> {
+  if (!request.body) return { oversized: false };
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0, text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maximumExportBytes) {
+        await reader.cancel();
+        return { oversized: true };
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return { oversized: false, value: JSON.parse(text) };
+  } catch {
+    // Malformed JSON and interrupted uploads are expected invalid requests.
+    return { oversized: false };
+  } finally { reader.releaseLock(); }
+}
+
 export function productionGarmin() {
   const config = garminConfig();
   return config ? new GarminProduction(getPrismaClient(), config) : null;
@@ -51,8 +78,16 @@ export function createGarminRouter(
     const user = await currentUser(c);
     if (!user) return c.json({ error: "Authentication required." }, 401);
     if (process.env.GARMIN_EXPORT_ENABLED !== "true") return c.json({ code: "garmin_export_unavailable", error: "Garmin export is unavailable." }, 503);
-    const input = garminExportInput.safeParse(await c.req.json().catch(() => null));
-    if (!input.success) return c.json({ code: "garmin_export_unsupported", error: "This item cannot be exported." }, 400);
+    const body = await exportJSON(c.req.raw);
+    if (body.oversized) {
+      console.warn("[garmin] operation failed", { operation: "export", category: "request_too_large" });
+      return c.json({ code: "garmin_export_unsupported", error: "This item cannot be exported." }, 413);
+    }
+    const input = garminExportInput.safeParse(body.value);
+    if (!input.success) {
+      console.warn("[garmin] operation failed", { operation: "export", category: "invalid_request" });
+      return c.json({ code: "garmin_export_unsupported", error: "This item cannot be exported." }, 400);
+    }
     try {
       const config = garminConfig();
       if (!config) throw new GarminExportError("unavailable");
