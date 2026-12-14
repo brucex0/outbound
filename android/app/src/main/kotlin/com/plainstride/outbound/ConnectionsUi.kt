@@ -105,6 +105,7 @@ internal fun ConnectionsPresentation(
                                 TextButton(onClick = ::closeSheet) { Text(stringResource(R.string.connections_done)) }
                             }
                             if (detail.kind == ConnectionKind.GARMIN) {
+                                Text(stringResource(R.string.garmin_purpose), style = MaterialTheme.typography.bodyMedium)
                                 val status = current.garmin
                                 val canConnect = status?.available == true && status.clientImportReady && !status.connected && !status.disconnectPending
                                 Text(stringResource(when {
@@ -199,6 +200,6 @@ internal fun ConnectionsPresentation(
 
 @Composable private fun connectionStatus(item: AppConnection): String = stringResource(when (item.kind) {
     ConnectionKind.WEAR -> if (item.reachable) R.string.connections_live else R.string.connections_unavailable
-    ConnectionKind.GARMIN -> R.string.connections_account_sync
+    ConnectionKind.GARMIN -> R.string.garmin_import_runs
     ConnectionKind.HEALTH -> R.string.connections_health_sync
 })
