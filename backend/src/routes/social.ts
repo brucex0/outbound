@@ -32,7 +32,7 @@ import {
   RewardCodeError,
 } from "../services/entitlements.js";
 
-import { existingOpenRoomInvitation, activityEventCapabilities, activityEventInvitationReview, closeExpiredAdhocEvents, eligibleEventInvitation, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
+import { existingOpenRoomInvitation, activityEventCapabilities, activityEventInvitationReview, closeExpiredAdhocEvents, eligibleEventInvitation, hasActivityEventParticipantView, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
 import { eligibleActivityEvent, startEventParticipation } from "../services/activityEventParticipation.js";
 
 import { recurrenceSchema, occurrenceScopeSchema, createActivitySeries, ensureGroupActivityOccurrences, updateActivitySeries, cancelActivitySeries, SeriesError } from "../services/groupActivitySeries.js";
@@ -1867,7 +1867,12 @@ function activityEventPayload(activity: any, currentUserId: string, connectionId
   const roster = activity.participants.filter((participant: any) => participant.status === "going" || participant.startedAt);
   const currentParticipant = activity.participants.find((participant: any) => participant.userId === currentUserId);
   const directInvitation = activity.invitations.find((invitation: any) => invitation.recipientId === currentUserId && invitation.status === "pending");
-  const participantView = Boolean(currentParticipant?.status === "going" || currentParticipant?.startedAt || directInvitation || activity.creatorId === currentUserId || activity.group?.members?.some((member: any) => member.userId === currentUserId));
+  const participantView = hasActivityEventParticipantView({
+    participant: currentParticipant,
+    pendingDirectInvitation: Boolean(directInvitation),
+    organizer: activity.creatorId === currentUserId,
+    activeGroupMember: Boolean(activity.group?.members?.some((member: any) => member.userId === currentUserId)),
+  });
   const communityPublicView = activity.group?.trustPolicy === "community" && !participantView;
   const restrictedGroupMemberView = Boolean(activity.group && !participantView);
   const source = activity.creatorId === currentUserId

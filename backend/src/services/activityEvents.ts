@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Prisma, type ActivityEvent } from "@prisma/client";
+import { Prisma, type ActivityEvent, type ActivityEventParticipant } from "@prisma/client";
 import { getPrismaClient } from "./prisma.js";
 import { assertNoBlockedGroupMember, blockedPairWhere, GroupDomainError } from "./groups.js";
 import { activityEventInviteURL } from "./appInvitationLinks.js";
@@ -16,6 +16,15 @@ export function activityEventCapabilities(event: Pick<ActivityEvent, "kind" | "s
     mapJoin: open && ["scheduled", "active", "reconciling", "completed"].includes(event.status),
     directInvite: event.kind === "adhoc",
   };
+}
+
+export function hasActivityEventParticipantView({ participant, pendingDirectInvitation, organizer, activeGroupMember }: {
+  participant?: Pick<ActivityEventParticipant, "status" | "startedAt"> | null;
+  pendingDirectInvitation: boolean;
+  organizer: boolean;
+  activeGroupMember: boolean;
+}) {
+  return Boolean(participant?.status === "going" || participant?.startedAt || pendingDirectInvitation || organizer || activeGroupMember);
 }
 
 export async function createActivityEvent(data: Prisma.ActivityEventUncheckedCreateInput) {
@@ -123,11 +132,31 @@ export function activityEventInvitationReview(userId: string, token: string) {
     const invitation = await eligibleEventInvitation(userId, { token }, undefined, db);
     const authorized = invitation?.activityEvent;
     if (!invitation || !authorized || !invitation.expiresAt) return null;
-    if (authorized.endsAt <= new Date() && !await db.activityEventParticipant.findUnique({
-      where: { activityEventId_userId: { activityEventId: authorized.id, userId } }, select: { id: true },
-    })) return null;
+    const targeted = invitation.recipientId === userId;
+    const eventEnded = authorized.endsAt <= new Date();
+    const participant = targeted || eventEnded ? await db.activityEventParticipant.findUnique({
+      where: { activityEventId_userId: { activityEventId: authorized.id, userId } },
+      select: { status: true, startedAt: true },
+    }) : null;
+    if (eventEnded && !participant) return null;
+
+    const canPreviewRoster = targeted && hasActivityEventParticipantView({
+      participant: participant?.status === "left" ? null : participant,
+      pendingDirectInvitation: invitation.status === "pending",
+      organizer: authorized.creatorId === userId,
+      // Invitation eligibility already requires active membership for Group events.
+      activeGroupMember: authorized.groupId !== null,
+    });
+    const visibleAttendees: Prisma.ActivityEventParticipantWhereInput = {
+      activityEventId: authorized.id,
+      status: { in: ["going", "participating"] },
+      user: {
+        socialBlocksCreated: { none: { blockedId: userId } },
+        socialBlocksReceived: { none: { blockerId: userId } },
+      },
+    };
     const person = { id: true, username: true, displayName: true, avatarUrl: true } as const;
-    const [event, inviter, participantCount] = await Promise.all([
+    const [event, inviter, participantCount, attendees] = await Promise.all([
       db.activityEvent.findUniqueOrThrow({ where: { id: authorized.id }, select: {
         id: true, kind: true, title: true, activityType: true, startsAt: true, endsAt: true, locationName: true, note: true,
         group: { select: { name: true, city: true, lifecycle: true } }, creator: { select: person },
@@ -136,15 +165,15 @@ export function activityEventInvitationReview(userId: string, token: string) {
         } },
       } }),
       db.user.findUniqueOrThrow({ where: { id: invitation.senderId }, select: person }),
-      db.activityEventParticipant.count({ where: {
-        activityEventId: authorized.id, status: { in: ["going", "participating"] }, user: {
-          socialBlocksCreated: { none: { blockedId: userId } },
-          socialBlocksReceived: { none: { blockerId: userId } },
-        },
-      } }),
+      db.activityEventParticipant.count({ where: visibleAttendees }),
+      canPreviewRoster ? db.activityEventParticipant.findMany({
+        where: visibleAttendees,
+        orderBy: [{ joinedAt: "asc" }, { userId: "asc" }],
+        take: 3,
+        select: { user: { select: { displayName: true } } },
+      }) : [],
     ]);
     if (event.group?.lifecycle === "archived") return null;
-    const targeted = invitation.recipientId === userId;
     return { kind: event.kind, review: {
       eventId: event.id,
       title: event.title,
@@ -156,6 +185,7 @@ export function activityEventInvitationReview(userId: string, token: string) {
       inviter: compactPerson(inviter),
       organizer: event.creator.id === inviter.id ? null : compactPerson(event.creator),
       participantCount,
+      rosterPreview: attendees.map(({ user }) => user.displayName),
       // A reusable QR may be forwarded. Only a targeted invite exposes detailed meetup text and notes.
       meetupName: (targeted ? event.locationName : null) ?? event.group?.city ?? null,
       note: targeted ? event.note : null,

@@ -35,10 +35,11 @@ try {
   const request = (suffix, user = 'viewer', method = 'GET') => app.request(`/social/invitations/token/${suffix}`, {
     method, headers: { 'x-fixture-user': user },
   });
-  for (const id of ['organizer', 'inviter', 'viewer', 'runner', 'blocked', 'former']) {
+  for (const id of ['organizer', 'inviter', 'viewer', 'runner', 'blocked', 'blocked-viewer', 'former', 'third', 'fourth']) {
     await db.user.create({ data: { id, username: id, displayName: `Fixture ${id}` } });
   }
   const startsAt = new Date(Date.now() + 3_600_000);
+  const joinedAt = sequence => new Date(startsAt.getTime() - 7_200_000 + sequence * 1000);
   const endsAt = new Date(startsAt.getTime() + 3_600_000);
   const expiresAt = new Date(endsAt.getTime() + 3_600_000);
   const group = await db.socialGroup.create({ data: { name: 'Saturday Striders', normalizedName: 'saturday striders', city: 'Maplewood' } });
@@ -53,8 +54,13 @@ try {
     id: 'now', title: 'Run together', kind: 'adhoc', status: 'active', creatorId: 'organizer', visibility: 'private', activityType: 'running',
     startsAt: new Date(Date.now() - 30_000), endsAt, locationName: 'Fixture private meetup', note: 'Private room note',
     participants: { create: [
-      { userId: 'organizer', status: 'going' }, { userId: 'runner', status: 'participating' },
-      { userId: 'blocked', status: 'going' }, { userId: 'former', status: 'left' },
+      { userId: 'blocked', status: 'going', joinedAt: joinedAt(0) },
+      { userId: 'blocked-viewer', status: 'going', joinedAt: joinedAt(1) },
+      { userId: 'former', status: 'left', joinedAt: joinedAt(2), startedAt: joinedAt(3) },
+      { userId: 'organizer', status: 'going', joinedAt: joinedAt(3) },
+      { userId: 'runner', status: 'participating', joinedAt: joinedAt(4) },
+      { userId: 'third', status: 'going', joinedAt: joinedAt(5) },
+      { userId: 'fourth', status: 'going', joinedAt: joinedAt(6) },
     ] },
   } });
   const invite = (token, activityEventId, recipientId = null, expiry = expiresAt) => db.invitation.create({ data: {
@@ -62,10 +68,12 @@ try {
     tokenHash: createHash('sha256').update(token).digest('hex'), shareToken: recipientId ? null : token,
   } });
   const targeted = await invite('targeted', 'planned', 'viewer');
+  await invite('targeted-now', 'now', 'viewer');
   await invite('reusable', 'now');
   await invite('planned-qr', 'planned');
   await invite('expired', 'now', null, new Date(Date.now() - 1));
   await db.socialBlock.create({ data: { blockerId: 'viewer', blockedId: 'blocked' } });
+  await db.socialBlock.create({ data: { blockerId: 'blocked-viewer', blockedId: 'viewer' } });
 
   assert.deepEqual(await (await request('reusable')).json(), { kind: 'adhoc' });
   const publicReview = await request('reusable?review=true');
@@ -76,7 +84,8 @@ try {
   assert.equal(review.inviter.displayName, 'Fixture inviter');
   assert.equal(review.organizer.displayName, 'Fixture organizer');
   assert.equal(review.title, 'Run together');
-  assert.equal(review.participantCount, 2);
+  assert.equal(review.participantCount, 4);
+  assert.deepEqual(review.rosterPreview, []);
   assert.equal(review.expiresAt, endsAt.toISOString());
   assert.equal(review.meetupName, null);
   assert.equal(review.note, null);
@@ -90,8 +99,15 @@ try {
   assert.equal(planned.groupName, 'Saturday Striders');
   assert.equal(planned.meetupName, 'Fixture meetup gate');
   assert.equal(planned.note, 'Keep the hills easy.');
+  assert.deepEqual(planned.rosterPreview, ['Fixture organizer']);
   assert.deepEqual(planned.options, [{ label: 'Easy loop', distanceMeters: 7000, paceMinSeconds: 355, paceMaxSeconds: 390 }]);
-  assert.equal((await (await request('planned-qr?review=true')).json()).review.meetupName, 'Maplewood');
+  const groupForwardable = (await (await request('planned-qr?review=true')).json()).review;
+  assert.equal(groupForwardable.meetupName, 'Maplewood');
+  assert.equal(groupForwardable.participantCount, 1);
+  assert.deepEqual(groupForwardable.rosterPreview, []);
+  const directedRoom = (await (await request('targeted-now?review=true')).json()).review;
+  assert.equal(directedRoom.participantCount, 4);
+  assert.deepEqual(directedRoom.rosterPreview, ['Fixture organizer', 'Fixture runner', 'Fixture third']);
   assert.equal((await request('targeted?review=true', 'organizer')).status, 404);
   assert.equal((await request('reusable?review=true', '')).status, 401);
   assert.equal((await request('expired?review=true')).status, 404);
@@ -108,6 +124,17 @@ try {
   assert.equal(await db.activityEventParticipant.count({ where: { userId: 'viewer', activityEventId: 'now', status: 'going' } }), 1);
   assert.equal(await db.liveGroupSession.count(), 0);
   assert.equal(await db.liveGroupParticipant.count(), 0);
+  const joinedViaForwardable = (await (await request('reusable?review=true')).json()).review;
+  assert.equal(joinedViaForwardable.participantCount, 5);
+  assert.deepEqual(joinedViaForwardable.rosterPreview, []);
+
+  assert.equal((await request('targeted-now/accept', 'viewer', 'POST')).status, 200);
+  await db.activityEventParticipant.update({ where: { activityEventId_userId: { activityEventId: 'now', userId: 'viewer' } }, data: { startedAt: new Date() } });
+  const leave = await app.request('/social/activity-events/now/rsvp', { method: 'DELETE', headers: { 'x-fixture-user': 'viewer' } });
+  assert.equal(leave.status, 200);
+  const afterLeaving = (await (await request('targeted-now?review=true')).json()).review;
+  assert.equal(afterLeaving.participantCount, 4);
+  assert.deepEqual(afterLeaving.rosterPreview, []);
   console.log('PASS invitation review projection, visibility, non-mutation and accept-only location separation');
 } finally {
   await db?.$disconnect();
