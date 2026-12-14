@@ -1,0 +1,7 @@
+<resources>
+    <string name="map_sharing_consent_title">共享实时位置？</string>
+    <string name="map_sharing_consent_message">参与者和组织者可以看到你的位置、配速和距离。你可以随时停止共享。</string>
+    <string name="map_sharing_consent_remember">不再显示</string>
+    <string name="map_sharing_consent_confirm">共享</string>
+    <string name="map_sharing_consent_cancel">取消</string>
+</resources>

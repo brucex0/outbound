@@ -1,0 +1,7 @@
+<resources>
+    <string name="map_sharing_consent_title">Share live location?</string>
+    <string name="map_sharing_consent_message">Participants and the organizer can see your location, pace, and distance. You can stop sharing at any time.</string>
+    <string name="map_sharing_consent_remember">Do not show again</string>
+    <string name="map_sharing_consent_confirm">Share</string>
+    <string name="map_sharing_consent_cancel">Cancel</string>
+</resources>

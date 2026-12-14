@@ -43,6 +43,17 @@ class GroupLocationPrivacyTest {
         }
     }
 
+    @Test fun onlyCurrentExplicitAuthorizationCanReportAnActiveMap() {
+        assertTrue(run().hasAuthorizedMapConsent())
+        assertTrue(run().let { it.copy(participants = it.participants.map { p -> p.copy(status = "stale") }) }.hasAuthorizedMapConsent())
+        listOf(null, 0, 2).forEach { assertFalse(run().copy(locationAuthorizationVersion = it).hasAuthorizedMapConsent()) }
+        assertFalse(run().copy(status = "expired").hasAuthorizedMapConsent())
+        assertFalse(run().copy(eventClosedAt = "2026-12-13T12:01:00Z").hasAuthorizedMapConsent())
+        assertFalse(run().copy(capabilities = EventCapabilities()).hasAuthorizedMapConsent())
+        assertFalse(run().copy(currentUserId = "another").hasAuthorizedMapConsent())
+        assertFalse(run().let { it.copy(participants = it.participants.map { p -> if (p.userId == "me") p.copy(status = "left") else p }) }.hasAuthorizedMapConsent())
+    }
+
     @Test fun persistenceScrubKeepsOnlyRosterContext() {
         val source = run()
         val stored = source.withoutGroupLocations()

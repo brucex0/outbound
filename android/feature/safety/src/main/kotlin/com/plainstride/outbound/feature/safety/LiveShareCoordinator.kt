@@ -63,6 +63,7 @@ class LiveShareCoordinator @Inject constructor(
     }
     fun cachedInvitedShare(id: String) = followerSnapshots[id]
     private val preferences = context.getSharedPreferences("live_share_state", Context.MODE_PRIVATE)
+    private val consentPreferences = context.getSharedPreferences("map_consent_preferences", Context.MODE_PRIVATE)
     private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
     @Volatile private var activeAccountId: String? = null
@@ -108,6 +109,30 @@ class LiveShareCoordinator @Inject constructor(
     private val groupConsentRevision = java.util.concurrent.atomic.AtomicLong()
     private val mutableGroupJoining = MutableStateFlow(false)
     val groupJoining = mutableGroupJoining.asStateFlow()
+    private val mutableMapConsent = MutableStateFlow<MapSharingConsent?>(null)
+    val mapConsent = mutableMapConsent.asStateFlow()
+    fun dismissMapConsent() { mutableMapConsent.value = null }
+
+    /** A remembered notice never substitutes for a new, explicit switch-on action. */
+    suspend fun requestActivityMapSharing(eventId: String): Result<Unit> {
+        val account = activeAccountId ?: return Result.failure(IllegalStateException("signed_out"))
+        if (mutableGroupJoining.value || hasDifferentActiveGroup(eventId)) return Result.failure(IllegalStateException("group_unavailable"))
+        if (consentPreferences.getBoolean("map_notice_acknowledged_$account", false)) {
+            return joinActivityGroupRun(eventId).map { Unit }
+        }
+        mutableMapConsent.value = MapSharingConsent(eventId, account, groupConsentRevision.get())
+        analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "run_together_consent", AnalyticsProperty.Result to "opened")))
+        return Result.success(Unit)
+    }
+
+    suspend fun confirmMapSharing(notice: MapSharingConsent, rememberNotice: Boolean): Result<Unit> {
+        if (mutableMapConsent.value !== notice) return Result.success(Unit)
+        mutableMapConsent.value = null
+        if (activeAccountId != notice.accountId || groupConsentRevision.get() != notice.revision) return Result.success(Unit)
+        // Acknowledges only the notice; a failed request still requires another explicit on tap.
+        if (rememberNotice) consentPreferences.edit().putBoolean("map_notice_acknowledged_${notice.accountId}", true).apply()
+        return joinActivityGroupRun(notice.eventId).map { Unit }
+    }
     /** No saved consent or realtime connection is exposed before its owner signs in. */
     @Synchronized fun activateAccount(accountId: String?) {
         if (accountActivated && activeAccountId == accountId) return
@@ -122,6 +147,7 @@ class LiveShareCoordinator @Inject constructor(
         groupVoicePlayback.bind(accountId)
         accountActivated = true
         groupConsentRevision.incrementAndGet()
+        dismissMapConsent()
         clear()
         clearGroup()
         preferences.edit().remove(ROOM).apply()
@@ -425,6 +451,7 @@ class LiveShareCoordinator @Inject constructor(
   return result
  }
  private fun applyEventMetadata(event:com.plainstride.outbound.feature.social.SocialEvent) {
+  if(mutableMapConsent.value?.eventId==event.id && (!event.isRoomOpen || !event.joined || !event.capabilities.mapJoin)) dismissMapConsent()
   if(mutableEventRoom.value?.id!=event.id&&mutableGroup.value?.activityEventId!=event.id)return
   mutableEventRoom.value=event
   if(event.kind=="adhoc" && event.joined && event.isRoomOpen && event.currentUserOutcome==null) preferences.edit().putString(ROOM,event.id).apply()
@@ -486,8 +513,10 @@ class LiveShareCoordinator @Inject constructor(
   mutableGroupJoining.value=true
   analytics.record(AnalyticsEvent("group_activity_location_sharing_changed",mapOf(AnalyticsProperty.SelectionType to "on",AnalyticsProperty.Result to "requested")))
   analytics.record(AnalyticsEvent("group_run_join_attempted"))
+  var joined = false
   try {
    val event=events.forMapOptIn(activityEventId).getOrElse { return Result.failure(it) }
+   if(groupConsentRevision.get()!=revision) return Result.failure(IllegalStateException("join_superseded"))
    val result=authenticated { auth ->
     val response = apiCall { api.joinActivityGroupRun(auth, activityEventId, GroupMapConsent(explicitLocationConsent=true)) }
     currentCoroutineContext().ensureActive()
@@ -499,6 +528,10 @@ class LiveShareCoordinator @Inject constructor(
     authenticated{auth->apiCall{api.leaveGroupRun(auth,run.id)}}.onFailure{Log.w(REALTIME_TAG,"cancelled_event_join_leave failed type=${it.javaClass.simpleName}")}
     return Result.failure(IllegalStateException("join_superseded"))
    }
+   if (run.activityEventId != activityEventId || run.currentUserId != activeAccountId || !run.hasAuthorizedMapConsent()) {
+    Log.w(REALTIME_TAG, "event_live_map_join rejected reason=unauthorized_response version=${run.locationAuthorizationVersion}")
+    return Result.failure(IllegalStateException("map_consent_not_confirmed"))
+   }
    lastGroupCheckpointAt=0L;lastGroupPoint=null;lastGroupSentAt=0L
    saveGroup(run,allowConsent=true)
    renewGroupLocationLease(run.id)
@@ -506,12 +539,15 @@ class LiveShareCoordinator @Inject constructor(
    rememberEventSelection(event)
    val count = when(run.participants.size) { 0 -> "0"; 1 -> "1"; in 2..3 -> "2_3"; in 4..7 -> "4_7"; else -> "8_plus" }
    analytics.record(AnalyticsEvent("group_run_joined", mapOf(AnalyticsProperty.ParticipantCountBucket to count)))
+   joined = true
    return result
-  } finally { mutableGroupJoining.value=false }
+  } finally {
+   mutableGroupJoining.value=false
+   analytics.record(AnalyticsEvent("group_activity_location_sharing_changed", mapOf(AnalyticsProperty.SelectionType to "on", AnalyticsProperty.Result to if(joined) "success" else "failure")))
+  }
  }
- private fun isGroupSharingActive(run:GroupRun):Boolean=run.locationAuthorizationVersion==1&&run.status=="active"&&run.eventClosedAt==null&&run.capabilities.mapJoin
+ private fun isGroupSharingActive(run:GroupRun):Boolean=run.hasAuthorizedMapConsent()
   && (mutableEventRoom.value?.takeIf{it.id==run.activityEventId}?.isRoomOpen != false)
-  && run.participants.any{it.userId==run.currentUserId&&it.status in setOf("active","stale")}
  fun isSharingEvent(activityEventId:String):Boolean=mutableGroup.value?.let{it.activityEventId==activityEventId&&isGroupSharingActive(it)}==true
  fun hasDifferentActiveGroup(activityEventId:String):Boolean=mutableGroup.value?.let{it.activityEventId!=activityEventId&&isGroupSharingActive(it)}==true
  suspend fun finishRecordingGroupRun(accountId:String?){
@@ -746,3 +782,6 @@ class LiveShareCoordinator @Inject constructor(
 }
 
 class SafetyRequestException(val category: String, val status: Int?) : Exception(category)
+
+/** Account and consent generation captured when the explicit on action opens its notice. */
+data class MapSharingConsent(val eventId: String, internal val accountId: String, internal val revision: Long)

@@ -222,7 +222,7 @@ import java.time.Instant
   onComplete(result.isSuccess)
  }
  fun refreshGroup(id:String)=viewModelScope.launch{liveShare.groupRun(id)}
- fun joinActivityGroupRun(activityEventId:String)=viewModelScope.launch{liveShare.joinActivityGroupRun(activityEventId).onFailure{mutableRoomErrors.tryEmit(Unit)}}
+ fun joinActivityGroupRun(activityEventId:String)=viewModelScope.launch{liveShare.requestActivityMapSharing(activityEventId).onFailure{mutableRoomErrors.tryEmit(Unit)}}
  fun isSharingEvent(activityEventId:String)=liveShare.isSharingEvent(activityEventId)
  fun hasDifferentActiveGroup(activityEventId:String)=liveShare.hasDifferentActiveGroup(activityEventId)
  fun stopGroupSharing()=viewModelScope.launch{liveShare.leaveGroupRun(false)}

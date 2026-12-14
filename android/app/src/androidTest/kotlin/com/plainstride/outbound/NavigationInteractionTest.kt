@@ -1859,6 +1859,79 @@ class NavigationInteractionTest {
         ui.waitForIdle()
     }
 
+    @Test fun plannedSharingConsentCancelConfirmRememberAndStop() {
+        val now = Instant.now()
+        val eventId = "fixture-planned-consent"
+        val capabilities = EventCapabilities(mapJoin = true)
+        val event = SocialEvent(id = eventId, name = "Privacy planned run", startsAt = now.toString(),
+            endsAt = now.plusSeconds(7200).toString(), joined = true, capabilities = capabilities)
+        val run = GroupRun("fixture-planned-consent-map", "active", locationAuthorizationVersion = 1,
+            creatorUserId = "fixture-self", currentUserId = "fixture-self", startedAt = now.toString(),
+            expiresAt = now.plusSeconds(7200).toString(), activityEventId = eventId,
+            activityEventKind = "scheduled", capabilities = capabilities,
+            participants = listOf(GroupRunParticipant("self", "fixture-self", "Self", "active", joinedAt = now.toString())))
+        val join = "/v1/live/group-runs/activity-events/$eventId"
+        val transport = "/v1/live/group-runs/${run.id}"
+        responses["/v1/social/home"] = PlainstrideJson.encodeToString(SocialHome(upcomingRuns = listOf(event)))
+        responses["/v1/social/activity-events/$eventId"] = PlainstrideJson.encodeToString(event)
+        responses[join] = PlainstrideJson.encodeToString(run)
+        responses[transport] = PlainstrideJson.encodeToString(run)
+        val stopped = run.copy(participants = run.participants.map { it.copy(status = "left") })
+        responses["$transport/participants/me/leave"] = PlainstrideJson.encodeToString(stopped)
+        val prefs = context.getSharedPreferences("map_consent_preferences", 0)
+        prefs.edit().clear().commit()
+        context.getSharedPreferences("group_recording_fixture-self", 0).edit().clear().commit()
+        dependencies.liveShare().activateAccount(null)
+        dependencies.liveShare().activateAccount("fixture-self")
+        launch()
+        val sharingSwitch = hasContentDescription("Share live location") and isToggleable()
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(250); ui.onAllNodes(sharingSwitch).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(sharingSwitch).assertIsOff().performClick()
+        shown("Share live location?")
+        ui.onNode(hasText("Do not show again") and isToggleable()).assertIsOff()
+        publicScreenshot("planned-share-consent-unchecked")
+        click("Cancel")
+        ui.onNode(sharingSwitch).assertIsOff()
+        Assert.assertFalse(requests.contains(join))
+        Assert.assertFalse(prefs.getBoolean("map_notice_acknowledged_fixture-self", false))
+        ui.onNode(sharingSwitch).performClick()
+        click("Share")
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250); dependencies.liveShare().isSharingEvent(eventId) }
+        ui.onNode(sharingSwitch).assertIsOn()
+        Assert.assertFalse(prefs.getBoolean("map_notice_acknowledged_fixture-self", false))
+        publicScreenshot("planned-share-enabled")
+        responses[transport] = PlainstrideJson.encodeToString(stopped)
+        ui.onNode(sharingSwitch).performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250); !dependencies.liveShare().groupJoining.value }
+        ui.onNode(sharingSwitch).assertIsOff().performClick()
+        shown("Share live location?")
+        click("Do not show again")
+        publicScreenshot("planned-share-consent-remember")
+        responses[transport] = PlainstrideJson.encodeToString(run)
+        click("Share")
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250); dependencies.liveShare().isSharingEvent(eventId) }
+        Assert.assertTrue(prefs.getBoolean("map_notice_acknowledged_fixture-self", false))
+        responses[transport] = PlainstrideJson.encodeToString(stopped)
+        ui.onNode(sharingSwitch).performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250); !dependencies.liveShare().groupJoining.value }
+        val joinsBefore = requestCounts[join] ?: 0
+        responses[transport] = PlainstrideJson.encodeToString(run)
+        ui.onNode(sharingSwitch).performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250); (requestCounts[join] ?: 0) > joinsBefore }
+        ui.onAllNodesWithText("Share live location?").assertCountEquals(0)
+        Assert.assertTrue(dependencies.liveShare().isSharingEvent(eventId))
+        // Switching accounts invalidates a displayed notice and preserves only its owner's acknowledgement.
+        dependencies.liveShare().activateAccount("fixture-other")
+        runBlocking { dependencies.liveShare().requestActivityMapSharing(eventId).getOrThrow() }
+        Assert.assertNotNull(dependencies.liveShare().mapConsent.value)
+        val staleNotice = dependencies.liveShare().mapConsent.value!!
+        dependencies.liveShare().activateAccount("fixture-next")
+        runBlocking { dependencies.liveShare().confirmMapSharing(staleNotice, true).getOrThrow() }
+        Assert.assertFalse(prefs.getBoolean("map_notice_acknowledged_fixture-other", false))
+        Assert.assertTrue(prefs.getBoolean("map_notice_acknowledged_fixture-self", false))
+        dependencies.liveShare().activateAccount(null)
+    }
+
     @Test fun groupLocationLeaseClearsPinsWhenRefreshFails() = runBlocking {
         val eventId = "fixture-expiring-location"
         val now = Instant.now()
@@ -2026,6 +2099,7 @@ class NavigationInteractionTest {
     }
 
     @Test fun todayRunTogetherKeepsScheduledRoomOpenAfterStoppingSharing() {
+        context.getSharedPreferences("map_consent_preferences", 0).edit().clear().commit()
         val eventId = "fixture-scheduled-run"
         val now = Instant.now()
         val capabilities = EventCapabilities(mapJoin = true)
@@ -2055,6 +2129,8 @@ class NavigationInteractionTest {
         shown("Participants")
         Assert.assertFalse(requests.contains(join))
         click("Share live location")
+        shown("Share live location?")
+        click("Share")
         click("Stop sharing")
         shown("Share live location")
         shown(event.name)

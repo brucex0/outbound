@@ -608,6 +608,21 @@ private fun SignedInApp(
             recordingLaunch = recordingLaunch.copy(activityEventId=event.id,activityEventTitle=event.name)
         }
     }
+    val mapConsent by recordingSafetyViewModel.coordinator.mapConsent.collectAsStateWithLifecycle()
+    DisposableEffect(currentRoute, accountId, selectedRecordingEventId, hasActiveSession) {
+        onDispose { recordingSafetyViewModel.coordinator.dismissMapConsent() }
+    }
+    mapConsent?.let { notice ->
+        com.plainstride.outbound.feature.safety.MapSharingConsentDialog(
+            onDismiss = recordingSafetyViewModel.coordinator::dismissMapConsent,
+            onConfirm = { rememberNotice ->
+                scope.launch {
+                    recordingSafetyViewModel.coordinator.confirmMapSharing(notice, rememberNotice)
+                        .onFailure { snackbar.showSnackbar(resources.getString(R.string.auth_generic_error)) }
+                }
+            },
+        )
+    }
     val toggleActivityLiveMap: (String) -> Unit = { eventId ->
         if (recordingSafetyViewModel.coordinator.isSharingEvent(eventId)) {
             recordingSafetyViewModel.coordinator.group.value?.let { run ->
@@ -618,7 +633,7 @@ private fun SignedInApp(
             }
         } else {
             scope.launch {
-                recordingSafetyViewModel.coordinator.joinActivityGroupRun(eventId)
+                recordingSafetyViewModel.coordinator.requestActivityMapSharing(eventId)
                     .onFailure { snackbar.showSnackbar(resources.getString(R.string.auth_generic_error)) }
             }
         }

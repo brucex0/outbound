@@ -10,11 +10,14 @@ internal fun GroupRun.withAuthorizedGroupLocations(): GroupRun {
         it.copy(status = if (it.userId == currentUserId) "left" else it.status,
             lastLocationAt = null, lastLocation = null, lastActivitySnapshot = null)
     })
-    val viewerConsented = status == "active" && eventClosedAt == null && capabilities.mapJoin &&
-        participants.any { it.userId == currentUserId && it.status in setOf("active", "stale") }
+    val viewerConsented = hasAuthorizedMapConsent()
     if (!viewerConsented) return withoutGroupLocations()
     return copy(participants = participants.map {
         if (it.status in setOf("active", "stale")) it
         else it.copy(lastLocationAt = null, lastLocation = null, lastActivitySnapshot = null)
     })
 }
+
+internal fun GroupRun.hasAuthorizedMapConsent(): Boolean = locationAuthorizationVersion == 1 &&
+    status == "active" && eventClosedAt == null && capabilities.mapJoin &&
+    participants.any { it.userId == currentUserId && it.status in setOf("active", "stale") }
