@@ -176,6 +176,76 @@ final class GroupStore: ObservableObject {
         }
     }
 
+    func updateCommunityImage(_ group: GroupDTO, data: Data) async -> GroupDTO? {
+        let generation = authGeneration
+        guard activeUserID != nil else { return nil }
+        do {
+            let updated = try await api.uploadGroupImage(id: group.id, data: data)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            upsert(updated)
+            return updated
+        } catch {
+            guard generation == authGeneration, !Self.isCancelledRead(error) else { return nil }
+            return fail(error, operation: "upload community group image")
+        }
+    }
+
+    func setupCommunity(name: String, description: String, city: String, interests: [String], members: [String], visibility: String, joinPolicy: String, key: String) async -> GroupDTO? {
+        let generation = authGeneration
+        guard activeUserID != nil else { return nil }
+        do {
+            let group = try await api.setupCommunityGroup(.init(name: name.trimmingCharacters(in: .whitespacesAndNewlines), description: description.nilIfBlank, city: city.nilIfBlank, activityInterests: interests, memberUserIds: members, timeZone: TimeZone.current.identifier, visibility: visibility, joinPolicy: joinPolicy, idempotencyKey: key))
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            upsert(group)
+            return group
+        } catch {
+            guard generation == authGeneration, !Self.isCancelledRead(error) else { return nil }
+            return fail(error, operation: "setup community group")
+        }
+    }
+
+    func communityPreview(token: String) async -> CommunityGroupPreviewDTO? {
+        let generation = authGeneration
+        do {
+            let preview = try await api.communityGroupPreview(token: token)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            return preview
+        } catch {
+            guard generation == authGeneration, !Self.isCancelledRead(error) else { return nil }
+            _ = fail(error, operation: "preview community group")
+            return nil
+        }
+    }
+
+    func shareCommunity(_ group: GroupDTO) async -> CommunityGroupShareDTO? {
+        let generation = authGeneration
+        guard activeUserID != nil else { return nil }
+        do {
+            let share = try await api.shareCommunityGroup(id: group.id)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            return share
+        } catch {
+            guard generation == authGeneration, !Self.isCancelledRead(error) else { return nil }
+            _ = fail(error, operation: "share community group")
+            return nil
+        }
+    }
+
+    func joinCommunity(token: String) async -> CommunityGroupMembershipStatus? {
+        let generation = authGeneration
+        guard activeUserID != nil else { return nil }
+        do {
+            let result = try await api.joinCommunityGroup(token: token)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            if let group = result.group, result.status == .joined { upsert(group) }
+            return result.status
+        } catch {
+            guard generation == authGeneration, !Self.isCancelledRead(error) else { return nil }
+            _ = fail(error, operation: "join community group")
+            return nil
+        }
+    }
+
     func create(template: String = "motivation", name: String?, description: String? = nil, city: String? = nil, activityInterests: [String] = [], memberUserIDs: [String], idempotencyKey: String) async -> GroupDTO? {
         do {
             let appleWeekday = Calendar.current.firstWeekday

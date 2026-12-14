@@ -48,7 +48,7 @@ struct CreateActivityEventView: View {
     let onUpdated: ((ActivityEventDetailDTO) -> Void)?
     let onCompleted: () -> Void
 
-    init(sourceGroupID: String? = nil, editingActivity: ActivityEventDetailDTO? = nil, onUpdated: ((ActivityEventDetailDTO) -> Void)? = nil, onCompleted: @escaping () -> Void = {}) {
+    init(sourceGroupID: String? = nil, runClubPreset: Bool = false, editingActivity: ActivityEventDetailDTO? = nil, onUpdated: ((ActivityEventDetailDTO) -> Void)? = nil, onCompleted: @escaping () -> Void = {}) {
         _selectedRoute = State(initialValue: editingActivity?.route)
         self.sourceGroupID = sourceGroupID
         self.editingActivity = editingActivity
@@ -81,7 +81,7 @@ struct CreateActivityEventView: View {
         _selectedLocationName = State(initialValue: editingActivity?.locationName)
         _selectedLocationCoordinate = State(initialValue: editingActivity?.meetupCoordinate)
         _note = State(initialValue: editingActivity?.paceNote ?? "")
-        _joinVirtually = State(initialValue: editingActivity?.participationMode != "in_person")
+        _joinVirtually = State(initialValue: editingActivity.map { $0.participationMode != "in_person" } ?? !runClubPreset)
         _selectedConnectionIDs = State(initialValue: [])
     }
 

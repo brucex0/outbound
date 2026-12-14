@@ -147,7 +147,7 @@ struct OutboundApp: App {
                     tooltipCoordinator.setDiscoveryPresentationSuspended(false, owner: invitationTooltipOwner)
                     if let raw = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
                        let url = URL(string: raw),
-                       PlainstrideLinks.activityEventToken(from: url) != nil || PlainstrideLinks.requiresInvitationReview(url) {
+                       PlainstrideLinks.activityEventToken(from: url) != nil || PlainstrideLinks.communityGroupToken(from: url) != nil || PlainstrideLinks.requiresInvitationReview(url) {
                         UserDefaults.standard.removeObject(forKey: "pending_plainstride_invite_v1")
                     }
                 }
@@ -441,7 +441,7 @@ struct OutboundApp: App {
                 // Invitation consent must not wait for unrelated startup refreshes.
                 if let raw = UserDefaults.standard.string(forKey: "pending_plainstride_invite_v1"),
                    let url = URL(string: raw),
-                   PlainstrideLinks.activityEventToken(from: url) != nil || PlainstrideLinks.requiresInvitationReview(url) {
+                   PlainstrideLinks.activityEventToken(from: url) != nil || PlainstrideLinks.communityGroupToken(from: url) != nil || PlainstrideLinks.requiresInvitationReview(url) {
                     await consumePendingInviteIfPossible()
                 }
             }
@@ -714,7 +714,8 @@ struct OutboundApp: App {
 
     private func handleIncomingURL(_ url: URL) {
         if authStore.handleOpenURL(url) { return }
-        guard PlainstrideLinks.groupInviteToken(from: url) != nil
+        guard PlainstrideLinks.communityGroupToken(from: url) != nil
+                || PlainstrideLinks.groupInviteToken(from: url) != nil
                 || PlainstrideLinks.activityEventToken(from: url) != nil
                 || PlainstrideLinks.connectionCode(from: url) != nil
                 || PlainstrideLinks.referralCode(from: url) != nil else { return }
@@ -738,9 +739,17 @@ struct OutboundApp: App {
             whenReady: presentInvitationReview,
             onDismiss: { finishInvitationReview(invitation) }
         ) { dismiss in
-            InvitationReviewView(isGroup: PlainstrideLinks.groupInviteToken(from: invitation.url) != nil) { accepted in
-                if accepted { confirmedInvitationID = invitation.id }
-                dismiss()
+            Group {
+                if let token = PlainstrideLinks.communityGroupToken(from: invitation.url) {
+                    CommunityGroupLinkReviewView(token: token, close: { dismiss() })
+                        .environmentObject(groupStore)
+                        .environment(\.analyticsManager, analyticsManager)
+                } else {
+                    InvitationReviewView(isGroup: PlainstrideLinks.groupInviteToken(from: invitation.url) != nil) { accepted in
+                        if accepted { confirmedInvitationID = invitation.id }
+                        dismiss()
+                    }
+                }
             }
         }
     }
@@ -769,7 +778,7 @@ struct OutboundApp: App {
         if let confirmed {
             guard invitationAccountKey == confirmed.accountKey,
                   invitationAccountRevision == confirmed.accountRevision else { return }
-        } else if PlainstrideLinks.requiresInvitationReview(url), PlainstrideLinks.activityEventToken(from: url) == nil {
+        } else if PlainstrideLinks.communityGroupToken(from: url) != nil || (PlainstrideLinks.requiresInvitationReview(url) && PlainstrideLinks.activityEventToken(from: url) == nil) {
             guard let accountKey = invitationAccountKey else { return }
             tooltipCoordinator.setDiscoveryPresentationSuspended(true, owner: invitationTooltipOwner)
             reviewedInvitation = InvitationReview(url: url, accountKey: accountKey, accountRevision: invitationAccountRevision)

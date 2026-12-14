@@ -7,6 +7,7 @@ struct SocialInvitationQRCodeView: View {
     let subject: String
     var startsAt: Date? = nil
     var membersOnly = false
+    var communityPreview: CommunityGroupPreviewDTO? = nil
     let source: String
     let loadInvitation: @MainActor () async -> URL?
     @State private var invitationURL: URL?
@@ -17,12 +18,13 @@ struct SocialInvitationQRCodeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: OutboundSpacing.standard) {
-                Text(subject).outboundTextStyle(.title)
+                if let communityPreview { CommunityGroupPreviewContent(preview: communityPreview) }
+                else { Text(subject).outboundTextStyle(.title) }
                 if let startsAt {
                     Text(startsAt.formatted(date: .abbreviated, time: .shortened))
                         .outboundTextStyle(.supporting)
                 }
-                Text(String(localized: "Scan to review this invitation before joining.", table: "SocialInvitationQR"))
+                Text(source == "community" ? String(localized: "Scan to preview this Group and choose whether to join.", table: "GroupSetup") : String(localized: "Scan to review this invitation before joining.", table: "SocialInvitationQR"))
                     .outboundTextStyle(.supporting)
                 if membersOnly {
                     Text(String(localized: "This activity invitation is for existing Group members.", table: "SocialInvitationQR"))
@@ -37,7 +39,7 @@ struct SocialInvitationQRCodeView: View {
                         track("shared")
                         Task { await SystemSharePresenter.present(activityItems: [invitationURL]) }
                     } label: {
-                        Label(String(localized: "Share invite link", table: "SocialInvitationQR"), systemImage: "square.and.arrow.up")
+                        Label(source == "community" ? String(localized: "Share Group link", table: "GroupSetup") : String(localized: "Share invite link", table: "SocialInvitationQR"), systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(OutboundButtonStyle(.primary))
                     Button {
@@ -45,7 +47,7 @@ struct SocialInvitationQRCodeView: View {
                         showsCopied = true
                         track("copied")
                     } label: {
-                        Label(String(localized: "Copy invite link", table: "SocialInvitationQR"), systemImage: "doc.on.doc")
+                        Label(source == "community" ? String(localized: "Copy Group link", table: "GroupSetup") : String(localized: "Copy invite link", table: "SocialInvitationQR"), systemImage: "doc.on.doc")
                     }
                     .buttonStyle(OutboundButtonStyle(.secondary))
                 } else if isLoading {
@@ -65,7 +67,7 @@ struct SocialInvitationQRCodeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .top) {
             if showsCopied {
-                Text(String(localized: "Invite link copied", table: "SocialInvitationQR"))
+                Text(source == "community" ? String(localized: "Group link copied", table: "GroupSetup") : String(localized: "Invite link copied", table: "SocialInvitationQR"))
                     .padding().background(.regularMaterial, in: Capsule())
                     .accessibilityIdentifier("social.invite.qr.copied")
             }

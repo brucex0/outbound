@@ -31,6 +31,7 @@ struct GroupDTO: Codable, Identifiable, Sendable {
     let upcomingActivities: [GroupActivityEventDTO]
     let recentMoments: [GroupMomentDTO]
     let history: [GroupWeekHistoryDTO]?
+    var imageUrl: String? = nil
     var normalizedName: String? = nil
     var description: String? = nil
     var city: String? = nil
@@ -87,7 +88,7 @@ extension GroupDTO {
         case recentMoments
         case history
         case memberInviteApprovalRequired, memberInvitesAllowed, memberActivityCreation, canInvite, pendingRequestCount, joinRequests
-        case normalizedName, description, city, activityInterests, trustPolicy, visibility, joinPolicy, featured, organizationVerificationState, capabilities, notices, unreadNoticeCount, pendingRequest, invitationPreview, pendingInvitation, loadedDetailPayload
+        case imageUrl, normalizedName, description, city, activityInterests, trustPolicy, visibility, joinPolicy, featured, organizationVerificationState, capabilities, notices, unreadNoticeCount, pendingRequest, invitationPreview, pendingInvitation, loadedDetailPayload
     }
 
     init(from decoder: Decoder) throws {
@@ -115,6 +116,7 @@ extension GroupDTO {
         ) ?? []
         recentMoments = try container.decodeIfPresent([GroupMomentDTO].self, forKey: .recentMoments) ?? []
         history = try container.decodeIfPresent([GroupWeekHistoryDTO].self, forKey: .history)
+        imageUrl = try container.decodeIfPresent(String.self, forKey: .imageUrl)
         normalizedName = try container.decodeIfPresent(String.self, forKey: .normalizedName)
         description = try container.decodeIfPresent(String.self, forKey: .description)
         city = try container.decodeIfPresent(String.self, forKey: .city)
@@ -516,4 +518,47 @@ struct GroupContributionDTO: Codable, Sendable {
 struct GroupContributionReceipt: Sendable {
     let primary: GroupContributionDTO
     let additionalGroupCount: Int
+}
+
+struct CommunityGroupSetupRequestDTO: Encodable, Sendable {
+    let template = "activities"
+    let name: String
+    let description: String?
+    let city: String?
+    let activityInterests: [String]
+    let memberUserIds: [String]
+    let timeZone: String
+    let visibility: String
+    let joinPolicy: String
+    let idempotencyKey: String
+}
+
+struct CommunityGroupPreviewDTO: Codable, Sendable {
+    let groupId: String
+    let name: String
+    let description: String?
+    let city: String?
+    let joinPolicy: String
+    let imageUrl: String?
+    let nextEvent: NextEvent?
+    let membershipStatus: CommunityGroupMembershipStatus?
+    struct NextEvent: Codable, Sendable {
+        let title: String
+        let activityType: String
+        let startsAt: Date
+        let durationMinutes: Int?
+    }
+}
+struct CommunityGroupShareDTO: Codable, Sendable {
+    let url: String
+    let preview: CommunityGroupPreviewDTO
+}
+struct CommunityGroupJoinDTO: Codable, Sendable {
+    let status: CommunityGroupMembershipStatus
+    let group: GroupDTO?
+}
+
+enum CommunityGroupMembershipStatus: String, Codable, Sendable {
+    case joined
+    case pending
 }

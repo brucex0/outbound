@@ -63,6 +63,105 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Group settings"].waitForExistence(timeout: 10) || app.buttons["group.invite.members"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    @MainActor
+    func testRunClubSetupKeepsAccessChoicesAfterFailureAndSharesPreview() throws {
+        let fixture = try GroupImprovementsFixture()
+        defer { fixture.stop() }
+        let app = try launch(fixture, extraArguments: ["-OutboundUITestInvitationURL", ""])
+        app.buttons["Create or add"].tap()
+        app.buttons["Create Group"].tap()
+        let preset = app.buttons["group.create.template.run_club"]
+        XCTAssertTrue(preset.waitForExistence(timeout: 5), app.debugDescription)
+        preset.tap()
+
+        let name = app.textFields["group.setup.name"]
+        name.tap()
+        name.typeText("Fixture Run Club")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        app.staticTexts["Name your community"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let create = app.buttons["group.setup.create"]
+        XCTAssertFalse(create.isEnabled)
+        let visibility = app.buttons["group.setup.unlisted"]
+        reveal(visibility, in: app)
+        visibility.tap()
+        XCTAssertTrue(visibility.isSelected)
+        XCTAssertFalse(create.isEnabled, "Visibility alone must not choose a membership policy")
+        let approval = app.buttons["group.setup.request"]
+        reveal(approval, in: app)
+        approval.tap()
+        XCTAssertTrue(approval.isSelected)
+        reveal(create, in: app)
+        attach(app, name: "Run club access before submission")
+        create.tap()
+        let path = "POST /social/groups/setup"
+        waitFor { fixture.bodies(path).count == 1 && create.isEnabled }
+        XCTAssertFalse(app.buttons["group.setup.plan_first"].exists)
+        attach(app, name: "Run club access retained after service failure")
+        create.tap()
+
+        let plan = app.descendants(matching: .any)["group.setup.plan_first"].firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 10), app.debugDescription)
+        let submissions = fixture.bodies(path)
+        XCTAssertEqual(submissions.count, 2)
+        XCTAssertEqual(submissions[1]["name"] as? String, "Fixture Run Club")
+        XCTAssertEqual(submissions[1]["visibility"] as? String, "unlisted")
+        XCTAssertEqual(submissions[1]["joinPolicy"] as? String, "request")
+        XCTAssertTrue((submissions[1]["activityInterests"] as? [String])?.contains("running") == true)
+        let firstKey = try XCTUnwrap(submissions[0]["idempotencyKey"] as? String)
+        XCTAssertEqual(submissions[1]["idempotencyKey"] as? String, firstKey)
+        XCTAssertTrue(fixture.bodies("POST /social/groups").isEmpty, "Setup must not fall back to public/open creation")
+
+        plan.tap()
+        let repeats = app.switches["group.activity.repeat"]
+        reveal(repeats, in: app)
+        attach(app, name: "First run composer offers weekly schedule")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let share = app.buttons["Share Group"]
+        reveal(share, in: app)
+        share.tap()
+        XCTAssertTrue(app.staticTexts["Approval required"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(fixture.bodies("POST /social/groups/ui-test-group/share-links").count, 1)
+        XCTAssertTrue(fixture.bodies("POST /social/groups/ui-test-group/invite-links").isEmpty)
+        attach(app, name: "Run club share preview with approval required")
+    }
+
+    @MainActor
+    func testCommunityShareRequiresExplicitRequestAfterPreview() throws {
+        continueAfterFailure = false
+        let fixture = try GroupImprovementsFixture(viewer: "invitee")
+        defer { fixture.stop() }
+        let launchArguments = [
+            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundGroupNetworkUITest",
+            "-OutboundUITestInvitationURL", "https://plainstride.ai/invite/community/fixture-community-share",
+        ]
+        let app = launchFixtureApp(extraArguments: launchArguments)
+
+        let request = app.buttons["group.share.join"]
+        XCTAssertTrue(request.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(request.label, "Request to join")
+        XCTAssertTrue(app.staticTexts["Saturday Long Run"].exists)
+        let path = "POST /invite/community/fixture-community-share/join"
+        XCTAssertTrue(fixture.bodies(path).isEmpty)
+        attach(app, name: "Community share recipient preview before request")
+
+        request.tap()
+        let confirmation = app.staticTexts["group.share.result"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(confirmation.label.contains("Waiting for membership approval"))
+        XCTAssertEqual(fixture.bodies(path).count, 1)
+        XCTAssertFalse(request.exists)
+        XCTAssertTrue(fixture.bodies("POST /invite/group/fixture-community-share/consume").isEmpty)
+        attach(app, name: "Community share recipient awaiting approval")
+
+        app.terminate()
+        let reopened = launchFixtureApp(extraArguments: launchArguments)
+        XCTAssertTrue(reopened.staticTexts["group.share.result"].waitForExistence(timeout: 15), reopened.debugDescription)
+        XCTAssertFalse(reopened.buttons["group.share.join"].exists)
+        XCTAssertEqual(fixture.bodies(path).count, 1)
+    }
+
     /// The response is released only after the menu opens. A newly rendered
     /// activity proves the real store refresh applied while its native rows stay.
     @MainActor

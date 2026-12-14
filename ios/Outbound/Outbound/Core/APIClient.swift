@@ -704,6 +704,26 @@ final class APIClient {
         return try await get("/social/groups/\(id)", queryItems: query)
     }
 
+    func uploadGroupImage(id: String, data: Data) async throws -> GroupDTO {
+        try await patch("/social/groups/\(id)/image", body: AppUserAvatarUploadDTO(base64: data.base64EncodedString(), contentType: "image/jpeg"))
+    }
+
+    func setupCommunityGroup(_ request: CommunityGroupSetupRequestDTO) async throws -> GroupDTO {
+        try await post("/social/groups/setup", body: request)
+    }
+
+    func shareCommunityGroup(id: String) async throws -> CommunityGroupShareDTO {
+        try await post("/social/groups/\(id)/share-links", body: EmptyBody())
+    }
+
+    func communityGroupPreview(token: String) async throws -> CommunityGroupPreviewDTO {
+        try await get("/invite/community/\(token)/preview")
+    }
+
+    func joinCommunityGroup(token: String) async throws -> CommunityGroupJoinDTO {
+        try await post("/invite/community/\(token)/join", body: EmptyBody())
+    }
+
     func createGroup(_ request: GroupCreateRequestDTO) async throws -> GroupDTO {
         try await post("/social/groups", body: request)
     }

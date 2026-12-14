@@ -31,6 +31,10 @@ enum PlainstrideLinks {
         return normalizedPersonalCode(components[1])
     }
 
+    static func communityGroupToken(from url: URL) -> String? {
+        invitationToken(from: url, category: "community")
+    }
+
     static func groupInviteToken(from url: URL) -> String? {
         invitationToken(from: url, category: "group")
     }

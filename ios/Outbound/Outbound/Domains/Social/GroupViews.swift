@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 private func groupMemberCountLabel(_ count: Int) -> String {
     if count == 1 {
@@ -382,6 +383,13 @@ struct GroupCreateView: View {
     @State private var activityInterests: Set<String> = []
     @State private var selectedIDs: Set<String> = []
     @State private var selectedTemplate: String?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var photoData: Data?
+    @State private var loadingPhoto = false
+    @State private var photoFeedback: String?
+    @State private var runClub = false
+    @State private var visibility: String?
+    @State private var joinPolicy: String?
     @State private var createdGroup: GroupDTO?
     @State private var isSubmitting = false
     @State private var createIdempotencyKey = UUID().uuidString
@@ -392,7 +400,7 @@ struct GroupCreateView: View {
     var body: some View {
         Group {
             if let createdGroup {
-                GroupCreatedView(group: createdGroup)
+                GroupCreatedView(group: createdGroup, runClub: runClub, retryPhoto: photoData == nil ? nil : { await retryPhoto(for: createdGroup) }, uploadingPhoto: isSubmitting)
             } else if selectedTemplate == nil {
                 templateChooser
             } else {
@@ -471,6 +479,8 @@ struct GroupCreateView: View {
                     }
                     .padding(OutboundSpacing.screen)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .outboundDismissKeyboardOnOutsideTap { focusedInput = nil }
                 .background(OutboundPalette.background)
                 .safeAreaInset(edge: .bottom) {
                     Button { Task { await create() } } label: {
@@ -482,7 +492,8 @@ struct GroupCreateView: View {
                         .frame(minHeight: 50)
                     }
                     .buttonStyle(OutboundButtonStyle(.primary))
-                    .disabled(isSubmitting || (selectedTemplate == "motivation" && selectedIDs.isEmpty) || (selectedTemplate == "activities" && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    .accessibilityIdentifier("group.setup.create")
+                    .disabled(isSubmitting || loadingPhoto || (selectedTemplate == "motivation" && selectedIDs.isEmpty) || (selectedTemplate == "activities" && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || visibility == nil || joinPolicy == nil)))
                     .padding(.horizontal, OutboundSpacing.screen)
                     .padding(.vertical, 10)
                     .background(.bar)
@@ -490,6 +501,23 @@ struct GroupCreateView: View {
                 .navigationTitle(String(localized: "group.create.navigation", defaultValue: "Create your Group"))
                 .navigationBarTitleDisplayMode(.inline)
             }
+        }
+        .overlay(alignment: .top) {
+            if let photoFeedback { Text(photoFeedback).padding().background(.regularMaterial, in: Capsule()).allowsHitTesting(false) }
+        }
+        .task(id: photoFeedback) {
+            guard photoFeedback != nil else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            photoFeedback = nil
+        }
+        .task(id: photoItem) {
+            guard let photoItem else { loadingPhoto = false; return }
+            loadingPhoto = true
+            let data = await GroupProfilePhoto.load(photoItem)
+            guard !Task.isCancelled else { return }
+            loadingPhoto = false
+            if let data { photoData = data }
+            else { photoFeedback = String(localized: "Photo couldn’t load. Choose another photo.", table: "GroupSetup") }
         }
         .task {
             await analyticsManager?.track(.init(.groupCreationStarted, properties: [.entrySource: .string("social")]))
@@ -507,12 +535,17 @@ struct GroupCreateView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 templateCard(
+                    title: String(localized: "Create a run club", table: "GroupSetup"),
+                    detail: String(localized: "Bring runners together and plan your first run.", table: "GroupSetup"),
+                    template: "run_club"
+                )
+                templateCard(
                     title: String(localized: "social.groups.template.private.title", defaultValue: "Private circle · Invite only"),
                     detail: String(localized: "social.groups.template.private.detail", defaultValue: "Share progress and encourage people you trust."),
                     template: "motivation"
                 )
                 templateCard(
-                    title: String(localized: "social.groups.template.community.title", defaultValue: "Open community · Anyone can join"),
+                    title: String(localized: "Community Group", table: "GroupSetup"),
                     detail: String(localized: "social.groups.template.community.detail", defaultValue: "Bring people together to share updates and organize activities."),
                     template: "activities"
                 )
@@ -545,7 +578,8 @@ struct GroupCreateView: View {
     private var communityFields: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(String(localized: "group.create.community.required", defaultValue: "Name your community" )).font(.headline)
-            TextField(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers"), text: $name)
+            TextField(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers"), text: limited($name, to: 80))
+                .accessibilityIdentifier("group.setup.name")
                 .outboundInputFocus($focusedInput, equals: "name")
                 .submitLabel(.next)
                 .inputSubmissionAnalytics(.groups)
@@ -553,30 +587,48 @@ struct GroupCreateView: View {
                 .textInputAutocapitalization(.words)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            TextField(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?"), text: $description, axis: .vertical)
+            TextField(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?"), text: limited($description, to: 500), axis: .vertical)
                 .outboundInputFocus($focusedInput, equals: "description")
                 .lineLimit(3...6)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            TextField(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)"), text: $city)
+            TextField(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)"), text: limited($city, to: 120))
                 .outboundInputFocus($focusedInput, equals: "city")
                 .submitLabel(.done)
                 .inputSubmissionAnalytics(.groups)
                 .onSubmit { focusedInput = nil }
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            PhotosPicker(selection: $photoItem, matching: .images, preferredItemEncoding: .current) {
+                Label(String(localized: "Group photo (optional)", table: "GroupSetup"), systemImage: "photo")
+            }.buttonStyle(OutboundButtonStyle(.secondary))
+            if loadingPhoto { ProgressView() }
+            if let photoData, let photo = UIImage(data: photoData) {
+                Image(uiImage: photo).resizable().scaledToFit().frame(maxHeight: 180)
+                Button(String(localized: "Remove photo", table: "GroupSetup")) { self.photoData = nil; photoItem = nil }
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+            }
             Text(String(localized: "group.create.community.interests", defaultValue: "Activity interests" )).font(.headline)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
                 ForEach(["running", "walking", "hiking", "cycling", "swimming", "strength", "mixed"], id: \.self) { interest in
                     Button { if activityInterests.contains(interest) { activityInterests.remove(interest) } else { activityInterests.insert(interest) } } label: {
-                        Text(interest.capitalized).frame(maxWidth: .infinity, minHeight: 40)
+                        Text(GroupSetupLabels.interest(interest)).frame(maxWidth: .infinity, minHeight: 40)
                     }.buttonStyle(OutboundButtonStyle(.choice(isSelected: activityInterests.contains(interest))))
                 }
             }
-            Text(String(localized: "social.groups.create.community.access", defaultValue: "Anyone can find and join this community. Members’ workouts stay private."))
-                .font(.caption).foregroundStyle(.secondary)
+            GroupSetupAccessFields(visibility: $visibility, joinPolicy: $joinPolicy)
             connectionPicker(title: String(localized: "group.create.community.invite", defaultValue: "Invite people now (optional)"))
         }
+    }
+
+    private func limited(_ input: Binding<String>, to maxUnits: Int) -> Binding<String> {
+        Binding(get: { input.wrappedValue }, set: { value in
+            var units = 0
+            input.wrappedValue = String(value.prefix { character in
+                units += String(character).utf16.count
+                return units <= maxUnits
+            })
+        })
     }
 
     private func connectionPicker(title: String) -> some View {
@@ -610,7 +662,7 @@ struct GroupCreateView: View {
 
     @ViewBuilder
     private func groupTypeMark(template: String) -> some View {
-        if template == "activities" {
+        if template == "activities" || template == "run_club" {
             CommunityGroupMark()
         } else {
             GroupMark()
@@ -618,7 +670,9 @@ struct GroupCreateView: View {
     }
 
     private func selectTemplate(_ template: String) {
-        selectedTemplate = template
+        runClub = template == "run_club"
+        selectedTemplate = runClub ? "activities" : template
+        if runClub { activityInterests = ["running"] }
         Task {
             await analyticsManager?.track(.init(.groupTemplateSelected, properties: [.selectionType: .string(template)]))
         }
@@ -630,16 +684,45 @@ struct GroupCreateView: View {
         focusedInput = nil
         isSubmitting = true
         defer { isSubmitting = false }
-        if let created = await groupStore.create(template: selectedTemplate ?? "motivation", name: name, description: description, city: city, activityInterests: Array(activityInterests), memberUserIDs: Array(selectedIDs), idempotencyKey: createIdempotencyKey) {
-            createdGroup = created
+        let result: GroupDTO?
+        if selectedTemplate == "activities" {
+            guard let visibility, let joinPolicy else { return }
+            result = await groupStore.setupCommunity(name: name, description: description, city: city, interests: Array(activityInterests), members: Array(selectedIDs), visibility: visibility, joinPolicy: joinPolicy, key: createIdempotencyKey)
+        } else {
+            result = await groupStore.create(template: selectedTemplate ?? "motivation", name: name, memberUserIDs: Array(selectedIDs), idempotencyKey: createIdempotencyKey)
+        }
+        if let created = result {
+            createdGroup = await uploadPhoto(for: created) ?? created
             createIdempotencyKey = UUID().uuidString
+            if selectedTemplate == "activities", let visibility, let joinPolicy {
+                await analyticsManager?.track(.init(.groupMembershipPolicyChanged, properties: [.sourceType: .string("community_setup"), .selectionType: .string(joinPolicy), .changeType: .string(visibility), .result: .string("success")]))
+            }
             await analyticsManager?.track(.init(.groupCreationCompleted, properties: [.entrySource: .string("social"), .participantCountBucket: .string(ProductAnalyticsBucket.count(selectedIDs.count + 1))]))
             if !selectedIDs.isEmpty {
                 await analyticsManager?.track(.init(.groupInvitationSent, properties: [.entrySource: .string("creation"), .participantCountBucket: .string(ProductAnalyticsBucket.count(selectedIDs.count)), .result: .string("success")]))
             }
         } else {
+            photoFeedback = String(localized: "This Group couldn’t be created. Check your connection and try again.", table: "GroupSetup")
             await analyticsManager?.track(.init(.groupCreationFailed, properties: [.entrySource: .string("social"), .errorCategory: .string("api_unavailable")]))
         }
+    }
+
+    private func retryPhoto(for group: GroupDTO) async {
+        guard !isSubmitting else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+        if let updated = await uploadPhoto(for: group) { createdGroup = updated }
+    }
+
+    private func uploadPhoto(for group: GroupDTO) async -> GroupDTO? {
+        guard let photoData else { return nil }
+        if let updated = await groupStore.updateCommunityImage(group, data: photoData) {
+            self.photoData = nil
+            photoFeedback = nil
+            return updated
+        }
+        photoFeedback = String(localized: "Group created, but the photo couldn’t upload.", table: "GroupSetup")
+        return nil
     }
 }
 
@@ -647,6 +730,9 @@ private struct GroupCreatedView: View {
     @EnvironmentObject private var groupStore: GroupStore
     @EnvironmentObject private var socialStore: TogetherStore
     let group: GroupDTO
+    var runClub = false
+    var retryPhoto: (() async -> Void)?
+    var uploadingPhoto = false
     @State private var showsFocus = false
 
     private var current: GroupDTO { groupStore.groups.first(where: { $0.id == group.id }) ?? group }
@@ -664,7 +750,7 @@ private struct GroupCreatedView: View {
                     Text(String(localized: "group.created.title", defaultValue: "A healthier week starts together."))
                         .font(.title.bold())
                         .multilineTextAlignment(.center)
-                    Text(String(localized: "group.created.detail", defaultValue: "Your invitations are on the way. When someone joins, activities can begin building shared momentum."))
+                    Text(current.trustPolicy == "community" ? String(localized: "Your Group is ready. Plan an activity or share it with your community.", table: "GroupSetup") : String(localized: "group.created.detail", defaultValue: "Your invitations are on the way. When someone joins, activities can begin building shared momentum."))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -680,20 +766,30 @@ private struct GroupCreatedView: View {
                 if current.trustPolicy == "community" {
                     Text(String(localized: "group.created.community_detail", defaultValue: "This community Group keeps member workouts private. Share updates and plan activities together."))
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    if let retryPhoto {
+                        Button {
+                            Task { await retryPhoto() }
+                        } label: {
+                            Label(String(localized: "Retry photo upload", table: "GroupSetup"), systemImage: "photo")
+                                .outboundTapTarget()
+                        }
+                        .buttonStyle(OutboundButtonStyle(.secondary))
+                        .disabled(uploadingPhoto)
+                    }
                     VStack(spacing: 10) {
                         NavigationLink {
-                            CreateActivityEventView(sourceGroupID: current.id, onCompleted: {
+                            CreateActivityEventView(sourceGroupID: current.id, runClubPreset: runClub, onCompleted: {
                                 Task { await groupStore.refreshGroup(id: current.id) }
                             })
                             .environmentObject(socialStore)
                         } label: {
-                            Text(String(localized: "group.created.plan_activity", defaultValue: "Plan an activity")).frame(maxWidth: .infinity, minHeight: 44)
+                            Text(runClub ? String(localized: "Plan first run", table: "GroupSetup") : String(localized: "group.created.plan_activity", defaultValue: "Plan an activity")).frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("group.setup.plan_first")
                         }.buttonStyle(OutboundButtonStyle(.primary))
                         NavigationLink { GroupDetailView(group: current) } label: {
                             Text(String(localized: "group.created.post_update", defaultValue: "Post an update")).frame(maxWidth: .infinity, minHeight: 44)
                         }.buttonStyle(OutboundButtonStyle(.secondary))
-                        NavigationLink { GroupDetailView(group: current) } label: {
-                            Text(String(localized: "group.created.invite_people", defaultValue: "Invite people")).frame(maxWidth: .infinity, minHeight: 44)
+                        NavigationLink { CommunityGroupShareView(group: current) } label: {
+                            Label(String(localized: "Share Group", table: "GroupSetup"), systemImage: "square.and.arrow.up").outboundTapTarget()
                         }.buttonStyle(OutboundButtonStyle(.secondary))
                     }
                 } else {
@@ -765,6 +861,11 @@ struct GroupDetailView: View {
             LazyVStack(alignment: .leading, spacing: OutboundSpacing.standard) {
                 header
                 if current.trustPolicy == "community" {
+                    if current.role == "owner" || current.role == "admin" {
+                        NavigationLink { CommunityGroupShareView(group: current) } label: {
+                            Label(String(localized: "Share Group", table: "GroupSetup"), systemImage: "square.and.arrow.up").outboundTapTarget()
+                        }.buttonStyle(OutboundButtonStyle(.secondary))
+                    }
                     communityOverview
                 } else {
                     if !current.upcomingActivities.isEmpty { upcomingActivitiesSection }
@@ -1168,6 +1269,12 @@ struct GroupDetailView: View {
     private var header: some View {
         OutboundCard(style: .companion) {
             VStack(alignment: .leading, spacing: 12) {
+                if let imageURL = current.imageUrl.flatMap(URL.init(string:)) {
+                    AsyncImage(url: imageURL) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+                        .frame(maxHeight: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: OutboundRadius.control))
+                        .accessibilityHidden(true)
+                }
                 HStack(spacing: 8) {
                     Text(current.trustPolicy == "community" ? String(localized: "group.community", defaultValue: "Community Group") : String(localized: "group.private", defaultValue: "Private Group"))
                     if current.featured { Text(String(localized: "group.featured", defaultValue: "Featured")) }

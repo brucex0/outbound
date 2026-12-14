@@ -19,6 +19,8 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private var joinPolicy = "open"
     private var reviewIDs = ["approve-request", "deny-request"]
     private var invitationStatus = "pending"
+    private var groupSetup: [String: Any]?
+    private var communityRequestPending = false
     private var eventBody: [String: Any]?
     private var rejectFirstActivity = true
     private let hasEditablePost: Bool
@@ -152,6 +154,15 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     }
 
     private func respond(method: String, path: String, target: String, body: [String: Any]) -> (Int, [String: Any]) {
+        if method == "GET", path == "/invite/community/fixture-community-share/preview" {
+            return (200, ["groupId": "ui-test-group", "name": "Fixture Run Club", "joinPolicy": "request",
+                          "membershipStatus": communityRequestPending ? "pending" as Any : NSNull(),
+                          "nextEvent": ["title": "Saturday Long Run", "activityType": "running", "startsAt": timestamp(86_400), "durationMinutes": 60]])
+        }
+        if method == "POST", path == "/invite/community/fixture-community-share/join" {
+            communityRequestPending = true
+            return (201, ["status": "pending"])
+        }
         if path == "/auth/me" {
             return (200, ["id": "ui-test-user", "username": "fixture-athlete", "displayName": "Fixture Athlete"])
         }
@@ -173,6 +184,15 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             let discovered = target.contains("scope=discover")
             return (200, ["groups": viewer == "invitee" || discovered ? [] : [group()], "policy": ["memberLimit": 500], "nextCursor": NSNull()])
         }
+        if method == "POST", path == "/social/groups/setup" {
+            if !requests.dropLast().contains(where: { $0.0 == "POST /social/groups/setup" }) {
+                return (503, ["error": "synthetic_setup_retry"])
+            }
+            groupSetup = body
+            joinPolicy = body["joinPolicy"] as? String ?? "open"
+            approvalRequired = joinPolicy == "request"
+            return (201, group())
+        }
         if path == "/social/groups/ui-test-group" {
             if method == "PATCH" {
                 approvalRequired = body["memberInviteApprovalRequired"] as? Bool ?? approvalRequired
@@ -189,6 +209,13 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             return (201, [
                 "id": "fixture-qr-invite",
                 "url": "https://plainstride.ai/invite/group/fixture-qr-token"
+            ])
+        }
+        if method == "POST", path == "/social/groups/ui-test-group/share-links", let groupSetup {
+            return (201, [
+                "url": "https://plainstride.ai/invite/community/fixture-community-share",
+                "preview": ["groupId": "ui-test-group", "name": groupSetup["name"] ?? "Fixture Run Club",
+                            "joinPolicy": joinPolicy],
             ])
         }
         if path == "/social/groups/ui-test-group/invitations" {
@@ -267,6 +294,13 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             "loadedDetailPayload": true, "canInvite": viewer != "invitee",
             "capabilities": ["weeklyTheme": false, "workoutContributions": false, "presetCheers": false, "notices": false, "scheduledActivities": true],
         ]
+        if let groupSetup {
+            payload["name"] = groupSetup["name"]
+            payload["description"] = groupSetup["description"]
+            payload["city"] = groupSetup["city"]
+            payload["visibility"] = groupSetup["visibility"]
+            payload["activityInterests"] = groupSetup["activityInterests"]
+        }
         if viewer == "invitee" {
             payload["invitationPreview"] = true
             payload["pendingInvitation"] = invitation()
