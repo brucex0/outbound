@@ -12,6 +12,7 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private var rejectGeneration = false
     private let publicRoutesEnabled: Bool
     private let mapFirstEnabled: Bool?
+    private let garminExportFixture: Bool
     private var publicRoutesOutcome = "available"
     private var publicRoutesDelay = 0.15
     private var generationDelay = 2.0
@@ -21,8 +22,9 @@ final class LoopPlannerFixture: @unchecked Sendable {
     func delayPublicRoutes(_ seconds: Double) {
         lock.lock(); defer { lock.unlock() }; publicRoutesDelay = seconds
     }
-    init(publicRoutesEnabled: Bool = false, mapFirstEnabled: Bool? = nil) throws {
+    init(publicRoutesEnabled: Bool = false, mapFirstEnabled: Bool? = nil, garminExportFixture: Bool = false) throws {
         self.mapFirstEnabled = mapFirstEnabled
+        self.garminExportFixture = garminExportFixture
         self.publicRoutesEnabled = publicRoutesEnabled
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(IPv4Address("127.0.0.1")!), port: .any)
@@ -86,7 +88,13 @@ final class LoopPlannerFixture: @unchecked Sendable {
             self.lock.lock()
             self.requests.append(("\(method) \(target)", body))
             let (status, payload) = self.respond(method: method, path: path, target: target, body: body)
-            let delay = path == "/routes/public-routes" ? self.publicRoutesDelay : (path == "/routes/generate" ? self.generationDelay : 0.15)
+            let delay: TimeInterval
+            switch path {
+            case "/routes/public-routes": delay = self.publicRoutesDelay
+            case "/routes/generate": delay = self.generationDelay
+            case "/integrations/garmin/export": delay = 4
+            default: delay = 0.15
+            }
             self.lock.unlock()
             let json = try! JSONSerialization.data(withJSONObject: payload)
             var response = Data("HTTP/1.1 \(status) \(status < 400 ? "OK" : "Rejected")\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n".utf8)
@@ -99,6 +107,20 @@ final class LoopPlannerFixture: @unchecked Sendable {
     }
 
     private func respond(method: String, path: String, target: String, body: [String: Any]) -> (Int, [String: Any]) {
+        if garminExportFixture, method == "POST", path == "/integrations/garmin/export" {
+            return (200, ["result": "sent"])
+        }
+        if garminExportFixture, method == "GET", path == "/routes/mine" {
+            let route: [String: Any] = [
+                "id": "synthetic-garmin-course", "name": "Synthetic riverside course",
+                "activityType": "running", "visibility": "public", "routeShape": "point_to_point",
+                "distanceM": 1350, "bookmarkCount": 1, "completionCount": 0,
+                "isBookmarked": true, "isOwnedByCurrentUser": false,
+                "owner": ["id": "fixture-owner", "username": "fixture", "displayName": "Fixture"],
+                "geometry": ["type": "LineString", "coordinates": [[-122.2015, 47.6101], [-122.2081, 47.62]]],
+            ]
+            return (200, ["routes": [route]])
+        }
         if path == "/routes/capabilities" {
             var flags: [String: Any] = ["hybridEnabled": false, "enrichmentEnabled": false, "publicRoutesEnabled": publicRoutesEnabled]
             if let mapFirstEnabled { flags["mapFirstRouteFinderEnabled"] = mapFirstEnabled }

@@ -5,6 +5,28 @@ import Testing
 @MainActor struct LoopPlanningSessionTests {
     private let origin = LoopPlanningCoordinate(latitude: 47.6101, longitude: -122.2015)
 
+    @Test func communityCandidatePreservesCanonicalExportDirectionAndPreview() {
+        let finish = LoopPlanningCoordinate(latitude: 47.62, longitude: -122.21)
+        let start = LoopPlanningRequest.Coordinate(.init(latitude: finish.latitude, longitude: finish.longitude))
+        var candidate = LoopPlanningCandidate(id: "canonical-course", name: "Fixture", points: [finish, origin], distanceM: 1_500,
+                                              elevationGainM: 25, deviationFraction: 0, requestedStart: start, snappedStart: start,
+                                              attribution: "", source: .community, elevationLossM: 10, canonicalDirection: .reverse)
+        let route = candidate.preparedRoute(named: "Fixture", activity: .running)
+        #expect(route.id == candidate.id)
+        #expect(route.direction == .reverse)
+        #expect(route.source == .community)
+        #expect(route.points.first?.latitude == origin.latitude)
+        #expect(route.directedPoints.first?.latitude == finish.latitude)
+        #expect(route.directedElevationGainM == candidate.elevationGainM)
+        #expect(route.elevationGainM == candidate.elevationLossM)
+
+        candidate.canonicalDirection = nil
+        let forwardRoute = candidate.preparedRoute(named: "Fixture", activity: .running)
+        #expect(forwardRoute.direction == .forward)
+        #expect(forwardRoute.points == route.directedPoints)
+        #expect(forwardRoute.directedElevationGainM == candidate.elevationGainM)
+    }
+
     @Test func wholeCardActionsRequireIdleAlignedCurrentDeck() {
         let first = LoopPlanningCardIdentity(id: "first", points: [origin])
         let second = LoopPlanningCardIdentity(id: "second", points: [.init(latitude: 48, longitude: -122)])

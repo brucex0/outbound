@@ -17,6 +17,7 @@ struct GarminExportButton: View {
     @State private var status: GarminConnectionStatus?
     @State private var sending = false
     @State private var showsConsent = false
+    @State private var consentAccount: ActivityAccountContext?
     @State private var showsConnection = false
     @State private var feedback: String?
 
@@ -24,8 +25,10 @@ struct GarminExportButton: View {
         VStack(alignment: .leading, spacing: 0) {
             if status?.exportEnabled == true {
                 Button {
-                    if status?.connected == true { showsConsent = true }
-                    else { showsConnection = true }
+                    if status?.connected == true {
+                        consentAccount = ActivityAccountBoundary.current
+                        showsConsent = true
+                    } else { showsConnection = true }
                 } label: {
                     HStack {
                         if sending { ProgressView() }
@@ -43,11 +46,14 @@ struct GarminExportButton: View {
             NavigationStack { GarminSettingsView() }
         }
         .confirmationDialog(String(localized: "garmin.export.confirm", defaultValue: "Send to Garmin Connect?"), isPresented: $showsConsent, titleVisibility: .visible) {
-            Button(String(localized: "garmin.export.send", defaultValue: "Send to Garmin")) { Task { await send() } }
+            Button(String(localized: "garmin.export.send", defaultValue: "Send to Garmin")) {
+                guard let consentAccount else { return }
+                Task { await send(account: consentAccount) }
+            }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
             Text(kind == "course"
-                 ? String(localized: "garmin.export.course.consent", defaultValue: "Send this route's name and coordinates to Garmin Connect. Sync a compatible Garmin device to use it.")
+                 ? GarminExportAction.courseConsentMessage
                  : String(localized: "garmin.export.workout.consent", defaultValue: "Send this workout and its planned date to Garmin Connect. Effort cues appear in the step instructions. Sync a compatible Garmin device to use it."))
         }
         .onChange(of: feedback) { _, message in
@@ -63,26 +69,44 @@ struct GarminExportButton: View {
         }
     }
 
-    private func send() async {
-        guard !sending else { return }
+    private func send(account: ActivityAccountContext) async {
+        guard !sending, account == ActivityAccountBoundary.current else { return }
         sending = true
         feedback = nil
         defer { sending = false }
+        feedback = await GarminExportAction.send(kind: kind, sourceID: sourceID, reverse: reverse, account: account, api: api)
+    }
+}
+
+enum GarminExportAction {
+    static var courseConsentMessage: String {
+        String(localized: "garmin.export.course.consent", defaultValue: "Send this route's name and coordinates to Garmin Connect. Sync a compatible Garmin device to use it.")
+    }
+
+    @MainActor
+    static func send(kind: String, sourceID: String, reverse: Bool, account: ActivityAccountContext,
+                     api: any GarminExportAPI = APIClient.shared) async -> String? {
+        guard account == ActivityAccountBoundary.current else { return nil }
         do {
-            let result = try await api.sendToGarmin(kind: kind, sourceID: sourceID, reverse: reverse)
-            feedback = result.result == "already_sent"
+            let result = try await ActivityAccountBoundary.$operation.withValue(account) {
+                try await api.sendToGarmin(kind: kind, sourceID: sourceID, reverse: reverse)
+            }
+            guard account == ActivityAccountBoundary.current else { return nil }
+            return result.result == "already_sent"
                 ? String(localized: "garmin.export.already_sent", defaultValue: "Already sent to Garmin Connect. Sync your compatible device to use it.")
                 : String(localized: "garmin.export.success", defaultValue: "Sent to Garmin Connect. Sync your compatible device to use it.")
-        } catch {
+        } catch is CancellationError { return nil }
+        catch {
+            guard account == ActivityAccountBoundary.current else { return nil }
             ActivityDiagnosticLog.error(.sync, "Garmin operation=export error=\(ActivityDiagnosticLog.errorCategory(error))")
             if case let APIError.http(_, _, code) = error, code == "garmin_export_unsupported" {
-                feedback = String(localized: "garmin.export.unsupported", defaultValue: "This item contains details Garmin export does not support yet. Nothing was sent.")
+                return String(localized: "garmin.export.unsupported", defaultValue: "This item contains details Garmin export does not support yet. Nothing was sent.")
             } else if case let APIError.http(_, _, code) = error, code == "garmin_export_changed" {
-                feedback = String(localized: "garmin.export.changed", defaultValue: "This item changed after its first send. Updating an existing Garmin export is not supported yet.")
+                return String(localized: "garmin.export.changed", defaultValue: "This item changed after its first send. Updating an existing Garmin export is not supported yet.")
             } else if case let APIError.http(_, _, code) = error, code == "garmin_export_unknown" {
-                feedback = String(localized: "garmin.export.unknown", defaultValue: "Garmin's result is unconfirmed. Check Garmin Connect before trying again. A retry checks the existing send to avoid duplicates.")
+                return String(localized: "garmin.export.unknown", defaultValue: "Garmin's result is unconfirmed. Check Garmin Connect before trying again. A retry checks the existing send to avoid duplicates.")
             } else {
-                feedback = String(localized: "garmin.export.failure", defaultValue: "Could not confirm the send. Check Garmin Connect and your connection, then try again. If access was removed, reconnect Garmin in Settings.")
+                return String(localized: "garmin.export.failure", defaultValue: "Could not confirm the send. Check Garmin Connect and your connection, then try again. If access was removed, reconnect Garmin in Settings.")
             }
         }
     }

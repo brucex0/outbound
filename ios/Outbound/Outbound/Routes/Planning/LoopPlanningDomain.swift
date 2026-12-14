@@ -54,6 +54,19 @@ nonisolated struct LoopPlanningCandidate: Identifiable, Codable {
     var provenance: RoutePlanningProvenance? = nil
     var shape: String? = nil
     var saved: Bool? = nil // Personal-match ranking; local persistence is not explicit membership.
+    // Comparison points and elevation follow the preview direction.
+    var canonicalDirection: RouteDirection? = nil
+
+    func preparedRoute(named name: String, activity: ActivityType) -> PreparedRoute {
+        let direction = canonicalDirection ?? .forward
+        let directedPoints = points.map { RouteCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
+        return PreparedRoute(id: id, name: name, points: direction == .reverse ? Array(directedPoints.reversed()) : directedPoints,
+                             source: PreparedRoute.Source(rawValue: source.rawValue) ?? .imported,
+                             activityType: activity, routeShape: shape ?? "loop", direction: direction, attribution: attribution,
+                             preservesWorkoutContext: true, quality: quality, provenance: provenance,
+                             elevationGainM: direction == .reverse ? elevationLossM : elevationGainM,
+                             elevationLossM: direction == .reverse ? elevationGainM : elevationLossM)
+    }
 }
 @MainActor protocol LoopPlanningRepository {
     func generate(_ request: LoopPlanningRequest) async throws -> [LoopPlanningCandidate]

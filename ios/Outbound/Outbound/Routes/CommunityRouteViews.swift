@@ -197,25 +197,11 @@ struct CommunityRouteLibraryView: View {
                     } label: {
                         Label(String(localized: "route.entry.generate", defaultValue: "Generate a route"), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                     }.buttonStyle(RouteLibraryActionButtonStyle()) }
-                    Button { importsFile = true } label: {
-                        Label(
-                            String(localized: "route.library.action.import", defaultValue: "Import GPX or GeoJSON"),
-                            systemImage: "square.and.arrow.down"
-                        )
-                    }
-                    .buttonStyle(RouteLibraryActionButtonStyle())
+                    if !selectionContext.selectsForGarminExport { importRouteButton }
                 }
             }
-            if myRoutesOnly {
-                Section {
-                    Button { importsFile = true } label: {
-                        Label(
-                            String(localized: "route.library.action.import", defaultValue: "Import GPX or GeoJSON"),
-                            systemImage: "square.and.arrow.down"
-                        )
-                    }
-                    .buttonStyle(RouteLibraryActionButtonStyle())
-                }
+            if myRoutesOnly && !selectionContext.selectsForGarminExport {
+                Section { importRouteButton }
             }
             if myRoutesOnly && !importedRoutes.isEmpty {
                 Section(String(localized: "route.planner.local_routes", defaultValue: "Routes on this device")) {
@@ -246,9 +232,7 @@ struct CommunityRouteLibraryView: View {
                             : String(localized: "route.library.empty.community.title", defaultValue: "No routes found"),
                         systemImage: "map",
                         description: Text(
-                            myRoutesOnly
-                                ? String(localized: "route.library.empty.saved.description", defaultValue: "Publish a route from one of your activities or save a community route.")
-                                : String(localized: "route.discovery.empty", defaultValue: "Search for a location, enable location access, import a route, or generate one.")
+                            emptyRoutesMessage
                         )
                     )
                 } else {
@@ -387,19 +371,40 @@ struct CommunityRouteLibraryView: View {
         }
     }
 
+    private var importRouteButton: some View {
+        Button { importsFile = true } label: {
+            Label(String(localized: "route.library.action.import", defaultValue: "Import GPX or GeoJSON"),
+                  systemImage: "square.and.arrow.down")
+        }
+        .buttonStyle(RouteLibraryActionButtonStyle())
+    }
+
+    private var emptyRoutesMessage: String {
+        if myRoutesOnly {
+            return String(localized: "route.library.empty.saved.description", defaultValue: "Publish a route from one of your activities or save a community route.")
+        }
+        if selectionContext.selectsForGarminExport {
+            return String(localized: "connections.flow.garmin_no_nearby_routes", defaultValue: "Search for another location or open Saved.")
+        }
+        return String(localized: "route.discovery.empty", defaultValue: "Search for a location, enable location access, import a route, or generate one.")
+    }
+
     private func closeSelection() {
         selectionDraft.cancel()
-        onClose?()
-        dismiss()
+        if let onClose { onClose() }
+        else { dismiss() }
     }
 
     private func applySelection() {
-        guard selectionDraft.canConfirm else { return }
-        guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(selectedRoute) else {
+        guard let onSelect, selectionDraft.canConfirm else { return }
+        let route = selectedRoute
+        guard !selectionContext.selectsForGarminExport || route?.source == .community else { return }
+        guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(route) else {
             store.errorMessage = String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again."); return
         }
-        onSelect?(selectedRoute)
-        closeSelection()
+        selectionDraft.cancel()
+        // The presenter that accepts the selection owns dismissing its picker.
+        onSelect(route)
     }
 
     private func refreshVisibleRoutes() async {
@@ -616,6 +621,7 @@ private struct CommunityRouteRow: View {
 }
 
 struct CommunityRouteDetailView: View {
+    @Environment(\.routeSelectionContext) private var selectionContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var store: CommunityRouteStore
@@ -714,15 +720,20 @@ struct CommunityRouteDetailView: View {
                     if let onUse { onUse(directed) }
                     else if !store.launch(directed) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
                 } label: {
+                    let title = onUse == nil
+                        ? String(localized: "route.library.action.start", defaultValue: "Start Route Guidance")
+                        : (selectionContext.garminActionTitle(isCourse: true) ?? String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"))
                     Label(
-                        onUse == nil ? String(localized: "route.library.action.start", defaultValue: "Start Route Guidance") : String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"),
+                        title,
                         systemImage: routeActivitySystemImage(ActivityType(rawValue: route.activityType))
                     )
                         .outboundTapTarget()
                 }
                 .buttonStyle(OutboundButtonStyle(.primary))
                 .disabled(preparedRoute == nil)
-                GarminExportButton(kind: "course", sourceID: route.id, reverse: direction == .reverse) { garminFeedbackMessage = $0 }
+                if !selectionContext.selectsForGarminExport {
+                    GarminExportButton(kind: "course", sourceID: route.id, reverse: direction == .reverse) { garminFeedbackMessage = $0 }
+                }
                 routeMembershipButton
             }.padding()
         }
@@ -926,13 +937,16 @@ private struct PreparedRoutePreview: View {
             }
             Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: $reversed)
             if let attribution = route.attribution { Text(attribution).font(.caption).foregroundStyle(.secondary) }
-            Button {
+            RouteSelectionAction(isCourse: route.source == .community, action: {
                 let directed = route.withDirection(reversed ? .reverse : .forward)
                 if let onUse { onUse(directed) }
                 else if !store.launch(directed) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
-            } label: {
+            }) {
                 Label(
-                    onUse == nil ? String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance") : String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"),
+                    onUse == nil
+                        ? String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance")
+                        : (selectionContext.garminActionTitle(isCourse: route.source == .community)
+                            ?? String(localized: "route.library.action.use_selection", defaultValue: "Use This Route")),
                     systemImage: routeActivitySystemImage(route.activityType)
                 )
                     .outboundTapTarget()

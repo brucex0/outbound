@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ConnectionsButton: View {
     @ObservedObject private var connections = ConnectionsStore.shared
@@ -67,12 +68,22 @@ struct ConnectionDestinationView: View {
     @ObservedObject private var garmin = GarminConnectionStore.shared
     @EnvironmentObject private var authStore: AuthStore
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
+    @EnvironmentObject private var routeStore: CommunityRouteStore
+    @EnvironmentObject private var preferences: MeasurementPreferences
     @Environment(\.analyticsManager) private var analytics
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var routePresenter = StableSheetPresenter()
+    @State private var routeDraft: CommunityRouteSelectionDraft?
+    @State private var routeToConfirm: GarminCourseExport?
+    @State private var routeSending: GarminCourseExport?
+    @State private var garminFeedback: String?
 
     private var status: GarminConnectionStatus? { garmin.status(accountID: authStore.user?.id) }
     private var canConnect: Bool {
         status?.available == true && status?.connected != true && status?.needsDisconnectRetry != true && !garmin.isBusy && !garmin.awaitingAuthorization
+    }
+    private var canExport: Bool {
+        status?.connected == true && status?.exportEnabled == true && status?.needsDisconnectRetry != true
     }
 
     var body: some View {
@@ -111,22 +122,30 @@ struct ConnectionDestinationView: View {
                 }
                 .accessibilityIdentifier("connections.garmin")
                 .listRowSeparator(.hidden)
-                if let status, status.connected {
-                    GarminRunImportDisclosure(status: status) {
-                        track("garmin_import_help_opened")
-                    }
-                    .id(authStore.user?.id)
-                    if status.exportEnabled == true && !status.needsDisconnectRetry {
+                if let status, status.connected, !status.needsDisconnectRetry {
+                    GarminRunSyncStatus(status: status)
+                        .listRowSeparator(.hidden)
+                    if canExport {
                         DisclosureGroup(connectionsText("send")) {
                             NavigationLink(connectionsText("workouts")) {
                                 ActiveTrainingPlanDetailsProjectionView(store: trainingPlanStore, accentColor: .accentColor, showsDismissButton: false)
                                     .onAppear { track("plan_opened") }
                                     .modifier(ConnectionSheetDone(onDone: onDone))
                             }
-                            NavigationLink(connectionsText("routes")) {
-                                CommunityRouteLibraryView(mode: .mine).onAppear { track("routes_opened") }
-                                    .modifier(ConnectionSheetDone(onDone: onDone))
+                            Button(action: openGarminRouteFinder) {
+                                HStack {
+                                    Text(connectionsText("routes"))
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .outboundTextStyle(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .outboundTapTarget()
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("connections.garmin.routes")
+                            .disabled(routeSending != nil)
                         }
                         .listRowSeparator(.hidden)
                     }
@@ -158,6 +177,45 @@ struct ConnectionDestinationView: View {
             }
         }
         .modifier(ConnectionListSurface())
+        .background { StableSheetPresentationHost(presenter: routePresenter).frame(width: 0, height: 0) }
+        .overlay(alignment: .top) {
+            if routeSending != nil {
+                ProgressView(String(localized: "connections.flow.garmin_route_sending", defaultValue: "Sending route to Garmin…"))
+                    .outboundTextStyle(.supporting)
+                    .accessibilityIdentifier("connections.garmin.route_sending")
+                    .padding(OutboundSpacing.standard)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, OutboundSpacing.compact)
+                    .padding(.horizontal, OutboundSpacing.screen)
+                    .allowsHitTesting(false)
+            } else if let garminFeedback {
+                RouteToast(message: garminFeedback, systemImage: "arrow.up.right.circle")
+                    .padding(.horizontal, OutboundSpacing.screen)
+                    .allowsHitTesting(false)
+            }
+        }
+        .background {
+            Color.clear
+                .alert(routeToConfirm?.confirmationTitle ?? "", isPresented: Binding(
+                    get: { routeToConfirm != nil }, set: { if !$0 { routeToConfirm = nil } }
+                ), presenting: routeToConfirm) { export in
+                    Button(connectionsText("send")) { sendGarminRoute(export) }
+                    Button(String(localized: "Cancel"), role: .cancel) {}
+                } message: { _ in
+                    Text(GarminExportAction.courseConsentMessage)
+                }
+                .tint(OutboundPalette.primaryText)
+        }
+        .task(id: garminFeedback) {
+            guard garminFeedback != nil else { return }
+            do { try await Task.sleep(for: .seconds(10)); garminFeedback = nil }
+            catch is CancellationError { }
+            catch { ActivityDiagnosticLog.error(.lifecycle, "connections_garmin_toast error=\(ActivityDiagnosticLog.errorCategory(error))") }
+        }
+        .onChange(of: ActivityAccountBoundary.current) { _, _ in clearGarminRouteSelection() }
+        .onChange(of: canExport) { _, enabled in
+            if !enabled { clearGarminRouteSelection() }
+        }
         .listRowSeparator(.hidden)
         .navigationTitle(connectionsText("title"))
         .navigationBarTitleDisplayMode(.inline)
@@ -173,6 +231,51 @@ struct ConnectionDestinationView: View {
             connections.refreshWatch()
             await garmin.activate(accountID: authStore.user?.id)
             _ = await garmin.ensureFresh()
+        }
+    }
+
+    private func openGarminRouteFinder() {
+        guard canExport, routeDraft == nil, routeSending == nil else { return }
+        let account = ActivityAccountBoundary.current
+        let draft = CommunityRouteSelectionDraft(initialSelection: nil, presenter: routePresenter, usesLaunchPreferences: false)
+        routeDraft = draft
+        track("routes_opened")
+        draft.openRouteSelection(activity: .running, distanceM: nil, preferences: preferences, store: routeStore,
+                                 authStore: authStore, analytics: analytics, selectsForGarminExport: true,
+                                 onCancel: { [weak draft] in
+            guard let draft, routeDraft === draft else { return }
+            draft.cancel()
+            routeDraft = nil
+        }, onSelect: { [weak draft] route in
+            guard let draft, routeDraft === draft, draft.belongsToCurrentPresentation else { return }
+            draft.cancel()
+            routeDraft = nil
+            guard let route, route.source == .community else { return }
+            garminFeedback = nil
+            routeToConfirm = GarminCourseExport(route: route, account: account)
+            track("route_selected")
+        })
+    }
+
+    private func clearGarminRouteSelection() {
+        routeDraft?.cancel()
+        routeDraft = nil
+        routeToConfirm = nil
+        routeSending = nil
+        garminFeedback = nil
+    }
+
+    private func sendGarminRoute(_ export: GarminCourseExport) {
+        guard canExport, routeSending == nil, export.account == ActivityAccountBoundary.current else { return }
+        routeToConfirm = nil
+        routeSending = export
+        Task {
+            let message = await GarminExportAction.send(kind: "course", sourceID: export.sourceID,
+                                                        reverse: export.reverse, account: export.account)
+            guard routeSending?.id == export.id else { return }
+            routeSending = nil
+            garminFeedback = message
+            if let message { UIAccessibility.post(notification: .announcement, argument: message) }
         }
     }
 
@@ -193,60 +296,48 @@ struct ConnectionDestinationView: View {
     }
 }
 
-private struct GarminRunImportDisclosure: View {
+private struct GarminCourseExport: Identifiable {
+    let id = UUID()
+    let sourceID: String
+    let name: String
+    let reverse: Bool
+    let account: ActivityAccountContext
+
+    init(route: PreparedRoute, account: ActivityAccountContext) {
+        sourceID = route.id
+        name = route.name
+        reverse = route.direction == .reverse
+        self.account = account
+    }
+
+    var confirmationTitle: String {
+        String(localized: "connections.flow.garmin_route_confirm", defaultValue: "Send \(name) to Garmin Connect?")
+    }
+}
+
+private struct GarminRunSyncStatus: View {
+    @Environment(\.locale) private var locale
     let status: GarminConnectionStatus
-    let onExpand: () -> Void
-    @State private var isExpanded = false
 
     var body: some View {
-        let lastImport = status.lastImportDate
-        DisclosureGroup(isExpanded: $isExpanded) {
-            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                Text(importHelp)
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            Text(status.activityImportEnabled
+                 ? String(localized: "connections.flow.automatic", defaultValue: "Runs from Garmin sync automatically.")
+                 : String(localized: "connections.flow.garmin_import_paused", defaultValue: "Garmin run sync is paused."))
+                .outboundTextStyle(.body)
+                .accessibilityIdentifier("connections.garmin_runs")
+            if let lastImport = status.lastImportDate {
+                let time = lastImport.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().locale(locale))
+                Text(String(localized: "connections.flow.garmin_last_synced", defaultValue: "Last synced: \(time)"))
                     .outboundTextStyle(.supporting)
-                    .accessibilityIdentifier("connections.garmin_runs.help")
-                if let lastImport {
-                    LabeledContent(String(localized: "garmin.last_import", defaultValue: "Last import")) {
-                        Text(lastImport, format: .dateTime.month(.abbreviated).day().hour().minute())
-                            .foregroundStyle(OutboundPalette.primaryText)
-                    }
-                    .outboundTextStyle(.caption)
-                }
-            }
-            .foregroundStyle(OutboundPalette.primaryText)
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(connectionsText("garmin_runs")).outboundTextStyle(.body)
-                Text(importSubtitle(lastImport: lastImport))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("connections.garmin_last_synced")
+            } else if status.activityImportEnabled {
+                Text(String(localized: "connections.flow.waiting", defaultValue: "Waiting for your first Garmin run."))
                     .outboundTextStyle(.supporting)
                     .foregroundStyle(.secondary)
             }
         }
-        .accessibilityIdentifier("connections.garmin_runs")
-        .listRowSeparator(.hidden)
-        .onChange(of: isExpanded) { _, expanded in
-            if expanded { onExpand() }
-        }
-    }
-
-    private func importSubtitle(lastImport: Date?) -> String {
-        if status.needsDisconnectRetry {
-            return String(localized: "garmin.disconnect.pending.title", defaultValue: "Imports stopped · disconnect pending")
-        }
-        if !status.activityImportEnabled {
-            return String(localized: "garmin.paused.title", defaultValue: "Connected · import paused")
-        }
-        return connectionsText(lastImport == nil ? "waiting" : "automatic")
-    }
-
-    private var importHelp: String {
-        if status.needsDisconnectRetry {
-            return String(localized: "connections.flow.garmin_import_disconnect_help", defaultValue: "Open Garmin Connect settings above to finish disconnecting.")
-        }
-        if !status.activityImportEnabled {
-            return String(localized: "garmin.paused.body", defaultValue: "Your account is linked, but activity import is not currently enabled. Please try again later.")
-        }
-        return String(localized: "connections.flow.garmin_import_help", defaultValue: "Sync your device with Garmin Connect. New runs can take a few minutes to appear in My Activities. Connecting Garmin doesn’t import your past runs.")
     }
 }
 
@@ -368,12 +459,9 @@ private func connectionsText(_ key: String) -> String {
     case "manage": String(localized: "connections.flow.manage", defaultValue: "Manage")
     case "installed": String(localized: "connections.flow.installed", defaultValue: "App installed")
     case "linked": String(localized: "connections.flow.linked", defaultValue: "Linked")
-    case "garmin_runs": String(localized: "connections.flow.garmin_runs", defaultValue: "Runs from Garmin")
-    case "waiting": String(localized: "connections.flow.waiting", defaultValue: "Automatic · Waiting for your first run")
-    case "automatic": String(localized: "connections.flow.automatic", defaultValue: "New runs import automatically")
     case "send": String(localized: "connections.flow.send", defaultValue: "Send to Garmin")
     case "workouts": String(localized: "connections.flow.workouts", defaultValue: "Planned workouts")
-    case "routes": String(localized: "connections.flow.routes", defaultValue: "Saved routes")
+    case "routes": String(localized: "connections.flow.routes", defaultValue: "Routes")
     case "file": String(localized: "connections.flow.file", defaultValue: "Import a file")
     case "activity_files": String(localized: "connections.flow.activity_files", defaultValue: "Activities · Strava ZIP, GPX or TCX")
     case "route_files": String(localized: "connections.flow.route_files", defaultValue: "Routes · GPX or GeoJSON")

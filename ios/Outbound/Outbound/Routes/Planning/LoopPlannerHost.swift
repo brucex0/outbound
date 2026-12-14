@@ -18,10 +18,8 @@ struct LoopPlannerHost: View {
         LoopPlannerScreen(activityFlow: activityFlow, presentation: presentation, session: session, onUse: { candidate, number in
             guard session.canUse(candidate) else { return false }
             let name = session.candidateTitle(candidate, number: number)
-            var route = session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil } ?? PreparedRoute(id: candidate.id, name: name,
-                points: candidate.points.map { RouteCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) },
-                source: PreparedRoute.Source(rawValue: candidate.source.rawValue) ?? .imported,
-                activityType: session.activity, routeShape: candidate.shape ?? "loop", attribution: candidate.attribution, preservesWorkoutContext: true, quality: candidate.quality, provenance: candidate.provenance, elevationGainM: candidate.elevationGainM, elevationLossM: candidate.elevationLossM)
+            var route = session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil }
+                ?? candidate.preparedRoute(named: name, activity: session.activity)
             route.plannerTargetDistanceM = session.distanceM
             guard route.isUsableForGuidance else { return false }
             if selectionContext.updatesToday {
@@ -372,18 +370,34 @@ private struct LoopPlannerScreen: View {
             .padding(OutboundSpacing.compact)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
     }
+    @ViewBuilder private var mapFirstHeaderEntry: some View {
+        if selectionContext.selectsForGarminExport {
+            Button {
+                startSearchFocused = false
+                presentation.openSavedRoutes()
+            } label: {
+                Text(String(localized: "route.discovery.saved", defaultValue: "Saved"))
+                    .outboundTapTarget()
+            }
+            .buttonStyle(OutboundButtonStyle(.secondary))
+            .accessibilityIdentifier("loop.saved_routes")
+        } else {
+            mapFirstTitleLabel
+        }
+    }
+
     private var mapFirstTopControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: OutboundSpacing.compact) {
                 mapFirstCloseButton.fixedSize()
-                mapFirstTitleLabel.fixedSize()
+                mapFirstHeaderEntry.fixedSize()
                 Spacer(minLength: 0)
                 distanceButton.fixedSize(); optionsButton
             }
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                 HStack(spacing: OutboundSpacing.compact) {
                     mapFirstCloseButton.fixedSize()
-                    mapFirstTitleLabel.frame(maxWidth: .infinity, alignment: .leading)
+                    mapFirstHeaderEntry.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack(spacing: OutboundSpacing.compact) { Spacer(minLength: 0); distanceButton; optionsButton }
             }
@@ -505,7 +519,12 @@ private struct LoopPlannerScreen: View {
     @ViewBuilder private var comparisonPages: some View {
         if session.candidates.isEmpty {
             ScrollView {
-                if !session.busy && !session.locating { comparisonStatus }
+                if !session.busy && !session.locating {
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        comparisonStatus
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }.scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
                 .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
                 .frame(height: comparisonSummaryHeight)
@@ -1312,15 +1331,18 @@ private struct LoopPlannerScreen: View {
         }
     }
     private func useButton(_ candidate: LoopPlanningCandidate, mayUse: (() -> Bool)? = nil) -> some View {
-        Button(String(localized: "route.planner.use_short", defaultValue: "Use")) {
+        let garminTitle = selectionContext.garminActionTitle(isCourse: candidate.source == .community)
+        return RouteSelectionAction(isCourse: candidate.source == .community, action: {
             guard mayUse?() ?? true else { return }
             use(candidate)
+        }) {
+            Text(garminTitle ?? String(localized: "route.planner.use_short", defaultValue: "Use"))
         }
         .buttonStyle(OutboundButtonStyle(.primary))
         .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
         .frame(minHeight: 44)
         .disabled(!session.canUse(candidate) || !(mayUse?() ?? true))
-        .accessibilityLabel(String(localized: "route.detail.action.use_route", defaultValue: "Use route"))
+        .accessibilityLabel(garminTitle ?? String(localized: "route.detail.action.use_route", defaultValue: "Use route"))
     }
     private func candidateTitle(_ candidate: LoopPlanningCandidate, number: Int) -> String {
         session.candidateTitle(candidate, number: number)

@@ -15,7 +15,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
     @Published var routeMode = RouteSelectionMode.nearby
 
     /// One substantive route destination; the generator is constructed only on demand.
-    func openRouteSelection(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, onCancel: @escaping () -> Void, onSelect: @escaping (PreparedRoute?) -> Void) {
+    func openRouteSelection(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, selectsForGarminExport: Bool = false, onCancel: @escaping () -> Void, onSelect: @escaping (PreparedRoute?) -> Void) {
         guard belongsToCurrentPresentation else { return }
         routeMode = usesLaunchPreferences ? ActivityLaunchPreferenceStore.routeSelectionMode : .nearby
         if routeMode == .generate { preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store) }
@@ -32,7 +32,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
                 }, onCancel: { dismiss(completion: onCancel) })
                 .environmentObject(store).environmentObject(authStore).environmentObject(preferences)
                 .environment(\.analyticsManager, analytics)
-                .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: usesLaunchPreferences, defaultStart: defaultStart))
+                .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: usesLaunchPreferences, defaultStart: defaultStart, selectsForGarminExport: selectsForGarminExport))
         }
         guard presented else { onCancel(); return }
         let openingMode = routeMode.rawValue

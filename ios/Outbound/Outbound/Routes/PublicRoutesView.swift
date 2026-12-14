@@ -2,6 +2,7 @@ import CoreLocation
 import SwiftUI
 
 struct PublicRoutesView: View {
+    @Environment(\.routeSelectionContext) private var selectionContext
     @ObservedObject var session: PublicRoutesSession
     let location: CLLocation?
     let activity: ActivityType
@@ -73,10 +74,17 @@ struct PublicRoutesView: View {
                     Text(preferences.unitSystem.distanceString(meters: item.distanceM, fractionDigits: 1))
                         .outboundTextStyle(.supporting)
                     if let source = route.attribution { Text(source).outboundTextStyle(.caption).foregroundStyle(.secondary) }
-                    Text(String(localized: "route.public.preview_help", defaultValue: "Follow the trail from its mapped start. Your workout goal stays the same."))
-                        .outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                    Button { guard session.enabled else { return }; track("selected"); onUse(route) } label: {
-                        Text(String(localized: "route.public.use", defaultValue: "Use this route")).outboundTapTarget()
+                    if !selectionContext.selectsForGarminExport {
+                        Text(String(localized: "route.public.preview_help", defaultValue: "Follow the trail from its mapped start. Your workout goal stays the same."))
+                            .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                    }
+                    RouteSelectionAction(isCourse: false, action: {
+                        guard session.enabled else { return }
+                        track("selected")
+                        onUse(route)
+                    }) {
+                        Text(selectionContext.garminActionTitle(isCourse: false)
+                             ?? String(localized: "route.public.use", defaultValue: "Use this route")).outboundTapTarget()
                     }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.enabled)
                 }.padding(OutboundSpacing.screen)
             }

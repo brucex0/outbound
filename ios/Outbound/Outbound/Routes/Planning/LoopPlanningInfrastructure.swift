@@ -106,7 +106,8 @@ struct LoopPlanningSavedRoute {
                 requestedStart: request.start, snappedStart: .init(points[0]), attribution: route.attribution ?? "",
                 source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported,
                 elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM,
-                quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: saved)
+                quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: saved,
+                canonicalDirection: route.source == .community ? route.direction : nil)
         }.sorted {
             func score(_ candidate: LoopPlanningCandidate) -> Double {
                 abs(candidate.distanceM - request.targetDistanceM) + 0.5 * Self.distance(candidate.points[0], .init(latitude: request.start.latitude, longitude: request.start.longitude))
@@ -170,7 +171,8 @@ struct LoopPlanningSavedRoute {
         return .init(id: route.id, name: route.name, points: points, distanceM: length,
             elevationGainM: route.directedElevationGainM ?? (route.direction == .forward ? gain : nil) ?? measuredGain, deviationFraction: length / request.targetDistanceM - 1,
             requestedStart: request.start, snappedStart: .init(first), attribution: route.attribution ?? attribution ?? "",
-            source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM, quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: saved)
+            source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM, quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: saved,
+                canonicalDirection: route.source == .community ? route.direction : nil)
     }
     nonisolated private static func distance(_ a: LoopPlanningCoordinate, _ b: LoopPlanningCoordinate) -> Double {
         CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))

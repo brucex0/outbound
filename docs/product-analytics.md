@@ -716,7 +716,7 @@ Android Today sport selector discovery uses `feature_exposed(feature=today_sport
 
 ### iOS Connections setup and transfers
 
-Connections reuses `feature_exposed` with `feature=connections_toolbar` and bounded `result=root_opened|garmin_opened|garmin_import_help_opened|plan_opened|routes_opened|activity_file_opened|route_file_opened|health_opened`. Expanding **Runs from Garmin** emits `garmin_import_help_opened` in place of the former `history_opened` navigation event. Existing Garmin consent/export and import-completion events remain authoritative for outcomes. No account/device IDs, import dates, file names, activities, route geometry or credentials are included.
+Connections reuses `feature_exposed` with `feature=connections_toolbar` and bounded `result=root_opened|garmin_opened|plan_opened|routes_opened|route_selected|route_not_exportable|activity_file_opened|route_file_opened|health_opened`. `routes_opened` marks the Garmin route-finder entry, and `route_selected` marks the route accepted for confirmation, and `route_not_exportable` marks an eligibility explanation shown in the finder. The static Garmin sync status emits no interaction event. Existing Garmin consent/export and import-completion events remain authoritative for outcomes. No account/device IDs, import dates, file names, activities, route geometry or credentials are included.
 
 ### Apple Health access settings (iOS)
 

@@ -12,7 +12,9 @@ final class GarminExportUITests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         capture("garmin-export-controls")
         send.tap()
-        XCTAssertTrue(app.staticTexts["Send this workout and its planned date to Garmin Connect. Effort cues appear in the step instructions. Sync a compatible Garmin device to use it."].waitForExistence(timeout: 5))
+        let disclosure = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Send this workout and its planned date to Garmin Connect.")).firstMatch
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertTrue(disclosure.label.contains("Effort cues appear in the step instructions. Sync a compatible Garmin device to use it."))
         capture("garmin-export-confirmation")
         app.sheets.buttons["Send to Garmin"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Sent to Garmin Connect. Sync your compatible device to use it."].waitForExistence(timeout: 5))
