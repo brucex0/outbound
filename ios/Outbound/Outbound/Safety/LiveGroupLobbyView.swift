@@ -14,7 +14,6 @@ struct LiveGroupLobbyView: View {
     @State private var eventDetail: ActivityEventDetailDTO?
     @State private var showsJoin = false
     @State private var showsScanner = false
-    @State private var inviteToReview: String?
     @State private var showsQRCode = false
     @State private var toast: String?
 
@@ -50,21 +49,6 @@ struct LiveGroupLobbyView: View {
                     HStack { managementActions }
                     VStack(alignment: .leading) { managementActions }
                 }
-            } else if let inviteToReview {
-                LiveGroupJoinConsentView(store: store, invite: inviteToReview, isSubmitting: $isSubmittingInvite) { event in
-                    if event.kind != "adhoc" {
-                        appNavigationStore.openSharedDestination(.plannedActivity(event.activityEvent, entrySource: "activity_invitation"))
-                    }
-                    self.inviteToReview = nil
-                    if joinOnly { inviteText = "" }
-                    showsJoin = false
-                }
-                Button(String(localized: "common.cancel", defaultValue: "Cancel")) {
-                    self.inviteToReview = nil
-                }
-                .buttonStyle(OutboundButtonStyle(.secondary))
-            .frame(minHeight: 44)
-                .disabled(store.isJoining || isSubmittingInvite)
             } else {
                 if !joinOnly {
                     Text(eventID == nil
@@ -112,7 +96,7 @@ struct LiveGroupLobbyView: View {
                 }
             }
 #if DEBUG && targetEnvironment(simulator)
-            if !joinOnly && !store.isSharing && inviteToReview == nil {
+            if !joinOnly && !store.isSharing {
                 Button(eventID == nil
                     ? String(localized: "record.group.debug.start", defaultValue: "Start test group")
                     : String(localized: "record.group.event.debug.start", defaultValue: "Simulate attendees")) {
@@ -129,7 +113,7 @@ struct LiveGroupLobbyView: View {
         .sheet(isPresented: $showsScanner) {
             SocialConnectionQRScannerView(onGroupInvite: { payload in
                 showsScanner = false
-                inviteToReview = payload
+                store.pendingInvitation = LiveGroupInvitation(invite: payload, automaticallyReview: true)
             })
         }
         .sheet(isPresented: $showsQRCode) {
@@ -203,7 +187,7 @@ struct LiveGroupLobbyView: View {
     private func reviewInvite() {
         let trimmed = inviteText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        inviteToReview = trimmed
+        store.pendingInvitation = LiveGroupInvitation(invite: trimmed, automaticallyReview: true)
     }
 
     private func requestLocationSharing(_ requestedID: String) {
@@ -248,6 +232,7 @@ struct LiveGroupJoinConsentView: View {
     @ObservedObject var store: LiveGroupStore
     let invite: String
     var initialContext: ActivityEventInvitationContext? = nil
+    var showsSummary = true
     @Binding var isSubmitting: Bool
     let onJoined: (ActivityEventDetailDTO) -> Void
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
@@ -263,56 +248,10 @@ struct LiveGroupJoinConsentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-            if let review = context?.review {
-                HStack(spacing: OutboundSpacing.compact) {
-                    SocialProfileAvatar(person: review.inviter, entrySource: "run_invitation_review")
-                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        Text(review.inviter.displayName).outboundTextStyle(.body)
-                        Text(String(localized: "run_together.review.invited_by", defaultValue: "Invited you"))
-                            .outboundTextStyle(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Text(review.title).outboundTextStyle(.sectionHeading)
-                    .accessibilityIdentifier("run.invitation.title")
-                if let group = review.groupName { Text(group).outboundTextStyle(.supporting) }
-                if let organizer = review.organizer, organizer.id != review.inviter.id {
-                    Text(String.localizedStringWithFormat(String(localized: "run_together.review.organizer", defaultValue: "Organized by %@"), organizer.displayName))
-                        .outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                }
-                let sport = SportType(activityType: review.activityType.flatMap(ActivityType.init(rawValue:)))
-                Label(sport.displayName, systemImage: sport.systemImage).outboundTextStyle(.supporting)
-                if context?.kind == "adhoc" {
-                    Label(String(localized: "run_together.review.open_now", defaultValue: "Happening now"), systemImage: "dot.radiowaves.left.and.right")
-                        .outboundTextStyle(.supporting)
-                } else {
-                    Text(review.startsAt.formatted(date: .abbreviated, time: .shortened))
-                        .outboundTextStyle(.supporting)
-                }
-                Text(String.localizedStringWithFormat(
-                    review.participantCount == 1
-                        ? String(localized: "run_together.review.one_participant", defaultValue: "%lld participant")
-                        : String(localized: "run_together.review.participant_count", defaultValue: "%lld participants"),
-                    Int64(review.participantCount)))
-                    .outboundTextStyle(.supporting)
-                    .accessibilityIdentifier("run.invitation.participants")
-                ForEach(Array(review.options.enumerated()), id: \.offset) { _, option in
-                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        Text(option.label).outboundTextStyle(.supporting)
-                        if let distance = option.distanceMeters {
-                            Text(measurementPreferences.unitSystem.distanceString(meters: distance, fractionDigits: 1))
-                                .outboundTextStyle(.caption).foregroundStyle(.secondary)
-                        }
-                        if let minimum = option.paceMinSeconds, let maximum = option.paceMaxSeconds {
-                            Text("\(minimum.paceString(for: measurementPreferences.unitSystem)) – \(maximum.paceString(for: measurementPreferences.unitSystem))")
-                                .outboundTextStyle(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if let meetup = review.meetupName { Text(meetup).outboundTextStyle(.supporting) }
-                if let note = review.note { Text(note).outboundTextStyle(.supporting) }
-                Text(String.localizedStringWithFormat(String(localized: "run_together.review.expires", defaultValue: "Invitation expires %@"), review.expiresAt.formatted(date: .abbreviated, time: .shortened)))
-                    .outboundTextStyle(.caption).foregroundStyle(.secondary)
-            } else if !isLoading && !failed {
+            if showsSummary, let context, let review = context.review {
+                ActivityEventSummaryView(event: review.previewEvent(kind: context.kind), review: review,
+                                         rosterNames: Array((review.rosterPreview ?? []).prefix(3)))
+            } else if showsSummary && !isLoading && !failed {
                 Text(String(localized: "run_together.invited", defaultValue: "You’re invited to run together"))
                     .outboundTextStyle(.sectionHeading)
             }
@@ -323,6 +262,10 @@ struct LiveGroupJoinConsentView: View {
                 Button(String(localized: "common.retry", defaultValue: "Retry")) { Task { await loadContext() } }
                     .buttonStyle(OutboundButtonStyle(.secondary))
                     .frame(minHeight: 44)
+            }
+            if let review = context?.review {
+                Text(String.localizedStringWithFormat(String(localized: "run_together.review.expires", defaultValue: "Invitation expires %@"), review.expiresAt.formatted(date: .abbreviated, time: .shortened)))
+                    .outboundTextStyle(.caption).foregroundStyle(.secondary)
             }
             Text(String(localized: "run_together.review.location_choice", defaultValue: "You can choose whether to share your location after joining."))
                 .outboundTextStyle(.supporting).foregroundStyle(.secondary)
@@ -446,6 +389,11 @@ struct LiveGroupInvitationInboxView: View {
     @ObservedObject var store: LiveGroupStore
     let onJoined: (ActivityEventDetailDTO) -> Void
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
+    @EnvironmentObject private var appNavigationStore: AppNavigationStore
+    @EnvironmentObject private var activityFlowStore: ActivityFlowStore
+    @EnvironmentObject private var socialStore: TogetherStore
+    @EnvironmentObject private var socialRecognitionStore: SocialRecognitionStore
+    @EnvironmentObject private var groupStore: GroupStore
     @Environment(\.analyticsManager) private var analyticsManager
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
@@ -543,6 +491,12 @@ struct LiveGroupInvitationInboxView: View {
         }) { dismiss in
             LiveGroupInvitationReviewView(store: store, invitation: invitation, dismiss: dismiss, onJoined: onJoined)
             .environmentObject(measurementPreferences)
+            .environmentObject(appNavigationStore)
+            .environmentObject(activityFlowStore)
+            .environmentObject(socialStore)
+            .environmentObject(socialRecognitionStore)
+            .environmentObject(groupStore)
+            .environmentObject(store)
             .environment(\.analyticsManager, analyticsManager)
         }
         guard presented else {
@@ -557,43 +511,84 @@ struct LiveGroupInvitationInboxView: View {
 
 private struct LiveGroupInvitationReviewView: View {
     @ObservedObject var store: LiveGroupStore
+    @EnvironmentObject private var socialStore: TogetherStore
     let invitation: LiveGroupInvitation
     let dismiss: StableSheetDismissal
     let onJoined: (ActivityEventDetailDTO) -> Void
+    @State private var context: ActivityEventInvitationContext?
+    @State private var failed = false
     @State private var isSubmitting = false
+    @State private var hasJoined = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LiveGroupJoinConsentView(store: store, invite: invitation.invite, initialContext: invitation.context, isSubmitting: $isSubmitting) { event in
-                    store.consumePendingInvitation(id: invitation.id)
-                    let account = ActivityAccountBoundary.current
-                    dismiss {
-                        guard account == ActivityAccountBoundary.current else { return }
-                        onJoined(event)
+            Group {
+                if let context, let review = context.review {
+                    ActivityEventDetailView(run: review.previewEvent(kind: context.kind), entrySource: "activity_invitation",
+                                            invitation: LiveGroupInvitation(invite: invitation.invite, context: context),
+                                            isInvitationSubmitting: $isSubmitting) { event in
+                        hasJoined = true
+                        store.consumePendingInvitation(id: invitation.id)
+                        if event.kind != "adhoc" {
+                            let account = ActivityAccountBoundary.current
+                            Task {
+                                guard account == ActivityAccountBoundary.current else { return }
+                                await socialStore.refresh()
+                                guard account == ActivityAccountBoundary.current else { return }
+                                await socialStore.refreshNotifications()
+                            }
+                        }
                     }
-                }
-                .padding(OutboundSpacing.screen)
+                } else if context != nil {
+                    // Retain the accept-only fallback for servers without review metadata.
+                    ScrollView {
+                        LiveGroupJoinConsentView(store: store, invite: invitation.invite, initialContext: context,
+                                                 isSubmitting: $isSubmitting) { event in
+                            let account = ActivityAccountBoundary.current
+                            dismiss { guard account == ActivityAccountBoundary.current else { return }; onJoined(event) }
+                        }.padding(OutboundSpacing.screen)
+                    }
+                } else if failed {
+                    ContentUnavailableView {
+                        Label(String(localized: "run_together.join_error", defaultValue: "Could not join this run. Check the invite and try again."), systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button(String(localized: "common.retry", defaultValue: "Retry")) { Task { await loadContext() } }
+                    }
+                } else { ProgressView() }
             }
-            .navigationTitle(String(localized: "run_together.join_title", defaultValue: "Join a run"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "common.not_now", defaultValue: "Not now")) {
-                        // Manual setup invitations remain queued; incoming links can be reopened.
-                        dismiss()
-                    }
-                    .disabled(isSubmitting || store.isJoining)
+                    Button(hasJoined ? String(localized: "common.close", defaultValue: "Close") : String(localized: "common.not_now", defaultValue: "Not now")) { dismiss() }
+                        .disabled(isSubmitting || store.isJoining)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "run_together.decline", defaultValue: "Decline"), role: .destructive) {
-                        store.consumePendingInvitation(id: invitation.id)
-                        dismiss()
+                if !hasJoined {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "run_together.decline", defaultValue: "Decline"), role: .destructive) {
+                            store.consumePendingInvitation(id: invitation.id)
+                            dismiss()
+                        }.disabled(isSubmitting || store.isJoining)
                     }
-                    .disabled(isSubmitting || store.isJoining)
                 }
             }
             .interactiveDismissDisabled(isSubmitting || store.isJoining)
+            .task { await loadContext() }
+        }
+    }
+
+    private func loadContext() async {
+        let account = ActivityAccountBoundary.current
+        failed = false
+        do {
+            let loaded: ActivityEventInvitationContext
+            if let initial = invitation.context { loaded = initial }
+            else { loaded = try await store.invitationContext(invite: invitation.invite) }
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
+            context = loaded
+        } catch {
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current, (error as NSError).code != NSURLErrorCancelled else { return }
+            ActivityDiagnosticLog.error(.sync, "Activity invitation details failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+            failed = true
         }
     }
 }

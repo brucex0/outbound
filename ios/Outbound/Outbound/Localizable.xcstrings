@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "run_together.details.title": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Run details"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "跑步详情"}}}},
     "run_together.review.open_retry": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "You joined, but the run couldn’t be opened. Tap Retry to open it."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "你已加入，但暂时无法打开这次跑步。请点按“重试”重新打开。"}}}},
     "run_together.review.open_now": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Happening now"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在进行"}}}},
     "run_together.review.one_participant": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%lld participant"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "%lld 人参加"}}}},

@@ -382,6 +382,9 @@ struct OutboundApp: App {
                         }
                     }
                     .environmentObject(measurementPreferences)
+                    .environmentObject(appNavigationStore)
+                    .environmentObject(activityFlowStore)
+                    .environmentObject(socialRecognitionStore)
                     .id(invitationAccountKey)
                 }
             }

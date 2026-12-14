@@ -1907,6 +1907,24 @@ struct ActivityEventDetailView: View {
     @EnvironmentObject private var groupStore: GroupStore
     let run: ActivityEventDTO
     var entrySource = "social_upcoming"
+    var invitation: LiveGroupInvitation? = nil
+    @Binding var isInvitationSubmitting: Bool
+    var onInvitationJoined: ((ActivityEventDetailDTO) -> Void)? = nil
+
+    init(run: ActivityEventDTO, entrySource: String = "social_upcoming", invitation: LiveGroupInvitation? = nil,
+         isInvitationSubmitting: Binding<Bool> = .constant(false), onInvitationJoined: ((ActivityEventDetailDTO) -> Void)? = nil) {
+        self.run = run
+        self.entrySource = entrySource
+        self.invitation = invitation
+        _isInvitationSubmitting = isInvitationSubmitting
+        self.onInvitationJoined = onInvitationJoined
+    }
+
+    private var isReviewingInvitation: Bool { invitation != nil && detail == nil }
+    private var summaryRosterNames: [String] {
+        if isReviewingInvitation { return Array((invitation?.context?.review?.rosterPreview ?? []).prefix(3)) }
+        return Array((detail?.participants ?? []).prefix(3).map(\.person.displayName))
+    }
     @State private var detail: ActivityEventDetailDTO?
     @State private var detailRevision = 0
     private var displayedEvent: ActivityEventDTO { detail?.activityEvent ?? run }
@@ -1966,6 +1984,24 @@ struct ActivityEventDetailView: View {
 
     var body: some View {
         List {
+            if invitation != nil {
+                Section {
+                    ActivityEventSummaryView(event: displayedEvent, review: invitation?.context?.review, rosterNames: summaryRosterNames)
+                }.listRowSeparator(.hidden)
+            }
+            if isReviewingInvitation, let invitation {
+                Section {
+                    LiveGroupJoinConsentView(store: liveGroupStore, invite: invitation.invite,
+                                             initialContext: invitation.context, showsSummary: false,
+                                             isSubmitting: $isInvitationSubmitting) { accepted in
+                        detailRevision += 1
+                        detail = accepted
+                        onInvitationJoined?(accepted)
+                    }
+                }.listRowSeparator(.hidden)
+            } else {
+
+            if invitation != nil { liveMapSection }
             if isCancelled {
                 Section {
                     Label(String(localized: "social.event.cancelled", table: "ActivityCancellation"), systemImage: "calendar.badge.minus")
@@ -1979,9 +2015,12 @@ struct ActivityEventDetailView: View {
                 }
             }
             Section {
-                LabeledContent("Created by", value: displayedEvent.creator.displayName)
-                LabeledContent("When", value: displayedEvent.startsAt.formatted(date: .abbreviated, time: .shortened))
-                    .accessibilityIdentifier("activity.event.when")
+                if invitation == nil {
+                    LabeledContent("Created by", value: displayedEvent.creator.displayName)
+                    LabeledContent("When", value: displayedEvent.startsAt.formatted(date: .abbreviated, time: .shortened))
+                        .accessibilityIdentifier("activity.event.when")
+                    if let pace = displayedEvent.paceNote { LabeledContent("Pace / note", value: pace) }
+                }
                 if let recurrence = detail?.recurrence {
                     LabeledContent(String(localized: "Repeats", table: "GroupRecurrence"), value: groupRecurrenceSummary(recurrence))
                 }
@@ -1991,9 +2030,8 @@ struct ActivityEventDetailView: View {
                     LabeledContent("Scheduled end", value: eventEndsAt.formatted(date: .abbreviated, time: .shortened))
                     LabeledContent("Results close", value: eventEndsAt.addingTimeInterval(ActivityEventTiming.reconciliationWindow).formatted(date: .abbreviated, time: .shortened))
                 }
-                if let pace = displayedEvent.paceNote { LabeledContent("Pace / note", value: pace) }
             }
-            if let location = displayedEvent.locationName {
+            if let location = displayedEvent.locationName, invitation == nil || displayedEvent.meetupCoordinate != nil {
                 Section {
                     if detail?.participationMode == "hybrid" {
                         Label("Join virtually or meet at:", systemImage: "person.2.wave.2")
@@ -2062,27 +2100,7 @@ struct ActivityEventDetailView: View {
                     }
                 }
             }
-            if canManageActivityLiveMap {
-                Section(String(localized: "record.setup.run_options", defaultValue: "Run options")) {
-                    Toggle(String(localized: "group.activity.share_location", table: "GroupActivity"),
-                           isOn: Binding(get: { isSharingLiveMapForThisActivity }, set: { enabled in
-                        if enabled != isSharingLiveMapForThisActivity { toggleActivityLiveMapSharing() }
-                    }))
-                    .liveLocationSharingNotice(locationNotice, contextID: displayedEvent.id)
-                    .disabled(liveGroupStore.isJoining || hasDifferentActiveLiveMap)
-
-                    if isSharingLiveMapForThisActivity {
-                        Text(liveGroupStore.statusSummary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let message = liveGroupStore.lastErrorMessage {
-                        Text(message)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.orange)
-                    }
-                }
-            }
+            if invitation == nil { liveMapSection }
             if let participants = detail?.participants, !participants.isEmpty {
                 Section {
                     ForEach(showAllParticipants ? participants : Array(participants.prefix(3))) { participant in
@@ -2139,7 +2157,16 @@ struct ActivityEventDetailView: View {
                 }
             }
             Section {
-                if !isCreator && ["scheduled", "active"].contains(displayedEvent.status ?? "scheduled") {
+                if displayedEvent.kind == "adhoc", liveGroupStore.currentEvent?.id == run.id, liveGroupStore.hasOpenRoom {
+                    if liveGroupStore.canManageRoom {
+                        LiveGroupEndRunButton(store: liveGroupStore) { liveGroupStore.end() }
+                    } else {
+                        Button(String(localized: "run_together.leave", defaultValue: "Leave run"), role: .destructive) {
+                            liveGroupStore.leaveRoom()
+                            dismiss()
+                        }
+                    }
+                } else if !isCreator && ["scheduled", "active"].contains(displayedEvent.status ?? "scheduled") {
                     Button {
                         guard let detail else { return }
                         if detail.currentUserGoing {
@@ -2165,7 +2192,9 @@ struct ActivityEventDetailView: View {
                 if canShowInvitationQRCode && !canCancelActivity {
                     invitationQRCodeLink
                 }
-                if !isCancelled, let invitationURL = socialStore.latestInvitationURL {
+                // The legacy cache is not event-keyed. Invitation details never
+                // offer a cached link that may belong to a different run.
+                if invitation == nil, !isCancelled, let invitationURL = socialStore.latestInvitationURL {
                     ShareLink(item: String(localized: "Join me for a run on Plainstride: \(invitationURL.absoluteString)")) {
                         Label("Share invitation", systemImage: "square.and.arrow.up")
                     }
@@ -2181,8 +2210,9 @@ struct ActivityEventDetailView: View {
                     .disabled(isCancelling || detail == nil)
                 }
             }
+            }
         }
-        .navigationTitle(displayedEvent.title)
+        .navigationTitle(invitation == nil ? displayedEvent.title : String(localized: "run_together.details.title", defaultValue: "Run details"))
         .overlay(alignment: .top) {
             if let cancellationToast {
                 Text(cancellationToast)
@@ -2305,6 +2335,10 @@ struct ActivityEventDetailView: View {
             await analyticsManager?.track(.init(.activityEventDetailOpened, properties: [
                 .entrySource: .string(entrySource),
             ]))
+        }
+        .task(id: isReviewingInvitation) {
+            // A forwardable invitation must never fetch private event detail before Join.
+            guard !isReviewingInvitation else { return }
             await refreshDetail()
             if displayedEvent.startsAt <= Date() { await socialStore.loadActivityEventResults(id: run.id) }
             while !Task.isCancelled {
@@ -2376,10 +2410,38 @@ struct ActivityEventDetailView: View {
         }
     }
 
+    @ViewBuilder private var liveMapSection: some View {
+        if canManageActivityLiveMap {
+            Section(String(localized: "record.setup.run_options", defaultValue: "Run options")) {
+                Toggle(String(localized: "group.activity.share_location", table: "GroupActivity"),
+                       isOn: Binding(get: { isSharingLiveMapForThisActivity }, set: { enabled in
+                    if enabled != isSharingLiveMapForThisActivity { toggleActivityLiveMapSharing() }
+                }))
+                .accessibilityIdentifier("activity.event.share_location")
+                .liveLocationSharingNotice(locationNotice, contextID: displayedEvent.id)
+                .disabled(liveGroupStore.isJoining || hasDifferentActiveLiveMap)
+
+                if isSharingLiveMapForThisActivity {
+                    Text(liveGroupStore.statusSummary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let message = liveGroupStore.lastErrorMessage {
+                    Text(message)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+
+
     private func refreshDetail() async {
+        guard !isReviewingInvitation else { return }
+        let account = ActivityAccountBoundary.current
         let revision = detailRevision
         guard let updated = await socialStore.activityEventDetail(id: run.id),
-              revision == detailRevision, !Task.isCancelled else { return }
+              revision == detailRevision, !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
         detail = updated
     }
 
@@ -2392,6 +2454,7 @@ struct ActivityEventDetailView: View {
     }
 
     private var canManageActivityLiveMap: Bool {
+        guard !isReviewingInvitation else { return false }
         let status = displayedEvent.status ?? "scheduled"
         let eligible = canParticipateInActivity
         return eligible
@@ -2427,7 +2490,7 @@ struct ActivityEventDetailView: View {
     }
 
     private var canStartActivity: Bool {
-        guard canParticipateInActivity else { return false }
+        guard !isReviewingInvitation, canParticipateInActivity else { return false }
         let status = displayedEvent.status ?? "scheduled"
         return ["scheduled", "active"].contains(status)
             && (Calendar.current.isDateInToday(displayedEvent.startsAt) || status == "active")

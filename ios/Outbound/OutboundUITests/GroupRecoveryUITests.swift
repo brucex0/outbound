@@ -162,7 +162,7 @@ final class GroupRecoveryUITests: XCTestCase {
     @MainActor
     func testContextualInvitationAcceptsWithoutLocationAndRoomRequiresOptIn() throws {
         continueAfterFailure = false
-        let fixture = try GroupRecoveryFixture(adhocLobby: true)
+        let fixture = try GroupRecoveryFixture(adhocLobby: true, startsAsInvitee: true)
         defer { fixture.stop() }
         let app = launchFixtureApp(extraArguments: [
             "-OutboundAPIBaseURL", try fixture.start(),
@@ -170,27 +170,112 @@ final class GroupRecoveryUITests: XCTestCase {
         ] + routeDismissedTips)
         let join = app.buttons["run.invitation.join"]
         XCTAssertTrue(join.waitForExistence(timeout: 20), app.debugDescription)
+        let title = app.staticTexts["run.invitation.title"]
+        let titleFrame = title.frame
         XCTAssertTrue(app.staticTexts["Maya Rivera"].exists)
-        XCTAssertTrue(app.staticTexts["Waterfront easy 5K"].exists)
-        XCTAssertTrue(app.staticTexts["Saturday runners"].exists)
-        XCTAssertTrue(app.staticTexts["7 participants"].exists)
-        captureGroupRoute(app, "contextual-invitation-review")
-        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-review-token/accept"), 0)
+        XCTAssertFalse(app.staticTexts["Waterfront park entrance"].exists)
+        XCTAssertFalse(app.staticTexts["An easy conversational run along the water."].exists)
+        XCTAssertTrue(app.staticTexts["run.invitation.participants"].label.contains("7 participants"))
+        XCTAssertFalse(app.staticTexts["run.invitation.roster_preview"].exists)
+        XCTAssertEqual(fixture.requestCount("GET /social/activity-events/ui-recovery-event"), 0)
+        XCTAssertTrue(app.navigationBars["Run details"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.7) // Settle only the native toolbar animation before evidence.
+        captureGroupRoute(app, "forwardable-count-only")
         join.tap()
-        let share = app.buttons["group.setup.share_map"]
+        let share = app.switches["activity.event.share_location"]
         XCTAssertTrue(share.waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertEqual(share.value as? String, "Off")
-        XCTAssertTrue(app.staticTexts["Location sharing is off. Close and tap Start to record your run."].exists)
+        XCTAssertEqual(share.value as? String, "0")
+        XCTAssertTrue(app.navigationBars["Run details"].exists)
+        XCTAssertEqual(title.frame.minY, titleFrame.minY, accuracy: 1)
+        XCTAssertEqual(title.frame.minX, titleFrame.minX, accuracy: 1)
+        XCTAssertFalse(join.exists)
         XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-review-token/accept"), 1)
         XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
-        captureGroupRoute(app, "joined-room-location-off")
-        if !share.isHittable { app.scrollViews["group.setup.scroll"].swipeUp() }
-        share.tap()
+        Thread.sleep(forTimeInterval: 0.7) // Evidence captures the completed toolbar transition.
+        captureGroupRoute(app, "same-run-after-join-sharing-off")
+        if !share.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        share.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         captureGroupRoute(app, "manual-location-opt-in-confirmation")
         XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
         app.alerts.buttons["Cancel"].tap()
-        XCTAssertEqual(share.value as? String, "Off")
+        XCTAssertEqual(share.value as? String, "0")
+        let leave = app.buttons["Leave run"]
+        for _ in 0..<8 where !leave.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertTrue(leave.isHittable, app.debugDescription)
+        leave.tap()
+        XCTAssertTrue(app.navigationBars["Run details"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["today.group.card"].exists)
+        let left = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.requestCount("DELETE /social/activity-events/ui-recovery-event/rsvp") == 1
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 5), .completed)
+    }
+
+    @MainActor
+    func testInvitationStartReturnsToExistingActivityFlow() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(adhocLobby: true, startsAsInvitee: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundUITestInvitationURL", "https://plainstride.ai/invite/activity/ui-review-token"
+        ] + routeDismissedTips)
+        let join = app.buttons["run.invitation.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 20))
+        join.tap()
+        let start = app.buttons["Start activity"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        start.tap()
+        if app.alerts["Enable location"].waitForExistence(timeout: 1) {
+            app.alerts["Enable location"].buttons["Enable location"].tap()
+            dismissFixturePermissionAlerts(app)
+        }
+        XCTAssertTrue(app.navigationBars["Run details"].waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["HoldToPause"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
+        captureGroupRoute(app, "invitation-start-existing-recording-flow")
+    }
+
+    @MainActor
+    func testInvitationAuthorizedRosterPreviewIsLimitedToThreeNames() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(rosterPreview: ["Alice Chen", "Alice Lee", "Jordan Park", "Rina Test"])
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundUITestInvitationURL", "https://plainstride.ai/invite/activity/ui-planned-token"
+        ] + routeDismissedTips)
+        XCTAssertTrue(app.buttons["run.invitation.join"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(app.staticTexts["run.invitation.roster_preview"].label, "Alice Chen, Alice Lee, Jordan Park")
+        XCTAssertFalse(app.staticTexts["Rina Test"].exists)
+        XCTAssertEqual(fixture.requestCount("GET /social/activity-events/ui-recovery-event"), 0)
+        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-planned-token/accept"), 0)
+        captureGroupRoute(app, "authorized-roster-three-names")
+    }
+
+    @MainActor
+    func testInvitationRetryOpensAcceptedRunWithoutRepostingJoin() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(failsRoute: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundUITestInvitationURL", "https://plainstride.ai/invite/activity/ui-planned-token"
+        ] + routeDismissedTips)
+        let join = app.buttons["run.invitation.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 20))
+        join.tap()
+        XCTAssertTrue(app.staticTexts["You joined, but the run couldn’t be opened. Tap Retry to open it."].waitForExistence(timeout: 10))
+        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-planned-token/accept"), 1)
+        captureGroupRoute(app, "accepted-detail-failure-retry")
+        fixture.setRouteFailure(false)
+        XCTAssertTrue(join.isEnabled)
+        join.tap()
+        XCTAssertTrue(app.switches["activity.event.share_location"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-planned-token/accept"), 1)
+        XCTAssertEqual(fixture.requestCount("POST /live/group-runs/activity-events/ui-recovery-event"), 0)
     }
 
     @MainActor
@@ -206,7 +291,7 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["run.invitation.title"].waitForExistence(timeout: 20))
         captureGroupRoute(app, "invitation-largest-text-top")
         let join = app.buttons["run.invitation.join"]
-        for _ in 0..<8 where !join.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<8 where !join.isHittable { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(join.isHittable, app.debugDescription)
         captureGroupRoute(app, "invitation-largest-text-join-reachable")
         XCTAssertEqual(fixture.requestCount("POST /social/invitations/token/ui-review-token/accept"), 0)
@@ -236,7 +321,7 @@ final class GroupRecoveryUITests: XCTestCase {
         screenshot.name = "Planned invitation exact detail"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        app.buttons["Back"].firstMatch.tap()
+        app.buttons["Close"].firstMatch.tap()
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10))
@@ -270,7 +355,7 @@ final class GroupRecoveryUITests: XCTestCase {
             "-OutboundUITestInvitationURL", url
         ])
         let acceptance = "POST /social/invitations/token/ui-planned-token/accept"
-        let review = app.navigationBars["Join a run"]
+        let review = app.navigationBars["Run details"]
         XCTAssertTrue(review.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertEqual(fixture.requestCount(acceptance), 0)
         let screenshot = XCTAttachment(screenshot: app.screenshot())

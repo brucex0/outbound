@@ -10,6 +10,8 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private let lock = NSLock()
     private let includesRoute: Bool
     private let adhocLobby: Bool
+    private let rosterPreview: [String]?
+    private let startsAsInvitee: Bool
     private var roomClosed = false
     private var existingInvitation: Bool
     private var failsInvitationLookup = false
@@ -19,7 +21,9 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     private var routeDelay: Double
     private var paths: [String] = []
 
-    init(includesRoute: Bool = false, failsRoute: Bool = false, routeDelay: Double = 0, adhocLobby: Bool = false, existingInvitation: Bool = false) throws {
+    init(includesRoute: Bool = false, failsRoute: Bool = false, routeDelay: Double = 0, adhocLobby: Bool = false, existingInvitation: Bool = false, rosterPreview: [String]? = nil, startsAsInvitee: Bool = false) throws {
+        self.startsAsInvitee = startsAsInvitee
+        self.rosterPreview = rosterPreview
         self.adhocLobby = adhocLobby
         self.existingInvitation = existingInvitation
         self.includesRoute = includesRoute; self.failsRoute = failsRoute; self.routeDelay = routeDelay
@@ -84,7 +88,8 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 self.lock.lock(); let fail = self.failsInvitationLookup; let hasInvite = self.existingInvitation; let closed = self.roomClosed; self.lock.unlock()
                 var room: [String: Any] = ["activityEventId": "ui-recovery-event", "invitationURL": NSNull()]
                 if hasInvite { room["invitationURL"] = "https://plainstride.ai/invite/activity/ui-local-lobby" }
-                payload = fail ? ["error": "synthetic_invitation_lookup_failure"] : (closed || !self.adhocLobby) ? ["room": NSNull()] : ["room": room]
+                self.lock.lock(); let invited = self.startsAsInvitee && !self.acceptedReview; self.lock.unlock()
+                payload = fail ? ["error": "synthetic_invitation_lookup_failure"] : (closed || !self.adhocLobby || invited) ? ["room": NSNull()] : ["room": room]
                 status = fail ? 503 : 200
             } else if path == "/social/invitations/token/ui-review-token" {
                 payload = ["kind": "adhoc", "review": self.invitationReview()]; status = 200
@@ -94,6 +99,7 @@ final class GroupRecoveryFixture: @unchecked Sendable {
                 self.lock.lock(); self.acceptedReview = true; self.lock.unlock()
                 payload = ["ok": true, "activityEventId": "ui-recovery-event"]; status = 200
             } else if path == "/social/invitations/token/ui-planned-token/accept" {
+                self.lock.lock(); self.acceptedReview = true; self.lock.unlock()
                 payload = ["ok": true, "activityEventId": "ui-recovery-event"]; status = 200
             } else if path == "/social/invitations/token/ui-second-token/accept" {
                 payload = ["ok": true, "activityEventId": "ui-second-event"]; status = 200
@@ -114,6 +120,9 @@ final class GroupRecoveryFixture: @unchecked Sendable {
             } else if self.adhocLobby && path == "/social/activity-events/ui-recovery-event/invitations" {
                 self.lock.lock(); self.existingInvitation = true; self.lock.unlock()
                 payload = ["id": "ui-lobby-invite", "token": "ui-local-lobby", "status": "pending"]; status = 200
+            } else if request[0] == "DELETE" && path == "/social/activity-events/ui-recovery-event/rsvp" {
+                self.lock.lock(); self.acceptedReview = false; self.lock.unlock()
+                payload = ["ok": true]; status = 200
             } else if path == "/social/activity-events/ui-recovery-event" {
                 self.lock.lock(); let fail = self.failsRoute; self.lock.unlock()
                 var event = self.event()
@@ -140,12 +149,20 @@ final class GroupRecoveryFixture: @unchecked Sendable {
     }
 
     private func invitationReview() -> [String: Any] {
-        ["eventId": "ui-recovery-event", "title": adhocLobby ? "Waterfront easy 5K" : "Recovery group run",
+        var review: [String: Any] = ["eventId": "ui-recovery-event", "title": adhocLobby ? "Waterfront easy 5K" : "Recovery group run",
          "activityType": "running", "startsAt": Self.timestamp(-60), "endsAt": Self.timestamp(3600),
          "expiresAt": Self.timestamp(3600), "groupName": "Saturday runners", "inviter": Self.people[3],
          "organizer": Self.people[0], "participantCount": 7, "meetupName": "Waterfront park entrance",
          "note": "An easy conversational run along the water.",
          "options": [["label": "Easy 5K", "distanceMeters": 5000, "paceMinSeconds": 360, "paceMaxSeconds": 420]]]
+        if let rosterPreview { review["rosterPreview"] = rosterPreview }
+        if startsAsInvitee && rosterPreview == nil {
+            // Forwardable ad hoc links carry no private meetup or organizer note.
+            review.removeValue(forKey: "note")
+            review.removeValue(forKey: "meetupName")
+            if adhocLobby { review.removeValue(forKey: "groupName") }
+        }
+        return review
     }
 
     private func event() -> [String: Any] {

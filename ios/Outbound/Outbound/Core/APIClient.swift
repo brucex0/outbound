@@ -3252,6 +3252,7 @@ struct ActivityInvitationReviewDTO: Decodable {
     let inviter: TogetherPersonDTO
     let organizer: TogetherPersonDTO?
     let participantCount: Int
+    let rosterPreview: [String]?
     let meetupName: String?
     let note: String?
     let options: [Option]
