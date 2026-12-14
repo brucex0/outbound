@@ -28,7 +28,10 @@ final class ActivityFlowStore: ObservableObject {
     }
     var isActionRailTemporarilyHidden: Bool {
         guard let coordinator else { return false }
-        return coordinator.showCamera || coordinator.setup.setupSheet != nil
+        // Activity options keeps Today's rail in place behind the native modal.
+        // Other setup sheets and camera presentations retain their existing hiding policy.
+        let hidesRailForSetupSheet = coordinator.setup.setupSheet.map { $0 != .options } ?? false
+        return coordinator.showCamera || hidesRailForSetupSheet
             || coordinator.setup.isPreActivityCameraPresented
             || coordinator.setup.isPreActivityPhotoPreviewPresented
     }

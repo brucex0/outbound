@@ -450,6 +450,51 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
+    func testActivityOptionsPreservesActionRailAcrossDismissalPaths() {
+        let app = launchOptionsFixture()
+        let toggle = app.buttons["today.overflow"]
+        let photo = app.buttons["today.action_rail.photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        let toggleFrame = toggle.frame
+        let photoFrame = photo.frame
+        capture(app, "Expanded action rail before Activity options")
+
+        for dismissal in ["Done", "Backdrop", "Swipe"] {
+            openLaunchSettings(in: app)
+            let done = app.buttons["activity.options.done"]
+            XCTAssertTrue(done.isHittable)
+            // Native sheets isolate background accessibility. Inspect the rail in
+            // these screenshots rather than exposing background modal actions.
+            capture(app, "Action rail behind Activity options before \(dismissal)")
+            switch dismissal {
+            case "Done": done.tap()
+            case "Backdrop":
+                XCTAssertGreaterThan(done.frame.minY, 200)
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                    dx: app.frame.midX, dy: max(100, done.frame.minY - 100))).tap()
+            default:
+                swipeOptionsDown(from: app.navigationBars["Activity options"], in: app)
+            }
+            XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(photo.waitForExistence(timeout: 5))
+            XCTAssertEqual(toggle.value as? String, "Expanded")
+            XCTAssertEqual(toggle.frame, toggleFrame, "Options dismissal preserves the rail anchor")
+            XCTAssertEqual(photo.frame, photoFrame, "Options dismissal preserves action positions")
+            capture(app, "Unchanged expanded rail after \(dismissal)")
+        }
+
+        toggle.tap()
+        XCTAssertTrue(photo.waitForNonExistence(timeout: 5))
+        openLaunchSettings(in: app)
+        capture(app, "Collapsed action rail behind Activity options")
+        app.buttons["activity.options.done"].tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "Collapsed")
+        XCTAssertFalse(photo.exists)
+        XCTAssertEqual(toggle.frame, toggleFrame)
+    }
+
+    @MainActor
     func testActivityOptionsAtAccessibilityTextSize() {
         let app = launchOptionsFixture(largeText: true)
         openLaunchSettings(in: app)
