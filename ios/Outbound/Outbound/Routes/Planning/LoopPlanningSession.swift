@@ -1,9 +1,97 @@
+import CoreLocation
 import Combine
 import Foundation
 
 /// The only mutable owner for a planner presentation. All asynchronous writers
 /// verify account, input revision, cancellation and presentation lifetime.
 @MainActor final class LoopPlanningSession: ObservableObject {
+    @Published private(set) var showingSaved = false
+    @Published private(set) var savedLoading = false
+    @Published private(set) var savedFailed = false
+    private var savedTask: Task<Void, Never>?
+    private var savedRevision = UUID()
+    private var reversedSavedIDs = Set<String>()
+    private var savedRoutesByID: [String: PreparedRoute] = [:]
+    func savedRoute(for candidate: LoopPlanningCandidate) -> PreparedRoute? {
+        showingSaved ? savedRoutesByID[candidate.id] : nil
+    }
+    func showSaved(initial: [PreparedRoute] = [], load: @escaping () async throws -> [PreparedRoute]) {
+        guard current, mapFirstEnabled else { return }
+        suspendRequests(preserveNearby: true)
+        stopLocation()
+        // A retry refreshes the visible deck. Keep the user's direction and
+        // current cards usable until the new list arrives.
+        let enteringSaved = !showingSaved
+        showingSaved = true; showingNearby = false; savedLoading = true; savedFailed = false
+        if enteringSaved {
+            restoredRoute = nil; candidates = []; resultsCurrent = false
+            reversedSavedIDs = []
+            updateSavedCandidates(initial)
+        }
+        savedTask?.cancel(); savedRevision = UUID(); let token = savedRevision
+        savedTask = Task { [weak self] in
+            guard let self else { return }
+            var routes: [PreparedRoute]
+            do { routes = try await load() }
+            catch is CancellationError { return }
+            catch {
+                guard current, savedRevision == token, showingSaved, !Task.isCancelled else { return }
+                savedFailed = true
+                routes = (error as? CommunityRouteStore.FinderSavedReadFailure)?.routes ?? []
+                ActivityDiagnosticLog.error(.sync, "route_finder_saved_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                showToast(String(localized: "route.finder.saved_failed", defaultValue: "Some saved routes couldn’t be loaded. Try again while online."))
+            }
+            guard current, savedRevision == token, showingSaved, !Task.isCancelled else { return }
+            updateSavedCandidates(routes)
+            savedLoading = false
+        }
+    }
+    private func updateSavedCandidates(_ snapshots: [PreparedRoute]) {
+        let priorIDs = candidates.map(\.id)
+        var routes = snapshots.map { route in
+            if reversedSavedIDs.contains(route.id), let existing = savedRoutesByID[route.id] {
+                return route.withDirection(existing.direction)
+            }
+            return route
+        }
+        let priorOrder = Dictionary(uniqueKeysWithValues: priorIDs.enumerated().map { ($0.element, $0.offset) })
+        routes = routes.enumerated().sorted {
+            (priorOrder[$0.element.id] ?? (priorIDs.count + $0.offset)) < (priorOrder[$1.element.id] ?? (priorIDs.count + $1.offset))
+        }.map(\.element)
+        var seen = Set<String>()
+        routes = routes.filter { $0.isUsableForGuidance && $0.quality?.restricted != true && seen.insert($0.id).inserted }
+        savedRoutesByID = Dictionary(uniqueKeysWithValues: routes.map { ($0.id, $0) })
+        candidates = routes.map { route in
+            let points = route.directedPoints.map { LoopPlanningCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
+            let origin = LoopPlanningRequest.Coordinate(points[0])
+            let length = zip(points, points.dropFirst()).reduce(0.0) { $0 + CLLocation(latitude: $1.0.latitude, longitude: $1.0.longitude).distance(from: CLLocation(latitude: $1.1.latitude, longitude: $1.1.longitude)) }
+            return LoopPlanningCandidate(id: route.id, name: route.name, points: points, distanceM: length,
+                elevationGainM: route.directedElevationGainM, deviationFraction: 0, requestedStart: origin,
+                snappedStart: origin, attribution: route.attribution ?? "", source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported,
+                elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM,
+                quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: true, canonicalDirection: route.direction)
+        }
+        resultsCurrent = !candidates.isEmpty; searched = true
+    }
+    func reverseSaved(_ candidate: LoopPlanningCandidate) {
+        guard current, showingSaved, let route = savedRoutesByID[candidate.id],
+              let index = candidates.firstIndex(where: { $0.id == candidate.id }) else { return }
+        let reversed = route.withDirection(route.direction == .forward ? .reverse : .forward)
+        reversedSavedIDs.insert(route.id)
+        savedRoutesByID[route.id] = reversed
+        let points = reversed.directedPoints.map { LoopPlanningCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
+        candidates[index] = .init(id: candidate.id, name: candidate.name, points: points,
+            distanceM: candidate.distanceM, elevationGainM: candidate.elevationLossM,
+            deviationFraction: 0, requestedStart: .init(points[0]), snappedStart: .init(points[0]),
+            attribution: candidate.attribution, source: candidate.source,
+            elevationLossM: candidate.elevationGainM, quality: candidate.quality,
+            provenance: candidate.provenance, shape: candidate.shape, saved: true,
+            canonicalDirection: reversed.direction)
+    }
+    private func cancelSavedRead() {
+        savedTask?.cancel(); savedTask = nil; savedRevision = UUID(); savedLoading = false
+    }
+    private func leaveSaved() { showingSaved = false; cancelSavedRead() }
     @Published private(set) var mapFirstEnabled = false
     @Published private(set) var showingNearby = true
     @Published private(set) var nearbyLoading = false
@@ -27,6 +115,7 @@ import Foundation
     }
     func showNearby() {
         guard current, mapFirstEnabled else { return }
+        leaveSaved()
         suspendRequests(preserveNearby: true)
         showingNearby = true; restoredRoute = nearbyAttachment; candidates = nearbyCandidates; resultsCurrent = !candidates.isEmpty
         if !nearbyDiscoveryLoaded && !nearbyLoading {
@@ -201,6 +290,7 @@ import Foundation
         discoveryTask?.cancel(); discoveryTask = nil; discoveryRevision = UUID(); nearbyLoading = false
     }
     func invalidate(clearCandidates: Bool = true, preserveNearby: Bool = false) {
+        if clearCandidates && showingSaved { leaveSaved() }
         retainedCandidatesUsable = false
         if clearCandidates { refreshingLocationPreview = false }
         if !preserveNearby { cancelNearby(); nearbyFailed = false }
@@ -215,7 +305,7 @@ import Foundation
     func canUse(_ candidate: LoopPlanningCandidate) -> Bool {
         guard current, resultsCurrent, !(mapFirstEnabled && busy), !choosingStart, !locating, !refreshingLocationPreview,
               candidates.contains(where: { $0.id == candidate.id && (!mapFirstEnabled || $0.points == candidate.points) }) else { return false }
-        if mapFirstEnabled && showingNearby { return true }
+        if mapFirstEnabled && (showingNearby || showingSaved) { return true }
         // An explicit restored attachment is independent of the workout goal.
         if restoredRoute?.id == candidate.id { return true }
         guard let start, let distanceM else { return false }
@@ -334,8 +424,8 @@ import Foundation
     }
     func generate(trigger: GenerationTrigger = .explicit, reuseExisting: Bool = false) {
         guard canGenerate, let start, let distanceM else { return }
-        if mapFirstEnabled { cancelNearby() }
-        if mapFirstEnabled && showingNearby {
+        if mapFirstEnabled { cancelSavedRead(); cancelNearby() }
+        if mapFirstEnabled && (showingNearby || showingSaved) {
             searched = false
             nextPageToken = nil; continuationExhausted = false
         }
@@ -425,7 +515,8 @@ import Foundation
             presentGenerated(settled); resultsCurrent = true; searched = true; busy = false
         } catch {
             guard current, revision == token, !Task.isCancelled else { return }
-            presentGenerated(LoopPlanningRanking.select(nearby + fallback, request: request, enrichmentEnabled: enrichmentEnabled))
+            let fallbackCandidates = LoopPlanningRanking.select(nearby + fallback, request: request, enrichmentEnabled: enrichmentEnabled)
+            if !(mapFirstEnabled && showingSaved && fallbackCandidates.isEmpty) { presentGenerated(fallbackCandidates) }
             resultsCurrent = !candidates.isEmpty; busy = false; searched = false; generationUnavailable = true
             if hybridEnabled { hybridEvent = .init(result: "failure") }
             ActivityDiagnosticLog.error(.sync, "route_planner_generate_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
@@ -439,7 +530,7 @@ import Foundation
     /// Publish one settled deck, including validated cache fallback after failure.
     /// Until then map-first retains the prior source, selection and geometry.
     private func presentGenerated(_ settled: [LoopPlanningCandidate]) {
-        if mapFirstEnabled { showingNearby = false; restoredRoute = nil }
+        if mapFirstEnabled { leaveSaved(); showingNearby = false; restoredRoute = nil }
         candidates = settled
     }
     var generationFailureMessage: String {
@@ -604,6 +695,6 @@ import Foundation
             guard !Task.isCancelled else { return }; self?.toast = nil
         }
     }
-    func cancel() { guard active else { return }; active = false; capabilitiesTask?.cancel(); nearbyTask?.cancel(); stopLocation(); invalidate(); candidates = []; recentResults = []; choosingStart = false; start = nil; waypoints = []; recommendations = []; clearSearch(); recommendationTask?.cancel(); toastTask?.cancel() }
+    func cancel() { guard active else { return }; leaveSaved(); active = false; capabilitiesTask?.cancel(); nearbyTask?.cancel(); stopLocation(); invalidate(); candidates = []; recentResults = []; choosingStart = false; start = nil; waypoints = []; recommendations = []; clearSearch(); recommendationTask?.cancel(); toastTask?.cancel() }
     deinit { discoveryTask?.cancel(); capabilitiesTask?.cancel(); nearbyTask?.cancel(); locationTask?.cancel(); task?.cancel(); placeTask?.cancel(); recommendationTask?.cancel(); toastTask?.cancel() }
 }

@@ -10,6 +10,8 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private let lock = NSLock()
     private var requests: [(String, [String: Any])] = []
     private var rejectGeneration = false
+    private var rejectGarminExport = false
+    func failGarminExport() { lock.lock(); defer { lock.unlock() }; rejectGarminExport = true }
     private let publicRoutesEnabled: Bool
     private let mapFirstEnabled: Bool?
     private let garminExportFixture: Bool
@@ -108,6 +110,7 @@ final class LoopPlannerFixture: @unchecked Sendable {
 
     private func respond(method: String, path: String, target: String, body: [String: Any]) -> (Int, [String: Any]) {
         if garminExportFixture, method == "POST", path == "/integrations/garmin/export" {
+            if rejectGarminExport { return (503, ["error": "synthetic_failure"]) }
             return (200, ["result": "sent"])
         }
         if garminExportFixture, method == "GET", path == "/routes/mine" {

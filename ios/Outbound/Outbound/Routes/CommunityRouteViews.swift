@@ -398,7 +398,6 @@ struct CommunityRouteLibraryView: View {
     private func applySelection() {
         guard let onSelect, selectionDraft.canConfirm else { return }
         let route = selectedRoute
-        guard !selectionContext.selectsForGarminExport || route?.source == .community else { return }
         guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(route) else {
             store.errorMessage = String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again."); return
         }
@@ -722,7 +721,7 @@ struct CommunityRouteDetailView: View {
                 } label: {
                     let title = onUse == nil
                         ? String(localized: "route.library.action.start", defaultValue: "Start Route Guidance")
-                        : (selectionContext.garminActionTitle(isCourse: true) ?? String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"))
+                        : (selectionContext.garminActionTitle ?? String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"))
                     Label(
                         title,
                         systemImage: routeActivitySystemImage(ActivityType(rawValue: route.activityType))
@@ -937,7 +936,7 @@ private struct PreparedRoutePreview: View {
             }
             Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: $reversed)
             if let attribution = route.attribution { Text(attribution).font(.caption).foregroundStyle(.secondary) }
-            RouteSelectionAction(isCourse: route.source == .community, action: {
+            Button(action: {
                 let directed = route.withDirection(reversed ? .reverse : .forward)
                 if let onUse { onUse(directed) }
                 else if !store.launch(directed) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
@@ -945,7 +944,7 @@ private struct PreparedRoutePreview: View {
                 Label(
                     onUse == nil
                         ? String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance")
-                        : (selectionContext.garminActionTitle(isCourse: route.source == .community)
+                        : (selectionContext.garminActionTitle
                             ?? String(localized: "route.library.action.use_selection", defaultValue: "Use This Route")),
                     systemImage: routeActivitySystemImage(route.activityType)
                 )

@@ -250,10 +250,21 @@ struct ConnectionDestinationView: View {
             guard let draft, routeDraft === draft, draft.belongsToCurrentPresentation else { return }
             draft.cancel()
             routeDraft = nil
-            guard let route, route.source == .community else { return }
-            garminFeedback = nil
-            routeToConfirm = GarminCourseExport(route: route, account: account)
-            track("route_selected")
+            guard let route else { return }
+            Task {
+                let course = await Task.detached(priority: .userInitiated) {
+                    route.source == .community ? nil : GarminInlineCourse(route: route, fallbackActivity: .running)
+                }.value
+                guard canExport, account == ActivityAccountBoundary.current else { return }
+                guard route.source == .community || course != nil else {
+                    garminFeedback = String(localized: "garmin.export.unsupported", defaultValue: "This item contains details Garmin export does not support yet. Nothing was sent.")
+                    ActivityDiagnosticLog.error(.sync, "Garmin operation=course_prepare invalid_geometry_or_metadata")
+                    return
+                }
+                garminFeedback = nil
+                routeToConfirm = GarminCourseExport(route: route, course: course, account: account)
+                track("route_selected")
+            }
         })
     }
 
@@ -271,7 +282,7 @@ struct ConnectionDestinationView: View {
         routeSending = export
         Task {
             let message = await GarminExportAction.send(kind: "course", sourceID: export.sourceID,
-                                                        reverse: export.reverse, account: export.account)
+                                                        reverse: export.reverse, account: export.account, course: export.course, compactFailure: true)
             guard routeSending?.id == export.id else { return }
             routeSending = nil
             garminFeedback = message
@@ -299,12 +310,14 @@ struct ConnectionDestinationView: View {
 private struct GarminCourseExport: Identifiable {
     let id = UUID()
     let sourceID: String
+    let course: GarminInlineCourse?
     let name: String
     let reverse: Bool
     let account: ActivityAccountContext
 
-    init(route: PreparedRoute, account: ActivityAccountContext) {
+    init(route: PreparedRoute, course: GarminInlineCourse?, account: ActivityAccountContext) {
         sourceID = route.id
+        self.course = course
         name = route.name
         reverse = route.direction == .reverse
         self.account = account

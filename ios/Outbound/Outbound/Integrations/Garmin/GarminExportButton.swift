@@ -4,6 +4,7 @@ import SwiftUI
 protocol GarminExportAPI {
     func getGarminStatus() async throws -> GarminConnectionStatus
     func sendToGarmin(kind: String, sourceID: String, reverse: Bool) async throws -> GarminExportResponse
+    func sendCourseToGarmin(course: GarminInlineCourse, reverse: Bool) async throws -> GarminExportResponse
 }
 extension APIClient: GarminExportAPI {}
 
@@ -80,16 +81,17 @@ struct GarminExportButton: View {
 
 enum GarminExportAction {
     static var courseConsentMessage: String {
-        String(localized: "garmin.export.course.consent", defaultValue: "Send this route's name and coordinates to Garmin Connect. Sync a compatible Garmin device to use it.")
+        String(localized: "garmin.export.course.consent", defaultValue: "Send this route’s name and coordinates through Plainstride to Garmin Connect in the selected direction. This does not publish your route. Sync a compatible Garmin device to use it.")
     }
 
     @MainActor
     static func send(kind: String, sourceID: String, reverse: Bool, account: ActivityAccountContext,
-                     api: any GarminExportAPI = APIClient.shared) async -> String? {
+                     api: any GarminExportAPI = APIClient.shared, course: GarminInlineCourse? = nil, compactFailure: Bool = false) async -> String? {
         guard account == ActivityAccountBoundary.current else { return nil }
         do {
             let result = try await ActivityAccountBoundary.$operation.withValue(account) {
-                try await api.sendToGarmin(kind: kind, sourceID: sourceID, reverse: reverse)
+                if let course { return try await api.sendCourseToGarmin(course: course, reverse: reverse) }
+                return try await api.sendToGarmin(kind: kind, sourceID: sourceID, reverse: reverse)
             }
             guard account == ActivityAccountBoundary.current else { return nil }
             return result.result == "already_sent"
@@ -106,6 +108,7 @@ enum GarminExportAction {
             } else if case let APIError.http(_, _, code) = error, code == "garmin_export_unknown" {
                 return String(localized: "garmin.export.unknown", defaultValue: "Garmin's result is unconfirmed. Check Garmin Connect before trying again. A retry checks the existing send to avoid duplicates.")
             } else {
+                if compactFailure { return String(localized: "garmin.export.failure_short", defaultValue: "Send unconfirmed. Check Garmin Connect.") }
                 return String(localized: "garmin.export.failure", defaultValue: "Could not confirm the send. Check Garmin Connect and your connection, then try again. If access was removed, reconnect Garmin in Settings.")
             }
         }

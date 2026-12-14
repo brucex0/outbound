@@ -317,3 +317,9 @@ If choosing the first three concrete deliverables, choose:
 1. Apple Health read permissions plus workout import
 2. Apple Health write-back for Outbound-recorded workouts
 3. normalized integration layer that can later accept Strava or Oura imports
+
+## iPhone Garmin route selection
+
+Devices & Accounts → Send to Garmin → Routes reuses the Today map finder with an inline Nearby/Saved mode menu. Saved includes private local/imported/generated and account routes regardless of distance, sport, or location permission; cached routes remain usable while the account list refreshes. Generate remains explicit. This entry does not change Today’s selected route or publish local geometry.
+
+Choosing a route opens named consent before any export request. Cancel sends nothing. Community courses use their server ID; eligible generated, imported and public courses send canonical coordinates through Plainstride to Garmin only after Send. Saved keeps its original sport and direction, with an inline reverse action. Oversized tracks use the existing navigation-fidelity gate to fit 10,000 points; unsupported geometry/metadata receives temporary feedback. Attribution remains visible locally and is not included in the inline wire payload.

@@ -5,6 +5,91 @@ import Testing
 @MainActor struct LoopPlanningSessionTests {
     private let origin = LoopPlanningCoordinate(latitude: 47.6101, longitude: -122.2015)
 
+    @Test func savedFinderKeepsFarDifferentSportAndDirectionWithoutLocation() async throws {
+        let session = makeSession(Repository(), Location())
+        let route = PreparedRoute(id: "far-cycling", name: "Far cycling", points: [
+            .init(latitude: 49.28, longitude: -123.12), .init(latitude: 49.29, longitude: -123.13)
+        ], source: .imported, activityType: .cycling, direction: .reverse, attribution: "Fixture attribution")
+        session.enableMapFirst()
+        session.showSaved(initial: [route], load: { [route, route] })
+        #expect(session.canUse(session.candidates[0]), "Cached Saved works before network and without GPS")
+        try await settle { !session.savedLoading }
+        #expect(session.candidates.count == 1)
+        let candidate = try #require(session.candidates.first)
+        #expect(session.savedRoute(for: candidate)?.activityType == .cycling)
+        #expect(session.savedRoute(for: candidate)?.direction == .reverse)
+        #expect(session.candidates[0].points.first?.latitude == 49.29)
+        session.reverseSaved(candidate)
+        #expect(session.savedRoute(for: session.candidates[0])?.direction == .forward)
+        #expect(session.candidates[0].points.first?.latitude == 49.28)
+        session.showNearby()
+        #expect(!session.showingSaved)
+        #expect(session.savedRoute(for: candidate) == nil)
+        session.cancel()
+    }
+
+    @Test func savedRefreshAndGenerationFailureKeepCanonicalReverseSelection() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        session.enableMapFirst(); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        let route = PreparedRoute(id: "private", name: "Private", points: [
+            .init(latitude: 49.28, longitude: -123.12), .init(latitude: 49.29, longitude: -123.13)
+        ], source: .imported, activityType: .cycling)
+        session.showSaved(initial: [route], load: {
+            try await Task.sleep(for: .milliseconds(30))
+            return [route]
+        })
+        session.reverseSaved(session.candidates[0])
+        try await settle { !session.savedLoading }
+        #expect(session.savedRoute(for: session.candidates[0])?.direction == .reverse)
+        session.showSaved(load: { throw CommunityRouteStore.FinderSavedReadFailure(routes: [route]) })
+        try await settle { !session.savedLoading }
+        #expect(session.savedFailed)
+        session.showSaved(initial: [], load: { [route] })
+        #expect(session.candidates.first?.canonicalDirection == .reverse)
+        try await settle { !session.savedLoading }
+        #expect(!session.savedFailed)
+        #expect(session.candidates.first?.canonicalDirection == .reverse)
+        repository.fail = true
+        session.generate()
+        try await settle { !session.busy }
+        #expect(session.showingSaved)
+        #expect(session.savedRoute(for: session.candidates[0])?.activityType == .cycling)
+        #expect(session.savedRoute(for: session.candidates[0])?.direction == .reverse)
+        #expect(session.canUse(session.candidates[0]))
+        repository.fail = false
+        session.generate()
+        try await settle { !session.busy }
+        #expect(!session.showingSaved)
+        #expect(!session.showingNearby)
+        #expect(session.candidates.allSatisfy { $0.source == .generated })
+        session.showNearby()
+        #expect(session.showingNearby)
+        session.cancel()
+    }
+
+    @Test func inlineGarminPayloadKeepsCanonicalCoordinatesAndFallbackSport() throws {
+        let route = PreparedRoute(id: "private", name: "  Local  ", points: [
+            .init(latitude: 49.28, longitude: -123.12, altitude: 10), .init(latitude: 49.29, longitude: -123.13)
+        ], source: .imported, direction: .reverse, attribution: "Private attribution")
+        let payload = try #require(GarminInlineCourse(route: route, fallbackActivity: .walking))
+        #expect(payload.name == "Local")
+        #expect(payload.activityType == "walking")
+        #expect(payload.coordinates.first == [-123.12, 49.28, 10])
+        let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any])
+        #expect(json["attribution"] == nil)
+        let longName = PreparedRoute(id: "x", name: String(repeating: "🚲", count: 65), points: route.points, source: .imported)
+        #expect(GarminInlineCourse(route: longName, fallbackActivity: .cycling) == nil)
+        let invalid = PreparedRoute(id: "x", name: "Invalid", points: [.init(latitude: .nan, longitude: 1), route.points[1]], source: .imported)
+        #expect(GarminInlineCourse(route: invalid, fallbackActivity: .running) == nil)
+        let points = (0..<12_000).map { RouteCoordinate(latitude: 49.28 + Double($0) * 0.000001, longitude: -123.12) }
+        let long = PreparedRoute(id: "long", name: "Long track", points: points, source: .imported)
+        let bounded = try #require(GarminInlineCourse(route: long, fallbackActivity: .running))
+        #expect(bounded.coordinates.count <= 10_000)
+        #expect(bounded.coordinates.first == [-123.12, 49.28])
+        #expect(bounded.coordinates.last == [points.last!.longitude, points.last!.latitude])
+    }
+
     @Test func communityCandidatePreservesCanonicalExportDirectionAndPreview() {
         let finish = LoopPlanningCoordinate(latitude: 47.62, longitude: -122.21)
         let start = LoopPlanningRequest.Coordinate(.init(latitude: finish.latitude, longitude: finish.longitude))

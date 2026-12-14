@@ -12,7 +12,7 @@ final class ConnectionsToolbarUITests: XCTestCase {
         if !garminArguments.contains("-OutboundAPIBaseURL") {
             app.launchArguments += ["-OutboundAPIBaseURL", "http://127.0.0.1:9"]
         }
-        if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", largeText ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         app.launch()
         XCTAssertTrue(app.buttons["connections.toolbar"].waitForExistence(timeout: 15))
         return app
@@ -85,6 +85,7 @@ final class ConnectionsToolbarUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["connections.garmin_last_synced"].label.hasPrefix("Last synced:"))
         capture("connections-linked-sync-status")
 
+        XCTAssertTrue(app.buttons["Send to Garmin"].waitForExistence(timeout: 5))
         app.buttons["Send to Garmin"].tap()
         XCTAssertTrue(app.buttons["Planned workouts"].exists)
         let routes = app.buttons["connections.garmin.routes"]
@@ -93,49 +94,30 @@ final class ConnectionsToolbarUITests: XCTestCase {
         capture("connections-export-destinations")
         routes.tap()
 
-        let back = app.navigationBars["Route"].buttons["Back"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.buttons["Generate"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Nearby"].exists)
-        XCTAssertTrue(app.buttons["Saved"].exists)
+        let close = app.buttons["loop.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8), app.debugDescription)
         capture("connections-unified-route-finder")
-        back.tap()
+        close.tap()
         XCTAssertTrue(routes.waitForExistence(timeout: 5))
         XCTAssertFalse(app.alerts.firstMatch.exists)
 
-        @MainActor func openSavedRoute(named name: String) {
-            routes.tap()
-            let saved = app.buttons["Saved"]
-            XCTAssertTrue(saved.waitForExistence(timeout: 5))
-            saved.tap()
-            XCTAssertFalse(app.buttons["Import GPX or GeoJSON"].exists)
-            let route = app.staticTexts[name].firstMatch
-            XCTAssertTrue(route.waitForExistence(timeout: 5), app.debugDescription)
-            route.tap()
-        }
-
-        openSavedRoute(named: "Synthetic private route")
-        app.buttons["Export unavailable"].tap()
-        let unavailable = app.alerts["Export unavailable"]
-        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
-        XCTAssertTrue(unavailable.staticTexts["Choose a community route or one saved to your account to send it to Garmin."].exists)
-        XCTAssertTrue(fixture.bodies("POST /integrations/garmin/export").isEmpty)
-        capture("connections-private-route-not-exportable")
-        unavailable.buttons["OK"].tap()
-        let preview = app.navigationBars["Preview Route"]
-        XCTAssertTrue(preview.waitForExistence(timeout: 5))
-        preview.buttons["BackButton"].tap()
-        back.tap()
-        XCTAssertTrue(routes.waitForExistence(timeout: 5))
-
         @MainActor func chooseReverseCourse() {
-            openSavedRoute(named: "Synthetic riverside course")
-            let reverse = app.switches["Follow in reverse"]
-            XCTAssertTrue(reverse.waitForExistence(timeout: 5))
-            reverse.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
-            XCTAssertEqual(reverse.value as? String, "1")
-            XCTAssertFalse(app.buttons["garmin.export.send"].exists)
-            app.buttons["Send to Garmin…"].tap()
+            routes.tap()
+            let mode = app.buttons["loop.route_mode"]
+            XCTAssertTrue(mode.waitForExistence(timeout: 8))
+            mode.tap()
+            app.buttons["loop.mode.saved"].tap()
+            let course = app.staticTexts["Synthetic riverside course"].firstMatch
+            XCTAssertTrue(course.waitForExistence(timeout: 8), app.debugDescription)
+            let cards = app.scrollViews["loop.cards"]
+            if !course.isHittable { cards.swipeLeft() }
+            // Saved cards are inline; browse to the community course.
+            if !course.isHittable { cards.swipeLeft() }
+            XCTAssertTrue(course.isHittable, app.debugDescription)
+            let reverse = app.switches.matching(identifier: "loop.saved_reverse").allElementsBoundByIndex.first(where: { $0.isHittable })
+            XCTAssertNotNil(reverse, app.debugDescription)
+            reverse?.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+            app.buttons["loop.use_route"].firstMatch.tap()
             XCTAssertTrue(app.alerts["Send Synthetic riverside course to Garmin Connect?"].waitForExistence(timeout: 5))
         }
 
@@ -165,61 +147,81 @@ final class ConnectionsToolbarUITests: XCTestCase {
         capture("connections-synthetic-export-feedback")
     }
 
-    @MainActor func testGarminMapFirstSavedShowsNamedConsent() throws {
-        let fixture = try LoopPlannerFixture(mapFirstEnabled: true, garminExportFixture: true)
+    @MainActor func testGarminInlineSavedWorksWithoutLocationOrCapabilityAndCancelsSafely() throws {
+        try verifyInlineSavedExport(largeText: false, failing: false)
+    }
+
+    @MainActor func testGarminInlineSavedFailureAtLargeText() throws {
+        try verifyInlineSavedExport(largeText: true, failing: true)
+    }
+
+    @MainActor private func verifyInlineSavedExport(largeText: Bool, failing: Bool) throws {
+        let fixture = try LoopPlannerFixture(mapFirstEnabled: false, garminExportFixture: true)
+        if failing { fixture.failGarminExport() }
         defer { fixture.stop() }
-        let app = launch(2, garminArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundDebugGarminLocalRoute"])
+        let app = launch(2, largeText: largeText, garminArguments: ["-OutboundAPIBaseURL", try fixture.start(), "-OutboundDebugGarminLocalRoute"])
         app.buttons["connections.toolbar"].tap()
-        app.buttons["Send to Garmin"].tap()
+        let sendDisclosure = app.buttons["Send to Garmin"]
+        for _ in 0..<3 where !sendDisclosure.exists { app.swipeUp() }
+        XCTAssertTrue(sendDisclosure.waitForExistence(timeout: 5), app.debugDescription)
+        sendDisclosure.tap()
         let routes = app.buttons["connections.garmin.routes"]
-        routes.tap()
-        let close = app.buttons["loop.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 8), app.debugDescription)
-        XCTAssertTrue(app.textFields["loop.start"].exists)
-        XCTAssertTrue(app.buttons["loop.generate"].exists)
-        XCTAssertTrue(app.buttons["loop.distance"].exists)
-        XCTAssertTrue(app.buttons["loop.options"].exists)
-        XCTAssertTrue(app.staticTexts["Nearby routes"].exists)
-        XCTAssertTrue(app.buttons["loop.saved_routes"].exists)
-        let chooseStart = app.buttons["Choose a start"]
-        if chooseStart.waitForExistence(timeout: 3) {
-            let messages = app.staticTexts.matching(identifier: "Choose a start on the map or enable location access in Settings.")
-                .allElementsBoundByIndex
-            let inlineMessage = try XCTUnwrap(messages.max(by: { $0.frame.minY < $1.frame.minY }))
-            XCTAssertLessThanOrEqual(inlineMessage.frame.maxY, chooseStart.frame.minY)
+        for _ in 0..<3 where !routes.exists { app.swipeUp() }
+        func openSaved() {
+            routes.tap()
+            let mode = app.buttons["loop.route_mode"]
+            XCTAssertTrue(mode.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(app.buttons["loop.generate"].exists)
+            XCTAssertFalse(app.buttons["loop.saved_routes"].exists)
+            mode.tap()
+            app.buttons["loop.mode.saved"].tap()
+            XCTAssertTrue(app.staticTexts["Synthetic private route"].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(app.switches["loop.saved_reverse"].firstMatch.waitForExistence(timeout: 3))
+            capture(largeText ? "inline-saved-large-text" : "inline-saved-far-cycling-no-gps")
+            let reverse = app.switches["loop.saved_reverse"].firstMatch
+            let card = app.scrollViews["loop.garmin_accessible_card"].firstMatch
+            func scrollCard() {
+                let from = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
+                from.press(forDuration: 0.1, thenDragTo: card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
+            if largeText {
+                for _ in 0..<3 where reverse.frame.maxY > card.frame.maxY { scrollCard() }
+            }
+            reverse.tap()
+            XCTAssertEqual(reverse.value as? String, "1", app.debugDescription)
+            capture("inline-saved-reverse-selected")
+            let send = app.buttons["loop.use_route"].firstMatch
+            if largeText {
+                for _ in 0..<4 where send.frame.maxY > card.frame.maxY { scrollCard() }
+                capture("inline-saved-send-scrolled")
+            }
+            XCTAssertTrue(send.waitForExistence(timeout: 5), app.debugDescription)
+            send.tap()
         }
-        capture("connections-map-first-route-finder")
-        close.tap()
-        XCTAssertTrue(routes.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.alerts.firstMatch.exists)
-
-        routes.tap()
-        let saved = app.buttons["loop.saved_routes"]
-        XCTAssertTrue(saved.waitForExistence(timeout: 8))
-        saved.tap()
-        let privateRoute = app.staticTexts["Synthetic private route"].firstMatch
-        XCTAssertTrue(privateRoute.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Import GPX or GeoJSON"].exists)
-        privateRoute.tap()
-        app.buttons["Export unavailable"].tap()
-        let unavailable = app.alerts["Export unavailable"]
-        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
-        capture("connections-map-first-private-route")
-        unavailable.buttons["OK"].tap()
-        let preview = app.navigationBars["Preview Route"]
-        XCTAssertTrue(preview.waitForExistence(timeout: 5))
-        preview.buttons["BackButton"].tap()
-
-        let course = app.staticTexts["Synthetic riverside course"].firstMatch
-        XCTAssertTrue(course.waitForExistence(timeout: 5), app.debugDescription)
-        course.tap()
-        app.buttons["Send to Garmin…"].tap()
-        let consent = app.alerts["Send Synthetic riverside course to Garmin Connect?"]
+        openSaved()
+        var consent = app.alerts["Send Synthetic private route to Garmin Connect?"]
         XCTAssertTrue(consent.waitForExistence(timeout: 5), app.debugDescription)
-        capture("connections-map-first-course-consent")
+        capture("inline-private-coordinate-consent")
         consent.buttons["Cancel"].tap()
         XCTAssertTrue(routes.waitForExistence(timeout: 5))
         XCTAssertTrue(fixture.bodies("POST /integrations/garmin/export").isEmpty)
+        openSaved()
+        consent = app.alerts["Send Synthetic private route to Garmin Connect?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        consent.buttons["Send to Garmin"].tap()
+        let feedback = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", failing ? "Send unconfirmed." : "Sent to Garmin Connect.")).firstMatch
+        XCTAssertTrue(feedback.waitForExistence(timeout: 10), app.debugDescription)
+        capture(failing ? "inline-export-failure-large-text" : "inline-export-success")
+        let payload = try XCTUnwrap(fixture.bodies("POST /integrations/garmin/export").first)
+        XCTAssertEqual(payload["reverse"] as? Bool, true)
+        XCTAssertNil(payload["sourceId"])
+        let course = try XCTUnwrap(payload["course"] as? [String: Any])
+        XCTAssertEqual(course["activityType"] as? String, "cycling")
+        XCTAssertNil(course["attribution"])
+        let coordinates = try XCTUnwrap(course["coordinates"] as? [[Double]])
+        XCTAssertEqual(coordinates.first, [-123.12, 49.28])
+        XCTAssertEqual(fixture.bodies("POST /integrations/garmin/export").count, 1)
+        XCTAssertTrue(fixture.bodies("POST /routes").isEmpty)
     }
 
     @MainActor func testGarminPausedSyncRetainsLastSuccessfulSync() {

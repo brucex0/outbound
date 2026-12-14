@@ -716,7 +716,10 @@ Android Today sport selector discovery uses `feature_exposed(feature=today_sport
 
 ### iOS Connections setup and transfers
 
-Connections reuses `feature_exposed` with `feature=connections_toolbar` and bounded `result=root_opened|garmin_opened|plan_opened|routes_opened|route_selected|route_not_exportable|activity_file_opened|route_file_opened|health_opened`. `routes_opened` marks the Garmin route-finder entry, and `route_selected` marks the route accepted for confirmation, and `route_not_exportable` marks an eligibility explanation shown in the finder. The static Garmin sync status emits no interaction event. Existing Garmin consent/export and import-completion events remain authoritative for outcomes. No account/device IDs, import dates, file names, activities, route geometry or credentials are included.
+Connections reuses `feature_exposed` with `feature=connections_toolbar` and bounded `result=root_opened|garmin_opened|plan_opened|routes_opened|route_selected|route_not_exportable|activity_file_opened|route_file_opened|health_opened`. `routes_opened` marks the Garmin route-finder entry, and `route_selected` marks the route accepted for confirmation (the historical `route_not_exportable` value is no longer emitted by route source selection). The static Garmin sync status emits no interaction event. Existing Garmin consent/export and import-completion events remain authoritative for outcomes. No account/device IDs, import dates, file names, activities, route geometry or credentials are included.
+
+
+The Garmin shared finder additionally emits `activity_configuration_changed` with `change_type=route_finder_mode`, `selection_type=saved` when inline Saved is opened. Existing generation/comparison/use and connection entry/selection events remain in use. No route IDs, names, coordinates, attribution, distances, or Garmin identity are added to product analytics. The previous `route_not_exportable` result is retained historically; route-source membership no longer rejects generated/imported/public selections.
 
 ### Apple Health access settings (iOS)
 

@@ -21,6 +21,9 @@ import Foundation
     private let initialStart: LoopPlanningPlace?
     private(set) var savedDraft: CommunityRouteSelectionDraft
     let session: LoopPlanningSession
+    var initialSavedRoutes: () -> [PreparedRoute] = { [] }
+    var savedRoutes: () async throws -> [PreparedRoute] = { [] }
+    func showSavedRoutes() { session.showSaved(initial: initialSavedRoutes(), load: savedRoutes) }
     @Published var sheet: Sheet? {
         didSet {
             if case .savedRoutes = oldValue {

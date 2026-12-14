@@ -7,11 +7,8 @@ struct RouteSelectionContext {
     var defaultStart: LoopPlanningPlace? = nil
     var selectsForGarminExport = false
 
-    func garminActionTitle(isCourse: Bool) -> String? {
-        guard selectsForGarminExport else { return nil }
-        return isCourse
-            ? String(localized: "connections.flow.garmin_route_select", defaultValue: "Send to Garmin…")
-            : String(localized: "connections.flow.garmin_route_unavailable", defaultValue: "Export unavailable")
+    var garminActionTitle: String? {
+        selectsForGarminExport ? String(localized: "connections.flow.garmin_route_select", defaultValue: "Send to Garmin…") : nil
     }
 }
 private struct RouteSelectionContextKey: EnvironmentKey {
@@ -41,6 +38,7 @@ struct UnifiedRouteSelectionHost: View {
     @ObservedObject var draft: CommunityRouteSelectionDraft
     @EnvironmentObject private var store: CommunityRouteStore
     @EnvironmentObject private var preferences: MeasurementPreferences
+    @Environment(\.routeSelectionContext) private var selectionContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.analyticsManager) private var analytics
     let activity: ActivityType
@@ -93,7 +91,7 @@ struct UnifiedRouteSelectionHost: View {
                 mapFirstEnabled = true
 #endif
 #endif
-                mapFirstEnabled = mapFirstEnabled && [.running, .walking, .hiking].contains(activity)
+                mapFirstEnabled = selectionContext.selectsForGarminExport || (mapFirstEnabled && [.running, .walking, .hiking].contains(activity))
                 if mapFirstEnabled {
                     draft.preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store)
                     draft.planner?.session.enableMapFirst()
@@ -137,46 +135,5 @@ struct UnifiedRouteSelectionHost: View {
         Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [
             .changeType: .string(change), .selectionType: .string(mode.rawValue)
         ])) }
-    }
-}
-
-/// Keep the explanation on the visible route preview without accepting the route.
-struct RouteSelectionAction<Label: View>: View {
-    @Environment(\.routeSelectionContext) private var context
-    @Environment(\.analyticsManager) private var analytics
-    @State private var showsGarminExportUnavailable = false
-    let isCourse: Bool
-    let action: () -> Void
-    let label: Label
-
-    init(isCourse: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
-        self.isCourse = isCourse
-        self.action = action
-        self.label = label()
-    }
-
-    var body: some View {
-        Button {
-            if context.selectsForGarminExport && !isCourse {
-                showsGarminExportUnavailable = true
-                Task { await analytics?.track(.init(.featureExposed, properties: [
-                    .feature: .string("connections_toolbar"), .result: .string("route_not_exportable")
-                ])) }
-            } else {
-                action()
-            }
-        } label: {
-            label
-        }
-        .background {
-            Color.clear
-                .alert(String(localized: "connections.flow.garmin_route_unavailable", defaultValue: "Export unavailable"),
-                       isPresented: $showsGarminExportUnavailable) {
-                    Button(String(localized: "OK"), role: .cancel) {}
-                } message: {
-                    Text(String(localized: "connections.flow.garmin_route_unsupported", defaultValue: "Choose a community route or one saved to your account to send it to Garmin."))
-                }
-                .tint(OutboundPalette.primaryText)
-        }
     }
 }

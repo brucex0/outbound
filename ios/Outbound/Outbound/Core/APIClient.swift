@@ -1282,6 +1282,11 @@ final class APIClient {
         return try await post("/integrations/garmin/export", body: Body(kind: kind, sourceId: sourceID, reverse: reverse))
     }
 
+    func sendCourseToGarmin(course: GarminInlineCourse, reverse: Bool) async throws -> GarminExportResponse {
+        struct Body: Encodable { let kind = "course"; let reverse: Bool; let course: GarminInlineCourse }
+        return try await post("/integrations/garmin/export", body: Body(reverse: reverse, course: course))
+    }
+
     func disconnectGarmin() async throws -> GarminConnectionStatus {
         try await delete("/integrations/garmin")
     }

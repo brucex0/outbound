@@ -22,6 +22,12 @@ struct DebugGarminExportHarness: View {
         }
     }
     private struct FixtureAPI: GarminExportAPI {
+        func sendCourseToGarmin(course: GarminInlineCourse, reverse: Bool) async throws -> GarminExportResponse {
+            if ProcessInfo.processInfo.arguments.contains("-GarminExportFixtureUnknown") {
+                throw APIError.http(statusCode: 409, message: "fixture", code: "garmin_export_unknown")
+            }
+            return GarminExportResponse(result: "sent")
+        }
         func getGarminStatus() async throws -> GarminConnectionStatus {
             var result = GarminConnectionStatus(available: true, connected: true, activityImportEnabled: true, lastImportedAt: nil)
             result.exportEnabled = true

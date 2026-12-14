@@ -543,6 +543,62 @@ final class CommunityRouteStore: ObservableObject {
         }
     }
 
+    var locallyAvailableFinderSavedRoutes: [PreparedRoute] {
+        var routes = imported
+        for summary in mine where !routes.contains(where: { $0.id == summary.id }) {
+            if let route = cachedCommunityRoutes[summary.id] ?? summary.prepared {
+                routes.append(plannerSnapshot(route, summary: summary).route)
+            }
+        }
+        return routes
+    }
+
+    /// Complete Saved coverage for inline finder browsing, independent of GPS and sport.
+    /// Geometry stays private; this read never publishes or uploads local routes.
+    func finderSavedRoutes() async throws -> [PreparedRoute] {
+        let account = ActivityAccountBoundary.current
+        var failed = false
+        do {
+            let summaries = try await APIClient.shared.fetchMyRoutes().routes
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { throw CancellationError() }
+            mine = summaries
+        } catch {
+            guard !(error is CancellationError), !Task.isCancelled,
+                  account == ActivityAccountBoundary.current else { throw CancellationError() }
+            failed = true
+            ActivityDiagnosticLog.error(.sync, "route_finder_saved_list_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+        }
+        var routes = imported
+        for summary in mine {
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { throw CancellationError() }
+            if routes.contains(where: { $0.id == summary.id }) { continue }
+            if let route = cachedCommunityRoutes[summary.id] ?? summary.prepared {
+                routes.append(plannerSnapshot(route, summary: summary).route)
+            } else {
+                do {
+                    let detail = try await APIClient.shared.fetchCommunityRoute(id: summary.id)
+                    guard !Task.isCancelled, account == ActivityAccountBoundary.current else { throw CancellationError() }
+                    guard let route = detail.prepared else { throw RouteImportError.invalid }
+                    cacheCommunityRoute(route)
+                    routes.append(plannerSnapshot(route, summary: detail).route)
+                } catch {
+                    guard !(error is CancellationError), !Task.isCancelled,
+                          account == ActivityAccountBoundary.current else { throw CancellationError() }
+                    failed = true
+                    ActivityDiagnosticLog.error(.sync, "route_finder_saved_detail_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                }
+            }
+        }
+        guard account == ActivityAccountBoundary.current else { throw CancellationError() }
+        if failed {
+            ActivityDiagnosticLog.error(.sync, "route_finder_saved incomplete_coverage")
+            // The finder keeps usable snapshots and displays retry feedback.
+            throw FinderSavedReadFailure(routes: routes)
+        }
+        return routes
+    }
+    struct FinderSavedReadFailure: Error { let routes: [PreparedRoute] }
+
     /// Bounded private snapshots for the planner; no discovery or publication mutation.
     func plannerPersonalRoutes(matching request: LoopPlanningRequest, nearby: Bool = false) async -> [LoopPlanningSavedRoute] {
         var summaries = mine

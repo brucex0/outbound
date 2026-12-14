@@ -64,6 +64,8 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
             initialSelection: selectedRoute ?? sharedSelection, initialStart: defaultStart,
             personalRoutes: { await store.plannerPersonalRoutes(matching: $0) },
             nearbyPersonalRoutes: { await store.plannerPersonalRoutes(matching: $0, nearby: true) })
+        planner?.initialSavedRoutes = { store.locallyAvailableFinderSavedRoutes }
+        planner?.savedRoutes = { try await store.finderSavedRoutes() }
         objectWillChange.send()
     }
 

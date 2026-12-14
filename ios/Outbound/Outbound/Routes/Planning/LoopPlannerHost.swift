@@ -18,7 +18,7 @@ struct LoopPlannerHost: View {
         LoopPlannerScreen(activityFlow: activityFlow, presentation: presentation, session: session, onUse: { candidate, number in
             guard session.canUse(candidate) else { return false }
             let name = session.candidateTitle(candidate, number: number)
-            var route = session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil }
+            var route = session.savedRoute(for: candidate) ?? session.restoredRoute.flatMap { $0.id == candidate.id ? $0.preservingWorkoutContext() : nil }
                 ?? candidate.preparedRoute(named: name, activity: session.activity)
             route.plannerTargetDistanceM = session.distanceM
             guard route.isUsableForGuidance else { return false }
@@ -51,7 +51,7 @@ private extension LoopPlanningSession {
         let numbered = candidate.shape == "loop" || candidate.shape == nil
             ? String(format: String(localized: "route.planner.route_number", defaultValue: "Loop %d"), number)
             : String(format: String(localized: "route.planner.generic_number", defaultValue: "Route %d"), number)
-        if mapFirstEnabled && showingNearby, let name = candidate.name { return name }
+        if mapFirstEnabled && (showingNearby || showingSaved), let name = candidate.name { return name }
         guard candidate.source == .generated else { return candidate.name ?? numbered }
         // Generated snapshots have no authored/renameable title. Their stored
         // slot label belongs to an older comparison, not the current map order.
@@ -238,7 +238,7 @@ private struct LoopPlannerScreen: View {
     private var plannerContent: some View {
         instrumentedPlannerContent
                 .onChange(of: session.candidates.map(\.points)) { _, _ in
-                    selectedIndex = initialCardIndex
+                    selectedIndex = session.showingSaved ? min(selectedIndex, max(0, session.candidates.count - 1)) : initialCardIndex
                     if session.mapFirstEnabled { prepareCardDeck(cardDeckIdentity) }
                     if needsInputFit && !session.busy { fitCandidates() }
                 }
@@ -358,30 +358,36 @@ private struct LoopPlannerScreen: View {
             .accessibilityLabel(String(localized: "Close")).accessibilityIdentifier("loop.close")
     }
     private var mapFirstTitle: String {
-        session.showingNearby
+        session.showingSaved ? String(localized: "route.discovery.saved", defaultValue: "Saved") : session.showingNearby
             ? String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes")
             : String(localized: "route.planner.generated_routes", defaultValue: "Generated routes")
     }
-    private var mapFirstTitleLabel: some View {
-        Text(mapFirstTitle)
-            .outboundTextStyle(.sectionHeading)
-            .accessibilityAddTraits(.isHeader)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(OutboundSpacing.compact)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
-    }
-    private var mapFirstSavedButton: some View {
-        Button {
-            startSearchFocused = false
-            presentation.openSavedRoutes()
-        } label: {
-            Text(String(localized: "route.discovery.saved", defaultValue: "Saved"))
-                .outboundTextStyle(.compactButton)
-                .padding(.horizontal, OutboundSpacing.compact / 2)
-                .outboundTapTarget()
+    @ViewBuilder private var mapFirstTitleLabel: some View {
+        if selectionContext.selectsForGarminExport {
+            Menu {
+                Button(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes")) { returnToNearby() }
+                    .accessibilityIdentifier("loop.mode.nearby")
+                Button(String(localized: "route.discovery.saved", defaultValue: "Saved")) {
+                    startSearchFocused = false
+                    presentation.showSavedRoutes()
+                    Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("route_finder_mode"), .selectionType: .string("saved")])) }
+                }.accessibilityIdentifier("loop.mode.saved")
+            } label: {
+                HStack(spacing: OutboundSpacing.compact) {
+                    titleText
+                    Image(systemName: "chevron.down").font(.caption)
+                }.padding(OutboundSpacing.compact)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+                    .outboundTapTarget()
+            }.accessibilityIdentifier("loop.route_mode")
+        } else {
+            titleText.padding(OutboundSpacing.compact)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
         }
-        .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-        .accessibilityIdentifier("loop.saved_routes")
+    }
+    private var titleText: some View {
+        Text(mapFirstTitle).outboundTextStyle(.sectionHeading)
+            .accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
     }
 
     private var mapFirstTopControls: some View {
@@ -390,7 +396,6 @@ private struct LoopPlannerScreen: View {
                 mapFirstCloseButton.fixedSize()
                 if selectionContext.selectsForGarminExport {
                     mapFirstTitleLabel.frame(maxWidth: .infinity, alignment: .leading)
-                    mapFirstSavedButton.fixedSize()
                 } else {
                     mapFirstTitleLabel.fixedSize()
                     Spacer(minLength: 0)
@@ -403,7 +408,6 @@ private struct LoopPlannerScreen: View {
                     mapFirstTitleLabel.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack(spacing: OutboundSpacing.compact) {
-                    if selectionContext.selectsForGarminExport { mapFirstSavedButton }
                     Spacer(minLength: 0)
                     distanceButton
                     optionsButton
@@ -550,10 +554,19 @@ private struct LoopPlannerScreen: View {
 
     private var cardDeckIdentity: [LoopPlanningCardIdentity] { session.candidates.map(LoopPlanningCardIdentity.init) }
     private var initialCardIndex: Int {
-        session.mapFirstEnabled && session.showingNearby && nearbySnapshotRevision == session.nearbyIntentRevision
+        if session.showingSaved {
+            if let id = cardScrollTargetID, let index = session.candidates.firstIndex(where: { $0.id == id }) {
+                return index
+            }
+            return min(selectedIndex, max(0, session.candidates.count - 1))
+        }
+        return session.mapFirstEnabled && session.showingNearby && nearbySnapshotRevision == session.nearbyIntentRevision
             ? min(nearbySelectedIndex, max(0, session.candidates.count - 1)) : 0
     }
-    private var mapFirstCardHeight: CGFloat { comparisonSummaryHeight + cardHeaderHeight }
+    private var usesAccessibleGarminCard: Bool { selectionContext.selectsForGarminExport && dynamicTypeSize.isAccessibilitySize }
+    private var mapFirstCardHeight: CGFloat {
+        usesAccessibleGarminCard ? max(210, min(340, CGFloat(viewportHeight) * 0.34)) : comparisonSummaryHeight + cardHeaderHeight
+    }
     private var mapFirstComparisonPages: some View {
         let deck = cardDeckIdentity
         let pages = session.candidates.enumerated().map { index, candidate in
@@ -565,11 +578,15 @@ private struct LoopPlannerScreen: View {
                     let index = page.index
                     let candidate = page.candidate
                     VStack(spacing: 0) {
-                        mapFirstComparisonHeader(candidate, index: index, deck: deck)
-                            .frame(height: cardHeaderHeight)
-                        candidatePage(candidate, index: index)
-                            .environment(\.isScrollEnabled, true)
-                            .frame(maxHeight: .infinity)
+                        if usesAccessibleGarminCard {
+                            accessibleGarminCard(candidate, index: index, deck: deck)
+                        } else {
+                            mapFirstComparisonHeader(candidate, index: index, deck: deck)
+                                .frame(height: cardHeaderHeight)
+                            candidatePage(candidate, index: index)
+                                .environment(\.isScrollEnabled, true)
+                                .frame(maxHeight: .infinity)
+                        }
                     }
                     .containerRelativeFrame(.horizontal)
                     .frame(height: mapFirstCardHeight)
@@ -690,6 +707,32 @@ private struct LoopPlannerScreen: View {
             }
         }
     }
+    private func accessibleGarminCard(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
+        let settled = isSettledCard(candidate, index: index, deck: deck)
+        return ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                Text(candidateTitle(candidate, number: index + 1))
+                    .font(.headline).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("loop.card_title")
+                Text(String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), index + 1, deck.count))
+                    .font(.caption).foregroundStyle(.secondary)
+                if session.showingSaved { savedDirectionControl(candidate) }
+                useButton(candidate, mayUse: { isSettledCard(candidate, index: index, deck: deck) })
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(settled ? "loop.use_route" : "loop.use_route.inactive.\(index)")
+                candidateSummary(candidate, number: index + 1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.scrollIndicators(.visible).scrollBounceBehavior(.basedOnSize)
+            .accessibilityIdentifier("loop.garmin_accessible_card")
+    }
+    private func savedDirectionControl(_ candidate: LoopPlanningCandidate) -> some View {
+        Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: Binding(
+            get: { session.savedRoute(for: candidate)?.direction == .reverse },
+            set: { reversed in
+                if (session.savedRoute(for: candidate)?.direction == .reverse) != reversed { session.reverseSaved(candidate) }
+            }
+        )).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("loop.saved_reverse")
+    }
     private func candidatePage(_ candidate: LoopPlanningCandidate, index: Int) -> some View {
         ScrollView(.vertical) {
             candidateSummary(candidate, number: index + 1)
@@ -732,7 +775,14 @@ private struct LoopPlannerScreen: View {
         }
     }
     @ViewBuilder private var comparisonStatus: some View {
-        if session.mapFirstEnabled && session.showingNearby && !session.nearbyLoading && session.candidates.isEmpty && session.start != nil && !session.locationUnavailable {
+        if session.showingSaved {
+            if session.savedLoading { ProgressView() }
+            else if session.savedFailed {
+                Button(String(localized: "Retry")) { presentation.showSavedRoutes() }.outboundTapTarget()
+            } else if session.candidates.isEmpty {
+                Text(String(localized: "route.finder.saved_empty", defaultValue: "No saved routes yet.")).font(.footnote).foregroundStyle(.secondary)
+            }
+        } else if session.mapFirstEnabled && session.showingNearby && !session.nearbyLoading && session.candidates.isEmpty && session.start != nil && !session.locationUnavailable {
             Text(session.nearbyFailed
                  ? String(localized: "route.planner.nearby_failed", defaultValue: "Nearby routes couldn’t be loaded.")
                  : String(localized: "route.planner.nearby_empty", defaultValue: "No nearby routes. Generate a route from this start."))
@@ -1270,6 +1320,7 @@ private struct LoopPlannerScreen: View {
                     candidateMetrics(candidate)
                 }
             }
+            if session.showingSaved && !usesAccessibleGarminCard { savedDirectionControl(candidate) }
             if let association = candidate.provenance?.trailName, candidate.name != association {
                 Text(association).font(.caption).foregroundStyle(.secondary)
             }
@@ -1285,7 +1336,7 @@ private struct LoopPlannerScreen: View {
                 Text(String(format: String(localized: "route.planner.start_distance", defaultValue: "Route starts %@ from your chosen start"), session.units.distanceString(meters: startDistance(candidate), fractionDigits: 2)))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if session.mapFirstEnabled && session.showingNearby && candidate.provenance?.canonical == true && !candidate.attribution.isEmpty {
+            if session.mapFirstEnabled && !candidate.attribution.isEmpty {
                 Text(candidate.attribution).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.vertical, OutboundSpacing.compact)
             }
@@ -1339,12 +1390,14 @@ private struct LoopPlannerScreen: View {
         }
     }
     private func useButton(_ candidate: LoopPlanningCandidate, mayUse: (() -> Bool)? = nil) -> some View {
-        let garminTitle = selectionContext.garminActionTitle(isCourse: candidate.source == .community)
-        return RouteSelectionAction(isCourse: candidate.source == .community, action: {
+        let garminTitle = selectionContext.garminActionTitle
+        return Button(action: {
             guard mayUse?() ?? true else { return }
             use(candidate)
         }) {
             Text(garminTitle ?? String(localized: "route.planner.use_short", defaultValue: "Use"))
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: usesAccessibleGarminCard ? .infinity : nil)
         }
         .buttonStyle(OutboundButtonStyle(.primary))
         .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
@@ -1379,7 +1432,7 @@ private struct LoopPlannerScreen: View {
         var result = stride(from: 0, to: candidate.points.count, by: step).map { candidate.points[$0].locationCoordinate }
         if let last = candidate.points.last { result.append(last.locationCoordinate) }; return result
     }
-    private var isNearbyMap: Bool { session.mapFirstEnabled && session.showingNearby }
+    private var isNearbyMap: Bool { session.mapFirstEnabled && (session.showingNearby || session.showingSaved) }
     private var mapMarkerIndices: [Int] {
         isNearbyMap ? Array(session.candidates.indices.filter { $0 != selectedIndex }.prefix(8)) : Array(session.candidates.indices)
     }

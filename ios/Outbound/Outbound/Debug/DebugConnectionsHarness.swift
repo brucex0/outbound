@@ -46,9 +46,9 @@ struct DebugConnectionsHarness: View {
                   !routeStore.imported.contains(where: { $0.id == "synthetic-private-garmin-route" }) else { return }
             routeStore.saveImported(PreparedRoute(
                 id: "synthetic-private-garmin-route", name: "Synthetic private route",
-                points: [RouteCoordinate(latitude: 47.6101, longitude: -122.2015),
-                         RouteCoordinate(latitude: 47.62, longitude: -122.2081)],
-                source: .imported, activityType: .running))
+                points: [RouteCoordinate(latitude: 49.28, longitude: -123.12),
+                         RouteCoordinate(latitude: 49.29, longitude: -123.13)],
+                source: .imported, activityType: .cycling))
         }
     }
 }

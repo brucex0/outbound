@@ -78,12 +78,12 @@ struct PublicRoutesView: View {
                         Text(String(localized: "route.public.preview_help", defaultValue: "Follow the trail from its mapped start. Your workout goal stays the same."))
                             .outboundTextStyle(.supporting).foregroundStyle(.secondary)
                     }
-                    RouteSelectionAction(isCourse: false, action: {
+                    Button(action: {
                         guard session.enabled else { return }
                         track("selected")
                         onUse(route)
                     }) {
-                        Text(selectionContext.garminActionTitle(isCourse: false)
+                        Text(selectionContext.garminActionTitle
                              ?? String(localized: "route.public.use", defaultValue: "Use this route")).outboundTapTarget()
                     }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.enabled)
                 }.padding(OutboundSpacing.screen)
