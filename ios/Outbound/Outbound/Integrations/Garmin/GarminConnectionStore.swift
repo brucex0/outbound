@@ -57,7 +57,14 @@ final class GarminConnectionStore: ObservableObject {
     private var lastRefreshedAt: Date?
     private var accountContext = ActivityAccountBoundary.current
 
-    init(api: GarminConnectionAPI = APIClient.shared) { self.api = api }
+    init(api: GarminConnectionAPI = APIClient.shared) {
+        self.api = api
+#if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-OutboundDebugConnections") {
+            status = DebugConnectionsHarness.garminStatus
+        }
+#endif
+    }
 
     func activate(accountID: String?) async {
         guard self.accountID != accountID || accountContext != ActivityAccountBoundary.current else { return }

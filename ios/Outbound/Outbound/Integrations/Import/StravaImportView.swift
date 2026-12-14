@@ -12,25 +12,31 @@ struct StravaImportView: View {
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @EnvironmentObject private var stravaImportStore: StravaImportStore
 
+    var embedded = false
+
     @State private var selectedIDs: Set<String> = []
     @State private var includedSports = Set(ImportedActivitySport.allCases)
     @State private var isPickingFiles = false
     @State private var selectionControlUsage: Set<StravaImportSelectionControl> = []
 
     var body: some View {
-        NavigationStack {
-            Group {
-                switch stravaImportStore.phase {
-                case .instructions: instructionsView
-                case .reading: readingView
-                case .review: reviewView
-                case .importing: importingView
-                case .result: resultView
-                }
+        if embedded { content } else { NavigationStack { content } }
+    }
+
+    private var content: some View {
+        Group {
+            switch stravaImportStore.phase {
+            case .instructions: instructionsView
+            case .reading: readingView
+            case .review: reviewView
+            case .importing: importingView
+            case .result: resultView
             }
-            .navigationTitle(String(localized: "strava.import.title", defaultValue: "Import from Strava"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+        }
+        .navigationTitle(String(localized: "strava.import.title", defaultValue: "Import from Strava"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !embedded {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(closeTitle) {
                         stravaImportStore.isPresented = false
@@ -38,23 +44,23 @@ struct StravaImportView: View {
                         dismiss()
                     }
                 }
-                if stravaImportStore.phase == .review {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(importButtonTitle) { Task { await importSelected() } }
-                            .disabled(selectedIDs.isEmpty)
-                    }
+            }
+            if stravaImportStore.phase == .review {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(importButtonTitle) { Task { await importSelected() } }
+                        .disabled(selectedIDs.isEmpty)
                 }
             }
-            .fileImporter(
-                isPresented: $isPickingFiles,
-                allowedContentTypes: allowedContentTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                handlePickedFiles(result)
-            }
-            .onAppear {
-                track(.stravaImportPromptViewed, properties: [.sourceType: .string(Self.analyticsSource)])
-            }
+        }
+        .fileImporter(
+            isPresented: $isPickingFiles,
+            allowedContentTypes: allowedContentTypes,
+            allowsMultipleSelection: true
+        ) { result in
+            handlePickedFiles(result)
+        }
+        .onAppear {
+            track(.stravaImportPromptViewed, properties: [.sourceType: .string(Self.analyticsSource)])
         }
     }
 

@@ -712,3 +712,7 @@ Android Today sport selector discovery uses `feature_exposed(feature=today_sport
 
 - Android reuses `connections_action` with bounded `control=garmin_authorize_started|garmin_authorize_failed|garmin_disconnected|garmin_disconnect_failed|garmin_privacy` and `source_type=garmin`. Root, Add and provider-details actions retain the existing connection event family. No account/provider/activity IDs, consent URLs, dates, device names or imported metrics are collected.
 - iOS keeps `feature_exposed`, `feature=garmin_connection`, with existing bounded results for connection actions; toolbar entry records `feature=connections_toolbar`, `result=root_opened`. Attribution/layout changes introduce no health-data analytics.
+
+### iOS Connections setup and transfers
+
+Connections reuses `feature_exposed` with `feature=connections_toolbar` and bounded `result=root_opened|garmin_opened|history_opened|plan_opened|routes_opened|activity_file_opened|route_file_opened|health_opened`. These describe navigation only; existing Garmin consent/export and import-completion events remain authoritative for outcomes. No account/device IDs, import dates, file names, activities, route geometry or credentials are included.

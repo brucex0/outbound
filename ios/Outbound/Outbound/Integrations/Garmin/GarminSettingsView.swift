@@ -7,12 +7,15 @@ struct GarminSettingsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.analyticsManager) private var analyticsManager
     @StateObject private var connection: GarminConnectionStore
+    let startAuthorization: Bool
+    @State private var didStartAuthorization = false
     @State private var confirmsDisconnect = false
     @State private var toast: String?
     @State private var showsPrivacy = false
 
     @MainActor
-    init(store: GarminConnectionStore? = nil) {
+    init(store: GarminConnectionStore? = nil, startAuthorization: Bool = false) {
+        self.startAuthorization = startAuthorization
         _connection = StateObject(wrappedValue: store ?? GarminConnectionStore.shared)
     }
 
@@ -102,6 +105,10 @@ struct GarminSettingsView: View {
         .task(id: authStore.user?.id) {
             await connection.activate(accountID: authStore.user?.id)
             await track("opened")
+            if startAuthorization && !didStartAuthorization && !connection.awaitingAuthorization && connection.status?.available == true && connection.status?.connected != true && connection.status?.needsDisconnectRetry != true {
+                didStartAuthorization = true
+                await connect()
+            }
             if connection.status?.connected == true { await activityStore.refreshImportedActivities() }
         }
         .onChange(of: scenePhase) { _, phase in

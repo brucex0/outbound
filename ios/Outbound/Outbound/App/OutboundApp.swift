@@ -205,6 +205,15 @@ struct OutboundApp: App {
             DebugConnectionsHarness()
                 .environmentObject(authStore)
                 .environmentObject(activityStore)
+                .environmentObject(trainingPlanStore)
+                .environmentObject(recognitionStore)
+                .environmentObject(onboardingStore)
+                .environmentObject(appNavigationStore)
+                .environmentObject(measurementPreferences)
+                .environmentObject(stravaImportStore)
+                .environmentObject(healthAuthorizationStore)
+                .environmentObject(healthImportStore)
+                .environmentObject(communityRouteStore)
         } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminExport") {
             DebugGarminExportHarness()
         } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugGarminAttribution") {
