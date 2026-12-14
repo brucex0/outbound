@@ -16,8 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -68,7 +66,6 @@ internal fun ConnectionsPresentation(
 ) {
     val current = snapshot.takeIf { it.accountId == accountId } ?: ConnectionsSnapshot(accountId)
     val items = current.items
-    var focusedId by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
     var detailId by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
     var adding by rememberSaveable(accountId) { mutableStateOf(false) }
     var root by rememberSaveable(accountId) { mutableStateOf(false) }
@@ -79,25 +76,14 @@ internal fun ConnectionsPresentation(
         adding = false
         detailId = null
     }
-    val focused = items.firstOrNull { it.id == focusedId } ?: items.firstOrNull()
-    fun select(item: AppConnection) { focusedId = item.id; detailId = item.id; onRecord("details", item.kind) }
+    fun select(item: AppConnection) { detailId = item.id; onRecord("details", item.kind) }
     CompositionLocalProvider(LocalConnectionsAction provides {
         if (accountId != null) {
-            Box {
-                val label = if (focused == null) stringResource(R.string.connections_add)
-                    else stringResource(R.string.connections_accessibility, connectionName(focused), connectionStatus(focused))
-                IconButton(onClick = {
-                    if (items.isEmpty()) { root = true; onRecord("add", null) }
-                    else if (items.size == 1) { root = true; onRecord("details", items.single().kind) }
-                    else { root = true; onRecord("details", null) }
-                }, modifier = Modifier.semantics { contentDescription = label }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        BadgedBox(badge = { if (items.isEmpty()) Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) { Text("+") } }) {
-                            ConnectionIcon(focused?.kind, null)
-                        }
-                    }
-                }
-
+            IconButton(onClick = {
+                root = true
+                if (items.isEmpty()) onRecord("add", null) else onRecord("details", items.singleOrNull()?.kind)
+            }) {
+                Icon(Icons.Outlined.Watch, stringResource(R.string.connections_title), Modifier.size(24.dp))
             }
         }
     }, content = content)
