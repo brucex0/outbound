@@ -618,7 +618,7 @@ private fun SignedInApp(
             onConfirm = { rememberNotice ->
                 scope.launch {
                     recordingSafetyViewModel.coordinator.confirmMapSharing(notice, rememberNotice)
-                        .onFailure { snackbar.showSnackbar(resources.getString(R.string.auth_generic_error)) }
+                        .onFailure { snackbar.showSnackbar(resources.getString(com.plainstride.outbound.feature.safety.R.string.map_sharing_join_error)) }
                 }
             },
         )
@@ -634,7 +634,7 @@ private fun SignedInApp(
         } else {
             scope.launch {
                 recordingSafetyViewModel.coordinator.requestActivityMapSharing(eventId)
-                    .onFailure { snackbar.showSnackbar(resources.getString(R.string.auth_generic_error)) }
+                    .onFailure { snackbar.showSnackbar(resources.getString(com.plainstride.outbound.feature.safety.R.string.map_sharing_join_error)) }
             }
         }
     }

@@ -1920,6 +1920,20 @@ class NavigationInteractionTest {
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250); (requestCounts[join] ?: 0) > joinsBefore }
         ui.onAllNodesWithText("Share live location?").assertCountEquals(0)
         Assert.assertTrue(dependencies.liveShare().isSharingEvent(eventId))
+        // A legacy 200 without authorization must leave sharing off and allow an explicit retry.
+        responses[transport] = PlainstrideJson.encodeToString(stopped)
+        ui.onNode(sharingSwitch).performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250); !dependencies.liveShare().groupJoining.value }
+        responses[join] = PlainstrideJson.encodeToString(run.copy(locationAuthorizationVersion = null))
+        ui.onNode(sharingSwitch).assertIsOff().performClick()
+        shown("Could not join the live map. Try again.")
+        ui.onNode(sharingSwitch).assertIsOff()
+        publicScreenshot("planned-share-rejected")
+        responses[join] = PlainstrideJson.encodeToString(run)
+        responses[transport] = PlainstrideJson.encodeToString(run)
+        ui.onNode(sharingSwitch).performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(250); dependencies.liveShare().isSharingEvent(eventId) }
+        ui.onNode(sharingSwitch).assertIsOn()
         // Switching accounts invalidates a displayed notice and preserves only its owner's acknowledgement.
         dependencies.liveShare().activateAccount("fixture-other")
         runBlocking { dependencies.liveShare().requestActivityMapSharing(eventId).getOrThrow() }

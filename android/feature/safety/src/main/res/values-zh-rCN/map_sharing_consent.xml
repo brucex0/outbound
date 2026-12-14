@@ -4,4 +4,5 @@
     <string name="map_sharing_consent_remember">不再显示</string>
     <string name="map_sharing_consent_confirm">共享</string>
     <string name="map_sharing_consent_cancel">取消</string>
+    <string name="map_sharing_join_error">无法加入实时地图，请重试。</string>
 </resources>
