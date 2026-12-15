@@ -9,4 +9,5 @@
     <string name="activity_share_invitation">活动邀请</string>
     <string name="activity_share_signedout">在浏览器中查看此邀请。符合条件的每周跑步活动允许访客报名，无需账户。</string>
     <string name="activity_share_signin">继续登录</string>
+    <string name="activity_share_open_browser">在浏览器中打开</string>
 </resources>

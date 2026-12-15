@@ -9,4 +9,5 @@
     <string name="activity_share_invitation">Activity invitation</string>
     <string name="activity_share_signedout">Review this invitation in your browser. Eligible weekly runs accept guest RSVPs without an account.</string>
     <string name="activity_share_signin">Continue to sign in</string>
+    <string name="activity_share_open_browser">Open in browser</string>
 </resources>

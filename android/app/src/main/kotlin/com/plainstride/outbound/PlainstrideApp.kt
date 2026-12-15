@@ -282,7 +282,7 @@ fun PlainstrideApp(
                 confirmButton = { TextButton({
                     browserContext.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://plainstride.ai/runs/$token")))
                     browserDismissed = true
-                }) { Text(stringResource(SocialR.string.activity_share_browser)) } },
+                }) { Text(stringResource(SocialR.string.activity_share_open_browser)) } },
                 dismissButton = { TextButton({ browserDismissed = true }) { Text(stringResource(SocialR.string.activity_share_signin)) } },
             )
         }
@@ -2125,7 +2125,7 @@ private fun SignedInApp(
                         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://plainstride.ai/runs/$token")))
                         if (pendingActivityInvite == reviewedInvite) pendingActivityInvite = null
                         presentedActivityInvite = null
-                    }, enabled = !activityInviteSubmitting) { Text(stringResource(SocialR.string.activity_share_browser)) }
+                    }, enabled = !activityInviteSubmitting) { Text(stringResource(if (invitationContext?.scope == "series") SocialR.string.activity_share_browser else SocialR.string.activity_share_open_browser)) }
                 }
             }},
             confirmButton={TextButton(enabled=!invitationLoading&&!invitationFailed&&!activityInviteSubmitting&&!groupRunJoining,onClick={
