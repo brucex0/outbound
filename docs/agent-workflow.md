@@ -6,10 +6,13 @@ Use this for tool selection, Codex reasoning presets, task briefs, and handoffs.
 
 | Work | Starting tool |
 | --- | --- |
-| Coordinator and initial execution for every substantive task | GPT-6.1 Sol at Medium reasoning |
+| Coordinator and general implementation | GPT-6.1 Sol at Medium reasoning |
+| Standalone automated testing (running/debugging tests as the primary task) | GPT-6 Luna (`gpt-6-luna`) at Medium reasoning, Standard service |
+| Browser-control execution, with the required browser tool available | GPT-6 Luna (`gpt-6-luna`) at Medium reasoning, Standard service |
+| Independent UX QA review | GPT-6.1 Sol at Medium reasoning |
 | Explicit or evidence-based escalation | GPT-6.1 Sol at High reasoning, using a compact handoff when ownership changes |
 
-The root coordinator starts at Medium for analysis and planning, then gives the worker an outcome, acceptance criteria, behavior to preserve, and permitted verification. Start every worker with Sol/Medium regardless of initial ambiguity. Never start automatically with GPT-6.0 Sol, Luna, or High reasoning. Use High only when explicitly requested or after concrete complexity or an unsuccessful correction cycle warrants escalation.
+The root coordinator starts at Medium for analysis and planning, then gives the worker an outcome, acceptance criteria, behavior to preserve, and permitted verification. Start general implementation workers with Sol/Medium regardless of initial ambiguity; route standalone testing and browser-control execution to Luna/Medium/Standard. Never start automatically with GPT-6.0 Sol or High reasoning. Use High only when explicitly requested or after concrete complexity or an unsuccessful correction cycle warrants escalation.
 
 - Keep one editing owner per worktree. Do not send every task through every tool.
 - OpenCode uses the root `AGENTS.md`; `CLAUDE.md` directs Claude-compatible tools to the same rules. OpenCode is optional; this setup adds no provider credentials or paid plan.
@@ -18,7 +21,7 @@ The root coordinator starts at Medium for analysis and planning, then gives the 
 
 ## Local Codex Presets
 
-The user config keeps `gpt-6.1-sol` and defaults to Medium reasoning with Standard service. The installed CLI uses separate profile files:
+The named Sol CLI profiles are separate from the personal root/default model setting. They use these profile files:
 
 - `~/.codex/simple.config.toml`: GPT-6.1 Sol, Medium reasoning, Standard service; initial execution preset.
 - `~/.codex/routine.config.toml`: GPT-6.1 Sol, Medium reasoning, Standard service; equivalent routine/coordinator preset.
@@ -39,11 +42,15 @@ Profile syntax: [official Codex configuration](https://developers.openai.com/cod
 
 ## Automatic Routing
 
-The routing criteria and worker ownership rules live in `AGENTS.md`. The coordinator and every execution worker start with Sol/Medium. Escalate to Sol/High only when explicitly requested or after evidence of concrete complexity or an unsuccessful correction cycle. Instructions do not change the desktop model selector.
+The routing criteria and worker ownership rules live in `AGENTS.md`. The coordinator and general implementation workers start with Sol/Medium; standalone automated testing and browser-control execution use Luna/Medium/Standard. Escalate to Sol/High only when explicitly requested or after evidence of concrete complexity or an unsuccessful correction cycle. Instructions do not change the desktop model selector.
+
+For mixed work, keep Sol coordination and implementation, then give a fresh-context Luna worker (`fork_turns="none"`, explicit `model="gpt-6-luna"` and `reasoning_effort="medium"`, Standard service) a separate testing or browser execution handoff with the exact revision, bounded checks/actions, existing evidence, and required tools. Routine verification commands remain in scope for implementation workers; do not create a handoff for every test command. A browser handoff requires the browser tool in the receiving session: selecting Luna or using the CLI browser route does not install or expose browser control. If a delegated Luna worker lacks the tool, use a Luna chat with the required surface when available. Report any model/tool-access blocker; do not silently substitute another model or claim Luna executed unavailable work. Routing applies to sessions/phases, with no automatic model switch per tool call.
 
 Independent UX QA is a required parallel task, not a merge/completion gate: dispatch `plainstride_ux_qa` against a stable exact implementation revision while basic build/diff verification, device installation, and merge proceed. Pending review, missing evidence, `Incomplete`, findings, or reviewer unavailability do not require waiting or a waiver. Report status and unchecked behavior honestly; address actionable findings promptly in the current task when practical or an identified follow-up, and re-review affected fixes. Basic verification and the connected-phone installation policy in `AGENTS.md` still apply.
 
 `plainstride_ux_qa` uses GPT-6.1 Sol at Medium reasoning as documented in `AGENTS.md`. Focused review is the default; deep review is reserved for higher-risk changes. Narrow simulator/emulator checks are authorized under `AGENTS.md`. Follow `docs/ux-qa.md` for setup and the evidence-based review contract. The agent's TOML template is tracked at `config/codex/agents/plainstride-ux-qa.toml`; install it in personal Codex configuration with `scripts/install-plainstride-ux-qa.py` (use `--force` after reviewing a differing installed definition). Start a fresh Codex session to discover it. If it is not exposed, a configured Sol/Medium reviewer can be spawned using the same contract; report the actual model and path. If model/delegation is unavailable, report the review limitation and leave review outstanding. Do not replace this independent reviewer with an implementation worker or self-review.
+
+The Sol reviewer evaluates exact-revision evidence and may request additional Luna testing/browser execution through the coordinator, without recursively delegating. Routine bounded checks remain permitted for the reviewer. Luna execution does not replace independent UX review.
 
 Use a fresh-context reviewer with explicit model/effort, as described in `docs/ux-qa.md`; a full-history fork can inherit the coordinator's settings. Confirm the actual session settings before accepting the review.
 
@@ -73,7 +80,7 @@ Use [the prospective pilot](agent-workflow-evaluation.md) to evaluate this routi
 
 1. Open this repository in the app and start a new chat so the updated project instructions load.
 2. Start the coordinator with GPT-6.1 Sol at Medium reasoning.
-3. For substantive tasks, provide a clear brief and dispatch the first execution to a Sol/Medium worker. Use High only when explicitly requested or after concrete complexity emerges or a correction attempt fails; pass a compact handoff and let the initial worker relinquish worktree ownership first.
+3. For substantive tasks, provide a clear brief and dispatch general implementation to Sol/Medium; use Luna/Medium/Standard for standalone automated testing and browser-control execution, including separate execution phases in mixed tasks when the necessary tools are available. Use High only when explicitly requested or after concrete complexity emerges or a correction attempt fails; pass a compact handoff and let the initial worker relinquish worktree ownership first.
 4. Inspect the worker activity to confirm the requested model was used. If the runtime disallows delegation or lacks model access, it must report the limitation. A higher-priority runtime restriction can override this project policy.
 
 The coordinator still consumes tokens. Short conversational answers stay in the main chat to avoid worker overhead. Current chats may retain earlier instructions; this is an instruction-driven workflow, not guaranteed product-level automatic routing.
@@ -86,17 +93,20 @@ From the repository root:
 ./scripts/codex-auto.py "Fix the typo in the setup instructions"
 ./scripts/codex-auto.py "Investigate why offline sessions fail to sync"
 ./scripts/codex-auto.py --task-file /path/to/task.txt
+./scripts/codex-auto.py --route testing "Run and debug the named regression tests"
+./scripts/codex-auto.py --route browser "Check the specified flow in the browser"
 ```
 
 - Requires Python 3 and the signed-in Codex CLI. The launcher checks `PATH`, then the standard ChatGPT app CLI paths on macOS. Existing account model access and usage limits apply; no separate API key is added.
-- Every launch starts GPT-6.1 Sol at Medium reasoning with Standard service. There is no classifier call. Include necessary task context because the new session does not carry this chat's history.
+- Select `--route testing` or `--route browser` to start GPT-6 Luna (`gpt-6-luna`) at Medium reasoning with Standard service. Default/general launches retain GPT-6.1 Sol at Medium/Standard. There is no classifier call or keyword heuristic. Include necessary task context because the new session does not carry this chat's history.
 - The launcher prints the route and opens interactive Codex with explicit model, reasoning effort, and service tier. Existing authentication and permission settings remain in force. Repository worktree/commit rules still apply.
+- The browser route selects the model only; it requires browser tools to be exposed in that CLI session. Use a Luna desktop chat with the required surface if the needed tool is desktop-only; report any model/tool-access blocker rather than silently substituting another model.
 - Legacy `--route auto`, `--route simple`, and `--route complex` arguments are retained; all use the same Sol/Medium initial settings. An unavailable execution model is reported by Codex; the launcher does not silently substitute another model.
 - Routing happens once per launch. Follow-ups remain in that interactive session. If escalation is explicitly requested or concrete complexity or a failed correction warrants it, prepare a compact handoff before changing ownership. The launcher does not change the primary session's model automatically.
 - To inspect a decision without executing the task or making any model call: `./scripts/codex-auto.py --route-only "your task"`.
 - Use `codex resume` for an existing CLI conversation. Run the launcher again for a new, independently routed task.
 
-The launcher uses the same model settings as the personal presets but passes them explicitly, so it works without installing profile files.
+The launcher passes model settings explicitly, so it works without installing profile files. Luna routes use `gpt-6-luna`; legacy routes retain the Sol preset settings.
 
 Official reference: [model-specific subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents#choosing-models-and-reasoning).
 

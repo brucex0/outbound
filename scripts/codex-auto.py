@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open an Outbound task in GPT-6.1 Sol with Medium reasoning."""
+"""Open an Outbound task with an explicit Sol or Luna execution route."""
 import argparse
 import os
 from pathlib import Path
@@ -9,7 +9,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = "gpt-6.1-sol"
 DEFAULT_EFFORT = "medium"
-ROUTES = ("auto", "simple", "complex")
+LUNA_MODEL = "gpt-6-luna"
+ROUTES = ("auto", "simple", "complex", "testing", "browser")
 APP_CLI_CANDIDATES = (
     Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex-path/codex"),
     Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"),
@@ -31,7 +32,7 @@ def main():
     parser.add_argument("task", nargs="*", help="Task to start")
     parser.add_argument("--task-file", type=Path, help="Read a longer task from a UTF-8 file")
     parser.add_argument("--route", choices=ROUTES, default="auto",
-                        help="Legacy route names; all start GPT-6.1 Sol with Medium reasoning")
+                        help="testing/browser use GPT-6 Luna; auto/simple/complex use GPT-6.1 Sol (Medium/Standard)")
     parser.add_argument("--route-only", action="store_true",
                         help="Print routing decision without starting an execution session")
     args = parser.parse_args()
@@ -46,7 +47,8 @@ def main():
     if not codex:
         parser.error("Codex CLI is not on PATH; install it or add the app's CLI to PATH")
     route = args.route
-    model, effort = DEFAULT_MODEL, DEFAULT_EFFORT
+    model = LUNA_MODEL if route in ("testing", "browser") else DEFAULT_MODEL
+    effort = DEFAULT_EFFORT
     print(f"Route: {route} → {model} / {effort} / Standard", flush=True)
     if args.route_only:
         return
