@@ -497,6 +497,75 @@ class NavigationInteractionTest {
         ui.onAllNodesWithText("Undo completion").assertCountEquals(0)
     }
 
+    @Test fun sharedFinderSocialEntryKeepsModesAndDraftActionsAboveDock() {
+        publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
+        responses["/v1/routes/mine"] = """{"routes":[]}"""
+        launch()
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithContentDescription("Social").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Social").performClick();click("Routes")
+        shown("Create");click("Create");shown("Add waypoint")
+        ui.onNodeWithText("Add waypoint").assertIsDisplayed()
+        publicScreenshot("shared-finder-social-entry-create")
+        click("Saved");shown("No saved routes yet. Create a route or import one.")
+        ui.onNodeWithContentDescription("Route options").assertDoesNotExist()
+        publicScreenshot("shared-finder-social-entry-saved")
+        Assert.assertFalse(requests.contains("/v1/routes/generate"))
+    }
+
+    @Test fun savedRouteReadsBindCredentialsAndRejectDepartedAccountBeforeWrites() = runBlocking {
+        val captured = com.plainstride.outbound.core.network.AccountRequestContext("fixture-self",1)
+        val owner = java.util.concurrent.atomic.AtomicReference(captured)
+        val tokens = object : com.plainstride.outbound.core.network.AccessTokenProvider {
+            override suspend fun validAccessToken(): String? = error("unscoped authentication is forbidden")
+            override suspend fun validAccessToken(context: com.plainstride.outbound.core.network.AccountRequestContext): String? = if (isCurrent(context)) "saved-owner-token" else null
+            override fun isCurrent(context: com.plainstride.outbound.core.network.AccountRequestContext) = owner.get() == context
+        }
+        val cache=dependencies.database().accountCacheDao()
+        val repository=CommunityRouteRepository(dependencies.routesApi(),tokens,cache,dependencies.analytics(),context)
+        responses["/v1/routes/mine"]="""{"routes":[]}"""
+        Assert.assertTrue(repository.savedRoutes(captured,"en").isEmpty())
+        Assert.assertEquals(1,authorizedRequestCounts["Bearer saved-owner-token" to "/v1/routes/mine"])
+        cache.delete("fixture-self","routes","MINE","en")
+        gate=CountDownLatch(1);gatedPath="/v1/routes/mine"
+        val pending=async(Dispatchers.IO) { runCatching { repository.savedRoutes(captured,"en") } }
+        withTimeout(10_000) { while ((requestCounts["/v1/routes/mine"] ?: 0)<2) delay(10) }
+        owner.set(com.plainstride.outbound.core.network.AccountRequestContext("other-fixture",2))
+        gate!!.countDown()
+        Assert.assertTrue(pending.await().exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        Assert.assertNull(cache.get("fixture-self","routes","MINE","en"))
+        Assert.assertNull(cache.get("other-fixture","routes","MINE","en"))
+        Assert.assertTrue(runCatching { repository.detail(captured,"stale") }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        Assert.assertTrue(runCatching { repository.bookmark(captured,"stale") }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        Assert.assertFalse(requests.contains("/v1/routes/stale"))
+        Assert.assertFalse(requests.contains("/v1/routes/stale/bookmark"))
+    }
+
+    @Test fun sharedFinderSocialSaveDoesNotAttachAndSavedUsesCanonicalSnapshot() {
+        publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true}""")
+        responses["/v1/routes/nearby"] = """{"routes":[]}"""
+        responses["/v1/routes/mine"] = """{"routes":[]}"""
+        var attached = false
+        val intent = Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("debug_session_effort",true)
+        launchIntent=Intent(intent);scenario=ActivityScenario.launch(intent)
+        scenario!!.onActivity { activity -> activity.setContent {
+            com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                val start=com.plainstride.outbound.feature.community.planning.PlannerCoordinate(47.67,-122.10)
+                val route=com.plainstride.outbound.feature.community.planning.PlannerCandidate("generated:fixture-private",com.plainstride.outbound.feature.community.planning.PlannerSource.GENERATED,"Private fixture loop",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,listOf(start,start.copy(latitude=47.68),start),5000.0,null,"Fixture attribution",start)
+                com.plainstride.outbound.feature.community.planning.RoutePlannerScreen("fixture-self",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,5000.0,com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
+                    onAccepted={attached=true},onCancel={},mapFirst=true,saveOnly=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",route))
+            }
+        } }
+        shown("Private fixture loop")
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("Save route") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Save route").performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("Save route") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        Assert.assertFalse(attached)
+        click("Saved");shown("Private fixture loop")
+        publicScreenshot("shared-finder-social-saved")
+        Assert.assertFalse(requests.contains("/v1/routes/generate"))
+        Assert.assertFalse(attached)
+    }
+
     @Test fun mapFirstNearbyGenerateReturnAndExplicitUse() {
         publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
         responses["/v1/routes/public-routes"] = responses.getValue("/v1/routes/public-routes").replace("\"section\":true","\"section\":false").replace("\"distanceM\":2700", "\"distanceM\":4700").replace("\"latitude\":47.69", "\"latitude\":47.71")
@@ -553,16 +622,29 @@ class NavigationInteractionTest {
         publicScreenshot("map-first-keyboard")
         back();ui.onNodeWithText("Fixture start draft").assertExists()
         publicScreenshot("map-first-keyboard-dismissed")
+        click("Saved");shown("No saved routes yet. Create a route or import one.")
+        ui.onNodeWithContentDescription("Route options").assertDoesNotExist()
+        publicScreenshot("shared-finder-saved-empty")
+        click("Nearby");shown("Fixture Public Trail")
+        click("Customize");shown("Add waypoint")
+        ui.onNodeWithText("Fixture start draft").assertDoesNotExist()
+        Assert.assertFalse(requests.contains("/v1/routes/generate"))
+        publicScreenshot("shared-finder-customize-draft")
+        click("Add waypoint");shown("Choose on map")
+        publicScreenshot("shared-finder-waypoint-picker")
+        back();back()
+        click("Nearby");shown("Fixture Public Trail")
+        click("Create");shown("Add waypoint")
+        Assert.assertFalse(requests.contains("/v1/routes/generate"))
         gate=CountDownLatch(1);gatedPath="/v1/routes/generate"
-        ui.onNodeWithContentDescription("Generate").performClick();shown("Generated routes")
+        click("Generate")
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains("/v1/routes/generate") }
-        shown("Fixture Public Trail");ui.onNodeWithContentDescription("Use route").assertIsNotEnabled()
-        ui.onNodeWithText("More routes").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Use route").assertDoesNotExist()
         publicScreenshot("map-first-generated-pending")
         gate!!.countDown()
         shown("No matching loops found. Try another start or distance.")
         publicScreenshot("map-first-generated-empty")
-        ui.onNodeWithContentDescription("Nearby routes").performClick();shown("Fixture Public Trail")
+        click("Nearby");shown("Fixture Public Trail")
         ui.onNodeWithContentDescription("Use route").performClick()
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); accepted!=null }
         Assert.assertEquals("Fixture Public Trail",accepted!!.candidate.name)

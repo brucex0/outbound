@@ -57,6 +57,60 @@ class CommunityRouteRepository @Inject constructor(
    )))
   }
  }
+ private fun requireCurrent(owner: AccountRequestContext) {
+  if (!tokens.isCurrent(owner)) throw kotlinx.coroutines.CancellationException("account_changed")
+ }
+ private suspend fun ownedUpsert(owner: AccountRequestContext, row: AccountCacheEntity) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+  requireCurrent(owner)
+  val etag = "saved:${owner.generation}"
+  cache.upsert(row.copy(etag = etag))
+  if (!tokens.isCurrent(owner)) {
+   cache.deleteOwned(row.accountId, row.namespace, row.cacheKey, row.localeTag, etag)
+   throw kotlinx.coroutines.CancellationException("account_changed")
+  }
+ }
+ suspend fun invalidateSaved(owner: AccountRequestContext) {
+  requireCurrent(owner)
+  cache.entries(owner.accountId, "routes").filter { it.cacheKey == RouteScope.MINE.name }.forEach { row ->
+   ownedUpsert(owner, row.copy(expiresAtEpochMs = 0))
+  }
+ }
+ /** Saved browsing binds refresh credentials and writes to the same captured account. */
+ suspend fun savedRoutes(owner: AccountRequestContext, locale: String): List<CommunityRoute> {
+  requireCurrent(owner)
+  val accountId = owner.accountId
+  val current = cache.get(accountId, "routes", RouteScope.MINE.name, locale)
+  val local = observeImports(accountId).first()
+  val cached = current?.let { decodeSnapshot<RoutesResponse>(it.payloadJson)?.routes }.orEmpty()
+  if (current?.expiresAtEpochMs?.let { it > System.currentTimeMillis() } != true) {
+   val result = authenticated(owner) { apiCall { api.mine(it) } }
+   result.onSuccess { response ->
+    val now = System.currentTimeMillis()
+    ownedUpsert(owner, AccountCacheEntity(accountId,"routes",RouteScope.MINE.name,locale,PlainstrideJson.encodeToString(response),null,now,now+300_000))
+   }.onFailure { error ->
+    if (error is kotlinx.coroutines.CancellationException) throw error
+    val request = error as? RouteRequestException
+    android.util.Log.w("PlainstrideRoutes","saved_library_refresh failed type=${error.javaClass.simpleName} status=${request?.status}")
+   }
+   analytics.record(AnalyticsEvent("route_library_refreshed",mapOf(AnalyticsProperty.Source to "mine",AnalyticsProperty.Result to if(result.isSuccess) "success" else "failure")))
+   if (result.isFailure && local.isEmpty() && cached.isEmpty()) throw requireNotNull(result.exceptionOrNull())
+  }
+  requireCurrent(owner)
+  return (observeImports(accountId).first() + observe(accountId, locale, RouteScope.MINE).first().routes).distinctBy { it.id }.also { requireCurrent(owner) }
+ }
+ suspend fun detail(owner: AccountRequestContext, id: String) = authenticated(owner) { apiCall { api.detail(it,id) } }
+ suspend fun bookmark(owner: AccountRequestContext, id: String) = authenticated(owner) { apiCall { api.bookmark(it,id) } }.also { result ->
+  analytics.record(AnalyticsEvent("route_bookmark_changed",mapOf(AnalyticsProperty.Enabled to true,AnalyticsProperty.Result to if(result.isSuccess) "success" else "failure")))
+ }
+ private suspend fun <T:Any> authenticated(owner: AccountRequestContext, call:suspend(String)->ApiResult<T>):Result<T> {
+  requireCurrent(owner)
+  val token = tokens.validAccessToken(owner)
+  requireCurrent(owner)
+  if (token == null) return Result.failure(IllegalStateException("signed_out"))
+  val result = call("Bearer $token")
+  requireCurrent(owner)
+  return when(result) { is ApiResult.Success -> Result.success(result.value); is ApiResult.Failure -> Result.failure(RouteRequestException(result.error.code.name,result.error.httpStatus)) }
+ }
  private val importLock = kotlinx.coroutines.sync.Mutex()
  fun observeImports(accountId: String): Flow<List<CommunityRoute>> = combine(
   cache.observe(accountId, "routes.imported.v2", "library", "und"), cache.observeEntries(accountId, "route_planner.accepted.v2"),

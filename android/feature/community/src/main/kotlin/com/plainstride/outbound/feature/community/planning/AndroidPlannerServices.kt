@@ -22,7 +22,7 @@ import java.util.Locale
 /** Provider DTOs, Android location, geocoding and durable snapshots stop at this adapter. */
 class AndroidPlannerServices @Inject constructor(
     private val api: CommunityRoutesApi, private val tokens: AccessTokenProvider,
-    private val cache: AccountCacheDao, private val analytics: ProductAnalytics,
+    private val cache: AccountCacheDao, private val routeRepository: CommunityRouteRepository, private val analytics: ProductAnalytics,
     @ApplicationContext private val context: Context,
 ) : PlannerServices {
     override suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> {
@@ -141,6 +141,24 @@ class AndroidPlannerServices @Inject constructor(
             is ApiResult.Success -> response.value.trails.map{t->PlannerTrail(PlannerCandidate(t.id,PlannerSource.GENERATED,t.name,activity,t.points.map{PlannerCoordinate(it.latitude,it.longitude,it.altitude)},t.distanceM,t.elevationGainM,t.attribution,start,t.start.let{PlannerCoordinate(it.latitude,it.longitude)},t.shape,t.quality,t.provenance),t.accessOffsetM,t.section==true)}
             is ApiResult.Failure -> {Log.w("PlainstridePlanner","nearby_trails failed status=${response.error.httpStatus}");error("trails_unavailable")}
         }
+    }
+    override suspend fun savedRoutes(accountId: String, activity: PlannerActivity): List<PlannerCandidate> = withContext(Dispatchers.IO) {
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        val routes = routeRepository.savedRoutes(owner, Locale.getDefault().toLanguageTag())
+        val candidates = routes.filter { plannerActivity(it.activityType) == activity }.mapNotNull { summary ->
+            val cached = routeRepository.cachedDetail(accountId, summary.id)
+            val detail = if (summary.geometry != null || summary.plannerSnapshot != null) summary
+                else cached?.takeIf { it.geometry != null || it.plannerSnapshot != null }
+                    ?: routeRepository.detail(owner, summary.id).getOrElse { error ->
+                        if (error is CancellationException) throw error
+                        Log.w("PlainstridePlanner", "saved_detail failed type=${error.javaClass.simpleName}")
+                        null
+                    }?.also { detail -> ownedUpsert(owner, AccountCacheEntity(accountId,"routes.detail",detail.id,"und",PlainstrideJson.encodeToString(detail),null,System.currentTimeMillis(),null)) }
+            if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+            detail?.asPlannerCandidate()
+        }
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        candidates
     }
     override suspend fun mapFirstEnabled(accountId: String): Boolean {
         val owner = tokens.captureAccount(accountId) ?: return false
@@ -341,6 +359,15 @@ class AndroidPlannerServices @Inject constructor(
         PlannerResults(rankPlannerCandidates(existing+created,request),status.first,status.second,status.third, generatedCandidates = created, rateLimited = rateLimited)
     }
     } catch(e:CancellationException){throw e} catch(e:Exception){Log.w("PlainstridePlanner","plan_routes failed type=${e.javaClass.simpleName}");throw e}
+    override suspend fun saveRoute(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute {
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        if (candidate.source == PlannerSource.COMMUNITY) {
+            routeRepository.bookmark(owner, candidate.id).getOrThrow()
+            routeRepository.invalidateSaved(owner)
+            if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        }
+        return accept(accountId, candidate)
+    }
     override suspend fun accept(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute {
         val owner=tokens.captureAccount(accountId) ?: error("account_changed")
         check(tokens.isCurrent(owner))
@@ -355,6 +382,11 @@ class AndroidPlannerServices @Inject constructor(
         return accepted
     }
     override fun event(result: String, activity: PlannerActivity, source: PlannerSource?) {
+        val mode = when (result) { "finder_opened", "mode_nearby" -> "nearby"; "mode_saved" -> "saved"; "mode_create" -> "generate"; else -> null }
+        if (mode != null) analytics.record(AnalyticsEvent("activity_configuration_changed", mapOf(
+            AnalyticsProperty.ChangeType to if (result == "finder_opened") "route_entry" else "route_library_tab",
+            AnalyticsProperty.SelectionType to mode,
+        )))
         analytics.record(AnalyticsEvent("route_planner_result",buildMap { put(AnalyticsProperty.Result,result);put(AnalyticsProperty.ActivityType,activity.name.lowercase());source?.let{put(AnalyticsProperty.Source,it.name.lowercase())} }))
     }
 }

@@ -1142,7 +1142,6 @@ private fun SignedInApp(
                                 }
                                 routeSelectionMode=integrationViewModel.routeSelectionMode()
                                 integrationViewModel.trackTodayRouteLibraryOpened()
-                                integrationViewModel.trackRouteMode("route_entry",routeSelectionMode)
                                 if(routeSelectionMode!="generate") integrationViewModel.scope(if(routeSelectionMode=="saved")RouteScope.MINE else RouteScope.NEARBY)
                                 navController.navigate(AppDetailRoutes.routeLibrary(true, plannerActivity.name, explicitDistance))
                             },
@@ -1391,7 +1390,10 @@ private fun SignedInApp(
                             onOpenSharedProfile = { navController.navigate(AppDetailRoutes.profile(it.id)) },
                             onOpenLiveCheer = { navController.navigate(AppDetailRoutes.safety("live", it, "social_active_now")) },
                             communityRoutesContent = { routeImportRequest ->
-                                CommunityRouteScreen(
+                                val socialMapGate by com.plainstride.outbound.feature.community.planning.mapFirstRouteFinderEnabled(accountId,
+                                    viewModel = hiltViewModel(key = "social_route_planner"))
+                                val libraryContent: @Composable () -> Unit = {
+                                    CommunityRouteScreen(
                                     accountId = accountId, onOpenRoute = { navController.navigate(AppDetailRoutes.route(it.id)) },
                                     library = integration.routes, scope = integration.routeScope, onScope = integrationViewModel::scope,
                                     onRefresh = integrationViewModel::refreshRoutes, onSearch = integrationViewModel::search,
@@ -1402,11 +1404,21 @@ private fun SignedInApp(
                                     unitSystem = measurementUnitSystem, onImportedDelete = integrationViewModel::trackImportedRouteDeleted,
                                     importRequest = routeImportRequest, searchQuery = integration.routeQuery,
                                     loading = integration.routeLibraryLoading, loadFailed = integration.routeLibraryLoadFailed,
-                                    onFindLoop = {
+                                    onFindLoop = if (socialMapGate == true) null else ({
                                         integrationViewModel.clearCommunityRoute()
                                         navController.navigate("route_loop_planner/${PlannerActivity.RUNNING.name}?distance=0")
-                                    },
+                                    }),
                                 )
+                                }
+                                if (socialMapGate == true) {
+                                    RoutePlannerScreen(accountId, PlannerActivity.RUNNING, null, measurementUnitSystem,
+                                        onAccepted = {}, onCancel = {}, embedded = true, mapFirst = true, saveOnly = true,
+                                        bottomContentPadding = PrimaryBottomToolbarClearance,
+                                        viewModel = hiltViewModel(key = "social_route_planner"), importRequest = routeImportRequest,
+                                        savedLibraryContent = { libraryContent() })
+                                } else if (socialMapGate == null) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                                } else libraryContent()
                             },
                             notificationAccessAvailable = pushPermissionGranted,
                             onEnableNotifications = { integrationViewModel.trackPushPermissionPromptAction("social", "enable"); requestNotificationPermission(forPush = true, forReminder = reminderEnabled) },
@@ -1811,6 +1823,9 @@ private fun SignedInApp(
                 val plannerDistanceContext = entry.arguments?.getString("distance")?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
                 val mapFirstRemoteGate by com.plainstride.outbound.feature.community.planning.mapFirstRouteFinderEnabled(requireNotNull(accountId))
                 val mapFirstGate = mapFirstRemoteGate?.let { it && plannerActivityContext != PlannerActivity.CYCLING.name }
+                LaunchedEffect(selectingRouteForToday, mapFirstGate) {
+                    if (selectingRouteForToday && mapFirstGate == false) integrationViewModel.trackRouteMode("route_entry", routeSelectionMode)
+                }
                 val routeStateHolder = rememberSaveableStateHolder()
                 val closeRouteSelection: () -> Unit = close@{
                     if (!navController.popAppDetail(entry)) return@close
@@ -1830,7 +1845,17 @@ private fun SignedInApp(
                                 },
                                 onAccepted={ accepted ->
                                     if(navController.currentBackStackEntry === entry && accepted.accountId==accountId && commitRouteSelection(null,accepted,accepted.reverse)) closeRouteSelection()
-                                },onCancel=closeRouteSelection)
+                                },onCancel=closeRouteSelection,
+                                savedLibraryContent = {
+                                    LaunchedEffect(Unit) { integrationViewModel.scope(RouteScope.MINE) }
+                                    CommunityRouteScreen(requireNotNull(accountId), { navController.navigate(AppDetailRoutes.route(it.id, selectingRouteForToday)) },
+                                        integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes,
+                                        integrationViewModel::search, integrationViewModel::trackRouteImport,
+                                        routeDetail = integration.selectedCommunityRoute, routeDetailLoading = integration.communityRouteLoading,
+                                        onLoadDetail = integrationViewModel::loadCommunityRoute, unitSystem = measurementUnitSystem,
+                                        onImportedDelete = integrationViewModel::trackImportedRouteDeleted,
+                                        searchQuery = integration.routeQuery, loading = integration.routeLibraryLoading, loadFailed = integration.routeLibraryLoadFailed)
+                                })
                         }
                     } else {
                         routeStateHolder.SaveableStateProvider("library") {

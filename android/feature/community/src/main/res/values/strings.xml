@@ -59,4 +59,11 @@
     <string name="route_library_title_select">Select Route</string>
     <string name="route_mode_title">Route</string>
     <string name="route_mode_generate">Generate</string>
+    <string name="finder_create">Create</string>
+    <string name="finder_customize">Customize</string>
+    <string name="finder_save">Save route</string>
+    <string name="finder_route_saved">Route saved</string>
+    <string name="finder_manage_saved">Manage saved routes</string>
+    <string name="finder_saved_empty">No saved routes yet. Create a route or import one.</string>
+    <string name="finder_saved_failed">Saved routes could not refresh. Try again.</string>
 </resources>

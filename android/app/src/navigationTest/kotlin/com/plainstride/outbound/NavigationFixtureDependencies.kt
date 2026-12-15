@@ -15,6 +15,7 @@ import com.plainstride.outbound.core.data.ActivityRepository
         fun database(): PlainstrideDatabase
         fun social(): SocialRepository
         fun details(): SocialDestinationCache
+        fun routesApi(): com.plainstride.outbound.feature.community.CommunityRoutesApi
         fun routes(): CommunityRouteRepository
         fun activities(): ActivityRepository
         fun activitiesApi(): com.plainstride.outbound.core.network.ActivitiesApiService

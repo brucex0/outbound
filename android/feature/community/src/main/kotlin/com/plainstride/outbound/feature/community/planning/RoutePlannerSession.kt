@@ -4,6 +4,8 @@ import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+enum class FinderMode { NEARBY, SAVED, CREATE }
+
 data class PlannerState(
     val activity: PlannerActivity, val targetDistanceM: Double?, val start: PlannerPlace? = null,
     val waypoints: List<PlannerPlace> = emptyList(), val lessClimbing: Boolean = false, val shape: String = "loop",
@@ -16,6 +18,7 @@ data class PlannerState(
     val choosingStart: Boolean = false, val locationUnavailable: Boolean = false, val busy: Boolean = false, val locating: Boolean = false, val accepting: Boolean = false,
     val rateLimited: Boolean = false, val resultsCurrent: Boolean = false, val generationUnavailable: Boolean = false, val completed: Boolean = false, val explicitPreview: Boolean = false, val reverse: Boolean = false,
     val nearbyRadiusM: Double = 10000.0, val mapFirst: Boolean = false, val nearbyMode: Boolean = true, val nearbyLoaded: Boolean = false, val nearbyFailed: Boolean = false,
+    val finderMode: FinderMode = FinderMode.NEARBY, val savedFailed: Boolean = false,
     val message: PlannerMessage? = null,
 )
 enum class PlannerMessage { FAILED, LOCATION_UNAVAILABLE, NO_PLACES, INVALID_DISTANCE, SAVE_FAILED, CACHED_FALLBACK, RATE_LIMITED }
@@ -50,9 +53,11 @@ class RoutePlannerSession(
     private var retainedCandidatesUsable = false
     private var searchJob: Job? = null
     private var searchRevision = 0L
+    private val modeSnapshots = mutableMapOf<FinderMode, PlannerState>()
     private var seed = kotlin.random.Random.nextInt(1, 1000000)
     init {
         services.event("opened", activity)
+        if (mapFirst) services.event("finder_opened", activity)
         if (restored != null) services.event("restored", activity, restored.source)
         if (restoredTarget != null) services.event("distance_restored", activity)
         loadCapabilities()
@@ -118,21 +123,21 @@ class RoutePlannerSession(
         if (distance == old.targetDistanceM && start == old.start && waypoints == old.waypoints && lessClimbing == old.lessClimbing && shape == old.shape) { mutable.value = old.copy(choosingStart = false); return }
         if (shape != old.shape) event(if (shape == "loop") "shape_loop" else "shape_outback")
         val sharedIntentChanged = distance != old.targetDistanceM || start != old.start
-        val retainedNearby = if (mapFirst && !sharedIntentChanged) nearbyCandidates else emptyList()
+        val retainedNearby = if (mapFirst && old.finderMode == FinderMode.NEARBY && !sharedIntentChanged) nearbyCandidates else emptyList()
         invalidate(); nearbyJob?.cancel()
         if (sharedIntentChanged) { nearbyCandidates = emptyList(); nearbyAttachment = null; nearbySelection = null }
-        mutable.value = old.copy(nearbyMode = if (mapFirst) true else old.nearbyMode, nearbyLoaded = mapFirst && !sharedIntentChanged && old.nearbyLoaded, nearbyFailed = false, targetDistanceM = distance, start = start, waypoints = waypoints, lessClimbing = lessClimbing,
+        mutable.value = old.copy(nearbyMode = if (mapFirst) old.finderMode != FinderMode.CREATE else old.nearbyMode, nearbyLoaded = mapFirst && !sharedIntentChanged && old.nearbyLoaded, nearbyFailed = false, targetDistanceM = distance, start = start, waypoints = waypoints, lessClimbing = lessClimbing,
             shape = shape, nextPageToken = null, continuationExhausted = false, nearbyTrails = emptyList(),
             nearbyPlaces = emptyList(), loadingTrails = false, loadingPlaces = false, candidates = retainedNearby,
             selected = retainedNearby.firstOrNull { it.id == nearbySelection } ?: retainedNearby.firstOrNull(), busy = false, locating = false, accepting = false, message = null,
-            resultsCurrent = mapFirst && !sharedIntentChanged && old.nearbyLoaded, rateLimited = false, generationUnavailable = false, completed = mapFirst && !sharedIntentChanged && old.nearbyLoaded, explicitPreview = false, reverse = mapFirst && !sharedIntentChanged && initialReverse && (nearbySelection ?: retainedNearby.firstOrNull()?.id) == restored?.id, locationUnavailable = false, choosingStart = false)
+            resultsCurrent = mapFirst && old.finderMode == FinderMode.NEARBY && !sharedIntentChanged && old.nearbyLoaded, rateLimited = false, generationUnavailable = false, completed = mapFirst && old.finderMode == FinderMode.NEARBY && !sharedIntentChanged && old.nearbyLoaded, explicitPreview = false, reverse = mapFirst && !sharedIntentChanged && initialReverse && (nearbySelection ?: retainedNearby.firstOrNull()?.id) == restored?.id, locationUnavailable = false, choosingStart = false)
     }
     /** One atomic committed mutation; the screen owns disposable options drafts. */
     fun applyOptions(waypoints:List<PlannerPlace>,lessClimbing:Boolean,shape:String, radiusM: Double = state.value.nearbyRadiusM) {
         if(!current || waypoints.size>5 || waypoints.any { !it.coordinate.valid })return
         val radiusChanged = radiusM != state.value.nearbyRadiusM
         edit(waypoints=waypoints,lessClimbing=lessClimbing,shape=shape)
-        if (mapFirst && radiusChanged && radiusM in listOf(5000.0,10000.0,15000.0,25000.0)) {
+        if (mapFirst && state.value.finderMode == FinderMode.NEARBY && radiusChanged && radiusM in listOf(5000.0,10000.0,15000.0,25000.0)) {
             invalidate(); nearbyJob?.cancel()
             mutable.value = state.value.copy(nearbyRadiusM = radiusM, nearbyLoaded = false, resultsCurrent = false)
             loadNearby()
@@ -314,6 +319,7 @@ class RoutePlannerSession(
         return matchesPlannerIntent(candidate, PlannerRequest(start.coordinate, value.waypoints.map { it.coordinate }, distance, value.activity, value.lessClimbing, 0, value.shape))
     }
     fun candidateTitle(candidate: PlannerCandidate, number: Int, context: android.content.Context): String {
+        if (mapFirst && state.value.finderMode == FinderMode.SAVED) candidate.name?.let { return it }
         if (mapFirst && (state.value.nearbyMode || state.value.busy || !state.value.resultsCurrent)) candidate.name?.let { return it }
         if (state.value.explicitPreview && state.value.candidates.size == 1) candidate.name?.let { return it }
         if (candidate.source != PlannerSource.GENERATED || candidate.provenance?.canonical == true) candidate.name?.let { return it }
@@ -323,7 +329,7 @@ class RoutePlannerSession(
         while (state.value.candidates.any { it.source != PlannerSource.GENERATED && it.name.equals(title, ignoreCase = true) }) title = "$numbered (${suffix++})"
         return title
     }
-    fun accept(callback: (AcceptedPlannerRoute) -> Unit, candidate: PlannerCandidate? = state.value.selected) {
+    fun accept(callback: (AcceptedPlannerRoute) -> Unit, candidate: PlannerCandidate? = state.value.selected, saveOnly: Boolean = false) {
         if (candidate == null || !canUse(candidate)) return
         val reverse = state.value.reverse && candidate.id == state.value.selected?.id
         val token = invalidate()
@@ -332,7 +338,7 @@ class RoutePlannerSession(
             try {
                 check(accountCurrent())
                 val canonical = restoredCanonical?.takeIf { (state.value.explicitPreview || mapFirst && state.value.nearbyMode) && it.id == candidate.id } ?: candidate
-                val accepted = services.accept(accountId, canonical)
+                val accepted = if (saveOnly) services.saveRoute(accountId, canonical) else services.accept(accountId, canonical)
                 if (valid(token)) { mutable.value = state.value.copy(accepting = false); services.event("accepted", candidate.activity, candidate.source); callback(accepted.copy(reverse = reverse, plannerTargetDistanceM = state.value.targetDistanceM?.takeIf { it.isFinite() && it in 1000.0..50000.0 })) }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { diagnostic("accept", error); if (valid(token)) mutable.value = state.value.copy(accepting = false, message = PlannerMessage.SAVE_FAILED) }
@@ -345,17 +351,77 @@ class RoutePlannerSession(
         if (!state.value.capabilitiesReady && capabilitiesJob?.isActive != true) loadCapabilities()
         return state.value.start == null && !state.value.locationUnavailable && !locationAttempted
     }
+    private fun restoreMode(snapshot: PlannerState): PlannerState = snapshot.copy(
+        hybridEnabled = state.value.hybridEnabled, enrichmentEnabled = state.value.enrichmentEnabled,
+        capabilitiesReady = state.value.capabilitiesReady,
+    )
+    private fun saveMode() {
+        modeSnapshots[state.value.finderMode] = state.value.copy(busy = false, locating = false, accepting = false, searching = false, choosingStart = false)
+    }
+    fun showCreate() {
+        if (!mapFirst || !current || state.value.accepting || state.value.activity == PlannerActivity.CYCLING) return
+        if (state.value.finderMode == FinderMode.CREATE) return
+        saveMode(); invalidate(); nearbyJob?.cancel(); clearSearch()
+        val previous = modeSnapshots[FinderMode.CREATE]
+        mutable.value = previous?.let(::restoreMode) ?: state.value.copy(finderMode = FinderMode.CREATE, nearbyMode = false, nearbyLoaded = false,
+            candidates = emptyList(), selected = null, resultsCurrent = false, completed = false, busy = false,
+            explicitPreview = false, reverse = false, locating = false, choosingStart = false, nextPageToken = null, continuationExhausted = false)
+        event("mode_create")
+    }
+    fun customize(candidate: PlannerCandidate) {
+        if (!mapFirst || !current || state.value.accepting || candidate.activity == PlannerActivity.CYCLING || candidate.points.firstOrNull()?.valid != true || !candidate.distanceM.isFinite() || candidate.distanceM <= 0) return
+        if (state.value.finderMode != FinderMode.CREATE) { saveMode(); event("mode_create") }
+        invalidate(); nearbyJob?.cancel(); clearSearch()
+        mutable.value = state.value.copy(finderMode = FinderMode.CREATE, nearbyMode = false, nearbyLoaded = false,
+            start = PlannerPlace(candidate.points.first()), targetDistanceM = candidate.distanceM.coerceIn(1000.0,50000.0), waypoints = emptyList(),
+            candidates = emptyList(), selected = null, resultsCurrent = false, completed = false, busy = false,
+            locating = false, choosingStart = false, explicitPreview = false, reverse = false, nextPageToken = null,
+            continuationExhausted = false, locationUnavailable = false, generationUnavailable = false, rateLimited = false)
+        event("customize_opened")
+    }
+    fun showSaved() {
+        if (!mapFirst || !current || state.value.accepting) return
+        val modeChanged = state.value.finderMode != FinderMode.SAVED
+        if (modeChanged) saveMode()
+        val token = invalidate(); nearbyJob?.cancel(); clearSearch()
+        val old = modeSnapshots[FinderMode.SAVED]
+        mutable.value = (old?.let(::restoreMode) ?: state.value.copy(candidates = emptyList(), selected = null)).copy(
+            finderMode = FinderMode.SAVED, nearbyMode = false, busy = false, locating = false,
+            resultsCurrent = old?.resultsCurrent == true, explicitPreview = true, completed = true)
+        if (modeChanged) event("mode_saved")
+        job = scope.launch {
+            mutable.value = state.value.copy(busy = true, savedFailed = false)
+            try {
+                val routes = services.savedRoutes(accountId, state.value.activity)
+                if (valid(token)) mutable.value = state.value.copy(candidates = routes,
+                    selected = routes.firstOrNull { it.id == old?.selected?.id } ?: routes.firstOrNull(),
+                    busy = false, resultsCurrent = true, savedFailed = false)
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { diagnostic("saved", error); if (valid(token)) mutable.value = state.value.copy(busy = false, savedFailed = true) }
+        }
+    }
     fun showNearby() {
         if (!mapFirst || !current || state.value.accepting) return
+        if (state.value.finderMode != FinderMode.NEARBY) {
+            saveMode(); invalidate(); nearbyJob?.cancel(); clearSearch()
+            modeSnapshots[FinderMode.NEARBY]?.let { snapshot ->
+                nearbyCandidates = snapshot.candidates; nearbySelection = snapshot.selected?.id
+                mutable.value = restoreMode(snapshot).copy(finderMode = FinderMode.NEARBY)
+                event("nearby_returned")
+                if (state.value.start == null && !state.value.locationUnavailable) locate()
+                else if (!state.value.nearbyLoaded) loadNearby()
+                return
+            }
+        }
         invalidate()
-        mutable.value = state.value.copy(nearbyMode = true, candidates = nearbyCandidates, selected = nearbyCandidates.firstOrNull { it.id == nearbySelection } ?: nearbyCandidates.firstOrNull(), busy = false, resultsCurrent = !state.value.nearbyFailed && (state.value.nearbyLoaded || restored != null), completed = true, explicitPreview = false, reverse = initialReverse && (nearbySelection ?: nearbyCandidates.firstOrNull()?.id) == restored?.id, generationUnavailable = false, rateLimited = false)
+        mutable.value = state.value.copy(finderMode = FinderMode.NEARBY, nearbyMode = true, candidates = nearbyCandidates, selected = nearbyCandidates.firstOrNull { it.id == nearbySelection } ?: nearbyCandidates.firstOrNull(), busy = false, resultsCurrent = !state.value.nearbyFailed && (state.value.nearbyLoaded || restored != null), completed = true, explicitPreview = false, reverse = initialReverse && (nearbySelection ?: nearbyCandidates.firstOrNull()?.id) == restored?.id, generationUnavailable = false, rateLimited = false)
         event("nearby_returned")
         if (!state.value.nearbyLoaded) loadNearby()
     }
     fun loadNearby() {
         val value = state.value
         val start = value.start ?: return
-        if (!mapFirst || !value.capabilitiesReady || value.busy || value.locating || value.accepting) return
+        if (!mapFirst || value.finderMode != FinderMode.NEARBY || !value.capabilitiesReady || value.busy || value.locating || value.accepting) return
         val target = value.targetDistanceM ?: return
         val token = revision
         nearbyJob?.cancel()
@@ -363,7 +429,7 @@ class RoutePlannerSession(
         nearbyJob = scope.launch {
             try {
                 val routes = (listOfNotNull(nearbyAttachment) + services.nearbyRoutes(accountId, start.coordinate, value.activity, target, value.nearbyRadiusM)).distinctBy { it.id }
-                if (!valid(token)) return@launch
+                if (!valid(token) || state.value.finderMode != FinderMode.NEARBY) return@launch
                 nearbyCandidates = routes
                 val selected = routes.firstOrNull { it.id == nearbySelection } ?: routes.firstOrNull()
                 mutable.value = state.value.copy(candidates = routes, selected = selected, nearbyMode = true, busy = false, nearbyLoaded = true, resultsCurrent = true, completed = true, explicitPreview = false, reverse = initialReverse && selected?.id == restored?.id)
@@ -373,7 +439,10 @@ class RoutePlannerSession(
         }
     }
     fun generateAutomatically() {
-        if (mapFirst) { if (!state.value.nearbyLoaded) loadNearby(); return }
+        if (mapFirst) {
+            if (state.value.finderMode == FinderMode.NEARBY) { if (!state.value.nearbyLoaded) loadNearby(); return }
+            if (state.value.finderMode != FinderMode.NEARBY) return
+        }
 
         val value = state.value
         if (!value.busy && !value.locating && !value.explicitPreview && !value.resultsCurrent && !value.completed) generate(reuseExisting = true)

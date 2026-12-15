@@ -23,6 +23,7 @@ data class PlannerRequest(val start: PlannerCoordinate, val waypoints: List<Plan
 data class PlannerResults(val candidates: List<PlannerCandidate>, val generationUnavailable: Boolean = false, val nextPageToken:String?=null,val continuationExpired:Boolean=false, val providerAttempted: Boolean = true, val generatedCandidates: List<PlannerCandidate> = candidates.filter { it.source == PlannerSource.GENERATED }, val rateLimited: Boolean = false)
 data class RestoredPlannerSuggestions(val request: PlannerRequest, val candidates: List<PlannerCandidate>)
 interface PlannerServices {
+    suspend fun savedRoutes(accountId: String, activity: PlannerActivity): List<PlannerCandidate> = emptyList()
     suspend fun mapFirstEnabled(accountId: String): Boolean = false
     suspend fun nearbyRoutes(accountId: String, start: PlannerCoordinate, activity: PlannerActivity, distanceM: Double, radiusM: Double = 10000.0): List<PlannerCandidate> = emptyList()
     suspend fun restoredSuggestions(accountId: String, selected: PlannerCandidate, targetDistanceM: Double, hybridEnabled: Boolean, enrichmentEnabled: Boolean): RestoredPlannerSuggestions? = null
@@ -36,6 +37,7 @@ interface PlannerServices {
     suspend fun search(query: String): List<PlannerPlace>
     suspend fun currentLocation(): PlannerPlace?
     suspend fun candidates(accountId: String, request: PlannerRequest, onExisting: (List<PlannerCandidate>) -> Unit): PlannerResults
+    suspend fun saveRoute(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute = accept(accountId, candidate)
     suspend fun accept(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute
     fun event(result: String, activity: PlannerActivity, source: PlannerSource? = null)
 }

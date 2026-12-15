@@ -59,4 +59,11 @@
     <string name="route_library_title_select">选择路线</string>
     <string name="route_mode_title">路线</string>
     <string name="route_mode_generate">生成</string>
+    <string name="finder_create">创建</string>
+    <string name="finder_customize">自定义</string>
+    <string name="finder_save">保存路线</string>
+    <string name="finder_route_saved">路线已保存</string>
+    <string name="finder_manage_saved">管理已存路线</string>
+    <string name="finder_saved_empty">暂无已存路线。请先创建或导入路线。</string>
+    <string name="finder_saved_failed">无法刷新已存路线，请重试。</string>
 </resources>

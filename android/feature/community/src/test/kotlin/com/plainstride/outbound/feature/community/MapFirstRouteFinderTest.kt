@@ -50,14 +50,54 @@ class MapFirstRouteFinderTest {
     private class Services(val nearby: List<PlannerCandidate>) : PlannerServices {
         var gate: CompletableDeferred<Unit>? = null; var radius: Double? = null
         var locationGate: CompletableDeferred<PlannerPlace?>? = null; var nearbyGate: CompletableDeferred<Unit>? = null
+        var privateSaves=0; var uses=0; var savedGate: CompletableDeferred<List<PlannerCandidate>>? = null
+        override suspend fun savedRoutes(accountId:String,activity:PlannerActivity):List<PlannerCandidate> = savedGate?.await() ?: nearby
+        override suspend fun saveRoute(accountId:String,candidate:PlannerCandidate):AcceptedPlannerRoute { privateSaves++; return AcceptedPlannerRoute(accountId,candidate) }
         var generations=0; var nearbyReads=0; var request:PlannerRequest?=null
         override fun accountGuard(accountId:String) = {true}
         override suspend fun search(query:String)=emptyList<PlannerPlace>()
         override suspend fun currentLocation():PlannerPlace?=locationGate?.await()
         override suspend fun nearbyRoutes(accountId:String,start:PlannerCoordinate,activity:PlannerActivity,distanceM:Double,radiusM:Double):List<PlannerCandidate> { nearbyReads++;radius=radiusM;nearbyGate?.await();return nearby }
         override suspend fun candidates(accountId:String,request:PlannerRequest,onExisting:(List<PlannerCandidate>)->Unit):PlannerResults {generations++;this.request=request;gate?.await();return PlannerResults(emptyList())}
-        override suspend fun accept(accountId:String,candidate:PlannerCandidate)=AcceptedPlannerRoute(accountId,candidate)
+        override suspend fun accept(accountId:String,candidate:PlannerCandidate):AcceptedPlannerRoute { uses++; return AcceptedPlannerRoute(accountId,candidate) }
         override fun event(result:String,activity:PlannerActivity,source:PlannerSource?) {}
+    }
+    @Test fun createDraftRestoresNearbyAndCustomizesWithoutPersistingOrGenerating() = runBlocking {
+        val original = route("original", 750.0)
+        val services = Services(listOf(original)); val scope = CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
+        val session = RoutePlannerSession("fixture",PlannerActivity.RUNNING,5000.0,services,scope,mapFirst=true)
+        session.edit(start=PlannerPlace(start));session.generateAutomatically()
+        session.customize(original)
+        assertEquals(FinderMode.CREATE,session.state.value.finderMode)
+        assertEquals(original.points.first(),session.state.value.start!!.coordinate)
+        assertEquals(1000.0,session.state.value.targetDistanceM!!,.01)
+        session.applyOptions(listOf(PlannerPlace(start)),true,"loop")
+        session.generateAutomatically()
+        assertEquals(0,services.generations);assertEquals(0,services.uses);assertEquals(0,services.privateSaves)
+        assertTrue(session.state.value.candidates.isEmpty())
+        session.showNearby()
+        assertEquals(5000.0,session.state.value.targetDistanceM!!,.01)
+        assertEquals(start,session.state.value.start!!.coordinate)
+        session.showCreate()
+        assertEquals(1000.0,session.state.value.targetDistanceM!!,.01)
+        assertEquals(1,session.state.value.waypoints.size)
+        assertEquals(750.0,original.distanceM,.01)
+        session.generate();assertEquals(1,services.generations);assertTrue(services.request!!.generatedOnly)
+        session.close();scope.cancel()
+    }
+    @Test fun savedWorksWithoutLocationAndLateReadsCannotReplaceCreateDraft() = runBlocking {
+        val saved=route("saved");val services=Services(listOf(saved));val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
+        val session=RoutePlannerSession("fixture",PlannerActivity.RUNNING,5000.0,services,scope,mapFirst=true)
+        session.showSaved();assertEquals("saved",session.state.value.selected!!.id)
+        assertTrue(session.canUse(saved));assertEquals(0,services.generations)
+        session.accept({},saved,saveOnly=true)
+        assertEquals(1,services.privateSaves);assertEquals(0,services.uses)
+        services.savedGate=CompletableDeferred();session.showSaved();session.showCreate()
+        services.savedGate!!.complete(listOf(route("late")))
+        assertEquals(FinderMode.CREATE,session.state.value.finderMode)
+        assertTrue(session.state.value.candidates.isEmpty())
+        assertEquals(0,services.generations)
+        session.close();scope.cancel()
     }
     @Test fun nearbyLoadsWithoutGeneratingAndOptionsReturnToRetainedSelection() = runBlocking {
         val services=Services(listOf(route("first"),route("second")))
