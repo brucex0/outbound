@@ -15,6 +15,28 @@ nonisolated enum ActivityCompanionType: String, Hashable, CaseIterable, Codable 
         }
     }
 
+    nonisolated static func validDogName(_ input: String?) -> String? {
+        guard let name = input?.trimmingCharacters(in: .whitespacesAndNewlines),
+              (1...40).contains(name.unicodeScalars.count),
+              name.unicodeScalars.allSatisfy({ scalar in
+                  switch scalar.properties.generalCategory {
+                  case .control, .lineSeparator, .paragraphSeparator: return false
+                  default:
+                      switch scalar.value {
+                      case 0x061C, 0x200E...0x200F, 0x202A...0x202E, 0x2066...0x2069: return false
+                      default: return true
+                      }
+                  }
+              }) else { return nil }
+        return name
+    }
+
+    func displayName(dogs: [DogIdentity]) -> String {
+        guard !dogs.isEmpty else { return displayName }
+        let name = dogs.map(\.name).formatted(.list(type: .and))
+        return String(localized: "activity.companion.dog.named", defaultValue: "With \(name)")
+    }
+
     /// Sports that may carry the companion context.
     nonisolated static let eligibleActivityTypes: Set<ActivityType> = [
         .running, .walking, .hiking, .cycling,
@@ -66,13 +88,13 @@ extension ActivityCompanionType {
     }
 
     /// Compact text pill for saved history, detail, and share-safe social cards.
-    var savedPill: some View {
-        Text(displayName)
+    func savedPill(dogs: [DogIdentity]) -> some View {
+        Text(displayName(dogs: dogs))
             .font(.caption2.weight(.semibold))
             .foregroundStyle(Color.primary)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(OutboundPalette.surface, in: Capsule())
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

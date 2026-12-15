@@ -29,6 +29,31 @@ struct PostSaveCelebrationView: View {
 struct PostSaveActivitySummary: View {
     let activity: SavedActivity
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
+    @EnvironmentObject private var activityStore: ActivityStore
+    @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
+    @State private var showsDogSettings = false
+
+    private var showsDogOutingSettings: Bool {
+        DogOutings.isRecordedOuting(activity) && activityStore.activityAccountContext == ActivityAccountBoundary.current
+    }
+
+    private var dogOutingRecap: String? {
+        guard showsDogOutingSettings else { return nil }
+        let count = DogOutings.weeklyCount(in: activityStore.activities, including: activity,
+                                          calendar: trainingPlanStore.nutritionCalendar)
+        guard count > 0 else { return nil }
+        if !activity.dogs.isEmpty {
+            let name = activity.dogs.map(\.name).formatted(.list(type: .and))
+            if count == 1 {
+                return String(localized: "dog_outing.recap.named_once", defaultValue: "You and \(name) got out once this week.")
+            }
+            return String(localized: "dog_outing.recap.named", defaultValue: "You and \(name) got out \(count) times this week.")
+        }
+        if count == 1 {
+            return String(localized: "dog_outing.recap.once", defaultValue: "You got out with your dog once this week.")
+        }
+        return String(localized: "dog_outing.recap.generic", defaultValue: "You got out with your dog \(count) times this week.")
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -52,6 +77,22 @@ struct PostSaveActivitySummary: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
+            if showsDogOutingSettings {
+                VStack(spacing: OutboundSpacing.compact) {
+                    if let dogOutingRecap {
+                        Text(dogOutingRecap)
+                            .font(.subheadline.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .accessibilityIdentifier("activity.dog.weekly_recap")
+                            .task { await trackDogOutingRecap() }
+                    }
+                    Button(String(localized: "dog_outing.settings", defaultValue: "Dog settings")) {
+                        showsDogSettings = true
+                    }
+                    .outboundTapTarget()
+                    .accessibilityIdentifier("activity.post_save.dog_settings")
+                }
+            }
             NutritionBetaEntry(context: .completed(activity))
             GroupWorkoutCompletionPrompt(activity: activity)
             PostSaveCelebrationCard(activity: activity)
@@ -61,6 +102,18 @@ struct PostSaveActivitySummary: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
+        .sheet(isPresented: $showsDogSettings) {
+            NavigationStack { DogOutingSettingsView(activityStore: activityStore, showsCancel: true) }
+        }
+    }
+
+    @Environment(\.analyticsManager) private var analytics
+    @State private var didTrackDogOutingRecap = false
+
+    private func trackDogOutingRecap() async {
+        guard !didTrackDogOutingRecap else { return }
+        didTrackDogOutingRecap = true
+        await analytics?.track(.init(.featureExposed, properties: [.feature: .string("dog_outing_weekly_recap")]))
     }
 }
 

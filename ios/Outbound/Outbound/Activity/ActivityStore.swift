@@ -182,6 +182,7 @@ final class ActivityStore: ObservableObject {
         followedRoute: FollowedRouteMetadata? = nil,
         recognitionBadgeIDs: [RecognitionBadgeID] = [],
         companionType: ActivityCompanionType? = nil,
+        dogs: [DogIdentity] = [],
         sessionEffortRating: Int? = nil,
         performedWorkoutReference: PerformedWorkoutReference? = nil,
         plannedWorkoutCompletionQuality: String? = nil
@@ -214,6 +215,7 @@ final class ActivityStore: ObservableObject {
                     followedRoute: followedRoute,
                     recognitionBadgeIDs: recognitionBadgeIDs,
                     companionType: companionType,
+                    dogs: dogs,
                     sessionEffortRating: sessionEffortRating, performedWorkoutReference: performedWorkoutReference, plannedWorkoutCompletionQuality: plannedWorkoutCompletionQuality
                 )
                 } catch {
@@ -675,7 +677,8 @@ final class ActivityStore: ObservableObject {
                     title: "Apple Watch \(activityType.rawValue)",
                     source: .outboundRecorded,
                     recordingSession: summary.sessionMetadata,
-                    companionType: ActivityCompanionType(safeDecoding: identity.companionType)
+                    companionType: ActivityCompanionType(safeDecoding: identity.companionType),
+                    dogs: DogOutingSettings.load(owner: ActivityAccountBoundary.context.owner).primaryDog.map { [$0] } ?? []
                 )
                 ActivityDiagnosticLog.notice(.persistence, "Watch workout auto-saved session=\(sessionUUID.uuidString)")
                 return saved
@@ -801,6 +804,7 @@ final class ActivityStore: ObservableObject {
                     healthMetrics: latest.healthMetrics,
                     goal: latest.goal,
                     companionType: latest.companionType,
+                    dogs: latest.dogs,
                     source: latest.source,
                     gear: latest.gear,
                     manualEdits: latest.manualEdits,
@@ -917,6 +921,7 @@ final class ActivityStore: ObservableObject {
                 goal: activity.goal,
                 energyKilocalories: activity.energyKilocalories,
                 companionType: activity.companionType,
+                dogs: activity.dogs,
                 source: editedFields.isEmpty ? activity.source : ActivitySourceMetadata(
                     kind: activity.source.kind == .manual ? .manual : activity.source.kind,
                     displayName: activity.source.displayName,
@@ -1210,6 +1215,8 @@ final class ActivityStore: ObservableObject {
             )
 
             do {
+                try await DogProfileStore.shared.flushActivityDependencies(activity.dogs)
+                try ActivityAccountBoundary.validate()
                 let response = try await api.uploadActivity(
                     ActivityUploadRequest(
                         clientActivityId: priorState.clientActivityId,
@@ -1225,6 +1232,7 @@ final class ActivityStore: ObservableObject {
                         avgHeartRate: activity.healthMetrics?.averageHeartRateBPM,
                         energyKilocalories: activity.energyKilocalories,
                         companionType: activity.companionType?.rawValue,
+                        dogs: activity.dogs.isEmpty ? nil : activity.dogs,
                         activityEventId: activity.activityEventID,
                         followedRouteId: activity.followedRoute?.source == .community ? activity.followedRoute?.routeID : nil,
                         followedRouteCompleted: activity.followedRoute?.source == .community ? activity.followedRoute?.arrived : nil,
@@ -1582,6 +1590,7 @@ final class ActivityStore: ObservableObject {
                 goal: clientExtras.goal,
                 energyKilocalories: clientExtras.energyKilocalories,
                 companionType: remote.companionType,
+                dogs: remote.dogs ?? local?.dogs ?? [],
                 source: clientExtras.source,
                 gear: clientExtras.gear,
                 manualEdits: clientExtras.manualEdits,
@@ -1904,6 +1913,7 @@ final class ActivityStore: ObservableObject {
             goal: activity.goal,
             energyKilocalories: activity.energyKilocalories,
             companionType: activity.companionType,
+            dogs: activity.dogs,
             source: activity.source,
             gear: activity.gear,
             manualEdits: activity.manualEdits,

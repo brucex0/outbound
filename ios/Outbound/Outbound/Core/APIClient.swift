@@ -1112,6 +1112,22 @@ final class APIClient {
         try await patch("/auth/me", body: request)
     }
 
+    func fetchDogs() async throws -> [DogIdentity] {
+        struct Index: Decodable { let dogs: [DogIdentity] }
+        let response: Index = try await get("/dogs")
+        return response.dogs
+    }
+
+    func putDog(_ dog: DogIdentity) async throws {
+        struct Body: Encodable { let name: String }
+        let confirmed: DogIdentity = try await put("/dogs/\(dog.id.uuidString.lowercased())", body: Body(name: dog.name))
+        guard confirmed.id == dog.id else { throw URLError(.cannotParseResponse) }
+    }
+
+    func archiveDog(id: UUID) async throws {
+        _ = try await deleteData("/dogs/\(id.uuidString.lowercased())")
+    }
+
     func fetchUserPreferences() async throws -> UserPreferencesResponseDTO {
         try await get("/auth/me/preferences")
     }
@@ -1389,6 +1405,11 @@ final class APIClient {
         _ path: String,
         queryItems: [URLQueryItem] = []
     ) async throws -> T {
+        let data = try await deleteData(path, queryItems: queryItems)
+        return try decoder.decode(T.self, from: data)
+    }
+
+    private func deleteData(_ path: String, queryItems: [URLQueryItem] = []) async throws -> Data {
         return try await ActivityAccountBoundary.withAccount {
             try ActivityAccountBoundary.validate()
             var req = URLRequest(url: url(for: path, queryItems: queryItems))
@@ -1399,7 +1420,7 @@ final class APIClient {
             }
             let (data, response) = try await authenticatedData(for: req)
             try validate(response: response, data: data)
-            return try decoder.decode(T.self, from: data)
+            return data
         }
     }
 
@@ -2997,6 +3018,7 @@ struct ActivityUploadRequest: Encodable {
     let avgHeartRate: Int?
     let energyKilocalories: Int?
     let companionType: String?
+    let dogs: [DogIdentity]?
     let activityEventId: String?
     let followedRouteId: String?
     let followedRouteCompleted: Bool?
@@ -3063,6 +3085,7 @@ struct RemoteActivityRecord: Decodable {
     let title: String
     let reflection: FinishReflection?
     let companionType: ActivityCompanionType?
+    var dogs: [DogIdentity]? = nil
     let startedAt: Date
     let endedAt: Date
     let durationSecs: Int

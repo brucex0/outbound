@@ -758,7 +758,7 @@ struct ActivityDetailView: View {
                     .padding(.horizontal, 20)
 
                 if let companionType = currentActivity.companionType {
-                    companionType.savedPill
+                    companionType.savedPill(dogs: currentActivity.dogs)
                         .padding(.horizontal, 20)
                 }
 

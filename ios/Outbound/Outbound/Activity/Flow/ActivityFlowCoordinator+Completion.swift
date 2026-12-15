@@ -95,6 +95,7 @@ extension ActivityFlowCoordinator {
                 followedRoute: followedRoute,
                 recognitionBadgeIDs: effectiveRecognitions.map(\.badgeID),
                 companionType: self.isCompanionContextEligible ? self.setup.companionType : nil,
+                dogs: DogOutingSettings.load(owner: ActivityAccountBoundary.context.owner).primaryDog.map { [$0] } ?? [],
                 sessionEffortRating: sessionEffortRating,
                 performedWorkoutReference: self.activeIntent?.workoutReference?.performedWorkoutReference,
                 plannedWorkoutCompletionQuality: completionQuality
@@ -112,6 +113,10 @@ extension ActivityFlowCoordinator {
         }
         if savedActivity.performedWorkoutReference != nil {
             self.track(.init(.featureExposed, properties: [.feature: .string("performed_workout_saved")]))
+        }
+        if DogOutings.isRecordedOuting(savedActivity) {
+            DogOutingReminderScheduler.shared.reschedule(activities: self.dependencies.activityStore.activities,
+                                                        allowScheduling: true)
         }
         AppReviewRequestPolicy.recordSuccessfulSave(id: savedActivity.id)
         ActivityDiagnosticLog.notice(.persistence, "Post-run save completed local_state=durable")

@@ -29,6 +29,7 @@ actor ActivityPersistence {
         followedRoute: FollowedRouteMetadata?,
         recognitionBadgeIDs: [RecognitionBadgeID],
         companionType: ActivityCompanionType?,
+        dogs: [DogIdentity] = [],
         sessionEffortRating: Int? = nil,
         performedWorkoutReference: PerformedWorkoutReference? = nil,
         plannedWorkoutCompletionQuality: String? = nil
@@ -53,6 +54,7 @@ actor ActivityPersistence {
             followedRoute: followedRoute,
             recognitionBadgeIDs: recognitionBadgeIDs,
             companionType: companionType,
+            dogs: dogs,
             sessionEffortRating: sessionEffortRating, performedWorkoutReference: performedWorkoutReference, plannedWorkoutCompletionQuality: plannedWorkoutCompletionQuality
         )
     }
@@ -205,6 +207,7 @@ private nonisolated enum LocalActivityStore {
         followedRoute: FollowedRouteMetadata? = nil,
         recognitionBadgeIDs: [RecognitionBadgeID] = [],
         companionType: ActivityCompanionType? = nil,
+        dogs: [DogIdentity] = [],
         sessionEffortRating: Int? = nil,
         performedWorkoutReference: PerformedWorkoutReference? = nil,
         plannedWorkoutCompletionQuality: String? = nil
@@ -254,6 +257,7 @@ private nonisolated enum LocalActivityStore {
             goal: goal,
             energyKilocalories: energyKilocalories,
             companionType: companionType,
+            dogs: dogs,
             source: source,
             gear: gear,
             manualEdits: manualEdits,
@@ -395,6 +399,7 @@ private nonisolated enum LocalActivityStore {
             healthMetrics: activity.healthMetrics,
             goal: activity.goal,
             companionType: activity.companionType,
+            dogs: activity.dogs,
             source: activity.source,
             gear: activity.gear,
             manualEdits: activity.manualEdits,
@@ -939,7 +944,7 @@ nonisolated extension SavedActivity {
             durationSecs: durationSecs, distanceM: distanceM, avgPace: avgPace,
             elevationGainM: elevationGainM, walkingStepCount: walkingStepCount,
             healthMetrics: healthMetrics, goal: goal, energyKilocalories: energyKilocalories,
-            companionType: companionType, source: source, gear: gear, manualEdits: manualEdits,
+            companionType: companionType, dogs: dogs, source: source, gear: gear, manualEdits: manualEdits,
             indoor: indoor, cadence: cadence, heartRateZones: heartRateZones,
             recordingSession: recordingSession, activityEventID: activityEventID,
             followedRoute: followedRoute, recognitionBadgeIDs: recognitionBadgeIDs,
@@ -1058,6 +1063,7 @@ nonisolated struct SavedActivity: Codable, Identifiable, Hashable {
     let goal: ActivityGoal?
     let energyKilocalories: Int?
     let companionType: ActivityCompanionType?
+    let dogs: [DogIdentity]
     let source: ActivitySourceMetadata
     let gear: ActivityGearAttachment?
     let manualEdits: ActivityManualEdits?
@@ -1122,6 +1128,7 @@ nonisolated struct SavedActivity: Codable, Identifiable, Hashable {
         goal = try c.decodeIfPresent(ActivityGoal.self, forKey: .goal)
         energyKilocalories = try c.decodeIfPresent(Int.self, forKey: .energyKilocalories)
         companionType = ActivityCompanionType(safeDecoding: try c.decodeIfPresent(String.self, forKey: .companionType))
+        dogs = companionType == .dog ? try c.decodeIfPresent([DogIdentity].self, forKey: .dogs) ?? [] : []
         source = try c.decodeIfPresent(ActivitySourceMetadata.self, forKey: .source) ?? .outboundRecorded
         gear = try c.decodeIfPresent(ActivityGearAttachment.self, forKey: .gear)
         manualEdits = try c.decodeIfPresent(ActivityManualEdits.self, forKey: .manualEdits)
@@ -1156,6 +1163,7 @@ nonisolated struct SavedActivity: Codable, Identifiable, Hashable {
          healthMetrics: ActivityHealthMetrics? = nil, goal: ActivityGoal? = nil,
          energyKilocalories: Int? = nil,
          companionType: ActivityCompanionType? = nil,
+         dogs: [DogIdentity] = [],
          source: ActivitySourceMetadata = .outboundRecorded,
          gear: ActivityGearAttachment? = nil,
          manualEdits: ActivityManualEdits? = nil,
@@ -1180,6 +1188,7 @@ nonisolated struct SavedActivity: Codable, Identifiable, Hashable {
         self.goal = goal
         self.energyKilocalories = energyKilocalories
         self.companionType = companionType
+        self.dogs = companionType == .dog ? dogs : []
         self.source = source
         self.gear = gear
         self.manualEdits = manualEdits
@@ -1216,6 +1225,7 @@ nonisolated struct SavedActivity: Codable, Identifiable, Hashable {
         case goal
         case energyKilocalories
         case companionType
+        case dogs
         case source
         case gear
         case manualEdits
@@ -1254,6 +1264,7 @@ nonisolated struct SavedActivity: Codable, Identifiable, Hashable {
         try c.encodeIfPresent(goal, forKey: .goal)
         try c.encodeIfPresent(energyKilocalories, forKey: .energyKilocalories)
         try c.encodeIfPresent(companionType?.rawValue, forKey: .companionType)
+        if !dogs.isEmpty { try c.encode(dogs, forKey: .dogs) }
         try c.encode(source, forKey: .source)
         try c.encodeIfPresent(gear, forKey: .gear)
         try c.encodeIfPresent(manualEdits, forKey: .manualEdits)
@@ -1308,6 +1319,7 @@ nonisolated extension SavedActivity {
             goal: goal,
             energyKilocalories: acceptsEnergy ? (energy ?? energyKilocalories) : energyKilocalories,
             companionType: companionType,
+            dogs: dogs,
             source: source,
             gear: gear,
             manualEdits: manualEdits,
@@ -1345,6 +1357,7 @@ nonisolated extension SavedActivity {
             goal: goal,
             energyKilocalories: energyKilocalories,
             companionType: companionType,
+            dogs: dogs,
             source: source,
             gear: gear,
             manualEdits: manualEdits,

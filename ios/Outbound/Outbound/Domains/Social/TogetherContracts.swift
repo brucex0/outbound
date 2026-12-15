@@ -488,6 +488,8 @@ struct TogetherActivityDTO: Codable, Sendable, Equatable {
     let energyKilocalories: Int?
     let route: TogetherActivityRouteDTO?
     let photos: [TogetherActivityPhotoDTO]?
+    var companionType: String? = nil
+    var dogs: [DogIdentity]? = nil
     var photoCount: Int? = nil
     var eventAttribution: GroupActivityAttribution? = nil
     var recognitions: [TogetherActivityRecognitionDTO]? = nil

@@ -11,6 +11,7 @@ struct ActivityFlowLaunch: Identifiable {
     let intent: SessionIntent?
     let startImmediately: Bool
     let initialGoalMode: SessionGoalMode
+    var dogOutingSport: DogOutingSport? = nil
 }
 
 /// The app owns one flow for its entire lifetime; views only observe it.
@@ -77,7 +78,7 @@ final class ActivityFlowStore: ObservableObject {
 #endif
     }
 
-    func beginLaunch(intent: SessionIntent?, startImmediately: Bool = false, initialGoalMode: SessionGoalMode? = nil) {
+    func beginLaunch(intent: SessionIntent?, startImmediately: Bool = false, initialGoalMode: SessionGoalMode? = nil, dogOutingSport: DogOutingSport? = nil) {
         activateAccountIfNeeded()
         prepareCurrentLaunchIfNeeded()
         if hasUnfinishedSession {
@@ -98,7 +99,7 @@ final class ActivityFlowStore: ObservableObject {
             let preferences = ActivityLaunchPreferenceStore(userID: AuthStore.currentUserId)
             mode = preferences.draft(for: preferences.lastManualSport ?? .run).selectedMode
         }
-        launch = ActivityFlowLaunch(id: UUID(), intent: intent, startImmediately: startImmediately, initialGoalMode: mode)
+        launch = ActivityFlowLaunch(id: UUID(), intent: intent, startImmediately: startImmediately, initialGoalMode: mode, dogOutingSport: dogOutingSport)
         pendingImmediateStartID = startImmediately ? launch?.id : nil
         prepareCurrentLaunchIfNeeded()
         activateLaunchIfVisible()
@@ -108,7 +109,7 @@ final class ActivityFlowStore: ObservableObject {
         guard let launch else { beginLaunch(intent: intent); return }
         prepareCurrentLaunchIfNeeded()
         guard !hasUnfinishedSession else { return }
-        self.launch = ActivityFlowLaunch(id: launch.id, intent: intent, startImmediately: launch.startImmediately, initialGoalMode: launch.initialGoalMode)
+        self.launch = ActivityFlowLaunch(id: launch.id, intent: intent, startImmediately: launch.startImmediately, initialGoalMode: launch.initialGoalMode, dogOutingSport: launch.dogOutingSport)
         coordinator?.refreshPrescribedIntent(intent, for: launch.id)
     }
 
@@ -119,7 +120,13 @@ final class ActivityFlowStore: ObservableObject {
 
     private func prepareCurrentLaunchIfNeeded() {
         guard let coordinator, let launch else { return }
+        let isNewLaunch = coordinator.lastLaunchID != launch.id
         coordinator.receiveLaunch(id: launch.id, intent: launch.intent, startImmediately: launch.startImmediately, activateImmediately: false)
+        if isNewLaunch, let sport = launch.dogOutingSport, !coordinator.hasUnfinishedSession {
+            coordinator.selectWorkoutChoice(.sport(sport.sport), trackChange: false, usePlannedRunDefault: false)
+            coordinator.setup.hasEditedLaunchConfiguration = true
+            coordinator.setup.companionType = .dog
+        }
     }
 
     /// Initial/standalone dependency composition only; resolved UI actions have

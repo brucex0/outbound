@@ -19,6 +19,7 @@ struct AppTooltip: Hashable, Sendable {
     var persistenceVersion = 1
     var usesSessionBudget = false
     var bypassesDailyBudget = false
+    var retiresOnOpen = false
 
     static let todaySportSelector = AppTooltip(
         id: "today_sport_selector",
@@ -31,6 +32,19 @@ struct AppTooltip: Hashable, Sendable {
         persistenceVersion: 3,
         usesSessionBudget: true,
         bypassesDailyBudget: true
+    )
+
+    static let todayMoreOptions = AppTooltip(
+        id: "today_more_options",
+        analyticsFeature: "today_more_options_tip",
+        priority: 690,
+        maximumPresentations: 1,
+        delay: .milliseconds(650),
+        budget: .discovery,
+        legacyDismissedKey: nil,
+        usesSessionBudget: true,
+        bypassesDailyBudget: true,
+        retiresOnOpen: true
     )
 
     static let activityOverflow = AppTooltip(
@@ -169,7 +183,7 @@ final class TooltipCoordinator: ObservableObject {
         let wasPresented = presentedTooltip?.id == tooltip.id
         // Session-budget instructions close only this presentation. Other tips
         // retain their existing permanent-dismissal policy.
-        if !tooltip.usesSessionBudget {
+        if !tooltip.usesSessionBudget || (tooltip.retiresOnOpen && outcome == "opened") {
             defaults.set(true, forKey: dismissedKey(for: tooltip))
         }
         if wasPresented {
@@ -250,8 +264,10 @@ final class TooltipCoordinator: ObservableObject {
         }
 #endif
         let legacyDismissed = tooltip.legacyDismissedKey.map(defaults.bool(forKey:)) ?? false
+        let permanentlyDismissed = (!tooltip.usesSessionBudget || tooltip.retiresOnOpen)
+            && defaults.bool(forKey: dismissedKey(for: tooltip))
         return !legacyDismissed
-            && (tooltip.usesSessionBudget || !defaults.bool(forKey: dismissedKey(for: tooltip)))
+            && !permanentlyDismissed
             && presentationCount(for: tooltip) < tooltip.maximumPresentations
             && (!tooltip.usesSessionBudget || defaults.string(forKey: sessionKey(for: tooltip)) != sessionID)
     }

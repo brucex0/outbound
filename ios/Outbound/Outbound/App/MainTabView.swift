@@ -25,6 +25,7 @@ struct MainTabView: View {
     @EnvironmentObject private var workoutNotificationScheduler: WorkoutNotificationScheduler
     @EnvironmentObject private var workoutReminderPreferences: WorkoutReminderPreferences
     @EnvironmentObject private var phoneWorkoutCoordinator: PhoneWorkoutSessionCoordinator
+    @ObservedObject private var dogReminders = DogOutingReminderScheduler.shared
     @StateObject private var locationManager = LocationManager(foregroundSource: .shared)
     @State private var reviewOpportunity: UUID?
     @State private var hasPreparedInitialLaunch = false
@@ -129,6 +130,7 @@ struct MainTabView: View {
             }
 #endif
             handlePendingWorkoutReminder()
+            handleDogOutingReminder()
             requestAppLocationAccessIfNeeded()
         }
         .alert(
@@ -148,6 +150,7 @@ struct MainTabView: View {
         }
         .onChange(of: activityFlowStore.hasUnfinishedSession) { _, hasUnfinishedSession in
             if hasUnfinishedSession { reviewOpportunity = nil }
+            else { handleDogOutingReminder() }
         }
         .onChange(of: activitySessionState) { _, state in
             if state == .idle { checkForHealthWorkouts(presentWhenFound: false) }
@@ -194,6 +197,7 @@ struct MainTabView: View {
             checkForHealthWorkouts(presentWhenFound: false)
         }
         .onChange(of: activityStore.hasLoadedActivities) { _, hasLoaded in
+            if hasLoaded { handleDogOutingReminder() }
             guard hasLoaded, !onboardingStore.isPresented else { return }
             checkForHealthWorkouts(presentWhenFound: false)
         }
@@ -227,6 +231,10 @@ struct MainTabView: View {
             presentActivity(intent: intent, startImmediately: appNavigationStore.pendingActivityEventStartImmediately)
             appNavigationStore.consumePreparedActivityEvent()
         }
+        .onChange(of: onboardingStore.isPresented) { _, isPresented in
+            if !isPresented { handleDogOutingReminder() }
+        }
+        .onChange(of: dogReminders.opening?.date) { _, _ in handleDogOutingReminder() }
         .onChange(of: workoutNotificationScheduler.pendingReminder?.id) { _, _ in
             handlePendingWorkoutReminder()
         }
@@ -242,7 +250,12 @@ struct MainTabView: View {
         }
         .onChange(of: connectivityStore.isOffline) { wasOffline, isOffline in
             guard wasOffline, !isOffline else { return }
-            Task { await activityStore.syncPendingActivitiesIfNeeded() }
+            Task {
+                await DogProfileStore.shared.refresh()
+                DogOutingReminderScheduler.shared.reschedule(activities: activityStore.activities,
+                    allowScheduling: activityStore.activityAccountContext == ActivityAccountBoundary.current)
+                await activityStore.syncPendingActivitiesIfNeeded()
+            }
         }
         .onChange(of: phoneWorkoutCoordinator.incomingWatchSession, initial: true) { _, session in
             guard let session else { return }
@@ -293,6 +306,20 @@ struct MainTabView: View {
                 .feature: .string("app_location_permission_prompt")
             ]))
         }
+    }
+
+    private func handleDogOutingReminder() {
+        guard hasPreparedInitialLaunch, activityStore.hasLoadedActivities,
+              activityStore.activityAccountContext == ActivityAccountBoundary.current,
+              !activityFlowStore.hasUnfinishedSession, !onboardingStore.isPresented,
+              let sport = dogReminders.consumeOpening(activities: activityStore.activities) else { return }
+        reviewOpportunity = nil
+        selectedAppTab = .today
+        activityFlowStore.beginLaunch(intent: defaultTodayIntent, dogOutingSport: sport)
+        isActivityVisible = true
+        Task { await analyticsManager?.track(.init(.featureExposed, properties: [
+            .feature: .string("dog_outing_reminder_open"), .result: .string("prepared")
+        ])) }
     }
 
     private func handlePendingWorkoutReminder() {

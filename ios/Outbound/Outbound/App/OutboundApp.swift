@@ -122,6 +122,10 @@ struct OutboundApp: App {
                 .environmentObject(tooltipCoordinator)
                 .preferredColorScheme(effectiveColorScheme)
                 .task(id: authStore.user?.id) {
+                    await DogProfileStore.shared.refresh()
+                    refreshDogOutingReminders()
+                }
+                .task(id: authStore.user?.id) {
                     await analyticsManager.setUserId(userId: authStore.user?.id)
                     subscriptionStore.activate(userID: authStore.user?.id)
                     ConnectionsStore.shared.activate(accountID: authStore.user?.id)
@@ -151,11 +155,15 @@ struct OutboundApp: App {
                         UserDefaults.standard.removeObject(forKey: "pending_plainstride_invite_v1")
                     }
                 }
-                .onChange(of: authStore.user?.id, initial: true) { _, userID in
+                .onChange(of: authStore.user?.id, initial: true) { previousID, userID in
+                    if previousID != nil || userID != nil { refreshDogOutingReminders() }
                     healthImportStore.activateAccount(userID)
                     activityFlowStore.activateAccountIfNeeded()
                     safetyContactStore.activate(userID: userID)
                     groupStore.activate(userID: authStore.isAuthenticated ? (userID ?? authStore.localSessionLabel) : nil)
+                }
+                .onChange(of: authStore.resolutionState, initial: true) { _, state in
+                    if state == .signedOut { refreshDogOutingReminders() }
                 }
                 .onChange(of: authStore.user, initial: true) { _, user in
                     togetherStore.activate(userID: user?.id, user: user)
@@ -489,11 +497,19 @@ struct OutboundApp: App {
                 )
                 await pushNotifications.activate()
             }
+            .onChange(of: activityStore.activityRows.filter(DogOutings.isRecordedOuting)
+                .map(DogOutings.ReminderHistoryEntry.init(activity:))) { _, _ in refreshDogOutingReminders() }
+            .onChange(of: activityStore.hasLoadedActivities, initial: true) { _, _ in refreshDogOutingReminders() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                refreshDogOutingReminders()
                 HomeWorkoutWidgetStore.refreshTimeline()
                 ConnectionsStore.shared.refreshWatch()
                 Task {
                     if await GarminConnectionStore.shared.ensureFresh() { await activityStore.refreshImportedActivities() }
+                }
+                Task {
+                    await DogProfileStore.shared.refresh()
+                    refreshDogOutingReminders()
                 }
                 Task {
                     await userPreferencesSyncStore.refresh()
@@ -521,6 +537,16 @@ struct OutboundApp: App {
                 }
             }
 
+    }
+
+    private func refreshDogOutingReminders() {
+        guard AuthStore.currentUserId != nil || authStore.resolutionState != .resolving else { return }
+        let hasCurrentHistory = activityStore.hasLoadedActivities
+            && activityStore.activityAccountContext == ActivityAccountBoundary.current
+        DogOutingReminderScheduler.shared.reschedule(
+            activities: hasCurrentHistory ? activityStore.activities : [],
+            allowScheduling: hasCurrentHistory
+        )
     }
 
     private var onboardingRoot: some View {

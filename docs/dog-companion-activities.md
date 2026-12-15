@@ -2,7 +2,7 @@
 
 Open this when designing or implementing the `With dog` activity context across setup, recording, saved activities, progress, coaching, or Social.
 
-Status: implemented across backend, iOS, and Android.
+Status: the base context is implemented across backend, iOS, and Android. Dog settings, the outing reminder, and the post-save recap are iOS features.
 
 ## Implementation Notes
 
@@ -12,6 +12,16 @@ Status: implemented across backend, iOS, and Android.
 - Freestyle saves gain localized Dog run/walk/hike/ride titles; planned and curated workout titles are untouched, and the canonical activity type never changes.
 - Analytics add the bounded `dog_companion_enabled` boolean to `activity_started` and `activity_saved`, reuse `activity_configuration_changed` with `companion: on/off`, and emit `feature_exposed` with `feature=dog_companion` on first setup use. No pet identity, pet metrics, or free text is ever recorded.
 - The Android Room schema bumps to version 4; pre-release destructive migration resets local activity data per the data policy.
+
+## iOS Dog Settings
+
+- Today’s existing More button shows “Tap for more options” on its first eligible display. It uses the shared Today callout, waits behind the sport tip, and retires when the user opens More. The callout leaves the existing control in the same position and opening More still takes one tap.
+- Activity options → Dog settings edits one current dog’s optional name and one opt-in Walk or Run reminder. A saved dog walk or run also offers Dog settings. The eligible Activity options toggle shows “With [name]” when configured. Profile changes sync to the signed-in account. The recorded activity snapshots the dog's stable identity and name at Save when With dog is on. Earlier snapshots and workout titles retain their own values.
+- The optional 1–40 Unicode-scalar name is trimmed, with line breaks, control characters and bidi control characters rejected. The activity carries dog snapshots alongside `companionType: "dog"`. Existing visibility governs names on authorized Social activity details and feed cards. The activity share image also includes them. An older activity without a snapshot displays “With dog.”
+- Profile saves and archives are queued locally under the account and retried when online. Named activities remain local and pending while referenced profiles have not reached the API. The activity outbox uploads the queued profiles before linking them. An older API that lacks the dog profile endpoints also leaves these writes pending. The reminder and its authorization remain device-local.
+- The reminder uses the device’s local days and time. When the last eight weeks include at least three recorded dog walks or runs of the same sport on the same weekday and within the same clock hour, Dog settings can suggest that slot. Accepting a suggestion fills the editable choices. It does not enable notifications until Save and system authorization.
+- The device queues 28 days of individual local reminders, refilling them on launch, foreground, settings changes and relevant local activity changes. The queue skips days already covered by a saved dog outing of the configured sport and removes obsolete pending and delivered notifications when settings or accounts change. This window supports suppressing one occurrence while keeping later dates. On successful notification tap, Today prepares the chosen sport with With dog selected and leaves Start to the user.
+- The post-save recap uses recorded With dog walks and runs in the account-local Monday week from the activity repository. It excludes imported/manual activities, hiking and cycling. It counts each underlying recording once across local and synced copies. Named recaps count the same dog IDs, so a rename retains earlier eligible outings while an unnamed outing makes no historical identity claim. Current reminder and recap results depend on activity history available on the phone.
 
 ## Product Decision
 
@@ -38,7 +48,7 @@ The user-facing label is `With dog`, presented as text only — no icon. Interna
 
 - Add one text-only `With dog` control to the existing horizontally scrolling settings row beside Music, Live Track, Shoes, Indoor/Outdoor, and Voice Guide.
 - Use the same selected and unselected treatment as the other independent settings controls, with a minimum 44-point iOS or 48-dp Android target.
-- Do not add a dog sport, a second setup page, a modal, or a required pet profile.
+- Keep the launch toggle in Activity options. An optional iOS Dog settings destination handles persistent preferences without a required profile.
 - Preserve the selection when switching among Run, Walk, Hike, Bike, Planned, Curated, and goal modes as long as the resolved sport remains eligible.
 - Swimming and future incompatible sports do not expose the control. If an already selected setup resolves to an incompatible sport, clear the context and explain the change with a temporary toast.
 - Preserve the selection through countdown cancellation and retained setup restoration. Reset it after Save or Discard so the next activity is not tagged accidentally.
@@ -59,7 +69,7 @@ The user-facing label is `With dog`, presented as text only — no icon. Interna
 - Default titles for freestyle activities may use localized sport-specific forms such as `Dog walk`, `Dog run`, `Dog hike`, or `Dog ride`; planned and curated activities retain their workout title. The underlying sport remains unchanged and the title remains editable where currently supported.
 - Show a small text marker in recent activity cards, history, activity detail, and share-safe Social activity surfaces.
 - Include the context in activity sync and cross-device restoration.
-- Treat `dog` as share-safe metadata. Never include a dog name, photo identity, health data, or free text in the V1 contract.
+- Treat `dog` and the optional saved name as activity metadata governed by existing visibility. Keep additional pet details out of the activity contract.
 - Imported and manually entered activities are not tagged in V1 unless a later activity editor explicitly adds support.
 
 ## Training, Progress, and Coaching Rules
@@ -85,6 +95,20 @@ companionType: null | "dog"
 - Older records decode a missing value as `null`. No historical backfill is needed.
 - Reject unknown write values at API boundaries while allowing additive read handling appropriate to each client.
 
+### Dog profiles and historical names
+
+- Prisma `Dog` belongs to an account. `ActivityDog` links an activity to any number of owned dogs and stores each outing's name snapshot. Apply the additive migration before deploying the API. Existing generic `With dog` activities require no backfill.
+- Authenticated `GET /v1/dogs` returns active `{ dogs: [{ id, name }] }`. `PUT /v1/dogs/:id` saves or renames an owned app-generated UUID using `{ name }`. `DELETE /v1/dogs/:id` archives the dog and retains history.
+- Activity writes and permitted reads use `dogs: [{ id, name }]`. The API validates ownership and retains previously stored names for unchanged IDs. An earlier offline activity may link an archived owned dog. A missing field on writes preserves the existing links. iOS preserves a local snapshot when an older read omits the field.
+- Run the narrowly scoped contract check after generating Prisma and compiling the backend.
+
+```sh
+cd backend
+npm run db:generate
+npm run build
+node scripts/test-activity-dogs.mjs
+```
+
 ## Analytics and Privacy
 
 - Reuse the typed activity funnel instead of creating a parallel dog-activity funnel.
@@ -96,7 +120,7 @@ companionType: null | "dog"
 
 ## Localization and Accessibility
 
-- Localize every visible string in English, Spanish, and Simplified Chinese using the existing platform localization systems.
+- Localize visible strings using the platform string catalogs. New iOS dog settings localizations cover English and Simplified Chinese while Spanish work is paused.
 - Recommended labels are `With dog`, `Con perro`, and `遛狗`; translators should preserve the friendly activity context rather than use clinical pet terminology.
 - The control exposes a localized label and selected state to VoiceOver and TalkBack without relying on color.
 - Announce automatic clearing when the user moves to an incompatible sport.
@@ -104,7 +128,7 @@ companionType: null | "dog"
 
 ## Deferred Scope
 
-- Dog profiles, names, breeds, ages, photos, and multiple-dog selection.
+- Full dog profiles, breeds, ages, photos, and multiple-dog selection.
 - Pet-health, veterinary, nutrition, hydration, heat, or safe-pace guidance.
 - Dog-specific GPS, sensors, wearables, distance, calories, fitness scores, or training plans.
 - Potty, medication, feeding, or care logs.

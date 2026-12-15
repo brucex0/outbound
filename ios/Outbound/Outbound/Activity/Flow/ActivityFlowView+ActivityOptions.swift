@@ -10,7 +10,7 @@ extension ActivityFlowView {
 }
 
 private enum ActivityOptionsPage: Hashable {
-    case shoes, watch, challenge, joinGroup
+    case shoes, watch, challenge, joinGroup, dogSettings
 }
 
 /// Keep presentation measurement and navigation local to the options sheet.
@@ -47,6 +47,7 @@ private struct ActivityOptionsPresentation: View {
                         case .shoes: ActivityOptionsShoes(model: model)
                         case .watch: ActivityOptionsWatch(model: model)
                         case .challenge: ActivityOptionsChallenge(model: model)
+                        case .dogSettings: DogOutingSettingsView(activityStore: model.dependencies.activityStore)
                         case .joinGroup:
                             ScrollView {
                                 LiveGroupLobbyView(store: model.dependencies.liveGroupStore, intent: nil, isSubmittingInvite: $isSubmitting, joinOnly: true)
@@ -56,7 +57,7 @@ private struct ActivityOptionsPresentation: View {
                                 .onAppear { model.trackFeatureExposure("group_run") }
                         }
                     }
-                    .modifier(ActivityOptionsDone(isSubmitting: dismissalBlocked, onDone: onDone))
+                    .modifier(ActivityOptionsDone(isSubmitting: dismissalBlocked, onDone: onDone, isVisible: page != .dogSettings))
                 }
         }
         .interactiveDismissDisabled(dismissalBlocked)
@@ -68,19 +69,23 @@ private struct ActivityOptionsPresentation: View {
 private struct ActivityOptionsDone: ViewModifier {
     let isSubmitting: Bool
     let onDone: () -> Void
+    var isVisible = true
 
     func body(content: Content) -> some View {
         content.toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "common.done", defaultValue: "Done"), action: onDone)
-                    .disabled(isSubmitting)
-                    .accessibilityIdentifier("activity.options.done")
+            if isVisible {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "common.done", defaultValue: "Done"), action: onDone)
+                        .disabled(isSubmitting)
+                        .accessibilityIdentifier("activity.options.done")
+                }
             }
         }
     }
 }
 
 private struct ActivityOptionsContent: View {
+    @ObservedObject private var dogProfiles = DogProfileStore.shared
     @ObservedObject var model: ActivityFlowCoordinator
     @Binding var contentHeight: CGFloat
     @Binding var chromeHeight: CGFloat
@@ -104,9 +109,16 @@ private struct ActivityOptionsContent: View {
                         }
                     }
                     if model.setup.isCompanionControlAvailable {
-                        optionToggle(String(localized: "recording.companion.accessibility", defaultValue: "With dog"), selected: model.setup.companionType != nil, id: "companion") {
+                        let dogs = dogProfiles.primaryDog.map { [$0] } ?? []
+                        let title = ActivityCompanionType.dog.displayName(dogs: dogs)
+                        optionToggle(title, selected: model.setup.companionType != nil, id: "companion") {
                             model.performActivityOption(.companion)
                         }
+                        NavigationLink(value: ActivityOptionsPage.dogSettings) {
+                            ActivityOptionPillLabel(title: String(localized: "dog_outing.settings", defaultValue: "Dog settings"), value: nil, disclosure: true)
+                        }
+                        .activityOptionDestination()
+                        .accessibilityIdentifier("activity.options.dog_settings")
                     }
                 }
                 VStack(alignment: .leading, spacing: OutboundSpacing.compact) {

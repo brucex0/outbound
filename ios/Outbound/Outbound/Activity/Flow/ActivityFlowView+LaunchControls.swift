@@ -113,10 +113,11 @@ extension ActivityFlowView {
                     }
                 )
                 .frame(width: 44, height: 44)
-                .todaySportSelectorTip(
+                .todayDockTip(.todaySportSelector,
                     isEligible: host.isVisible && !didOpenSportSelectorThisVisit && !model.showCamera && model.setup.setupSheet == nil,
                     text: String(localized: "record.sport_selector.tip", defaultValue: "Tap to change sports"),
-                    availableWidth: width
+                    availableWidth: width,
+                    accessibilityID: "activity.sport.tip"
                 )
                 Spacer(minLength: 0)
                 todayRouteControl(iconDiameter: sideDiameter)
@@ -125,6 +126,7 @@ extension ActivityFlowView {
             }
             .frame(width: width - 88)
             Button {
+                model.dependencies.tooltipCoordinator.dismiss(.todayMoreOptions, outcome: "opened")
                 model.trackFeatureExposure("launch_settings")
                 model.setup.setupSheet = .options
             } label: {
@@ -136,8 +138,16 @@ extension ActivityFlowView {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "record.setup.activity_options", defaultValue: "Activity options"))
+            .accessibilityHint(String(localized: "record.more_options.hint", defaultValue: "Opens activity options"))
             .accessibilityIdentifier("activity.launch.settings")
             .frame(width: 44, height: 44)
+            .todayDockTip(.todayMoreOptions,
+                isEligible: host.isVisible && !model.showCamera && model.setup.setupSheet == nil,
+                text: String(localized: "record.more_options.tip", defaultValue: "Tap for more options"),
+                availableWidth: width,
+                trailingAnchor: true,
+                accessibilityID: "activity.more_options.tip"
+            )
         }
         .frame(width: width, height: 44)
     }

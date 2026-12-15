@@ -39,6 +39,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             return
         }
+        if userInfo["type"] as? String == DogOutingReminderScheduler.notificationType {
+            await MainActor.run { DogOutingReminderScheduler.shared.receive(userInfo: userInfo) }
+            return
+        }
         await MainActor.run { PushNotificationCoordinator.shared.receivedNotification(userInfo: userInfo) }
     }
 }

@@ -1127,6 +1127,10 @@ struct SocialHomeView: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, OutboundSpacing.screen)
                 if let activity = post.activity {
+                    if let companion = ActivityCompanionType(safeDecoding: activity.companionType) {
+                        companion.savedPill(dogs: activity.dogs ?? [])
+                            .padding(.horizontal, OutboundSpacing.screen)
+                    }
                     let isRun = activity.type == nil || activity.type == "running" || activity.type == "trail_running"
                     if isRun, let attribution = activity.eventAttribution {
                         GroupActivityAttributionView(
@@ -4762,6 +4766,8 @@ private extension TogetherActivityDTO {
             avgPace: avgPace,
             elevationGainM: elevationM,
             energyKilocalories: energyKilocalories,
+            companionType: ActivityCompanionType(safeDecoding: companionType),
+            dogs: dogs ?? [],
             indoor: isIndoor == true ? ActivityIndoorMetadata(isIndoor: true, mode: nil) : nil,
             route: routePoints.isEmpty ? nil : SavedRoute(points: routePoints),
             photos: (localPhotosOverride ?? savedPhotos).map { photo in

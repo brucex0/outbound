@@ -314,7 +314,7 @@ private struct ActivityRowCard: View {
                     .minimumScaleFactor(0.72)
 
                     if let companionType = activity.companionType {
-                        companionType.savedPill
+                        companionType.savedPill(dogs: activity.dogs)
                     }
                 }
 

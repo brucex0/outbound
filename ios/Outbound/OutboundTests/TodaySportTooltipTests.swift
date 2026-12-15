@@ -106,4 +106,25 @@ struct TodaySportTooltipTests {
         coordinator.dismiss(.musicDiscovery, outcome: "opened")
         #expect(!coordinator.canEventuallyPresent(.musicDiscovery))
     }
+
+    @Test func moreTipWaitsForSportAndRetiresWhenOptionsOpen() async throws {
+        let suite = "TodayMoreTooltipTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let coordinator = TooltipCoordinator(analyticsManager: AnalyticsManager(), defaults: defaults)
+        coordinator.request(.todayMoreOptions)
+        coordinator.request(.todaySportSelector)
+        try await settle()
+        #expect(coordinator.isPresented(.todaySportSelector))
+        coordinator.recordDisplayed(.todaySportSelector)
+        coordinator.dismiss(.todaySportSelector)
+        try await settle()
+        #expect(coordinator.isPresented(.todayMoreOptions))
+        coordinator.dismiss(.todayMoreOptions, outcome: "opened")
+        #expect(!coordinator.canEventuallyPresent(.todayMoreOptions))
+        #expect(defaults.integer(forKey: "tooltip.today_more_options.presentations.v1") == 0)
+        let relaunched = TooltipCoordinator(analyticsManager: AnalyticsManager(), defaults: defaults, sessionID: "new-launch")
+        #expect(!relaunched.canEventuallyPresent(.todayMoreOptions))
+        #expect(relaunched.canEventuallyPresent(.todaySportSelector))
+    }
 }

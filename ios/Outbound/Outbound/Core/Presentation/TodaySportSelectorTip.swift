@@ -2,69 +2,83 @@ import SwiftUI
 import UIKit
 
 /// Nonmodal discovery: observing taps never consumes Today actions or map input.
-private struct TodaySportSelectorTip: ViewModifier {
+private struct TodayDockTip: ViewModifier {
     @EnvironmentObject private var coordinator: TooltipCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.todayActionRailLabelsVisible) private var railLabelsVisible
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.outboundTheme) private var theme
     @State private var tipHeight: CGFloat = 0
+    let tooltip: AppTooltip
     let isEligible: Bool
     let text: String
     let availableWidth: CGFloat
+    let trailingAnchor: Bool
+    let accessibilityID: String
 
     func body(content: Content) -> some View {
         content
             .overlay {
                 GeometryReader { geometry in
-                    if coordinator.isPresented(.todaySportSelector) {
+                    if coordinator.isPresented(tooltip) {
                         let width = min(dynamicTypeSize > .large ? 320 : 248, max(0, availableWidth - 32))
                         callout
                             .frame(width: width)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                 tipHeight = height
-                                if height > 0 { coordinator.recordDisplayed(.todaySportSelector) }
+                                if height > 0 { coordinator.recordDisplayed(tooltip) }
                             }
                             // The modifier belongs to the actual selector, not the
                             // row or the floating goal. Keep the pointer tip 8pt
                             // above its top edge as the text wraps and grows.
-                            .offset(x: (geometry.size.width - width) / 2,
+                            .offset(x: trailingAnchor ? geometry.size.width - width : (geometry.size.width - width) / 2,
                                     y: -OutboundSpacing.compact - tipHeight)
                             .opacity(tipHeight > 0 ? 1 : 0)
                     }
                 }
             }
-            .tooltipCandidate(.todaySportSelector, isEligible: isEligible && scenePhase == .active && !railLabelsVisible)
+            .tooltipCandidate(tooltip, isEligible: isEligible && scenePhase == .active && !railLabelsVisible)
     }
 
     private var callout: some View {
-        VStack(spacing: 0) {
-            Button(action: dismiss) {
-                Text(text)
-                    .font(.subheadline.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, OutboundSpacing.compact)
-                    .padding(.vertical, 6)
+        VStack(alignment: trailingAnchor ? .trailing : .center, spacing: 0) {
+            Group {
+                if trailingAnchor {
+                    instruction
+                        .accessibilityIdentifier(accessibilityID)
+                } else {
+                    Button(action: dismiss) { instruction }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(String(localized: "tooltip.dismiss.hint", defaultValue: "Dismisses this tip"))
+                }
             }
-            .buttonStyle(.plain)
             .foregroundStyle(theme.actionForegroundColor)
             .background(theme.actionColor, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
-            .accessibilityHint(String(localized: "tooltip.dismiss.hint", defaultValue: "Dismisses this tip"))
             SportTipPointer()
                 .fill(theme.actionColor)
                 .frame(width: 14, height: 8)
+                .padding(.trailing, trailingAnchor ? 15 : 0)
                 .accessibilityHidden(true)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("activity.sport.tip")
+        .accessibilityIdentifier(accessibilityID)
         .onAppear {
-            if tipHeight > 0 { coordinator.recordDisplayed(.todaySportSelector) }
+            if tipHeight > 0 { coordinator.recordDisplayed(tooltip) }
         }
         .background(TodayTipTapObserver(onTap: dismiss))
     }
 
-    private func dismiss() { coordinator.dismiss(.todaySportSelector) }
+    private var instruction: some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, OutboundSpacing.compact)
+            .padding(.vertical, 6)
+            .frame(maxWidth: trailingAnchor ? .infinity : nil)
+    }
+
+    private func dismiss() { coordinator.dismiss(tooltip) }
 }
 
 private struct TodayTipTapObserver: UIViewRepresentable {
@@ -101,8 +115,10 @@ private struct TodayTipTapObserver: UIViewRepresentable {
 }
 
 extension View {
-    func todaySportSelectorTip(isEligible: Bool, text: String, availableWidth: CGFloat) -> some View {
-        modifier(TodaySportSelectorTip(isEligible: isEligible, text: text, availableWidth: availableWidth))
+    func todayDockTip(_ tooltip: AppTooltip, isEligible: Bool, text: String, availableWidth: CGFloat,
+                      trailingAnchor: Bool = false, accessibilityID: String) -> some View {
+        modifier(TodayDockTip(tooltip: tooltip, isEligible: isEligible, text: text, availableWidth: availableWidth,
+                              trailingAnchor: trailingAnchor, accessibilityID: accessibilityID))
     }
 }
 

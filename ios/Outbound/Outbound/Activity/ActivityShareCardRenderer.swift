@@ -210,7 +210,7 @@ struct ActivityShareCardView: View {
                     }
 
                     if let companionType = activity.companionType {
-                        Text(companionType.displayName)
+                        Text(companionType.displayName(dogs: activity.dogs))
                             .font(.system(size: 24, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.86))
                     }

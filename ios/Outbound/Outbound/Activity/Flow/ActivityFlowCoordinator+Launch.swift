@@ -277,6 +277,7 @@ extension ActivityFlowCoordinator {
         guard self.recorder.recoveredSession, !self.didRestoreSession else { return }
         self.didRestoreSession = true
         self.setup.isIndoorSession = self.recorder.isIndoor
+        self.setup.companionType = self.recorder.companionType
         ActivityDiagnosticLog.notice(
             .recovery,
             "Recovery presentation requested stage=\(self.recorder.recoveredAwaitingSave ? "awaiting_save" : "recording") route_selected=\(self.recorder.recoveredRouteGuidance != nil)"
