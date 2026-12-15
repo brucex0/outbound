@@ -452,6 +452,8 @@ struct OutboundCard<Content: View>: View {
     enum Style {
         case standard
         case companion
+        /// Hero geometry with opaque neutral fill and system ink, opt-in for forms.
+        case neutralHero
     }
 
     let style: Style
@@ -472,12 +474,12 @@ struct OutboundCard<Content: View>: View {
         content
             .environment(\.outboundSurfaceForeground, style == .companion ? theme.heroForegroundColor : Color.primary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(contentPadding ?? (style == .companion ? 22 : 16))
+            .padding(contentPadding ?? (style == .standard ? 16 : 22))
             .foregroundStyle(style == .companion ? theme.heroForegroundColor : OutboundPalette.primaryText)
             .background(backgroundStyle, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .shadow(
-                color: style == .standard ? Color.black.opacity(0.035) : theme.glowColor,
-                radius: style == .standard ? 12 : 18,
+                color: style == .companion ? theme.glowColor : Color.black.opacity(0.035),
+                radius: style == .companion ? 18 : 12,
                 y: 5
             )
             .overlay {
@@ -490,7 +492,7 @@ struct OutboundCard<Content: View>: View {
 
     private var backgroundStyle: AnyShapeStyle {
         switch style {
-        case .standard:
+        case .standard, .neutralHero:
             AnyShapeStyle(OutboundPalette.surface)
         case .companion:
             AnyShapeStyle(theme.heroGradient)
@@ -498,7 +500,7 @@ struct OutboundCard<Content: View>: View {
     }
 
     private var cornerRadius: CGFloat {
-        style == .companion ? OutboundRadius.hero : OutboundRadius.card
+        style == .standard ? OutboundRadius.card : OutboundRadius.hero
     }
 }
 

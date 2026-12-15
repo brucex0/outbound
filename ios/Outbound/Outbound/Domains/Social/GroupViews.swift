@@ -456,7 +456,9 @@ struct GroupCreateView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(String(localized: "group.create.name", defaultValue: "Name your Group · Optional"))
                                 .font(.headline)
-                            TextField(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…"), text: $name)
+                            TextField(text: $name, prompt: Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…")).foregroundStyle(Color.secondary)) {
+                                Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…"))
+                            }
                                 .outboundInputFocus($focusedInput, equals: "name")
                                 .submitLabel(.done)
                                 .inputSubmissionAnalytics(.groups)
@@ -491,7 +493,7 @@ struct GroupCreateView: View {
                         }
                         .frame(minHeight: 50)
                     }
-                    .buttonStyle(OutboundButtonStyle(.primary))
+                    .buttonStyle(GroupSetupCreateButtonStyle())
                     .accessibilityIdentifier("group.setup.create")
                     .disabled(isSubmitting || loadingPhoto || (selectedTemplate == "motivation" && selectedIDs.isEmpty) || (selectedTemplate == "activities" && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || visibility == nil || joinPolicy == nil)))
                     .padding(.horizontal, OutboundSpacing.screen)
@@ -559,15 +561,15 @@ struct GroupCreateView: View {
 
     private func templateCard(title: String, detail: String, template: String) -> some View {
         Button { selectTemplate(template) } label: {
-            OutboundCard(style: .companion) {
+            OutboundCard(style: .neutralHero) {
                 HStack(spacing: 14) {
-                    groupTypeMark(template: template).foregroundStyle(Color.primary).frame(width: 24, height: 24).frame(width: 44, height: 44).background(OutboundPalette.surface, in: Circle())
+                    groupTypeMark(template: template).foregroundStyle(Color.primary).frame(width: 24, height: 24).frame(width: 44, height: 44).background(OutboundPalette.avatarSurface, in: Circle())
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).font(.headline).foregroundStyle(.primary)
                         Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
                 }
             }
         }
@@ -578,7 +580,9 @@ struct GroupCreateView: View {
     private var communityFields: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(String(localized: "group.create.community.required", defaultValue: "Name your community" )).font(.headline)
-            TextField(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers"), text: limited($name, to: 80))
+            TextField(text: limited($name, to: 80), prompt: Text(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers")).foregroundStyle(Color.secondary)) {
+                Text(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers"))
+            }
                 .accessibilityIdentifier("group.setup.name")
                 .outboundInputFocus($focusedInput, equals: "name")
                 .submitLabel(.next)
@@ -587,12 +591,16 @@ struct GroupCreateView: View {
                 .textInputAutocapitalization(.words)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            TextField(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?"), text: limited($description, to: 500), axis: .vertical)
+            TextField(text: limited($description, to: 500), prompt: Text(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?")).foregroundStyle(Color.secondary), axis: .vertical) {
+                Text(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?"))
+            }
                 .outboundInputFocus($focusedInput, equals: "description")
                 .lineLimit(3...6)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            TextField(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)"), text: limited($city, to: 120))
+            TextField(text: limited($city, to: 120), prompt: Text(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)")).foregroundStyle(Color.secondary)) {
+                Text(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)"))
+            }
                 .outboundInputFocus($focusedInput, equals: "city")
                 .submitLabel(.done)
                 .inputSubmissionAnalytics(.groups)
@@ -644,9 +652,9 @@ struct GroupCreateView: View {
     }
 
     private var creationHero: some View {
-        OutboundCard(style: .companion) {
+        OutboundCard(style: .neutralHero) {
             VStack(alignment: .leading, spacing: 14) {
-                groupTypeMark(template: selectedTemplate ?? "motivation").foregroundStyle(Color.primary).frame(width: 28, height: 28).frame(width: 52, height: 52).background(OutboundPalette.surface, in: Circle())
+                groupTypeMark(template: selectedTemplate ?? "motivation").foregroundStyle(Color.primary).frame(width: 28, height: 28).frame(width: 52, height: 52).background(OutboundPalette.avatarSurface, in: Circle())
                 Text(selectedTemplate == "activities"
                     ? String(localized: "social.groups.create.community.hero_title", defaultValue: "Bring your community together.")
                     : String(localized: "social.groups.create.private.hero_title", defaultValue: "Active. Positive. Together."))
@@ -723,6 +731,23 @@ struct GroupCreateView: View {
         }
         photoFeedback = String(localized: "Group created, but the photo couldn’t upload.", table: "GroupSetup")
         return nil
+    }
+}
+
+/// Keep the form action opaque even when native prominent buttons use glass or dim disabled ink.
+/// Disabled remains a neutral, non-action surface while retaining a readable label.
+private struct GroupSetupCreateButtonStyle: ButtonStyle {
+    @Environment(\.outboundTheme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isEnabled ? theme.actionForegroundColor : OutboundPalette.primaryText)
+            .tint(isEnabled ? theme.actionForegroundColor : OutboundPalette.primaryText)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(isEnabled ? theme.actionColor : OutboundPalette.surface, in: Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
