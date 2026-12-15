@@ -95,7 +95,7 @@ struct ConnectionDestinationView: View {
                 } else {
                     DisclosureGroup {
                         Text(watchSetupMessage(connections.watchSetupState))
-                            .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                            .outboundTextStyle(.supporting).foregroundStyle(OutboundPalette.primaryText)
                             .accessibilityIdentifier("connections.watch.setup")
                     } label: {
                         ConnectionProviderLabel(provider: "watch", subtitle: watchSubtitle(connections))
