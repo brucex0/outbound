@@ -652,6 +652,8 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 ### Map-first route finder
 
 - The route finder and existing planner events record bounded layout and Nearby/generation outcomes. Map-first generation adds `feature_exposed(feature=loop_planner_hybrid,result=generation_preview_retained)` when keeping the prior comparison read-only; existing request and cache outcome events retain their semantics. Route names, IDs, coordinates, geometry, exact distances, and waypoint details stay out of telemetry.
+- iOS mode switches use `activity_configuration_changed(change_type=route_finder_mode,selection_type=nearby|saved|generate)`. The Create label keeps the `generate` value. Customize emits `feature_exposed(feature=route_finder_customize,result=started)`. An explicit Social Save records the existing planner success/failure outcome without a workout attachment event.
+- Android shared-map entry reports its actual opening mode, Nearby, and explicit mode changes retain `activity_configuration_changed(change_type=route_library_tab,selection_type=nearby|saved|generate)`. The planner uses bounded `route_planner_result.result` values `mode_create|mode_saved|customize_opened|waypoint_editor_opened|saved_library_opened|saved_private`. Explicit save uses the existing persistence outcome. No route or waypoint data enter these events.
 - Admin telemetry adds `map_first_route_finder_control_update` with success/failure. The audited feature-control transaction records the authoritative change.
 
 ### Active-run voice messages
