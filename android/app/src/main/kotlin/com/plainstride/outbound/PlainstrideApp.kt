@@ -270,7 +270,22 @@ fun PlainstrideApp(
     }
     when (authState.session) {
         SessionState.Loading -> LaunchLandingArtwork()
-        SessionState.SignedOut -> SignInScreen(authState, authViewModel, snackbar, transferCode, onTransferCodeConsumed)
+        SessionState.SignedOut -> {
+            SignInScreen(authState, authViewModel, snackbar, transferCode, onTransferCodeConsumed)
+            val token = navigationUri?.toString()?.let { com.plainstride.outbound.feature.social.activityEventInvitationToken(it, allowBareToken = false) }
+            var browserDismissed by rememberSaveable(navigationUri?.toString()) { mutableStateOf(false) }
+            val browserContext = LocalContext.current
+            if (token != null && !browserDismissed) AlertDialog(
+                onDismissRequest = { browserDismissed = true },
+                title = { Text(stringResource(SocialR.string.activity_share_invitation)) },
+                text = { Text(stringResource(SocialR.string.activity_share_signedout)) },
+                confirmButton = { TextButton({
+                    browserContext.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://plainstride.ai/runs/$token")))
+                    browserDismissed = true
+                }) { Text(stringResource(SocialR.string.activity_share_browser)) } },
+                dismissButton = { TextButton({ browserDismissed = true }) { Text(stringResource(SocialR.string.activity_share_signin)) } },
+            )
+        }
         is SessionState.SignedIn, is SessionState.Refreshing -> if (launchState?.accountId != startupAccount || startupSettings.readyAccountId != startupAccount) {
             LaunchLandingArtwork()
         } else SignedInApp(
@@ -2076,7 +2091,17 @@ private fun SignedInApp(
         if (presentedActivityInvite == null) presentedActivityInvite = pendingActivityInvite
     }
     presentedActivityInvite?.let { reviewedInvite ->
-        LaunchedEffect(reviewedInvite) { integrationViewModel.trackRunInvitationReviewOpened() }
+        var invitationContext by remember(reviewedInvite, accountId) { mutableStateOf<com.plainstride.outbound.feature.social.EventInvitationContext?>(null) }
+        var invitationLoading by remember(reviewedInvite, accountId) { mutableStateOf(true) }
+        var invitationFailed by remember(reviewedInvite, accountId) { mutableStateOf(false) }
+        LaunchedEffect(reviewedInvite, accountId) {
+            integrationViewModel.trackRunInvitationReviewOpened()
+            invitationLoading = true
+            val result = recordingSafetyViewModel.coordinator.invitationContext(reviewedInvite)
+            invitationContext = result.getOrNull()
+            invitationFailed = result.isFailure
+            invitationLoading = false
+        }
         AlertDialog(
             onDismissRequest={
                 if(!activityInviteSubmitting) {
@@ -2085,8 +2110,25 @@ private fun SignedInApp(
                 }
             },
             title={Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_invited))},
-            text={Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_consent))},
-            confirmButton={TextButton(enabled=!activityInviteSubmitting&&!groupRunJoining,onClick={
+            text={Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                invitationContext?.review?.let { review ->
+                    Text(review.title, style = MaterialTheme.typography.titleMedium)
+                    val date = runCatching { java.time.Instant.parse(review.startsAt) }.getOrNull()
+                    Text(date?.let { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date.from(it)) } ?: review.startsAt)
+                    review.groupName?.let { Text(it) }
+                }
+                if (invitationLoading) CircularProgressIndicator()
+                if (invitationFailed) Text(stringResource(com.plainstride.outbound.feature.safety.R.string.run_together_join_error))
+                Text(stringResource(if (invitationContext?.scope == "series") SocialR.string.activity_share_series_consent else com.plainstride.outbound.feature.safety.R.string.run_together_consent))
+                com.plainstride.outbound.feature.social.activityEventInvitationToken(reviewedInvite)?.let { token ->
+                    TextButton({
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://plainstride.ai/runs/$token")))
+                        if (pendingActivityInvite == reviewedInvite) pendingActivityInvite = null
+                        presentedActivityInvite = null
+                    }, enabled = !activityInviteSubmitting) { Text(stringResource(SocialR.string.activity_share_browser)) }
+                }
+            }},
+            confirmButton={TextButton(enabled=!invitationLoading&&!invitationFailed&&!activityInviteSubmitting&&!groupRunJoining,onClick={
                 activityInviteSubmitting=true
                 val invitationOwner = navController.currentBackStackEntry
                 val invitationAccount = accountId
@@ -2094,7 +2136,7 @@ private fun SignedInApp(
                 // test frame interceptors that can resume on a callback thread.
                 scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
                     try {
-                        val result=recordingSafetyViewModel.coordinator.acceptEventInvite(reviewedInvite)
+                        val result=recordingSafetyViewModel.coordinator.acceptEventInvite(reviewedInvite, invitationContext?.review, rsvpOnly = invitationContext?.scope == "series")
                         if(result.isSuccess) {
                             if(pendingActivityInvite==reviewedInvite)pendingActivityInvite=null
                             presentedActivityInvite=null
@@ -2115,7 +2157,7 @@ private fun SignedInApp(
                         } else snackbar.showSnackbar(resources.getString(com.plainstride.outbound.feature.safety.R.string.run_together_join_error))
                     } finally {activityInviteSubmitting=false}
                 }
-            }){Text(stringResource(if(activityInviteSubmitting)com.plainstride.outbound.feature.safety.R.string.run_together_joining else com.plainstride.outbound.feature.safety.R.string.run_together_join_and_share))}},
+            }){Text(stringResource(if(activityInviteSubmitting)com.plainstride.outbound.feature.safety.R.string.run_together_joining else if(invitationContext?.scope == "series") SocialR.string.social_join else com.plainstride.outbound.feature.safety.R.string.run_together_join_and_share))}},
             dismissButton={TextButton(enabled=!activityInviteSubmitting,onClick={
                 if(pendingActivityInvite==reviewedInvite)pendingActivityInvite=null
                 presentedActivityInvite=null

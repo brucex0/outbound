@@ -1631,6 +1631,7 @@ class NavigationInteractionTest {
             participants = listOf(SocialEventParticipant(SocialPerson("fixture-self", "Fixture Self"))))
         responses["/v1/social/activity-events/adhoc"] = PlainstrideJson.encodeToString(event)
         responses[base] = PlainstrideJson.encodeToString(event)
+        responses["/v1/social/invitations/token/fixture-direct-token"] = """{"kind":"adhoc","scope":"occurrence"}"""
         responses["$base/invitations"] = PlainstrideJson.encodeToString(EventInvitation("fixture-invite", "fixture-direct-token"))
         // Mirror production's optional string contract: omission is valid, null is not.
         onFixtureRequest = { path, body ->
@@ -1780,6 +1781,9 @@ class NavigationInteractionTest {
     }
 
     @Test fun scheduledInvitationOpensDetailAfterConsentAndBackReturnsToCaller() {
+        // Each case owns an idle sharing coordinator, including repeated instrumentation runs.
+        dependencies.liveShare().activateAccount(null)
+        dependencies.liveShare().activateAccount("fixture-self")
         val base = directRunFixture()
         responses[base] = PlainstrideJson.encodeToString(SocialEvent(
             id = "fixture-direct-run", name = "Planned invitation fixture", kind = "scheduled",
@@ -1795,7 +1799,11 @@ class NavigationInteractionTest {
         shown("Join and share live map")
         Assert.assertFalse(requests.contains(accept))
         ui.mainClock.autoAdvance = true
-        click("Join and share live map")
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodes(hasText("Join and share live map") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNode(hasText("Join and share live map") and isEnabled()).performClick()
         shown("Planned invitation fixture")
         ui.waitForIdle()
         Assert.assertEquals(1, requestCounts[accept])
@@ -1804,6 +1812,48 @@ class NavigationInteractionTest {
         ui.onNodeWithContentDescription("Settings").assertExists()
         ui.onNodeWithText("Planned invitation fixture").assertDoesNotExist()
         publicScreenshot("scheduled-invitation-back")
+    }
+
+    @Test fun weeklySeriesInvitationBindsReviewedOccurrenceWithoutMapConsent() {
+        // Each case owns an idle sharing coordinator, including repeated instrumentation runs.
+        dependencies.liveShare().activateAccount(null)
+        dependencies.liveShare().activateAccount("fixture-self")
+        val base = directRunFixture()
+        val start = Instant.now().plusSeconds(3600).toString()
+        val event = SocialEvent(id = "fixture-direct-run", name = "Weekly series fixture", kind = "scheduled",
+            startsAt = start, endsAt = Instant.now().plusSeconds(7200).toString(), joined = true, attendeeCount = 1)
+        responses[base] = PlainstrideJson.encodeToString(event)
+        responses["/v1/social/invitations/token/fixture-direct-token"] = """{"kind":"scheduled","scope":"series","review":{"eventId":"fixture-direct-run","title":"Weekly series fixture","startsAt":"$start","groupName":"Fixture Run Club"}}"""
+        val accept = "/v1/social/invitations/token/fixture-direct-token/accept"
+        val map = "/v1/live/group-runs/activity-events/fixture-direct-run"
+        responses[accept] = PlainstrideJson.encodeToString(AcceptedEventInvitation("fixture-direct-run"))
+        launch(); me()
+        context.startActivity(Intent(context, MainActivity::class.java)
+            .setData(Uri.parse("https://plainstride.ai/invite/activity/fixture-direct-token/review"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        shown("Fixture Run Club")
+        shown("RSVP in browser")
+        Assert.assertFalse(requests.contains(accept))
+        Assert.assertFalse(requests.contains(map))
+        publicScreenshot("weekly-series-review")
+        ui.mainClock.autoAdvance = true
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodes(hasText("Join") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNode(hasText("Join") and isEnabled()).performClick()
+        ui.waitUntil(20_000) {
+            requestCounts[accept] == 1 && ui.onAllNodesWithText("RSVP in browser").fetchSemanticsNodes().isEmpty()
+        }
+        shown("Weekly series fixture")
+        ui.waitForIdle()
+        Assert.assertEquals(1, requestCounts[accept])
+        val body = PlainstrideJson.parseToJsonElement(requireNotNull(requestBodies[accept])) as JsonObject
+        Assert.assertEquals("fixture-direct-run", (body["eventId"] as? JsonPrimitive)?.content)
+        Assert.assertEquals(start, (body["startsAt"] as? JsonPrimitive)?.content)
+        Assert.assertFalse(requests.contains(map))
+        publicScreenshot("weekly-series-exact-detail")
+        back(); shown("Me")
     }
 
     @Test fun coldRunInvitationDeclineDoesNotJoinOrReopenAfterRecreation() {

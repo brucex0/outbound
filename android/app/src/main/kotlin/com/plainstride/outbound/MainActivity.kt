@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun Intent.navigationUri(): Uri? {
+        data?.takeIf { it.scheme == "https" && it.host == "plainstride.ai" && it.pathSegments.size == 4 && it.pathSegments.take(2) == listOf("invite", "activity") && it.pathSegments.last() == "review" }?.let { return it.buildUpon().path("/invite/activity/${it.pathSegments[2]}").build() }
         data?.takeIf { it.scheme == "https" && it.host == "plainstride.ai" && it.pathSegments.size == 3 && it.pathSegments.take(2) == listOf("invite", "activity") }?.let { return it }
         data?.takeIf { it.scheme == "plainstride" && it.host == "notification" }?.let { return it }
         // Background FCM notification messages launch the activity with data extras.

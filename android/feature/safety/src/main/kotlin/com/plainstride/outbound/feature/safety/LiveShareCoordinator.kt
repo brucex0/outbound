@@ -414,12 +414,20 @@ class LiveShareCoordinator @Inject constructor(
   if(event.joined&&event.currentUserOutcome==null)rememberEventSelection(event)
   Result.success(event)
  }
- suspend fun acceptEventInvite(invite:String):Result<GroupRun> = eventActionLock.withLock {
+ suspend fun invitationContext(invite:String) = events.context(invite)
+ suspend fun acceptEventInvite(invite:String, review:com.plainstride.outbound.feature.social.EventInvitationReview?=null, rsvpOnly:Boolean=false):Result<Unit> = eventActionLock.withLock {
   if(mutableGroup.value?.let(::isGroupSharingActive)==true) return@withLock Result.failure(IllegalStateException("another_group_active"))
-  val event=events.accept(invite).getOrElse { return@withLock Result.failure(it) }
-  val result=joinActivityGroupRun(event.id)
-  result.onSuccess { mutableEventRoom.value=event;rememberEventSelection(event) }
-  result
+  val event=events.accept(invite, review).getOrElse { return@withLock Result.failure(it) }
+  if (rsvpOnly) {
+   // Weekly-series Join is attendance only; location sharing has its own later action.
+   mutableEventRoom.value=event
+   rememberEventSelection(event)
+   Result.success(Unit)
+  } else {
+   val result=joinActivityGroupRun(event.id)
+   result.onSuccess { mutableEventRoom.value=event;rememberEventSelection(event) }
+   result.map { Unit }
+  }
  }
  private fun rememberEventSelection(event:com.plainstride.outbound.feature.social.SocialEvent) {
   val account=activeAccountId?:return

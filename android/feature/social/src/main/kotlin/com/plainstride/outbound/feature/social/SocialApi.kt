@@ -65,11 +65,15 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class AdhocEventBody(val title:String,val activityType:String="running")
 @Serializable data class OpenRoomInvitationResponse(val room: OpenRoomInvitation? = null)
 @Serializable data class OpenRoomInvitation(val activityEventId: String, val invitationURL: String? = null)
+@Serializable data class EventInvitationReview(val eventId: String, val title: String, val startsAt: String, val expiresAt: String? = null, val groupName: String? = null)
+@Serializable data class EventInvitationContext(val kind: String, val scope: String = "occurrence", val review: EventInvitationReview? = null)
+@Serializable data class AcceptEventInvitationBody(val eventId: String? = null, val startsAt: String? = null)
 @Serializable data class AcceptedEventInvitation(val activityEventId:String)
 interface SocialApiService {
     @GET("v1/social/activity-events/open-room") suspend fun openRoom(@Header("Authorization") auth:String,@Query("activityEventId") eventId:String?=null):Response<OpenRoomInvitationResponse>
     @POST("v1/social/activity-events/adhoc") suspend fun ensureAdhocEvent(@Header("Authorization") auth:String,@Body body:AdhocEventBody):Response<SocialEvent>
-    @POST("v1/social/invitations/token/{token}/accept") suspend fun acceptEventToken(@Header("Authorization") auth:String,@Path("token") token:String):Response<AcceptedEventInvitation>
+    @POST("v1/social/invitations/token/{token}/accept") suspend fun acceptEventToken(@Header("Authorization") auth:String,@Path("token") token:String,@Body body:AcceptEventInvitationBody = AcceptEventInvitationBody()):Response<AcceptedEventInvitation>
+    @GET("v1/social/invitations/token/{token}") suspend fun eventInvitationContext(@Header("Authorization") auth:String,@Path("token") token:String,@Query("review") review:Boolean=true):Response<EventInvitationContext>
     @POST("v1/social/activity-events/{id}/close") suspend fun closeEvent(@Header("Authorization") auth:String,@Path("id") id:String):Response<Unit>
 
     @GET("v1/safety/live-shares/invited") suspend fun invitedLiveSessions(@Header("Authorization") auth: String): Response<ActiveLiveSessionsResponse>

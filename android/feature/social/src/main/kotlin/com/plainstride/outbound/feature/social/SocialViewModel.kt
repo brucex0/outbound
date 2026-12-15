@@ -893,6 +893,20 @@ sealed interface ConnectionEffect {
             }
         }
     }
+    fun shareActivity(event: SocialEvent, weekly: Boolean, completed: () -> Unit) = mutate("social_activity_link_shared", feedback = { completed() }, properties = mapOf(AnalyticsProperty.SelectionType to if (weekly) "series" else "occurrence")) {
+        val account = accountId
+        val url = if (weekly) {
+            val guests = repository.setGuestLink(event.id, true).getOrThrow()
+            if (accountId == account) mutableState.update { state ->
+                if (state.selectedEvent?.id == event.id) state.copy(selectedEvent = state.selectedEvent.copy(weeklyGuests = guests)) else state
+            }
+            requireNotNull(guests.invitationURL)
+        } else {
+            val invitation = repository.inviteToEvent(event.id, null).getOrThrow()
+            "https://plainstride.ai/invite/activity/${requireNotNull(invitation.token)}"
+        }
+        if (accountId == account) connectionEffects.emit(ConnectionEffect.ShareInvitation(url))
+    }
     fun inviteToEvent(event:SocialEvent,person:SocialPerson?)=mutate("social_event_invitation_sent"){repository.inviteToEvent(event.id,person?.id).getOrThrow()}
     fun connect(person: SocialPerson) = profileMutation("social_connection_requested", "profile_connection_request") { account ->
         val response = repository.connect(person.id).getOrThrow()

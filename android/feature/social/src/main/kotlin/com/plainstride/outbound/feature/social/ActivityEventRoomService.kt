@@ -13,9 +13,13 @@ class ActivityEventRoomService @Inject constructor(
     suspend fun invitation(eventId: String) = authenticated { apiCall { api.inviteEvent(it, eventId, EventInviteBody()) } }.mapCatching {
         "https://plainstride.ai/invite/activity/${requireNotNull(it.token)}"
     }
-    suspend fun accept(invite: String): Result<SocialEvent> {
+    suspend fun context(invite: String): Result<EventInvitationContext> {
+        val token = activityEventInvitationToken(invite) ?: return Result.failure(IllegalArgumentException("invalid_event_invite"))
+        return authenticated { apiCall { api.eventInvitationContext(it, token) } }
+    }
+    suspend fun accept(invite: String, review: EventInvitationReview? = null): Result<SocialEvent> {
         val token=activityEventInvitationToken(invite) ?: return Result.failure(IllegalArgumentException("invalid_event_invite"))
-        val accepted = authenticated { apiCall { api.acceptEventToken(it, token) } }.getOrElse { return Result.failure(it) }
+        val accepted = authenticated { apiCall { api.acceptEventToken(it, token, AcceptEventInvitationBody(review?.eventId, review?.startsAt)) } }.getOrElse { return Result.failure(it) }
         return authenticated { apiCall { api.event(it, accepted.activityEventId) } }
     }
     suspend fun openRoom(eventId: String? = null) = authenticated { apiCall { api.openRoom(it, eventId) } }.map { it.room }
@@ -53,7 +57,7 @@ fun activityEventInvitationToken(payload: String, allowBareToken: Boolean = true
     val value=payload.trim()
     val uri=android.net.Uri.parse(value)
     val token=if(uri.scheme!=null) {
-        if(uri.scheme!="https" || uri.host!="plainstride.ai" || uri.pathSegments.size!=3 || uri.pathSegments.take(2)!=listOf("invite","activity"))return null
+        if(uri.scheme!="https" || uri.host!="plainstride.ai" || (uri.pathSegments.size!=3 && !(uri.pathSegments.size==4 && uri.pathSegments.last()=="review")) || uri.pathSegments.take(2)!=listOf("invite","activity"))return null
         uri.pathSegments[2]
     } else if(allowBareToken)value else return null
     return token.takeIf { it.matches(Regex("[A-Za-z0-9_-]{8,128}")) }

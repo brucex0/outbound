@@ -1,0 +1,12 @@
+<resources>
+    <string name="activity_share_title">分享活动</string>
+    <string name="activity_share_this">本次跑步</string>
+    <string name="activity_share_weekly">每周系列</string>
+    <string name="activity_share_enable">启用访客报名并分享每周系列</string>
+    <string name="activity_share_guest">%1$s · 访客</string>
+    <string name="activity_share_browser">在浏览器中报名</string>
+    <string name="activity_share_series_consent">报名参加上方日期的活动。加入后，你可以另行选择是否共享实时位置。</string>
+    <string name="activity_share_invitation">活动邀请</string>
+    <string name="activity_share_signedout">在浏览器中查看此邀请。符合条件的每周跑步活动允许访客报名，无需账户。</string>
+    <string name="activity_share_signin">继续登录</string>
+</resources>

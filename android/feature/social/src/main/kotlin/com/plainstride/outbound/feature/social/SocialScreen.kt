@@ -447,7 +447,7 @@ fun SocialActivityEventDestination(
         { going, mode -> viewModel.setEventRsvp(event, going, mode) }, { inviting = true },
         { viewModel.refreshEvent(event.id) }, groupRun, groupRunJoining, onToggleActivityLiveMap, { onStartActivity(event) }, { editing = true }, state.eventCancelling,
         { person -> viewModel.prepareProfile(person) { onOpenProfile(person) } },
-        { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } }, onGuestLink = { enabled, completed -> viewModel.setGuestLink(event.id, enabled, completed) }, coachContent={coachContent?.invoke(event)})
+        { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } }, onGuestLink = { enabled, completed -> viewModel.setGuestLink(event.id, enabled, completed) }, onShareActivity = { weekly, completed -> viewModel.shareActivity(event, weekly, completed) }, coachContent={coachContent?.invoke(event)})
     if (editing) GroupActivityComposer(close = { editing = false }, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved={ viewModel.trackGroupEventRouteSaved(it, event.group != null) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
     if (inviting) PersonPickerDialog(stringResource(R.string.social_invite), state.home.connections, { inviting = false }) { person ->
         viewModel.inviteToEvent(event, person); inviting = false
@@ -2126,10 +2126,11 @@ private fun SocialEventDetailScreen(
     openProfile: (SocialPerson) -> Unit,
     onCancel: (String) -> Unit,
     onGuestLink: (Boolean, () -> Unit) -> Unit = { _, completed -> completed() },
+    onShareActivity: (Boolean, () -> Unit) -> Unit = { _, completed -> completed() },
     coachContent: @Composable () -> Unit = {},
 ) {
+    var shareActivityDialog by rememberSaveable(event.id) { mutableStateOf(false) }
     var guestLinkUpdating by remember(event.id) { mutableStateOf(false) }
-    val guestContext = androidx.compose.ui.platform.LocalContext.current
     var cancelConfirmation by rememberSaveable(event.id) { mutableStateOf(false) }
     var attendanceChoice by rememberSaveable(event.id) { mutableStateOf(false) }
     var showAllParticipants by rememberSaveable(event.id) { mutableStateOf(false) }
@@ -2151,6 +2152,24 @@ private fun SocialEventDetailScreen(
         start?.let { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date.from(it)) }
             ?: event.startsAt
     }
+    val canShareOccurrence = event.currentUserRole == "owner" && event.status == "scheduled"
+    if (shareActivityDialog) AlertDialog(
+        onDismissRequest = { if (!guestLinkUpdating) shareActivityDialog = false },
+        title = { Text(stringResource(R.string.activity_share_title)) },
+        text = { Column {
+            if (canShareOccurrence) TextButton({ guestLinkUpdating = true; onShareActivity(false) { guestLinkUpdating = false; shareActivityDialog = false } }, enabled = !guestLinkUpdating) { Text(stringResource(R.string.activity_share_this)) }
+            event.weeklyGuests?.let { guests ->
+                Text(stringResource(R.string.weekly_guests_explanation))
+                TextButton({ guestLinkUpdating = true; onShareActivity(true) { guestLinkUpdating = false; shareActivityDialog = false } }, enabled = !guestLinkUpdating) {
+                    Text(stringResource(if (guests.invitationURL == null) R.string.activity_share_enable else R.string.activity_share_weekly))
+                }
+                if (guests.invitationURL != null) TextButton({ guestLinkUpdating = true; onGuestLink(false) { guestLinkUpdating = false; shareActivityDialog = false } }, enabled = !guestLinkUpdating) { Text(stringResource(R.string.weekly_guests_stop)) }
+            }
+            if (guestLinkUpdating) CircularProgressIndicator()
+        } },
+        confirmButton = {},
+        dismissButton = { TextButton({ shareActivityDialog = false }, enabled = !guestLinkUpdating) { Text(stringResource(R.string.social_cancel)) } },
+    )
     if (cancelConfirmation) AlertDialog(
         onDismissRequest = { cancelConfirmation = false },
         title = { Text(stringResource(R.string.group_repeat_cancel_title)) },
@@ -2242,27 +2261,6 @@ private fun SocialEventDetailScreen(
                             Text(stringResource(R.string.group_event_virtual), style = MaterialTheme.typography.titleMedium)
                         }
                     }
-                    event.weeklyGuests?.let { guests ->
-                        ElevatedCard {
-                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(stringResource(R.string.weekly_guests_title), style = MaterialTheme.typography.titleMedium)
-                                Text(stringResource(R.string.weekly_guests_explanation), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                guests.invitationURL?.let { url ->
-                                    TextButton({ guestContext.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }, null)) }) {
-                                        Text(stringResource(R.string.weekly_guests_share))
-                                    }
-                                }
-                                TextButton(
-                                    onClick = { guestLinkUpdating = true; onGuestLink(guests.invitationURL == null) { guestLinkUpdating = false } },
-                                    enabled = !guestLinkUpdating,
-                                ) { Text(stringResource(if (guests.invitationURL == null) R.string.weekly_guests_enable else R.string.weekly_guests_stop)) }
-                                if (guestLinkUpdating) CircularProgressIndicator()
-                                Text(stringResource(R.string.weekly_guests_count, guests.guestCount), style = MaterialTheme.typography.titleSmall)
-                                guests.guests.forEach { guest -> Text(guest.name) }
-                                Text(stringResource(R.string.weekly_guests_stop_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
                     event.compatibility?.let { fit ->
                         ElevatedCard {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2339,7 +2337,18 @@ private fun SocialEventDetailScreen(
                                     }
                                 }
                             }
+                            event.weeklyGuests?.let { guests ->
+                                Text(stringResource(R.string.weekly_guests_count, guests.guestCount), style = MaterialTheme.typography.titleSmall)
+                                guests.guests.forEach { guest -> Text(stringResource(R.string.activity_share_guest, guest.name)) }
+                            }
                             if (event.participants.isEmpty() && event.attendeePreview.isEmpty()) Text(stringResource(R.string.group_event_no_participants), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (canShareOccurrence || event.weeklyGuests != null) ElevatedCard {
+                        TextButton({ shareActivityDialog = true }, Modifier.fillMaxWidth().padding(8.dp), enabled = !guestLinkUpdating) {
+                            Icon(Icons.Outlined.Share, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.activity_share_title))
                         }
                     }
                     if (event.status in setOf("scheduled", "active") && (event.currentUserRole != "owner" || event.status == "scheduled")) ElevatedCard {
