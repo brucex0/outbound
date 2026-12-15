@@ -1961,20 +1961,18 @@ struct ActivityEventDetailView: View {
     private var eventEndsAt: Date? { displayedEvent.endsAt }
 
     private var isCancelled: Bool { displayedEvent.status == "cancelled" }
-    private var canShowInvitationQRCode: Bool {
+    private var canShareOccurrence: Bool {
         displayedEvent.creator.id == AuthStore.currentUserId
             && displayedEvent.kind != "adhoc"
             && displayedEvent.status == "scheduled"
             && displayedEvent.startsAt > Date()
     }
+    private var canShowInvitationQRCode: Bool { canShareOccurrence || detail?.weeklyGuests != nil }
     private var invitationQRCodeLink: some View {
         NavigationLink {
-            SocialInvitationQRCodeView(subject: displayedEvent.title, startsAt: displayedEvent.startsAt,
-                                       membersOnly: displayedEvent.group != nil, source: "scheduled_activity") {
-                await socialStore.invitationURL(forActivityEvent: run.id, publishesLegacyState: false)
-            }
+            ActivityShareView(event: displayedEvent, weeklyEligible: detail?.weeklyGuests != nil, weeklyEnabled: detail?.weeklyGuests?.invitationURL != nil, occurrenceEligible: canShareOccurrence, socialStore: socialStore)
         } label: {
-            Label(String(localized: "Show QR code", table: "SocialInvitationQR"), systemImage: "qrcode")
+            Label(String(localized: "activity.share.title", table: "WeeklyRunGuests"), systemImage: "square.and.arrow.up")
         }
         .accessibilityIdentifier("activity.invite.qr")
     }
@@ -2083,32 +2081,6 @@ struct ActivityEventDetailView: View {
                         .font(.headline)
                 }
             }
-            if let guests = detail?.weeklyGuests {
-                Section {
-                    Text(String(localized: "weekly_guests.explanation", table: "WeeklyRunGuests"))
-                        .foregroundStyle(.secondary)
-                    if let url = guests.invitationURL {
-                        ShareLink(item: url) {
-                            Label(String(localized: "weekly_guests.share", table: "WeeklyRunGuests"), systemImage: "square.and.arrow.up")
-                        }
-                        Button(String(localized: "weekly_guests.stop", table: "WeeklyRunGuests"), role: .destructive) {
-                            Task { await updateGuestLink(enabled: false) }
-                        }.disabled(isGuestLinkUpdating)
-                    } else {
-                        Button(String(localized: "weekly_guests.enable", table: "WeeklyRunGuests")) {
-                            Task { await updateGuestLink(enabled: true) }
-                        }.disabled(isGuestLinkUpdating)
-                    }
-                    Text(String(format: String(localized: "weekly_guests.count", table: "WeeklyRunGuests"), guests.guestCount))
-                        .font(.headline)
-                    ForEach(guests.guests) { guest in Text(guest.name) }
-                    if isGuestLinkUpdating { ProgressView() }
-                } header: {
-                    Text(String(localized: "weekly_guests.title", table: "WeeklyRunGuests"))
-                } footer: {
-                    Text(String(localized: "weekly_guests.stop_help", table: "WeeklyRunGuests"))
-                }
-            }
             if let route = detail?.route {
                 Section(String(localized: "record.setup.route", defaultValue: "Route")) {
                     RoutePreviewMap(points: route.directedPoints, showsEndpoints: true)
@@ -2152,10 +2124,17 @@ struct ActivityEventDetailView: View {
                 }
             }
             if invitation == nil { liveMapSection }
-            if let participants = detail?.participants, !participants.isEmpty {
+            if detail?.participants?.isEmpty == false || detail?.weeklyGuests != nil {
+                let participants = detail?.participants ?? []
                 Section {
                     ForEach(showAllParticipants ? participants : Array(participants.prefix(3))) { participant in
                         participantRow(participant)
+                    }
+                    if let guests = detail?.weeklyGuests {
+                        Text(String(format: String(localized: "weekly_guests.count", table: "WeeklyRunGuests"), guests.guestCount)).font(.headline)
+                        ForEach(guests.guests) { guest in
+                            LabeledContent(guest.name, value: String(localized: "activity.share.guest", table: "WeeklyRunGuests"))
+                        }
                     }
                     if !isCancelled, let results, results.status != "scheduled",
                        detail?.participants?.contains(where: { $0.startedAt != nil && $0.person.id == AuthStore.currentUserId }) == true, detail?.currentUserOutcome == nil {
@@ -2240,7 +2219,7 @@ struct ActivityEventDetailView: View {
                         Label("Invite connections", systemImage: "person.badge.plus")
                     }
                 }
-                if canShowInvitationQRCode && !canCancelActivity {
+                if canShowInvitationQRCode && (!canCancelActivity || !canShareOccurrence) {
                     invitationQRCodeLink
                 }
                 // The legacy cache is not event-keyed. Invitation details never

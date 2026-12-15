@@ -332,11 +332,11 @@ final class TogetherStore: ObservableObject {
         }
     }
 
-    func invitationURL(forActivityEvent id: String, publishesLegacyState: Bool = true) async -> URL? {
+    func invitationURL(forActivityEvent id: String, publishesLegacyState: Bool = true, scope: String? = nil) async -> URL? {
         let generation = authGeneration
         guard activeUserID != nil else { return nil }
         do {
-            let invitation = try await api.createTogetherInvitation(runID: id)
+            let invitation = try await api.createTogetherInvitation(runID: id, scope: scope)
             guard generation == authGeneration, !Task.isCancelled else { return nil }
             let url = PlainstrideLinks.activityEventInvitation(token: invitation.token)
             if publishesLegacyState { latestInvitationURL = url }

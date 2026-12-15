@@ -900,8 +900,8 @@ final class APIClient {
         try await delete("/social/workout-presence/\(clientSessionID.uuidString.lowercased())")
     }
 
-    func createTogetherInvitation(runID: String, recipientUserID: String? = nil) async throws -> TogetherInvitationResponseDTO {
-        try await post("/social/activity-events/\(runID)/invitations", body: TogetherInvitationRequestDTO(recipientUserId: recipientUserID))
+    func createTogetherInvitation(runID: String, recipientUserID: String? = nil, scope: String? = nil) async throws -> TogetherInvitationResponseDTO {
+        try await post("/social/activity-events/\(runID)/invitations", body: TogetherInvitationRequestDTO(recipientUserId: recipientUserID, scope: scope))
     }
 
     func createActivityEvent(_ request: CreateActivityEventRequestDTO) async throws -> ActivityEventDetailDTO {
@@ -1092,8 +1092,12 @@ final class APIClient {
         try await post("/social/invitations/\(id)/accept", body: ActivityEventAttendanceRequestDTO(attendanceMode: attendanceMode))
     }
 
-    func acceptActivityEventInvitation(token: String) async throws -> SocialConnectionMutationDTO {
-        try await post("/social/invitations/token/\(token)/accept", body: EmptyBody())
+    func acceptActivityEventInvitation(token: String, eventID: String? = nil, startsAt: Date? = nil) async throws -> SocialConnectionMutationDTO {
+        try await post("/social/invitations/token/\(token)/accept", body: ActivityInvitationAcceptanceRequest(eventId: eventID, startsAt: startsAt.map { date in
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return formatter.string(from: date)
+        }))
     }
 
     func submitCycleTrainingSignal(_ request: CycleTrainingSignalRequestDTO) async throws -> CycleTrainingSignalResponseDTO {
@@ -3496,3 +3500,5 @@ struct LiveVoiceUploadDTO: Encodable { let clientId: String; let audience: Strin
 struct LiveVoiceIDDTO: Decodable { let id: String; let completed: LiveVoiceCompletionDTO; let peerId: String? }
 struct LiveVoiceOKDTO: Decodable { let ok: Bool }
 struct LiveVoiceLeaderDTO: Encodable { let enabled: Bool }
+
+private struct ActivityInvitationAcceptanceRequest: Encodable { let eventId: String?; let startsAt: String? }

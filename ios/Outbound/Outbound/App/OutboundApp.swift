@@ -36,6 +36,7 @@ struct OutboundApp: App {
     @StateObject private var safetyContactStore = SafetyContactStore()
     @StateObject private var personalizationStore = PersonalizationStore()
     @StateObject private var togetherStore = TogetherStore()
+    @State private var guestBrowserURL: URL?
     @State private var invitationFailureID: UUID?
     @State private var showsAcceptedRunRoom = false
     @State private var reviewedInvitation: InvitationReview?
@@ -413,6 +414,15 @@ struct OutboundApp: App {
                         .navigationBarTitleDisplayMode(.inline)
                 }
             }
+            .confirmationDialog(String(localized: "activity.share.browser_title", table: "WeeklyRunGuests"), isPresented: Binding(get: { guestBrowserURL != nil }, set: { if !$0 { guestBrowserURL = nil } }), titleVisibility: .visible) {
+                if let guestBrowserURL {
+                    Button(String(localized: "activity.share.browser", table: "WeeklyRunGuests")) {
+                        UIApplication.shared.open(guestBrowserURL)
+                        self.guestBrowserURL = nil
+                    }
+                }
+                Button(String(localized: "common.cancel", defaultValue: "Cancel"), role: .cancel) { guestBrowserURL = nil }
+            }
             .overlay(alignment: .top) {
                 if invitationFailureID != nil {
                     LiveGroupToast(message: String(localized: "activity.invitation.open_failed", table: "GroupActivity"))
@@ -746,7 +756,10 @@ struct OutboundApp: App {
                 || PlainstrideLinks.connectionCode(from: url) != nil
                 || PlainstrideLinks.referralCode(from: url) != nil else { return }
         UserDefaults.standard.set(url.absoluteString, forKey: "pending_plainstride_invite_v1")
-        guard authStore.isAuthenticated, startupDestination == .main else { return }
+        guard authStore.isAuthenticated, startupDestination == .main else {
+            if let token = PlainstrideLinks.activityEventToken(from: url) { guestBrowserURL = URL(string: "https://plainstride.ai/runs/\(token)") }
+            return
+        }
         Task { await consumePendingInviteIfPossible() }
     }
 
@@ -842,6 +855,7 @@ struct OutboundApp: App {
                 guard !Task.isCancelled, invitationAccountKey == accountKey,
                       invitationAccountRevision == accountRevision else { return }
                 ActivityDiagnosticLog.error(.sync, "Activity invitation context failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                guestBrowserURL = URL(string: "https://plainstride.ai/runs/\(token)")
                 invitationFailureID = UUID()
                 return
             }

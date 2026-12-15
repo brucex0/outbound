@@ -269,6 +269,11 @@ struct LiveGroupJoinConsentView: View {
             }
             Text(String(localized: "run_together.review.location_choice", defaultValue: "You can choose whether to share your location after joining."))
                 .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+            if let token = URL(string: invite).flatMap({ PlainstrideLinks.activityEventToken(from: $0) }) ?? (invite.range(of: "^[A-Za-z0-9_-]{8,128}$", options: .regularExpression) != nil ? invite : nil),
+               let webURL = URL(string: "https://plainstride.ai/runs/\(token)") {
+                Link(String(localized: "activity.share.browser", table: "WeeklyRunGuests"), destination: webURL)
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+            }
             if store.isSharing {
                 Text(String(localized: "run_together.active_conflict", defaultValue: "You’re already sharing with another run. Leave or end that run before joining this one."))
                     .outboundTextStyle(.supporting)
@@ -282,7 +287,7 @@ struct LiveGroupJoinConsentView: View {
                     guard account == ActivityAccountBoundary.current else { return }
                     await analyticsManager?.track(.init(.groupRunJoinAttempted))
                     guard account == ActivityAccountBoundary.current else { return }
-                    let accepted = await store.joinGroup(invite: invite)
+                    let accepted = await store.joinGroup(invite: invite, review: context?.review)
                     guard account == ActivityAccountBoundary.current else { return }
                     await analyticsManager?.track(.init(.activityEventRSVPResult, properties: [
                         .entrySource: .string("qr_invitation"), .selectionType: .string("join"),

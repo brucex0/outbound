@@ -724,7 +724,7 @@ struct SocialActivityShareRequestDTO: Codable, Sendable {
     let caption: String?
     let visibility: String
 }
-struct TogetherInvitationRequestDTO: Codable, Sendable { let recipientUserId: String? }
+struct TogetherInvitationRequestDTO: Codable, Sendable { let recipientUserId: String?; var scope: String? = nil }
 
 struct TogetherInvitationResponseDTO: Codable, Sendable {
     let id: String

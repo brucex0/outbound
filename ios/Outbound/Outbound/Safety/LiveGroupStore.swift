@@ -503,7 +503,7 @@ final class LiveGroupStore: ObservableObject {
     }
 
     @discardableResult
-    func joinGroup(invite: String) async -> ActivityEventDetailDTO? {
+    func joinGroup(invite: String, review: ActivityInvitationReviewDTO? = nil) async -> ActivityEventDetailDTO? {
         guard !isSharing, !isCreating, !isJoining else { return nil }
         let account = ActivityAccountBoundary.context
         guard account == ActivityAccountBoundary.current else { return nil }
@@ -522,7 +522,7 @@ final class LiveGroupStore: ObservableObject {
             if let accepted = acceptedInvitationToOpen, accepted.invite == trimmed {
                 eventID = accepted.eventID
             } else {
-                eventID = try await ActivityEventRoomService(api: api).acceptEventID(invite: trimmed)
+                eventID = try await ActivityEventRoomService(api: api).acceptEventID(invite: trimmed, review: review)
                 guard revision == sharingRevision, account == ActivityAccountBoundary.current else { return nil }
                 acceptedInvitationToOpen = (trimmed, eventID)
             }

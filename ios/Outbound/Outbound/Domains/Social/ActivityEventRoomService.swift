@@ -27,14 +27,14 @@ struct ActivityEventRoomService {
         return event
     }
 
-    func acceptEventID(invite: String) async throws -> String {
+    func acceptEventID(invite: String, review: ActivityInvitationReviewDTO? = nil) async throws -> String {
         let token: String
         if let url = URL(string: invite), let value = PlainstrideLinks.activityEventToken(from: url) {
             token = value
         } else {
             token = invite
         }
-        let accepted = try await api.acceptActivityEventInvitation(token: token)
+        let accepted = try await api.acceptActivityEventInvitation(token: token, eventID: review?.eventId, startsAt: review?.startsAt)
         guard let id = accepted.activityEventId else { throw URLError(.badServerResponse) }
         return id
     }
