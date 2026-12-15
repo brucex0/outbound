@@ -98,7 +98,11 @@ import kotlinx.serialization.json.JsonElement
     val contextLabel: String? = null,
 )
 @Serializable data class EventCapabilities(val canInvite:Boolean=false,val canClose:Boolean=false,val mapJoin:Boolean=false,val directInvite:Boolean=false)
+@Serializable data class WeeklyRunGuest(val id: String, val name: String)
+@Serializable data class WeeklyRunGuests(val invitationURL: String? = null, val guestCount: Int = 0, val guests: List<WeeklyRunGuest> = emptyList())
+
 @Serializable data class SocialEvent(
+    val weeklyGuests: WeeklyRunGuests? = null,
     val createdForAdhocRequest: Boolean? = null,
     val kind: String = "scheduled",
     val closedAt: String? = null,

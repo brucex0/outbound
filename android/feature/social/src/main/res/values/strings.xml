@@ -214,4 +214,11 @@
     <string name="community_view_group">View Group</string>
     <string name="community_mixed">Mixed activities</string>
     <string name="community_next_activity_step">Plan an activity or share your group with others.</string>
+    <string name="weekly_guests_title">Weekly guest RSVPs</string>
+    <string name="weekly_guests_explanation">Share one link for this recurring run. Guests can confirm by email without the app or joining the Group.</string>
+    <string name="weekly_guests_share">Share weekly RSVP link</string>
+    <string name="weekly_guests_enable">Enable guest RSVPs</string>
+    <string name="weekly_guests_stop">Stop new guest RSVPs</string>
+    <string name="weekly_guests_count">%1$d confirmed guests for this date</string>
+    <string name="weekly_guests_stop_help">Stopping signups disables the shared link. Confirmed guests can still manage their RSVP from their private email link.</string>
 </resources>

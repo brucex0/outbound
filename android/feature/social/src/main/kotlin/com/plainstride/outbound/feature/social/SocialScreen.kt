@@ -447,7 +447,7 @@ fun SocialActivityEventDestination(
         { going, mode -> viewModel.setEventRsvp(event, going, mode) }, { inviting = true },
         { viewModel.refreshEvent(event.id) }, groupRun, groupRunJoining, onToggleActivityLiveMap, { onStartActivity(event) }, { editing = true }, state.eventCancelling,
         { person -> viewModel.prepareProfile(person) { onOpenProfile(person) } },
-        { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } }, coachContent={coachContent?.invoke(event)})
+        { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } }, onGuestLink = { enabled, completed -> viewModel.setGuestLink(event.id, enabled, completed) }, coachContent={coachContent?.invoke(event)})
     if (editing) GroupActivityComposer(close = { editing = false }, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved={ viewModel.trackGroupEventRouteSaved(it, event.group != null) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
     if (inviting) PersonPickerDialog(stringResource(R.string.social_invite), state.home.connections, { inviting = false }) { person ->
         viewModel.inviteToEvent(event, person); inviting = false
@@ -2125,8 +2125,11 @@ private fun SocialEventDetailScreen(
     cancelling: Boolean,
     openProfile: (SocialPerson) -> Unit,
     onCancel: (String) -> Unit,
+    onGuestLink: (Boolean, () -> Unit) -> Unit = { _, completed -> completed() },
     coachContent: @Composable () -> Unit = {},
 ) {
+    var guestLinkUpdating by remember(event.id) { mutableStateOf(false) }
+    val guestContext = androidx.compose.ui.platform.LocalContext.current
     var cancelConfirmation by rememberSaveable(event.id) { mutableStateOf(false) }
     var attendanceChoice by rememberSaveable(event.id) { mutableStateOf(false) }
     var showAllParticipants by rememberSaveable(event.id) { mutableStateOf(false) }
@@ -2237,6 +2240,27 @@ private fun SocialEventDetailScreen(
                         Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Outlined.Wifi, null)
                             Text(stringResource(R.string.group_event_virtual), style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    event.weeklyGuests?.let { guests ->
+                        ElevatedCard {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(stringResource(R.string.weekly_guests_title), style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.weekly_guests_explanation), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                guests.invitationURL?.let { url ->
+                                    TextButton({ guestContext.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) }, null)) }) {
+                                        Text(stringResource(R.string.weekly_guests_share))
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { guestLinkUpdating = true; onGuestLink(guests.invitationURL == null) { guestLinkUpdating = false } },
+                                    enabled = !guestLinkUpdating,
+                                ) { Text(stringResource(if (guests.invitationURL == null) R.string.weekly_guests_enable else R.string.weekly_guests_stop)) }
+                                if (guestLinkUpdating) CircularProgressIndicator()
+                                Text(stringResource(R.string.weekly_guests_count, guests.guestCount), style = MaterialTheme.typography.titleSmall)
+                                guests.guests.forEach { guest -> Text(guest.name) }
+                                Text(stringResource(R.string.weekly_guests_stop_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                     event.compatibility?.let { fit ->

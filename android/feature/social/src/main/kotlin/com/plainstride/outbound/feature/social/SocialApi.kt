@@ -116,6 +116,8 @@ interface SocialApiService {
     @POST("v1/social/activity-events/{id}/rsvp") suspend fun rsvp(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:AttendanceBody):Response<Unit>
     @DELETE("v1/social/activity-events/{id}/rsvp") suspend fun leaveEvent(@Header("Authorization") auth:String,@Path("id") id:String):Response<Unit>
     @POST("v1/social/activity-events/{id}/invitations") suspend fun inviteEvent(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:EventInviteBody):Response<EventInvitation>
+    @POST("v1/social/activity-events/{id}/guest-link") suspend fun enableGuestLink(@Header("Authorization") auth:String,@Path("id") id:String):Response<WeeklyRunGuests>
+    @DELETE("v1/social/activity-events/{id}/guest-link") suspend fun revokeGuestLink(@Header("Authorization") auth:String,@Path("id") id:String):Response<WeeklyRunGuests>
     @GET("v1/social/activity-events/{id}") suspend fun event(@Header("Authorization") auth:String,@Path("id") id:String):Response<SocialEvent>
     @POST("v1/social/activity-events") suspend fun createEvent(@Header("Authorization") auth:String,@Body body:CreateEventBody):Response<SocialEvent>
     @POST("v1/social/activity-events/{id}/invitations/batch") suspend fun inviteEventBatch(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:EventInviteBatchBody):Response<Unit>

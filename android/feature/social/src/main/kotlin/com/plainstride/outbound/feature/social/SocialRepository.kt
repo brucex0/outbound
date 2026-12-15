@@ -93,6 +93,7 @@ interface SocialRepository {
     suspend fun consumeGroupInvite(token: String): Result<GroupSummary>
     suspend fun setGroupFocus(groupId: String, body: GroupFocusBody): Result<GroupSummary>
     suspend fun setGroupArchived(groupId:String,archived:Boolean):Result<GroupSummary>
+    suspend fun setGuestLink(id:String, enabled:Boolean):Result<WeeklyRunGuests> = Result.failure(UnsupportedOperationException())
     suspend fun event(id:String):Result<SocialEvent>
     suspend fun createEvent(body:CreateEventBody):Result<SocialEvent>
     suspend fun eventResults(id:String):Result<ActivityEventResult>
@@ -385,6 +386,7 @@ class OfflineFirstSocialRepository @Inject constructor(
     override suspend fun addComment(postId:String,body:String):Result<SocialComment>{val clean=body.trim();if(clean.isEmpty()||clean.length>500)return Result.failure(SocialException(SocialError.INVALID_RESPONSE));return authenticated{apiCall{api.comment(it,postId,CommentBody(clean))}}}
     override suspend fun deleteComment(commentId:String)=authenticated{apiCall{api.deleteComment(it,commentId)}}
     override suspend fun setEventRsvp(eventId:String,going:Boolean,attendanceMode:String)=authenticated{auth->apiCall{if(going)api.rsvp(auth,eventId,AttendanceBody(attendanceMode))else api.leaveEvent(auth,eventId)}}
+    override suspend fun setGuestLink(id:String,enabled:Boolean)=authenticated{auth->apiCall{if(enabled)api.enableGuestLink(auth,id)else api.revokeGuestLink(auth,id)}}
     override suspend fun event(id:String)=authenticated{apiCall{api.event(it,id)}}
     override suspend fun inviteToEvent(eventId:String,personId:String?)=authenticated{apiCall{api.inviteEvent(it,eventId,EventInviteBody(personId))}}
     override suspend fun uploadGroupImage(id:String,base64:String)=authenticated{apiCall{api.uploadGroupImage(it,id,GroupImageBody(base64))}}

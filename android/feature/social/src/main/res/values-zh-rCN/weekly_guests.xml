@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="weekly_guests_title">每周跑步访客报名</string>
+    <string name="weekly_guests_explanation">分享此系列跑步的固定链接。访客可通过电子邮件确认，无需下载 App 或加入群组。</string>
+    <string name="weekly_guests_share">分享每周报名链接</string>
+    <string name="weekly_guests_enable">启用访客报名</string>
+    <string name="weekly_guests_stop">停止接受访客报名</string>
+    <string name="weekly_guests_count">本次活动已有 %1$d 位访客确认报名</string>
+    <string name="weekly_guests_stop_help">停止报名后，共享链接将失效。已确认的访客仍可通过邮件中的私人链接管理报名。</string>
+</resources>

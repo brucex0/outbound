@@ -861,7 +861,38 @@ sealed interface ConnectionEffect {
     }
 
     fun setEventRsvp(event:SocialEvent,going:Boolean,mode:String="in_person")=mutate("social_event_rsvp_changed", success = if(going) SocialMessage.EVENT_JOINED else SocialMessage.EVENT_LEFT, failure = SocialMessage.EVENT_RSVP_FAILED){val result = repository.setEventRsvp(event.id,going,mode); analytics.record(AnalyticsEvent("activity_event_rsvp_result", mapOf(AnalyticsProperty.EntrySource to eventEntrySource, AnalyticsProperty.SelectionType to if(going) "join" else "leave", AnalyticsProperty.Result to if(result.isSuccess) "success" else "failure"))); result.getOrThrow();repository.event(event.id).onSuccess{updated->mutableState.update{it.copy(selectedEvent=updated)}};refresh()}
-    fun refreshEvent(eventId:String)=viewModelScope.launch{repository.event(eventId).onSuccess{updated->mutableState.update{state->if(state.selectedEvent?.id==eventId)state.copy(selectedEvent=updated)else state}}}
+    private var guestLinkRevision = 0
+    private var guestLinkMutationInFlight = false
+
+    fun setGuestLink(eventId: String, enabled: Boolean, completed: () -> Unit) = mutate(
+        "weekly_run_guest_link_changed", feedback = { completed() },
+        properties = mapOf(AnalyticsProperty.SelectionType to if (enabled) "enabled" else "revoked"),
+    ) {
+        if (guestLinkMutationInFlight) return@mutate
+        guestLinkRevision += 1
+        guestLinkMutationInFlight = true
+        val account = accountId
+        try {
+            val guests = repository.setGuestLink(eventId, enabled).getOrThrow()
+            if (accountId == account) mutableState.update { state ->
+                if (state.selectedEvent?.id == eventId) state.copy(selectedEvent = state.selectedEvent.copy(weeklyGuests = guests)) else state
+            }
+        } finally {
+            guestLinkRevision += 1
+            guestLinkMutationInFlight = false
+        }
+    }
+
+    fun refreshEvent(eventId: String) = viewModelScope.launch {
+        if (guestLinkMutationInFlight) return@launch
+        val revision = guestLinkRevision
+        val account = accountId
+        repository.event(eventId).onSuccess { updated ->
+            if (accountId == account && guestLinkRevision == revision && !guestLinkMutationInFlight) mutableState.update { state ->
+                if (state.selectedEvent?.id == eventId) state.copy(selectedEvent = updated) else state
+            }
+        }
+    }
     fun inviteToEvent(event:SocialEvent,person:SocialPerson?)=mutate("social_event_invitation_sent"){repository.inviteToEvent(event.id,person?.id).getOrThrow()}
     fun connect(person: SocialPerson) = profileMutation("social_connection_requested", "profile_connection_request") { account ->
         val response = repository.connect(person.id).getOrThrow()

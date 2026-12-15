@@ -26,7 +26,7 @@ class SocialDestinationCache @Inject constructor(private val cache: AccountCache
     }
     suspend fun post(account: String, id: String) = read<SocialPost>(account, "post", id)
     suspend fun invitation(account: String, id: String) = read<SocialInvitation>(account, "invitation", id)
-    suspend fun saveEvent(account: String, value: SocialEvent) = write(account, "event", value.id, PlainstrideJson.encodeToString(value))
+    suspend fun saveEvent(account: String, value: SocialEvent) = write(account, "event", value.id, PlainstrideJson.encodeToString(value.copy(weeklyGuests = null)))
     suspend fun saveGroup(account: String, value: GroupSummary, invitation: String?): GroupSummary {
         val visible = value.copy(upcomingActivities = value.upcomingActivities.filterNot { it.id in cancelledEvents[account].orEmpty() || it.status == "cancelled" })
         write(account, "group", groupKey(value.id, invitation), PlainstrideJson.encodeToString(visible))
