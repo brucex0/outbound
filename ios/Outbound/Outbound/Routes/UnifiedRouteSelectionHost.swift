@@ -4,6 +4,8 @@ import SwiftUI
 /// write Today selection, even in nested Saved or imported-route previews.
 struct RouteSelectionContext {
     var updatesToday = true
+    var savesToLibrary = false
+    var sharedFinderModes = false
     var defaultStart: LoopPlanningPlace? = nil
     var selectsForGarminExport = false
 
@@ -45,6 +47,7 @@ struct UnifiedRouteSelectionHost: View {
     let distanceM: Double?
     let onSelect: (PreparedRoute?) -> Void
     let onCancel: () -> Void
+    var isActive = true
 
     @State private var capabilityResolved = false
     @State private var mapFirstEnabled = false
@@ -56,6 +59,8 @@ struct UnifiedRouteSelectionHost: View {
                 else if mapFirstEnabled, let planner = draft.planner {
                     LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
                         onSavedSelection: onSelect, onCancel: onCancel, embedded: true)
+                } else if selectionContext.savesToLibrary {
+                    CommunityRouteLibraryView(embedded: true)
                 } else {
                 modeControl
                     .padding(.horizontal, OutboundSpacing.screen)
@@ -75,14 +80,14 @@ struct UnifiedRouteSelectionHost: View {
             .navigationTitle(String(localized: "record.setup.route", defaultValue: "Route"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(mapFirstEnabled ? .hidden : .automatic, for: .navigationBar)
-            .task {
-                guard !capabilityResolved else { return }
+            .task(id: isActive) {
+                guard isActive, !capabilityResolved else { return }
                 let account = ActivityAccountBoundary.current
                 do { mapFirstEnabled = try await APIClient.shared.routePlanningCapabilities().mapFirstRouteFinderEnabled == true }
                 catch {
                     if !Task.isCancelled { ActivityDiagnosticLog.error(.sync, "map_first_capabilities_failed category=\(ActivityDiagnosticLog.errorCategory(error))") }
                 }
-                guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
+                guard isActive, !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
 #if DEBUG
                 // Verification opt-ins are never stored or compiled into Release.
                 mapFirstEnabled = mapFirstEnabled || ProcessInfo.processInfo.arguments.contains("-OutboundDebugMapFirstRouteFinder")
@@ -94,7 +99,7 @@ struct UnifiedRouteSelectionHost: View {
                 mapFirstEnabled = selectionContext.selectsForGarminExport || (mapFirstEnabled && [.running, .walking, .hiking].contains(activity))
                 if mapFirstEnabled {
                     draft.preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store)
-                    draft.planner?.session.enableMapFirst()
+                    draft.planner?.session.enableMapFirst(sharedCreateDrafts: selectionContext.sharedFinderModes)
                 }
                 capabilityResolved = true
                 await analytics?.track(.init(.featureExposed, properties: [.feature: .string("map_first_route_finder"), .result: .string(mapFirstEnabled ? "enabled" : "legacy")]))
@@ -136,4 +141,30 @@ struct UnifiedRouteSelectionHost: View {
             .changeType: .string(change), .selectionType: .string(mode.rawValue)
         ])) }
     }
+}
+
+/// Social owns a private browsing draft; saving never changes the launch dock.
+struct SocialRouteFinderView: View {
+    @StateObject private var draft = CommunityRouteSelectionDraft(initialSelection: nil, usesLaunchPreferences: false)
+    let importRequestID: Int
+    let isActive: Bool
+    @State private var showsLibrary = false
+    @State private var handledImportRequestID = 0
+    var body: some View {
+        UnifiedRouteSelectionHost(draft: draft, activity: .running, distanceM: nil,
+            onSelect: { _ in }, onCancel: {}, isActive: isActive)
+            .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: false, savesToLibrary: true, sharedFinderModes: true))
+            .sheet(isPresented: $showsLibrary) { NavigationStack { CommunityRouteLibraryView(importRequestID: importRequestID) } }
+            .onAppear { presentImportIfNeeded() }
+            .onChange(of: importRequestID) { _, _ in presentImportIfNeeded() }
+            .onChange(of: isActive) { _, active in
+                if active { draft.planner?.activateRequests(); draft.planner?.session.resumeRequests(); presentImportIfNeeded() }
+                else { draft.planner?.suspendRequests() }
+            }
+    }
+    private func presentImportIfNeeded() {
+        guard isActive, importRequestID > handledImportRequestID else { return }
+        handledImportRequestID = importRequestID; showsLibrary = true
+    }
+
 }

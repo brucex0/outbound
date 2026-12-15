@@ -393,10 +393,7 @@ struct SocialHomeView: View {
             }
             tabLayer(.groups) { groupsTab }
             tabLayer(.routes) {
-                CommunityRouteLibraryView(
-                    embedded: true,
-                    importRequestID: routeImportRequestID
-                )
+                SocialRouteFinderView(importRequestID: routeImportRequestID, isActive: isSelected && selectedFeatureTab == .routes)
             }
         }
     }

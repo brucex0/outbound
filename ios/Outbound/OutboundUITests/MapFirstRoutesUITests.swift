@@ -5,6 +5,76 @@ final class MapFirstRoutesUITests: XCTestCase {
         .flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    @MainActor func testSharedModesCustomizeAndWaypointDraftPreserveNearbyAndWorkout() throws {
+        let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "shared-finder-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start(), "-measurement_unit_system_v1", "metric"] + dismissedTips)
+        XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
+        selectLaunchMode("time", in: app)
+        let originalGoal = app.buttons["activity.goal.edit"].label
+        let route = app.buttons["Route"]
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        route.tap()
+        assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
+        for mode in ["nearby", "saved", "create"] { XCTAssertTrue(app.buttons["loop.mode.\(mode)"].isHittable) }
+        capture(app, "Shared Nearby map and persistent modes")
+        app.buttons["loop.customize"].tap()
+        XCTAssertTrue(app.buttons["loop.add_waypoint"].waitForExistence(timeout: 5))
+        XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+        XCTAssertFalse(app.buttons["Try again"].exists, "An unsearched Create draft uses Generate, including its spoken label")
+        capture(app, "Private customization draft before generation")
+        app.buttons["loop.add_waypoint"].tap()
+        XCTAssertTrue(app.buttons["loop.waypoint_map"].waitForExistence(timeout: 5))
+        app.buttons["loop.waypoint_map"].tap()
+        let map = app.descendants(matching: .any).matching(identifier: "loop.map").firstMatch
+        XCTAssertTrue(map.waitForExistence(timeout: 5))
+        map.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.35)).tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        capture(app, "Ordered waypoint draft chosen on map")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+        app.buttons["loop.mode.nearby"].tap()
+        assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
+        app.buttons["loop.mode.saved"].tap()
+        XCTAssertTrue(app.buttons["loop.library"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["loop.distance"].exists)
+        XCTAssertFalse(app.buttons["loop.options"].exists)
+        XCTAssertFalse(app.textFields["loop.start"].exists)
+        XCTAssertFalse(app.buttons["Generate"].exists, "Saved never exposes generation")
+        XCTAssertFalse(app.buttons["Try again"].exists)
+        capture(app, "Saved mode retains library management")
+        app.buttons["loop.mode.nearby"].tap()
+        assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
+        app.buttons["loop.close"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
+        XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+        app.buttons["tab.social"].tap()
+        XCTAssertTrue(app.buttons["Routes"].waitForExistence(timeout: 5))
+        app.buttons["Routes"].tap()
+        XCTAssertTrue(app.buttons["loop.mode.create"].waitForExistence(timeout: 20))
+        app.buttons["loop.mode.create"].tap()
+        app.buttons["loop.generate"].tap()
+        XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 20))
+        assertSettledCard(in: app, position: "1 of 3", title: "Loop 1")
+        XCTAssertEqual(app.buttons["loop.use_route"].label, "Save")
+        capture(app, "Social Create preview with private Save")
+        app.buttons["loop.use_route"].tap()
+        XCTAssertTrue(app.staticTexts["Route saved."].waitForExistence(timeout: 5))
+        app.buttons["loop.mode.saved"].tap()
+        XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 10))
+        capture(app, "Social Saved private route without attachment")
+        let generatedRequests = fixture.bodies("POST /routes/generate").count
+        app.buttons["loop.mode.create"].tap()
+        assertSettledCard(in: app, position: "1 of 3", title: "Loop 1")
+        XCTAssertEqual(fixture.bodies("POST /routes/generate").count, generatedRequests)
+        capture(app, "Create preview retained after Saved without generation")
+        app.buttons["tab.today"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, originalGoal)
+    }
+
     @MainActor func testNearbyGenerateReturnAndUsePreserveWorkout() throws {
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true)
         defer { fixture.stop() }

@@ -5,6 +5,96 @@ import Testing
 @MainActor struct LoopPlanningSessionTests {
     private let origin = LoopPlanningCoordinate(latitude: 47.6101, longitude: -122.2015)
 
+    @Test func createDraftRequiresExplicitGenerationAndRestoresNearbyInputs() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        session.enableMapFirst(sharedCreateDrafts: true); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        let nearby = session.candidates
+        session.showCreate()
+        let moved = LoopPlanningCoordinate(latitude: 47.63, longitude: -122.22)
+        session.setStart(moved)
+        session.applyDistance("8")
+        let waypoint = LoopPlanningPlace(id: UUID(), name: "Synthetic waypoint", coordinate: moved)
+        session.applyOptions(waypoints: [waypoint], lessClimbing: true, shape: "loop")
+        #expect(repository.requests.isEmpty)
+        #expect(session.waypoints == [waypoint])
+        session.showNearby()
+        #expect(session.start == origin)
+        #expect(session.distanceM == 5000)
+        #expect(session.candidates.map(\.id) == nearby.map(\.id))
+        #expect(repository.nearbyRequests.count == 1)
+        session.showCreate()
+        #expect(session.start == moved)
+        #expect(session.distanceM == 8000)
+        #expect(session.waypoints == [waypoint])
+        #expect(repository.requests.isEmpty)
+        session.generate()
+        try await settle { !session.busy }
+        #expect(repository.requests.count == 1)
+        #expect(repository.requests[0].waypoints.count == 1)
+        session.cancel()
+    }
+
+    @Test func customizationUsesActualDistanceAndLeavesSourceUnchanged() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        session.enableMapFirst(sharedCreateDrafts: true); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        session.showCreate(); session.generate()
+        try await settle { !session.busy }
+        #expect(!session.candidates.isEmpty)
+        session.showNearby()
+        let nearby = try #require(session.candidates.first)
+        session.customize(nearby)
+        #expect(session.candidates.isEmpty)
+        #expect(!session.resultsCurrent)
+        let route = PreparedRoute(id: "long-source", name: "Synthetic source", points: [
+            .init(latitude: 47, longitude: -122), .init(latitude: 48, longitude: -122)
+        ], source: .imported, activityType: .running)
+        session.showSaved(initial: [route], load: { [route] })
+        try await settle { !session.savedLoading }
+        let original = try #require(session.candidates.first)
+        #expect(original.distanceM > 50000)
+        session.customize(original)
+        #expect(!session.showingSaved && !session.showingNearby)
+        #expect(session.distanceM == 50000)
+        #expect(session.start == original.points.first)
+        #expect(session.candidates.isEmpty)
+        #expect(session.restoredRoute == nil)
+        #expect(repository.requests.count == 1)
+        session.showSaved(initial: [route], load: { [route] })
+        try await settle { !session.savedLoading }
+        #expect(session.savedRoute(for: session.candidates[0])?.id == route.id)
+        #expect(session.candidates[0].points == original.points)
+        session.cancel()
+    }
+
+    @Test func settledCreateDeckSurvivesModesWithoutAnotherRequest() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        session.enableMapFirst(sharedCreateDrafts: true); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        session.showCreate(); session.generate()
+        try await settle { !session.busy }
+        let generated = session.candidates
+        #expect(!generated.isEmpty)
+        let requestCount = repository.requests.count
+        session.showSaved(load: { [] })
+        try await settle { !session.savedLoading }
+        session.showCreate()
+        #expect(session.candidates.map(\.id) == generated.map(\.id))
+        #expect(session.canUse(session.candidates[0]))
+        session.showNearby(); session.showCreate()
+        #expect(session.candidates.map(\.id) == generated.map(\.id))
+        #expect(repository.requests.count == requestCount)
+        session.applyDistance("8")
+        #expect(session.candidates.isEmpty)
+        session.showSaved(load: { [] })
+        try await settle { !session.savedLoading }
+        session.showCreate()
+        #expect(session.candidates.isEmpty)
+        #expect(repository.requests.count == requestCount)
+        session.cancel()
+    }
+
     @Test func savedFinderKeepsFarDifferentSportAndDirectionWithoutLocation() async throws {
         let session = makeSession(Repository(), Location())
         let route = PreparedRoute(id: "far-cycling", name: "Far cycling", points: [

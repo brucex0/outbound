@@ -1,6 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "route.finder.create_help": {"comment": "Private Create draft instruction. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Choose a start, distance and waypoints, then generate your route."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "选择起点、距离和途经点，然后生成路线。"}}}},
+    "route.mode.create": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Create"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "创建"}}}},
+    "route.finder.manage": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Route library"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "路线库"}}}},
+    "route.finder.customize": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Customize"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "自定义"}}}},
+    "route.finder.tap_waypoint": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tap the map to add a waypoint."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "轻点地图以添加途经点。"}}}},
+    "route.finder.saved": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Route saved."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "路线已保存。"}}}},
     "garmin.export.failure_short": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Send unconfirmed. Check Garmin Connect."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"发送结果尚未确认。请查看 Garmin Connect。"}}}},
 
     "route.finder.saved_empty": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "No saved routes yet."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "还没有保存的路线。"}}}},

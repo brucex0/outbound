@@ -21,6 +21,7 @@ import Foundation
         stopLocation()
         // A retry refreshes the visible deck. Keep the user's direction and
         // current cards usable until the new list arrives.
+        retainCreateInputs()
         let enteringSaved = !showingSaved
         showingSaved = true; showingNearby = false; savedLoading = true; savedFailed = false
         if enteringSaved {
@@ -105,27 +106,88 @@ import Foundation
     private var discoveryTask: Task<Void, Never>?
     private var discoveryRevision = UUID()
     @Published private(set) var nearbyIntentRevision = UUID()
-    func enableMapFirst() {
+    private var sharedCreateDrafts = false
+    func enableMapFirst(sharedCreateDrafts: Bool = false) {
         guard current else { return }
-        mapFirstEnabled = true
+        mapFirstEnabled = true; self.sharedCreateDrafts = sharedCreateDrafts
         // Attachments are already-existing, offline-capable Nearby previews.
         showingNearby = true
         nearbyAttachment = restoredRoute
         if restoredRoute != nil { nearbyCandidates = candidates; comparisonRestorationPending = false }
     }
+    private var nearbyInputs: (start: LoopPlanningCoordinate?, label: String, distance: Double)?
+    private struct CreateInputs {
+        let start: LoopPlanningCoordinate?
+        let label: String
+        let distance: Double
+        let waypoints: [LoopPlanningPlace]
+        let lessClimbing: Bool
+        let shape: String
+        let candidates: [LoopPlanningCandidate]
+        let resultsCurrent: Bool
+        let searched: Bool
+        let nextPageToken: String?
+        let continuationExhausted: Bool
+    }
+    private var createInputs: CreateInputs?
+    private func retainCreateInputs() {
+        guard mapFirstEnabled, !showingNearby, !showingSaved else { return }
+        createInputs = .init(start: start, label: startLabel, distance: committedDistanceM,
+            waypoints: waypoints, lessClimbing: lessClimbing, shape: routeShape,
+            candidates: candidates, resultsCurrent: resultsCurrent && !busy && !locating,
+            searched: searched, nextPageToken: nextPageToken, continuationExhausted: continuationExhausted)
+    }
     func showNearby() {
         guard current, mapFirstEnabled else { return }
+        retainCreateInputs()
         leaveSaved()
         suspendRequests(preserveNearby: true)
+        if let inputs = nearbyInputs {
+            start = inputs.start; startLabel = inputs.label; committedDistanceM = inputs.distance
+            distanceText = String(format: "%.1f", units.distanceValue(meters: inputs.distance))
+            waypoints = []; locationUnavailable = false; nearbyInputs = nil
+        }
         showingNearby = true; restoredRoute = nearbyAttachment; candidates = nearbyCandidates; resultsCurrent = !candidates.isEmpty
         if !nearbyDiscoveryLoaded && !nearbyLoading {
             if !candidates.isEmpty { resultsCurrent = false; refreshingLocationPreview = true }
             loadNearby()
         }
     }
+    /// Create is independent of the selected route and its workout attachment.
+    func showCreate() {
+        guard current, supported, showingNearby || showingSaved else { return }
+        if nearbyInputs == nil { nearbyInputs = (start, startLabel, committedDistanceM) }
+        leaveSaved(); suspendRequests(preserveNearby: true)
+        showingNearby = false
+        invalidate(preserveNearby: true)
+        if let draft = createInputs {
+            start = draft.start; startLabel = draft.label; committedDistanceM = draft.distance
+            distanceText = String(format: "%.1f", units.distanceValue(meters: draft.distance))
+            waypoints = draft.waypoints; lessClimbing = draft.lessClimbing; routeShape = draft.shape
+            candidates = draft.candidates; resultsCurrent = draft.resultsCurrent; searched = draft.searched
+            nextPageToken = draft.nextPageToken; continuationExhausted = draft.continuationExhausted
+        }
+    }
+    func customize(_ candidate: LoopPlanningCandidate) {
+        guard current, supported, canUse(candidate), let origin = candidate.points.first,
+              candidate.distanceM.isFinite else { return }
+        showCreate()
+        // A new source must never expose a retained variation as this draft's preview.
+        invalidate(preserveNearby: true)
+        stopLocation(); waypoints = []; start = origin; locationUnavailable = false
+        committedDistanceM = min(50000, max(1000, candidate.distanceM))
+        distanceText = String(format: "%.1f", units.distanceValue(meters: committedDistanceM))
+        startLabel = String(localized: "route.planner.map_start", defaultValue: "Map location")
+        retainCreateInputs(); loadRecommendations()
+    }
     private func refreshForIntent(trigger: GenerationTrigger = .explicit) {
-        if mapFirstEnabled { if !refreshingLocationPreview { showingNearby = true }; loadNearby() }
-        else { generate(trigger: trigger, reuseExisting: true) }
+        if mapFirstEnabled {
+            if !sharedCreateDrafts {
+                if !refreshingLocationPreview { showingNearby = true }
+                loadNearby()
+            } else if showingNearby { loadNearby() }
+            // Shared Create edits stay private until explicit Generate.
+        } else { generate(trigger: trigger, reuseExisting: true) }
     }
     func loadNearby() {
         guard current, mapFirstEnabled, !busy, !locating, let start, let distanceM else { return }
@@ -294,7 +356,7 @@ import Foundation
         retainedCandidatesUsable = false
         if clearCandidates { refreshingLocationPreview = false }
         if !preserveNearby { cancelNearby(); nearbyFailed = false }
-        if mapFirstEnabled && clearCandidates && !preserveNearby {
+        if mapFirstEnabled && (!sharedCreateDrafts || showingNearby) && clearCandidates && !preserveNearby {
             nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil; nearbyDiscoveryLoaded = false
         }
         if clearCandidates { candidates = []; nextPageToken = nil; continuationExhausted = false }
@@ -401,7 +463,7 @@ import Foundation
         if self.waypoints != waypoints || self.lessClimbing != lessClimbing || routeShape != newShape {
             invalidate(preserveNearby: mapFirstEnabled)
             self.waypoints = waypoints; self.lessClimbing = lessClimbing; routeShape = newShape
-            if mapFirstEnabled {
+            if mapFirstEnabled && (!sharedCreateDrafts || showingNearby) {
                 restoredRoute = nearbyAttachment; showingNearby = true
                 candidates = nearbyCandidates; resultsCurrent = true
             } else { refreshForIntent(trigger: .confirmedVia) }
@@ -424,6 +486,7 @@ import Foundation
     }
     func generate(trigger: GenerationTrigger = .explicit, reuseExisting: Bool = false) {
         guard canGenerate, let start, let distanceM else { return }
+        if sharedCreateDrafts && showingNearby && nearbyInputs == nil { nearbyInputs = (start, startLabel, committedDistanceM) }
         if mapFirstEnabled { cancelSavedRead(); cancelNearby() }
         if mapFirstEnabled && (showingNearby || showingSaved) {
             searched = false

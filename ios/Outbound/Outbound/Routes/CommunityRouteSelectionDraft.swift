@@ -32,7 +32,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
                 }, onCancel: { dismiss(completion: onCancel) })
                 .environmentObject(store).environmentObject(authStore).environmentObject(preferences)
                 .environment(\.analyticsManager, analytics)
-                .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: usesLaunchPreferences, defaultStart: defaultStart, selectsForGarminExport: selectsForGarminExport))
+                .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: usesLaunchPreferences, sharedFinderModes: usesLaunchPreferences && !selectsForGarminExport, defaultStart: defaultStart, selectsForGarminExport: selectsForGarminExport))
         }
         guard presented else { onCancel(); return }
         let openingMode = routeMode.rawValue

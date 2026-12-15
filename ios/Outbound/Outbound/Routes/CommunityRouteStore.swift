@@ -420,8 +420,10 @@ final class CommunityRouteStore: ObservableObject {
     }
 
     func setBookmarked(_ route: CommunityRoute, bookmarked: Bool) async -> Bool? {
+        let account = ActivityAccountBoundary.current
         do {
             let response = try await APIClient.shared.setRouteBookmark(id: route.id, bookmarked: bookmarked)
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return nil }
             discovered = discovered.map { item in
                 guard item.id == route.id else { return item }
                 var updated = item
@@ -445,6 +447,8 @@ final class CommunityRouteStore: ObservableObject {
             }
             return response.bookmarked
         } catch {
+            guard !Task.isCancelled, !(error is CancellationError), account == ActivityAccountBoundary.current else { return nil }
+            ActivityDiagnosticLog.error(.sync, "route_bookmark_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
             errorMessage = String(localized: "Route could not be saved. Try again.")
             return nil
         }
@@ -647,6 +651,22 @@ final class CommunityRouteStore: ObservableObject {
     }
 
     /// Selection succeeds only after an atomic canonical snapshot is durable.
+    /// Social Save uses the canonical bookmark owner for public routes and local
+    /// persistence for private routes. It never writes the launch selection.
+    func saveFinderRoute(_ route: PreparedRoute) async -> Bool {
+        guard route.source == .community else { return persistPlannerSelection(route) }
+        let account = ActivityAccountBoundary.current
+        do {
+            let summary = try await APIClient.shared.fetchCommunityRoute(id: route.id)
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return false }
+            return await setBookmarked(summary, bookmarked: true) == true
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError) else { return false }
+            ActivityDiagnosticLog.error(.sync, "route_finder_save_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+            return false
+        }
+    }
+
     func persistPlannerSelection(_ route: PreparedRoute) -> Bool {
         guard route.isUsableForGuidance else { return false }
         if route.source != .community {
