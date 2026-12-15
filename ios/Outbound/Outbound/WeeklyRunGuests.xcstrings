@@ -1,0 +1,134 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "weekly_guests.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly guest RSVPs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每周跑步访客报名"
+          }
+        }
+      }
+    },
+    "weekly_guests.explanation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share one link for this recurring run. Guests can confirm by email without the app or joining the Group."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享此系列跑步的固定链接。访客可通过电子邮件确认，无需下载 App 或加入群组。"
+          }
+        }
+      }
+    },
+    "weekly_guests.share": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share weekly RSVP link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享每周报名链接"
+          }
+        }
+      }
+    },
+    "weekly_guests.stop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop new guest RSVPs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止接受访客报名"
+          }
+        }
+      }
+    },
+    "weekly_guests.enable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable guest RSVPs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用访客报名"
+          }
+        }
+      }
+    },
+    "weekly_guests.count": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld confirmed guests for this date"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次活动已有 %lld 位访客确认报名"
+          }
+        }
+      }
+    },
+    "weekly_guests.stop_help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping signups disables the shared link. Confirmed guests can still manage their RSVP from their private email link."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止报名后，共享链接将失效。已确认的访客仍可通过邮件中的私人链接管理报名。"
+          }
+        }
+      }
+    },
+    "weekly_guests.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not update guest RSVPs. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法更新访客报名，请重试。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

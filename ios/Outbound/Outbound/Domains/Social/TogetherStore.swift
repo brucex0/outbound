@@ -1401,6 +1401,20 @@ final class TogetherStore: ObservableObject {
         }
     }
 
+    func setWeeklyRunGuestLink(id: String, enabled: Bool) async -> WeeklyRunGuestsDTO? {
+        let generation = authGeneration
+        guard activeUserID != nil else { return nil }
+        do {
+            let state = try await api.setWeeklyRunGuestLink(id: id, enabled: enabled)
+            guard generation == authGeneration, !Task.isCancelled else { return nil }
+            return state
+        } catch {
+            guard generation == authGeneration, !Self.isCancellation(error) else { return nil }
+            Self.logger.error("Weekly guest link change failed (\(Self.networkErrorCode(error), privacy: .public))")
+            return nil
+        }
+    }
+
     func activityEventDetail(id: String) async -> ActivityEventDetailDTO? {
         guard isUITestSeedData || activeUserID != nil else { return nil }
         let generation = authGeneration

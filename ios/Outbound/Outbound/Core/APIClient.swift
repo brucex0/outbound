@@ -1067,6 +1067,11 @@ final class APIClient {
         try await get("/social/activity-events/open-room", queryItems: eventID.map { [URLQueryItem(name: "activityEventId", value: $0)] } ?? [], headers: ["Cache-Control": "no-cache"])
     }
 
+    func setWeeklyRunGuestLink(id: String, enabled: Bool) async throws -> WeeklyRunGuestsDTO {
+        if enabled { return try await post("/social/activity-events/\(id)/guest-link", body: [String: String]()) }
+        return try await delete("/social/activity-events/\(id)/guest-link")
+    }
+
     func fetchActivityEvent(id: String) async throws -> ActivityEventDetailDTO {
         try await get("/social/activity-events/\(id)")
     }

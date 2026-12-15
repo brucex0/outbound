@@ -1936,6 +1936,7 @@ struct ActivityEventDetailView: View {
     @State private var isEditPresented = false
     @State private var isCancelConfirmationPresented = false
     @State private var isCancelling = false
+    @State private var isGuestLinkUpdating = false
     @State private var cancellationToast: String?
     @State private var isUpdatingAttendance = false
     @State private var isUpdatingArrival = false
@@ -1973,6 +1974,20 @@ struct ActivityEventDetailView: View {
         }
         .accessibilityIdentifier("activity.invite.qr")
     }
+    @MainActor private func updateGuestLink(enabled: Bool) async {
+        guard !isGuestLinkUpdating else { return }
+        detailRevision += 1
+        isGuestLinkUpdating = true
+        defer { detailRevision += 1; isGuestLinkUpdating = false }
+        let result = await socialStore.setWeeklyRunGuestLink(id: run.id, enabled: enabled)
+        if let result { detail?.weeklyGuests = result }
+        else { cancellationToast = String(localized: "weekly_guests.failed", table: "WeeklyRunGuests") }
+        await analyticsManager?.track(.init(.featureExposed, properties: [
+            .feature: .string("weekly_run_guest_link"),
+            .result: .string(result == nil ? "failure" : enabled ? "enabled" : "revoked")
+        ]))
+    }
+
     private var canCancelActivity: Bool {
         (displayedEvent.currentUserCanCancel ?? isCreator) && displayedEvent.status == "scheduled"
             && displayedEvent.startsAt > Date()
@@ -2062,6 +2077,32 @@ struct ActivityEventDetailView: View {
                 Section {
                     Label("Join virtually", systemImage: "wifi")
                         .font(.headline)
+                }
+            }
+            if let guests = detail?.weeklyGuests {
+                Section {
+                    Text(String(localized: "weekly_guests.explanation", table: "WeeklyRunGuests"))
+                        .foregroundStyle(.secondary)
+                    if let url = guests.invitationURL {
+                        ShareLink(item: url) {
+                            Label(String(localized: "weekly_guests.share", table: "WeeklyRunGuests"), systemImage: "square.and.arrow.up")
+                        }
+                        Button(String(localized: "weekly_guests.stop", table: "WeeklyRunGuests"), role: .destructive) {
+                            Task { await updateGuestLink(enabled: false) }
+                        }.disabled(isGuestLinkUpdating)
+                    } else {
+                        Button(String(localized: "weekly_guests.enable", table: "WeeklyRunGuests")) {
+                            Task { await updateGuestLink(enabled: true) }
+                        }.disabled(isGuestLinkUpdating)
+                    }
+                    Text(String(format: String(localized: "weekly_guests.count", table: "WeeklyRunGuests"), guests.guestCount))
+                        .font(.headline)
+                    ForEach(guests.guests) { guest in Text(guest.name) }
+                    if isGuestLinkUpdating { ProgressView() }
+                } header: {
+                    Text(String(localized: "weekly_guests.title", table: "WeeklyRunGuests"))
+                } footer: {
+                    Text(String(localized: "weekly_guests.stop_help", table: "WeeklyRunGuests"))
                 }
             }
             if let route = detail?.route {
@@ -2442,7 +2483,7 @@ struct ActivityEventDetailView: View {
 
 
     private func refreshDetail() async {
-        guard !isReviewingInvitation else { return }
+        guard !isReviewingInvitation, !isGuestLinkUpdating else { return }
         let account = ActivityAccountBoundary.current
         let revision = detailRevision
         guard let updated = await socialStore.activityEventDetail(id: run.id),

@@ -282,7 +282,19 @@ struct ActivityEventRecurrenceDTO: Codable, Sendable {
     let untilDate: String?
 }
 
+struct WeeklyRunGuestDTO: Codable, Identifiable, Sendable {
+    let id: String
+    let name: String
+}
+
+struct WeeklyRunGuestsDTO: Codable, Sendable {
+    let invitationURL: URL?
+    let guestCount: Int
+    let guests: [WeeklyRunGuestDTO]
+}
+
 struct ActivityEventDetailDTO: Codable, Identifiable, Sendable {
+    var weeklyGuests: WeeklyRunGuestsDTO? = nil
     var route: PreparedRoute? = nil
     var createdForAdhocRequest: Bool? = nil
     var kind: String? = nil
