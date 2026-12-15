@@ -310,7 +310,7 @@ private struct LoopPlannerScreen: View {
     }
 #endif
     private var distanceButton: some View {
-        Button { startSearchFocused = false; distanceDraft = session.distanceText; presentation.sheet = .distance } label: {
+        Button { openDistanceEditor() } label: {
             compactControlLabel {
                 Text(session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) }
                      ?? String(localized: "route.planner.distance", defaultValue: "Distance"))
@@ -349,12 +349,7 @@ private struct LoopPlannerScreen: View {
     }
     private var optionsActionButton: some View {
         Button {
-            startSearchFocused = false; climbingDraft = session.lessClimbing; shapeDraft = session.routeShape; waypointDraft = session.waypoints
-            nearbyRadiusDraft = session.nearbyRadius
-#if DEBUG
-            testModeDraft = activityFlow.routeTestMode.isEnabled
-#endif
-            presentation.sheet = .options
+            openOptionsEditor()
         } label: {
             if session.mapFirstEnabled { Image(systemName: "slider.horizontal.3") }
             else { compactControlLabel { Image(systemName: "slider.horizontal.3") } }
@@ -385,12 +380,37 @@ private struct LoopPlannerScreen: View {
         }
         Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("route_finder_mode"), .selectionType: .string(mode.rawValue)])) }
     }
+    private func openDistanceEditor() {
+        startSearchFocused = false; distanceDraft = session.distanceText; presentation.sheet = .distance
+    }
+    private func openOptionsEditor() {
+        startSearchFocused = false; climbingDraft = session.lessClimbing; shapeDraft = session.routeShape; waypointDraft = session.waypoints
+        nearbyRadiusDraft = session.nearbyRadius
+#if DEBUG
+        testModeDraft = activityFlow.routeTestMode.isEnabled
+#endif
+        presentation.sheet = .options
+    }
+    private func finderModeTitle(_ mode: RouteSelectionMode) -> String {
+        mode == .generate ? String(localized: "route.mode.create", defaultValue: "Create") : mode.title
+    }
     @ViewBuilder private var mapFirstTitleLabel: some View {
         if selectionContext.sharedFinderModes {
-            if dynamicTypeSize.isAccessibilitySize {
-                OutboundGoalPresetFlow(horizontalSpacing: 4, verticalSpacing: 4) { finderModeButtons }
-            } else {
-                HStack(spacing: 4) { finderModeButtons }.frame(maxWidth: .infinity, alignment: .leading)
+            StableActionMenu(accessibilityLabel: finderModeTitle(currentMode), accessibilityIdentifier: "loop.route_mode",
+                             preservesItemOrder: true, items: [RouteSelectionMode.nearby, .saved, .generate].map { mode in
+                StableLaunchMenuItem(id: "loop.mode.\(mode == .generate ? "create" : mode.rawValue)", title: finderModeTitle(mode),
+                                     selected: currentMode == mode, disabled: mode == .generate && !session.supported)
+            }, onAction: { id in
+                if let mode = [RouteSelectionMode.nearby, .saved, .generate].first(where: { "loop.mode.\($0 == .generate ? "create" : $0.rawValue)" == id }) {
+                    selectFinderMode(mode)
+                }
+            }) {
+                HStack(spacing: OutboundSpacing.compact) {
+                    Text(finderModeTitle(currentMode)).outboundTextStyle(.sectionHeading)
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+                .padding(.horizontal, OutboundSpacing.compact)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control)).outboundTapTarget()
             }
         } else if selectionContext.selectsForGarminExport {
             Menu {
@@ -410,12 +430,25 @@ private struct LoopPlannerScreen: View {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
         }
     }
-    private var finderModeButtons: some View {
-        ForEach([RouteSelectionMode.nearby, .saved, .generate]) { mode in
-            Button { selectFinderMode(mode) } label: { Text(mode == .generate ? String(localized: "route.mode.create", defaultValue: "Create") : mode.title).padding(.horizontal, OutboundSpacing.compact).outboundTapTarget() }
-                .buttonStyle(OutboundButtonStyle(.choice(isSelected: currentMode == mode), compact: true))
-                .disabled(mode == .generate && !session.supported)
-                .accessibilityIdentifier("loop.mode.\(mode == .generate ? "create" : mode.rawValue)")
+    private var finderSettingsMenu: some View {
+        StableActionMenu(accessibilityLabel: String(localized: "route.planner.options", defaultValue: "Route options"),
+                         accessibilityValue: session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) } ?? "",
+                         accessibilityIdentifier: "loop.settings", preservesItemOrder: true,
+                         items: [
+                            .init(id: "loop.distance", title: String(localized: "route.planner.distance", defaultValue: "Distance")),
+                            .init(id: "loop.options", title: String(localized: "route.planner.options", defaultValue: "Route options"))
+                         ], onAction: { id in
+            if id == "loop.distance" { openDistanceEditor() }
+            else if id == "loop.options" { openOptionsEditor() }
+        }) {
+            HStack(spacing: OutboundSpacing.compact) {
+                Text(session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) }
+                     ?? String(localized: "route.planner.distance", defaultValue: "Distance"))
+                Image(systemName: "slider.horizontal.3")
+            }
+            .outboundTextStyle(.compactButton)
+            .padding(.horizontal, OutboundSpacing.compact)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control)).outboundTapTarget()
         }
     }
     private var titleText: some View {
@@ -425,7 +458,14 @@ private struct LoopPlannerScreen: View {
 
     private var mapFirstTopControls: some View {
         VStack(spacing: OutboundSpacing.compact) {
-        if selectionContext.sharedFinderModes { mapFirstTitleLabel }
+        if selectionContext.sharedFinderModes {
+            HStack(spacing: OutboundSpacing.compact) {
+                if !selectionContext.savesToLibrary { mapFirstCloseButton.fixedSize() }
+                mapFirstTitleLabel.layoutPriority(1)
+                Spacer(minLength: 0)
+                if !session.showingSaved { finderSettingsMenu.fixedSize(horizontal: false, vertical: true) }
+            }
+        } else {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: OutboundSpacing.compact) {
                 if !selectionContext.savesToLibrary { mapFirstCloseButton.fixedSize() }
@@ -448,6 +488,7 @@ private struct LoopPlannerScreen: View {
                     if !(selectionContext.sharedFinderModes && session.showingSaved) { distanceButton; optionsButton }
                 }
             }
+        }
         }
         }
         .buttonStyle(.plain)
