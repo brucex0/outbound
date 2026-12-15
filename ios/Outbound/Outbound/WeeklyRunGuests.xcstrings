@@ -240,6 +240,22 @@
           }
         }
       }
+    },
+    "activity.share.open_browser": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in browser"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在浏览器中打开"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

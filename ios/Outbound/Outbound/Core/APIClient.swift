@@ -3294,6 +3294,7 @@ struct AdhocActivityEventRequest: Encodable {
 }
 
 struct ActivityEventInvitationContext: Decodable {
+    var scope: String? = nil
     let kind: String
     let review: ActivityInvitationReviewDTO?
 }

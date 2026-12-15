@@ -416,7 +416,7 @@ struct OutboundApp: App {
             }
             .confirmationDialog(String(localized: "activity.share.browser_title", table: "WeeklyRunGuests"), isPresented: Binding(get: { guestBrowserURL != nil }, set: { if !$0 { guestBrowserURL = nil } }), titleVisibility: .visible) {
                 if let guestBrowserURL {
-                    Button(String(localized: "activity.share.browser", table: "WeeklyRunGuests")) {
+                    Button(String(localized: "activity.share.open_browser", table: "WeeklyRunGuests")) {
                         UIApplication.shared.open(guestBrowserURL)
                         self.guestBrowserURL = nil
                     }

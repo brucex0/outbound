@@ -271,7 +271,7 @@ struct LiveGroupJoinConsentView: View {
                 .outboundTextStyle(.supporting).foregroundStyle(.secondary)
             if let token = URL(string: invite).flatMap({ PlainstrideLinks.activityEventToken(from: $0) }) ?? (invite.range(of: "^[A-Za-z0-9_-]{8,128}$", options: .regularExpression) != nil ? invite : nil),
                let webURL = URL(string: "https://plainstride.ai/runs/\(token)") {
-                Link(String(localized: "activity.share.browser", table: "WeeklyRunGuests"), destination: webURL)
+                Link(String(localized: context?.scope == "series" ? "activity.share.browser" : "activity.share.open_browser", table: "WeeklyRunGuests"), destination: webURL)
                     .buttonStyle(OutboundButtonStyle(.secondary))
             }
             if store.isSharing {
