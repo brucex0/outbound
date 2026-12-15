@@ -1,6 +1,10 @@
 import SwiftUI
 
 struct DogOutingSettingsView: View {
+    enum Entry {
+        case settings, activityOptions, standaloneLaunch
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analytics
     @ObservedObject private var dogProfiles = DogProfileStore.shared
@@ -12,13 +16,13 @@ struct DogOutingSettingsView: View {
     private let activityStore: ActivityStore
     private let calendar = PlanningCalendarContext.accountCalendar()
     private let suggestion: DogOutingReminder?
-    var showsCancel = false
+    private let entry: Entry
 
-    init(activityStore: ActivityStore, showsCancel: Bool = false) {
+    init(activityStore: ActivityStore, entry: Entry = .settings) {
         let account = ActivityAccountBoundary.current
         self.account = account
         self.activityStore = activityStore
-        self.showsCancel = showsCancel
+        self.entry = entry
         let loaded = DogOutingSettings.load(owner: account.owner)
         _draft = State(initialValue: DogOutingSettingsDraft(settings: loaded))
         _isLoadingName = State(initialValue: AuthStore.currentUserId != nil && loaded.primaryDog == nil)
@@ -88,7 +92,7 @@ struct DogOutingSettingsView: View {
         .navigationTitle(String(localized: "dog_outing.settings", defaultValue: "Dog settings"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showsCancel {
+            if entry == .standaloneLaunch {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() }
                         .disabled(isSaving)
@@ -104,9 +108,17 @@ struct DogOutingSettingsView: View {
         }
         .alert(item: $error) { error in Alert(title: Text(error.message)) }
         .interactiveDismissDisabled(isSaving)
+        .onAppear {
+            if entry != .settings, account == ActivityAccountBoundary.current {
+                DogOutingSettings.resolveFirstUse(owner: account.owner)
+            }
+        }
         .onChange(of: dogProfiles.primaryDog) { _, dog in applyRefreshedDog(dog) }
         .task {
-            await analytics?.track(.init(.featureExposed, properties: [.feature: .string("dog_outing_settings")]))
+            await analytics?.track(.init(.featureExposed, properties: [
+                .feature: .string("dog_outing_settings"),
+                .result: .string(entry == .settings ? "settings" : "companion_first_use")
+            ]))
             await dogProfiles.refresh()
             guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
             applyRefreshedDog(dogProfiles.primaryDog)

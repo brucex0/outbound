@@ -50,7 +50,7 @@ final class LaunchControlUITests: XCTestCase {
     }
 
     @MainActor
-    func testMoreTipOpensOptionsAndDogSettingsSavesName() {
+    func testMoreTipOpensOptionsAndDogSettingsShowsOnceThenMovesToSettings() {
         let app = launchFixtureApp(extraArguments: [
             "-OutboundUITestLaunchControls",
             "-OutboundUITestPlannerCacheAccount", "dog-outing-ui-" + UUID().uuidString,
@@ -70,36 +70,67 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertFalse(app.buttons["activity.sport.tip"].exists)
         capture(app, "More tip at Today dock")
         tapStableElement(app.buttons["activity.launch.settings"], in: app)
-        let dogSettings = app.buttons["activity.options.dog_settings"]
-        XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
         let companion = app.buttons["activity.options.companion"]
+        XCTAssertTrue(companion.waitForExistence(timeout: 5))
         XCTAssertEqual(companion.label, "With dog")
+        XCTAssertFalse(companion.isSelected)
+        XCTAssertFalse(app.buttons["activity.options.dog_settings"].exists)
         XCTAssertFalse(tip.exists)
-        capture(app, "Activity options with With dog and Dog settings")
-        dogSettings.tap()
+        capture(app, "Activity options with With dog")
+        companion.tap()
 
         let name = app.textFields["activity.dog.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in name.isEnabled }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         let reminder = app.switches["activity.dog.reminder"]
         XCTAssertEqual(reminder.value as? String, "0")
-        capture(app, "Dog settings and optional reminder")
-        name.tap()
-        name.typeText("Mochi")
-        tapStableElement(app.buttons["activity.dog.settings.save"], in: app)
-        XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
-        XCTAssertEqual(companion.label, "With Mochi")
-        XCTAssertFalse(companion.isSelected, "Naming a dog must leave the activity opt-in unchanged")
-        dogSettings.tap()
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        XCTAssertEqual(name.value as? String, "Mochi")
+        capture(app, "Dog settings on first With dog selection")
+        returnToActivityOptions(in: app)
+        expectSelected(companion)
+        companion.tap()
+        XCTAssertFalse(companion.isSelected)
+        companion.tap()
+        expectSelected(companion)
+        XCTAssertFalse(name.exists, "The first settings visit counts even when leaving without saving")
+        dismissMenu(app)
 
         app.terminate()
         app.launch()
         dismissFixturePermissionAlerts(app)
         XCTAssertTrue(app.buttons["activity.launch.settings"].waitForExistence(timeout: 8))
         XCTAssertFalse(tip.waitForExistence(timeout: 4), "Opening options retires the first-use tip")
+        openLaunchSettings(in: app)
+        XCTAssertTrue(companion.waitForExistence(timeout: 5))
+        if companion.isSelected { companion.tap() }
+        companion.tap()
+        expectSelected(companion)
+        XCTAssertFalse(name.exists, "The first-use decision persists across app launches")
+        dismissMenu(app)
+
+        tapStableElement(app.buttons["tab.me"], in: app)
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let dogSettings = app.buttons["settings.dog"]
+        reveal(dogSettings, in: app)
+        XCTAssertTrue(dogSettings.isHittable, app.debugDescription)
+        capture(app, "Dog settings in Me Settings")
+        dogSettings.tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in name.isEnabled }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        name.tap()
+        name.typeText("Mochi")
+        tapStableElement(app.buttons["activity.dog.settings.save"], in: app)
+        XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
+        tapStableElement(dogSettings, in: app)
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Mochi")
+        capture(app, "Saved dog name reopened from Settings")
+
+        tapStableElement(app.buttons["tab.today"], in: app)
+        openLaunchSettings(in: app)
+        XCTAssertTrue(companion.waitForExistence(timeout: 5))
+        XCTAssertEqual(companion.label, "With Mochi")
     }
 
     @MainActor
@@ -240,7 +271,7 @@ final class LaunchControlUITests: XCTestCase {
 
     @MainActor
     func testEverySportAndPerSportAutoPauseAndOtherTogglePills() {
-        let app = launchControls()
+        let app = launchControls(extraArguments: ["-OutboundUITestPlannerCacheAccount", "dog-sports-ui-" + UUID().uuidString])
         for sport in ["run", "walk", "hike", "bike"] {
             selectLaunchSport(sport, in: app)
             XCTAssertEqual(app.buttons["activity.launch.workouts"].label.lowercased(), sport)
@@ -249,7 +280,11 @@ final class LaunchControlUITests: XCTestCase {
             let dog = app.buttons["activity.options.companion"]
             XCTAssertTrue(dog.waitForExistence(timeout: 5), sport)
             let selected = dog.isSelected
-            dog.tap(); openLaunchSettings(in: app)
+            dog.tap()
+            if sport == "run" {
+                XCTAssertTrue(app.textFields["activity.dog.name"].waitForExistence(timeout: 5))
+                returnToActivityOptions(in: app)
+            }
             XCTAssertEqual(dog.isSelected, !selected)
             dog.tap(); dismissMenu(app)
         }

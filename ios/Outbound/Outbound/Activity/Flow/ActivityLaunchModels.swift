@@ -11,6 +11,7 @@ enum ActivitySetupSheet: String, Identifiable {
     case music
     case more
     case options
+    case dogSettings
     case groupRun
 
     var id: String { rawValue }
@@ -22,6 +23,7 @@ enum ActivitySetupSheet: String, Identifiable {
         case .music: String(localized: "record.setup.music", defaultValue: "Music")
         case .options: String(localized: "record.setup.activity_options", defaultValue: "Activity options")
         case .more: String(localized: "record.setup.more", defaultValue: "More")
+        case .dogSettings: String(localized: "dog_outing.settings", defaultValue: "Dog settings")
         case .groupRun: String(localized: "run_together.title", defaultValue: "Run together now")
         }
     }
@@ -30,7 +32,6 @@ enum ActivitySetupSheet: String, Identifiable {
 enum ActivityOptionAction {
     case environment(isIndoor: Bool)
     case aiCoach
-    case companion
     case watch(enabled: Bool)
     case challenge(LiveGuidanceChallenge)
     case pauseAtGoal

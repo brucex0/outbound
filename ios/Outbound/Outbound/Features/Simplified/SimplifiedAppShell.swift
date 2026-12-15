@@ -3568,6 +3568,7 @@ private struct SimplifiedMeView: View {
 
 private struct SimplifiedSettingsView: View {
     @Environment(\.analyticsManager) private var analyticsManager
+    @EnvironmentObject private var activityStore: ActivityStore
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @EnvironmentObject private var appearancePreferences: AppearancePreferences
@@ -3626,6 +3627,14 @@ private struct SimplifiedSettingsView: View {
                 } label: {
                     Label(String(localized: "workout.reminders.title", defaultValue: "Workout reminders"), systemImage: "bell.badge")
                 }
+            }
+            Section {
+                NavigationLink {
+                    DogOutingSettingsView(activityStore: activityStore)
+                } label: {
+                    Label(String(localized: "dog_outing.settings", defaultValue: "Dog settings"), systemImage: "dog.fill")
+                }
+                .accessibilityIdentifier("settings.dog")
             }
             Section(String(localized: "widget.settings.section", table: "HomeWidget")) {
                 Button {

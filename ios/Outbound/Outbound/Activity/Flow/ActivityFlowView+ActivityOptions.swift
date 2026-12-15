@@ -37,7 +37,10 @@ private struct ActivityOptionsPresentation: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ActivityOptionsContent(model: model, contentHeight: $contentHeight, chromeHeight: $chromeHeight)
+            ActivityOptionsContent(
+                model: model, contentHeight: $contentHeight, chromeHeight: $chromeHeight,
+                onToggleCompanion: toggleCompanion
+            )
                 .navigationTitle(String(localized: "record.setup.activity_options", defaultValue: "Activity options"))
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(ActivityOptionsDone(isSubmitting: dismissalBlocked, onDone: onDone))
@@ -47,7 +50,8 @@ private struct ActivityOptionsPresentation: View {
                         case .shoes: ActivityOptionsShoes(model: model)
                         case .watch: ActivityOptionsWatch(model: model)
                         case .challenge: ActivityOptionsChallenge(model: model)
-                        case .dogSettings: DogOutingSettingsView(activityStore: model.dependencies.activityStore)
+                        case .dogSettings:
+                            DogOutingSettingsView(activityStore: model.dependencies.activityStore, entry: .activityOptions)
                         case .joinGroup:
                             ScrollView {
                                 LiveGroupLobbyView(store: model.dependencies.liveGroupStore, intent: nil, isSubmittingInvite: $isSubmitting, joinOnly: true)
@@ -63,6 +67,12 @@ private struct ActivityOptionsPresentation: View {
         .interactiveDismissDisabled(dismissalBlocked)
         .background(ActivityOptionsBackdropDismissal(isEnabled: !dismissalBlocked && !model.setup.isAddShoePresented, onDismiss: onDone))
         .presentationDetents(expands ? [.large] : [fittedDetent, .large], selection: selection)
+    }
+
+    private func toggleCompanion() {
+        if model.toggleCompanionContext() {
+            path.append(.dogSettings)
+        }
     }
 }
 
@@ -89,6 +99,7 @@ private struct ActivityOptionsContent: View {
     @ObservedObject var model: ActivityFlowCoordinator
     @Binding var contentHeight: CGFloat
     @Binding var chromeHeight: CGFloat
+    let onToggleCompanion: () -> Void
 
     var body: some View {
         ScrollView {
@@ -111,14 +122,7 @@ private struct ActivityOptionsContent: View {
                     if model.setup.isCompanionControlAvailable {
                         let dogs = dogProfiles.primaryDog.map { [$0] } ?? []
                         let title = ActivityCompanionType.dog.displayName(dogs: dogs)
-                        optionToggle(title, selected: model.setup.companionType != nil, id: "companion") {
-                            model.performActivityOption(.companion)
-                        }
-                        NavigationLink(value: ActivityOptionsPage.dogSettings) {
-                            ActivityOptionPillLabel(title: String(localized: "dog_outing.settings", defaultValue: "Dog settings"), value: nil, disclosure: true)
-                        }
-                        .activityOptionDestination()
-                        .accessibilityIdentifier("activity.options.dog_settings")
+                        optionToggle(title, selected: model.setup.companionType != nil, id: "companion", action: onToggleCompanion)
                     }
                 }
                 VStack(alignment: .leading, spacing: OutboundSpacing.compact) {

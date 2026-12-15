@@ -25,6 +25,23 @@ struct DogOutingSettings: Codable {
         UserDefaults.standard.set(data, forKey: Self.key(owner))
     }
 
+    /// A configured user has completed first use when they manually enable With dog.
+    /// Otherwise wait until the first-use form appears before recording the decision.
+    static func shouldPresentAfterEnablingCompanion(owner: String) -> Bool {
+        guard !UserDefaults.standard.bool(forKey: firstUseKey(owner)) else { return false }
+        let settings = load(owner: owner)
+        if settings.primaryDog != nil || settings.reminder != nil {
+            resolveFirstUse(owner: owner)
+            return false
+        }
+        return true
+    }
+
+    static func resolveFirstUse(owner: String) {
+        UserDefaults.standard.set(true, forKey: firstUseKey(owner))
+    }
+
+    private static func firstUseKey(_ owner: String) -> String { "dog_outing.first_use_resolved.v1.\(owner)" }
     private static func key(_ owner: String) -> String { "dog_outing.settings.v1.\(owner)" }
 }
 

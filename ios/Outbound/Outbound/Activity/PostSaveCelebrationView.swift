@@ -31,14 +31,10 @@ struct PostSaveActivitySummary: View {
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
-    @State private var showsDogSettings = false
-
-    private var showsDogOutingSettings: Bool {
-        DogOutings.isRecordedOuting(activity) && activityStore.activityAccountContext == ActivityAccountBoundary.current
-    }
 
     private var dogOutingRecap: String? {
-        guard showsDogOutingSettings else { return nil }
+        guard DogOutings.isRecordedOuting(activity),
+              activityStore.activityAccountContext == ActivityAccountBoundary.current else { return nil }
         let count = DogOutings.weeklyCount(in: activityStore.activities, including: activity,
                                           calendar: trainingPlanStore.nutritionCalendar)
         guard count > 0 else { return nil }
@@ -77,21 +73,12 @@ struct PostSaveActivitySummary: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            if showsDogOutingSettings {
-                VStack(spacing: OutboundSpacing.compact) {
-                    if let dogOutingRecap {
-                        Text(dogOutingRecap)
-                            .font(.subheadline.weight(.semibold))
-                            .multilineTextAlignment(.center)
-                            .accessibilityIdentifier("activity.dog.weekly_recap")
-                            .task { await trackDogOutingRecap() }
-                    }
-                    Button(String(localized: "dog_outing.settings", defaultValue: "Dog settings")) {
-                        showsDogSettings = true
-                    }
-                    .outboundTapTarget()
-                    .accessibilityIdentifier("activity.post_save.dog_settings")
-                }
+            if let dogOutingRecap {
+                Text(dogOutingRecap)
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("activity.dog.weekly_recap")
+                    .task { await trackDogOutingRecap() }
             }
             NutritionBetaEntry(context: .completed(activity))
             GroupWorkoutCompletionPrompt(activity: activity)
@@ -101,9 +88,6 @@ struct PostSaveActivitySummary: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-        }
-        .sheet(isPresented: $showsDogSettings) {
-            NavigationStack { DogOutingSettingsView(activityStore: activityStore, showsCancel: true) }
         }
     }
 

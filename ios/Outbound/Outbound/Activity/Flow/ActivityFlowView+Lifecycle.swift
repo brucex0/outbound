@@ -168,6 +168,10 @@ extension ActivityFlowView {
             if sheet == .options {
                 setupSheetView(sheet)
                     .presentationDragIndicator(.visible)
+            } else if sheet == .dogSettings {
+                setupSheetView(sheet)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             } else {
                 setupSheetView(sheet)
                     .presentationDetents(sheet == .goal

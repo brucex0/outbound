@@ -136,7 +136,9 @@ extension ActivityFlowCoordinator {
         return ActivityCompanionType.isEligible(for: resolvedType)
     }
 
-    func toggleCompanionContext() {
+    /// Returns whether a manual enable should open Dog settings.
+    func toggleCompanionContext() -> Bool {
+        guard !hasUnfinishedSession, setup.isCompanionControlAvailable else { return false }
         let willEnable = self.setup.companionType == nil
         self.setup.companionType = willEnable ? .dog : nil
         self.track(.init(.activityConfigurationChanged, properties: [
@@ -146,6 +148,7 @@ extension ActivityFlowCoordinator {
         if willEnable {
             self.trackFeatureExposure("dog_companion")
         }
+        return willEnable && DogOutingSettings.shouldPresentAfterEnablingCompanion(owner: ActivityAccountBoundary.current.owner)
     }
 
     func reconcileCompanionContextAfterSportChange(previousType: ActivityType?, newType: ActivityType) {
@@ -555,9 +558,6 @@ extension ActivityFlowCoordinator {
         case .aiCoach:
             guard (setup.plannedIntent?.resolvedActivityType ?? .running) == .running else { return }
             setAICoachEnabled(!isAICoachEnabled)
-        case .companion:
-            guard setup.isCompanionControlAvailable else { return }
-            toggleCompanionContext()
         case .watch(let enabled):
             guard startWatchApp != enabled else { return }
             startWatchApp = enabled

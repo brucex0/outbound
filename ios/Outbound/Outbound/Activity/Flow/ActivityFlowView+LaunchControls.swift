@@ -359,7 +359,9 @@ extension ActivityFlowView {
         let isSelected = model.setup.companionType != nil
         return AnyView(
             Button {
-                model.toggleCompanionContext()
+                if model.toggleCompanionContext() {
+                    model.setup.setupSheet = .dogSettings
+                }
             } label: {
                 Text(ActivityCompanionType.dog.displayName)
                     .outboundTextStyle(.compactButton)

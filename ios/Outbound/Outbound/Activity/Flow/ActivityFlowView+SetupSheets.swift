@@ -93,9 +93,14 @@ extension ActivityFlowView {
     @ViewBuilder
     func setupSheetView(_ sheet: ActivitySetupSheet) -> some View {
         Group {
-            if sheet == .options {
+            switch sheet {
+            case .options:
                 activityOptionsSheet
-            } else {
+            case .dogSettings:
+                NavigationStack {
+                    DogOutingSettingsView(activityStore: model.dependencies.activityStore, entry: .standaloneLaunch)
+                }
+            default:
                 standardSetupSheetView(sheet)
             }
         }
@@ -119,8 +124,8 @@ extension ActivityFlowView {
                     ScrollView { goalValueEditor.padding(20) }
                 case .music:
                     ScrollView { musicSetupChoices.padding() }
-                case .options:
-                    EmptyView() // Options owns its navigation and measured detents above.
+                case .options, .dogSettings:
+                    EmptyView() // These destinations own their navigation above.
                 case .more:
                     moreSetupSheet
                 case .groupRun:
