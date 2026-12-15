@@ -144,7 +144,7 @@ private struct LoopPlannerScreen: View {
     private var plannerMapContent: some View {
             map
                 .safeAreaInset(edge: .top) {
-                    if session.mapFirstEnabled {
+                    if session.mapFirstEnabled && !sharedMapPlacement {
                         mapFirstTopControls.overlay(alignment: .top) {
                             if let toast = session.toast {
                                 GeometryReader { controls in
@@ -156,12 +156,15 @@ private struct LoopPlannerScreen: View {
                                 }.allowsHitTesting(false)
                             }
                         }
-                    } else { mapControls }
+                    } else if !session.mapFirstEnabled { mapControls }
                 }
                 .safeAreaInset(edge: .bottom) {
                     VStack(spacing: 0) {
-                        if session.mapFirstEnabled && !(selectionContext.sharedFinderModes && session.showingSaved) { mapControls }
-                        comparison
+                        if sharedMapPlacement { placementControls }
+                        else {
+                            if session.mapFirstEnabled && !(selectionContext.sharedFinderModes && session.showingSaved) { mapControls }
+                            comparison
+                        }
                     }
                 }
                 .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { viewportHeight = $0 }
@@ -376,7 +379,9 @@ private struct LoopPlannerScreen: View {
         switch mode {
         case .nearby: returnToNearby()
         case .saved: presentation.showSavedRoutes()
-        case .generate: session.showCreate()
+        case .generate:
+            session.showCreate()
+            if session.candidates.isEmpty { needsInputFit = true; fitCandidates() }
         }
         Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("route_finder_mode"), .selectionType: .string(mode.rawValue)])) }
     }
@@ -495,6 +500,27 @@ private struct LoopPlannerScreen: View {
         .padding(.horizontal, OutboundSpacing.screen)
         .padding(.vertical, OutboundSpacing.compact)
     }
+    // Explicit point selection hides finder chrome; direct pin dragging retains
+    // its original map layout and projection throughout the gesture.
+    private var sharedMapPlacement: Bool {
+        session.mapFirstEnabled && selectionContext.sharedFinderModes && (placingWaypoint || choosingMapStart)
+    }
+    private var placementControls: some View {
+        HStack(spacing: OutboundSpacing.compact) {
+            Text(placingWaypoint
+                 ? String(localized: "route.finder.tap_waypoint", defaultValue: "Tap the map to add a waypoint.")
+                 : String(localized: "route.planner.tap_start", defaultValue: "Tap the map to choose a start."))
+                .outboundTextStyle(.supporting).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(String(localized: "Cancel")) {
+                if placingWaypoint { placingWaypoint = false; presentation.sheet = .options }
+                else { session.cancelChoosingPoint() }
+            }.buttonStyle(OutboundButtonStyle(.secondary))
+                .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                .accessibilityIdentifier("loop.placement_cancel")
+        }
+        .padding(OutboundSpacing.compact).background(.regularMaterial)
+    }
     private func returnToNearby() {
         session.showNearby()
         if nearbySnapshotRevision == session.nearbyIntentRevision {
@@ -520,14 +546,14 @@ private struct LoopPlannerScreen: View {
         VStack(spacing: 0) {
             LoopPlannerControlsLayout(spacing: OutboundSpacing.compact, layoutDirection: layoutDirection, rowSpacing: session.mapFirstEnabled ? OutboundSpacing.compact : 0) {
                 startSearch
-                if session.mapFirstEnabled {
+                if session.mapFirstEnabled && !(selectionContext.sharedFinderModes && currentMode == .generate) {
                     Button { returnToNearby() } label: { Image(systemName: "map") }
                         .buttonStyle(OutboundIconButtonStyle(.primary))
                         .accessibilityLabel(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes"))
                         .accessibilityIdentifier("loop.nearby")
                     generateButton.fixedSize(horizontal: true, vertical: false)
                 }
-                else { distanceButton.fixedSize(horizontal: true, vertical: false); optionsButton }
+                else if !session.mapFirstEnabled { distanceButton.fixedSize(horizontal: true, vertical: false); optionsButton }
             }
             .disabled(startDragActive)
             if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -590,7 +616,9 @@ private struct LoopPlannerScreen: View {
             if !session.mapFirstEnabled && !choosingMapStart && !session.locating && !session.busy {
                 comparisonStatus
             }
-            if !choosingMapStart && (session.mapFirstEnabled || !session.candidates.isEmpty) {
+            if session.mapFirstEnabled && selectionContext.sharedFinderModes && session.candidates.isEmpty {
+                if !session.busy && !session.locating { comparisonStatus }
+            } else if !choosingMapStart && (session.mapFirstEnabled || !session.candidates.isEmpty) {
                 if session.mapFirstEnabled && session.candidates.isEmpty {
                     HStack { if !session.showingNearby && !(selectionContext.sharedFinderModes && session.showingSaved) { moreRoutesButton }; Spacer(minLength: 0); highlightedUseButton }
                         .frame(height: cardHeaderHeight)
@@ -624,6 +652,10 @@ private struct LoopPlannerScreen: View {
             Button(String(localized: "route.planner.include_place", defaultValue: "Add waypoint")) {
                 openWaypointEditor(); query = ""; session.clearSearch(); presentation.sheet = .via
             }.disabled(session.waypoints.count >= 5).accessibilityIdentifier("loop.add_waypoint")
+            Button { startSearchFocused = false; session.generate() } label: {
+                Text(String(localized: "route.mode.generate", defaultValue: "Generate")).fixedSize(horizontal: false, vertical: true).outboundTapTarget()
+            }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.canGenerate)
+                .accessibilityIdentifier("loop.generate")
         } else {
             Button(String(localized: "route.finder.manage", defaultValue: "Route library")) { presentation.openSavedRoutes() }
                 .accessibilityIdentifier("loop.library")
@@ -632,6 +664,7 @@ private struct LoopPlannerScreen: View {
                 Button(String(localized: "route.finder.customize", defaultValue: "Customize")) {
                     guard isSettledCard(candidate, index: selectedIndex, deck: cardDeckIdentity) else { return }
                     session.customize(candidate)
+                    needsInputFit = true; fitCandidates()
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_finder_customize"), .result: .string("started")])) }
                 }.disabled(!session.canUse(candidate)).accessibilityIdentifier("loop.customize")
             }
@@ -1218,7 +1251,9 @@ private struct LoopPlannerScreen: View {
         startSearchFocused = false; startQuery = ""; showingWaypointName = nil
         session.beginChoosingPoint(); presentation.sheet = nil
         centerOnStart()
-        session.showToast(String(localized: "route.planner.tap_start", defaultValue: "Tap the map to choose a start."))
+        if !selectionContext.sharedFinderModes {
+            session.showToast(String(localized: "route.planner.tap_start", defaultValue: "Tap the map to choose a start."))
+        }
         trackStartInteraction("map_opened")
     }
     private func cancelStartDrag() {
@@ -1244,6 +1279,10 @@ private struct LoopPlannerScreen: View {
         let context = isNearbyMap ? [] : [session.start].compactMap { $0 } + session.waypoints.map(\.coordinate)
         let points = (geometry + context).map { MKMapPoint($0.locationCoordinate) }
         guard let first = points.first else { return }
+        if selectionContext.sharedFinderModes, geometry.isEmpty, let start = session.start,
+           context.allSatisfy({ abs($0.latitude - start.latitude) < 0.00001 && abs($0.longitude - start.longitude) < 0.00001 }) {
+            centerOnStart(); return
+        }
         let rect = points.dropFirst().reduce(MKMapRect(origin: first, size: MKMapSize(width: 1, height: 1))) {
             $0.union(MKMapRect(origin: $1, size: MKMapSize(width: 1, height: 1)))
         }
