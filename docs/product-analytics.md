@@ -733,3 +733,8 @@ The Garmin shared finder additionally emits `activity_configuration_changed` wit
 - Backend lifecycle diagnostics emit `weekly_run_guest_rsvp` with only bounded `result`: `enabled`, `revoked`, `previewed`, `verification_sent`, `confirmed`, `withdrawn`. They contain no identity, event/Group IDs, URL, token, email, display name, meetup, coordinates or route.
 - Android link mutations emit `weekly_run_guest_link_changed` with `selection_type=enabled|revoked` and `result=success|failure`. iOS reuses `feature_exposed(feature=weekly_run_guest_link, result=enabled|revoked|failure)`.
 - Guest form contents, private email URL visits, and verified guest identities are never product analytics properties. Email provider failures log only operation and HTTP status; provider bodies are not logged.
+
+### Unified activity share scope
+
+- Android `social_activity_link_shared` uses only `selection_type=occurrence|series` and the shared mutation result; existing `weekly_run_guest_link_changed` retains enable/revoke diagnostics. iOS reuses `feature_exposed(feature=social_invitation_qr_scheduled_activity|social_invitation_qr_weekly_series, result=opened|shared|copied|failed)` from the common QR/share destination. No activity, Group, date, identity, email or link/token property is added.
+- Native weekly invitation Join keeps existing RSVP-result analytics and never implies map consent. Android occurrence invitations retain their explicit **Join and share live map** consent. Backend lifecycle events remain bounded as documented above.

@@ -11,6 +11,8 @@ import { requestCommunityMembership } from "../services/groupMembership.js";
 
 import { readGroupImage } from "../services/groupImageStorage.js";
 
+import { guestPublic } from "./weeklyRunGuests.js";
+
 const router = new Hono<AppEnv>();
 
 const APPLE_TEAM_ID = "WT54K7D7VH";
@@ -116,6 +118,7 @@ router.post("/invite/community/:token/join", async c => {
     return result.request ? c.json({ status: "pending" }) : c.json({ status: "joined", group: await groupPayload(result.groupId, user.id, true) });
   } catch (error) { return communityShareError(c, error); }
 });
+router.route("/invite/activity", guestPublic);
 router.get("/invite/*", inviteLanding);
 router.get("/connect/:token", inviteLanding);
 

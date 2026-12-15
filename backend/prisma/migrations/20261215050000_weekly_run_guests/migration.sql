@@ -1,14 +1,8 @@
 BEGIN;
 
--- CreateTable
-CREATE TABLE "WeeklyRunLink" (
-    "id" TEXT NOT NULL,
-    "familyId" TEXT NOT NULL,
-    "revokedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "WeeklyRunLink_pkey" PRIMARY KEY ("id")
-);
+-- Unapplied pilot: series scope belongs to the canonical Invitation.
+ALTER TABLE "Invitation" ADD COLUMN "seriesFamilyId" TEXT;
+CREATE INDEX "Invitation_seriesFamilyId_status_idx" ON "Invitation"("seriesFamilyId", "status");
 
 -- CreateTable
 CREATE TABLE "WeeklyRunGuest" (
@@ -38,9 +32,6 @@ CREATE TABLE "WeeklyRunGuestAttempt" (
 
     CONSTRAINT "WeeklyRunGuestAttempt_pkey" PRIMARY KEY ("id")
 );
-
--- CreateIndex
-CREATE UNIQUE INDEX "WeeklyRunLink_familyId_key" ON "WeeklyRunLink"("familyId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "WeeklyRunGuest_activityEventId_email_key" ON "WeeklyRunGuest"("activityEventId", "email");

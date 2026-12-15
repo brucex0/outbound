@@ -1022,10 +1022,24 @@ router.delete("/activity-events/:id/rsvp", async (c) => {
   return c.json({ ok: true });
 });
 
-router.post("/activity-events/:id/invitations", zValidator("json", z.object({ recipientUserId: z.string().optional() })), async (c) => {
+router.post("/activity-events/:id/invitations", zValidator("json", z.object({ recipientUserId: z.string().optional(), scope: z.enum(["occurrence", "series"]).optional() })), async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
   const recipientId = c.req.valid("json").recipientUserId;
+  if (c.req.valid("json").scope === "series") {
+    if (recipientId) return c.json({ error: "Series invitations cannot target a recipient." }, 422);
+    const { setGuestLink, seriesInvitation, GuestError } = await import("../services/weeklyRunGuests.js");
+    try {
+      const state = await setGuestLink(c.req.param("id"), user.id, true);
+      const token = state?.invitationURL?.split("/").at(-1);
+      const invitation = token ? await seriesInvitation(token) : null;
+      if (!invitation || !token) return c.json({ error: "Activity unavailable." }, 409);
+      return c.json({ id: invitation.id, token, url: state?.invitationURL, status: "pending" }, 201);
+    } catch (error) {
+      if (error instanceof GuestError) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+  }
   if (recipientId && !(await acceptedConnectionIDs(user.id)).includes(recipientId)) return c.json({ error: "Connect with this person before inviting them." }, 403);
   const activity = await getPrismaClient().activityEvent.findUnique({ where: { id: c.req.param("id") } });
   if (!activity) return c.json({ error: "Activity event not found." }, 404);
@@ -1136,7 +1150,8 @@ router.get("/invitations/token/:token", async (c) => {
 router.post("/invitations/token/:token/accept", async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
-  const invitation = await acceptEventInvitation(user.id, { token: c.req.param("token") });
+  const body = await c.req.json().catch(() => ({}));
+  const invitation = await acceptEventInvitation(user.id, { token: c.req.param("token") }, undefined, typeof body.eventId === "string" ? body.eventId : undefined, typeof body.startsAt === "string" ? body.startsAt : undefined);
   if (!invitation?.activityEvent) return c.json({ error: "Invitation not found." }, 404);
   const eventId = invitation.activityEvent.id;
   if (invitation.newlyJoined && invitation.senderId !== user.id) {

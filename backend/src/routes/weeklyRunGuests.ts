@@ -3,15 +3,18 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppEnv } from "../types/hono.js";
 import { getAuthenticatedAppUser } from "../services/currentUser.js";
+import { getPrismaClient } from "../services/prisma.js";
+import { activityEventInviteURL } from "../services/appInvitationLinks.js";
 import { rateLimit } from "../middleware/rateLimit.js";
-import { GuestError, publicWeeklyRun, requestGuestRSVP, guestAttempt, confirmGuest, withdrawGuest, setGuestLink, eligibleGuestEvent, guestAnalytics } from "../services/weeklyRunGuests.js";
+import { GuestError, publicWeeklyRun, seriesInvitation, guestTokenHash, requestGuestRSVP, guestAttempt, confirmGuest, withdrawGuest, setGuestLink, eligibleGuestEvent, guestAnalytics } from "../services/weeklyRunGuests.js";
 
 export const guestPublic = new Hono<AppEnv>();
 export const guestCaptain = new Hono<AppEnv>();
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-export function guestPage(title: string, content: string) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escape(title)} · Plainstride</title><style>body{font:1rem/1.55 system-ui;background:#f2f1ec;color:#171714;margin:0;padding:1rem}main{max-width:32rem;margin:2rem auto;padding:clamp(1rem,4vw,2rem);background:white;border-radius:1.5rem}h1{line-height:1.2;overflow-wrap:anywhere}label{display:block;margin-top:1rem;font-weight:600}input{box-sizing:border-box;width:100%;padding:.75rem;font:inherit;border:1px solid #777;border-radius:.5rem}button{font:inherit;font-weight:650;background:#e5bd49;color:#171714;border:0;padding:.85rem 1.2rem;border-radius:2rem;margin:1.4rem 0 .4rem;cursor:pointer;min-height:44px}a{color:#394800;display:inline-block;padding:.5rem 0;margin-right:1rem}small{display:block;color:#555}hr{border:0;border-top:1px solid #ddd;margin:1.5rem 0}</style></head><body><main><small>PLAINSTRIDE · RUN TOGETHER</small><h1>${escape(title)}</h1>${content}</main></body></html>`;
+export function guestPage(title: string, content: string, appURL?: string) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">${appURL ? `<meta name="apple-itunes-app" content="app-id=6800191455, app-argument=${escape(appURL)}">` : ""}<title>${escape(title)} · Plainstride</title><style>body{font:1rem/1.55 system-ui;background:#f2f1ec;color:#171714;margin:0;padding:1rem}main{max-width:32rem;margin:2rem auto;padding:clamp(1rem,4vw,2rem);background:white;border-radius:1.5rem}h1{line-height:1.2;overflow-wrap:anywhere}label{display:block;margin-top:1rem;font-weight:600}input{box-sizing:border-box;width:100%;padding:.75rem;font:inherit;border:1px solid #777;border-radius:.5rem}button{font:inherit;font-weight:650;background:#e5bd49;color:#171714;border:0;padding:.85rem 1.2rem;border-radius:2rem;margin:1.4rem 0 .4rem;cursor:pointer;min-height:44px}a{color:#394800;display:inline-block;padding:.5rem 0;margin-right:1rem}small{display:block;color:#555}hr{border:0;border-top:1px solid #ddd;margin:1.5rem 0}</style></head><body><main><small>PLAINSTRIDE · RUN TOGETHER</small><h1>${escape(title)}</h1>${content}</main></body></html>`;
 }
+const stores = `<hr><p>Optional: get Plainstride for future runs.</p><a rel="noreferrer" href="https://apps.apple.com/app/id6800191455">App Store</a><a rel="noreferrer" href="https://play.google.com/store/apps/details?id=com.plainstride.outbound">Google Play</a>`;
 const date = (value: Date, zone?: string) => escape(new Intl.DateTimeFormat("en", { timeZone: zone || "UTC", dateStyle: "full", timeStyle: "short" }).format(value)) + ` (${escape(zone || "UTC")})`;
 const buttonForm = (action: string, label: string) => `<form method="post" action="${escape(action)}"><button type="submit">${escape(label)}</button></form>`;
 for (const router of [guestPublic, guestCaptain]) {
@@ -26,20 +29,30 @@ for (const router of [guestPublic, guestCaptain]) {
       if (error.status >= 500) console.error("[weeklyRunGuests] request failed", { status: error.status });
       return c.html(guestPage("RSVP unavailable", `<p role="alert">${escape(error.message)}</p>`), error.status);
     }
-    console.error("[weeklyRunGuests] unexpected request failure", { operation: c.req.method, errorClass: error.name, ...(typeof (error as { code?: unknown }).code === "string" && /^P\d{4}$/.test((error as { code: string }).code) ? { databaseCode: (error as { code: string }).code } : {}) });
+    console.error("[weeklyRunGuests] unexpected request failure", { operation: c.req.method, errorClass: error.name, ...(typeof (error as { code?: unknown }).code === "string" && /^P\d{4}$/.test((error as unknown as { code: string }).code) ? { databaseCode: (error as unknown as { code: string }).code } : {}) });
     return c.html(guestPage("Please try again", "<p>We could not complete this request. Please try again shortly.</p>"), 503);
   });
 }
 guestPublic.use("*", bodyLimit({ maxSize: 4096 }));
 guestPublic.use("*", rateLimit({ name: "weekly-run-public", limit: 60, windowMs: 60_000, key: "ip" }));
 guestPublic.post("/:linkId/rsvp", rateLimit({ name: "weekly-run-email", limit: 5, windowMs: 3_600_000, key: "ip" }));
-guestPublic.get("/:linkId", async c => {
-  const { event, next, timeZone } = await publicWeeklyRun(c.req.param("linkId"));
+for (const path of ["/:linkId", "/:linkId/review"]) guestPublic.get(path, async c => {
+  const token = c.req.param("linkId")!, canonical = activityEventInviteURL(token) + (c.req.path.endsWith("/review") ? "/review" : "");
+  if (!await seriesInvitation(token)) {
+    const invite = await getPrismaClient().invitation.findFirst({ where: { tokenHash: guestTokenHash(token), kind: "activityEvent", status: { in: ["pending", "accepted"] }, expiresAt: { gt: new Date() } }, include: { activityEvent: { include: { group: true } } } });
+    const event = invite?.activityEvent;
+    if (!event || event.closedAt || event.status === "cancelled" || event.endsAt <= new Date()) throw new GuestError(404, "This activity invitation is unavailable.");
+    // Protected/targeted links reveal no event, Group, meetup, participant or sender details.
+    const safe = !invite.recipientId && (!event.groupId && event.visibility === "public");
+    return c.html(guestPage(safe ? event.title : "Activity invitation", `${safe ? `<p>${date(event.startsAt)}</p><p>${escape(event.activityType || "Activity")}</p>` : "<p>You have been invited to an activity. Open Plainstride to review the invitation securely.</p>"}<p>Opening this invitation does not RSVP or share your location.</p><a href="${escape(canonical)}">Open in Plainstride</a><p>Use OPEN in the app banner, or return to the original message after installing.</p>${stores}`, canonical));
+  }
+  const { event, next, timeZone } = await publicWeeklyRun(token);
   guestAnalytics("previewed");
+  const openApp = `<a href="${escape(canonical)}">Open in Plainstride</a><p>Prefer the browser? RSVP below without installing or joining the Group.</p>`;
   const when = `<p>${escape(event.group.name)}${event.group.city ? ` · ${escape(event.group.city)}` : ""}</p><p><strong>${date(event.startsAt, timeZone)}</strong></p><p>${Math.round((event.endsAt.getTime() - event.startsAt.getTime()) / 60_000)} minutes · Running</p>`;
-  if (event.status === "cancelled" || event.closedAt) return c.html(guestPage(event.title, `${when}<h2>This run is cancelled</h2><p>No RSVPs are being accepted for this date.</p>${next ? `<p>Following run: ${date(next.startsAt, timeZone)}. Return to this weekly link after this date for its RSVP form.</p>` : ""}`));
+  if (event.status === "cancelled" || event.closedAt) return c.html(guestPage(event.title, `${when}${openApp}<h2>This run is cancelled</h2><p>No RSVPs are being accepted for this date.</p>${next ? `<p>Following run: ${date(next.startsAt, timeZone)}. Return to this weekly link after this date for its RSVP form.</p>` : ""}${stores}`, canonical));
   if (!["scheduled", "active"].includes(event.status)) throw new GuestError(409, "This run is unavailable.");
-  return c.html(guestPage(event.title, `${when}<p>Join this date as a guest. No app or Group membership required.</p><form method="post" action="${escape(c.req.path)}/rsvp"><input type="hidden" name="eventId" value="${escape(event.id)}"><input type="hidden" name="startsAt" value="${event.startsAt.toISOString()}"><label for="name">Your name</label><input id="name" name="name" autocomplete="name" maxlength="60" required><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required><small>We will email a private confirmation link. Your name appears only on the captain’s roster. Your email is used to verify and manage this RSVP.</small><button type="submit">Email my confirmation</button></form><p>Meetup details are available after you confirm.</p>`));
+  return c.html(guestPage(event.title, `${when}${openApp}<p>Join this date as a guest. No app or Group membership required.</p><form method="post" action="/runs/${escape(token)}/rsvp"><input type="hidden" name="eventId" value="${escape(event.id)}"><input type="hidden" name="startsAt" value="${event.startsAt.toISOString()}"><label for="name">Your name</label><input id="name" name="name" autocomplete="name" maxlength="60" required><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="254" required><small>We will email a private confirmation link. Your name appears only on the captain’s roster. Your email is used to verify and manage this RSVP.</small><button type="submit">Email my confirmation</button></form><p>Meetup details are available after you confirm.</p>${stores}`, canonical));
 });
 const formSchema = z.object({ eventId: z.string().min(1).max(100), startsAt: z.string().datetime(), name: z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]*$/u), email: z.string().trim().toLowerCase().email().max(254) });
 guestPublic.post("/:linkId/rsvp", async c => {

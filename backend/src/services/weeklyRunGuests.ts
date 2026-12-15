@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Prisma, type ActivityEvent, type SocialGroup } from "@prisma/client";
 import { getPrismaClient } from "./prisma.js";
 import { ensureGroupActivityOccurrences } from "./groupActivitySeries.js";
+import { activityEventInviteURL } from "./appInvitationLinks.js";
 import { lockedGroup } from "./groupLock.js";
 
 type DB = Prisma.TransactionClient;
@@ -10,9 +11,10 @@ export class GuestError extends Error {
   constructor(public status: 404 | 409 | 422 | 429 | 503, message: string) { super(message); }
 }
 export const guestTokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
-export function weeklyRunURL(id: string) {
-  const base = process.env.PUBLIC_WEB_BASE_URL?.trim() || "https://plainstride.ai";
-  return `${base.replace(/\/$/, "")}/runs/${encodeURIComponent(id)}`;
+export const weeklyRunURL = activityEventInviteURL;
+export const seriesInvitationWhere = (token: string): Prisma.InvitationWhereInput => ({ kind: "activityEvent", recipientId: null, seriesFamilyId: { not: null }, tokenHash: guestTokenHash(token), status: "pending" });
+export async function seriesInvitation(token: string, db: DB = getPrismaClient()) {
+  return db.invitation.findFirst({ where: seriesInvitationWhere(token) });
 }
 export function eligibleGuestEvent(event: Event | null): event is Event & { group: SocialGroup; groupId: string; seriesFamilyId: string } {
   return Boolean(event && event.kind === "scheduled" && event.activityType === "running" && event.seriesFamilyId && event.groupId
@@ -37,10 +39,10 @@ export async function guestCaptainState(eventId: string, userId: string, db: DB 
   try { event = await managerEvent(db, eventId, userId); }
   catch (error) { if (error instanceof GuestError && error.status === 404) return null; throw error; }
   const [link, guests] = await Promise.all([
-    db.weeklyRunLink.findUnique({ where: { familyId: event.seriesFamilyId } }),
+    db.invitation.findFirst({ where: { seriesFamilyId: event.seriesFamilyId, kind: "activityEvent", recipientId: null, status: "pending", shareToken: { not: null } }, orderBy: { createdAt: "desc" } }),
     db.weeklyRunGuest.findMany({ where: { activityEventId: event.id, withdrawnAt: null }, orderBy: { confirmedAt: "asc" }, select: { id: true, name: true } }),
   ]);
-  return { invitationURL: link && !link.revokedAt ? weeklyRunURL(link.id) : null, guests, guestCount: guests.length };
+  return { invitationURL: link?.shareToken ? weeklyRunURL(link.shareToken) : null, guests, guestCount: guests.length };
 }
 export async function setGuestLink(eventId: string, userId: string, enabled: boolean) {
   const db = getPrismaClient();
@@ -49,23 +51,25 @@ export async function setGuestLink(eventId: string, userId: string, enabled: boo
     await lockedGroup(tx, initial.groupId);
     const event = await managerEvent(tx, eventId, userId);
     if (enabled) {
-      const existing = await tx.weeklyRunLink.findUnique({ where: { familyId: event.seriesFamilyId } });
-      // New random capability on re-enable; previously shared URLs stay revoked.
-      if (!existing || existing.revokedAt) await tx.weeklyRunLink.upsert({ where: { familyId: event.seriesFamilyId }, create: { familyId: event.seriesFamilyId, id: randomBytes(24).toString("hex") }, update: { id: randomBytes(24).toString("hex"), revokedAt: null } });
-    } else await tx.weeklyRunLink.updateMany({ where: { familyId: event.seriesFamilyId, revokedAt: null }, data: { revokedAt: new Date() } });
+      const existing = await tx.invitation.findFirst({ where: { seriesFamilyId: event.seriesFamilyId, kind: "activityEvent", recipientId: null, status: "pending" } });
+      if (!existing) {
+        const token = randomBytes(24).toString("base64url");
+        await tx.invitation.create({ data: { senderId: userId, kind: "activityEvent", seriesFamilyId: event.seriesFamilyId, tokenHash: guestTokenHash(token), shareToken: token } });
+      }
+    } else await tx.invitation.updateMany({ where: { seriesFamilyId: event.seriesFamilyId, recipientId: null, status: "pending" }, data: { status: "cancelled" } });
     guestAnalytics(enabled ? "enabled" : "revoked");
     return guestCaptainState(eventId, userId, tx);
   });
 }
 export async function publicWeeklyRun(linkId: string, now = new Date()) {
   const db = getPrismaClient();
-  const link = await db.weeklyRunLink.findUnique({ where: { id: linkId } });
-  if (!link || link.revokedAt) throw new GuestError(404, "This guest RSVP link is unavailable.");
-  const series = await db.groupActivitySeries.findFirst({ where: { familyId: link.familyId }, orderBy: { createdAt: "desc" } });
+  const link = await seriesInvitation(linkId, db);
+  if (!link) throw new GuestError(404, "This guest RSVP link is unavailable.");
+  const series = await db.groupActivitySeries.findFirst({ where: { familyId: link.seriesFamilyId! }, orderBy: { createdAt: "desc" } });
   if (!series) throw new GuestError(404, "This run is unavailable.");
   // Reuse canonical zone/DST/exception-aware materialization rather than inventing dates.
-  await ensureGroupActivityOccurrences(series.creatorId, series.groupId, link.familyId);
-  const events = await db.activityEvent.findMany({ where: { seriesFamilyId: link.familyId, endsAt: { gt: now } }, orderBy: { startsAt: "asc" }, take: 2, include: { group: true } });
+  await ensureGroupActivityOccurrences(series.creatorId, series.groupId, link.seriesFamilyId!);
+  const events = await db.activityEvent.findMany({ where: { seriesFamilyId: link.seriesFamilyId!, endsAt: { gt: now } }, orderBy: { startsAt: "asc" }, take: 2, include: { group: true } });
   if (!events[0]) throw new GuestError(404, "There are no upcoming runs on this link.");
   const event = await eligibleEvent(db, events[0].id);
   return { event, next: events[1] ?? null, timeZone: event.series?.timeZone || event.group.timeZone };
@@ -84,8 +88,8 @@ export async function requestGuestRSVP(linkId: string, eventId: string, startsAt
     const initial = await eligibleEvent(tx, eventId);
     await lockedGroup(tx, initial.groupId);
     const event = await eligibleEvent(tx, eventId);
-    const link = await tx.weeklyRunLink.findUnique({ where: { id: linkId } });
-    if (!link || link.revokedAt || event.seriesFamilyId !== link.familyId) throw new GuestError(404, "This guest RSVP link is unavailable.");
+    const link = await seriesInvitation(linkId, tx);
+    if (!link || event.seriesFamilyId !== link.seriesFamilyId!) throw new GuestError(404, "This guest RSVP link is unavailable.");
     assertSignup(event, startsAt);
     // Persisted, global destination cooldown survives process restarts and replicas.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`guest-email:${email}`}))`;
@@ -96,7 +100,7 @@ export async function requestGuestRSVP(linkId: string, eventId: string, startsAt
     return tx.weeklyRunGuestAttempt.create({ data: { linkId, activityEventId: eventId, startsAt: event.startsAt, name, email, tokenHash: guestTokenHash(token), expiresAt: new Date(Date.now() + 86_400_000) } });
   });
   // Keep the throttle row even on ambiguous provider failures; a delivered email may still arrive.
-  await sendGuestVerification(email, `${weeklyRunURL(linkId)}/verify/${token}`);
+  await sendGuestVerification(email, `${(process.env.PUBLIC_WEB_BASE_URL?.trim() || "https://plainstride.ai").replace(/\/$/, "")}/runs/${encodeURIComponent(linkId)}/verify/${token}`);
   guestAnalytics("verification_sent");
 }
 async function sendGuestVerification(email: string, url: string) {
@@ -112,8 +116,8 @@ export async function guestAttempt(token: string, db: DB = getPrismaClient()) {
   const attempt = await db.weeklyRunGuestAttempt.findUnique({ where: { tokenHash: guestTokenHash(token) }, include: { activityEvent: { include: { group: true, series: { select: { timeZone: true } } } }, guest: true } });
   if (!attempt || (!attempt.consumedAt && attempt.expiresAt <= new Date()) || (attempt.consumedAt && attempt.activityEvent.endsAt.getTime() + 7 * 86_400_000 <= Date.now())) throw new GuestError(404, "This private link has expired. Request another RSVP from the weekly link.");
   const creator = attempt.activityEvent.groupId ? await db.groupMember.findUnique({ where: { groupId_userId: { groupId: attempt.activityEvent.groupId, userId: attempt.activityEvent.creatorId } }, select: { status: true } }) : null;
-  const link = !attempt.consumedAt ? await db.weeklyRunLink.findUnique({ where: { id: attempt.linkId } }) : null;
-  return { ...attempt, disclosureAllowed: eligibleGuestEvent(attempt.activityEvent) && creator?.status === "active", confirmationAllowed: Boolean(link && !link.revokedAt && link.familyId === attempt.activityEvent.seriesFamilyId) };
+  const link = !attempt.consumedAt ? await seriesInvitation(attempt.linkId, db) : null;
+  return { ...attempt, disclosureAllowed: eligibleGuestEvent(attempt.activityEvent) && creator?.status === "active", confirmationAllowed: Boolean(link && link.seriesFamilyId! === attempt.activityEvent.seriesFamilyId) };
 }
 export async function confirmGuest(token: string) {
   return getPrismaClient().$transaction(async tx => {
@@ -123,8 +127,8 @@ export async function confirmGuest(token: string) {
     const attempt = await guestAttempt(token, tx);
     if (attempt.consumedAt) return; // Retries never resurrect a withdrawn RSVP.
     const event = await eligibleEvent(tx, attempt.activityEventId);
-    const link = await tx.weeklyRunLink.findUnique({ where: { id: attempt.linkId } });
-    if (!link || link.revokedAt || link.familyId !== event.seriesFamilyId) throw new GuestError(409, "New guest RSVPs have stopped. This request was not confirmed.");
+    const link = await seriesInvitation(attempt.linkId, tx);
+    if (!link || link.seriesFamilyId! !== event.seriesFamilyId) throw new GuestError(409, "New guest RSVPs have stopped. This request was not confirmed.");
     assertSignup(event, attempt.startsAt.toISOString());
     const existing = await tx.weeklyRunGuest.findUnique({ where: { activityEventId_email: { activityEventId: event.id, email: attempt.email } } });
     if ((!existing || existing.withdrawnAt) && await tx.weeklyRunGuest.count({ where: { activityEventId: event.id, withdrawnAt: null } }) >= 500) throw new GuestError(429, "This run is no longer accepting guest RSVPs.");

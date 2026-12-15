@@ -1837,6 +1837,7 @@ model Invitation {
   recipient       User?          @relation("InvitationRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
   activityEventId String?
   activityEvent   ActivityEvent? @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
+  seriesFamilyId  String?
   kind            String
   tokenHash       String?        @unique
   shareToken      String?        @unique
@@ -1846,6 +1847,7 @@ model Invitation {
 
   @@index([recipientId, status])
   @@index([senderId, status])
+  @@index([seriesFamilyId, status])
 }
 
 model ReferralLink {
@@ -2123,14 +2125,6 @@ model GarminExport {
   updatedAt DateTime @updatedAt
 
   @@unique([userId, sourceKey, providerHash])
-}
-
-// Public guest access belongs to the recurrence family, never to Group membership.
-model WeeklyRunLink {
-  id          String @id
-  familyId    String @unique
-  revokedAt   DateTime?
-  createdAt   DateTime @default(now())
 }
 
 model WeeklyRunGuest {

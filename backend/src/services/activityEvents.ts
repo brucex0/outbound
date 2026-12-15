@@ -3,6 +3,8 @@ import { Prisma, type ActivityEvent, type ActivityEventParticipant } from "@pris
 import { getPrismaClient } from "./prisma.js";
 import { assertNoBlockedGroupMember, blockedPairWhere, GroupDomainError } from "./groups.js";
 import { activityEventInviteURL } from "./appInvitationLinks.js";
+import { publicWeeklyRun, GuestError } from "./weeklyRunGuests.js";
+import { lockedGroup } from "./groupLock.js";
 import { compactPerson } from "./apiAssetURLs.js";
 
 // Event policy is shared by transport and Social adapters. Timing-completed scheduled
@@ -53,7 +55,7 @@ export async function ensureAdhocActivityEvent(creatorId: string, _requestedTitl
 
 // One canonical filter serves explicit creation reuse and read-only redisplay.
 export function reusableEventInvitationWhere(eventId: string, senderId: string): Prisma.InvitationWhereInput {
-  return { activityEventId: eventId, senderId, kind: "activityEvent", recipientId: null,
+  return { activityEventId: eventId, seriesFamilyId: null, senderId, kind: "activityEvent", recipientId: null,
     shareToken: { not: null }, status: "pending", expiresAt: { gt: new Date() } };
 }
 
@@ -109,8 +111,12 @@ export async function createEventInvitation(eventId: string, senderId: string, r
 export async function eligibleEventInvitation(userId: string, lookup: { id: string } | { token: string }, attendanceMode?: string, prisma: Prisma.TransactionClient = getPrismaClient()) {
   const invitation = await prisma.invitation.findFirst({ where: {
     ...("token" in lookup ? { tokenHash: createHash("sha256").update(lookup.token).digest("hex") } : { id: lookup.id, recipientId: userId }),
-    kind: "activityEvent", status: { in: ["pending", "accepted"] }, expiresAt: { gt: new Date() },
+    kind: "activityEvent", status: { in: ["pending", "accepted"] }, OR: [{ expiresAt: { gt: new Date() } }, { seriesFamilyId: { not: null }, expiresAt: null }],
   }, include: { activityEvent: true } });
+  if (invitation?.seriesFamilyId && "token" in lookup) {
+    try { invitation.activityEvent = (await publicWeeklyRun(lookup.token)).event; }
+    catch (error) { if (error instanceof GuestError) return null; throw error; }
+  }
   const event = invitation?.activityEvent;
   if (!invitation || !event || event.closedAt || event.status === "cancelled" || (event.kind === "adhoc" && event.endsAt <= new Date()) || (invitation.recipientId && invitation.recipientId !== userId)) return null;
   if (attendanceMode === "virtual" && event.participationMode !== "hybrid") return null;
@@ -131,7 +137,7 @@ export function activityEventInvitationReview(userId: string, token: string) {
   return getPrismaClient().$transaction(async (db) => {
     const invitation = await eligibleEventInvitation(userId, { token }, undefined, db);
     const authorized = invitation?.activityEvent;
-    if (!invitation || !authorized || !invitation.expiresAt) return null;
+    if (!invitation || !authorized) return null;
     const targeted = invitation.recipientId === userId;
     const eventEnded = authorized.endsAt <= new Date();
     const participant = targeted || eventEnded ? await db.activityEventParticipant.findUnique({
@@ -174,13 +180,13 @@ export function activityEventInvitationReview(userId: string, token: string) {
       }) : [],
     ]);
     if (event.group?.lifecycle === "archived") return null;
-    return { kind: event.kind, review: {
+    return { kind: event.kind, scope: invitation.seriesFamilyId ? "series" : "occurrence", review: {
       eventId: event.id,
       title: event.title,
       activityType: event.activityType,
       startsAt: event.startsAt,
       endsAt: event.endsAt,
-      expiresAt: new Date(Math.min(invitation.expiresAt.getTime(), event.endsAt.getTime())),
+      expiresAt: new Date(Math.min((invitation.expiresAt ?? event.endsAt).getTime(), event.endsAt.getTime())),
       groupName: event.group?.name ?? null,
       inviter: compactPerson(inviter),
       organizer: event.creator.id === inviter.id ? null : compactPerson(event.creator),
@@ -194,13 +200,24 @@ export function activityEventInvitationReview(userId: string, token: string) {
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-export async function acceptEventInvitation(userId: string, lookup: { id: string } | { token: string }, attendanceMode?: string) {
+export async function acceptEventInvitation(userId: string, lookup: { id: string } | { token: string }, attendanceMode?: string, expectedEventId?: string, expectedStartsAt?: string) {
   const prisma = getPrismaClient();
   const invitation = await eligibleEventInvitation(userId, lookup, attendanceMode);
   const event = invitation?.activityEvent;
-  if (!invitation || !event) return null;
+  if (!invitation || !event || (invitation.seriesFamilyId && (event.id !== expectedEventId || event.startsAt.getTime() !== new Date(expectedStartsAt ?? "").getTime()))) return null;
   return prisma.$transaction(async (tx) => {
-    const gate = await tx.activityEvent.updateMany({ where: { id: event.id, closedAt: null, status: { not: "cancelled" }, ...(event.kind === "adhoc" ? { endsAt: { gt: new Date() } } : {}) }, data: { updatedAt: new Date() } });
+    if (invitation.seriesFamilyId) {
+      if (!event.groupId) return null;
+      await lockedGroup(tx, event.groupId);
+      const current = await tx.invitation.findUnique({ where: { id: invitation.id } });
+      const member = await tx.groupMember.findUnique({ where: { groupId_userId: { groupId: event.groupId, userId } } });
+      const group = await tx.socialGroup.findUnique({ where: { id: event.groupId } });
+      const creator = await tx.groupMember.findUnique({ where: { groupId_userId: { groupId: event.groupId, userId: event.creatorId } } });
+      if (current?.status !== "pending" || member?.status !== "active" || creator?.status !== "active" || group?.lifecycle !== "active" || group.trustPolicy !== "community" || !["public", "unlisted"].includes(group.visibility) || group.joinPolicy !== "open" || !group.scheduledActivitiesEnabled) return null;
+      try { await assertNoBlockedGroupMember(event.groupId, userId, tx); }
+      catch (error) { if (error instanceof GroupDomainError) return null; throw error; }
+    }
+    const gate = await tx.activityEvent.updateMany({ where: { id: event.id, closedAt: null, status: { not: "cancelled" }, ...(invitation.seriesFamilyId ? { startsAt: event.startsAt } : {}), ...(event.kind === "adhoc" ? { endsAt: { gt: new Date() } } : {}) }, data: { updatedAt: new Date() } });
     if (!gate.count) return null;
     const existing = await tx.activityEventParticipant.findUnique({ where: { activityEventId_userId: { activityEventId: event.id, userId } } });
     if (!existing && event.endsAt <= new Date()) return null;
@@ -223,7 +240,7 @@ export async function closeActivityEvent(eventId: string, userId: string) {
     if (!event || event.creatorId !== userId) return false;
     const now = event.closedAt ?? new Date();
     await tx.activityEvent.update({ where: { id: eventId }, data: { closedAt: now, activeAdhocCreatorId: null, status: event.status === "cancelled" ? "cancelled" : "reconciling" } });
-    await tx.invitation.updateMany({ where: { activityEventId: eventId, status: "pending" }, data: { status: "cancelled", expiresAt: now } });
+    await tx.invitation.updateMany({ where: { activityEventId: eventId, seriesFamilyId: null, status: "pending" }, data: { status: "cancelled", expiresAt: now } });
     await tx.liveGroupSession.updateMany({ where: { activityEventId: eventId }, data: { status: "ended", endedAt: now } });
     await tx.liveGroupParticipant.updateMany({ where: { session: { activityEventId: eventId } }, data: {
       status: "left", locationConsentConfirmed: false, leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,

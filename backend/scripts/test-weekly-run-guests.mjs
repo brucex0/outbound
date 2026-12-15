@@ -29,7 +29,7 @@ try {
   const { localParts } = await import('../dist/services/groupActivitySeries.js');
   const app = new Hono();
   app.use('*', async (c, next) => { const id = c.req.header('x-fixture-user'); c.set('auth', id ? { internalUserId: id } : null); await next(); });
-  app.route('/runs', guestPublic); app.route('/v1/social/activity-events', guestCaptain);
+  app.route('/invite/activity', guestPublic); app.route('/runs', guestPublic); app.route('/v1/social/activity-events', guestCaptain);
   let ip = 1;
   const request = (path, method = 'GET', body, user) => app.request(path, { method, headers: { 'x-forwarded-for': `fixture-${ip++}`, ...(user ? { 'x-fixture-user': user } : {}), ...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, ...(body ? { body: new URLSearchParams(body) } : {}) });
   for (const id of ['owner', 'admin', 'member', 'outsider']) await db.user.create({ data: { id, username: id, displayName: id, calendarTimeZone: 'UTC' } });
@@ -44,6 +44,15 @@ try {
   const state = await (await request('/v1/social/activity-events/first/guest-link', 'POST', null, 'owner')).json();
   assert.deepEqual(state.guests, []); const path = new URL(state.invitationURL).pathname;
   assert.equal((await service.setGuestLink('first', 'admin', true)).invitationURL, state.invitationURL, 'durable URL reused');
+  assert.match(path, /^\/invite\/activity\//);
+  const invitationService = await import('../dist/services/activityEvents.js');
+  const shareToken = path.split('/').at(-1);
+  const review = await invitationService.activityEventInvitationReview('member', shareToken);
+  assert.equal(review.review.eventId, 'first');
+  assert.equal(await invitationService.activityEventInvitationReview('outsider', shareToken), null, 'series native review preserves Group admission');
+  assert.equal(await invitationService.acceptEventInvitation('member', { token: shareToken }), null, 'series acceptance must bind reviewed date');
+  assert.equal(await invitationService.acceptEventInvitation('member', { token: shareToken }, undefined, 'wrong', startsAt.toISOString()), null);
+  assert.equal((await invitationService.acceptEventInvitation('member', { token: shareToken }, undefined, 'first', startsAt.toISOString())).activityEvent.id, 'first');
   const page = await request(path); const html = await page.text();
   assert.equal(page.status, 200); assert.equal(page.headers.get('referrer-policy'), 'no-referrer'); assert.equal(page.headers.get('cache-control'), 'no-store');
   assert.match(html, /Seattle/); assert.match(html, /60 minutes/); assert.match(html, /America\/Los_Angeles/);
