@@ -394,6 +394,9 @@ struct GroupCreateView: View {
     @State private var isSubmitting = false
     @State private var createIdempotencyKey = UUID().uuidString
 
+    // Keep setup guidance readable on opaque neutral cards in both appearances.
+    private var supportingInk: Color { OutboundPalette.primaryText.opacity(0.80) }
+
     private var connections: [SocialConnectionDTO] { socialStore.connections.filter { $0.status == "accepted" } }
     private var inviteLimit: Int { selectedTemplate == "activities" ? 99 : max(1, groupStore.memberLimit - 1) }
 
@@ -424,7 +427,7 @@ struct GroupCreateView: View {
                             }
                             Text(String(localized: "group.create.people_help", defaultValue: "Choose at least one friend or family member. You can invite more later."))
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(supportingInk)
                         }
 
                         OutboundCard {
@@ -456,7 +459,7 @@ struct GroupCreateView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(String(localized: "group.create.name", defaultValue: "Name your Group · Optional"))
                                 .font(.headline)
-                            TextField(text: $name, prompt: Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…")).foregroundStyle(Color.secondary)) {
+                            TextField(text: $name, prompt: Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…")).foregroundStyle(supportingInk)) {
                                 Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…"))
                             }
                                 .outboundInputFocus($focusedInput, equals: "name")
@@ -468,7 +471,7 @@ struct GroupCreateView: View {
                                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             Text(String(localized: "group.create.name_help", defaultValue: "Leave it blank and Plainstride will suggest a name."))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(supportingInk)
                         }
 
                         Label(
@@ -476,7 +479,7 @@ struct GroupCreateView: View {
                             systemImage: "heart.fill"
                         )
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(supportingInk)
                         }
                     }
                     .padding(OutboundSpacing.screen)
@@ -535,7 +538,7 @@ struct GroupCreateView: View {
                     .font(.largeTitle.bold())
                 Text(String(localized: "social.groups.create.choose_detail", defaultValue: "Choose who can join. You can adjust other settings later."))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(supportingInk)
                 templateCard(
                     title: String(localized: "Create a run club", table: "GroupSetup"),
                     detail: String(localized: "Bring runners together and plan your first run.", table: "GroupSetup"),
@@ -566,10 +569,10 @@ struct GroupCreateView: View {
                     groupTypeMark(template: template).foregroundStyle(Color.primary).frame(width: 24, height: 24).frame(width: 44, height: 44).background(OutboundPalette.avatarSurface, in: Circle())
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).font(.headline).foregroundStyle(.primary)
-                        Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        Text(detail).font(.subheadline).foregroundStyle(supportingInk).multilineTextAlignment(.leading)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").foregroundStyle(supportingInk)
                 }
             }
         }
@@ -580,7 +583,7 @@ struct GroupCreateView: View {
     private var communityFields: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(String(localized: "group.create.community.required", defaultValue: "Name your community" )).font(.headline)
-            TextField(text: limited($name, to: 80), prompt: Text(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers")).foregroundStyle(Color.secondary)) {
+            TextField(text: limited($name, to: 80), prompt: Text(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers")).foregroundStyle(supportingInk)) {
                 Text(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers"))
             }
                 .accessibilityIdentifier("group.setup.name")
@@ -591,14 +594,14 @@ struct GroupCreateView: View {
                 .textInputAutocapitalization(.words)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            TextField(text: limited($description, to: 500), prompt: Text(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?")).foregroundStyle(Color.secondary), axis: .vertical) {
+            TextField(text: limited($description, to: 500), prompt: Text(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?")).foregroundStyle(supportingInk), axis: .vertical) {
                 Text(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?"))
             }
                 .outboundInputFocus($focusedInput, equals: "description")
                 .lineLimit(3...6)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            TextField(text: limited($city, to: 120), prompt: Text(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)")).foregroundStyle(Color.secondary)) {
+            TextField(text: limited($city, to: 120), prompt: Text(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)")).foregroundStyle(supportingInk)) {
                 Text(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)"))
             }
                 .outboundInputFocus($focusedInput, equals: "city")
@@ -663,7 +666,7 @@ struct GroupCreateView: View {
                     ? String(localized: "social.groups.create.community.hero_detail", defaultValue: "Create a welcoming place to share updates and plan activities.")
                     : String(localized: "social.groups.create.private.hero_detail", defaultValue: "Share goals and progress with the people closest to you—and cheer each other on."))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(supportingInk)
             }
         }
     }
