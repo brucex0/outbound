@@ -26,6 +26,7 @@ import { decodeStoredActivityRoute, encodeActivityRoute, legacyGeoJSONToRoute } 
 
 import { activityFact, identityColumns } from "../services/statistics/facts.js";
 import { aiEligibleActivityWhere, isDirectGarminActivity } from "../services/aiActivityPrivacy.js";
+import { ActivityDogOwnershipError, activityDogs, activityDogSelect, activityDogSnapshots, saveActivityDogs } from "../services/activityDogs.js";
 
 // Filter in SQL before pagination, including ID hydration and changed tombstones.
 // The shared predicate recognizes both canonical import keys and JSON provenance.
@@ -84,7 +85,7 @@ router.get("/", async (c) => {
         { startedAt: boundary.startedAt, id: { lt: boundary.id } },
       ] } : {}),
     },
-    include: { photos: { orderBy: { takenAt: "asc" } }, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } },
+    include: { photos: { orderBy: { takenAt: "asc" } }, dogLinks: activityDogSelect, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } },
     orderBy: [{ startedAt: "desc" }, { id: "desc" }],
     take: limit + 1,
     skip: boundary ? 0 : offset,
@@ -100,7 +101,7 @@ router.get("/", async (c) => {
   });
 });
 
-function serializeActivity(activity: Prisma.ActivityGetPayload<{ include: { photos: true } }> & {
+function serializeActivity(activity: Prisma.ActivityGetPayload<{ include: { photos: true; dogLinks: typeof activityDogSelect } }> & {
   workoutCompletions?: { prescriptionRevision?: { snapshot: Prisma.JsonValue } | null; plannedWorkoutId: string; plannedWorkout: { planVersionId: string; status: string; durationSeconds: number } }[]
 }, metadataOnly = false) {
   const completion = activity.workoutCompletions?.[0];
@@ -120,6 +121,7 @@ function serializeActivity(activity: Prisma.ActivityGetPayload<{ include: { phot
       title: activity.title ?? "Restored Run",
       reflection: activity.reflection,
       companionType: activity.companionType,
+      dogs: activityDogSnapshots(activity.companionType, activity.dogLinks),
       startedAt: activity.startedAt,
       endedAt: activity.endedAt ?? new Date(activity.startedAt.getTime() + (activity.durationSecs ?? 1) * 1000),
       durationSecs: activity.durationSecs ?? 0,
@@ -156,7 +158,7 @@ router.post("/cached-changes", zValidator("json", z.object({ records: z.array(z.
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const records = c.req.valid("json").records;
   if (!records.length) return c.json({ activities: [], hasMore: false, nextCursor: null });
-  const activities = await getPrismaClient().activity.findMany({ where: { userId: user.id, ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")), OR: records.map(record => ({ id: record.id, ...(record.updatedAt ? { updatedAt: { gt: new Date(record.updatedAt) } } : {}) })) }, include: { photos: true, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } }, take: 200 });
+  const activities = await getPrismaClient().activity.findMany({ where: { userId: user.id, ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")), OR: records.map(record => ({ id: record.id, ...(record.updatedAt ? { updatedAt: { gt: new Date(record.updatedAt) } } : {}) })) }, include: { photos: true, dogLinks: activityDogSelect, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } }, take: 200 });
   return c.json({ activities: activities.map(activity => serializeActivity(activity, true)), hasMore: false, nextCursor: null });
 });
 
@@ -169,12 +171,13 @@ router.get("/:id", async (c) => {
   if (!user) return c.json({ error: "Authentication is required." }, 401);
   const activity = await prisma.activity.findFirst({
     where: { id: c.req.param("id"), userId: user.id, deletedAt: null, ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")) },
-    include: { photos: true, posts: true },
+    include: { photos: true, posts: true, dogLinks: activityDogSelect },
   });
   if (!activity) return c.json({ error: "Not found" }, 404);
-  const { routeBlob, routeMetadata, ...activityWithoutRouteBlob } = activity;
+  const { routeBlob, routeMetadata, dogLinks, ...activityWithoutRouteBlob } = activity;
   return c.json({
     ...activityWithoutRouteBlob,
+    dogs: activityDogSnapshots(activity.companionType, dogLinks),
     photos: orderedActivityPhotos(activity.photos, activity.clientData),
     route: decodeStoredActivityRoute(routeBlob, routeMetadata),
   });
@@ -267,6 +270,7 @@ const createSchema = z.object({
   followedRouteCompleted: z.boolean().optional(),
   energyKilocalories: z.number().int().nonnegative().optional(),
   companionType: z.enum(companionTypes).optional().nullable(),
+  dogs: activityDogs.optional(),
   route: z
     .object({
       points: z
@@ -309,6 +313,10 @@ const createSchema = z.object({
     firstWeekday: z.number().int().min(1).max(7),
   }).optional(),
 }).superRefine((body, context) => {
+  if (body.dogs?.length && body.companionType !== "dog") {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["dogs"],
+      message: "The outing must use dog companion context to link dogs." });
+  }
   if (!validIndoorElevation(body.clientData, body)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["clientData", "indoor", "correctedTotals", "elevation"],
       message: "Indoor elevation correction must be a valid manual edit matching the canonical elevation total." });
@@ -410,6 +418,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
     deletedAt: null,
     userId: resolvedUserId,
   };
+  const dogSnapshots = body.companionType === null ? [] : body.dogs;
 
   const recording = body.clientData?.recordingSession as { sessionUUID?: unknown } | undefined;
   const sessionUUID = typeof recording?.sessionUUID === "string"
@@ -547,6 +556,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
                 followedRouteId: canonical.followedRouteId ?? resolvedFollowedRouteId };
             }
             resolved = await transaction.activity.update({ where: { id: canonical.id }, data: acceptedData });
+            if (!hasAuthoritativeCorrection) await saveActivityDogs(transaction, resolvedUserId, resolved.id, dogSnapshots);
             const facts = activityFact(resolved);
             await transaction.activity.update({ where: { id: resolved.id }, data: {
               statisticsFacts: facts as unknown as Prisma.InputJsonValue,
@@ -571,6 +581,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
       const createdActivity = await transaction.activity.create({
         data: activityData,
       });
+      await saveActivityDogs(transaction, resolvedUserId, createdActivity.id, dogSnapshots);
       const createdFacts = activityFact(createdActivity);
       await transaction.activity.update({ where: { id: createdActivity.id }, data: { statisticsFacts: createdFacts as unknown as Prisma.InputJsonValue, ...identityColumns(createdFacts), updatedAt: createdActivity.updatedAt } });
       await transaction.user.update({ where: { id: resolvedUserId }, data: { statisticsRevision: { increment: 1 } } });
@@ -685,6 +696,7 @@ router.post("/", zValidator("json", createSchema), async (c) => {
         updatedActivity = await transaction.activity.findUniqueOrThrow({ where: { id: existing.id } });
       }
 
+      if (!isIncomingOlder) await saveActivityDogs(transaction, resolvedUserId, updatedActivity.id, dogSnapshots);
       if (body.followedRouteCompleted && resolvedFollowedRouteId) {
         await recordRouteCompletion(transaction, updatedActivity.id, resolvedFollowedRouteId);
       }
@@ -739,6 +751,10 @@ router.post("/", zValidator("json", createSchema), async (c) => {
       wasCreated = result.created;
     }
   } catch (error) {
+    if (error instanceof ActivityDogOwnershipError) {
+      console.info("[activities] dog association rejected reason=unavailable status=409");
+      return c.json({ error: "A dog profile is unavailable.", code: "activity_dog_unavailable" }, 409);
+    }
     if (error instanceof GarminUploadConflictError) {
       console.info("garmin_activity_edit_result", { schema_version: 1, result: "untrusted_source" });
       return c.json({ error: "Direct Garmin uploads require an existing imported activity.", code: "garmin_import_required" }, 409);

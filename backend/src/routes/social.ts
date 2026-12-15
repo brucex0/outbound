@@ -36,6 +36,7 @@ import { existingOpenRoomInvitation, activityEventCapabilities, activityEventInv
 import { eligibleActivityEvent, startEventParticipation } from "../services/activityEventParticipation.js";
 
 import { guestCaptainState } from "../services/weeklyRunGuests.js";
+import { activityDogSelect, activityDogSnapshots } from "../services/activityDogs.js";
 import { recurrenceSchema, occurrenceScopeSchema, createActivitySeries, ensureGroupActivityOccurrences, updateActivitySeries, cancelActivitySeries, SeriesError } from "../services/groupActivitySeries.js";
 
 const router = new Hono<AppEnv>();
@@ -1547,6 +1548,7 @@ const socialActivitySelect = {
 
 const socialPostActivitySelect = {
   ...socialActivitySelect,
+  dogLinks: activityDogSelect,
   clientData: true,
   photos: {
     select: {
@@ -1631,6 +1633,8 @@ async function postPayload(
   const activity = post.activity
     ? {
         ...post.activity,
+        dogs: activityDogSnapshots(post.activity.companionType, post.activity.dogLinks),
+        dogLinks: undefined,
         ...socialIndoorPresentation(post.activity.clientData, post.indoorArea),
         route: hasOutdoorRoute ? socialRoutePayload(post.activity.routeBlob, post.activity.routeMetadata, routePrivacy.hideRouteEndpoints) : null,
         routeBlob: undefined,

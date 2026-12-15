@@ -36,6 +36,7 @@ model User {
   garminDeliveries            GarminDelivery[]
   garminExports               GarminExport[]
   activities                  Activity[]
+  dogs                        Dog[]
   authIdentities              AuthIdentity[]
   authSessions                AuthSession[]
   identityLinkIntents         IdentityLinkIntent[]
@@ -453,8 +454,7 @@ model Activity {
   energyKilocalories Int?
 
   // Optional activity companion context. Only "dog" is supported; null means
-  // no companion. It records that the person brought a dog and never measures
-  // or describes the dog itself.
+  // no companion. Named dogs are linked through ActivityDog.
   companionType      String?
 
   routeBlob                  Bytes? // Compact versioned route payload; never rewritten with activity metadata
@@ -469,6 +469,7 @@ model Activity {
   clientUpdatedAt            DateTime?
   deletedAt                  DateTime?
   photos                     Photo[]
+  dogLinks                   ActivityDog[]
   posts                      Post[]
   workoutCompletions         WorkoutCompletion[]
   moments                    Moment[]
@@ -508,6 +509,30 @@ model RecognitionAward {
   @@unique([userId, badgeId])
   @@index([userId, earnedAt])
   @@index([sourceActivityClientId])
+}
+
+model Dog {
+  id         String        @id
+  ownerId    String
+  owner      User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name       String
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  archivedAt DateTime?
+  outings    ActivityDog[]
+
+  @@index([ownerId, archivedAt])
+}
+
+model ActivityDog {
+  activityId String
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  dogId      String
+  dog        Dog      @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  nameAtTime String
+
+  @@id([activityId, dogId])
+  @@index([dogId])
 }
 
 model Route {
