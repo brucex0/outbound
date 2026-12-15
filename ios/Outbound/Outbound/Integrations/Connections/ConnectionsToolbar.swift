@@ -448,7 +448,7 @@ private func watchSetupMessage(_ state: ConnectionsStore.WatchSetupState) -> Str
     switch state {
     case .checking: return connectionsText("watch_checking_short")
     case .unavailable: return connectionsText("watch_unavailable")
-    case .notPaired: return connectionsText("watch_pair")
+    case .notPaired: return connectionsText("watch_pair") + "\n\n" + connectionsText("watch_install")
     case .appUnavailable: return connectionsText("watch_install")
     case .ready: return ""
     }
@@ -464,8 +464,8 @@ private func connectionsText(_ key: String) -> String {
     case "watch_pair_short": String(localized: "connections.watch.pair_short", defaultValue: "Pair with this iPhone")
     case "watch_checking_short": String(localized: "connections.watch.checking_short", defaultValue: "Checking watch setup…")
     case "watch_unavailable": String(localized: "connections.watch.unavailable_help", defaultValue: "Your watch setup couldn’t be checked. Keep your watch near this iPhone, then reopen this page.")
-    case "watch_pair": String(localized: "connections.watch.pair", defaultValue: "Open the Watch app on this iPhone to pair your Apple Watch. Then install Plainstride on the watch.")
-    case "watch_install": String(localized: "connections.watch.install", defaultValue: "Open Plainstride on your watch. If it’s missing, open Watch on this iPhone → My Watch → Available Apps to install it.")
+    case "watch_pair": String(localized: "connections.watch.pair", defaultValue: "Open the Watch app on this iPhone and follow the prompts to pair your Apple Watch.")
+    case "watch_install": String(localized: "connections.watch.install", defaultValue: "If Plainstride is missing from your watch, open Watch → My Watch on this iPhone. Tap Apps if shown, then scroll to Available Apps and tap Install next to Plainstride. Open Plainstride on your watch.")
     case "watch_group": String(localized: "connections.flow.watch_group", defaultValue: "Devices")
     case "accounts": String(localized: "connections.flow.accounts", defaultValue: "Accounts")
     case "connect": String(localized: "connections.flow.connect", defaultValue: "Connect")

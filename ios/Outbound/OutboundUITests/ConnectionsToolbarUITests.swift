@@ -38,9 +38,13 @@ final class ConnectionsToolbarUITests: XCTestCase {
         app.buttons["connections.toolbar"].tap()
         XCTAssertTrue(app.navigationBars["Devices & Accounts"].waitForExistence(timeout: 5))
         app.buttons["connections.watch.disclosure"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Available Apps")).firstMatch.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Available Apps")).firstMatch.label.contains("If it’s missing"))
+        let availableApps = NSPredicate(format: "label CONTAINS %@", "Available Apps")
+        let setup = app.staticTexts.matching(availableApps).firstMatch
+        XCTAssertTrue(setup.waitForExistence(timeout: 3))
+        XCTAssertTrue(setup.label.contains("If Plainstride is missing"))
+        XCTAssertTrue(setup.label.contains("tap Install next to Plainstride"))
         XCTAssertFalse(app.switches["connections.watch.use_for_workouts"].exists)
+        let installHelp = setup.label
         capture("connections-watch-install")
         app.buttons["connections.watch.disclosure"].tap()
         app.buttons["Activities · Strava ZIP, GPX or TCX"].tap()
@@ -51,6 +55,16 @@ final class ConnectionsToolbarUITests: XCTestCase {
         app.buttons["connections.route_files"].tap()
         XCTAssertTrue(app.navigationBars["My Routes"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Import GPX or GeoJSON"].exists)
+
+        app.terminate()
+        let unpaired = launch(1, largeText: true, watchState: "notPaired")
+        unpaired.buttons["connections.toolbar"].tap()
+        unpaired.buttons["connections.watch.disclosure"].tap()
+        let pairingSetup = unpaired.staticTexts.matching(availableApps).firstMatch
+        XCTAssertTrue(pairingSetup.waitForExistence(timeout: 3))
+        XCTAssertTrue(pairingSetup.label.hasPrefix("Open the Watch app"))
+        XCTAssertTrue(pairingSetup.label.hasSuffix(installHelp))
+        capture("connections-watch-pair-and-install-large-text")
     }
 
     @MainActor func testMultipleSelectionPersistsFocusAndPushedHeaderActions() {
