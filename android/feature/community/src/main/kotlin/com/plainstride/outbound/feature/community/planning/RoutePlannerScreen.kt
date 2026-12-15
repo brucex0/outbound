@@ -32,8 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
@@ -231,34 +234,39 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
     val density = LocalDensity.current
     val lineWidth = with(density) { 2.dp.toPx() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        var viewportBounds by remember { mutableStateOf(Rect.Zero) }
+        BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { viewportBounds = it.boundsInRoot() }) {
         val useModeMenu = density.fontScale > 1.3f || !embedded && maxWidth < 400.dp
         val summaryMaxHeight = if (state.mapFirst) maxOf(160.dp, maxHeight * if (density.fontScale > 1.3f) .43f else .31f) else maxOf(80.dp, maxHeight * .28f)
-        Column(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
-            if (!state.mapFirst) Row(Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
-                if (!embedded) PlannerIconButton(filled = state.mapFirst, onClick = { if (state.mapFirst && state.finderMode != FinderMode.NEARBY) session.showNearby() else cancel() }, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
-                FlowRow(
-                    Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    if (!embedded) Text(
-                        stringResource(if (state.mapFirst) R.string.route_mode_title else R.string.planner_header_title),
-                        Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    if (!state.mapFirst || state.finderMode != FinderMode.SAVED) Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(
-                            onClick = { distanceDraft = state.targetDistanceM?.let { String.format(java.util.Locale.US, "%.1f", it / divisor) }.orEmpty(); distanceOriginalText = distanceDraft; distanceSheet = true },
-                            enabled = !state.accepting,
-                            modifier = Modifier.weight(1f, fill = false).then(PlainstrideButtonDefaults.CompactModifier),
-                            contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
-                        ) {
-                            Text(state.targetDistanceM?.let { routeDistance(it, metric, 1) } ?: stringResource(R.string.planner_distance))
-                        }
-                        PlannerIconButton(filled = state.mapFirst, onClick = { radiusDraft = state.nearbyRadiusM; climbingDraft = state.lessClimbing; shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
-                    }
-                }
+        var toolbarBounds by remember { mutableStateOf(Rect.Zero) }
+        var panelBounds by remember { mutableStateOf(Rect.Zero) }
+        var overlayBounds by remember { mutableStateOf(Rect.Zero) }
+        val overlayInsets = WindowInsets.safeDrawing.union(WindowInsets.ime)
+        // Positions share the viewport's coordinate space, so parent-consumed Scaffold
+        // insets are excluded and embedded dock clearance remains part of the panel.
+        val topOverlayPadding = with(density) {
+            ((if (placingOnMap) overlayBounds.top else toolbarBounds.bottom) - viewportBounds.top).coerceAtLeast(0f).toDp()
+        }
+        val bottomOverlayPadding = with(density) { (viewportBounds.bottom - panelBounds.top).coerceAtLeast(0f).toDp() }
+        val overlaysMeasured = panelBounds.height > 0 && (placingOnMap || toolbarBounds.height > 0)
+        val showingProgress = !state.choosingStart && pickingVia == null && (state.locating || state.busy || state.accepting)
+        val visibleMapHeight = maxHeight - topOverlayPadding - bottomOverlayPadding
+        val progressInPanel = state.mapFirst && (!overlaysMeasured || WindowInsets.isImeVisible || visibleMapHeight < 96.dp * density.fontScale)
+        val progressContent: @Composable (Modifier) -> Unit = { modifier ->
+            Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(Modifier.size(24.dp))
+                Text(stringResource(if (state.locating) R.string.planner_locating else R.string.planner_searching), style = MaterialTheme.typography.bodyMedium)
             }
+        }
+        val displayedRoutes = if (state.mapFirst) listOfNotNull(highlighted) else state.candidates
+        val mapPoints = displayedRoutes.flatMap { it.points }.map { MapCoordinate(it.latitude, it.longitude) }
+        val displayedStart = if (state.mapFirst && state.finderMode == FinderMode.SAVED) highlighted?.points?.firstOrNull()?.let { PlannerPlace(it) } else state.start
+        val inputBounds = (listOfNotNull(state.start?.coordinate) + state.waypoints.map { it.coordinate }).map { MapCoordinate(it.latitude, it.longitude) }
+        val cameraBounds = if (state.mapFirst && highlighted != null) mapPoints else mapPoints + inputBounds
+        // A one-point LatLngBounds fits at street-detail zoom and races the start's
+        // neighborhood follow camera when Customize clears the selected geometry.
+        val canFitCameraBounds = !state.mapFirst || cameraBounds.distinct().size > 1
+        val finderToolbar: @Composable () -> Unit = {
             if (state.mapFirst && !placingOnMap) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!embedded) PlannerIconButton(filled = true, onClick = { if (state.finderMode != FinderMode.NEARBY) session.showNearby() else cancel() }, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
                 val modes = listOf(FinderMode.NEARBY to R.string.routes_nearby, FinderMode.SAVED to R.string.route_discovery_saved, FinderMode.CREATE to R.string.finder_create)
@@ -274,7 +282,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                 if (useModeMenu) {
                     var modeMenu by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
-                        TextButton(onClick = { modeMenu = true }, enabled = !state.accepting) {
+                        FilledTonalButton(onClick = { modeMenu = true }, enabled = !state.accepting, modifier = PlainstrideButtonDefaults.CompactModifier, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) {
                             Text(stringResource(modes.first { it.first == state.finderMode }.second)); Icon(Icons.Outlined.ArrowDropDown, null)
                         }
                         DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
@@ -282,12 +290,13 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                         }
                     }
                 } else FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    modes.forEach { (mode, title) -> FilterChip(selected = state.finderMode == mode, enabled = !state.accepting && (mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING), onClick = { switchMode(mode) }, label = { Text(stringResource(title)) }) }
+                    modes.forEach { (mode, title) -> FilterChip(selected = state.finderMode == mode, enabled = !state.accepting && (mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING), onClick = { switchMode(mode) }, label = { Text(stringResource(title)) }, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) }
                 }
                 if (state.finderMode != FinderMode.SAVED) Box {
                     var settingsMenu by remember { mutableStateOf(false) }
                     OutlinedButton(
                         onClick = { settingsMenu = true }, enabled = !state.accepting,
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                         modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(R.string.planner_options) }, contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
                     ) {
                         Text(state.targetDistanceM?.let { routeDistance(it, metric, 1) } ?: stringResource(R.string.planner_distance))
@@ -306,6 +315,8 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                     }
                 }
             }
+        }
+        val startControls: @Composable () -> Unit = {
             if (!(state.mapFirst && placingOnMap) && (!state.mapFirst || state.finderMode != FinderMode.SAVED)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(if (state.mapFirst) Modifier.padding(bottom = 8.dp) else Modifier), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
             if (state.mapFirst) {
@@ -334,24 +345,20 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
             )
             }
             }
-            if (!(state.mapFirst && placingOnMap) && searchFocused && query.isNotBlank() && searchingVia == null) Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            if (!(state.mapFirst && placingOnMap) && searchFocused && query.isNotBlank() && searchingVia == null) Column(Modifier.fillMaxWidth().heightIn(max = if (!state.mapFirst) 200.dp else if (WindowInsets.isImeVisible) minOf(72.dp, with(density) { overlayBounds.height.toDp() } * .2f) else 144.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if (state.searchEmpty) Text(stringResource(R.string.planner_no_places))
                 else if (state.searchFailed) Text(stringResource(R.string.planner_search_failed))
                 state.searchResults.forEach { place -> TextButton(onClick = { choose(place, false) }) { Text(place.name ?: stringResource(R.string.planner_map_point)) } }
             }
-            val displayedRoutes = if (state.mapFirst) listOfNotNull(highlighted) else state.candidates
-            val mapPoints = displayedRoutes.flatMap { it.points }.map { MapCoordinate(it.latitude, it.longitude) }
-            val displayedStart = if (state.mapFirst && state.finderMode == FinderMode.SAVED) highlighted?.points?.firstOrNull()?.let { PlannerPlace(it) } else state.start
-            val inputBounds = (listOfNotNull(state.start?.coordinate) + state.waypoints.map { it.coordinate }).map { MapCoordinate(it.latitude, it.longitude) }
-            val cameraBounds = if (state.mapFirst && highlighted != null) mapPoints else mapPoints + inputBounds
-            // A one-point LatLngBounds fits at street-detail zoom and races the start's
-            // neighborhood follow camera when Customize clears the selected geometry.
-            val canFitCameraBounds = !state.mapFirst || cameraBounds.distinct().size > 1
-            Box(Modifier.fillMaxWidth().weight(1f).testTag("route.planner.map")) {
+        }
+        val plannerMap: @Composable (Modifier) -> Unit = { mapModifier ->
+            Box(mapModifier.testTag("route.planner.map")) {
             PlainstrideRouteMap(
                 points = mapPoints, modifier = Modifier.fillMaxSize(), fitBoundsPoints = cameraBounds,
-                fitRouteOnChange = canFitCameraBounds && !state.choosingStart && !state.busy && !state.locating && restoreNearbyCamera == null, restoreCameraSnapshot = restoreNearbyCamera,
+                topContentPadding = if (state.mapFirst) topOverlayPadding else 0.dp,
+                bottomContentPadding = if (state.mapFirst) bottomOverlayPadding else 0.dp,
+                fitRouteOnChange = canFitCameraBounds && (!state.mapFirst || overlaysMeasured && !searchFocused && !WindowInsets.isImeVisible) && !state.choosingStart && !state.busy && !state.locating && restoreNearbyCamera == null, restoreCameraSnapshot = restoreNearbyCamera,
                 onCameraSnapshotReader = { cameraReader = it }, showEndpointMarkers = false,
                 routeSegments = displayedRoutes.map { candidate ->
                     val selected = candidate.id == highlighted?.id
@@ -378,15 +385,18 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                 initialCameraCoordinate = state.start?.coordinate?.let { MapCoordinate(it.latitude, it.longitude) },
                 onMapClick = { point -> focusManager.clearFocus(); searchFocused = false; pickingVia?.let { via -> choose(PlannerPlace(PlannerCoordinate(point.latitude, point.longitude)), via); pickingVia = null } },
             )
-            if (!state.choosingStart && pickingVia == null && (state.locating || state.busy || state.accepting)) {
-                Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(Modifier.size(24.dp))
-                        Text(stringResource(if (state.locating) R.string.planner_locating else R.string.planner_searching), style = MaterialTheme.typography.bodyMedium)
+            if (showingProgress && !progressInPanel) {
+                Box(Modifier.fillMaxSize().then(
+                    if (state.mapFirst) Modifier.padding(top = topOverlayPadding, bottom = bottomOverlayPadding) else Modifier
+                ), contentAlignment = Alignment.Center) {
+                    Surface(Modifier.padding(20.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp) {
+                        progressContent(Modifier.padding(16.dp))
                     }
                 }
             }
             }
+        }
+        val plannerBottomContent: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth().padding(bottom = bottomContentPadding).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (placingOnMap) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(if (pickingVia == true) R.string.planner_pick_access else R.string.planner_pick_start), Modifier.weight(1f))
@@ -461,6 +471,64 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                     }
                 }
             }
+        }
+        if (state.mapFirst) {
+            // The map owns the entire viewport; only interactive overlays consume insets.
+            plannerMap(Modifier.fillMaxSize())
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(overlayInsets)
+                .onGloballyPositioned { overlayBounds = it.boundsInRoot() }) {
+                if (!placingOnMap) Box(Modifier.align(Alignment.TopCenter).onGloballyPositioned { toolbarBounds = it.boundsInRoot() }.testTag("route.planner.toolbar")) {
+                    finderToolbar()
+                }
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .heightIn(max = maxHeight * if (WindowInsets.isImeVisible) .85f else .65f)
+                        .onGloballyPositioned { panelBounds = it.boundsInRoot() }
+                        .testTag("route.planner.bottom_panel"),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = MaterialTheme.shapes.large,
+                    tonalElevation = 3.dp,
+                ) {
+                    Column {
+                        startControls()
+                        if (showingProgress && progressInPanel) progressContent(Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                            plannerBottomContent()
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing))) {
+                Row(Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
+                    if (!embedded) PlannerIconButton(filled = false, onClick = { cancel() }, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
+                    FlowRow(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        if (!embedded) Text(
+                            stringResource(R.string.planner_header_title),
+                            Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { distanceDraft = state.targetDistanceM?.let { String.format(java.util.Locale.US, "%.1f", it / divisor) }.orEmpty(); distanceOriginalText = distanceDraft; distanceSheet = true },
+                                enabled = !state.accepting,
+                                modifier = Modifier.weight(1f, fill = false).then(PlainstrideButtonDefaults.CompactModifier),
+                                contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
+                            ) {
+                                Text(state.targetDistanceM?.let { routeDistance(it, metric, 1) } ?: stringResource(R.string.planner_distance))
+                            }
+                            PlannerIconButton(filled = false, onClick = { radiusDraft = state.nearbyRadiusM; climbingDraft = state.lessClimbing; shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true }, enabled = !state.accepting) { Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options)) }
+                        }
+                    }
+                }
+                startControls()
+                plannerMap(Modifier.fillMaxWidth().weight(1f))
+                plannerBottomContent()
+            }
+
         }
         }
     }

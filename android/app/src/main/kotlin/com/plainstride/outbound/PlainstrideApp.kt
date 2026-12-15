@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -1003,7 +1004,11 @@ private fun SignedInApp(
         },
     ) { contentPadding ->
         val layoutDirection = LocalLayoutDirection.current
-        val contentInsets = PaddingValues(
+        // The standalone finder owns map-edge safe areas; keep the existing safe
+        // shell when connectivity feedback needs space above the destination.
+        val routeLibraryOwnsInsets = currentRoute == AppDetailRoutes.RouteLibrary &&
+            !connectivityState.isOffline && !connectivityState.hasRejectedWorkout
+        val contentInsets = if (routeLibraryOwnsInsets) PaddingValues(0.dp) else PaddingValues(
             start = contentPadding.calculateStartPadding(layoutDirection),
             top = contentPadding.calculateTopPadding(),
             end = contentPadding.calculateEndPadding(layoutDirection),
@@ -1884,7 +1889,10 @@ private fun SignedInApp(
                         }
                     }
                 }
-                Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
+                Surface(Modifier.fillMaxSize().then(
+                    if (selectingRouteForToday && mapFirstGate == true) Modifier
+                    else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                ),color=MaterialTheme.colorScheme.background) {
                     if (selectingRouteForToday && mapFirstGate == null) {
                         Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) { CircularProgressIndicator() }
                     } else if (selectingRouteForToday && mapFirstGate == true) { routeContent() }

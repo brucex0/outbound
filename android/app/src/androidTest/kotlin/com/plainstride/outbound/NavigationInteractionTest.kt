@@ -635,9 +635,15 @@ class NavigationInteractionTest {
         click("Add waypoint");shown("Choose on map")
         publicScreenshot("shared-finder-waypoint-picker")
         click("Choose on map")
-        ui.waitForIdle()
+        ui.waitUntil(10_000) {
+            ui.mainClock.advanceTimeBy(100)
+            ui.onAllNodesWithTag("route.planner.toolbar").fetchSemanticsNodes().isEmpty()
+        }
         val placementMap = ui.onNodeWithTag("route.planner.map").fetchSemanticsNode().boundsInRoot
-        Assert.assertTrue("Placement must reclaim toolbar and search space", placementMap.height > createMap.height)
+        Assert.assertEquals("Placement keeps the full-screen map", createMap, placementMap)
+        ui.onNodeWithTag("route.planner.toolbar").assertDoesNotExist()
+        val placementPanel = ui.onNodeWithTag("route.planner.bottom_panel").fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue("Placement leaves most of the map unobscured", placementPanel.top - placementMap.top > placementMap.height * .5f)
         ui.onNode(hasSetTextAction()).assertDoesNotExist()
         ui.onNodeWithContentDescription("Route options").assertDoesNotExist()
         publicScreenshot("shared-finder-map-placement")
