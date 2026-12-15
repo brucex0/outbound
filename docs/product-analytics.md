@@ -726,3 +726,9 @@ The Garmin shared finder additionally emits `activity_configuration_changed` wit
 ### Apple Health access settings (iOS)
 
 - Reuses `feature_exposed`, fixed `feature=health_access_settings`, bounded `result=authorization_requested|access_checked`. These describe explicit user actions only, with no grant inference or permission, Health sample, account/device, date or identifier properties.
+
+### Weekly run guest RSVP pilot
+
+- Backend lifecycle diagnostics emit `weekly_run_guest_rsvp` with only bounded `result`: `enabled`, `revoked`, `previewed`, `verification_sent`, `confirmed`, `withdrawn`. They contain no identity, event/Group IDs, URL, token, email, display name, meetup, coordinates or route.
+- Android link mutations emit `weekly_run_guest_link_changed` with `selection_type=enabled|revoked` and `result=success|failure`. iOS reuses `feature_exposed(feature=weekly_run_guest_link, result=enabled|revoked|failure)`.
+- Guest form contents, private email URL visits, and verified guest identities are never product analytics properties. Email provider failures log only operation and HTTP status; provider bodies are not logged.

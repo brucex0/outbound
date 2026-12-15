@@ -124,9 +124,9 @@ async function materialize(db: Database, series: GroupActivitySeries, now = new 
   await db.activityEventParticipant.createMany({ data: inserted.map((event) => ({ activityEventId: event.id, userId: series.creatorId, status: "going" })), skipDuplicates: true });
 }
 
-export async function ensureGroupActivityOccurrences(viewerId: string, groupId?: string) {
+export async function ensureGroupActivityOccurrences(viewerId: string, groupId?: string, familyId?: string) {
   const db = getPrismaClient();
-  const series = await db.groupActivitySeries.findMany({ where: { stopped: false, ...(groupId ? { groupId } : {}), group: { lifecycle: "active", scheduledActivitiesEnabled: true, members: { some: { userId: viewerId, status: "active" } } } }, select: { id: true, creatorId: true, groupId: true } });
+  const series = await db.groupActivitySeries.findMany({ where: { stopped: false, ...(groupId ? { groupId } : {}), ...(familyId ? { familyId } : {}), group: { lifecycle: "active", scheduledActivitiesEnabled: true, members: { some: { userId: viewerId, status: "active" } } } }, select: { id: true, creatorId: true, groupId: true } });
   for (const item of series) {
     // A removed organizer cannot silently create more activities through a series.
     await db.$transaction(async (tx) => {

@@ -35,6 +35,7 @@ import {
 import { existingOpenRoomInvitation, activityEventCapabilities, activityEventInvitationReview, closeExpiredAdhocEvents, eligibleEventInvitation, hasActivityEventParticipantView, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
 import { eligibleActivityEvent, startEventParticipation } from "../services/activityEventParticipation.js";
 
+import { guestCaptainState } from "../services/weeklyRunGuests.js";
 import { recurrenceSchema, occurrenceScopeSchema, createActivitySeries, ensureGroupActivityOccurrences, updateActivitySeries, cancelActivitySeries, SeriesError } from "../services/groupActivitySeries.js";
 
 const router = new Hono<AppEnv>();
@@ -947,7 +948,7 @@ router.get("/activity-events/:id", async (c) => {
   await refreshActivityEventStatus(activity);
   const blocked = await blockedUserIDs(user.id);
   activity.participants = activity.participants.filter((p: any) => !blocked.includes(p.userId));
-  return c.json(activityEventPayload(activity, user.id, connections, true));
+  return c.json({ ...activityEventPayload(activity, user.id, connections, true), weeklyGuests: await guestCaptainState(activity.id, user.id) });
 });
 
 router.post("/activity-events/:id/arrival", zValidator("json", z.object({ arrived: z.boolean() })), async (c) => {

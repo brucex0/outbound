@@ -20,6 +20,7 @@ import invites from "./routes/invites.js";
 import marketing from "./routes/marketing.js";
 import garminRegistration from "./routes/garminRegistration.js";
 import garmin from "./routes/garmin.js";
+import { guestPublic, guestCaptain } from "./routes/weeklyRunGuests.js";
 import feedback from "./routes/feedback.js";
 import routes from "./routes/routes.js";
 import routePlanning from "./routes/routePlanning.js";
@@ -80,6 +81,7 @@ app.use("/webhooks/revenuecat", rateLimit({ name: "revenuecat-webhook", limit: 1
 app.get("/health", (c) => c.json({ status: "ok", version: "0.1.0" }));
 app.route("/", marketing);
 app.route("/", invites);
+app.route("/runs", guestPublic);
 app.route("/webhooks/revenuecat", revenueCatWebhooks);
 // Garmin webhooks are mounted only by the IAM-private garminReceiver entrypoint.
 app.get("/admin/", (c) => c.redirect("/admin", 308));
@@ -98,6 +100,7 @@ app.route("/v1/personalization", personalization);
 app.route("/v1/companion", companion);
 app.route("/v1/notifications", notifications);
 app.route("/v1/social", social);
+app.route("/v1/social/activity-events", guestCaptain);
 app.route("/v1/social/groups", groups);
 app.route("/v1/media", media);
 app.route("/v1/safety", safety);

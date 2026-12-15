@@ -1758,6 +1758,8 @@ model ActivityEvent {
   options           ActivityEventOption[]
   invitations       Invitation[]
   participants      ActivityEventParticipant[]
+  guestRSVPs        WeeklyRunGuest[]
+  guestAttempts     WeeklyRunGuestAttempt[]
   liveGroupSession  LiveGroupSession?
 
   @@index([startsAt, status])
@@ -2096,4 +2098,42 @@ model GarminExport {
   updatedAt DateTime @updatedAt
 
   @@unique([userId, sourceKey, providerHash])
+}
+
+// Public guest access belongs to the recurrence family, never to Group membership.
+model WeeklyRunLink {
+  id          String @id
+  familyId    String @unique
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+}
+
+model WeeklyRunGuest {
+  id              String @id @default(cuid())
+  activityEventId String
+  activityEvent   ActivityEvent @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
+  email           String
+  name            String
+  confirmedAt     DateTime @default(now())
+  withdrawnAt     DateTime?
+  attempts        WeeklyRunGuestAttempt[]
+  @@unique([activityEventId, email])
+}
+
+model WeeklyRunGuestAttempt {
+  id              String @id @default(cuid())
+  linkId          String
+  activityEventId String
+  activityEvent   ActivityEvent @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
+  startsAt        DateTime
+  email           String
+  name            String
+  tokenHash       String @unique
+  expiresAt       DateTime
+  createdAt       DateTime @default(now())
+  consumedAt      DateTime?
+  guestId         String?
+  guest           WeeklyRunGuest? @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  @@index([email, createdAt])
+  @@index([linkId, createdAt])
 }
