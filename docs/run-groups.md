@@ -46,7 +46,7 @@ Do not use `official`, `formal`, `club`, or `Circle` as overloaded state. Editor
 
 - Group display names are not globally unique. Common names such as `Morning Crew` are legitimate in different places and relationships.
 - The immutable `SocialGroup.id`, never the name, is the database and API identity.
-- Invitation and share links use distinct, revocable opaque tokens. `/invite/group/:token` is an admission invitation. `/invite/community/:token` is a preview and normal join path. Both resolve the stable Group ID.
+- Invitation and share links use distinct, revocable opaque tokens. Community share digests are domain-separated from direct invitation digests so older direct-admission handlers cannot resolve a share token. Legacy community `invite_only` policy retains its existing approval-required `request` presentation and admission when shared. `/invite/group/:token` is an admission invitation. `/invite/community/:token` is a preview and normal join path. Both resolve the stable Group ID.
 - Store a normalized, indexed name only for case- and compatibility-insensitive search; do not place a uniqueness constraint on it. Private Groups never enter search.
 - Creation accepts an idempotency key so a retry cannot create an accidental duplicate. Name uniqueness is not used as retry protection.
 - Lists and search disambiguate duplicate names with the Group image or member avatars, privacy badge, city when supplied, organizer or mutual-member context when authorized, and member count.

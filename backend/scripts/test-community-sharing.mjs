@@ -1,5 +1,6 @@
 // Bounded synthetic backend regression; uses a fresh local PostgreSQL only.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -37,11 +38,19 @@ try {
   assert.equal((await request('/v1/social/groups/setup', 'runner', 'POST', setup)).status, 409);
   assert.equal((await request('/v1/social/groups/setup', 'owner', 'POST', { name: 'Missing policy' })).status, 400);
   assert.equal((await request(`/v1/social/groups/${id}/share-links`, 'outsider', 'POST', {})).status, 403);
+  assert.equal((await app.request(`/v1/social/groups/${id}/share-links`, { method: 'POST' })).status, 401);
+  // Legacy community policies already display as approval-required in Group details.
+  await db.socialGroup.update({ where: { id }, data: { joinPolicy: 'invite_only' } });
   const shared = await request(`/v1/social/groups/${id}/share-links`, 'owner', 'POST', {});
-  assert.equal(shared.status, 201); const path = new URL(shared.data.url).pathname;
+  assert.equal(shared.status, 201); assert.equal(shared.data.preview.joinPolicy, 'request'); const path = new URL(shared.data.url).pathname;
   const token = path.split('/').at(-1);
+  assert.equal((await app.request(path + '/join', { method: 'POST' })).status, 401);
   const link = await db.groupInviteLink.findFirst({ where: { groupId: id } });
   assert.equal(link.purpose, 'community_share'); assert.notEqual(link.tokenDigest, token);
+  // Old direct-invitation handlers use raw SHA-256 and may still be reachable.
+  const legacyDigest = createHash('sha256').update(token).digest('hex');
+  assert.notEqual(link.tokenDigest, legacyDigest);
+  assert.equal(await db.groupInviteLink.findUnique({ where: { tokenDigest: legacyDigest } }), null);
   const startsAt = new Date(Date.now() + 3600000), endsAt = new Date(Date.now() + 7200000);
   await db.activityEvent.create({ data: { groupId: id, creatorId: 'owner', title: 'First run', startsAt, endsAt, note: 'PRIVATE NOTE', locationName: 'SECRET MEETUP', latitude: 47, longitude: -122, route: { secret: true } } });
   result = await request(path + '/preview'); assert.equal(result.status, 200);
@@ -87,7 +96,12 @@ try {
   assert.equal(directoryWithoutImage.status, 200); assert.equal(directoryWithoutImage.data.groups.find(group => group.id === id).imageUrl, null);
   assert.equal((await request(`/v1/social/groups/${id}/share-links`, 'owner', 'POST', {})).status, 201);
 
-  await db.socialGroup.update({ where: { id }, data: { memberLimit: 2 } });
+  assert.equal((await request(`/v1/social/groups/${id}/share-links`, 'runner', 'POST', {})).status, 403);
+  await db.socialGroup.update({ where: { id }, data: { trustPolicy: 'trusted_private', visibility: 'private', joinPolicy: 'invite_only' } });
+  assert.equal((await request(`/v1/social/groups/${id}/share-links`, 'owner', 'POST', {})).status, 409);
+  assert.equal((await request(path + '/preview')).status, 404);
+  assert.equal((await request(path + '/join', 'outsider', 'POST', {})).status, 404);
+  await db.socialGroup.update({ where: { id }, data: { trustPolicy: 'community', visibility: 'unlisted', joinPolicy: 'open', memberLimit: 2 } });
   assert.equal((await request(path + '/join', 'outsider', 'POST', {})).status, 409);
   await db.groupInviteLink.update({ where: { id: link.id }, data: { revokedAt: new Date() } });
   assert.equal((await request(path + '/preview')).status, 404);

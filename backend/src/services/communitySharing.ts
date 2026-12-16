@@ -6,16 +6,22 @@ import { membershipTransaction } from "./groupMembership.js";
 import { lockedGroup } from "./groupLock.js";
 
 export const communitySharePurpose = "community_share";
-export const tokenDigest = (token: string) => createHash("sha256").update(token).digest("hex");
+// Domain separation keeps public share capabilities out of legacy direct-admission lookups,
+// including older serving revisions that do not enforce the purpose column.
+export const tokenDigest = (token: string) => createHash("sha256").update("plainstride:community_share:v1:").update(token).digest("hex");
 type ShareCandidate = {
   purpose: string; revokedAt?: Date | null; expiresAt?: Date | null; maxUses?: number | null; useCount?: number;
   group: { lifecycle: string; trustPolicy: string; visibility: string; joinPolicy: string };
 };
+// Match the existing community Group projection without weakening private Group policy.
+function shareJoinPolicy(group: { trustPolicy: string; joinPolicy: string }) {
+  return group.trustPolicy === "community" && group.joinPolicy === "invite_only" ? "request" : group.joinPolicy;
+}
 export function shareLinkAvailable(link: ShareCandidate | null, now = new Date()) {
   return Boolean(link && link.purpose === communitySharePurpose && !link.revokedAt
     && (!link.expiresAt || link.expiresAt > now) && (link.maxUses == null || (link.useCount ?? 0) < link.maxUses)
     && link.group.lifecycle === "active" && link.group.trustPolicy === "community"
-    && ["public", "unlisted"].includes(link.group.visibility) && ["open", "request"].includes(link.group.joinPolicy));
+    && ["public", "unlisted"].includes(link.group.visibility) && ["open", "request"].includes(shareJoinPolicy(link.group)));
 }
 export async function loadCommunityShare(token: string, db: Prisma.TransactionClient = getPrismaClient()) {
   const link = await db.groupInviteLink.findUnique({ where: { tokenDigest: tokenDigest(token) }, include: { group: true } });
@@ -34,9 +40,9 @@ export async function createCommunityShare(groupId: string, userId: string) {
   return token;
 }
 // Explicit projection: never spread an event/group record into this public capability response.
-export function communityPreview(group: { id: string; name: string; description: string | null; city: string | null; joinPolicy: string }, event?: { title: string; activityType: string | null; startsAt: Date; endsAt: Date } | null) {
+export function communityPreview(group: { id: string; name: string; description: string | null; city: string | null; trustPolicy: string; joinPolicy: string }, event?: { title: string; activityType: string | null; startsAt: Date; endsAt: Date } | null) {
   return { groupId: group.id, name: group.name, description: group.description, city: group.city,
-    joinPolicy: group.joinPolicy as "open" | "request",
+    joinPolicy: shareJoinPolicy(group) as "open" | "request",
     nextEvent: event ? { title: event.title, activityType: event.activityType ?? "running", startsAt: event.startsAt,
       durationMinutes: Math.max(1, Math.round((event.endsAt.getTime() - event.startsAt.getTime()) / 60000)) } : null };
 }
