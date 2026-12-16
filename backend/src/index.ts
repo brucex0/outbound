@@ -17,7 +17,7 @@ import companion from "./routes/companion.js";
 import notifications from "./routes/notifications.js";
 import safety from "./routes/safety.js";
 import liveVoice from "./routes/liveVoice.js";
-import invites from "./routes/invites.js";
+import invites, { communityInvites } from "./routes/invites.js";
 import marketing from "./routes/marketing.js";
 import garminRegistration from "./routes/garminRegistration.js";
 import garmin from "./routes/garmin.js";
@@ -91,6 +91,7 @@ app.route("/admin", rewardsAdminPortal);
 
 app.route("/v1/integrations/garmin", garmin);
 app.route("/v1/auth", auth);
+app.route("/v1/invite/community", communityInvites);
 app.route("/v1/activities", activities);
 app.route("/v1/dogs", dogs);
 app.route("/v1/statistics", statistics);

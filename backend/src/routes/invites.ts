@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { createHash } from "node:crypto";
+import { authMiddleware } from "../middleware/auth.js";
 import { getPrismaClient } from "../services/prisma.js";
 import { requireDatabase } from "../services/database.js";
 import { getAuthenticatedAppUser } from "../services/currentUser.js";
@@ -14,6 +15,11 @@ import { readGroupImage } from "../services/groupImageStorage.js";
 import { guestPublic } from "./weeklyRunGuests.js";
 
 const router = new Hono<AppEnv>();
+
+// Only recipient API operations belong under /v1; public landings remain at root.
+export const communityInvites = new Hono<AppEnv>();
+communityInvites.get("/:token/preview", communityPreviewHandler);
+communityInvites.post("/:token/join", communityJoinHandler);
 
 const APPLE_TEAM_ID = "WT54K7D7VH";
 const IOS_BUNDLE_ID = "plainstride.outbound";
@@ -74,11 +80,13 @@ router.get("/invite/community/:token/image", async c => {
     return c.body(new Uint8Array(await readGroupImage(link.groupId)));
   } catch (error) { return communityShareError(c, error); }
 });
-router.get("/invite/community/:token/preview", async c => {
+router.use("/invite/community/:token/preview", authMiddleware);
+router.get("/invite/community/:token/preview", communityPreviewHandler);
+async function communityPreviewHandler(c: Context<AppEnv>) {
   c.header("Cache-Control", "no-store");
   const unavailable = requireDatabase(c); if (unavailable) return unavailable;
   try {
-    const token = c.req.param("token");
+    const token = c.req.param("token") ?? "";
     const preview = await communitySharePreview(token);
     const user = await getAuthenticatedAppUser(c);
     if (!user) return c.json(preview);
@@ -92,7 +100,7 @@ router.get("/invite/community/:token/preview", async c => {
     return c.json({ ...preview, membershipStatus });
   }
   catch (error) { return communityShareError(c, error); }
-});
+}
 router.get("/invite/community/:token", async c => {
   c.header("Cache-Control", "no-store");
   c.header("Referrer-Policy", "no-referrer");
@@ -107,17 +115,19 @@ router.get("/invite/community/:token", async c => {
     return c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="apple-itunes-app" content="app-id=${IOS_APP_STORE_ID}, app-argument=${escapeHTML(canonical)}"><title>${escapeHTML(preview.name)} · Plainstride</title><style>body{font-family:system-ui;background:#f2f1ec;color:#171714;margin:0;padding:2rem}main{max-width:32rem;margin:3rem auto;padding:2rem;background:white;border-radius:1.5rem}p{line-height:1.5}a{display:inline-block;margin:.4rem .7rem .4rem 0;color:#394800}img{max-width:100%;border-radius:1rem}</style></head><body><main>${preview.imageUrl ? `<img src="${escapeHTML(preview.imageUrl)}" alt="">` : ""}<h1>${escapeHTML(preview.name)}</h1>${preview.city ? `<p>${escapeHTML(preview.city)}</p>` : ""}${preview.description ? `<p>${escapeHTML(preview.description)}</p>` : ""}${preview.nextEvent ? `<h2>Next activity</h2><p>${escapeHTML(preview.nextEvent.title)} · ${escapeHTML(eventTime)} · ${preview.nextEvent.durationMinutes} min</p>` : ""}<p>${preview.joinPolicy === "request" ? "Request to join in Plainstride. A group organizer will review your request." : "Open Plainstride to review and join this group."}</p><p>Already installed? Tap OPEN in the Plainstride app banner when it appears, or open the original invitation from your message.</p><p>Need the app? Install Plainstride, then return to the original invitation message and tap the same link again.</p><a href="${escapeHTML(process.env.IOS_APP_STORE_URL?.trim() || DEFAULT_IOS_STORE_URL)}">App Store</a><a href="${escapeHTML(process.env.ANDROID_PLAY_STORE_URL?.trim() || DEFAULT_ANDROID_STORE_URL)}">Google Play</a></main></body></html>`);
   } catch (error) { return communityShareError(c, error); }
 });
-router.post("/invite/community/:token/join", async c => {
+router.use("/invite/community/:token/join", authMiddleware);
+router.post("/invite/community/:token/join", communityJoinHandler);
+async function communityJoinHandler(c: Context<AppEnv>) {
   c.header("Cache-Control", "no-store");
   const unavailable = requireDatabase(c); if (unavailable) return unavailable;
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   try {
-    const token = c.req.param("token");
+    const token = c.req.param("token") ?? "";
     const link = await loadCommunityShare(token);
     const result = await requestCommunityMembership(link.groupId, user, c.req.header("Idempotency-Key"), tx => loadCommunityShare(token, tx));
     return result.request ? c.json({ status: "pending" }) : c.json({ status: "joined", group: await groupPayload(result.groupId, user.id, true) });
   } catch (error) { return communityShareError(c, error); }
-});
+}
 router.route("/invite/activity", guestPublic);
 router.get("/invite/*", inviteLanding);
 router.get("/connect/:token", inviteLanding);

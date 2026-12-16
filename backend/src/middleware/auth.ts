@@ -28,7 +28,7 @@ export const authMiddleware = createMiddleware<AppEnv>(async (c, next) => {
         picture: decoded.picture ?? null, phoneNumber: decoded.phone_number ?? null, phoneNumbers: phones };
       c.set("auth", context);
     } catch (error) {
-      console.warn("[auth] bearer rejected", { path: c.req.path, code: "invalid_access_token" });
+      console.warn("[auth] bearer rejected", { path: c.req.routePath, code: "invalid_access_token" });
       return c.json({ error: "Invalid auth token." }, 401);
     }
   }
