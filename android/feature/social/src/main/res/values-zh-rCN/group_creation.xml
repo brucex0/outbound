@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_setup_purpose">创建目的</string>
+    <string name="group_setup_organize">组织活动</string>
+    <string name="group_setup_motivate">一起坚持运动</string>
+    <string name="group_setup_details">群组详情</string>
+    <string name="group_setup_access">查找和加入方式</string>
+    <string name="group_setup_invite">邀请好友</string>
+    <string name="group_setup_continue">继续</string>
+    <string name="group_setup_optional_name">群组名称（选填）</string>
+    <string name="group_setup_activities_detail">可以选择多种活动，也可以直接继续。</string>
+    <string name="group_setup_invite_detail">请选择至少一位你信任的好友。成员可以分享进展、互相鼓励。</string>
+    <string name="group_setup_no_connections">先添加好友，再邀请对方加入群组。</string>
+    <string name="group_setup_progress">第 %1$d 步，共 %2$d 步</string>
+    <string name="group_setup_private_detail">只有受邀者才能加入的私密群组，适合你信任的人。一起分享进展、互相鼓励。</string>
+    <string name="group_setup_required_name">群组名称</string>
+</resources>

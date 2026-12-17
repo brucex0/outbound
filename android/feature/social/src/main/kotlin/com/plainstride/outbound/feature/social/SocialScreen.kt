@@ -144,8 +144,8 @@ fun SocialRoute(
         createCommunity = { body, runClub, photo, complete -> viewModel.setupCommunity(body,photo) { group ->
             complete(group)
             if(group!=null) { createGroup=false; onOpenGroup(group.id,if(runClub) "creation_run_club" else "creation_community",null) }
-        } }) { template, name, city, people, complete ->
-        viewModel.createGroup(template, name, city, people, java.util.TimeZone.getDefault().id) { success ->
+        } }) { template, name, city, people, key, complete ->
+        viewModel.createGroup(template, name, city, people, java.util.TimeZone.getDefault().id, key) { success ->
             complete(success)
             if (success) {
                 createGroup = false

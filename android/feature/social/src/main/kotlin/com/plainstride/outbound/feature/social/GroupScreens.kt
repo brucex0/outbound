@@ -31,50 +31,22 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.LazyListScope
 
-@Composable fun GroupCreateScreen(connections:List<SocialPerson>,close:()->Unit,selectTemplate:(String)->Unit,createCommunity:((SetupGroupBody,Boolean,String?,(GroupSummary?)->Unit)->Unit)?=null,create:(String,String?,String?,List<SocialPerson>,(Boolean)->Unit)->Unit)=Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
- var template by rememberSaveable{mutableStateOf<String?>(null)};var creating by rememberSaveable{mutableStateOf(false)}
- var name by rememberSaveable{mutableStateOf("")};var city by rememberSaveable{mutableStateOf("")};var selected by remember{mutableStateOf(setOf<String>())}
- Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-  if(template==null) GroupTemplateChooser(close){selectTemplate(it);template=it} else if(template!="motivation" && createCommunity!=null) CommunitySetupForm(template=="run_club",close,createCommunity) else Column {
-   Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){IconButton(close){Icon(Icons.Outlined.Close,stringResource(R.string.social_done))};Text(stringResource(R.string.group_create_title),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
-   LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-    item{GroupCreationHero(template!!)}
-    if(template=="motivation"){
-     item{Text(stringResource(R.string.group_create_people),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text(stringResource(R.string.group_create_selected,selected.size),style=MaterialTheme.typography.bodySmall)}
-     items(connections,key=SocialPerson::id){person->val checked=person.id in selected;Card{Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){SocialProfileAvatar(person, entrySource = "group_create_picker");Spacer(Modifier.width(12.dp));Text(person.displayName,Modifier.weight(1f).clickable { selected=if(checked)selected-person.id else selected+person.id }.heightIn(min=48.dp));Checkbox(checked,{selected=if(checked)selected-person.id else selected+person.id})}}}
+@Composable
+fun GroupCreateScreen(
+    connections: List<SocialPerson>,
+    close: () -> Unit,
+    selectTemplate: (String) -> Unit,
+    createCommunity: (SetupGroupBody, Boolean, String?, (GroupSummary?) -> Unit) -> Unit,
+    create: (String, String?, String?, List<SocialPerson>, String, (Boolean) -> Unit) -> Unit,
+) {
+    // Back belongs to the draft until Purpose; outside dismissal must not skip a step.
+    Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            GuidedGroupCreation(connections, close, selectTemplate, createCommunity) { name, people, key, completed ->
+                create("motivation", name, null, people, key, completed)
+            }
+        }
     }
-    item{OutlinedTextField(name,{name=it.take(80)},Modifier.fillMaxWidth(),label={Text(stringResource(R.string.group_create_name))},supportingText={Text(if(template=="activities")stringResource(R.string.group_create_community_name_help) else stringResource(R.string.group_create_name_help))})}
-    if(template=="activities") item{OutlinedTextField(city,{city=it.take(120)},Modifier.fillMaxWidth(),label={Text(stringResource(R.string.group_create_city))},singleLine=true)}
-    if(template=="activities") item{Text(stringResource(R.string.social_groups_create_community_access),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-   }
-   Button({if(!creating){creating=true;create(template!!,name.trim().ifEmpty{null},city.trim().ifEmpty{null},connections.filter{it.id in selected}){created->creating=false;if(created)close()}}},Modifier.fillMaxWidth().padding(16.dp).heightIn(min=50.dp),enabled=!creating&&(template=="activities"&&name.isNotBlank()||template=="motivation"&&selected.isNotEmpty())){if(creating)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Text(stringResource(R.string.group_create_action))}
-  }
- }
-}
-
-@Composable private fun GroupTemplateChooser(close:()->Unit,choose:(String)->Unit){
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-  Row(verticalAlignment=Alignment.CenterVertically){IconButton(close){Icon(Icons.Outlined.Close,stringResource(R.string.social_done))};Text(stringResource(R.string.social_groups_create_choose_title),Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)}
-  Text(stringResource(R.string.social_groups_create_choose_detail),color=MaterialTheme.colorScheme.onSurfaceVariant)
-  GroupTemplateCard(R.string.community_run_club,R.string.community_run_club_detail,true){choose("run_club")}
-  GroupTemplateCard(R.string.social_groups_template_private_title,R.string.social_groups_template_private_detail,false){choose("motivation")}
-  GroupTemplateCard(R.string.social_groups_template_community_title,R.string.social_groups_template_community_detail,true){choose("activities")}
- }
-}
-
-@Composable private fun GroupTemplateCard(title:Int,detail:Int,isCommunity:Boolean,onClick:()->Unit){
- ElevatedCard(onClick=onClick){Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
-  Surface(Modifier.size(44.dp),shape=androidx.compose.foundation.shape.CircleShape,color=MaterialTheme.colorScheme.primary.copy(alpha=.12f)){Box(contentAlignment=Alignment.Center){GroupTypeIcon(isCommunity,Modifier.size(25.dp),MaterialTheme.colorScheme.primary)}}
-  Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(stringResource(title),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold);Text(stringResource(detail),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-  Icon(Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
- }}
-}
-
-@Composable private fun GroupCreationHero(template:String){
- ElevatedCard{Row(Modifier.fillMaxWidth().padding(20.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(14.dp)){
-  Surface(Modifier.size(52.dp),shape=androidx.compose.foundation.shape.CircleShape,color=MaterialTheme.colorScheme.primary.copy(alpha=.12f)){Box(contentAlignment=Alignment.Center){GroupTypeIcon(template=="activities",Modifier.size(30.dp),MaterialTheme.colorScheme.primary)}}
-  Column(verticalArrangement=Arrangement.spacedBy(7.dp)){Text(if(template=="activities")stringResource(R.string.social_groups_create_community_hero_title) else stringResource(R.string.social_groups_create_private_hero_title),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(if(template=="activities")stringResource(R.string.social_groups_create_community_hero_detail) else stringResource(R.string.social_groups_create_private_hero_detail),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
- }}
 }
 
 @Composable fun GroupTypeIcon(isCommunity:Boolean,modifier:Modifier=Modifier,tint:Color=MaterialTheme.colorScheme.primary){

@@ -88,7 +88,7 @@ interface SocialRepository {
     suspend fun shareCommunity(id:String):Result<CommunityShareLink>
     suspend fun previewCommunity(token:String):Result<CommunityPreview>
     suspend fun joinCommunity(token:String):Result<CommunityJoinResult>
-    suspend fun createGroup(template:String,name:String?,city:String?,memberIds:List<String>,timeZone:String?=null):Result<GroupSummary>
+    suspend fun createGroup(template:String,name:String?,city:String?,memberIds:List<String>,timeZone:String?=null,idempotencyKey:String?=null):Result<GroupSummary>
     suspend fun inviteToGroup(groupId:String,memberIds:List<String>,idempotencyKey:String):Result<GroupSummary>
     suspend fun consumeGroupInvite(token: String): Result<GroupSummary>
     suspend fun setGroupFocus(groupId: String, body: GroupFocusBody): Result<GroupSummary>
@@ -394,7 +394,7 @@ class OfflineFirstSocialRepository @Inject constructor(
     override suspend fun shareCommunity(id:String)=authenticated{apiCall{api.shareCommunity(it,id)}}
     override suspend fun previewCommunity(token:String)=authenticated{apiCall{api.previewCommunity(it,token)}}
     override suspend fun joinCommunity(token:String)=authenticated{apiCall{api.joinCommunity(it,token)}}
-    override suspend fun createGroup(template:String,name:String?,city:String?,memberIds:List<String>,timeZone:String?)=authenticated{apiCall{api.createGroup(it,CreateGroupBody(template=template,name=name?.trim()?.takeIf(String::isNotEmpty),city=city?.trim()?.takeIf(String::isNotEmpty),memberUserIds=memberIds.distinct(),timeZone=timeZone))}}
+    override suspend fun createGroup(template:String,name:String?,city:String?,memberIds:List<String>,timeZone:String?,idempotencyKey:String?)=authenticated{apiCall{api.createGroup(it,CreateGroupBody(template=template,name=name?.trim()?.takeIf(String::isNotEmpty),city=city?.trim()?.takeIf(String::isNotEmpty),memberUserIds=memberIds.distinct(),timeZone=timeZone,idempotencyKey=idempotencyKey))}}
     override suspend fun inviteToGroup(groupId:String,memberIds:List<String>,idempotencyKey:String)=authenticated{apiCall{api.inviteGroup(it,groupId,GroupInviteBody(memberIds.distinct(),idempotencyKey))}}.map{it.group}
     override suspend fun consumeGroupInvite(token: String)=authenticated{apiCall{api.consumeGroupInvite(it,token)}}
     override suspend fun setGroupFocus(groupId: String, body: GroupFocusBody) = authenticated { apiCall { api.focusGroup(it, groupId, body) } }
