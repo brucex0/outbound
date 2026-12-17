@@ -86,6 +86,10 @@ import com.plainstride.outbound.feature.progress.GearRepository
 @Module
 @InstallIn(SingletonComponent::class)
 object FoundationModule {
+    @Provides @Singleton
+    fun appReviewRequestPolicy(@ApplicationContext context: Context) =
+        com.plainstride.outbound.core.data.AppReviewRequestPolicy(context)
+
     @Provides
     @Singleton
     fun environment(): AppEnvironment =

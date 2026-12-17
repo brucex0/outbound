@@ -381,6 +381,14 @@ private fun SignedInApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     var selectedTab by rememberSaveable { mutableStateOf(TopLevelDestination.Today.route) }
+    var appReviewOpportunity by remember { mutableStateOf<Long?>(null) }
+    DisposableEffect(navController) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, _ ->
+            if (destination.route != APP_SHELL_ROUTE) appReviewOpportunity = null
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
     val tabStateHolder = rememberSaveableStateHolder()
     val currentRoute = if (backStackEntry?.destination?.route == APP_SHELL_ROUTE) selectedTab
         else backStackEntry?.destination?.route
@@ -405,6 +413,7 @@ private fun SignedInApp(
         is SessionState.Refreshing -> session.accountId
         else -> null
     }
+    var meOverviewClear by remember(accountId) { mutableStateOf(false) }
     val hasActiveSession = accountId != null && activeRecordingAccountId == accountId
     var todayCameraReader by remember(accountId) {
         mutableStateOf<MapCameraSnapshotReader?>(null)
@@ -424,6 +433,7 @@ private fun SignedInApp(
         tracksStart: Boolean = false,
         isCurrent: () -> Boolean = { true },
     ): Boolean {
+        appReviewOpportunity = null
         val saved = pendingRecording.prepare(PendingRecordingLaunch(requireNotNull(accountId), launch, expected, tracksStart), isCurrent)
         if (!saved && isCurrent()) snackbar.showSnackbar(resources.getString(R.string.auth_generic_error))
         return saved
@@ -460,6 +470,7 @@ private fun SignedInApp(
     var routeSelectionMode by rememberSaveable(accountId) { mutableStateOf(integrationViewModel.routeSelectionMode()) }
     remember(accountId) { integrationViewModel.prepareLaunchGear(startupGear); true }
     fun selectTab(route: String) {
+        if (route != TopLevelDestination.Me.route) appReviewOpportunity = null
         if (selectedTab != route) integrationViewModel.trackPrimaryTabSelected(route)
         selectedTab = route
         // Tabs are state within the one shell, never navigation destinations.
@@ -1224,6 +1235,10 @@ private fun SignedInApp(
                         MeRoute(
                             viewModel = settingsViewModel,
                             settingsRequest = settingsRequest,
+                            onOverviewChanged = { clear ->
+                                meOverviewClear = clear
+                                if (!clear) appReviewOpportunity = null
+                            },
                             appVersion = BuildConfig.VERSION_NAME,
                             debugToolsEnabled = BuildConfig.DEBUG,
                             onLinkGoogle = { authViewModel.linkGoogle(context) },
@@ -1725,6 +1740,7 @@ private fun SignedInApp(
                             scope.launch { snackbar.showSnackbar(resources.getString(message)) }
                         }
                         selectTab(TopLevelDestination.Me.route)
+                        appReviewOpportunity = android.os.SystemClock.elapsedRealtimeNanos()
                     },
                     onExit = {
                         if (navController.currentBackStackEntry !== entry) return@RecordingRoute
@@ -2193,6 +2209,19 @@ private fun SignedInApp(
                 showNotificationPermissionPrimer = false
             }) { Text(stringResource(SocialR.string.social_notifications_permission_not_now)) }
         },
+    )
+    AppReviewRequestHost(
+        opportunity = appReviewOpportunity,
+        safe = { token -> appReviewOpportunity == token && accountId != null &&
+            navController.currentBackStackEntry?.destination?.route == APP_SHELL_ROUTE &&
+            selectedTab == TopLevelDestination.Me.route && meOverviewClear && activeRecordingViewModel.activeAccountId.value == null &&
+            recordingViewModel.snapshot.value.status == com.plainstride.outbound.feature.recording.RecordingStatus.IDLE &&
+            !recordingViewModel.state.value.startRequested && pendingRecording.pending == null &&
+            todayStartJob?.isActive != true && !cheerPickerVisible && !addShoeSheetVisible &&
+            !showNotificationPermissionPrimer && !authState.confirmDeletion &&
+            pendingActivityInvite == null && presentedActivityInvite == null &&
+            groupRoutePickerRequest == null && recordingSafetyViewModel.coordinator.mapConsent.value == null },
+        onFinished = { token -> if (appReviewOpportunity == token) appReviewOpportunity = null },
     )
     if (authState.confirmDeletion) AlertDialog(
         onDismissRequest = authViewModel::cancelDeletion,

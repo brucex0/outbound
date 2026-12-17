@@ -107,7 +107,8 @@ class DebugSessionEffortViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass == RecordingViewModel::class.java)
-            return RecordingViewModel(context, noAnalytics, groups, localRepository, media, ActivitySyncScheduler {}, voice,
+            return RecordingViewModel(context, noAnalytics,
+                com.plainstride.outbound.core.data.AppReviewRequestPolicy(context.getSharedPreferences("debug_session_effort_review", Context.MODE_PRIVATE)), groups, localRepository, media, ActivitySyncScheduler {}, voice,
                 planningApi, object : AccessTokenProvider { override suspend fun validAccessToken(): String? = null }, database) as T
         }
     })[RecordingViewModel::class.java]

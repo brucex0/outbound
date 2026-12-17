@@ -139,6 +139,9 @@ tasks.matching { it.name == "bundleRelease" }.configureEach {
 }
 
 dependencies {
+    implementation("com.google.android.play:review:2.0.2")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     implementation(project(":core:analytics"))
     implementation(project(":core:assistant"))
     implementation(project(":core:auth"))

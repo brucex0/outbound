@@ -76,6 +76,7 @@ data class RecordedActivitySaveResult(
 class RecordingViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val analytics: ProductAnalytics,
+    private val appReviewPolicy: com.plainstride.outbound.core.data.AppReviewRequestPolicy,
     private val groups: com.plainstride.outbound.core.data.GroupActivityRepository,
     private val activities: ActivityRepository,
     private val media: ActivityMediaStore,
@@ -850,6 +851,12 @@ class RecordingViewModel @Inject constructor(
                 photos = photos,
             )
             activities.save(savedActivity)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try { appReviewPolicy.recordSuccessfulSave(savedActivity.id) }
+                    catch (error: Exception) { Log.w("AppReview", "Persist recording milestone failed type=${error.javaClass.simpleName}") }
+                }
+            }
             if (savedActivity.performedWorkoutReference != null) analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "performed_workout_saved")))
             if (savedActivity.sessionEffortRating != null) analytics.record(AnalyticsEvent("feature_exposed", mapOf(AnalyticsProperty.Feature to "session_effort_saved")))
             syncScheduler.schedule(accountId)

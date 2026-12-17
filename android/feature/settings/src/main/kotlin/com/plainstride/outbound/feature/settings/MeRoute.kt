@@ -66,6 +66,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -178,6 +180,7 @@ fun MeRoute(
     onOpenPlan: () -> Unit = {},
     onOpenProgressInsights: () -> Unit = {},
     onMeDestination: (String) -> Unit = {},
+    onOverviewChanged: (Boolean) -> Unit = {},
     benefitsContent: @Composable () -> Unit = {},
     activityContent: @Composable () -> Unit = {},
     settingsContent: @Composable () -> Unit = {},
@@ -193,6 +196,14 @@ fun MeRoute(
             .sortedByDescending { it.earnedAt ?: Instant.EPOCH }
     }
     var page by rememberSaveable { mutableStateOf(MePage.Overview) }
+    // Report restored internal destinations too; the app shell cannot observe this page state.
+    SideEffect { onOverviewChanged(page == MePage.Overview) }
+    DisposableEffect(Unit) { onDispose { onOverviewChanged(false) } }
+    fun showPage(next: MePage) {
+        // Invalidate a pending native review in the same event, before recomposition.
+        if (next != MePage.Overview) onOverviewChanged(false)
+        page = next
+    }
     LaunchedEffect(viewModel) { viewModel.messages.collect(onMessage) }
     LaunchedEffect(page) {
         if (page == MePage.Overview) {
@@ -206,10 +217,10 @@ fun MeRoute(
             viewModel.trackDailyRecommendationFocus()
         }
     }
-    LaunchedEffect(settingsRequest) { if (settingsRequest > 0) page = MePage.Settings }
+    LaunchedEffect(settingsRequest) { if (settingsRequest > 0) showPage(MePage.Settings) }
     when (page) {
         MePage.Overview -> MeOverview(
-            state, onSettings = { page = MePage.Settings }, onRefresh = { viewModel.refresh(); onRefreshStatistics(); onRefreshToday() },
+            state, onSettings = { showPage(MePage.Settings) }, onRefresh = { viewModel.refresh(); onRefreshStatistics(); onRefreshToday() },
             insights, personalMilestones, planSummary,
             accountWeeklyMinutes, accountWeeklyDistanceMeters, weeklyRunGoal, statisticsAvailable, statisticsCached, includesGarminActivities,
             onMyQrCode = onMyQrCode,
@@ -218,7 +229,7 @@ fun MeRoute(
             onOpenProgressInsights = onOpenProgressInsights,
             inboxCount = inboxCount,
             onNotifications = onNotifications,
-            onMilestones = { onMeDestination("milestones"); page = MePage.Milestones },
+            onMilestones = { onMeDestination("milestones"); showPage(MePage.Milestones) },
             benefitsContent = benefitsContent,
             activityContent = activityContent,
             modifier = modifier,
@@ -227,7 +238,7 @@ fun MeRoute(
             state = state,
             appVersion = appVersion,
             debugToolsEnabled = debugToolsEnabled,
-            onBack = { page = MePage.Overview },
+            onBack = { showPage(MePage.Overview) },
             onUpdateProfile = viewModel::updateProfile,
             onMeasurement = viewModel::setMeasurement,
             onTemperature = viewModel::setTemperature,
@@ -242,7 +253,7 @@ fun MeRoute(
             settingsContent = settingsContent,
             modifier = modifier,
         )
-        MePage.Milestones -> MilestonesScreen(personalMilestones, onBack = { page = MePage.Overview }, modifier)
+        MePage.Milestones -> MilestonesScreen(personalMilestones, onBack = { showPage(MePage.Overview) }, modifier)
     }
 }
 
