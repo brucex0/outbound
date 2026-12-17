@@ -159,10 +159,10 @@ final class LoopPlannerFixture: @unchecked Sendable {
         if path == "/routes/public-routes" {
             if publicRoutesOutcome == "failed" { return (503, ["error": "synthetic_failure"]) }
             if publicRoutesOutcome != "available" { return (200, ["trails": [], "coverage": publicRoutesOutcome]) }
-            func trail(_ id: String, name: String, length: Double, longitudeOffset: Double = 0, section: Bool = false) -> [String: Any] {
+            func trail(_ id: String, name: String, length: Double, longitudeOffset: Double = 0, middleLatitudeOffset: Double = 0, section: Bool = false) -> [String: Any] {
                 ["id": id, "name": name, "distanceM": length,
                  "points": [["latitude": 47.6101, "longitude": -122.2015 + longitudeOffset],
-                            ["latitude": 47.6101 + length / 222390, "longitude": -122.2015 + longitudeOffset],
+                            ["latitude": 47.6101 + length / 222390 + middleLatitudeOffset, "longitude": -122.2015 + longitudeOffset],
                             ["latitude": 47.6101 + length / 111195, "longitude": -122.2015 + longitudeOffset]],
                  "accessOffsetM": 25, "start": ["latitude": 47.6101, "longitude": -122.2015 + longitudeOffset],
                  "attribution": "Synthetic public map source", "shape": "linear", "section": section,
@@ -171,7 +171,10 @@ final class LoopPlannerFixture: @unchecked Sendable {
             if mapFirstEnabled == true {
                 let alternatives = (1...9).map { index in
                     trail("public-alternative-\(index)", name: "Synthetic alternative \(index)",
-                          length: 5000, longitudeOffset: index == 9 ? 0.1 : Double(index) * 0.005)
+                          length: 5000, longitudeOffset: index == 9 ? 0.1 : Double(index) * 0.005,
+                          // Keep the first alternate's 44 pt marker clear of
+                          // adjacent hit targets without changing route length/start.
+                          middleLatitudeOffset: index == 1 ? 0.015 : 0)
                 }
                 return (200, ["coverage": "available", "trails": [trail("public-trail-fixture", name: "Synthetic riverside trail", length: 5000)] + alternatives + [
                     trail("public-short", name: "Out of band short trail", length: 500),

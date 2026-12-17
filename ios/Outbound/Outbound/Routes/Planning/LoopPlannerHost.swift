@@ -171,7 +171,7 @@ private struct LoopPlannerScreen: View {
                         if sharedMapPlacement { placementControls }
                         else {
                             if compactFind { findMapControls }
-                            else if session.mapFirstEnabled && !(selectionContext.sharedFinderModes && session.showingSaved) { mapControls }
+                            else if session.mapFirstEnabled && !selectionContext.sharedFinderModes { mapControls }
                             comparison
                         }
                     }
@@ -399,7 +399,11 @@ private struct LoopPlannerScreen: View {
                 .accessibilityIdentifier("loop.my_location")
         }
         .buttonStyle(.plain)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+        .background {
+            if !(session.mapFirstEnabled && selectionContext.sharedFinderModes) {
+                RoundedRectangle(cornerRadius: OutboundRadius.control).fill(.thinMaterial)
+            }
+        }
     }
     @ViewBuilder private var optionsButton: some View {
         if session.mapFirstEnabled { optionsActionButton.buttonStyle(OutboundIconButtonStyle(.secondary)) }
@@ -482,25 +486,63 @@ private struct LoopPlannerScreen: View {
         }
     }
     private var finderSettingsMenu: some View {
-        StableActionMenu(accessibilityLabel: String(localized: "route.planner.options", defaultValue: "Route options"),
-                         accessibilityValue: session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) } ?? "",
+        let createsRoute = currentMode == .generate
+        return StableActionMenu(accessibilityLabel: createsRoute
+                            ? String(localized: "route.planner.options", defaultValue: "Route options")
+                            : String(localized: "route.find.filters", defaultValue: "Route filters"),
+                         accessibilityValue: createsRoute ? session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) } ?? "" : "",
                          accessibilityIdentifier: "loop.settings", preservesItemOrder: true,
-                         items: [
+                         items: createsRoute ? [
                             .init(id: "loop.distance", title: String(localized: "route.planner.distance", defaultValue: "Distance")),
                             .init(id: "loop.options", title: String(localized: "route.planner.options", defaultValue: "Route options"))
+                         ] : [
+                            .init(id: "route.find.saved", title: String(localized: "route.discovery.saved", defaultValue: "Saved"), symbol: "bookmark"),
+                            .init(id: "route.find.races", title: String(localized: "route.find.races", defaultValue: "Race courses"), symbol: "flag.checkered")
                          ], onAction: { id in
             if id == "loop.distance" { openDistanceEditor() }
             else if id == "loop.options" { openOptionsEditor() }
+            else if id == "route.find.saved" { openRouteSearch(.saved) }
+            else if id == "route.find.races" { openRouteSearch(.races) }
         }) {
-            HStack(spacing: OutboundSpacing.compact) {
-                Text(session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) }
-                     ?? String(localized: "route.planner.distance", defaultValue: "Distance"))
-                Image(systemName: "slider.horizontal.3")
-            }
-            .outboundTextStyle(.compactButton)
-            .padding(.horizontal, OutboundSpacing.compact)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control)).outboundTapTarget()
+            Image(systemName: "slider.horizontal.3")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .outboundMapIconSurface()
+                .contentShape(Circle())
         }
+        // Constrain the UIKit anchor as well as its label. An unbounded menu
+        // can accept the map's height proposal and stretch the header.
+        .frame(width: 44, height: 44)
+    }
+    private var sharedFinderHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: OutboundSpacing.compact) {
+                if !selectionContext.savesToLibrary { mapFirstCloseButton.fixedSize() }
+                mapFirstTitleLabel.fixedSize(horizontal: true, vertical: true)
+                Spacer(minLength: 0)
+                finderSettingsMenu
+            }
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                HStack(spacing: OutboundSpacing.compact) {
+                    if !selectionContext.savesToLibrary { mapFirstCloseButton.fixedSize() }
+                    Spacer(minLength: 0)
+                    finderSettingsMenu
+                }
+                mapFirstTitleLabel.fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+    private var sharedCreateSearch: some View {
+        VStack(spacing: OutboundSpacing.compact) {
+            startSearch
+                .padding(.horizontal, OutboundSpacing.compact)
+                .padding(.vertical, OutboundSpacing.compact)
+                .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+            startSearchResults
+                .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+        }
+        .disabled(startDragActive)
     }
     private var titleText: some View {
         Text(mapFirstTitle).outboundTextStyle(.sectionHeading)
@@ -510,18 +552,14 @@ private struct LoopPlannerScreen: View {
     private var mapFirstTopControls: some View {
         VStack(spacing: OutboundSpacing.compact) {
         if selectionContext.sharedFinderModes {
-            HStack(spacing: OutboundSpacing.compact) {
-                if !selectionContext.savesToLibrary { mapFirstCloseButton.fixedSize() }
-                mapFirstTitleLabel.layoutPriority(1)
-                Spacer(minLength: 0)
-                if currentMode == .generate { finderSettingsMenu.fixedSize(horizontal: false, vertical: true) }
-            }
-            if currentMode != .generate {
+            sharedFinderHeader
+            if currentMode == .generate {
+                sharedCreateSearch
+            } else {
                 routeSearchButton
                     .buttonStyle(OutboundButtonStyle(.secondary))
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                     .frame(maxWidth: .infinity, alignment: .leading)
-
             }
         } else {
         ViewThatFits(in: .horizontal) {
@@ -578,7 +616,14 @@ private struct LoopPlannerScreen: View {
     }
     private func openRouteSearch(_ filter: RouteFindView.Filter) {
         startSearchFocused = false; routeSearchFilter = filter; showsRouteSearch = true
-        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string("opened")])) }
+        Task {
+            await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string("opened")]))
+            switch filter {
+            case .all: break
+            case .saved: await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string("saved_filter")]))
+            case .races: await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string("race_filter")]))
+            }
+        }
     }
     // Explicit point selection hides finder chrome; direct pin dragging retains
     // its original map layout and projection throughout the gesture.
@@ -636,23 +681,31 @@ private struct LoopPlannerScreen: View {
                 else if !session.mapFirstEnabled { distanceButton.fixedSize(horizontal: true, vertical: false); optionsButton }
             }
             .disabled(startDragActive)
-            if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ScrollView {
-                    placeResults(asVia: false)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { startResultsHeight = $0 }
-                }
-                    .scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
-                    .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
-                    .simultaneousGesture(dismissSearchKeyboardOnDrag)
-                    .frame(maxHeight: session.mapFirstEnabled ? min(240, max(44, startResultsHeight)) : 240)
-            }
+            startSearchResults
         }
         .buttonStyle(.plain)
         .padding(.leading, session.mapFirstEnabled ? OutboundSpacing.standard : OutboundSpacing.compact)
         .padding(.trailing, session.mapFirstEnabled ? OutboundSpacing.screen : OutboundSpacing.compact)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .leading).background { keyboardDismissalBackground.background(.regularMaterial) }
+    }
+    private var startSearchResultsLimit: CGFloat {
+        // Top suggestions retain readable scrolling space without consuming the
+        // map corridor above the keyboard, comparison card and legal controls.
+        selectionContext.sharedFinderModes ? min(180, max(44, CGFloat(viewportHeight) * 0.22)) : 240
+    }
+    @ViewBuilder private var startSearchResults: some View {
+        if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ScrollView {
+                placeResults(asVia: false)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { startResultsHeight = $0 }
+            }
+            .scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
+            .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
+            .simultaneousGesture(dismissSearchKeyboardOnDrag)
+            .frame(maxHeight: session.mapFirstEnabled ? min(startSearchResultsLimit, max(44, startResultsHeight)) : 240)
+        }
     }
     private func openStartSearch() {
         session.cancelChoosingPoint()
@@ -1245,6 +1298,7 @@ private struct LoopPlannerScreen: View {
                 Button(String(localized: "route.planner.include_place", defaultValue: "Add waypoint")) {
                     query = ""; session.clearSearch(); presentation.sheet = .via
                 }.disabled(waypointDraft.count >= 5).buttonStyle(OutboundButtonStyle(.secondary)).buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                    .accessibilityIdentifier("loop.options.add_waypoint")
                 if waypointDraft.count >= 5 { Text(String(localized: "route.planner.waypoint_limit", defaultValue: "You can add up to 5 waypoints. Remove one to add another.")).outboundTextStyle(.supporting) }
 #if DEBUG
                 if selectionContext.updatesToday {

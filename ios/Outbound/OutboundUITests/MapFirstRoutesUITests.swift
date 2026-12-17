@@ -70,7 +70,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["route.find.saved"].exists)
         XCTAssertFalse(app.buttons["route.find.races"].exists)
         XCTAssertFalse(app.textFields["loop.start"].exists)
-        XCTAssertFalse(app.buttons["loop.settings"].exists)
+        XCTAssertEqual(app.buttons["loop.settings"].label, "Route filters")
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         capture(app, "Shared Nearby map and persistent modes")
         app.buttons["loop.details"].tap()
@@ -95,9 +95,9 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["loop.placement_cancel"].isHittable)
         capture(app, "Waypoint placement gives the map its controls space")
         app.buttons["loop.placement_cancel"].tap()
-        XCTAssertTrue(app.buttons["Add waypoint"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["loop.options.add_waypoint"].waitForExistence(timeout: 5))
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
-        app.buttons["Add waypoint"].tap()
+        app.buttons["loop.options.add_waypoint"].tap()
         app.buttons["loop.waypoint_map"].tap()
         XCTAssertTrue(app.buttons["loop.placement_cancel"].waitForExistence(timeout: 5))
         map.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.35)).tap()
@@ -170,7 +170,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         XCTAssertEqual(app.buttons["route.find.open"].label, "Search routes or places")
         XCTAssertFalse(app.textFields["loop.start"].exists)
-        XCTAssertFalse(app.buttons["loop.settings"].exists)
+        XCTAssertEqual(app.buttons["loop.settings"].label, "Route filters")
         XCTAssertFalse(app.buttons["loop.nearby"].exists)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         XCTAssertFalse(app.buttons["route.find.search_area"].exists, "Programmatic route fit is not a pan")
@@ -282,6 +282,74 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertEqual(app.buttons["activity.goal.edit"].label, goal)
         XCTAssertEqual(route.value as? String, attachment)
         capture(app, "Browse and Close preserve route attachment and workout goal")
+    }
+
+    @MainActor func testDarkSocialCompactHeaderFiltersAndCreateStartStayTappable() throws {
+        let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true, routeFindFixture: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "social-header-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start(), "-measurement_unit_system_v1", "metric",
+            "-appearance_mode_v1", "dark"] + dismissedTips)
+        XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
+        app.buttons["tab.social"].tap()
+        XCTAssertTrue(app.buttons["Routes"].waitForExistence(timeout: 5)); app.buttons["Routes"].tap()
+        let modes = app.segmentedControls["loop.route_mode"]
+        XCTAssertTrue(modes.waitForExistence(timeout: 20))
+        let settings = app.buttons["loop.settings"]
+        assertCompactHeader(settings, modes: modes, in: app)
+        XCTAssertEqual(settings.label, "Route filters")
+        XCTAssertTrue(app.buttons["route.find.open"].isHittable)
+        capture(app, "Dark Social Find compact switch and circular filters")
+        settings.tap()
+        let saved = menuAction("Saved", excluding: "loop.settings", in: app)
+        XCTAssertTrue(saved.waitForExistence(timeout: 5)); saved.tap()
+        XCTAssertTrue(app.buttons["route.find.filter.saved"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["loop.library"].isHittable, "Saved shortcut opens the same prefiltered search and management")
+        capture(app, "Find filter shortcut opens Saved results and library")
+        app.navigationBars.buttons["Close"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5)); settings.tap()
+        let races = menuAction("Race courses", excluding: "loop.settings", in: app)
+        XCTAssertTrue(races.waitForExistence(timeout: 5)); races.tap()
+        XCTAssertTrue(app.buttons["route.find.filter.races"].waitForExistence(timeout: 5))
+        let requestedRace = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.bodies("POST /routes/find").contains { $0["raceOnly"] as? Bool == true }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [requestedRace], timeout: 10), .completed)
+        app.navigationBars.buttons["Close"].tap()
+        chooseFinderMode("Create", in: app)
+        assertCompactHeader(settings, modes: modes, in: app)
+        XCTAssertEqual(settings.label, "Route options")
+        XCTAssertFalse((settings.value as? String ?? "").isEmpty, "Distance remains available as the settings accessibility value")
+        let start = app.textFields["loop.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(start.isHittable)
+        XCTAssertGreaterThanOrEqual(start.frame.height, 44)
+        XCTAssertGreaterThan(start.frame.width, 120)
+        XCTAssertGreaterThanOrEqual(start.frame.minY, settings.frame.maxY)
+        XCTAssertLessThan(start.frame.maxY, app.frame.midY, "Start belongs under the compact header instead of behind the bottom card or dock")
+        capture(app, "Dark Social Create has visible padded Start under compact header")
+        settings.tap()
+        let distance = menuAction("Distance", excluding: "loop.settings", in: app)
+        XCTAssertTrue(distance.waitForExistence(timeout: 5)); distance.tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5)); app.buttons["Cancel"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5)); start.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        capture(app, "Create Start remains visible and tappable with native keyboard")
+        submitStartSearch(in: app)
+        XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 5))
+        XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+        capture(app, "Create Start search opens its existing place picker without generation")
+    }
+
+    @MainActor private func assertCompactHeader(_ settings: XCUIElement, modes: XCUIElement, in app: XCUIApplication,
+                                               file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertTrue(settings.isHittable, file: file, line: line)
+        XCTAssertEqual(settings.frame.width, 44, accuracy: 1, file: file, line: line)
+        XCTAssertEqual(settings.frame.height, 44, accuracy: 1, file: file, line: line)
+        XCTAssertLessThan(modes.frame.width, app.frame.width * 0.65, file: file, line: line)
+        XCTAssertGreaterThan(modes.frame.width, 90, file: file, line: line)
+        XCTAssertLessThanOrEqual(modes.frame.maxX, settings.frame.minX, file: file, line: line)
     }
 
     @MainActor private func assertSettledCard(in app: XCUIApplication, position: String, title: String? = nil,
