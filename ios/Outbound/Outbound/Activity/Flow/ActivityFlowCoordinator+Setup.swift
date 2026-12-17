@@ -136,10 +136,15 @@ extension ActivityFlowCoordinator {
         return ActivityCompanionType.isEligible(for: resolvedType)
     }
 
-    /// Returns whether a manual enable should open Dog settings.
+    /// Returns whether a manual tap should open Dog settings.
     func toggleCompanionContext() -> Bool {
         guard !hasUnfinishedSession, setup.isCompanionControlAvailable else { return false }
-        let willEnable = self.setup.companionType == nil
+        let isSelected = self.setup.companionType != nil
+        let opensSetup = DogOutingSettings.shouldPresentCompanionSetup(account: ActivityAccountBoundary.current,
+                                                                     companionIsSelected: isSelected)
+        // An already selected outing keeps With dog enabled while adding a replacement profile.
+        if isSelected && opensSetup { return true }
+        let willEnable = !isSelected
         self.setup.companionType = willEnable ? .dog : nil
         self.track(.init(.activityConfigurationChanged, properties: [
             .changeType: .string("companion"),
@@ -148,7 +153,7 @@ extension ActivityFlowCoordinator {
         if willEnable {
             self.trackFeatureExposure("dog_companion")
         }
-        return willEnable && DogOutingSettings.shouldPresentAfterEnablingCompanion(owner: ActivityAccountBoundary.current.owner)
+        return opensSetup
     }
 
     func reconcileCompanionContextAfterSportChange(previousType: ActivityType?, newType: ActivityType) {

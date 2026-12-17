@@ -6,6 +6,18 @@ import Testing
 struct DogOutingTests {
     private let calendar = PlanningCalendarContext.accountCalendar(timeZone: "America/Los_Angeles")
 
+    @Test func previouslyArchivedProfileOffersReplacementUntilSetupAppears() throws {
+        let beforeUpgrade = Data(#"{"dogs":[],"pendingProfileChanges":[],"profileRevision":"00000000-0000-0000-0000-000000000000","hasCreatedDog":true}"#.utf8)
+        var settings = try JSONDecoder().decode(DogOutingSettings.self, from: beforeUpgrade)
+        #expect(settings.needsReplacementSetup)
+        settings.hasShownReplacementSetup = true
+        let stored = try JSONEncoder().encode(settings)
+        let reloaded = try JSONDecoder().decode(DogOutingSettings.self, from: stored)
+        #expect(!reloaded.needsReplacementSetup)
+        #expect(settings.hasDogHistory)
+        #expect(!DogOutingSettings().needsReplacementSetup)
+    }
+
     @Test func snapshotRoundTripsAndKeepsActivityTitle() throws {
         let activity = recorded(.walking, name: "  毛毛 🐶  ")
         let data = try JSONEncoder().encode(activity)

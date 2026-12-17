@@ -194,6 +194,10 @@ final class DogProfileStore: ObservableObject {
     }
 
     private func persist(_ settings: DogOutingSettings, replacing previous: DogOutingSettings, owner: String) throws {
+        var settings = settings
+        if previous.primaryDog != nil, settings.primaryDog == nil {
+            settings.hasShownReplacementSetup = nil
+        }
         try settings.persist(owner: owner)
         if settings.primaryDog != previous.primaryDog || settings.photos != previous.photos { objectWillChange.send() }
         for (id, old) in previous.photos ?? [:] where settings.photos?[id] != old {

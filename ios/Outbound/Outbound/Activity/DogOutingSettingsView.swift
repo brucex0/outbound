@@ -11,6 +11,7 @@ struct DogOutingSettingsView: View {
     @ObservedObject private var dogProfiles = DogProfileStore.shared
     @State private var draft: DogOutingSettingsDraft
     @State private var isLoadingName: Bool
+    @State private var isReplacementSetup: Bool
     @State private var isSaving = false
     @State private var alert: SettingsAlert?
     @State private var firstDogSummary: FirstDogSummary?
@@ -32,6 +33,7 @@ struct DogOutingSettingsView: View {
         let loaded = DogOutingSettings.load(owner: account.owner)
         _draft = State(initialValue: DogOutingSettingsDraft(settings: loaded))
         _isLoadingName = State(initialValue: AuthStore.currentUserId != nil && loaded.primaryDog == nil)
+        _isReplacementSetup = State(initialValue: loaded.needsReplacementSetup)
         suggestion = loaded.reminder == nil && activityStore.activityAccountContext == account
             ? DogOutings.suggestion(in: activityStore.activities) : nil
     }
@@ -70,6 +72,18 @@ struct DogOutingSettingsView: View {
                         ProgressView()
                             .controlSize(.small)
                             .accessibilityLabel(String(localized: "workout.reminder.debug.loading", defaultValue: "Loading…"))
+                    } else if let dogID = draft.dogID {
+                        Button(role: .destructive) {
+                            confirmDeletion(of: dogID)
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(.red)
+                                .outboundTapTarget()
+                                .background(OutboundPalette.surface, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(deleteDogLabel)
+                        .accessibilityIdentifier("activity.dog.delete")
                     }
                 }
                 photoFields
@@ -102,26 +116,6 @@ struct DogOutingSettingsView: View {
                         }
                         .accessibilityIdentifier("activity.dog.reminder.suggestion")
                     }
-                }
-            }
-
-            if let dogID = draft.dogID, !isLoadingName {
-                Section {
-                    Button(role: .destructive) {
-                        confirmDeletion(of: dogID)
-                    } label: {
-                        HStack(spacing: OutboundSpacing.standard) {
-                            Image(systemName: "trash")
-                                .foregroundStyle(.red)
-                                .accessibilityHidden(true)
-                            Text(deleteDogLabel)
-                                .foregroundStyle(Color.primary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .outboundTapTarget()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("activity.dog.delete")
                 }
             }
         }
@@ -194,8 +188,8 @@ struct DogOutingSettingsView: View {
             savedPreview = .init(photo: savedPhoto, image: UIImage(data: data))
         }
         .onAppear {
-            if entry != .settings, account == ActivityAccountBoundary.current {
-                DogOutingSettings.resolveFirstUse(owner: account.owner)
+            if entry != .settings {
+                DogOutingSettings.recordCompanionSetupAppearance(account: account)
             }
         }
         .onChange(of: dogProfiles.primaryDog) { _, dog in applyRefreshedDog(dog) }
@@ -205,7 +199,7 @@ struct DogOutingSettingsView: View {
         .task {
             await analytics?.track(.init(.featureExposed, properties: [
                 .feature: .string("dog_outing_settings"),
-                .result: .string(entry == .settings ? "settings" : "companion_first_use")
+                .result: .string(entry == .settings ? "settings" : (isReplacementSetup ? "companion_replacement" : "companion_first_use"))
             ]))
             await dogProfiles.refresh()
             guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return }

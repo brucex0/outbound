@@ -9,6 +9,7 @@ struct DogOutingSettings: Codable {
     var reminder: DogOutingReminder?
     var photos: [UUID: DogPhotoReference]?
     var hasCreatedDog: Bool?
+    var hasShownReplacementSetup: Bool?
 
     var hasDogHistory: Bool {
         hasCreatedDog == true || !dogs.isEmpty || !pendingProfileChanges.isEmpty
@@ -21,6 +22,10 @@ struct DogOutingSettings: Codable {
     }
 
     var primaryDog: DogIdentity? { dogs.first }
+
+    var needsReplacementSetup: Bool {
+        primaryDog == nil && hasDogHistory && hasShownReplacementSetup != true
+    }
 
     static func load(owner: String = ActivityAccountBoundary.current.owner) -> Self {
         guard let data = UserDefaults.standard.data(forKey: key(owner)) else { return .init() }
@@ -37,11 +42,16 @@ struct DogOutingSettings: Codable {
         UserDefaults.standard.set(data, forKey: Self.key(owner))
     }
 
-    /// A configured user has completed first use when they manually enable With dog.
-    /// Otherwise wait until the first-use form appears before recording the decision.
-    static func shouldPresentAfterEnablingCompanion(owner: String) -> Bool {
-        guard !UserDefaults.standard.bool(forKey: firstUseKey(owner)) else { return false }
+    /// Replacement is available even when With dog is already selected.
+    static func shouldPresentCompanionSetup(account: ActivityAccountContext, companionIsSelected: Bool) -> Bool {
+        guard account == ActivityAccountBoundary.current else { return false }
+        let owner = account.owner
         let settings = load(owner: owner)
+        if settings.primaryDog == nil, settings.hasDogHistory {
+            return settings.needsReplacementSetup
+        }
+        guard !companionIsSelected else { return false }
+        guard !UserDefaults.standard.bool(forKey: firstUseKey(owner)) else { return false }
         if settings.primaryDog != nil || settings.reminder != nil {
             resolveFirstUse(owner: owner)
             return false
@@ -49,7 +59,21 @@ struct DogOutingSettings: Codable {
         return true
     }
 
-    static func resolveFirstUse(owner: String) {
+    static func recordCompanionSetupAppearance(account: ActivityAccountContext) {
+        guard account == ActivityAccountBoundary.current else { return }
+        let owner = account.owner
+        resolveFirstUse(owner: owner)
+        var settings = load(owner: owner)
+        guard settings.needsReplacementSetup else { return }
+        settings.hasShownReplacementSetup = true
+        do {
+            try settings.persist(owner: owner)
+        } catch {
+            ActivityDiagnosticLog.error(.persistence, "operation=record_replacement_dog_setup error=\(ActivityDiagnosticLog.errorCategory(error))")
+        }
+    }
+
+    private static func resolveFirstUse(owner: String) {
         UserDefaults.standard.set(true, forKey: firstUseKey(owner))
     }
 
