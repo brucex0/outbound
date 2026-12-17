@@ -632,11 +632,11 @@ Android direct start-pin drags reuse the bounded started/completed/cancelled res
 
 ### Ordered waypoint controls
 
-- iOS `feature_exposed(feature=loop_planner_included_place)` adds `result=moved_up|moved_down|applied` alongside selected/removed/viewed. `feature=loop_planner_waypoint_count` uses only bounded `result=count_0` through `count_5` after draft edits/apply.
+- iOS `feature_exposed(feature=loop_planner_included_place)` uses `result=list_opened` when the Waypoints button opens the ordered editor, alongside the existing moved_up/moved_down/applied/selected/removed/viewed results. The viewed result continues to mean revealing the name on a map marker. `feature=loop_planner_waypoint_count` uses bounded `result=count_0` through `count_5` when the editor opens or waypoint actions report a count.
 - Android `route_planner_result.result` adds `waypoint_moved_up|waypoint_moved_down` and bounded `waypoint_count_0` through `waypoint_count_5`; existing selected/removed/viewed events remain.
 - Never emit waypoint names, queries, coordinates, identifiers, geometry or exact distance. Ordering events contain only action direction and coarse count.
 
-- Waypoint selection/removal/reordering analytics describe draft interactions. Only Route options Done commits intent; its existing options/generation instrumentation records application. Cancellation and picker Close do not generate routes.
+- Waypoint selection, removal, and reordering analytics describe draft interactions. On iOS, Done in Waypoints or Route options commits intent and reports application. Cancel in either editor discards its draft. Picker Close returns to the parent editor with its draft intact. Android commits through Route options Done. In the shared iOS Create flow only Generate requests new routes.
 
 - Pause at goal now uses the same existing `auto_stop_at_goal` configuration/live-option events and `autoStopAtGoal` launch property for eligible Planned/Curated workouts. Eligibility uses the complete authored workout endpoint, with no new target values, workout titles, interval details or identifiers in analytics.
 

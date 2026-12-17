@@ -135,7 +135,7 @@ private struct LoopPlannerScreen: View {
 #endif
     @State private var waypointDraft: [LoopPlanningPlace] = []
     @State private var saving = false
-    @State private var placingWaypoint = false
+    @State private var waypointPlacementEditor: LoopPlanningPresentation.WaypointEditor?
     @State private var showingWaypointName: UUID?
     @State private var waypointMarkerSize = CGSize(width: 44, height: 44)
     let onSave: (LoopPlanningCandidate, Int) async -> Bool
@@ -225,7 +225,7 @@ private struct LoopPlannerScreen: View {
                         // the retained planner's resolved app mode and palette.
                         .environment(\.outboundTheme, theme)
                         .preferredColorScheme(colorScheme)
-                        .tint(theme.accentColor)
+                        .tint(editorTint(for: sheet))
                 }
                 .sheet(item: $routeSearchFilter, onDismiss: {
                     if opensLibraryAfterSearch { opensLibraryAfterSearch = false; presentation.openSavedRoutes() }
@@ -455,7 +455,7 @@ private struct LoopPlannerScreen: View {
     }
     private var currentMode: RouteSelectionMode { session.showingSaved ? .saved : session.showingNearby ? .nearby : .generate }
     private func selectFinderMode(_ mode: RouteSelectionMode) {
-        startSearchFocused = false; placingWaypoint = false; searchAreaCenter = nil
+        startSearchFocused = false; waypointPlacementEditor = nil; searchAreaCenter = nil
         if session.showingNearby, mode != .nearby {
             nearbyCamera = camera; nearbySelectedIndex = selectedIndex; nearbySnapshotRevision = session.nearbyIntentRevision
         }
@@ -667,6 +667,7 @@ private struct LoopPlannerScreen: View {
     }
     // Explicit point selection hides finder chrome; direct pin dragging retains
     // its original map layout and projection throughout the gesture.
+    private var placingWaypoint: Bool { waypointPlacementEditor != nil }
     private var sharedMapPlacement: Bool {
         session.mapFirstEnabled && selectionContext.sharedFinderModes && (placingWaypoint || choosingMapStart)
     }
@@ -678,7 +679,7 @@ private struct LoopPlannerScreen: View {
                 .outboundTextStyle(.supporting).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button(String(localized: "Cancel")) {
-                if placingWaypoint { placingWaypoint = false; presentation.sheet = .options }
+                if let waypointPlacementEditor { returnToWaypointEditor(waypointPlacementEditor) }
                 else { session.cancelChoosingPoint() }
             }.buttonStyle(OutboundButtonStyle(.secondary))
                 .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
@@ -738,7 +739,7 @@ private struct LoopPlannerScreen: View {
     @ViewBuilder private var startSearchResults: some View {
         if startSearchFocused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             ScrollView {
-                placeResults(asVia: false)
+                placeResults(onChoose: chooseStartPlace)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { startResultsHeight = $0 }
             }
@@ -766,16 +767,21 @@ private struct LoopPlannerScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             if session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode == .generate {
                 ViewThatFits(in: .horizontal) {
-                    HStack { createActions }
-                    VStack(alignment: .leading) { createActions }
-                }.buttonStyle(OutboundButtonStyle(.secondary))
-                    .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                    HStack(spacing: OutboundSpacing.compact) {
+                        waypointListButton.fixedSize()
+                        addWaypointButton
+                    }
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        waypointListButton
+                        addWaypointButton
+                    }
+                }
             }
 
-            if placingWaypoint {
+            if let waypointPlacementEditor {
                 HStack {
                     Text(String(localized: "route.finder.tap_waypoint", defaultValue: "Tap the map to add a waypoint.")).outboundTextStyle(.supporting)
-                    Button(String(localized: "Cancel")) { placingWaypoint = false; presentation.sheet = .options }
+                    Button(String(localized: "Cancel")) { returnToWaypointEditor(waypointPlacementEditor) }
                 }
             }
             if choosingMapStart {
@@ -821,15 +827,54 @@ private struct LoopPlannerScreen: View {
         }.padding(.horizontal, OutboundSpacing.compact).padding(.top, 4)
             .background { keyboardDismissalBackground.background(.regularMaterial) }
     }
-    @ViewBuilder private var createActions: some View {
-        Button(String(localized: "route.planner.include_place", defaultValue: "Add waypoint")) {
-            openWaypointEditor(); query = ""; session.clearSearch(); presentation.sheet = .via
-        }.disabled(session.waypoints.count >= 5).accessibilityIdentifier("loop.add_waypoint")
+    private let waypointLimit = 5
+    private var waypointsTitle: String {
+        String(localized: "route.planner.waypoints", defaultValue: "Waypoints")
     }
-    private func openWaypointEditor() {
-        startSearchFocused = false; waypointDraft = session.waypoints; climbingDraft = session.lessClimbing
-        shapeDraft = session.routeShape; nearbyRadiusDraft = session.nearbyRadius
-        presentation.sheet = .options
+    private var addWaypointTitle: String {
+        String(localized: "route.planner.include_place", defaultValue: "Add waypoint")
+    }
+    private var waypointListButton: some View {
+        let count = session.waypoints.count
+        return Button { openWaypointEditor() } label: {
+            compactControlLabel {
+                HStack(spacing: OutboundSpacing.compact) {
+                    Text(count == 0 ? waypointsTitle
+                         : String(localized: "route.planner.waypoints_summary", defaultValue: "Waypoints · \(count)"))
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                }
+            }
+        }.buttonStyle(.plain)
+            .accessibilityLabel(waypointsTitle)
+            .accessibilityValue(count > 0 ? count.formatted(.number) : "")
+            .accessibilityIdentifier("loop.waypoints")
+    }
+    private var addWaypointButton: some View {
+        Button { openWaypointEditor(adding: true) } label: {
+            Image(systemName: "plus")
+        }.buttonStyle(OutboundIconButtonStyle(.secondary))
+            .disabled(session.waypoints.count >= waypointLimit)
+            .accessibilityLabel(addWaypointTitle)
+            .accessibilityIdentifier("loop.add_waypoint")
+    }
+    private func openWaypointEditor(adding: Bool = false) {
+        guard session.current else { return }
+        startSearchFocused = false; waypointDraft = session.waypoints
+        if adding { openWaypointPicker(returningTo: .waypoints) }
+        else {
+            presentation.sheet = .waypoints
+            trackIncludedPlaceChange("list_opened")
+        }
+    }
+    private func openWaypointPicker(returningTo editor: LoopPlanningPresentation.WaypointEditor) {
+        guard waypointDraft.count < waypointLimit else { return }
+        query = ""; session.clearSearch(); presentation.sheet = .via(returningTo: editor)
+    }
+    private func returnToWaypointEditor(_ editor: LoopPlanningPresentation.WaypointEditor) {
+        placeSearchFocused = false; session.clearSearch(); waypointPlacementEditor = nil
+        presentation.sheet = editor.sheet
     }
     @ViewBuilder private var comparisonPages: some View {
         if session.candidates.isEmpty {
@@ -1227,7 +1272,8 @@ private struct LoopPlannerScreen: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(isDraftEditor(sheet) ? String(localized: "Cancel") : String(localized: "Close")) {
-                                placeSearchFocused = false; session.clearSearch(); presentation.sheet = isVia(sheet) ? .options : nil
+                                if case .via(let editor) = sheet { returnToWaypointEditor(editor) }
+                                else { placeSearchFocused = false; session.clearSearch(); presentation.sheet = nil }
                             }
                         }
                         if isDraftEditor(sheet) {
@@ -1240,13 +1286,26 @@ private struct LoopPlannerScreen: View {
             }
             .overlay(alignment: .top) { if let toast = session.toast { RouteToast(message: toast) } }
             .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            .interactiveDismissDisabled(requiresWaypointPickerClose(sheet))
             .startupUIStabilityDiagnostics("loop_inputs")
+        }
+    }
+    private func requiresWaypointPickerClose(_ sheet: LoopPlanningPresentation.Sheet) -> Bool {
+        // Close returns to the ordered draft. The system dismissal skips it.
+        if case .via(returningTo: .waypoints) = sheet { return true }
+        return false
+    }
+    private func editorTint(for sheet: LoopPlanningPresentation.Sheet) -> Color {
+        switch sheet {
+        case .waypoints, .via(returningTo: .waypoints): .primary
+        default: theme.accentColor
         }
     }
     private func editorTitle(_ sheet: LoopPlanningPresentation.Sheet) -> String {
         switch sheet {
         case .distance: String(localized: "route.planner.distance", defaultValue: "Distance")
         case .location: String(localized: "route.planner.start", defaultValue: "Start")
+        case .waypoints: waypointsTitle
         case .nearbyTrails: String(localized: "route.planner.nearby_trails", defaultValue: "Nearby trails")
         case .via: String(localized: "route.planner.via", defaultValue: "Waypoint")
         default: String(localized: "route.planner.options", defaultValue: "Route options")
@@ -1264,30 +1323,40 @@ private struct LoopPlannerScreen: View {
                 OutboundGoalPresetFlow(horizontalSpacing: 8, verticalSpacing: 4) {
                     distancePresets
                 }
-            case .location, .via:
-                if case .location = sheet {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { locationActions }
-                        VStack(alignment: .leading) { locationActions }
-                    }.buttonStyle(OutboundButtonStyle(.secondary)).buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+            case .location:
+                ViewThatFits(in: .horizontal) {
+                    HStack { locationActions }
+                    VStack(alignment: .leading) { locationActions }
+                }.buttonStyle(OutboundButtonStyle(.secondary)).buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                placeResults(onChoose: chooseStartPlace)
+            case .via(let editor):
+                if selectionContext.sharedFinderModes {
+                    Button(String(localized: "route.planner.move_start", defaultValue: "Choose on map")) {
+                        placeSearchFocused = false; session.clearSearch()
+                        waypointPlacementEditor = editor; presentation.sheet = nil
+                    }.buttonStyle(OutboundButtonStyle(.secondary)).accessibilityIdentifier("loop.waypoint_map")
                 }
-                if isVia(sheet) {
-                    if selectionContext.sharedFinderModes {
-                        Button(String(localized: "route.planner.move_start", defaultValue: "Choose on map")) {
-                            session.clearSearch(); presentation.sheet = nil; placingWaypoint = true
-                        }.buttonStyle(OutboundButtonStyle(.secondary)).accessibilityIdentifier("loop.waypoint_map")
+                waypointSearch
+                Text(String(localized: "route.planner.waypoint_help", defaultValue: "Choose a place for your route to pass through."))
+                    .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                placeResults { place in
+                    selectWaypoint(named: place.name, coordinate: place.coordinate, returningTo: editor)
+                }
+                includedPlaceControl
+                ForEach(session.recommendations) { place in
+                    Button {
+                        selectWaypoint(named: place.name, coordinate: place.coordinate, returningTo: editor)
+                    } label: { Label(place.name, systemImage: "leaf").outboundTapTarget() }
+                }
+            case .waypoints:
+                VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                    if waypointDraft.isEmpty {
+                        Text(String(localized: "route.planner.waypoints_empty", defaultValue: "No waypoints yet."))
+                            .outboundTextStyle(.supporting).foregroundStyle(.secondary)
                     }
-                    waypointSearch
-                    Text(String(localized: "route.planner.waypoint_help", defaultValue: "Choose a place for your route to pass through."))
-                        .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                    waypointDraftControls(returningTo: .waypoints, addButtonID: "loop.waypoints.add")
                 }
-                placeResults(asVia: isVia(sheet))
-                if isVia(sheet) {
-                    includedPlaceControl
-                    ForEach(session.recommendations) { place in
-                        Button { choose(place, asVia: true) } label: { Label(place.name, systemImage: "leaf").outboundTapTarget() }
-                    }
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             case .nearbyTrails:
                 Text(String(localized: "route.planner.trails_help", defaultValue: "Established trails use their own start and distance. Your workout goal stays the same."))
                     .outboundTextStyle(.supporting).foregroundStyle(.secondary)
@@ -1330,12 +1399,7 @@ private struct LoopPlannerScreen: View {
                     .buttonStyle(OutboundButtonStyle(.secondary))
                 }
                 Toggle(String(localized: "route.planner.less_climbing", defaultValue: "Less climbing"), isOn: $climbingDraft).accessibilityIdentifier("loop.less_climbing")
-                includedPlaceControl
-                Button(String(localized: "route.planner.include_place", defaultValue: "Add waypoint")) {
-                    query = ""; session.clearSearch(); presentation.sheet = .via
-                }.disabled(waypointDraft.count >= 5).buttonStyle(OutboundButtonStyle(.secondary)).buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
-                    .accessibilityIdentifier("loop.options.add_waypoint")
-                if waypointDraft.count >= 5 { Text(String(localized: "route.planner.waypoint_limit", defaultValue: "You can add up to 5 waypoints. Remove one to add another.")).outboundTextStyle(.supporting) }
+                waypointDraftControls(returningTo: .options, addButtonID: "loop.options.add_waypoint")
 #if DEBUG
                 if selectionContext.updatesToday {
                     Toggle(String(localized: "route.library.test_mode", defaultValue: "Test Mode"), isOn: $testModeDraft)
@@ -1348,12 +1412,20 @@ private struct LoopPlannerScreen: View {
         }
     }
     private func isDraftEditor(_ sheet: LoopPlanningPresentation.Sheet) -> Bool {
-        sheet.id == "distance" || sheet.id == "options"
+        switch sheet {
+        case .distance, .options, .waypoints: true
+        default: false
+        }
     }
     private func applyEditor(_ sheet: LoopPlanningPresentation.Sheet) {
         presentation.sheet = nil
-        if sheet.id == "distance" { session.applyDistance(distanceDraft) }
-        else {
+        switch sheet {
+        case .distance:
+            session.applyDistance(distanceDraft)
+        case .waypoints:
+            session.applyOptions(waypoints: waypointDraft, lessClimbing: session.lessClimbing, shape: session.routeShape)
+            trackIncludedPlaceChange("applied")
+        case .options:
 #if DEBUG
             // Like the route options, this opt-in stays local until Done. The
             // shared session owner still controls simulation when a route is used.
@@ -1365,6 +1437,8 @@ private struct LoopPlannerScreen: View {
             Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_shape"), .result: .string(result)])) }
             session.applyOptions(waypoints: waypointDraft, lessClimbing: climbingDraft, shape: shapeDraft, nearbyRadius: nearbyRadiusDraft)
             trackIncludedPlaceChange("applied")
+        default:
+            break
         }
     }
     private var waypointSearch: some View {
@@ -1385,6 +1459,22 @@ private struct LoopPlannerScreen: View {
         .buttonStyle(.plain)
         .padding(.horizontal, OutboundSpacing.compact)
         .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+    }
+    @ViewBuilder private func waypointDraftControls(returningTo editor: LoopPlanningPresentation.WaypointEditor, addButtonID: String) -> some View {
+        includedPlaceControl
+        Button {
+            openWaypointPicker(returningTo: editor)
+        } label: {
+            Text(addWaypointTitle).outboundTapTarget()
+        }
+        .disabled(waypointDraft.count >= waypointLimit)
+        .buttonStyle(OutboundButtonStyle(.secondary))
+        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+        .accessibilityIdentifier(addButtonID)
+        if waypointDraft.count >= waypointLimit {
+            Text(String(localized: "route.planner.waypoint_limit", defaultValue: "You can add up to 5 waypoints. Remove one to add another."))
+                .outboundTextStyle(.supporting)
+        }
     }
     @ViewBuilder private var includedPlaceControl: some View {
         ForEach(Array(waypointDraft.enumerated()), id: \.element.id) { index, place in
@@ -1435,21 +1525,21 @@ private struct LoopPlannerScreen: View {
             Text(String(localized: "route.planner.move_start", defaultValue: "Choose on map")).outboundTapTarget()
         }
     }
-    private func isVia(_ sheet: LoopPlanningPresentation.Sheet) -> Bool { if case .via = sheet { true } else { false } }
     private func submitPlaceSearch() {
         placeSearchFocused = false
         session.search(query)
     }
-    private func choose(_ place: LoopPlanningPlace, asVia: Bool) {
+    private func chooseStartPlace(_ place: LoopPlanningPlace) {
         startSearchFocused = false; placeSearchFocused = false
         session.clearSearch(); query = ""
-        if asVia {
-            guard waypointDraft.count < 5 else { return }
-            waypointDraft.append(.init(id: UUID(), name: place.name, coordinate: place.coordinate)); presentation.sheet = .options
-            trackIncludedPlaceChange("selected")
-        } else {
-            presentation.sheet = nil; startQuery = ""; session.setStart(place.coordinate, label: place.name)
-        }
+        presentation.sheet = nil; startQuery = ""; session.setStart(place.coordinate, label: place.name)
+    }
+    private func selectWaypoint(named name: String, coordinate: LoopPlanningCoordinate,
+                                returningTo editor: LoopPlanningPresentation.WaypointEditor) {
+        guard session.current, waypointDraft.count < waypointLimit else { return }
+        waypointDraft.append(.init(id: UUID(), name: name, coordinate: coordinate))
+        query = ""; returnToWaypointEditor(editor)
+        trackIncludedPlaceChange("selected")
     }
     private func moveStart() {
         startSearchFocused = false; startQuery = ""; showingWaypointName = nil
@@ -1577,10 +1667,10 @@ private struct LoopPlannerScreen: View {
                 if let start = session.start,
                    let pin = proxy.convert(start.locationCoordinate, to: .local),
                    abs(tap.location.x - pin.x) <= 24, abs(tap.location.y - pin.y) <= 24 { return }
-                if placingWaypoint {
-                    guard waypointDraft.count < 5 else { return }
-                    waypointDraft.append(.init(id: UUID(), name: String(localized: "route.planner.map_start", defaultValue: "Map location"), coordinate: .init(latitude: point.latitude, longitude: point.longitude)))
-                    placingWaypoint = false; presentation.sheet = .options; trackIncludedPlaceChange("selected")
+                if let waypointPlacementEditor {
+                    selectWaypoint(named: String(localized: "route.planner.map_start", defaultValue: "Map location"),
+                                   coordinate: .init(latitude: point.latitude, longitude: point.longitude),
+                                   returningTo: waypointPlacementEditor)
                     return
                 }
                 if session.choosingStart {
@@ -1761,7 +1851,7 @@ private struct LoopPlannerScreen: View {
         .accessibilityLabel(label)
         .accessibilityValue(value)
     }
-    @ViewBuilder private func placeResults(asVia: Bool) -> some View {
+    @ViewBuilder private func placeResults(onChoose: @escaping (LoopPlanningPlace) -> Void) -> some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             if session.placeSearchState == .loading {
                 ProgressView(String(localized: "route.planner.searching_places", defaultValue: "Searching places…"))
@@ -1771,7 +1861,7 @@ private struct LoopPlannerScreen: View {
                 Text(String(localized: "route.planner.search_failed", defaultValue: "Places could not be loaded. Try again.")).foregroundStyle(.secondary)
             }
             ForEach(Array(session.places.enumerated()), id: \.element.id) { index, place in
-                Button { choose(place, asVia: asVia) } label: {
+                Button { onChoose(place) } label: {
                     Text(place.name).frame(maxWidth: .infinity, alignment: .leading).outboundTapTarget()
                 }.accessibilityIdentifier("loop.place.\(index)")
             }

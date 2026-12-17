@@ -133,7 +133,11 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.buttons["loop.details"].tap()
         XCTAssertTrue(app.buttons["loop.customize"].waitForExistence(timeout: 5))
         app.buttons["loop.customize"].tap()
-        XCTAssertTrue(app.buttons["loop.add_waypoint"].waitForExistence(timeout: 5))
+        let waypoints = app.buttons["loop.waypoints"]
+        let addWaypoint = app.buttons["loop.add_waypoint"]
+        XCTAssertTrue(waypoints.waitForExistence(timeout: 5))
+        XCTAssertEqual(waypoints.value as? String ?? "", "")
+        XCTAssertEqual(addWaypoint.label, "Add waypoint")
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
         XCTAssertFalse(app.buttons["Try again"].exists, "An unsearched Create draft uses Generate, including its spoken label")
         XCTAssertFalse(app.scrollViews["loop.cards"].exists, "An empty private draft reserves no comparison panel")
@@ -141,26 +145,78 @@ final class MapFirstRoutesUITests: XCTestCase {
         let draftMap = app.descendants(matching: .any).matching(identifier: "loop.map").firstMatch
         XCTAssertGreaterThan(draftMap.frame.height, app.frame.height * 0.4)
         capture(app, "Private customization draft before generation")
-        app.buttons["loop.add_waypoint"].tap()
+        let waypointEditor = app.navigationBars["Waypoints"]
+        let addFromList = app.buttons["loop.waypoints.add"]
+        let emptyWaypoints = app.staticTexts["No waypoints yet."]
+        waypoints.tap()
+        XCTAssertTrue(waypointEditor.waitForExistence(timeout: 5))
+        XCTAssertTrue(emptyWaypoints.exists)
+        XCTAssertTrue(addFromList.isHittable)
+        capture(app, "Empty Waypoints editor")
+        waypointEditor.buttons["Cancel"].tap()
+
+        addWaypoint.tap()
         XCTAssertTrue(app.buttons["loop.waypoint_map"].waitForExistence(timeout: 5))
         app.buttons["loop.waypoint_map"].tap()
         let map = app.descendants(matching: .any).matching(identifier: "loop.map").firstMatch
         XCTAssertTrue(map.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["loop.settings"].exists)
         XCTAssertFalse(app.textFields["loop.start"].exists)
-        XCTAssertFalse(app.buttons["loop.add_waypoint"].exists)
+        XCTAssertFalse(addWaypoint.exists)
+        XCTAssertFalse(waypoints.exists)
         XCTAssertTrue(app.buttons["loop.placement_cancel"].isHittable)
         capture(app, "Waypoint placement gives the map its controls space")
         app.buttons["loop.placement_cancel"].tap()
-        XCTAssertTrue(app.buttons["loop.options.add_waypoint"].waitForExistence(timeout: 5))
+        XCTAssertTrue(waypointEditor.waitForExistence(timeout: 5))
+        XCTAssertTrue(emptyWaypoints.exists, "Placement Cancel returns to the unedited Waypoints draft")
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
-        app.buttons["loop.options.add_waypoint"].tap()
+        addFromList.tap()
         app.buttons["loop.waypoint_map"].tap()
         XCTAssertTrue(app.buttons["loop.placement_cancel"].waitForExistence(timeout: 5))
         map.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.35)).tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
-        capture(app, "Ordered waypoint draft chosen on map")
-        app.buttons["Done"].tap()
+        XCTAssertTrue(waypointEditor.waitForExistence(timeout: 5))
+        let pendingWaypoint = app.staticTexts["1. Map location"]
+        XCTAssertTrue(pendingWaypoint.exists)
+        addFromList.tap()
+        let waypointPicker = app.navigationBars["Waypoint"]
+        XCTAssertTrue(waypointPicker.waitForExistence(timeout: 5))
+        waypointPicker.buttons["Close"].tap()
+        XCTAssertTrue(waypointEditor.waitForExistence(timeout: 5))
+        XCTAssertTrue(pendingWaypoint.exists, "Picker Close retains the pending waypoint")
+
+        addFromList.tap()
+        app.buttons["loop.waypoint_map"].tap()
+        XCTAssertTrue(app.buttons["loop.placement_cancel"].waitForExistence(timeout: 5))
+        map.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35)).tap()
+        XCTAssertTrue(waypointEditor.waitForExistence(timeout: 5))
+        capture(app, "Ordered Waypoints draft chosen on map")
+        waypointEditor.buttons["Done"].tap()
+        XCTAssertEqual(waypoints.value as? String, "2")
+
+        let firstMarker = app.buttons["Waypoint 1: Map location"]
+        let secondMarker = app.buttons["Waypoint 2: Map location"]
+        XCTAssertTrue(firstMarker.waitForExistence(timeout: 5))
+        XCTAssertTrue(secondMarker.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(firstMarker.frame.midX, secondMarker.frame.midX)
+        capture(app, "Compact Waypoints controls with two committed stops")
+
+        let moveEarlier = app.buttons["Move waypoint 2, Map location, earlier"]
+        let removeWaypoint = app.buttons.matching(identifier: "loop.included_place.remove").firstMatch
+        waypoints.tap()
+        tapStableElement(removeWaypoint, in: app)
+        waypointEditor.buttons["Cancel"].tap()
+        XCTAssertEqual(waypoints.value as? String, "2", "Cancel preserves the committed stops")
+
+        waypoints.tap()
+        tapStableElement(moveEarlier, in: app)
+        waypointEditor.buttons["Done"].tap()
+        XCTAssertEqual(waypoints.value as? String, "2")
+        XCTAssertLessThan(firstMarker.frame.midX, secondMarker.frame.midX, "Done updates the numbered markers to the new order")
+
+        waypoints.tap()
+        tapStableElement(removeWaypoint, in: app)
+        waypointEditor.buttons["Done"].tap()
+        XCTAssertEqual(waypoints.value as? String, "1")
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
         app.buttons["Search places"].tap()
         XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 5))
