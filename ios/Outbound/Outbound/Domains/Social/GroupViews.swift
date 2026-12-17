@@ -508,9 +508,9 @@ struct GroupCreateView: View {
             }
         }
         .interactiveDismissDisabled()
-        .confirmationDialog(String(localized: "Discard this draft?", table: "GroupSetup"), isPresented: $showsDiscardConfirmation, titleVisibility: .visible) {
-            Button(String(localized: "Discard draft", table: "GroupSetup"), role: .destructive) { dismiss() }
+        .alert(String(localized: "Discard this draft?", table: "GroupSetup"), isPresented: $showsDiscardConfirmation) {
             Button(String(localized: "Keep editing", table: "GroupSetup"), role: .cancel) { }
+            Button(String(localized: "Discard draft", table: "GroupSetup"), role: .destructive) { dismiss() }
         }
         .overlay(alignment: .top) {
             if let setupFeedback { Text(setupFeedback).padding().background(.regularMaterial, in: Capsule()).allowsHitTesting(false) }
