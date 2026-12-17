@@ -220,7 +220,7 @@ struct DogOutingSettingsView: View {
                     Text(hasPhoto
                          ? String(localized: "dog_outing.photo.change", defaultValue: "Change photo")
                          : String(localized: "dog_outing.photo.add", defaultValue: "Add photo"))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                     Spacer()
                     if selectedPhoto != nil {
                         ProgressView()
@@ -230,6 +230,7 @@ struct DogOutingSettingsView: View {
                 }
                 .outboundTapTarget()
             }
+            .buttonStyle(.plain)
             .disabled(isLoadingName || selectedPhoto != nil)
             .accessibilityIdentifier("activity.dog.photo.picker")
             if hasPhoto {
@@ -238,9 +239,11 @@ struct DogOutingSettingsView: View {
                     draft.selectedPreview = nil
                 } label: {
                     Text(String(localized: "dog_outing.photo.remove", defaultValue: "Remove photo"))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .outboundTapTarget()
                 }
+                .buttonStyle(.plain)
                 .disabled(selectedPhoto != nil)
                 .accessibilityIdentifier("activity.dog.photo.remove")
             }
