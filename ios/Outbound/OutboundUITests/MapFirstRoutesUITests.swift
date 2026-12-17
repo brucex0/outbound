@@ -58,7 +58,8 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.buttons["Route"].tap()
         XCTAssertTrue(app.buttons["loop.settings"].waitForExistence(timeout: 10))
         app.buttons["loop.settings"].tap()
-        app.buttons["route.find.saved"].tap()
+        let saved = menuAction("Saved", excluding: "loop.settings", in: app)
+        XCTAssertTrue(saved.waitForExistence(timeout: 5)); saved.tap()
         let race = app.staticTexts["Tokyo Marathon 2026"]
         XCTAssertTrue(race.waitForExistence(timeout: 10)); race.tap()
         let remove = app.buttons["route.find.remove_saved"]
@@ -69,8 +70,13 @@ final class MapFirstRoutesUITests: XCTestCase {
             fixture.bodies("DELETE /routes/race-courses/tokyo-marathon/bookmark").count == 1
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 10), .completed)
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 5))
         XCTAssertTrue(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").isEmpty)
         XCTAssertFalse(app.buttons["route.find.save"].exists)
+        let preview = app.navigationBars["Route preview"]
+        if preview.exists { preview.buttons.element(boundBy: 0).tap() }
+        XCTAssertTrue(app.navigationBars["Find"].waitForExistence(timeout: 5))
+        XCTAssertTrue(race.waitForNonExistence(timeout: 5))
         capture(app, "Historical race removal has no Save replacement")
     }
 
