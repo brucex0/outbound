@@ -742,3 +742,5 @@ The Garmin shared finder additionally emits `activity_configuration_changed` wit
 ### iOS Group future dates
 
 - Opening the recurring Group Future dates list reuses `feature_exposed(feature=group_future_dates, result=opened)`. Occurrence details retain existing activity events with `entry_source=group_future_dates`; Up Next retains `group_up_next`. No Group, series, occurrence, date, title, attendance identity or RSVP contents are added as analytics properties.
+
+- Authenticated unified route finder emits server-only `route_finder_result` (schema version 1), with bounded `operation=find|detail|bookmark` and `result=success|invalid|not_found|failure`. No query, coordinates, identities, route names/IDs, geometry or source content are logged. Publication/withdrawal use operator CLI outcomes, not product events. See `docs/race-course-catalog.md`.

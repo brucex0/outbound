@@ -52,6 +52,7 @@ Environment overrides:
   AI_PLANNING_ENABLED         default: true for production; false otherwise (kill switch)
   AI_FALLBACK_VALIDATED       default: false; enable only after workload validation
   OPENAI_API_KEY_SECRET       default: outbound-openai-api-key for production; required for configured GPT models
+  ROUTE_FINDER_CURSOR_SECRET_NAME default: outbound-route-finder-cursor-secret; stable >=32 character Secret Manager value required
   ORS_API_KEY_SECRET          optional Secret Manager secret name; preserves the existing binding when omitted
   ORS_API_BASE_URL            optional provider URL; preserves the existing value when omitted
   ROUTE_HYBRID_ENABLED        optional true/false; omitted preserves existing configuration
@@ -274,6 +275,7 @@ if [[ "$RUN_LOCAL_BUILD" != "0" ]]; then
 fi
 
 secret_bindings=(
+  "ROUTE_FINDER_CURSOR_SECRET=${ROUTE_FINDER_CURSOR_SECRET_NAME:-outbound-route-finder-cursor-secret}:latest"
   "DATABASE_URL=outbound-database-url:latest"
   "APP_AI_KEY=outbound-app-ai-key:latest"
   "RESEND_API_KEY=outbound-resend-api-key:latest"

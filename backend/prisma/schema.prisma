@@ -110,6 +110,7 @@ model User {
   routesOwned                 Route[]
   usernameReservations        UsernameReservation[]
   routeBookmarks              RouteBookmark[]
+  raceCourseBookmarks         RaceCourseBookmark[]
   liveCoachPreparations LiveCoachPreparation[]
   liveCoachSessions           LiveCoachSession[]
   featureEntitlements         FeatureEntitlement[]
@@ -2163,4 +2164,49 @@ model WeeklyRunGuestAttempt {
   guest           WeeklyRunGuest? @relation(fields: [guestId], references: [id], onDelete: Cascade)
   @@index([email, createdAt])
   @@index([linkId, createdAt])
+}
+
+// Catalog identity is a course edition; immutable revision content is separate from lifecycle.
+model RaceCourse {
+  id String @id
+  publishedRevisionId String?
+  withdrawnAt DateTime?
+  revisions RaceCourseRevision[]
+  bookmarks RaceCourseBookmark[]
+}
+
+model RaceCourseRevision {
+  id String @id
+  courseId String
+  course RaceCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  name String
+  activityType String @default("running")
+  year Int
+  distanceCategory String
+  city String
+  searchText String
+  distanceM Float?
+  startLatitude Float?
+  startLongitude Float?
+  document Json
+  summary Json
+  artifactHash String?
+  state String @default("collected")
+  createdAt DateTime @default(now())
+  publishedAt DateTime?
+  withdrawnAt DateTime?
+  bookmarks RaceCourseBookmark[]
+  @@unique([courseId, id])
+  @@index([state, courseId])
+}
+
+model RaceCourseBookmark {
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId String
+  course RaceCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  revisionId String
+  revision RaceCourseRevision @relation(fields: [courseId, revisionId], references: [courseId, id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@id([userId, courseId])
 }

@@ -1,3 +1,4 @@
+import routeFinder from "./routes/routeFinder.js";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -70,6 +71,7 @@ app.use("/v1/assistant/*", rateLimit({ name: "assistant", limit: 20, windowMs: 6
 app.use("/v1/companion/*", rateLimit({ name: "companion", limit: 20, windowMs: 60_000 }));
 app.use("/v1/guide/*", rateLimit({ name: "guide-ai", limit: 20, windowMs: 60_000 }));
 app.use("/v1/live-coach/*", rateLimit({ name: "live-coach", limit: 30, windowMs: 60_000, key: "identity" }));
+app.use("/v1/routes/find", rateLimit({ name: "route-finder", limit: 30, windowMs: 60_000, key: "identity" }));
 app.use("/v1/weather/*", rateLimit({ name: "weather", limit: 10, windowMs: 60_000, key: "identity" }));
 app.use("/v1/elevation/*", rateLimit({ name: "elevation", limit: 10, windowMs: 60_000, key: "identity" }));
 app.use("/v1/rewards/*", rateLimit({ name: "rewards", limit: 20, windowMs: 60_000, key: "identity" }));
@@ -113,6 +115,7 @@ app.route("/v1/realtime", realtime);
 app.route("/v1/transcribe", transcribeRoutes);
 app.route("/v1/feedback", feedback);
 app.route("/v1/routes", routePlanning);
+app.route("/v1/routes", routeFinder);
 app.route("/v1/routes", routes);
 app.route("/v1/live-coach", liveCoach);
 app.route("/v1/recognition", recognition);
