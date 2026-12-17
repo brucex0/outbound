@@ -207,6 +207,16 @@ After clearing the legacy reservation, deliver the preserved IPA with
 
 ### Incident lessons retained
 
+- **December 17, 2026 — 1.7.24 (80), beta-group reconciliation:** the same
+  delayed relationship visibility observed on December 9 recurred. Processing
+  completed at 07:54 Pacific and English notes saved, but group assignment and
+  one immediate setup-only retry returned `404 NOT_FOUND`. Read-only inspection
+  then confirmed `IN_BETA_TESTING` and membership in `Plainstride Team`; a final
+  setup-only run at 07:55 succeeded without another archive or upload. The
+  existing recovery/checks apply; no new delivery workaround was needed. Upload
+  ID `d0a689e5-f223-4d5b-bcbe-3aec9987fbdb`; IPA SHA-256
+  `64cf1f4c77c8bcd908f24798df649da5f042eb1a9ca6ba6970b658e461f09c20`.
+
 - **December 9, 2026 — 1.7.22 (78), beta-group reconciliation:** binary delivery
   completed at 07:11 Pacific and processing became `VALID` at 07:16. Publishing
   English notes succeeded, but the internal-group relationship POST returned
