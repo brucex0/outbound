@@ -820,7 +820,7 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertFalse(app.buttons["today.event.route.retry"].exists, "A successful detail without geometry is not a failed read")
         XCTAssertTrue(app.buttons["tab.start"].isEnabled)
         tapStableElement(route, in: app)
-        XCTAssertTrue(app.navigationBars["Route"].buttons["Back"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["loop.close"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.buttons["Choose route"].exists, "Without a usable alternative, the dock bypasses its popover")
         captureGroupRoute(app, "Route-less event opens the route selector directly")
     }
@@ -841,7 +841,7 @@ final class GroupRecoveryUITests: XCTestCase {
         let pending = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Loading group route"), object: route)
         XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 3), .completed)
         tapStableElement(route, in: app)
-        let back = app.navigationBars["Route"].buttons["Back"]
+        let back = app.buttons["loop.close"]
         XCTAssertTrue(back.waitForExistence(timeout: 10), "An optional pending read must not intercept Route")
         captureGroupRoute(app, "Pending event route opens the selector directly")
         back.tap()

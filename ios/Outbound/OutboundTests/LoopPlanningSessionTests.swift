@@ -5,6 +5,85 @@ import Testing
 @MainActor struct LoopPlanningSessionTests {
     private let origin = LoopPlanningCoordinate(latitude: 47.6101, longitude: -122.2015)
 
+    @Test func explicitSaveRequiresFreshAuthoredVersionAndNeverSavesBaselineOrFallback() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        session.enableMapFirst(sharedCreateDrafts: true); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        #expect(!session.canSaveAuthoredRoute(session.candidates[0]))
+        session.showCreate(); session.generate()
+        try await settle { !session.busy }
+        let original = try #require(session.candidates.first)
+        #expect(session.canSaveAuthoredRoute(original))
+        session.showNearby(); session.showCreate()
+        #expect(session.canSaveAuthoredRoute(original), "Returning to the current authored draft retains Save")
+        let firstCopy = try #require(session.authoredRouteToSave(original, named: "Private version"))
+        #expect(firstCopy.id != original.id)
+        session.markAuthoredRouteSaved(original)
+        #expect(!session.canSaveAuthoredRoute(original))
+        session.customize(original)
+        #expect(session.candidates.isEmpty)
+        session.generate(); try await settle { !session.busy }
+        #expect(!session.canSaveAuthoredRoute(session.candidates[0]), "Unchanged customized geometry is not a new version")
+        session.applyDistance("8"); session.generate()
+        try await settle { !session.busy }
+        let changed = try #require(session.candidates.first)
+        #expect(session.canSaveAuthoredRoute(changed))
+        let nextCopy = try #require(session.authoredRouteToSave(changed, named: "Changed version"))
+        #expect(nextCopy.id != firstCopy.id, "Reused provider IDs must never overwrite a saved version")
+        #expect(nextCopy.attribution?.contains(original.attribution) == true)
+        repository.fail = true; session.generate()
+        try await settle { !session.busy }
+        #expect(session.candidates.allSatisfy { !session.canSaveAuthoredRoute($0) }, "Cached failure fallback is historical geometry")
+        session.cancel()
+    }
+
+    @Test func persistedGeometryAndRestoredAttachmentsAreNotNewAuthoredVersions() async throws {
+        let repository = Repository(), session = makeSession(repository, Location())
+        session.enableMapFirst(sharedCreateDrafts: true); session.setStart(origin)
+        try await settle { !session.nearbyLoading }
+        session.showCreate(); session.generate(); try await settle { !session.busy }
+        let candidate = try #require(session.candidates.first)
+        let route = candidate.preparedRoute(named: "Existing saved", activity: .running)
+        session.registerSavedGeometry([route])
+        #expect(!session.canSaveAuthoredRoute(candidate))
+        session.restoreSelection(route)
+        #expect(!session.canSaveAuthoredRoute(session.candidates[0]))
+        session.cancel()
+    }
+
+    @Test func eventMeetupSeedsFindWithoutReplacingRestoredAttachment() throws {
+        let session = makeSession(Repository(), Location())
+        let route = PreparedRoute(id: "event-original", name: "Event course", points: [
+            .init(latitude: 47.6, longitude: -122.3), .init(latitude: 47.602, longitude: -122.302)
+        ], source: .imported, activityType: .running, direction: .reverse)
+        let meetup = LoopPlanningPlace(id: UUID(), name: "Event meetup", coordinate: origin)
+        session.restoreSelection(route, defaultStart: meetup)
+        session.enableMapFirst(sharedCreateDrafts: true)
+        #expect(session.start == origin)
+        #expect(session.startLabel == meetup.name)
+        #expect(session.restoredRoute == route)
+        #expect(session.candidates[0].points.first?.latitude == route.directedPoints.first?.latitude)
+        #expect(session.canUse(session.candidates[0]))
+        #expect(!session.canSaveAuthoredRoute(session.candidates[0]))
+        session.cancel()
+    }
+
+    @Test func unsupportedSportUsesSharedFindAndLimitedCreateWithoutGeneration() async throws {
+        let repository = Repository()
+        let session = LoopPlanningSession(activity: .cycling, distanceM: nil, units: .metric,
+            repository: repository, placeSearch: Places(), location: Location(), isCurrentAccount: { true })
+        session.enableMapFirst(sharedCreateDrafts: true)
+        session.showCreate()
+        #expect(!session.showingNearby && !session.supported && !session.canGenerate)
+        session.enableMapFirst(sharedCreateDrafts: true)
+        #expect(!session.showingNearby, "Returning to Social must not reset the retained mode")
+        session.generate()
+        #expect(repository.requests.isEmpty)
+        session.showNearby()
+        #expect(session.showingNearby)
+        session.cancel()
+    }
+
     @Test func createDraftRequiresExplicitGenerationAndRestoresNearbyInputs() async throws {
         let repository = Repository(), session = makeSession(repository, Location())
         session.enableMapFirst(sharedCreateDrafts: true); session.setStart(origin)

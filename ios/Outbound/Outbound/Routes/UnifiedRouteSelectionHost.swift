@@ -4,7 +4,7 @@ import SwiftUI
 /// write Today selection, even in nested Saved or imported-route previews.
 struct RouteSelectionContext {
     var updatesToday = true
-    var savesToLibrary = false
+    var isEmbeddedBrowser = false
     var sharedFinderModes = false
     var defaultStart: LoopPlanningPlace? = nil
     var selectsForGarminExport = false
@@ -41,7 +41,6 @@ struct UnifiedRouteSelectionHost: View {
     @EnvironmentObject private var store: CommunityRouteStore
     @EnvironmentObject private var preferences: MeasurementPreferences
     @Environment(\.routeSelectionContext) private var selectionContext
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.analyticsManager) private var analytics
     let activity: ActivityType
     let distanceM: Double?
@@ -49,143 +48,36 @@ struct UnifiedRouteSelectionHost: View {
     let onCancel: () -> Void
     var isActive = true
 
-    @StateObject private var routeFinder = RouteFinderStore()
-    @State private var showsRouteSearch = false
-    @State private var capabilityResolved = false
-    @State private var mapFirstEnabled = false
-
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                if !capabilityResolved { ProgressView() }
-                else if mapFirstEnabled, let planner = draft.planner {
+            Group {
+                if let planner = draft.planner {
                     LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
                         onSavedSelection: onSelect, onCancel: onCancel, embedded: true)
-                } else if selectionContext.savesToLibrary {
-                    if draft.routeMode == .generate, let planner = draft.planner {
-                        Button(String(localized: "route.finder.manage", defaultValue: "Route library")) { selectMode(.nearby) }
-                            .buttonStyle(OutboundButtonStyle(.secondary))
-                            .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
-                            .padding(.horizontal, OutboundSpacing.screen).padding(.bottom, OutboundSpacing.compact)
-                            .accessibilityIdentifier("route.find.return_library")
-                        LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
-                            onSavedSelection: onSelect, onCancel: { selectMode(.nearby) }, embedded: true)
-                    } else {
-                        legacyFindAction
-                        CommunityRouteLibraryView(embedded: true)
-                    }
-                } else {
-                if selectionContext.sharedFinderModes { legacyFindAction }
-                modeControl
-                    .padding(.horizontal, OutboundSpacing.screen)
-                    .padding(.bottom, OutboundSpacing.compact)
-                if draft.routeMode == .generate {
-                    if let planner = draft.planner {
-                        LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
-                            onSavedSelection: onSelect, onCancel: onCancel, embedded: true)
-                    }
-                } else {
-                    CommunityRouteLibraryView(selection: draft.selectedRoute, onClose: onCancel, onSelect: onSelect)
-                        .planningContext(activity: activity, distanceM: distanceM)
-                        .unifiedMode(draft.routeMode == .saved ? .mine : .discover, onGenerate: { selectMode(.generate) })
-                }
-                }
+                } else { ProgressView() }
             }
             .navigationTitle(String(localized: "record.setup.route", defaultValue: "Route"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(mapFirstEnabled ? .hidden : .automatic, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             .task(id: isActive) {
-                guard isActive, !capabilityResolved else { return }
-                let account = ActivityAccountBoundary.current
-                do { mapFirstEnabled = try await APIClient.shared.routePlanningCapabilities().mapFirstRouteFinderEnabled == true }
-                catch {
-                    if !Task.isCancelled { ActivityDiagnosticLog.error(.sync, "map_first_capabilities_failed category=\(ActivityDiagnosticLog.errorCategory(error))") }
+                guard isActive, draft.belongsToCurrentPresentation else { return }
+                // Layout is shared even when generation/public discovery is unavailable.
+                // Their data owners retain capability, sport and readiness gates.
+                draft.preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store)
+                if let session = draft.planner?.session, !session.mapFirstEnabled {
+                    session.enableMapFirst(sharedCreateDrafts: true)
+                    if draft.routeMode == .generate { session.showCreate() }
                 }
-                guard isActive, !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
-#if DEBUG
-                // Verification opt-ins are never stored or compiled into Release.
-                mapFirstEnabled = mapFirstEnabled || ProcessInfo.processInfo.arguments.contains("-OutboundDebugMapFirstRouteFinder")
-#if OUTBOUND_MAP_FIRST_PHONE_PREVIEW
-                // Explicit signed Debug build opt-in also works after a manual phone launch.
-                mapFirstEnabled = true
-#endif
-#endif
-                mapFirstEnabled = selectionContext.selectsForGarminExport || (mapFirstEnabled && [.running, .walking, .hiking].contains(activity))
-                if mapFirstEnabled {
-                    draft.preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store)
-                    draft.planner?.session.enableMapFirst(sharedCreateDrafts: selectionContext.sharedFinderModes)
-                }
-                capabilityResolved = true
-                await analytics?.track(.init(.featureExposed, properties: [.feature: .string("map_first_route_finder"), .result: .string(mapFirstEnabled ? "enabled" : "legacy")]))
-            }
-            .sheet(isPresented: $showsRouteSearch) {
-                RouteFindView(near: nil, finder: routeFinder, onUse: { route in
-                    guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(route.preservingWorkoutContext()) else { return }
-                    onSelect(route.preservingWorkoutContext())
-                }, onCustomize: legacyCustomization)
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Back"), action: onCancel) }
+                await analytics?.track(.init(.featureExposed, properties: [
+                    .feature: .string("map_first_route_finder"), .result: .string("shared")]))
             }
         }
-    }
-
-    private var legacyCustomization: ((PreparedRoute) -> Void)? {
-        guard selectionContext.sharedFinderModes, !selectionContext.selectsForGarminExport,
-              [.running, .walking, .hiking].contains(activity) else { return nil }
-        return { route in
-            guard draft.belongsToCurrentPresentation else { return }
-            preparePlanner()
-            guard draft.planner?.prepareCustomization(route) == true else { return }
-            draft.selectMode(.generate)
-            track("route_library_tab", mode: .generate)
-        }
-    }
-
-    private var legacyFindAction: some View {
-        Button { showsRouteSearch = true } label: {
-            Label(String(localized: "route.find.search", defaultValue: "Search routes"), systemImage: "magnifyingglass").outboundTapTarget()
-        }.buttonStyle(OutboundButtonStyle(.secondary))
-            .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
-            .padding(.horizontal, OutboundSpacing.screen).padding(.bottom, OutboundSpacing.compact)
-            .accessibilityIdentifier("route.find.open")
-    }
-
-    @ViewBuilder private var modeControl: some View {
-        if dynamicTypeSize >= .xxxLarge {
-            ScrollView(.horizontal) {
-                HStack(spacing: OutboundSpacing.compact) {
-                    ForEach(RouteSelectionMode.allCases) { mode in
-                        Button { selectMode(mode) } label: { Text(mode.title).outboundTapTarget() }
-                            .buttonStyle(OutboundButtonStyle(.choice(isSelected: draft.routeMode == mode)))
-                    }
-                }
-            }.fixedSize(horizontal: false, vertical: true)
-        } else {
-            Picker(String(localized: "record.setup.route", defaultValue: "Route"), selection: Binding(
-                get: { draft.routeMode }, set: { selectMode($0) }
-            )) {
-                ForEach(RouteSelectionMode.allCases) { mode in Text(mode.title).tag(mode) }
-            }.pickerStyle(.segmented)
-        }
-    }
-
-    private func preparePlanner() { draft.preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store) }
-    private func selectMode(_ mode: RouteSelectionMode) {
-        guard mode != draft.routeMode else { return }
-        if mode == .generate { preparePlanner() }
-        draft.selectMode(mode)
-        track("route_library_tab", mode: mode)
-    }
-    private func track(_ change: String, mode: RouteSelectionMode) {
-        Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [
-            .changeType: .string(change), .selectionType: .string(mode.rawValue)
-        ])) }
     }
 }
 
 /// Social owns a private browsing draft; saving never changes the launch dock.
 struct SocialRouteFinderView: View {
+    @EnvironmentObject private var store: CommunityRouteStore
     @StateObject private var draft = CommunityRouteSelectionDraft(initialSelection: nil, usesLaunchPreferences: false)
     let importRequestID: Int
     let isActive: Bool
@@ -193,9 +85,13 @@ struct SocialRouteFinderView: View {
     @State private var handledImportRequestID = 0
     var body: some View {
         UnifiedRouteSelectionHost(draft: draft, activity: .running, distanceM: nil,
-            onSelect: { _ in }, onCancel: {}, isActive: isActive)
-            .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: false, savesToLibrary: true, sharedFinderModes: true))
-            .sheet(isPresented: $showsLibrary) { NavigationStack { CommunityRouteLibraryView(importRequestID: importRequestID) } }
+            onSelect: { route in if let route { _ = store.launch(route) } }, onCancel: {}, isActive: isActive)
+            .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: false, isEmbeddedBrowser: true, sharedFinderModes: true))
+            .sheet(isPresented: $showsLibrary) {
+                NavigationStack { CommunityRouteLibraryView(importRequestID: importRequestID) }
+                    .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: false, isEmbeddedBrowser: true, sharedFinderModes: true))
+                    .onChange(of: store.pendingLaunch) { _, route in if route != nil { showsLibrary = false } }
+            }
             .onAppear { presentImportIfNeeded() }
             .onChange(of: importRequestID) { _, _ in presentImportIfNeeded() }
             .onChange(of: isActive) { _, active in

@@ -26,7 +26,7 @@ final class PublicRoutesUITests: XCTestCase {
         XCTAssertTrue(trail.waitForExistence(timeout: 10), app.debugDescription)
         capture(app, "Public named trail with distance and source")
         trail.tap()
-        let use = app.buttons["Use this route"]
+        let use = app.buttons["Use"]
         XCTAssertTrue(use.waitForExistence(timeout: 10), app.debugDescription)
         capture(app, "Public trail mapped preview and Use")
         app.navigationBars.buttons.element(boundBy: 0).tap()

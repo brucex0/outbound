@@ -12,6 +12,8 @@ struct ActivityFlowLaunch: Identifiable {
     let startImmediately: Bool
     let initialGoalMode: SessionGoalMode
     var dogOutingSport: DogOutingSport? = nil
+    // An explicit route setup is solo until the person deliberately joins an event.
+    var includesSelectedEvent = true
 }
 
 /// The app owns one flow for its entire lifetime; views only observe it.
@@ -99,7 +101,8 @@ final class ActivityFlowStore: ObservableObject {
             let preferences = ActivityLaunchPreferenceStore(userID: AuthStore.currentUserId)
             mode = preferences.draft(for: preferences.lastManualSport ?? .run).selectedMode
         }
-        launch = ActivityFlowLaunch(id: UUID(), intent: intent, startImmediately: startImmediately, initialGoalMode: mode, dogOutingSport: dogOutingSport)
+        launch = ActivityFlowLaunch(id: UUID(), intent: intent, startImmediately: startImmediately, initialGoalMode: mode, dogOutingSport: dogOutingSport,
+            includesSelectedEvent: intent?.startsStandaloneRouteSetup != true)
         pendingImmediateStartID = startImmediately ? launch?.id : nil
         prepareCurrentLaunchIfNeeded()
         activateLaunchIfVisible()
@@ -109,7 +112,8 @@ final class ActivityFlowStore: ObservableObject {
         guard let launch else { beginLaunch(intent: intent); return }
         prepareCurrentLaunchIfNeeded()
         guard !hasUnfinishedSession else { return }
-        self.launch = ActivityFlowLaunch(id: launch.id, intent: intent, startImmediately: launch.startImmediately, initialGoalMode: launch.initialGoalMode, dogOutingSport: launch.dogOutingSport)
+        self.launch = ActivityFlowLaunch(id: launch.id, intent: intent, startImmediately: launch.startImmediately, initialGoalMode: launch.initialGoalMode, dogOutingSport: launch.dogOutingSport,
+            includesSelectedEvent: launch.includesSelectedEvent)
         coordinator?.refreshPrescribedIntent(intent, for: launch.id)
     }
 
@@ -133,7 +137,8 @@ final class ActivityFlowStore: ObservableObject {
     /// already prepared canonical state without round-tripping through a view.
     func receiveHostedLaunch(id: UUID, intent: SessionIntent?, startImmediately: Bool) {
         if launch == nil {
-            launch = ActivityFlowLaunch(id: id, intent: intent, startImmediately: startImmediately, initialGoalMode: coordinator?.setup.selectedGoalMode ?? .freestyle)
+            launch = ActivityFlowLaunch(id: id, intent: intent, startImmediately: startImmediately, initialGoalMode: coordinator?.setup.selectedGoalMode ?? .freestyle,
+                includesSelectedEvent: intent?.startsStandaloneRouteSetup != true)
             pendingImmediateStartID = startImmediately ? id : nil
         }
         guard launch?.id == id else { return } // Ignore an obsolete host callback.
@@ -212,7 +217,7 @@ final class ActivityFlowStore: ObservableObject {
         }
     }
     func selectedEventForStart(in events: [ActivityEventDTO]) -> ActivityEventLaunchContext? {
-        guard let selected = selectedEvent,
+        guard launch?.includesSelectedEvent != false, let selected = selectedEvent,
               (events + (coordinator?.dependencies.liveGroupStore.selectedRoomEvent.map { [$0] } ?? [])).contains(where: { event in
                   event.id == selected.id
                     && !(event.kind == "adhoc" ? hasCompletedEvent(event.id) : hasSavedEvent(event.id))
@@ -269,7 +274,7 @@ final class ActivityFlowStore: ObservableObject {
     private func shareDefaultKey(_ id: String) -> String { "\(selectionKey).share_default_applied.\(id)" }
 
     func applyParticipationDefault(_ event: ActivityEventDTO) {
-        guard !hasUnfinishedSession, event.currentUserGoing == true, selectedEvent == nil,
+        guard launch?.includesSelectedEvent != false, !hasUnfinishedSession, event.currentUserGoing == true, selectedEvent == nil,
               UserDefaults.standard.object(forKey: joinChoiceKey(event.id)) == nil else { return }
         setJoined(event, joined: true, entrySource: "today_rsvp_default")
     }
@@ -285,6 +290,9 @@ final class ActivityFlowStore: ObservableObject {
         let context = ActivityEventLaunchContext(id: event.id, title: event.title,
             role: event.currentUserRole ?? "participant", attendanceMode: event.currentUserAttendanceMode, organizerName: event.creator.displayName)
         if joined {
+            // Passive RSVP defaults are fenced above; an explicit Join deliberately
+            // hands this same launch and current route back to event ownership.
+            launch?.includesSelectedEvent = true
             if groupRouteSelection.eventID != nil, groupRouteSelection.eventID != event.id { restoreSoloRoute() }
             do { UserDefaults.standard.set(try JSONEncoder().encode(context), forKey: selectionKey) }
             catch {
@@ -336,7 +344,7 @@ final class ActivityFlowStore: ObservableObject {
     }
 
     func ensureGroupRoute(for event: ActivityEventDTO) {
-        guard !hasUnfinishedSession, selectedEvent?.id == event.id, supportsScheduledRoute(event),
+        guard launch?.includesSelectedEvent != false, !hasUnfinishedSession, selectedEvent?.id == event.id, supportsScheduledRoute(event),
               coordinator != nil, groupRouteSelection.eventID != event.id else { return }
         if groupRouteSelection.eventID != nil { restoreSoloRoute() }
         let request = groupRouteSelection.begin(
@@ -558,7 +566,9 @@ final class ActivityFlowCoordinator: ObservableObject {
 
     func receiveLaunch(id: UUID, intent: SessionIntent?, startImmediately: Bool, activateImmediately: Bool = true) {
         guard lastLaunchID != id else { return }
-        if !host.isEmbeddedInToday, !hasUnfinishedSession { owner.releaseGroupRouteScopeForExternalLaunch() }
+        if (!host.isEmbeddedInToday || intent?.startsStandaloneRouteSetup == true), !hasUnfinishedSession {
+            owner.releaseGroupRouteScopeForExternalLaunch()
+        }
         let scopedRouteIntent = owner.hasEventRouteScope ? setup.plannedIntent : nil
         let retainsRouteScope = owner.hasEventRouteScope
         let isFirstLaunch = lastLaunchID == nil

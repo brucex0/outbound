@@ -53,7 +53,7 @@ import Foundation
             repository: HTTPLoopPlanningRepository(personalRoutes: personalRoutes, nearbyPersonalRoutes: nearbyPersonalRoutes), placeSearch: MapKitLoopPlaceSearch(), location: plannerLocation,
             cache: account.owner.hasPrefix("account:") ? DiskLoopPlanningCache.shared : nil, account: account,
             isCurrentAccount: { account == ActivityAccountBoundary.current })
-        if let initialSelection { session.restoreSelection(initialSelection) }
+        if let initialSelection { session.restoreSelection(initialSelection, defaultStart: initialStart) }
     }
     func openSavedRoutes() {
         guard session.current else { return }

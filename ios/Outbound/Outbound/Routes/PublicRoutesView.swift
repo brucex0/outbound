@@ -84,7 +84,7 @@ struct PublicRoutesView: View {
                         onUse(route)
                     }) {
                         Text(selectionContext.garminActionTitle
-                             ?? String(localized: "route.public.use", defaultValue: "Use this route")).outboundTapTarget()
+                             ?? String(localized: "route.planner.use_short", defaultValue: "Use")).outboundTapTarget()
                     }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.enabled)
                 }.padding(OutboundSpacing.screen)
             }

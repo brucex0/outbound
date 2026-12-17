@@ -5,7 +5,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         .flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    @MainActor func testNamedRaceSearchPreviewSaveAndUsePreserveWorkout() throws {
+    @MainActor func testNamedRaceSearchPreviewUseWithoutBookmarkPreservesWorkout() throws {
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true, routeFindFixture: true)
         defer { fixture.stop() }
         let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "named-find-" + UUID().uuidString,
@@ -35,21 +35,45 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["route.find.use"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["route.find.use"].isEnabled)
         XCTAssertTrue(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").isEmpty)
-        app.buttons["route.find.save"].tap()
-        let saved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").contains { $0["revisionId"] as? String == "revision-2026" }
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 10), .completed)
-        XCTAssertTrue(app.staticTexts["Route saved"].waitForExistence(timeout: 5))
-        capture(app, "Verified course with separate Save and Use")
+        XCTAssertFalse(app.buttons["route.find.save"].exists)
+        capture(app, "Verified course with Use and Customize only")
         app.buttons["route.find.use"].tap()
         // Explicit Use dismisses the finder and retains the existing workout goal.
         if app.buttons["loop.close"].waitForExistence(timeout: 3) { app.buttons["loop.close"].tap() }
         XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons["activity.goal.edit"].label, goal)
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
-        XCTAssertEqual(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").count, 1)
+        XCTAssertTrue(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").isEmpty)
         capture(app, "Named race attached without changing workout or auto-bookmarking")
+    }
+
+    @MainActor func testSocialFindUseOpensNormalSetupWithoutSaving() throws {
+        // The capability switch is off: presentation still shares Find/Create.
+        let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: false, routeFindFixture: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "social-use-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start(), "-measurement_unit_system_v1", "metric"] + dismissedTips)
+        XCTAssertTrue(app.buttons["tab.social"].waitForExistence(timeout: 20))
+        app.buttons["tab.social"].tap()
+        XCTAssertTrue(app.buttons["Routes"].waitForExistence(timeout: 5))
+        app.buttons["Routes"].tap()
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Find"].exists)
+        app.buttons["route.find.open"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5)); search.tap(); search.typeText("Tokyo\n")
+        XCTAssertTrue(app.staticTexts["Tokyo Marathon 2026"].waitForExistence(timeout: 10))
+        app.staticTexts["Tokyo Marathon 2026"].tap()
+        XCTAssertTrue(app.buttons["route.find.use"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["route.find.save"].exists)
+        capture(app, "Social found race offers Use without Save in shared fallback layout")
+        app.buttons["route.find.use"].tap()
+        XCTAssertTrue(app.buttons["tab.start"].waitForExistence(timeout: 10), "Use opens ordinary setup and leaves Start explicit")
+        XCTAssertTrue(app.buttons["activity.launch.route"].exists)
+        XCTAssertFalse(app.buttons["activity.finish"].exists, "Use does not begin recording")
+        XCTAssertTrue(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").isEmpty)
+        XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+        capture(app, "Social Use opens normal setup populated with its route")
     }
 
     @MainActor func testSharedModesCustomizeAndWaypointDraftPreserveNearbyAndWorkout() throws {
@@ -139,10 +163,12 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.buttons["loop.generate"].tap()
         XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 20))
         assertSettledCard(in: app, position: "1 of 3", title: "Loop 1")
-        XCTAssertEqual(app.buttons["loop.use_route"].label, "Save")
-        capture(app, "Social Create preview with private Save")
-        app.buttons["loop.use_route"].tap()
+        XCTAssertEqual(app.buttons["loop.use_route"].label, "Use")
+        XCTAssertTrue(app.buttons["loop.save_route"].exists)
+        capture(app, "Social Create preview with separate private Save and Use")
+        app.buttons["loop.save_route"].tap()
         XCTAssertTrue(app.staticTexts["Route saved."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["loop.save_route"].exists, "A saved version cannot be saved twice")
         chooseFinderMode("Saved", in: app)
         XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 10))
         capture(app, "Social Saved private route without attachment")
@@ -174,7 +200,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["loop.nearby"].exists)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         XCTAssertFalse(app.buttons["route.find.search_area"].exists, "Programmatic route fit is not a pan")
-        capture(app, "Compact Find map with one search and primary Use route")
+        capture(app, "Compact Find map with one search and primary Use")
         app.buttons["loop.nearby_marker.1"].tap()
         assertSettledCard(in: app, position: "2 of 10")
         capture(app, "Map marker selects corresponding comparison card")

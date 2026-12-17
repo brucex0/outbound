@@ -1,6 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "route.find.finish_current": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Finish your current activity before using another route."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请先结束当前运动，再使用其他路线。"}}}},
     "route.find.search_routes_places": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Search routes or places"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "搜索路线或地点"}}}},
     "route.find.search_area": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Search this area"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "搜索此区域"}}}},
     "route.find.places": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Places"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "地点"}}}},

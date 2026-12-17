@@ -117,21 +117,17 @@ final class ConnectionsToolbarUITests: XCTestCase {
 
         @MainActor func chooseReverseCourse() {
             routes.tap()
-            let mode = app.buttons["loop.route_mode"]
-            XCTAssertTrue(mode.waitForExistence(timeout: 8))
-            mode.tap()
-            app.buttons["loop.mode.saved"].tap()
+            XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 8))
+            app.buttons["loop.settings"].tap()
+            app.buttons["route.find.saved"].tap()
             let course = app.staticTexts["Synthetic riverside course"].firstMatch
             XCTAssertTrue(course.waitForExistence(timeout: 8), app.debugDescription)
-            let cards = app.scrollViews["loop.cards"]
-            if !course.isHittable { cards.swipeLeft() }
-            // Saved cards are inline; browse to the community course.
-            if !course.isHittable { cards.swipeLeft() }
-            XCTAssertTrue(course.isHittable, app.debugDescription)
-            let reverse = app.switches.matching(identifier: "loop.saved_reverse").allElementsBoundByIndex.first(where: { $0.isHittable })
-            XCTAssertNotNil(reverse, app.debugDescription)
-            reverse?.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
-            app.buttons["loop.use_route"].firstMatch.tap()
+            course.tap()
+            let reverse = app.switches["route.find.reverse"]
+            XCTAssertTrue(reverse.waitForExistence(timeout: 5), app.debugDescription)
+            reverse.tap()
+            XCTAssertFalse(app.buttons["route.find.save"].exists)
+            app.buttons["route.find.use"].tap()
             XCTAssertTrue(app.alerts["Send Synthetic riverside course to Garmin Connect?"].waitForExistence(timeout: 5))
         }
 
@@ -183,33 +179,23 @@ final class ConnectionsToolbarUITests: XCTestCase {
         for _ in 0..<3 where !routes.exists { app.swipeUp() }
         func openSaved() {
             routes.tap()
-            let mode = app.buttons["loop.route_mode"]
-            XCTAssertTrue(mode.waitForExistence(timeout: 8), app.debugDescription)
-            XCTAssertTrue(app.buttons["loop.generate"].exists)
-            XCTAssertFalse(app.buttons["loop.saved_routes"].exists)
-            mode.tap()
-            app.buttons["loop.mode.saved"].tap()
-            XCTAssertTrue(app.staticTexts["Synthetic private route"].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
-            XCTAssertTrue(app.switches["loop.saved_reverse"].firstMatch.waitForExistence(timeout: 3))
-            capture(largeText ? "inline-saved-large-text" : "inline-saved-far-cycling-no-gps")
-            let reverse = app.switches["loop.saved_reverse"].firstMatch
-            let card = app.scrollViews["loop.garmin_accessible_card"].firstMatch
-            func scrollCard() {
-                let from = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82))
-                from.press(forDuration: 0.1, thenDragTo: card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36)), withVelocity: .slow, thenHoldForDuration: 0.3)
-            }
-            if largeText {
-                for _ in 0..<3 where reverse.frame.maxY > card.frame.maxY { scrollCard() }
-            }
+            XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertFalse(app.buttons["loop.generate"].exists)
+            app.buttons["loop.settings"].tap()
+            app.buttons["route.find.saved"].tap()
+            let privateRoute = app.staticTexts["Synthetic private route"].firstMatch
+            XCTAssertTrue(privateRoute.waitForExistence(timeout: 8), app.debugDescription)
+            privateRoute.tap()
+            let reverse = app.switches["route.find.reverse"]
+            XCTAssertTrue(reverse.waitForExistence(timeout: 5), app.debugDescription)
+            capture(largeText ? "shared-saved-large-text" : "shared-saved-far-cycling-no-gps")
+            if !reverse.isHittable { app.swipeUp() }
             reverse.tap()
             XCTAssertEqual(reverse.value as? String, "1", app.debugDescription)
-            capture("inline-saved-reverse-selected")
-            let send = app.buttons["loop.use_route"].firstMatch
-            if largeText {
-                for _ in 0..<4 where send.frame.maxY > card.frame.maxY { scrollCard() }
-                capture("inline-saved-send-scrolled")
-            }
+            let send = app.buttons["route.find.use"]
+            for _ in 0..<3 where !send.isHittable { app.swipeUp() }
             XCTAssertTrue(send.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertFalse(app.buttons["route.find.save"].exists)
             send.tap()
         }
         openSaved()

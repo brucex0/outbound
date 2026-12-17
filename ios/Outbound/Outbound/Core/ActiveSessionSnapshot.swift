@@ -316,6 +316,7 @@ struct SessionIntent: Identifiable, Hashable {
     let raceIntent: RaceExecutionIntent?
     var activityEvent: ActivityEventLaunchContext?
     let startedFromWorkoutReminder: Bool
+    let startsStandaloneRouteSetup: Bool
 
     init(
         id: String,
@@ -339,7 +340,8 @@ struct SessionIntent: Identifiable, Hashable {
         workoutCues: [SessionWorkoutCue] = [],
         raceIntent: RaceExecutionIntent? = nil,
         activityEvent: ActivityEventLaunchContext? = nil,
-        startedFromWorkoutReminder: Bool = false
+        startedFromWorkoutReminder: Bool = false,
+        startsStandaloneRouteSetup: Bool = false
     ) {
         self.id = id
         self.sport = sport
@@ -363,6 +365,7 @@ struct SessionIntent: Identifiable, Hashable {
         self.raceIntent = raceIntent
         self.activityEvent = activityEvent
         self.startedFromWorkoutReminder = startedFromWorkoutReminder
+        self.startsStandaloneRouteSetup = startsStandaloneRouteSetup
     }
 
     var systemImage: String { sport.systemImage }

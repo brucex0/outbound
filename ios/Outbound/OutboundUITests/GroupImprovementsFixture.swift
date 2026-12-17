@@ -41,7 +41,7 @@ final class GroupImprovementsFixture: @unchecked Sendable {
         self.standaloneActivity = standaloneActivity
         if standaloneActivity { homeHasUpcomingActivity = true }
         self.rescheduleOnUpdate = rescheduleOnUpdate
-        if attachedRoute { eventBody = ["title": "Fixture routed run", "route": Self.route, "latitude": 47.6, "longitude": -122.3, "locationName": "Fixture meetup"] }
+        if attachedRoute { eventBody = ["title": "Fixture routed run", "route": Self.route, "latitude": 47.61, "longitude": -122.31, "locationName": "Fixture meetup"] }
         if startsToday {
             eventBody = (eventBody ?? [:]).merging(["startsAt": ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600))]) { _, new in new }
         }
@@ -255,6 +255,7 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             return (200, event())
         }
         if path == "/social/activity-events/fixture-event/cancel" { return (200, event(cancelled: true)) }
+        if path == "/routes/find" { return (200, ["routes": []]) }
         if path == "/routes/capabilities" { return (200, ["hybridEnabled": false, "mapFirstRouteFinderEnabled": false]) }
         if path == "/routes" || path == "/routes/mine" || path == "/routes/nearby" { return (200, ["routes": []]) }
         if path == "/social/posts/fixture-privacy-post/map-visibility", method == "PATCH",

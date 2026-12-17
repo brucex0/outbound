@@ -501,6 +501,8 @@ iOS and Android send GPS for the matching recording through authenticated `PATCH
 
 ## Scheduled activity route attachments
 
+- iOS event forms and joined-event Today route choices reuse the same compact Find/Create screen as Social and the solo dock. Find Use changes only the owning form/event draft; explicit authored Save is a separate private-library action. Social route Use opens standalone normal setup and temporarily excludes the selected event from that launch, preserving durable join/RSVP preferences and existing recordings.
+
 - The event and recurring series own an optional canonical route snapshot, including its original point order and `direction`. Create/update save the attachment atomically with the event; no library publication is required.
 - `route` omitted on PATCH preserves the attachment; explicit `null` removes it. Changing the activity away from running clears it in the selected recurrence scope. Attachments require a scheduled run; linking a Group is optional. Ad hoc rooms and other sports remain ineligible.
 - Exact route snapshots appear only in authorized event detail responses, under the same participant/invitation/Group membership access as the meetup coordinates. List and public discovery summaries omit route geometry.

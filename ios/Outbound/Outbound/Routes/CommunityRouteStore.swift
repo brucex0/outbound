@@ -650,57 +650,12 @@ final class CommunityRouteStore: ObservableObject {
         return route
     }
 
-    /// Selection succeeds only after an atomic canonical snapshot is durable.
-    /// Social Save uses the canonical bookmark owner for public routes and local
-    /// persistence for private routes. It never writes the launch selection.
-    func saveFinderRoute(_ route: PreparedRoute) async -> Bool {
-        if route.source == .raceCourse {
-            guard let revision = route.provenance?.trailId else { return false }
-            let account = ActivityAccountBoundary.current
-            do {
-                try await APIClient.shared.setRaceCourseBookmark(id: route.id, revisionID: revision, saved: true)
-                return !Task.isCancelled && account == ActivityAccountBoundary.current
-            } catch {
-                guard !Task.isCancelled, !(error is CancellationError) else { return false }
-                ActivityDiagnosticLog.error(.sync, "race_course_save_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-                return false
-            }
-        }
-        guard route.source == .community else { return persistPlannerSelection(route) }
-        let account = ActivityAccountBoundary.current
-        do {
-            let summary = try await APIClient.shared.fetchCommunityRoute(id: route.id)
-            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return false }
-            return await setBookmarked(summary, bookmarked: true) == true
-        } catch {
-            guard !Task.isCancelled, !(error is CancellationError) else { return false }
-            ActivityDiagnosticLog.error(.sync, "route_finder_save_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-            return false
-        }
-    }
-
-    func persistPlannerSelection(_ route: PreparedRoute) -> Bool {
-        guard route.isUsableForGuidance else { return false }
-        if route.source != .community {
-            var canonical = route
-            canonical.plannerTargetDistanceM = nil
-            return saveImported(canonical)
-        }
-        cacheCommunityRoute(route)
-        do {
-            try JSONEncoder().encode(cachedCommunityRouteOrder.compactMap { cachedCommunityRoutes[$0] })
-                .write(to: communityRouteCacheURL, options: .atomic)
-            try JSONEncoder().encode(cachedCommunityRouteOrder).write(to: communityRouteCacheOrderURL, options: .atomic)
-            return true
-        } catch {
-            ActivityDiagnosticLog.error(.persistence, "route_planner_selection_save_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-            return false
-        }
-    }
-
     @discardableResult func launch(_ route: PreparedRoute) -> Bool {
-        guard ActivityLaunchPreferenceStore.selectRoute(route) else {
-            errorMessage = String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again.")
+        // A live/recoverable session owns the recorder and its route. Merely
+        // browsing or requesting another setup must not mutate that session.
+        guard route.isUsableForGuidance else { return false }
+        guard !ActivityFlowStore.shared.hasUnfinishedSession else {
+            errorMessage = String(localized: "route.find.finish_current", defaultValue: "Finish your current activity before using another route.")
             return false
         }
         pendingLaunch = route

@@ -499,11 +499,21 @@ final class GroupImprovementsUITests: XCTestCase {
         let choose = app.buttons["group.activity.route.choose"]
         revealRouteFormControl(choose, in: app)
         choose.tap()
-        let closePicker = app.navigationBars["Route"].buttons["Back"]
+        let closePicker = app.buttons["loop.close"]
         XCTAssertTrue(closePicker.waitForExistence(timeout: 10), app.debugDescription)
-        waitFor { !fixture.bodies("GET /routes/nearby?latitude=47.6&longitude=-122.3&radiusKm=25.0").isEmpty }
-        XCTAssertEqual(fixture.bodies("GET /routes/nearby?latitude=47.6&longitude=-122.3&radiusKm=25.0").count, 1, "Nearby is seeded from the meetup, without GPS or external services")
-        attach(app, name: "Reused Today Route picker for event")
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Find"].exists)
+        app.buttons["route.find.open"].tap()
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        waitFor { !fixture.bodies("POST /routes/find").isEmpty }
+        let search = try XCTUnwrap(fixture.bodies("POST /routes/find").last)
+        let near = try XCTUnwrap(search["near"] as? [String: Any])
+        XCTAssertEqual(near["latitude"] as? Double, 47.61, "Find uses the meetup, not attached route geometry or GPS")
+        XCTAssertEqual(near["longitude"] as? Double, -122.31)
+        XCTAssertEqual(near["radiusKm"] as? Double, 10, "Shared Find keeps its committed radius contract")
+        XCTAssertNil(search["targetDistanceM"], "Find never applies the workout generation target")
+        attach(app, name: "Shared event Find searches around distinct meetup")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(closePicker.waitForExistence(timeout: 5))
         closePicker.tap()
         XCTAssertTrue(reverse.waitForExistence(timeout: 10))
         XCTAssertEqual(reverse.value as? String, "1")

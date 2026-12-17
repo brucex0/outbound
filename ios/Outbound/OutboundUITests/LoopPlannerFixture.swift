@@ -116,7 +116,7 @@ final class LoopPlannerFixture: @unchecked Sendable {
             if rejectGarminExport { return (503, ["error": "synthetic_failure"]) }
             return (200, ["result": "sent"])
         }
-        if garminExportFixture, method == "GET", path == "/routes/mine" {
+        if garminExportFixture, method == "GET", ["/routes/mine", "/routes/synthetic-garmin-course"].contains(path) {
             let route: [String: Any] = [
                 "id": "synthetic-garmin-course", "name": "Synthetic riverside course",
                 "activityType": "running", "visibility": "public", "routeShape": "point_to_point",
@@ -125,8 +125,9 @@ final class LoopPlannerFixture: @unchecked Sendable {
                 "owner": ["id": "fixture-owner", "username": "fixture", "displayName": "Fixture"],
                 "geometry": ["type": "LineString", "coordinates": [[-122.2015, 47.6101], [-122.2081, 47.62]]],
             ]
-            return (200, ["routes": [route]])
+            return path == "/routes/mine" ? (200, ["routes": [route]]) : (200, route)
         }
+        if garminExportFixture, path == "/routes/find" { return (404, ["error": "fixture_legacy_find"]) }
         if routeFindFixture {
             func race(_ id: String, publicAccess: Bool) -> [String: Any] {
                 ["id": id, "source": "race_course", "name": publicAccess ? "Tokyo Marathon 2026" : "Tokyo Half 2026",

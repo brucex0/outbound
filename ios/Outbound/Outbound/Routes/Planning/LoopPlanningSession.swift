@@ -107,11 +107,58 @@ import Foundation
     private var discoveryRevision = UUID()
     @Published private(set) var nearbyIntentRevision = UUID()
     private var sharedCreateDrafts = false
+    // Explicit Save belongs to the exact successful Generate geometry, never
+    // cache fallback, a restored attachment or a merely edited input draft.
+    private var authoredGeometry: [String: [LoopPlanningCoordinate]] = [:]
+    private var savedAuthoredGeometry: [[LoopPlanningCoordinate]] = []
+    private var customizationBaseline: [LoopPlanningCoordinate]?
+    private var customizationAttribution: String?
+    private var customizationProvenance: RoutePlanningProvenance?
+
+    func canSaveAuthoredRoute(_ candidate: LoopPlanningCandidate) -> Bool {
+        canUse(candidate) && !showingNearby && !showingSaved
+            && authoredGeometry[candidate.id] == candidate.points
+            && candidate.provenance?.canonical != true
+            && !sameGeometry(candidate.points, customizationBaseline)
+            && !savedAuthoredGeometry.contains(where: { sameGeometry(candidate.points, $0) })
+    }
+    private func sameGeometry(_ points: [LoopPlanningCoordinate], _ other: [LoopPlanningCoordinate]?) -> Bool {
+        guard let other, points.count == other.count else { return false }
+        func matches(_ ordered: [LoopPlanningCoordinate]) -> Bool {
+            zip(points, ordered).allSatisfy {
+                abs($0.0.latitude - $0.1.latitude) < 0.0000001 && abs($0.0.longitude - $0.1.longitude) < 0.0000001
+            }
+        }
+        // Elevation metadata or reversing an existing course does not author geometry.
+        return matches(other) || matches(Array(other.reversed()))
+    }
+    func authoredRouteToSave(_ candidate: LoopPlanningCandidate, named name: String) -> PreparedRoute? {
+        guard canSaveAuthoredRoute(candidate) else { return nil }
+        let id = UUID().uuidString
+        let provenance = customizationProvenance ?? candidate.provenance
+        return PreparedRoute(id: id, name: name,
+            points: candidate.points.map { RouteCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) },
+            source: .generated, activityType: activity, routeShape: candidate.shape,
+            attribution: [candidate.attribution, customizationAttribution].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "),
+            quality: candidate.quality, provenance: provenance.map { .init(provider: $0.provider, trailId: $0.trailId,
+                trailName: $0.trailName, trailURL: $0.trailURL, attribution: $0.attribution, canonical: false) },
+            elevationGainM: candidate.elevationGainM, elevationLossM: candidate.elevationLossM)
+    }
+    func registerSavedGeometry(_ routes: [PreparedRoute]) {
+        savedAuthoredGeometry = routes.map { route in
+            route.directedPoints.map { .init(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
+        }
+    }
+    func markAuthoredRouteSaved(_ candidate: LoopPlanningCandidate) {
+        guard canSaveAuthoredRoute(candidate) else { return }
+        savedAuthoredGeometry.append(candidate.points)
+        objectWillChange.send()
+    }
     /// Legacy Find can seed the existing generator while retaining its UI and
     /// waiting for explicit Generate after every draft input edit.
     func enableExplicitCreateDraft() { sharedCreateDrafts = true }
     func enableMapFirst(sharedCreateDrafts: Bool = false) {
-        guard current else { return }
+        guard current, !mapFirstEnabled else { return }
         mapFirstEnabled = true; self.sharedCreateDrafts = sharedCreateDrafts
         // Attachments are already-existing, offline-capable Nearby previews.
         showingNearby = true
@@ -131,6 +178,7 @@ import Foundation
         let searched: Bool
         let nextPageToken: String?
         let continuationExhausted: Bool
+        let authoredGeometry: [String: [LoopPlanningCoordinate]]
     }
     private var createInputs: CreateInputs?
     private func retainCreateInputs() {
@@ -138,7 +186,8 @@ import Foundation
         createInputs = .init(start: start, label: startLabel, distance: committedDistanceM,
             waypoints: waypoints, lessClimbing: lessClimbing, shape: routeShape,
             candidates: candidates, resultsCurrent: resultsCurrent && !busy && !locating,
-            searched: searched, nextPageToken: nextPageToken, continuationExhausted: continuationExhausted)
+            searched: searched, nextPageToken: nextPageToken, continuationExhausted: continuationExhausted,
+            authoredGeometry: authoredGeometry)
     }
     func showNearby() {
         guard current, mapFirstEnabled else { return }
@@ -158,7 +207,7 @@ import Foundation
     }
     /// Create is independent of the selected route and its workout attachment.
     func showCreate() {
-        guard current, supported, showingNearby || showingSaved else { return }
+        guard current, showingNearby || showingSaved else { return }
         if nearbyInputs == nil { nearbyInputs = (start, startLabel, committedDistanceM) }
         leaveSaved(); suspendRequests(preserveNearby: true)
         showingNearby = false
@@ -169,12 +218,15 @@ import Foundation
             waypoints = draft.waypoints; lessClimbing = draft.lessClimbing; routeShape = draft.shape
             candidates = draft.candidates; resultsCurrent = draft.resultsCurrent; searched = draft.searched
             nextPageToken = draft.nextPageToken; continuationExhausted = draft.continuationExhausted
+            authoredGeometry = draft.authoredGeometry
         }
     }
     func customize(_ candidate: LoopPlanningCandidate) {
         guard current, supported, canUse(candidate), let origin = candidate.points.first,
               candidate.distanceM.isFinite else { return }
         showCreate()
+        customizationBaseline = candidate.points
+        customizationAttribution = candidate.attribution; customizationProvenance = candidate.provenance
         // A new source must never expose a retained variation as this draft's preview.
         invalidate(preserveNearby: true)
         stopLocation(); waypoints = []; start = origin; locationUnavailable = false
@@ -187,6 +239,8 @@ import Foundation
     func customizeRoute(_ route: PreparedRoute) {
         guard current, supported, route.isUsableForGuidance, let first = route.points.first else { return }
         showCreate(); invalidate(preserveNearby: true); stopLocation()
+        customizationBaseline = route.directedPoints.map { .init(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude) }
+        customizationAttribution = route.attribution; customizationProvenance = route.provenance
         start = .init(latitude: first.latitude, longitude: first.longitude, altitude: first.altitude)
         waypoints = []; locationUnavailable = false
         let length = zip(route.points, route.points.dropFirst()).reduce(0.0) {
@@ -377,7 +431,7 @@ import Foundation
         if mapFirstEnabled && (!sharedCreateDrafts || showingNearby) && clearCandidates && !preserveNearby {
             nearbyIntentRevision = UUID(); nearbyCandidates = []; nearbyAttachment = nil; nearbyDiscoveryLoaded = false
         }
-        if clearCandidates { candidates = []; nextPageToken = nil; continuationExhausted = false }
+        if clearCandidates { authoredGeometry = [:]; candidates = []; nextPageToken = nil; continuationExhausted = false }
         nearbyTask?.cancel(); nearbyTrails = []; loadingTrails = false
         restoredRoute = nil; comparisonRestorationPending = false; revision = UUID(); task?.cancel(); task = nil
         resultsCurrent = false; busy = false; searched = false; generationUnavailable = false; rateLimited = false
@@ -515,6 +569,7 @@ import Foundation
             showToast(String(localized: "route.planner.no_more_routes", defaultValue: "No more routes for these options. Change the start, distance or route shape.")); return
         }
         refreshingLocationPreview = false
+        authoredGeometry = [:]
         let request = LoopPlanningRequest(start: .init(start), waypoints: waypoints.map { .init($0.coordinate) }, targetDistanceM: distanceM, activityType: LoopPlanningActivity(rawValue: activity.rawValue) ?? .running, variationSeed: Int.random(in: 0...1000000), preference: lessClimbing ? "less_climbing" : "balanced", shape: hybridEnabled && routeShape == "outback_allowed" ? routeShape : nil, pageToken: reuseExisting ? nil : nextPageToken)
         // Map-first keeps its prior deck read-only until settlement. Legacy More
         // retains only same-intent geometry; committed edits already invalidate it.
@@ -593,6 +648,11 @@ import Foundation
                 }
                 guard current, revision == token, !Task.isCancelled else { return }
             }
+            // Only provider-returned generated versions from this successful
+            // explicit request can be authored. Prior/cache alternatives cannot.
+            for candidate in result where candidate.source == .generated && candidate.saved != true {
+                authoredGeometry[candidate.id] = candidate.points
+            }
             presentGenerated(settled); resultsCurrent = true; searched = true; busy = false
         } catch {
             guard current, revision == token, !Task.isCancelled else { return }
@@ -649,7 +709,7 @@ import Foundation
     }
     private(set) var restoredRoute: PreparedRoute?
     private var comparisonRestorationPending = false
-    func restoreSelection(_ route: PreparedRoute) {
+    func restoreSelection(_ route: PreparedRoute, defaultStart: LoopPlanningPlace? = nil) {
         guard current, route.isUsableForGuidance, let first = route.directedPoints.first else { return }
         if let target = route.plannerTargetDistanceM, target.isFinite, (1000...50000).contains(target) {
             committedDistanceM = target
@@ -661,7 +721,9 @@ import Foundation
         let distance = zip(points, points.dropFirst()).reduce(0.0) { $0 + LoopPlanningCacheEntry.distance(.init($1.0), .init($1.1)) }
         let gain = route.directedElevationGainM
         let origin = LoopPlanningRequest.Coordinate(.init(latitude: first.latitude, longitude: first.longitude))
-        start = points.first; startLabel = route.name
+        // An event meetup owns Find's search center even while its existing
+        // attachment is previewed independently of start/distance matching.
+        start = defaultStart?.coordinate ?? points.first; startLabel = defaultStart?.name ?? route.name
         candidates = [.init(id: route.id, name: route.name, points: points, distanceM: distance, elevationGainM: gain,
                             deviationFraction: 0, requestedStart: origin, snappedStart: origin,
                             attribution: route.attribution ?? "", source: LoopPlanningSource(rawValue: route.source.rawValue) ?? .imported, elevationLossM: route.direction == .forward ? route.elevationLossM : route.elevationGainM, quality: route.quality, provenance: route.provenance, shape: route.routeShape, saved: true)]

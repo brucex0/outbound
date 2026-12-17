@@ -398,6 +398,10 @@ struct CommunityRouteLibraryView: View {
     private func applySelection() {
         guard let onSelect, selectionDraft.canConfirm else { return }
         let route = selectedRoute
+        guard !selectionContext.isEmbeddedBrowser || !ActivityFlowStore.shared.hasUnfinishedSession else {
+            store.errorMessage = String(localized: "route.find.finish_current", defaultValue: "Finish your current activity before using another route.")
+            return
+        }
         guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(route) else {
             store.errorMessage = String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again."); return
         }
@@ -719,9 +723,9 @@ struct CommunityRouteDetailView: View {
                     if let onUse { onUse(directed) }
                     else if !store.launch(directed) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
                 } label: {
-                    let title = onUse == nil
+                    let title = onUse == nil && !selectionContext.sharedFinderModes
                         ? String(localized: "route.library.action.start", defaultValue: "Start Route Guidance")
-                        : (selectionContext.garminActionTitle ?? String(localized: "route.library.action.use_selection", defaultValue: "Use This Route"))
+                        : (selectionContext.garminActionTitle ?? String(localized: "route.planner.use_short", defaultValue: "Use"))
                     Label(
                         title,
                         systemImage: routeActivitySystemImage(ActivityType(rawValue: route.activityType))
@@ -801,7 +805,7 @@ struct CommunityRouteDetailView: View {
             }
             .buttonStyle(OutboundButtonStyle(.secondary))
             .disabled(isMutatingMembership)
-        } else {
+        } else if isBookmarked || !selectionContext.sharedFinderModes {
             Button {
                 Task { await updateBookmark() }
             } label: {
@@ -942,10 +946,10 @@ private struct PreparedRoutePreview: View {
                 else if !store.launch(directed) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
             }) {
                 Label(
-                    onUse == nil
+                    onUse == nil && !selectionContext.sharedFinderModes
                         ? String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance")
                         : (selectionContext.garminActionTitle
-                            ?? String(localized: "route.library.action.use_selection", defaultValue: "Use This Route")),
+                            ?? String(localized: "route.planner.use_short", defaultValue: "Use")),
                     systemImage: routeActivitySystemImage(route.activityType)
                 )
                     .outboundTapTarget()

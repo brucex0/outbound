@@ -163,7 +163,6 @@ private struct RouteFindMetadata: View {
 }
 
 private struct RouteFindPreview: View {
-    @EnvironmentObject private var routes: CommunityRouteStore
     @Environment(\.routeSelectionContext) private var context
     @Environment(\.analyticsManager) private var analytics
     let item: RouteFindItem
@@ -174,8 +173,6 @@ private struct RouteFindPreview: View {
     @State private var route: PreparedRoute?
     @State private var loading = false
     @State private var failed = false
-    @State private var mutating = false
-    @State private var saved = false
     @State private var toast: String?
     @State private var account = ActivityAccountBoundary.current
     private var summary: RouteFindSummary { detail ?? item.summary }
@@ -210,6 +207,12 @@ private struct RouteFindPreview: View {
                         Button(String(localized: "Retry")) { Task { await load() } }
                     }
                 }
+                if context.selectsForGarminExport, let route, canUse {
+                    Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: Binding(
+                        get: { route.direction == .reverse },
+                        set: { reversed in self.route = route.withDirection(reversed ? .reverse : .forward) }
+                    )).accessibilityIdentifier("route.find.reverse")
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: OutboundSpacing.compact) { actions }
                     VStack(alignment: .leading, spacing: OutboundSpacing.compact) { actions }
@@ -219,21 +222,18 @@ private struct RouteFindPreview: View {
         .navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
         .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .top) { if let toast { RouteToast(message: toast) } }
-        .task { saved = item.summary.isSaved; await load() }
+        .task { await load() }
     }
     @ViewBuilder private var actions: some View {
-        if !context.savesToLibrary {
-            Button(context.garminActionTitle ?? String(localized: "route.detail.use", defaultValue: "Use route")) {
+        Button(context.garminActionTitle ?? String(localized: "route.planner.use_short", defaultValue: "Use")) {
                 guard account == ActivityAccountBoundary.current, canUse, let route else { return }
+                guard !context.isEmbeddedBrowser || !ActivityFlowStore.shared.hasUnfinishedSession else {
+                    toast = String(localized: "route.find.finish_current", defaultValue: "Finish your current activity before using another route.")
+                    return
+                }
                 track("used"); onUse(route)
-            }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!canUse || mutating)
+            }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!canUse)
                 .accessibilityIdentifier("route.find.use")
-        }
-        Button(saved ? String(localized: "route.find.saved", defaultValue: "Saved") : String(localized: "Save")) {
-            Task { await bookmark() }
-        }.buttonStyle(OutboundButtonStyle(context.savesToLibrary ? .primary : .secondary))
-            .disabled(mutating || loading || (summary.source != "community" && summary.source != "race_course" && saved))
-            .accessibilityIdentifier("route.find.save")
         if let onCustomize, let route, canUse {
             Button(String(localized: "route.finder.customize", defaultValue: "Customize")) {
                 guard account == ActivityAccountBoundary.current else { return }
@@ -249,7 +249,7 @@ private struct RouteFindPreview: View {
                 let fetched = try await APIClient.shared.fetchRaceCourse(id: summary.id, revisionID: race.revisionId)
                 guard fetched.id == summary.id, fetched.source == "race_course", fetched.race?.revisionId == race.revisionId else { throw RouteImportError.invalid }
                 guard account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
-                detail = fetched; saved = fetched.isSaved; prepared = fetched.previewRace
+                detail = fetched; prepared = fetched.previewRace
             } else if let local = item.local { prepared = local }
             else if summary.source == "community" { prepared = try await APIClient.shared.fetchCommunityRoute(id: summary.id).prepared }
             else { prepared = nil } // Public trails retain their original Nearby adapter.
@@ -260,32 +260,6 @@ private struct RouteFindPreview: View {
             loading = false; failed = true
             ActivityDiagnosticLog.error(.sync, "route_find_detail_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
         }
-    }
-    private func bookmark() async {
-        guard !mutating, account == ActivityAccountBoundary.current else { return }
-        mutating = true
-        do {
-            let next = !saved
-            if summary.source == "race_course", let race = summary.race {
-                try await APIClient.shared.setRaceCourseBookmark(id: summary.id, revisionID: race.revisionId, saved: next)
-            } else if summary.source == "community" {
-                let community = try await APIClient.shared.fetchCommunityRoute(id: summary.id)
-                guard account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
-                guard await routes.setBookmarked(community, bookmarked: next) == next else { throw RouteImportError.invalid }
-            } else if let route {
-                guard await routes.saveFinderRoute(route) else { throw RouteImportError.invalid }
-            } else { throw RouteImportError.invalid }
-            guard account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
-            saved = next; finder.updateSaved(item.id, saved: saved); track(saved ? "saved" : "unsaved")
-            toast = saved ? String(localized: "route.find.save_success", defaultValue: "Route saved") : String(localized: "route.find.unsave_success", defaultValue: "Route removed from Saved")
-        } catch {
-            guard !(error is CancellationError), !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
-            ActivityDiagnosticLog.error(.sync, "route_find_bookmark_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-            toast = String(localized: "route.find.save_failed", defaultValue: "Route couldn’t be saved. Try again.")
-        }
-        mutating = false
-        do { try await Task.sleep(for: .seconds(3)) } catch { return }
-        toast = nil
     }
     private func accessTitle(_ access: String) -> String {
         switch access {

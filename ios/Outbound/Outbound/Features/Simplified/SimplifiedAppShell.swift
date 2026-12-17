@@ -522,7 +522,8 @@ struct SimplifiedAppShell: View {
                 startLabel: String(localized: "route.guidance.start", defaultValue: "Start Route Guidance"),
                 routeName: route.name,
                 preparedRoute: route,
-                activityTypeOverride: route.activityType
+                activityTypeOverride: route.activityType,
+                startsStandaloneRouteSetup: true
             ))
             communityRouteStore.consumeLaunch()
         }
