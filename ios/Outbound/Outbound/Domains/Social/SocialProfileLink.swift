@@ -570,6 +570,7 @@ struct SocialProfileSelectionRow<Label: View>: View {
     let person: SocialPersonDTO
     let entrySource: String
     var isEnabled = true
+    var selectionAccessibility: (identifier: String, value: String)? = nil
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -582,6 +583,8 @@ struct SocialProfileSelectionRow<Label: View>: View {
             }
             .buttonStyle(.plain)
             .disabled(!isEnabled)
+            .accessibilityIdentifier(selectionAccessibility?.identifier ?? "", isEnabled: selectionAccessibility != nil)
+            .accessibilityValue(selectionAccessibility?.value ?? "", isEnabled: selectionAccessibility != nil)
         }
     }
 }

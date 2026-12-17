@@ -674,12 +674,26 @@ struct GroupCreateView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
             ForEach(connections) { connection in
-                SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: selectedIDs.contains(connection.person.id) || selectedIDs.count < inviteLimit) { toggle(connection.person.id) } label: {
-                    HStack { Text(connection.person.displayName).foregroundStyle(.primary); Spacer(); Image(systemName: selectedIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle") }
-                        .outboundTapTarget()
-                }.buttonStyle(.plain)
-                .accessibilityIdentifier("group.create.connection.\(connection.person.id)")
-                .accessibilityValue(selectedIDs.contains(connection.person.id) ? String(localized: "group.connection.selected", defaultValue: "Selected") : String(localized: "group.connection.unselected", defaultValue: "Not selected"))
+                let id = connection.person.id
+                let isSelected = selectedIDs.contains(id)
+                SocialProfileSelectionRow(
+                    person: connection.person,
+                    entrySource: "member_invite_picker",
+                    isEnabled: isSelected || selectedIDs.count < inviteLimit,
+                    selectionAccessibility: (
+                        identifier: "group.create.connection.\(id)",
+                        value: isSelected ? String(localized: "group.connection.selected", defaultValue: "Selected") : String(localized: "group.connection.unselected", defaultValue: "Not selected")
+                    )
+                ) {
+                    toggle(id)
+                } label: {
+                    HStack {
+                        Text(connection.person.displayName).foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .accessibilityHidden(true)
+                    }
+                }
             }
         }
     }
