@@ -13,6 +13,7 @@ Read this after `AGENTS.md`. Open only the route needed for the current task.
 | iOS source layout, recording, camera, persistence, guide | `docs/ios-architecture.md` |
 | iOS build, focused regression/runtime commands, simulator isolation, signing, device install | `docs/build-test-device.md` |
 | iOS publishing, upload retry or stalled delivery | `docs/app-store-release.md` — read before every release/recovery |
+| US iPhone App Store search, listing copy, screenshots, and measurement | `docs/plainstride-app-store-optimization.md` |
 | Android architecture, parity, release gates | `docs/android-port.md` |
 | Android build, toolchain, variants | `docs/android-build.md` |
 | Android icon semantics, iOS parity inventory and retained platform exceptions | `docs/android-icon-parity.md` |
