@@ -62,8 +62,18 @@ struct UnifiedRouteSelectionHost: View {
                     LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
                         onSavedSelection: onSelect, onCancel: onCancel, embedded: true)
                 } else if selectionContext.savesToLibrary {
-                    legacyFindAction
-                    CommunityRouteLibraryView(embedded: true)
+                    if draft.routeMode == .generate, let planner = draft.planner {
+                        Button(String(localized: "route.finder.manage", defaultValue: "Route library")) { selectMode(.nearby) }
+                            .buttonStyle(OutboundButtonStyle(.secondary))
+                            .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                            .padding(.horizontal, OutboundSpacing.screen).padding(.bottom, OutboundSpacing.compact)
+                            .accessibilityIdentifier("route.find.return_library")
+                        LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
+                            onSavedSelection: onSelect, onCancel: { selectMode(.nearby) }, embedded: true)
+                    } else {
+                        legacyFindAction
+                        CommunityRouteLibraryView(embedded: true)
+                    }
                 } else {
                 if selectionContext.sharedFinderModes { legacyFindAction }
                 modeControl
@@ -112,11 +122,23 @@ struct UnifiedRouteSelectionHost: View {
                 RouteFindView(near: nil, finder: routeFinder, onUse: { route in
                     guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(route.preservingWorkoutContext()) else { return }
                     onSelect(route.preservingWorkoutContext())
-                })
+                }, onCustomize: legacyCustomization)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Back"), action: onCancel) }
             }
+        }
+    }
+
+    private var legacyCustomization: ((PreparedRoute) -> Void)? {
+        guard selectionContext.sharedFinderModes, !selectionContext.selectsForGarminExport,
+              [.running, .walking, .hiking].contains(activity) else { return nil }
+        return { route in
+            guard draft.belongsToCurrentPresentation else { return }
+            preparePlanner()
+            guard draft.planner?.prepareCustomization(route) == true else { return }
+            draft.selectMode(.generate)
+            track("route_library_tab", mode: .generate)
         }
     }
 

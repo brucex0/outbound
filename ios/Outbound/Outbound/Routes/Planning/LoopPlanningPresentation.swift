@@ -62,6 +62,16 @@ import Foundation
         savedDraft = CommunityRouteSelectionDraft(initialSelection: attachedRoute)
         sheet = .savedRoutes
     }
+    /// A fallback Find result opens the same explicit Create draft without
+    /// consuming GPS or restoring an older attachment on its first mount.
+    @discardableResult func prepareCustomization(_ route: PreparedRoute) -> Bool {
+        guard session.current, session.supported, route.isUsableForGuidance else { return false }
+        session.enableExplicitCreateDraft()
+        session.customizeRoute(route)
+        started = true; suspended = false; requestsVisible = true
+        session.resumeRequests() // Restore capabilities; explicit draft policy prevents generation.
+        return true
+    }
     func startIfNeeded() {
         guard requestsVisible, !Task.isCancelled else { return }
         guard !started else {

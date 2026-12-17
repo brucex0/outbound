@@ -107,6 +107,9 @@ import Foundation
     private var discoveryRevision = UUID()
     @Published private(set) var nearbyIntentRevision = UUID()
     private var sharedCreateDrafts = false
+    /// Legacy Find can seed the existing generator while retaining its UI and
+    /// waiting for explicit Generate after every draft input edit.
+    func enableExplicitCreateDraft() { sharedCreateDrafts = true }
     func enableMapFirst(sharedCreateDrafts: Bool = false) {
         guard current else { return }
         mapFirstEnabled = true; self.sharedCreateDrafts = sharedCreateDrafts
@@ -195,6 +198,7 @@ import Foundation
         retainCreateInputs(); loadRecommendations()
     }
     private func refreshForIntent(trigger: GenerationTrigger = .explicit) {
+        if sharedCreateDrafts && !mapFirstEnabled { return }
         if mapFirstEnabled {
             if !sharedCreateDrafts {
                 if !refreshingLocationPreview { showingNearby = true }

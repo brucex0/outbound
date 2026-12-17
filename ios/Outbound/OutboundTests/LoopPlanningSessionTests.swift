@@ -535,6 +535,38 @@ import Testing
         session.cancel()
     }
 
+    @Test func fallbackCustomizationSeedSurvivesFirstMountAndReturnWithoutGeneration() async throws {
+        let location = Location()
+        location.hold = true
+        let source = PreparedRoute(id: "named-source", name: "Named route", points: [
+            .init(latitude: 47.61, longitude: -122.20), .init(latitude: 47.64, longitude: -122.20)
+        ], source: .imported, activityType: .running)
+        let opening = LoopPlanningPresentation(activity: .running, distanceM: 8000, units: .metric,
+            initialStart: .init(id: UUID(), name: "Old start", coordinate: origin), location: location)
+        #expect(opening.prepareCustomization(source))
+        #expect(!opening.session.mapFirstEnabled)
+        let seed = opening.session.start, distance = opening.session.distanceM
+        opening.startIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(seed?.latitude == source.points[0].latitude)
+        #expect(opening.session.start == seed)
+        #expect(distance != 8000)
+        #expect(opening.session.generation == nil)
+        #expect(opening.session.canGenerate)
+        #expect(location.pending == nil)
+        opening.session.applyDistance("6")
+        #expect(opening.session.distanceM == 6000)
+        #expect(opening.session.generation == nil)
+        opening.suspendRequests(); opening.activateRequests(); opening.startIfNeeded()
+        #expect(opening.session.start == seed)
+        #expect(opening.session.distanceM == 6000)
+        #expect(opening.session.generation == nil)
+        #expect(location.pending == nil)
+        #expect(opening.session.candidates.isEmpty)
+        #expect(opening.session.restoredRoute == nil)
+        opening.cancel()
+    }
+
     @Test func dismissingSavedRoutesDiscardsItsUnappliedDraft() {
         let points = [RouteCoordinate(latitude: 47.61, longitude: -122.20), RouteCoordinate(latitude: 47.62, longitude: -122.20), RouteCoordinate(latitude: 47.61, longitude: -122.20)]
         let committed = PreparedRoute(id: "attached", name: "Attached", points: points, source: .imported)
