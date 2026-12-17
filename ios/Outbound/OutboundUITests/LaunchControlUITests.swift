@@ -252,9 +252,15 @@ final class LaunchControlUITests: XCTestCase {
     private func openDogSettings(in app: XCUIApplication) -> XCUIElement {
         tapStableElement(app.buttons["tab.me"], in: app)
         let settings = app.buttons["Settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        tapStableElement(settings, in: app)
+        let settingsScreen = app.navigationBars["Settings"]
         let dogSettings = app.buttons["settings.dog"]
+        let meIsReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            settingsScreen.exists || dogSettings.exists || settings.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [meIsReady], timeout: 5), .completed, app.debugDescription)
+        if !settingsScreen.exists && !dogSettings.exists {
+            tapStableElement(settings, in: app)
+        }
         reveal(dogSettings, in: app)
         tapStableElement(dogSettings, in: app)
         XCTAssertTrue(app.textFields["activity.dog.name"].waitForExistence(timeout: 5))
