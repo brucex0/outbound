@@ -10,6 +10,7 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private let lock = NSLock()
     private var requests: [(String, [String: Any])] = []
     private var rejectGeneration = false
+    private var emptyGeneration = false
     private var rejectGarminExport = false
     func failGarminExport() { lock.lock(); defer { lock.unlock() }; rejectGarminExport = true }
     private let routeFindFixture: Bool
@@ -59,6 +60,11 @@ final class LoopPlannerFixture: @unchecked Sendable {
     func failGeneration() {
         lock.lock(); defer { lock.unlock() }
         rejectGeneration = true
+    }
+
+    func returnEmptyGeneration() {
+        lock.lock(); defer { lock.unlock() }
+        emptyGeneration = true
     }
 
     func setPublicRoutesOutcome(_ outcome: String) {
@@ -188,6 +194,9 @@ final class LoopPlannerFixture: @unchecked Sendable {
         }
         if path == "/routes/generate", rejectGeneration {
             return (503, ["error": "Synthetic provider unavailable"])
+        }
+        if path == "/routes/generate", emptyGeneration {
+            return (200, ["candidates": []])
         }
         if path == "/routes/generate", let start = body["start"] as? [String: Double],
            let latitude = start["latitude"], let longitude = start["longitude"], let distance = body["targetDistanceM"] as? Double {

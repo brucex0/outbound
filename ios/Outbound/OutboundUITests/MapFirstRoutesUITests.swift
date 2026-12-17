@@ -346,6 +346,7 @@ final class MapFirstRoutesUITests: XCTestCase {
     @MainActor func testDarkSocialCompactHeaderFiltersAndCreateStartStayTappable() throws {
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true, routeFindFixture: true)
         defer { fixture.stop() }
+        fixture.returnEmptyGeneration()
         let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "social-header-" + UUID().uuidString,
             "-OutboundAPIBaseURL", try fixture.start(), "-measurement_unit_system_v1", "metric",
             "-appearance_mode_v1", "dark"] + dismissedTips)
@@ -355,8 +356,10 @@ final class MapFirstRoutesUITests: XCTestCase {
         let modes = app.segmentedControls["loop.route_mode"]
         XCTAssertTrue(modes.waitForExistence(timeout: 20))
         let settings = app.buttons["loop.settings"]
+        let distancePill = app.buttons["loop.distance"]
         assertCompactHeader(settings, modes: modes, in: app)
         XCTAssertEqual(settings.label, "Route filters")
+        XCTAssertFalse(distancePill.exists)
         XCTAssertTrue(app.buttons["route.find.open"].isHittable)
         capture(app, "Dark Social Find compact switch and circular filters")
         settings.tap()
@@ -382,7 +385,13 @@ final class MapFirstRoutesUITests: XCTestCase {
         chooseFinderMode("Create", in: app)
         assertCompactHeader(settings, modes: modes, in: app)
         XCTAssertEqual(settings.label, "Route options")
-        XCTAssertFalse((settings.value as? String ?? "").isEmpty, "Distance remains available as the settings accessibility value")
+        XCTAssertTrue(distancePill.isHittable)
+        XCTAssertGreaterThanOrEqual(distancePill.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(distancePill.frame.height, 44)
+        XCTAssertLessThanOrEqual(distancePill.frame.maxX, settings.frame.minX)
+        let originalDistance = try XCTUnwrap(distancePill.value as? String)
+        XCTAssertFalse(originalDistance.isEmpty)
+        XCTAssertEqual(settings.value as? String, originalDistance)
         let start = app.textFields["loop.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         XCTAssertTrue(start.isHittable)
@@ -390,11 +399,18 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertGreaterThan(start.frame.width, 120)
         XCTAssertGreaterThanOrEqual(start.frame.minY, settings.frame.maxY)
         XCTAssertLessThan(start.frame.maxY, app.frame.midY, "Start belongs under the compact header instead of behind the bottom card or dock")
-        capture(app, "Dark Social Create has visible padded Start under compact header")
+        capture(app, "Dark Social Create distance and settings above Start")
+        distancePill.tap()
+        let distanceEditor = app.navigationBars["Distance"]
+        XCTAssertTrue(distanceEditor.waitForExistence(timeout: 5))
+        app.buttons["10 km"].tap()
+        capture(app, "Distance pill opens the preset editor")
+        distanceEditor.buttons["Cancel"].tap()
+        XCTAssertEqual(distancePill.value as? String, originalDistance)
         settings.tap()
-        let distance = menuAction("Distance", excluding: "loop.settings", in: app)
+        let distance = app.buttons.matching(NSPredicate(format: "label == %@ AND value != %@", "Distance", originalDistance)).firstMatch
         XCTAssertTrue(distance.waitForExistence(timeout: 5)); distance.tap()
-        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5)); app.buttons["Cancel"].tap()
+        XCTAssertTrue(distanceEditor.waitForExistence(timeout: 5)); distanceEditor.buttons["Cancel"].tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5)); start.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         capture(app, "Create Start remains visible and tappable with native keyboard")
@@ -402,6 +418,22 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 5))
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
         capture(app, "Create Start search opens its existing place picker without generation")
+        app.navigationBars.buttons["Close"].tap()
+
+        tapStableElement(app.buttons["loop.generate"], in: app)
+        let noLoops = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No loops found from this start within ±10%.")).firstMatch
+        XCTAssertTrue(noLoops.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Choose a start"].exists)
+        XCTAssertTrue(start.isHittable)
+        XCTAssertTrue(distancePill.isHittable)
+        capture(app, "No loops with Start and distance available at the top")
+
+        distancePill.tap()
+        XCTAssertTrue(distanceEditor.waitForExistence(timeout: 5))
+        app.buttons["10 km"].tap()
+        distanceEditor.buttons["Done"].tap()
+        XCTAssertEqual(distancePill.value as? String, "10.0 km")
+        XCTAssertEqual(fixture.bodies("POST /routes/generate").count, 1, "Editing distance keeps Generate explicit")
     }
 
     @MainActor private func assertCompactHeader(_ settings: XCUIElement, modes: XCUIElement, in app: XCUIApplication,

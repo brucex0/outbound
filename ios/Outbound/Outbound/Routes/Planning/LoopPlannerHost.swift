@@ -386,13 +386,18 @@ private struct LoopPlannerScreen: View {
         session.requestLocation(trigger: .initialLocation)
     }
 #endif
+    private var formattedTargetDistance: String? {
+        session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) }
+    }
     private var distanceButton: some View {
-        Button { openDistanceEditor() } label: {
-            compactControlLabel {
-                Text(session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) }
-                     ?? String(localized: "route.planner.distance", defaultValue: "Distance"))
-            }
-        }.accessibilityIdentifier("loop.distance")
+        let title = String(localized: "route.planner.distance", defaultValue: "Distance")
+        let distance = formattedTargetDistance
+        return Button { openDistanceEditor() } label: {
+            compactControlLabel { Text(distance ?? title) }
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(distance ?? "")
+        .accessibilityIdentifier("loop.distance")
     }
     private var startSearch: some View {
         HStack(spacing: 0) {
@@ -507,7 +512,7 @@ private struct LoopPlannerScreen: View {
         return StableActionMenu(accessibilityLabel: createsRoute
                             ? String(localized: "route.planner.options", defaultValue: "Route options")
                             : String(localized: "route.find.filters", defaultValue: "Route filters"),
-                         accessibilityValue: createsRoute ? session.distanceM.map { session.units.distanceString(meters: $0, fractionDigits: 1) } ?? "" : "",
+                         accessibilityValue: createsRoute ? formattedTargetDistance ?? "" : "",
                          accessibilityIdentifier: "loop.settings", preservesItemOrder: true,
                          items: createsRoute ? [
                             .init(id: "loop.distance", title: String(localized: "route.planner.distance", defaultValue: "Distance")),
@@ -540,6 +545,7 @@ private struct LoopPlannerScreen: View {
                     if !selectionContext.isEmbeddedBrowser { mapFirstCloseButton.fixedSize() }
                     mapFirstTitleLabel.fixedSize(horizontal: true, vertical: true)
                     Spacer(minLength: 0)
+                    if currentMode == .generate { distanceButton.fixedSize() }
                     finderSettingsMenu
                 }
                 stackedSharedFinderHeader
@@ -551,6 +557,7 @@ private struct LoopPlannerScreen: View {
             HStack(spacing: OutboundSpacing.compact) {
                 if !selectionContext.isEmbeddedBrowser { mapFirstCloseButton.fixedSize() }
                 Spacer(minLength: 0)
+                if currentMode == .generate { distanceButton }
                 finderSettingsMenu
             }
             if dynamicTypeSize.isAccessibilitySize {
@@ -1144,7 +1151,6 @@ private struct LoopPlannerScreen: View {
             Text(String(localized: "route.finder.create_help", defaultValue: "Choose a start, distance and waypoints, then generate your route.")).outboundTextStyle(.supporting).foregroundStyle(.secondary)
         } else if session.searched && session.candidates.isEmpty {
             Text(String(localized: "route.planner.no_results", defaultValue: "No loops found from this start within ±10%. Move the start onto a nearby road or path, or change the distance or waypoint.")).font(.footnote).foregroundStyle(.secondary)
-            Button(String(localized: "route.planner.choose_start", defaultValue: "Choose a start")) { openStartSearch() }
         }
     }
     private var comparisonSummaryHeight: CGFloat {
