@@ -7,6 +7,18 @@ struct DogOutingSettings: Codable {
     var pendingProfileChanges: [PendingDogProfileChange] = []
     var profileRevision = UUID()
     var reminder: DogOutingReminder?
+    var photos: [UUID: DogPhotoReference]?
+    var hasCreatedDog: Bool?
+
+    var hasDogHistory: Bool {
+        hasCreatedDog == true || !dogs.isEmpty || !pendingProfileChanges.isEmpty
+    }
+
+    mutating func setPhoto(_ reference: DogPhotoReference?, for dogID: UUID) {
+        var updated = photos ?? [:]
+        updated[dogID] = reference
+        photos = updated.isEmpty ? nil : updated
+    }
 
     var primaryDog: DogIdentity? { dogs.first }
 

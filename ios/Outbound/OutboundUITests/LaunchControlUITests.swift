@@ -118,19 +118,101 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in name.isEnabled }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertEqual(app.buttons["activity.dog.photo.picker"].label, "Add photo")
         name.tap()
         name.typeText("Mochi")
         tapStableElement(app.buttons["activity.dog.settings.save"], in: app)
+        let firstDog = app.alerts["Your dog is ready"]
+        XCTAssertTrue(firstDog.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(firstDog.buttons.count, 1)
+        capture(app, "First dog created without a photo")
+        firstDog.buttons["OK"].tap()
         XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
         tapStableElement(dogSettings, in: app)
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         XCTAssertEqual(name.value as? String, "Mochi")
         capture(app, "Saved dog name reopened from Settings")
+        name.tap()
+        name.typeText(" Jr")
+        tapStableElement(app.buttons["activity.dog.settings.save"], in: app)
+        XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
+        XCTAssertFalse(firstDog.exists, "Renaming a dog skips the initial informational alert")
 
         tapStableElement(app.buttons["tab.today"], in: app)
         openLaunchSettings(in: app)
         XCTAssertTrue(companion.waitForExistence(timeout: 5))
-        XCTAssertEqual(companion.label, "With Mochi")
+        XCTAssertEqual(companion.label, "With Mochi Jr")
+    }
+
+    @MainActor
+    func testDogPhotoPicksSavesAndRemovesAcrossRelaunch() throws {
+        // Opt in only on an isolated simulator seeded with a synthetic image
+        // using simctl addmedia. The picker still performs the real transfer.
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["OUTBOUND_UI_TEST_DOG_PHOTO"] == "1",
+                          "Seed the isolated simulator Photos library and opt in to the native picker test.")
+        let app = launchControls(extraArguments: [
+            "-OutboundUITestPlannerCacheAccount", "dog-photo-ui-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", "http://127.0.0.1:1/v1"
+        ])
+        let name = app.textFields["activity.dog.name"]
+        let picker = app.buttons["activity.dog.photo.picker"]
+        let remove = app.buttons["activity.dog.photo.remove"]
+        let save = app.buttons["activity.dog.settings.save"]
+
+        let dogSettings = openDogSettings(in: app)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in name.isEnabled }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        name.tap()
+        name.typeText("Miso")
+        tapStableElement(picker, in: app)
+
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Photo,")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15), "The isolated Photos picker must contain the seeded asset.\n\(app.debugDescription)")
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let done = app.navigationBars.buttons["Done"].firstMatch
+        if done.exists && done.isEnabled { done.tap() }
+
+        XCTAssertTrue(remove.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(picker.label, "Change photo")
+        capture(app, "Local preview of selected dog photo before Save")
+        tapStableElement(save, in: app)
+        let firstDog = app.alerts["Your dog is ready"]
+        XCTAssertTrue(firstDog.waitForExistence(timeout: 5))
+        firstDog.buttons["OK"].tap()
+        XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        dismissFixturePermissionAlerts(app)
+        _ = openDogSettings(in: app)
+        XCTAssertEqual(name.value as? String, "Miso")
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.label, "Change photo")
+        capture(app, "Dog photo restored while offline after relaunch")
+
+        tapStableElement(remove, in: app)
+        XCTAssertEqual(picker.label, "Add photo")
+        tapStableElement(save, in: app)
+        XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
+        XCTAssertFalse(firstDog.exists)
+        tapStableElement(dogSettings, in: app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.label, "Add photo")
+        XCTAssertFalse(remove.exists)
+        capture(app, "Saved dog settings after removing the photo")
+    }
+
+    @MainActor
+    private func openDogSettings(in app: XCUIApplication) -> XCUIElement {
+        tapStableElement(app.buttons["tab.me"], in: app)
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        tapStableElement(settings, in: app)
+        let dogSettings = app.buttons["settings.dog"]
+        reveal(dogSettings, in: app)
+        tapStableElement(dogSettings, in: app)
+        XCTAssertTrue(app.textFields["activity.dog.name"].waitForExistence(timeout: 5))
+        return dogSettings
     }
 
     @MainActor

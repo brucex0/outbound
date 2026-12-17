@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct DogOutingSettingsView: View {
@@ -11,7 +12,11 @@ struct DogOutingSettingsView: View {
     @State private var draft: DogOutingSettingsDraft
     @State private var isLoadingName: Bool
     @State private var isSaving = false
-    @State private var error: SaveError?
+    @State private var alert: SettingsAlert?
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var savedPreview: SavedPreview?
+    @State private var photoError: UUID?
+    @FocusState private var isNameFocused: Bool
     private let account: ActivityAccountContext
     private let activityStore: ActivityStore
     private let calendar = PlanningCalendarContext.accountCalendar()
@@ -30,8 +35,8 @@ struct DogOutingSettingsView: View {
             ? DogOutings.suggestion(in: activityStore.activities) : nil
     }
 
-    private enum SaveError: String, Identifiable {
-        case notifications, persistence
+    private enum SettingsAlert: String, Identifiable {
+        case notifications, persistence, firstDog
         var id: Self { self }
 
         var message: String {
@@ -40,6 +45,8 @@ struct DogOutingSettingsView: View {
                 String(localized: "dog_outing.reminder.permission", defaultValue: "Allow Plainstride notifications in Settings to turn on dog outing reminders.")
             case .persistence:
                 String(localized: "dog_outing.settings.save_error", defaultValue: "Dog settings couldn’t be saved. Try again.")
+            case .firstDog:
+                String(localized: "dog_outing.first_dog.title", defaultValue: "Your dog is ready")
             }
         }
     }
@@ -50,6 +57,7 @@ struct DogOutingSettingsView: View {
                 HStack(spacing: OutboundSpacing.compact) {
                     TextField(String(localized: "dog_outing.name", defaultValue: "Dog’s name"), text: $draft.name)
                         .textInputAutocapitalization(.words)
+                        .focused($isNameFocused)
                         .disabled(isLoadingName)
                         .accessibilityIdentifier("activity.dog.name")
                     if isLoadingName {
@@ -58,9 +66,12 @@ struct DogOutingSettingsView: View {
                             .accessibilityLabel(String(localized: "workout.reminder.debug.loading", defaultValue: "Loading…"))
                     }
                 }
+                photoFields
             } footer: {
                 if draft.hasInvalidName {
                     Text(String(localized: "dog_outing.name.invalid", defaultValue: "Enter a name of up to 40 characters."))
+                } else if draft.needsNameForPhoto {
+                    Text(String(localized: "dog_outing.photo.name_required", defaultValue: "Enter your dog’s name to save the photo."))
                 } else {
                     Text(String(localized: "dog_outing.name.share_note", defaultValue: "Your dog’s name can appear on activities you share."))
                 }
@@ -88,7 +99,9 @@ struct DogOutingSettingsView: View {
                 }
             }
         }
+        .disabled(isSaving || alert == .firstDog)
         .scrollDismissesKeyboard(.interactively)
+        .outboundDismissKeyboardOnOutsideTap { isNameFocused = false }
         .navigationTitle(String(localized: "dog_outing.settings", defaultValue: "Dog settings"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -102,12 +115,50 @@ struct DogOutingSettingsView: View {
                 Button(String(localized: "common.save", defaultValue: "Save")) {
                     Task { await save() }
                 }
-                .disabled(isSaving || !draft.isValid)
+                .disabled(isSaving || isLoadingName || selectedPhoto != nil || alert == .firstDog || !draft.isValid)
                 .accessibilityIdentifier("activity.dog.settings.save")
             }
         }
-        .alert(item: $error) { error in Alert(title: Text(error.message)) }
-        .interactiveDismissDisabled(isSaving)
+        .alert(item: $alert) { alert in
+            if alert == .firstDog {
+                Alert(
+                    title: Text(alert.message),
+                    message: Text(String(localized: "dog_outing.first_dog.message",
+                                         defaultValue: "Turn on With dog before an outing. You can update your dog’s photo and reminders in Settings.")),
+                    dismissButton: .default(Text(String(localized: "common.ok", defaultValue: "OK"))) { dismiss() }
+                )
+            } else {
+                Alert(title: Text(alert.message))
+            }
+        }
+        .interactiveDismissDisabled(isSaving || alert == .firstDog)
+        .overlay(alignment: .bottom) {
+            if photoError != nil {
+                Label(String(localized: "dog_outing.photo.import_error", defaultValue: "Couldn’t open the photo. Try another one."),
+                      systemImage: "exclamationmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(OutboundSpacing.standard)
+                    .background(.regularMaterial, in: .rect(cornerRadius: OutboundRadius.control))
+                    .padding(OutboundSpacing.standard)
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id: photoError) {
+            guard photoError != nil else { return }
+            do { try await Task.sleep(for: .seconds(4)) }
+            catch { return }
+            photoError = nil
+        }
+        .task(id: selectedPhoto) { await importSelectedPhoto() }
+        .task(id: savedPhoto) {
+            guard let savedPhoto else {
+                savedPreview = nil
+                return
+            }
+            guard let data = await dogProfiles.photoData(for: savedPhoto.dogID, reference: savedPhoto.reference, account: account),
+                  !Task.isCancelled, savedPhoto == self.savedPhoto else { return }
+            savedPreview = .init(photo: savedPhoto, image: UIImage(data: data))
+        }
         .onAppear {
             if entry != .settings, account == ActivityAccountBoundary.current {
                 DogOutingSettings.resolveFirstUse(owner: account.owner)
@@ -123,6 +174,96 @@ struct DogOutingSettingsView: View {
             guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
             applyRefreshedDog(dogProfiles.primaryDog)
             isLoadingName = false
+        }
+    }
+
+    private struct SavedPhoto: Hashable {
+        let dogID: UUID
+        let reference: DogPhotoReference
+    }
+
+    private struct SavedPreview {
+        let photo: SavedPhoto
+        let image: UIImage?
+    }
+
+    private var savedPhoto: SavedPhoto? {
+        guard let id = draft.dogID, let reference = dogProfiles.photoReference(for: id, account: account) else { return nil }
+        return .init(dogID: id, reference: reference)
+    }
+
+    private var photoFields: some View {
+        let image: UIImage?
+        let hasPhoto: Bool
+        switch draft.photoEdit {
+        case .keep:
+            image = savedPreview?.photo == savedPhoto ? savedPreview?.image : nil
+            hasPhoto = savedPhoto != nil
+        case .replace:
+            image = draft.selectedPreview
+            hasPhoto = true
+        case .remove:
+            image = nil
+            hasPhoto = false
+        }
+        return Group {
+            PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .current) {
+                HStack(spacing: OutboundSpacing.compact) {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 44, height: 44)
+                            .clipShape(.rect(cornerRadius: OutboundRadius.control))
+                            .accessibilityHidden(true)
+                    }
+                    Text(hasPhoto
+                         ? String(localized: "dog_outing.photo.change", defaultValue: "Change photo")
+                         : String(localized: "dog_outing.photo.add", defaultValue: "Add photo"))
+                    Spacer()
+                    if selectedPhoto != nil {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel(String(localized: "workout.reminder.debug.loading", defaultValue: "Loading…"))
+                    }
+                }
+                .outboundTapTarget()
+            }
+            .disabled(isLoadingName || selectedPhoto != nil)
+            .accessibilityIdentifier("activity.dog.photo.picker")
+            if hasPhoto {
+                Button(role: .destructive) {
+                    draft.photoEdit = savedPhoto == nil ? .keep : .remove
+                    draft.selectedPreview = nil
+                } label: {
+                    Text(String(localized: "dog_outing.photo.remove", defaultValue: "Remove photo"))
+                        .outboundTapTarget()
+                }
+                .disabled(selectedPhoto != nil)
+                .accessibilityIdentifier("activity.dog.photo.remove")
+            }
+        }
+    }
+
+    private func importSelectedPhoto() async {
+        guard let selection = selectedPhoto else { return }
+        defer { if !Task.isCancelled, selectedPhoto == selection { selectedPhoto = nil } }
+        do {
+            guard let file = try await selection.loadTransferable(type: PickedPhotoFile.self) else {
+                throw DogPhotoBytes.InvalidPhoto.decode
+            }
+            let jpeg = try await DogPhotoFiles.shared.importPickedFile(file.url)
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current, selectedPhoto == selection else { return }
+            guard let preview = UIImage(data: jpeg) else { throw DogPhotoBytes.InvalidPhoto.decode }
+            draft.photoEdit = .replace(jpeg)
+            draft.selectedPreview = preview
+            photoError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled, selectedPhoto == selection else { return }
+            ActivityDiagnosticLog.error(.persistence, "operation=import_dog_photo error=\(ActivityDiagnosticLog.errorCategory(error))")
+            photoError = UUID()
         }
     }
 
@@ -171,12 +312,15 @@ struct DogOutingSettingsView: View {
     }
 
     private func applyRefreshedDog(_ dog: DogIdentity?) {
-        guard account == ActivityAccountBoundary.current, !draft.hasNameEdit else { return }
+        guard account == ActivityAccountBoundary.current, !draft.hasNameEdit,
+              draft.photoEdit.analyticsSelection == nil || draft.dogID == dog?.id else { return }
         draft.applySyncedDog(dog)
     }
 
     private func save() async {
-        guard !isSaving, draft.isValid, account == ActivityAccountBoundary.current else { return }
+        guard !isSaving, !isLoadingName, selectedPhoto == nil, draft.isValid,
+              account == ActivityAccountBoundary.current else { return }
+        isNameFocused = false
         isSaving = true
         defer { isSaving = false }
         let name = ActivityCompanionType.validDogName(draft.name)
@@ -191,7 +335,7 @@ struct DogOutingSettingsView: View {
             if !sameSchedule, reminder != nil,
                try await DogOutingReminderScheduler.shared.requestPermission() == false {
                 guard account == ActivityAccountBoundary.current else { return }
-                error = .notifications
+                alert = .notifications
                 await analytics?.track(.init(.featureExposed, properties: [
                     .feature: .string("dog_outing_reminder_permission"), .result: .string("denied")
                 ]))
@@ -200,8 +344,11 @@ struct DogOutingSettingsView: View {
             guard account == ActivityAccountBoundary.current else { return }
             if sameSchedule && !nameChanged { reminder = original.reminder }
             else { reminder?.id = UUID() }
-            try dogProfiles.save(nameChange: nameChanged ? .set(id: draft.dogID, name: name) : .keep,
-                                            reminder: reminder, account: account)
+            let photoEdit = draft.photoEdit
+            let firstDog = try await dogProfiles.save(nameChange: nameChanged ? .set(name) : .keep,
+                                                       photoEdit: photoEdit, dogID: draft.dogID,
+                                                       reminder: reminder, account: account)
+            if firstDog { alert = .firstDog }
             DogOutingReminderScheduler.shared.reschedule(activities: activityStore.activities,
                                                         allowScheduling: activityStore.activityAccountContext == account)
             Task {
@@ -221,11 +368,24 @@ struct DogOutingSettingsView: View {
                     .changeType: .string("dog_outing_name"), .selectionType: .string(name == nil ? "cleared" : "saved")
                 ]))
             }
-            dismiss()
+            if let photoChange = photoEdit.analyticsSelection {
+                await analytics?.track(.init(.preferenceChanged, properties: [
+                    .changeType: .string("dog_outing_photo"), .selectionType: .string(photoChange)
+                ]))
+            }
+            if firstDog {
+                await analytics?.track(.init(.featureExposed, properties: [
+                    .feature: .string("dog_outing_first_dog_info"), .result: .string("shown")
+                ]))
+            } else {
+                dismiss()
+            }
+        } catch is CancellationError {
+            return
         } catch {
             guard account == ActivityAccountBoundary.current else { return }
             ActivityDiagnosticLog.error(.persistence, "operation=save_dog_settings error=\(ActivityDiagnosticLog.errorCategory(error))")
-            self.error = .persistence
+            alert = .persistence
         }
     }
 }
@@ -234,6 +394,8 @@ private struct DogOutingSettingsDraft {
     var name: String
     private var originalName: String
     private(set) var dogID: UUID?
+    var photoEdit = DogPhotoEdit.keep
+    var selectedPreview: UIImage?
     var hasReminder: Bool
     var reminder: DogOutingReminder
     var time: Date
@@ -249,10 +411,15 @@ private struct DogOutingSettingsDraft {
     }
 
     var isValid: Bool {
-        !hasInvalidName && (!hasReminder || reminder.isValid)
+        !hasInvalidName && !needsNameForPhoto && (!hasReminder || reminder.isValid)
     }
 
     var hasNameEdit: Bool { name != originalName }
+
+    var needsNameForPhoto: Bool {
+        guard case .replace = photoEdit else { return false }
+        return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     mutating func applySyncedDog(_ dog: DogIdentity?) {
         name = dog?.name ?? ""

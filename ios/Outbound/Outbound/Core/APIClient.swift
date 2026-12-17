@@ -1116,16 +1116,39 @@ final class APIClient {
         try await patch("/auth/me", body: request)
     }
 
-    func fetchDogs() async throws -> [DogIdentity] {
-        struct Index: Decodable { let dogs: [DogIdentity] }
-        let response: Index = try await get("/dogs")
-        return response.dogs
+    func fetchDogs() async throws -> DogProfileIndexDTO {
+        try await get("/dogs")
     }
 
-    func putDog(_ dog: DogIdentity) async throws {
-        struct Body: Encodable { let name: String }
-        let confirmed: DogIdentity = try await put("/dogs/\(dog.id.uuidString.lowercased())", body: Body(name: dog.name))
-        guard confirmed.id == dog.id else { throw URLError(.cannotParseResponse) }
+    func putDog(_ dog: DogIdentity, nameChanged: Bool, photo: DogPhotoEdit) async throws -> DogProfileDTO {
+        struct Body: Encodable {
+            let name: String?
+            let photo: DogPhotoEdit
+
+            func encode(to encoder: Encoder) throws {
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encodeIfPresent(name, forKey: .name)
+                switch photo {
+                case .keep: break
+                case .replace(let jpeg): try fields.encode(jpeg.base64EncodedString(), forKey: .photoBase64)
+                case .remove: try fields.encodeNil(forKey: .photoBase64)
+                }
+            }
+
+            private enum CodingKeys: String, CodingKey { case name, photoBase64 }
+        }
+        let confirmed: DogProfileDTO = try await put("/dogs/\(dog.id.uuidString.lowercased())", body: Body(name: nameChanged ? dog.name : nil, photo: photo))
+        guard confirmed.identity.id == dog.id else { throw URLError(.cannotParseResponse) }
+        return confirmed
+    }
+
+    func fetchDogPhoto(id: UUID, revision: String) async throws -> Data {
+        let (data, response) = try await getData("/dogs/\(id.uuidString.lowercased())/photo", headers: ["Accept": "image/jpeg"])
+        guard (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag") == "\"\(revision)\"",
+              response.mimeType == "image/jpeg", !data.isEmpty, data.count <= DogPhotoBytes.maxSize else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        return data
     }
 
     func archiveDog(id: UUID) async throws {
@@ -1323,6 +1346,15 @@ final class APIClient {
         queryItems: [URLQueryItem] = [],
         headers: [String: String] = [:]
     ) async throws -> T {
+        let (data, _) = try await getData(path, queryItems: queryItems, headers: headers)
+        return try decoder.decode(T.self, from: data)
+    }
+
+    private func getData(
+        _ path: String,
+        queryItems: [URLQueryItem] = [],
+        headers: [String: String] = [:]
+    ) async throws -> (Data, URLResponse) {
         return try await ActivityAccountBoundary.withAccount {
             try ActivityAccountBoundary.validate()
             var req = URLRequest(url: url(for: path, queryItems: queryItems))
@@ -1333,7 +1365,7 @@ final class APIClient {
             }
             let (data, response) = try await authenticatedData(for: req)
             try validate(response: response, data: data)
-            return try decoder.decode(T.self, from: data)
+            return (data, response)
         }
     }
 
