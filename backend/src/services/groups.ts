@@ -322,6 +322,8 @@ export async function groupPayload(groupId: string, viewerId: string, includeHis
       select: {
         id: true,
         creatorId: true,
+        seriesId: true,
+        seriesFamilyId: true,
         title: true,
         startsAt: true,
         endsAt: true,
@@ -336,6 +338,8 @@ export async function groupPayload(groupId: string, viewerId: string, includeHis
       select: {
         id: true,
         creatorId: true,
+        seriesId: true,
+        seriesFamilyId: true,
         title: true,
         startsAt: true,
         endsAt: true,
@@ -428,6 +432,8 @@ export async function groupPayload(groupId: string, viewerId: string, includeHis
       .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
       .map((event) => ({
         id: event.id,
+        seriesId: event.seriesId,
+        seriesFamilyId: event.seriesFamilyId,
         title: event.title,
         startsAt: event.startsAt,
         endsAt: event.endsAt,
@@ -478,7 +484,7 @@ async function communityGroupPayload(group: any, viewerId: string) {
       : Promise.resolve([]),
     viewerMember ? prisma.groupNoticeRead.findUnique({ where: { groupId_userId: { groupId: group.id, userId: viewerId } }, select: { lastSeenNoticeId: true } }) : Promise.resolve(null),
     group.scheduledActivitiesEnabled
-      ? prisma.activityEvent.findMany({ where: { groupId: group.id, status: { in: ["scheduled", "active"] }, OR: [{ participants: { some: { userId: viewerId, status: "going" } } }, { invitations: { some: { recipientId: viewerId, status: { in: ["pending", "accepted"] } } } }, { group: { members: { some: { userId: viewerId, status: "active" } } } }, { visibility: "public" }] }, select: { id: true, title: true, startsAt: true, endsAt: true, locationName: true, status: true, activityType: true, creatorId: true, participants: { where: { status: "going" }, select: { userId: true, attendanceMode: true } } }, orderBy: { startsAt: "asc" }, take: 20 })
+      ? prisma.activityEvent.findMany({ where: { groupId: group.id, status: { in: ["scheduled", "active"] }, OR: [{ participants: { some: { userId: viewerId, status: "going" } } }, { invitations: { some: { recipientId: viewerId, status: { in: ["pending", "accepted"] } } } }, { group: { members: { some: { userId: viewerId, status: "active" } } } }, { visibility: "public" }] }, select: { id: true, seriesId: true, seriesFamilyId: true, title: true, startsAt: true, endsAt: true, locationName: true, status: true, activityType: true, creatorId: true, participants: { where: { status: "going" }, select: { userId: true, attendanceMode: true } } }, orderBy: { startsAt: "asc" }, take: 20 })
       : Promise.resolve([]),
     !viewerMember && group.joinPolicy !== "open" ? prisma.groupJoinRequest.findUnique({ where: { groupId_requesterId: { groupId: group.id, requesterId: viewerId } }, select: { id: true, status: true } }) : Promise.resolve(null),
     viewerMember
@@ -524,7 +530,7 @@ async function communityGroupPayload(group: any, viewerId: string) {
     pendingRequest,
     members: viewerMember ? group.members.map((member: any) => ({ id: member.id, user: compactPerson(member.user), role: member.role, isCurrentUser: member.userId === viewerId })) : [],
     notices,
-    upcomingActivities: activities.map((event: any) => ({ id: event.id, title: event.title, startsAt: event.startsAt, endsAt: event.endsAt, locationName: event.locationName, status: event.status, activityType: event.activityType, attendeeCount: event.participants.length, currentUserGoing: event.participants.some((participant: any) => participant.userId === viewerId), currentUserCanCancel: event.creatorId === viewerId || ["owner", "admin"].includes(viewerMember?.role) })),
+    upcomingActivities: activities.map((event: any) => ({ id: event.id, seriesId: event.seriesId, seriesFamilyId: event.seriesFamilyId, title: event.title, startsAt: event.startsAt, endsAt: event.endsAt, locationName: event.locationName, status: event.status, activityType: event.activityType, attendeeCount: event.participants.length, currentUserGoing: event.participants.some((participant: any) => participant.userId === viewerId), currentUserCanCancel: event.creatorId === viewerId || ["owner", "admin"].includes(viewerMember?.role) })),
     recentMoments: [],
   };
 }
