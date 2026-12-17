@@ -2,6 +2,7 @@ package com.plainstride.outbound.feature.community
 
 import android.util.Log
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +36,15 @@ data class FindRoutesState(val ownerId: String? = null, val query: String = "", 
     val selected: FindRouteSummary? = null, val preview: PlannerCandidate? = null, val resolving: Boolean = false,
     val changing: Boolean = false, val nextCursor: String? = null)
 
+/** A completed bookmark changes membership without reviving a departed preview. */
+internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, updateSelected: Boolean): FindRoutesState {
+    val ownsPreview=updateSelected && selected?.identity==changed.identity
+    return copy(changing=false,
+        selected=if(ownsPreview)changed else selected,
+        preview=if(ownsPreview)preview?.copy(isSaved=changed.isSaved) else preview,
+        routes=routes.map { if(it.identity==changed.identity)it.copy(isSaved=changed.isSaved) else it }.filter { !saved || it.isSaved })
+}
+
 @HiltViewModel class FindRoutesViewModel @Inject constructor(private val repository: FindRouteRepository, private val services: AndroidPlannerServices) : ViewModel() {
     private val mutable = MutableStateFlow(FindRoutesState())
     val state = mutable.asStateFlow()
@@ -46,6 +56,7 @@ data class FindRoutesState(val ownerId: String? = null, val query: String = "", 
     private var detail: Job? = null
     private var revision = 0L
     private var detailRevision = 0L
+    private var presentationRevision = 0L
     private val feedbackFlow = MutableSharedFlow<Unit>(extraBufferCapacity=1)
     val feedback = feedbackFlow.asSharedFlow()
     fun configure(accountId: String, sport: PlannerActivity, start: PlannerCoordinate?, saved: Boolean, races: Boolean) {
@@ -96,24 +107,35 @@ data class FindRoutesState(val ownerId: String? = null, val query: String = "", 
     fun bookmark() {
         val owner=account ?: return;val selected=state.value.selected ?: return
         if(state.value.changing)return
-        mutable.value=state.value.copy(changing=true)
-        val token=revision
+        val original=state.value
+        val requestToken=revision
+        val selectionToken=detailRevision
+        val presentationToken=presentationRevision
+        val currentAccount=guard
+        val removedIndex=original.routes.indexOfFirst { it.identity==selected.identity }
+        // Saved membership disappears immediately; a failed mutation restores its original row.
+        mutable.value=original.copy(changing=true,routes=if(original.saved && selected.isSaved)original.routes.filterNot { it.identity==selected.identity } else original.routes)
         viewModelScope.launch {
             try {
                 repository.bookmark(owner,selected,!selected.isSaved)
-                if(token==revision && guard()){
+                if(presentationToken==presentationRevision && account==owner && currentAccount()){
                     val changed=selected.copy(isSaved=!selected.isSaved)
-                    mutable.value=state.value.copy(changing=false,selected=changed,preview=state.value.preview?.copy(isSaved=changed.isSaved),routes=state.value.routes.map { if(it.identity==changed.identity)changed else it })
+                    mutable.value=state.value.bookmarkCompleted(changed,selectionToken==detailRevision)
                 }
                 services.event(if(selected.isSaved)"find_unsaved" else "find_saved",activity)
             }catch(error: CancellationException){throw error}catch(error: Exception){
                 services.event("find_bookmark_failure",activity)
                 Log.w("PlainstrideRoutes","find_bookmark failed type=${error.javaClass.simpleName} status=${(error as? RouteRequestException)?.status}")
-                if(token==revision && guard()){mutable.value=state.value.copy(changing=false);feedbackFlow.tryEmit(Unit)}
+                if(presentationToken==presentationRevision && account==owner && currentAccount()){
+                    val current=state.value
+                    val restore=original.saved && selected.isSaved && removedIndex>=0 && requestToken==revision && current.saved && current.routes.none { it.identity==selected.identity }
+                    val rows=if(restore)current.routes.toMutableList().apply { add(removedIndex.coerceAtMost(size),selected) } else current.routes
+                    mutable.value=current.copy(changing=false,routes=rows);feedbackFlow.tryEmit(Unit)
+                }
             }
         }
     }
-    fun close() { job?.cancel();detail?.cancel();++revision;account=null }
+    fun close() { job?.cancel();detail?.cancel();++revision;++presentationRevision;account=null }
 }
 
 /** Shared native search/preview for the map-first host and the normal list fallback. */
@@ -129,12 +151,15 @@ data class FindRoutesState(val ownerId: String? = null, val query: String = "", 
     LaunchedEffect(accountId,activity,start){viewModel.configure(accountId,activity,start,initialSaved,initialRaces)}
     DisposableEffect(viewModel){onDispose{viewModel.close()}}
     LaunchedEffect(viewModel){viewModel.feedback.collect{Toast.makeText(context,R.string.route_action_failed,Toast.LENGTH_SHORT).show()}}
-    ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+    ModalBottomSheet(onDismissRequest=onClose,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        properties=ModalBottomSheetProperties(shouldDismissOnBackPress=false)) {
+        // The sheet owns a separate dialog dispatcher, just like Today options.
+        BackHandler { if(state.selected!=null)viewModel.back() else onClose() }
         Column(Modifier.testTag("find.routes.sheet").fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             val selected=state.selected
             if(selected==null){
                 Text(stringResource(R.string.finder_find),style=MaterialTheme.typography.titleLarge)
-                OutlinedTextField(value=state.query,onValueChange=viewModel::query,modifier=Modifier.fillMaxWidth(),singleLine=true,
+                OutlinedTextField(value=state.query,onValueChange=viewModel::query,modifier=Modifier.fillMaxWidth().testTag("find.routes.search"),singleLine=true,
                     label={Text(stringResource(R.string.finder_search_routes))},leadingIcon={Icon(Icons.Outlined.Search,null)},
                     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={focus.clearFocus();viewModel.submit()}))
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {

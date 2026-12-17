@@ -516,7 +516,8 @@ class NavigationInteractionTest {
             }
         } }
         shown("Find");click("Search routes")
-        ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("find.routes.sheet"))).performTextInput("Seattle half 2025")
+        ui.waitUntil(20_000){ui.mainClock.advanceTimeBy(250);ui.onAllNodesWithTag("find.routes.search").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("find.routes.search").assertIsDisplayed().performTextInput("Seattle half 2025")
         ui.waitUntil(20_000){ui.mainClock.advanceTimeBy(500);requestBodies["/v1/routes/find"]?.contains("Seattle half 2025")==true}
         shown("Seattle Half Marathon")
         val body=requestBodies.getValue("/v1/routes/find")
@@ -529,6 +530,25 @@ class NavigationInteractionTest {
         ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(500);requests.contains("/v1/routes/race-courses/fixture-half/bookmark")}
         shown("Unsave")
         Assert.assertTrue(requestBodies.getValue("/v1/routes/race-courses/fixture-half/bookmark").contains("fixture-revision"))
+        // System Back returns within the still-open sheet, retaining the named query.
+        back();ui.onNodeWithTag("find.routes.search").assertIsDisplayed().assertTextContains("Seattle half 2025")
+        responses["/v1/routes/find"]=PlainstrideJson.encodeToString(FindRoutesResponse.serializer(),FindRoutesResponse(listOf(summary.copy(isSaved=true))))
+        ui.onNode(hasText("Saved") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and hasClickAction()).performClick()
+        shown("Seattle Half Marathon");click("Seattle Half Marathon");shown("Unsave")
+        gate=CountDownLatch(1);gatedPath="/v1/routes/race-courses/fixture-half/bookmark"
+        click("Unsave")
+        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(250);requestCounts.getValue("/v1/routes/race-courses/fixture-half/bookmark")>=2}
+        back();ui.onNodeWithTag("find.routes.search").assertIsDisplayed()
+        ui.onAllNodesWithText("Seattle Half Marathon").assertCountEquals(0)
+        publicScreenshot("find-unsave-back-pending")
+        gate!!.countDown()
+        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(250);runBlocking{dependencies.database().accountCacheDao().get("fixture-self","routes.race.saved.v1","fixture-half","und")==null}}
+        ui.mainClock.advanceTimeBy(1000);ui.waitForIdle()
+        ui.onNodeWithTag("find.routes.search").assertIsDisplayed()
+        ui.onAllNodesWithText("Seattle Half Marathon").assertCountEquals(0)
+        responses["/v1/routes/find"]=PlainstrideJson.encodeToString(FindRoutesResponse.serializer(),FindRoutesResponse(listOf(summary)))
+        ui.onNode(hasText("Saved") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and hasClickAction()).performClick()
+        shown("Seattle Half Marathon");click("Seattle Half Marathon");shown("Preview on map")
         val saves=requestCounts.getValue("/v1/routes/race-courses/fixture-half/bookmark")
         click("Preview on map");shown("Seattle Half Marathon")
         ui.onNodeWithContentDescription("Use route").performClick()

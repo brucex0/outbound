@@ -23,6 +23,21 @@ class FindRoutesTest {
         assertEquals(listOf(race()),mergeFindRoutes(listOf(community,race()),listOf(local),"",false,true))
         assertEquals(listOf(community,local),mergeFindRoutes(listOf(community,race()),listOf(local),"",true,false))
     }
+    @Test fun bookmarkCompletionAfterBackOnlyUpdatesRowsAndRespectsSavedFilter() {
+        val selected=race()
+        val saved=selected.copy(isSaved=true)
+        val departed=FindRoutesState(routes=listOf(selected),selected=null,preview=null,changing=true)
+        val completed=departed.bookmarkCompleted(saved,updateSelected=false)
+        assertNull(completed.selected);assertNull(completed.preview);assertFalse(completed.changing)
+        assertTrue(completed.routes.single().isSaved)
+        val unsaved=FindRoutesState(saved=true,routes=listOf(saved),selected=null).bookmarkCompleted(selected,updateSelected=false)
+        assertTrue(unsaved.routes.isEmpty());assertNull(unsaved.selected)
+        val other=selected.copy(id="other")
+        val replaced=departed.copy(selected=other,preview=other.raceCandidate()).bookmarkCompleted(saved,updateSelected=false)
+        assertEquals(other,replaced.selected);assertFalse(replaced.preview!!.isSaved)
+        val current=departed.copy(selected=selected,preview=selected.raceCandidate()).bookmarkCompleted(saved,updateSelected=true)
+        assertEquals(saved,current.selected);assertTrue(current.preview!!.isSaved)
+    }
     @Test fun raceGuidanceRequiresVerifiedPublicOrderedValidGeometryButScoutingDoesNot() {
         val candidate=race().raceCandidate()!!
         assertEquals(PlannerSource.RACE_COURSE,candidate.source)
