@@ -111,9 +111,9 @@ final class DogProfileStore: ObservableObject {
         case set(String?)
     }
 
-    /// The setting and outbox are committed together. The alert follows the local commit.
+    /// Returns the first created dog after committing settings and the outbox together.
     func save(nameChange: NameChange, photoEdit: DogPhotoEdit, dogID: UUID?,
-              reminder: DogOutingReminder?, account: ActivityAccountContext) async throws -> Bool {
+              reminder: DogOutingReminder?, account: ActivityAccountContext) async throws -> DogIdentity? {
         try ActivityAccountBoundary.validate(account)
         if case .set(let name?) = nameChange, ActivityCompanionType.validDogName(name) == nil {
             throw DogProfileChanged()
@@ -136,7 +136,7 @@ final class DogProfileStore: ObservableObject {
             try ActivityAccountBoundary.validate(account)
             let original = DogOutingSettings.load(owner: account.owner)
             var settings = original
-            var showsFirstDog = false
+            var firstCreatedDog: DogIdentity?
             switch nameChange {
             case .keep where photoMutation == nil:
                 break
@@ -147,7 +147,7 @@ final class DogProfileStore: ObservableObject {
                 let previous = settings.dogs.first { $0.id == dogID }
                 guard dogID == nil ? settings.primaryDog == nil : previous != nil else { throw DogProfileChanged() }
                 if let name, let dog = DogIdentity(id: targetID, name: name) {
-                    showsFirstDog = !settings.hasDogHistory
+                    if !settings.hasDogHistory { firstCreatedDog = dog }
                     settings.hasCreatedDog = true
                     queueSave(dog, photo: photoMutation, in: &settings)
                 } else if let previous {
@@ -165,7 +165,7 @@ final class DogProfileStore: ObservableObject {
             }
             settings.reminder = reminder
             try persist(settings, replacing: original, owner: account.owner)
-            return showsFirstDog
+            return firstCreatedDog
         } catch {
             if let stagedID = photoMutation?.stagedID {
                 await DogPhotoFiles.shared.remove(.staged(stagedID), dogID: targetID, owner: account.owner)

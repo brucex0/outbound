@@ -54,6 +54,7 @@ final class LaunchControlUITests: XCTestCase {
         let app = launchFixtureApp(extraArguments: [
             "-OutboundUITestLaunchControls",
             "-OutboundUITestPlannerCacheAccount", "dog-outing-ui-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", "http://127.0.0.1:1/v1",
             "-theme_discovery_tip_dismissed_v1", "YES",
             "-tooltip.today_sport_selector.presentations.v3", "3",
             "-tooltip.today_more_options.presentations.v1", "0"
@@ -119,14 +120,13 @@ final class LaunchControlUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in name.isEnabled }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         XCTAssertEqual(app.buttons["activity.dog.photo.picker"].label, "Add photo")
+        let deleteDog = app.buttons["activity.dog.delete"]
+        XCTAssertFalse(deleteDog.exists, "Only saved dogs can be deleted")
         name.tap()
-        name.typeText("Mochi")
+        name.typeText(" Mochi ")
         tapStableElement(app.buttons["activity.dog.settings.save"], in: app)
-        let firstDog = app.alerts["Your dog is ready"]
-        XCTAssertTrue(firstDog.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertEqual(firstDog.buttons.count, 1)
-        capture(app, "First dog created without a photo")
-        firstDog.buttons["OK"].tap()
+        acknowledgeFirstDog(in: app, named: "Mochi", hasPhoto: false)
+        let firstDog = app.otherElements["activity.dog.first_summary"]
         XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
         tapStableElement(dogSettings, in: app)
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -136,12 +136,47 @@ final class LaunchControlUITests: XCTestCase {
         name.typeText(" Jr")
         tapStableElement(app.buttons["activity.dog.settings.save"], in: app)
         XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
-        XCTAssertFalse(firstDog.exists, "Renaming a dog skips the initial informational alert")
+        XCTAssertFalse(firstDog.exists, "Renaming a dog skips the first-profile summary")
 
         tapStableElement(app.buttons["tab.today"], in: app)
         openLaunchSettings(in: app)
         XCTAssertTrue(companion.waitForExistence(timeout: 5))
         XCTAssertEqual(companion.label, "With Mochi Jr")
+        dismissMenu(app)
+
+        _ = openDogSettings(in: app)
+        reveal(deleteDog, in: app)
+        tapStableElement(deleteDog, in: app)
+        let confirmation = app.alerts["Delete dog?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(Set(confirmation.buttons.allElementsBoundByIndex.map(\.label)), ["Cancel", "Delete dog"])
+        XCTAssertTrue(confirmation.staticTexts["This removes your dog’s profile and photo and stops the dog outing reminder. Past outings keep your dog’s name."].exists)
+        capture(app, "Delete dog confirmation")
+        confirmation.buttons["Cancel"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Mochi Jr")
+        if !name.isHittable { app.swipeDown() }
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Mochi Jr".count))
+        tapStableElement(app.buttons["activity.dog.settings.save"], in: app)
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5), "Clearing the name requires the same delete confirmation")
+        confirmation.buttons["Delete dog"].tap()
+        XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
+
+        tapStableElement(dogSettings, in: app)
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        let readyAfterDelete = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in name.isEnabled }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [readyAfterDelete], timeout: 10), .completed)
+        XCTAssertEqual(name.value as? String, "Dog’s name")
+        XCTAssertFalse(deleteDog.exists)
+        name.tap()
+        name.typeText("Taro")
+        tapStableElement(app.buttons["activity.dog.settings.save"], in: app)
+        XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
+        XCTAssertFalse(firstDog.exists, "Archived profiles count as prior creation")
+        tapStableElement(dogSettings, in: app)
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Taro")
     }
 
     @MainActor
@@ -176,9 +211,8 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertEqual(picker.label, "Change photo")
         capture(app, "Local preview of selected dog photo before Save")
         tapStableElement(save, in: app)
-        let firstDog = app.alerts["Your dog is ready"]
-        XCTAssertTrue(firstDog.waitForExistence(timeout: 5))
-        firstDog.buttons["OK"].tap()
+        acknowledgeFirstDog(in: app, named: "Miso", hasPhoto: true)
+        let firstDog = app.otherElements["activity.dog.first_summary"]
         XCTAssertTrue(dogSettings.waitForExistence(timeout: 5))
 
         app.terminate()
@@ -200,6 +234,18 @@ final class LaunchControlUITests: XCTestCase {
         XCTAssertEqual(picker.label, "Add photo")
         XCTAssertFalse(remove.exists)
         capture(app, "Saved dog settings after removing the photo")
+    }
+
+    @MainActor
+    private func acknowledgeFirstDog(in app: XCUIApplication, named name: String, hasPhoto: Bool) {
+        let summary = app.otherElements["activity.dog.first_summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(summary.staticTexts[name].exists)
+        XCTAssertTrue(summary.staticTexts["Update your dog’s profile in Me → Settings → Dog settings."].exists)
+        XCTAssertEqual(summary.images["activity.dog.first_summary.photo"].exists, hasPhoto)
+        XCTAssertEqual(summary.buttons.count, 1)
+        capture(app, hasPhoto ? "First dog created with its photo" : "First dog created without a photo")
+        summary.buttons["OK"].tap()
     }
 
     @MainActor

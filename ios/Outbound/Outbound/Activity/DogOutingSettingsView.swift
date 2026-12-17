@@ -13,6 +13,7 @@ struct DogOutingSettingsView: View {
     @State private var isLoadingName: Bool
     @State private var isSaving = false
     @State private var alert: SettingsAlert?
+    @State private var firstDogSummary: FirstDogSummary?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var savedPreview: SavedPreview?
     @State private var photoError: UUID?
@@ -35,8 +36,9 @@ struct DogOutingSettingsView: View {
             ? DogOutings.suggestion(in: activityStore.activities) : nil
     }
 
-    private enum SettingsAlert: String, Identifiable {
-        case notifications, persistence, firstDog
+    private enum SettingsAlert: Hashable, Identifiable {
+        case notifications, persistence
+        case deleteDog(UUID)
         var id: Self { self }
 
         var message: String {
@@ -45,10 +47,14 @@ struct DogOutingSettingsView: View {
                 String(localized: "dog_outing.reminder.permission", defaultValue: "Allow Plainstride notifications in Settings to turn on dog outing reminders.")
             case .persistence:
                 String(localized: "dog_outing.settings.save_error", defaultValue: "Dog settings couldn’t be saved. Try again.")
-            case .firstDog:
-                String(localized: "dog_outing.first_dog.title", defaultValue: "Your dog is ready")
+            case .deleteDog:
+                String(localized: "dog_outing.delete.title", defaultValue: "Delete dog?")
             }
         }
+    }
+
+    private var deleteDogLabel: String {
+        String(localized: "dog_outing.delete.action", defaultValue: "Delete dog")
     }
 
     var body: some View {
@@ -98,8 +104,28 @@ struct DogOutingSettingsView: View {
                     }
                 }
             }
+
+            if let dogID = draft.dogID, !isLoadingName {
+                Section {
+                    Button(role: .destructive) {
+                        confirmDeletion(of: dogID)
+                    } label: {
+                        HStack(spacing: OutboundSpacing.standard) {
+                            Image(systemName: "trash")
+                                .foregroundStyle(.red)
+                                .accessibilityHidden(true)
+                            Text(deleteDogLabel)
+                                .foregroundStyle(Color.primary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .outboundTapTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("activity.dog.delete")
+                }
+            }
         }
-        .disabled(isSaving || alert == .firstDog)
+        .disabled(isSaving || firstDogSummary != nil)
         .scrollDismissesKeyboard(.interactively)
         .outboundDismissKeyboardOnOutsideTap { isNameFocused = false }
         .navigationTitle(String(localized: "dog_outing.settings", defaultValue: "Dog settings"))
@@ -115,23 +141,31 @@ struct DogOutingSettingsView: View {
                 Button(String(localized: "common.save", defaultValue: "Save")) {
                     Task { await save() }
                 }
-                .disabled(isSaving || isLoadingName || selectedPhoto != nil || alert == .firstDog || !draft.isValid)
+                .disabled(isSaving || isLoadingName || selectedPhoto != nil || firstDogSummary != nil || !draft.isValid)
                 .accessibilityIdentifier("activity.dog.settings.save")
             }
         }
         .alert(item: $alert) { alert in
-            if alert == .firstDog {
+            if case .deleteDog(let dogID) = alert {
                 Alert(
                     title: Text(alert.message),
-                    message: Text(String(localized: "dog_outing.first_dog.message",
-                                         defaultValue: "Turn on With dog before an outing. You can update your dog’s photo and reminders in Settings.")),
-                    dismissButton: .default(Text(String(localized: "common.ok", defaultValue: "OK"))) { dismiss() }
+                    message: Text(String(localized: "dog_outing.delete.message",
+                                         defaultValue: "This removes your dog’s profile and photo and stops the dog outing reminder. Past outings keep your dog’s name.")),
+                    primaryButton: .destructive(Text(deleteDogLabel)) { Task { await save(deleting: dogID) } },
+                    secondaryButton: .cancel(Text(String(localized: "common.cancel", defaultValue: "Cancel")))
                 )
             } else {
                 Alert(title: Text(alert.message))
             }
         }
-        .interactiveDismissDisabled(isSaving || alert == .firstDog)
+        .fullScreenCover(item: $firstDogSummary, onDismiss: {
+            if account == ActivityAccountBoundary.current { dismiss() }
+        }) { summary in
+            if account == ActivityAccountBoundary.current {
+                FirstDogSummaryDialog(summary: summary)
+            }
+        }
+        .interactiveDismissDisabled(isSaving || firstDogSummary != nil)
         .overlay(alignment: .bottom) {
             if photoError != nil {
                 Label(String(localized: "dog_outing.photo.import_error", defaultValue: "Couldn’t open the photo. Try another one."),
@@ -165,6 +199,9 @@ struct DogOutingSettingsView: View {
             }
         }
         .onChange(of: dogProfiles.primaryDog) { _, dog in applyRefreshedDog(dog) }
+        .onChange(of: ActivityAccountBoundary.current) { _, current in
+            if account != current { firstDogSummary = nil }
+        }
         .task {
             await analytics?.track(.init(.featureExposed, properties: [
                 .feature: .string("dog_outing_settings"),
@@ -322,17 +359,31 @@ struct DogOutingSettingsView: View {
         draft.applySyncedDog(dog)
     }
 
-    private func save() async {
-        guard !isSaving, !isLoadingName, selectedPhoto == nil, draft.isValid,
+    private func confirmDeletion(of dogID: UUID) {
+        isNameFocused = false
+        alert = .deleteDog(dogID)
+    }
+
+    private func save(deleting dogIDToDelete: UUID? = nil) async {
+        let isDeleting = dogIDToDelete != nil
+        guard !isSaving, firstDogSummary == nil, !isLoadingName,
+              isDeleting || (selectedPhoto == nil && draft.isValid),
               account == ActivityAccountBoundary.current else { return }
+        let dogID = dogIDToDelete ?? draft.dogID
+        let name = isDeleting ? nil : ActivityCompanionType.validDogName(draft.name)
+        if !isDeleting, let dogID, name == nil {
+            confirmDeletion(of: dogID)
+            return
+        }
         isNameFocused = false
         isSaving = true
         defer { isSaving = false }
-        let name = ActivityCompanionType.validDogName(draft.name)
-        var reminder = draft.configuredReminder
+        let photoEdit: DogPhotoEdit = isDeleting ? .keep : draft.photoEdit
+        let selectedPreview = draft.selectedPreview
+        var reminder = isDeleting ? nil : draft.configuredReminder
         let original = DogOutingSettings.load(owner: account.owner)
-        let oldName = original.dogs.first { $0.id == draft.dogID }?.name
-        let nameChanged = draft.hasNameEdit && name != oldName
+        let oldName = original.dogs.first { $0.id == dogID }?.name
+        let nameChanged = isDeleting || (draft.hasNameEdit && name != oldName)
         let sameSchedule = original.reminder.map { previous in
             reminder.map(previous.matchesSchedule) ?? false
         } ?? (reminder == nil)
@@ -349,11 +400,14 @@ struct DogOutingSettingsView: View {
             guard account == ActivityAccountBoundary.current else { return }
             if sameSchedule && !nameChanged { reminder = original.reminder }
             else { reminder?.id = UUID() }
-            let photoEdit = draft.photoEdit
             let firstDog = try await dogProfiles.save(nameChange: nameChanged ? .set(name) : .keep,
-                                                       photoEdit: photoEdit, dogID: draft.dogID,
+                                                       photoEdit: photoEdit, dogID: dogID,
                                                        reminder: reminder, account: account)
-            if firstDog { alert = .firstDog }
+            guard account == ActivityAccountBoundary.current else { return }
+            if let firstDog {
+                let photo: UIImage? = if case .replace = photoEdit { selectedPreview } else { nil }
+                firstDogSummary = .init(dog: firstDog, photo: photo)
+            }
             DogOutingReminderScheduler.shared.reschedule(activities: activityStore.activities,
                                                         allowScheduling: activityStore.activityAccountContext == account)
             Task {
@@ -378,19 +432,96 @@ struct DogOutingSettingsView: View {
                     .changeType: .string("dog_outing_photo"), .selectionType: .string(photoChange)
                 ]))
             }
-            if firstDog {
+            if firstDog != nil {
                 await analytics?.track(.init(.featureExposed, properties: [
                     .feature: .string("dog_outing_first_dog_info"), .result: .string("shown")
                 ]))
-            } else {
+            } else if account == ActivityAccountBoundary.current {
                 dismiss()
             }
         } catch is CancellationError {
             return
         } catch {
             guard account == ActivityAccountBoundary.current else { return }
-            ActivityDiagnosticLog.error(.persistence, "operation=save_dog_settings error=\(ActivityDiagnosticLog.errorCategory(error))")
+            let operation = isDeleting ? "delete_dog_profile" : "save_dog_settings"
+            ActivityDiagnosticLog.error(.persistence, "operation=\(operation) error=\(ActivityDiagnosticLog.errorCategory(error))")
             alert = .persistence
+        }
+    }
+}
+
+private struct FirstDogSummary: Identifiable {
+    let dog: DogIdentity
+    let photo: UIImage?
+    var id: UUID { dog.id }
+}
+
+private struct FirstDogSummaryDialog: View {
+    @Environment(\.dismiss) private var dismiss
+    @AccessibilityFocusState private var isNameFocused: Bool
+    let summary: FirstDogSummary
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.25)
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: OutboundSpacing.section) {
+                    details
+                    dismissButton
+                }
+                .fixedSize(horizontal: false, vertical: true)
+
+                VStack(spacing: OutboundSpacing.section) {
+                    ScrollView { details }
+                        .scrollBounceBehavior(.basedOnSize)
+                    dismissButton
+                }
+            }
+            .padding(OutboundSpacing.screen)
+            .frame(maxWidth: 360)
+            .background(OutboundPalette.surface, in: .rect(cornerRadius: OutboundRadius.card))
+            .padding(OutboundSpacing.screen)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("activity.dog.first_summary")
+            .accessibilityAction(.escape) { dismiss() }
+        }
+        .presentationBackground(.clear)
+        .interactiveDismissDisabled()
+    }
+
+    private var details: some View {
+        VStack(spacing: OutboundSpacing.standard) {
+            Text(verbatim: summary.dog.name)
+                .outboundTextStyle(.title)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($isNameFocused)
+                .onAppear { isNameFocused = true }
+
+            if let photo = summary.photo {
+                Image(uiImage: photo)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 88, height: 88)
+                    .clipShape(.rect(cornerRadius: OutboundRadius.control))
+                    .accessibilityLabel(String(localized: "dog_outing.first_dog.photo", defaultValue: "Dog profile photo"))
+                    .accessibilityIdentifier("activity.dog.first_summary.photo")
+            }
+
+            Text(String(localized: "dog_outing.first_dog.settings_hint",
+                        defaultValue: "Update your dog’s profile in Me → Settings → Dog settings."))
+                .outboundTextStyle(.supporting)
+        }
+        .foregroundStyle(OutboundPalette.primaryText)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var dismissButton: some View {
+        OutboundPrimaryButton(title: String(localized: "common.ok", defaultValue: "OK"), expands: false) {
+            dismiss()
         }
     }
 }
