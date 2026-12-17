@@ -225,14 +225,14 @@
     <string name="group_setup_organize">Organize activities</string>
     <string name="group_setup_motivate">Stay motivated together</string>
     <string name="group_setup_details">Group details</string>
-    <string name="group_setup_access">Who can find and join</string>
+    <string name="group_setup_access">Who can join?</string>
     <string name="group_setup_invite">Invite people</string>
     <string name="group_setup_continue">Continue</string>
     <string name="group_setup_optional_name">Group name (optional)</string>
     <string name="group_setup_activities_detail">Choose any activities, or continue without choosing.</string>
     <string name="group_setup_invite_detail">Choose at least one connection you trust. Members share progress and encourage each other.</string>
     <string name="group_setup_no_connections">Connect with someone first to invite them to your group.</string>
-    <string name="group_setup_progress">Step %1$d of %2$d</string>
+    <string name="group_setup_progress">%1$d of %2$d</string>
     <string name="group_setup_private_detail">A private, invitation-only group for people you trust. Share progress and encourage each other.</string>
     <string name="group_setup_required_name">Group name</string>
 </resources>

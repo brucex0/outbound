@@ -144,8 +144,8 @@ fun SocialRoute(
         createCommunity = { body, runClub, photo, complete -> viewModel.setupCommunity(body,photo) { group ->
             complete(group)
             if(group!=null) { createGroup=false; onOpenGroup(group.id,if(runClub) "creation_run_club" else "creation_community",null) }
-        } }) { template, name, city, people, key, complete ->
-        viewModel.createGroup(template, name, city, people, java.util.TimeZone.getDefault().id, key) { success ->
+        } }) { template, name, city, people, interests, key, complete ->
+        viewModel.createGroup(template, name, city, people, java.util.TimeZone.getDefault().id, key, activityInterests = interests) { success ->
             complete(success)
             if (success) {
                 createGroup = false
@@ -636,7 +636,7 @@ private fun connectionFeedbackResource(value: ConnectionFeedback) = when (value)
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.social_group_create)) },
                         leadingIcon = { Icon(Icons.Outlined.GroupAdd, null) },
-                        onClick = { createMenuExpanded = false; selectTab(SocialFeatureTab.GROUPS); createGroup() },
+                        onClick = { createMenuExpanded = false; createGroup() },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.social_tab_routes)) },

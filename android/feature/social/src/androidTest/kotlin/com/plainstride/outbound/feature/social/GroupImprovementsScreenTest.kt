@@ -36,76 +36,66 @@ class GroupImprovementsScreenTest {
 
     @Test fun communitySetupRequiresExplicitAccessAndKeepsRunningPreset() {
         val submissions = mutableListOf<Pair<SetupGroupBody, Boolean>>()
+        val analytics = mutableListOf<String>()
         compose.setContent { PlainstrideTheme {
-            GroupCreateScreen(emptyList(), {}, {}, { body, runClub, _, completed ->
-                submissions += body to runClub
-                completed(null)
-            }) { _, _, _, _, _, _ -> fail("Organizer must use community setup") }
+            GroupCreateScreen(emptyList(), {}, { analytics += it }, { body, runClub, _, completed ->
+                submissions += body to runClub; completed(null)
+            }) { _, _, _, _, _, _, _ -> fail("Unexpected private save") }
         } }
-        capture("group-setup-purpose")
-        compose.onNodeWithTag("group.setup.next").assertIsNotEnabled()
-        compose.onNodeWithText(label(R.string.group_setup_organize)).performClick()
-        compose.onNodeWithTag("group.setup.next").performClick()
-        compose.onNodeWithText(label(R.string.group_plan_running)).assertIsNotSelected().performClick()
+        compose.onNodeWithText(label(R.string.group_plan_running)).performClick()
         capture("group-setup-activities")
         compose.onNodeWithTag("group.setup.next").performClick()
-        compose.onNodeWithTag("group.setup.next").assertIsNotEnabled()
+        compose.onNodeWithTag("group.setup.next").assertIsEnabled().performClick()
+        compose.onNodeWithTag("group.setup.validation").assertTextEquals(label(R.string.group_setup_choose_access))
+        compose.onNodeWithText(label(R.string.community_approval)).performClick()
+        compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithTag("group.setup.validation").assertTextEquals(label(R.string.group_setup_choose_visibility))
+        compose.onNodeWithText(label(R.string.community_unlisted)).performScrollTo().performClick()
+        capture("community-setup")
+        compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithTag("group.setup.validation").assertTextEquals(label(R.string.group_setup_enter_name))
         compose.onNodeWithText(label(R.string.group_setup_required_name)).performTextInput("Fixture Run Club")
-        // Device Back returns to Activities without losing the name or selection.
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         androidx.test.espresso.Espresso.pressBack()
-        compose.onNodeWithText(label(R.string.group_plan_running)).assertIsSelected()
+        compose.onNodeWithText(label(R.string.community_approval)).assertIsSelected()
+        compose.onNodeWithText(label(R.string.community_unlisted)).assertIsSelected()
         compose.onNodeWithTag("group.setup.next").performClick()
         compose.onNodeWithText("Fixture Run Club").assertIsDisplayed()
         capture("group-setup-details")
+        compose.runOnIdle { assertTrue(submissions.isEmpty()); assertEquals(listOf("run_club", "run_club"), analytics) }
         compose.onNodeWithTag("group.setup.next").performClick()
-        compose.onNodeWithTag("group.setup.next").assertIsNotEnabled()
-        capture("community-setup-disabled")
-        compose.onNodeWithText(label(R.string.community_unlisted)).performScrollTo().performClick()
-        compose.onNodeWithTag("group.setup.next").assertIsNotEnabled()
-        compose.onNodeWithText(label(R.string.community_approval)).performScrollTo().performClick()
-        compose.onNodeWithTag("group.setup.next").assertIsEnabled()
-        compose.runOnIdle { assertTrue(submissions.isEmpty()) }
-        capture("community-setup")
-        compose.onNodeWithTag("group.setup.next").performClick()
-        // Failed creation keeps the access choices, draft, and idempotency key for retry.
-        compose.onNodeWithTag("group.setup.back").performClick()
-        compose.onNodeWithText("Fixture Run Club").assertIsDisplayed()
-        compose.onNodeWithTag("group.setup.next").performClick()
-        compose.onNodeWithText(label(R.string.community_unlisted)).assertIsSelected()
-        compose.onNodeWithText(label(R.string.community_approval)).assertIsSelected()
         compose.onNodeWithTag("group.setup.next").performClick()
         compose.runOnIdle {
-            assertEquals(2, submissions.size)
-            assertEquals(submissions[0], submissions[1])
+            assertEquals(2, submissions.size); assertEquals(submissions.first(), submissions.last())
             val (draft, runClub) = submissions.last()
-            assertEquals("Fixture Run Club", draft.name)
-            assertEquals("unlisted", draft.visibility)
-            assertEquals("request", draft.joinPolicy)
-            assertEquals(listOf("running"), draft.activityInterests)
-            assertNotNull(draft.idempotencyKey)
-            assertTrue(runClub)
+            assertEquals("Fixture Run Club", draft.name); assertEquals("unlisted", draft.visibility)
+            assertEquals("request", draft.joinPolicy); assertEquals(listOf("running"), draft.activityInterests)
+            assertNotNull(draft.idempotencyKey); assertTrue(runClub)
         }
     }
 
     @Test fun mixedInterestsUseGenericActivityContextAndPreserveDraftAcrossPurpose() {
         var result: Pair<SetupGroupBody, Boolean>? = null
         compose.setContent { PlainstrideTheme {
-            GuidedGroupCreation(emptyList(), {}, {}, { body, runClub, _, completed -> result = body to runClub; completed(null) }) { _, _, _, _ -> fail("Unexpected private save") }
+            GuidedGroupCreation(emptyList(), {}, {}, { body, runClub, _, completed -> result = body to runClub; completed(null) }) { _, _, _, _, _ -> fail("Unexpected private save") }
         } }
-        compose.onNodeWithText(label(R.string.group_setup_organize)).performClick()
-        compose.onNodeWithTag("group.setup.next").performClick()
         compose.onNodeWithText(label(R.string.group_plan_running)).performClick()
         compose.onNodeWithText(label(R.string.community_mixed)).performClick()
-        compose.onNodeWithTag("group.setup.back").performClick()
         compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithText(label(R.string.group_setup_private)).performClick()
+        compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithText(label(R.string.group_setup_optional_name)).performTextInput("Fixture Mixed Group")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.onNodeWithTag("group.setup.back").performClick()
+        compose.onNodeWithText(label(R.string.group_setup_open)).performClick()
+        compose.onNodeWithText(label(R.string.community_listed)).performScrollTo().performClick()
+        compose.onNodeWithTag("group.setup.back").performClick()
         compose.onNodeWithText(label(R.string.group_plan_running)).assertIsSelected()
         compose.onNodeWithText(label(R.string.community_mixed)).assertIsSelected()
         compose.onNodeWithTag("group.setup.next").performClick()
-        compose.onNodeWithText(label(R.string.group_setup_required_name)).performTextInput("Fixture Mixed Group")
         compose.onNodeWithTag("group.setup.next").performClick()
-        compose.onNodeWithText(label(R.string.community_listed)).performClick()
-        compose.onNodeWithText(label(R.string.community_open)).performClick()
+        compose.onNodeWithText("Fixture Mixed Group").assertIsDisplayed()
         compose.runOnIdle { assertNull(result) }
         compose.onNodeWithTag("group.setup.next").performClick()
         compose.runOnIdle { assertFalse(result!!.second); assertEquals(listOf("running", "mixed"), result!!.first.activityInterests) }
@@ -113,49 +103,72 @@ class GroupImprovementsScreenTest {
 
     @Test fun privateSetupRequiresConnectionAndRetainsOptionalNameAndCreationKey() {
         val submissions = mutableListOf<Triple<String?, List<SocialPerson>, String>>()
+        val interests = mutableListOf<List<String>>()
         var organizerKey: String? = null
         compose.setContent { PlainstrideTheme {
-            GuidedGroupCreation(listOf(inviter), {}, {}, { body, _, _, complete -> organizerKey = body.idempotencyKey; complete(null) }) { name, members, key, completed ->
-                submissions += Triple(name, members, key)
-                completed(false)
+            GuidedGroupCreation(listOf(inviter), {}, {}, { body, _, _, complete -> organizerKey = body.idempotencyKey; complete(null) }) { name, members, activityInterests, key, completed ->
+                submissions += Triple(name, members, key); interests += activityInterests; completed(false)
             }
         } }
-        compose.onNodeWithText(label(R.string.group_setup_motivate)).performClick()
+        compose.onNodeWithText(label(R.string.group_plan_running)).performClick()
         compose.onNodeWithTag("group.setup.next").performClick()
-        capture("group-setup-private-details")
+        compose.onNodeWithText(label(R.string.group_setup_private)).performClick()
+        capture("group-setup-private-access")
+        compose.onNodeWithTag("group.setup.next").performClick()
         compose.onNodeWithTag("group.setup.next").assertIsEnabled().performClick()
-        capture("group-setup-invite")
-        compose.onNodeWithTag("group.setup.next").assertIsNotEnabled()
+        compose.onNodeWithTag("group.setup.validation").assertTextEquals(label(R.string.group_setup_choose_invitee))
         compose.onNodeWithText(inviter.displayName).performClick()
-        compose.onNodeWithTag("group.setup.back").performClick()
         compose.onNodeWithText(label(R.string.group_setup_optional_name)).performTextInput("Fixture Friends")
-        compose.onNodeWithTag("group.setup.next").performClick()
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        capture("group-setup-private-details")
         compose.runOnIdle { assertTrue(submissions.isEmpty()) }
         compose.onNodeWithTag("group.setup.next").performClick()
         compose.onNodeWithTag("group.setup.next").performClick()
         compose.runOnIdle {
-            assertEquals(2, submissions.size)
-            assertEquals(submissions.first(), submissions.last())
-            assertEquals("Fixture Friends", submissions.last().first)
-            assertEquals(listOf(inviter), submissions.last().second)
+            assertEquals(2, submissions.size); assertEquals(submissions.first(), submissions.last())
+            assertEquals("Fixture Friends", submissions.last().first); assertEquals(listOf(inviter), submissions.last().second)
+            assertEquals(listOf("running"), interests.last())
         }
-        // Switching purpose after an uncertain save must not resolve the other trust policy.
-        repeat(2) { compose.onNodeWithTag("group.setup.back").performClick() }
-        compose.onNodeWithText(label(R.string.group_setup_organize)).performClick()
+        compose.onNodeWithTag("group.setup.back").performClick()
+        compose.onNodeWithText(label(R.string.group_setup_open)).performClick()
+        compose.onNodeWithText(label(R.string.community_listed)).performScrollTo().performClick()
         compose.onNodeWithTag("group.setup.next").performClick()
-        compose.onNodeWithTag("group.setup.next").performClick() // Activities is optional.
-        compose.onNodeWithText("Fixture Friends").assertIsDisplayed()
-        compose.onNodeWithTag("group.setup.next").performClick()
-        compose.onNodeWithText(label(R.string.community_listed)).performClick()
-        compose.onNodeWithText(label(R.string.community_open)).performClick()
         compose.onNodeWithTag("group.setup.next").performClick()
         compose.runOnIdle { assertNotNull(organizerKey); assertNotEquals(submissions.last().third, organizerKey) }
-        repeat(3) { compose.onNodeWithTag("group.setup.back").performClick() }
-        compose.onNodeWithText(label(R.string.group_setup_motivate)).performClick()
-        compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithTag("group.setup.back").performClick()
+        compose.onNodeWithText(label(R.string.group_setup_private)).performClick()
         compose.onNodeWithTag("group.setup.next").performClick()
         compose.onNodeWithTag("group.setup.next").performClick()
         compose.runOnIdle { assertEquals(3, submissions.size); assertEquals(submissions.first(), submissions.last()) }
+    }
+
+    @Test fun closeWithoutMeaningfulEditsReturnsImmediately() {
+        var closed = false
+        compose.setContent { PlainstrideTheme {
+            GroupCreateScreen(emptyList(), { closed = true }, {}, { _, _, _, _ -> fail("Early save") }) { _, _, _, _, _, _, _ -> fail("Early save") }
+        } }
+        compose.onNodeWithText(label(R.string.group_plan_running)).performClick()
+        compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithTag("group.setup.close").performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test fun closeWithDraftOffersKeepEditingAndDiscardWithoutSaving() {
+        var closed = false
+        compose.setContent { PlainstrideTheme {
+            GroupCreateScreen(listOf(inviter), { closed = true }, {}, { _, _, _, _ -> fail("Early save") }) { _, _, _, _, _, _, _ -> fail("Early save") }
+        } }
+        compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithText(label(R.string.group_setup_private)).performClick()
+        compose.onNodeWithTag("group.setup.next").performClick()
+        compose.onNodeWithText(inviter.displayName).performClick()
+        compose.onNodeWithTag("group.setup.close").performClick()
+        compose.onNodeWithText(label(R.string.group_setup_keep_editing)).performClick()
+        compose.runOnIdle { assertFalse(closed) }
+        compose.onNodeWithText(inviter.displayName).assertIsDisplayed()
+        compose.onNodeWithTag("group.setup.close").performClick()
+        compose.onNodeWithText(label(R.string.group_setup_discard)).performClick()
+        compose.runOnIdle { assertTrue(closed) }
     }
 
     @Test fun ownerChangesInvitationApprovalAndApprovesRequest() {

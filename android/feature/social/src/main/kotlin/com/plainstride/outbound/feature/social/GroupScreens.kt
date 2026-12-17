@@ -37,13 +37,13 @@ fun GroupCreateScreen(
     close: () -> Unit,
     selectTemplate: (String) -> Unit,
     createCommunity: (SetupGroupBody, Boolean, String?, (GroupSummary?) -> Unit) -> Unit,
-    create: (String, String?, String?, List<SocialPerson>, String, (Boolean) -> Unit) -> Unit,
+    create: (String, String?, String?, List<SocialPerson>, List<String>, String, (Boolean) -> Unit) -> Unit,
 ) {
-    // Back belongs to the draft until Purpose; outside dismissal must not skip a step.
+    // Back belongs to the draft; outside dismissal must not bypass discard confirmation.
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            GuidedGroupCreation(connections, close, selectTemplate, createCommunity) { name, people, key, completed ->
-                create("motivation", name, null, people, key, completed)
+            GuidedGroupCreation(connections, close, selectTemplate, createCommunity) { name, people, interests, key, completed ->
+                create("motivation", name, null, people, interests, key, completed)
             }
         }
     }

@@ -3,6 +3,7 @@ package com.plainstride.outbound.feature.social
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.platform.testTag
@@ -13,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -21,16 +21,15 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-@kotlinx.serialization.Serializable
-private enum class GroupPurpose { ORGANIZE, MOTIVATE }
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 
 @kotlinx.serialization.Serializable
-private enum class GroupCreationStep { PURPOSE, ACTIVITIES, DETAILS, ACCESS, INVITE }
+private enum class GroupCreationStep { ACTIVITIES, ACCESS, DETAILS }
 
 @kotlinx.serialization.Serializable
 private data class GroupCreationDraft(
-    val purpose: GroupPurpose? = null,
-    val step: GroupCreationStep = GroupCreationStep.PURPOSE,
+    val step: GroupCreationStep = GroupCreationStep.ACTIVITIES,
     val name: String = "",
     val description: String = "",
     val city: String = "",
@@ -41,14 +40,11 @@ private data class GroupCreationDraft(
     val organizerCreationKey: String = java.util.UUID.randomUUID().toString(),
     val privateCreationKey: String = java.util.UUID.randomUUID().toString(),
 ) {
-    // The endpoints share server idempotency lookup; branch changes need distinct identities.
-    val creationKey: String get() = if (purpose == GroupPurpose.ORGANIZE) organizerCreationKey else privateCreationKey
+    val organizer: Boolean get() = policy != "invite_only"
+    // Both endpoints share server lookup, so retain a different retry identity per purpose.
+    val creationKey: String get() = if (organizer) organizerCreationKey else privateCreationKey
     val runClub: Boolean get() = interests == listOf("running")
-    fun previous(): GroupCreationStep = when (step) {
-        GroupCreationStep.PURPOSE, GroupCreationStep.ACTIVITIES -> GroupCreationStep.PURPOSE
-        GroupCreationStep.DETAILS -> if (purpose == GroupPurpose.ORGANIZE) GroupCreationStep.ACTIVITIES else GroupCreationStep.PURPOSE
-        GroupCreationStep.ACCESS, GroupCreationStep.INVITE -> GroupCreationStep.DETAILS
-    }
+    val hasMeaningfulEdits: Boolean get() = name.isNotEmpty() || description.isNotEmpty() || city.isNotEmpty() || memberIds.isNotEmpty()
 }
 
 private val groupDraftSaver = androidx.compose.runtime.saveable.Saver<GroupCreationDraft, String>(
@@ -56,7 +52,7 @@ private val groupDraftSaver = androidx.compose.runtime.saveable.Saver<GroupCreat
     restore = { kotlinx.serialization.json.Json.decodeFromString(GroupCreationDraft.serializer(), it) },
 )
 
-/** Local draft owns navigation; only the final action crosses the persistence boundary. */
+/** Local draft owns navigation; only Create crosses the persistence boundary. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GuidedGroupCreation(
@@ -64,12 +60,14 @@ fun GuidedGroupCreation(
     close: () -> Unit,
     selectTemplate: (String) -> Unit,
     createCommunity: (SetupGroupBody, Boolean, String?, (GroupSummary?) -> Unit) -> Unit,
-    createPrivate: (String?, List<SocialPerson>, String, (Boolean) -> Unit) -> Unit,
+    createPrivate: (String?, List<SocialPerson>, List<String>, String, (Boolean) -> Unit) -> Unit,
 ) {
     var draft by rememberSaveable(stateSaver = groupDraftSaver) { mutableStateOf(GroupCreationDraft()) }
     var saving by remember { mutableStateOf(false) }
     var photo by remember { mutableStateOf<String?>(null) }
     var preparingPhoto by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var validation by remember { mutableStateOf<Int?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val photoPicker =
@@ -139,125 +137,109 @@ fun GuidedGroupCreation(
                 }
         }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun requestClose() {
+        if (!saving) {
+            keyboard?.hide()
+            if (draft.hasMeaningfulEdits || photo != null || preparingPhoto) confirmDiscard = true else close()
+        }
+    }
     fun back() {
         if (!saving) {
             keyboard?.hide()
-            if (draft.step == GroupCreationStep.PURPOSE) close()
-            else draft = draft.copy(step = draft.previous())
+            validation = null
+            when (draft.step) {
+                GroupCreationStep.ACTIVITIES -> requestClose()
+                GroupCreationStep.ACCESS -> draft = draft.copy(step = GroupCreationStep.ACTIVITIES)
+                GroupCreationStep.DETAILS -> draft = draft.copy(step = GroupCreationStep.ACCESS)
+            }
         }
     }
     androidx.activity.compose.BackHandler { back() }
-    val organizer = draft.purpose == GroupPurpose.ORGANIZE
-    val finalStep = draft.step == GroupCreationStep.ACCESS || draft.step == GroupCreationStep.INVITE
+    val organizer = draft.organizer
+    val finalStep = draft.step == GroupCreationStep.DETAILS
     val invited = connections.filter { it.id in draft.memberIds }
-    val canContinue = when (draft.step) {
-        GroupCreationStep.PURPOSE -> draft.purpose != null
-        GroupCreationStep.ACTIVITIES -> true
-        GroupCreationStep.DETAILS -> !organizer || draft.name.isNotBlank()
-        GroupCreationStep.ACCESS -> draft.visibility != null && draft.policy != null
-        GroupCreationStep.INVITE -> invited.isNotEmpty()
-    }
     val stepScrollState = key(draft.step) { rememberScrollState() }
-    val stepNumber = when (draft.step) {
-        GroupCreationStep.PURPOSE -> 1
-        GroupCreationStep.ACTIVITIES -> 2
-        GroupCreationStep.DETAILS -> if (organizer) 3 else 2
-        GroupCreationStep.ACCESS -> 4
-        GroupCreationStep.INVITE -> 3
-    }
     val heading = when (draft.step) {
-        GroupCreationStep.PURPOSE -> R.string.group_setup_purpose
-        GroupCreationStep.ACTIVITIES -> R.string.community_interests
-        GroupCreationStep.DETAILS -> R.string.group_setup_details
+        GroupCreationStep.ACTIVITIES -> R.string.group_setup_activity
         GroupCreationStep.ACCESS -> R.string.group_setup_access
-        GroupCreationStep.INVITE -> R.string.group_setup_invite
+        GroupCreationStep.DETAILS -> R.string.group_setup_details
     }
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding().testTag("group.setup.root")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            TextButton({ back() }, enabled = !saving, modifier = Modifier.testTag("group.setup.back")) {
-                Text(stringResource(if (draft.step == GroupCreationStep.PURPOSE) R.string.social_cancel else R.string.social_back))
+            if (draft.step != GroupCreationStep.ACTIVITIES) IconButton({ back() }, enabled = !saving, modifier = Modifier.testTag("group.setup.back")) {
+                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.social_back))
+            } else Spacer(Modifier.size(48.dp))
+            Box(Modifier.weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                Text(stringResource(R.string.group_setup_progress, draft.step.ordinal + 1, 3), style = MaterialTheme.typography.labelLarge)
             }
-            Text(stringResource(R.string.group_create_title), style = MaterialTheme.typography.titleLarge)
+            IconButton({ requestClose() }, enabled = !saving, modifier = Modifier.testTag("group.setup.close")) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Close, stringResource(R.string.group_setup_close))
+            }
         }
-        Column(
-            Modifier.weight(1f).verticalScroll(stepScrollState).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (draft.step != GroupCreationStep.PURPOSE) Text(
-                stringResource(R.string.group_setup_progress, stepNumber, if (organizer) 4 else 3),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Column(Modifier.weight(1f).verticalScroll(stepScrollState).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(stringResource(heading), style = MaterialTheme.typography.headlineSmall)
             when (draft.step) {
-                GroupCreationStep.PURPOSE -> {
-                    GroupPurposeChoice(R.string.group_setup_organize, R.string.social_groups_template_community_detail, draft.purpose == GroupPurpose.ORGANIZE) {
-                        draft = draft.copy(purpose = GroupPurpose.ORGANIZE)
-                    }
-                    GroupPurposeChoice(R.string.group_setup_motivate, R.string.social_groups_template_private_detail, draft.purpose == GroupPurpose.MOTIVATE) {
-                        draft = draft.copy(purpose = GroupPurpose.MOTIVATE)
-                    }
-                }
                 GroupCreationStep.ACTIVITIES -> {
                     Text(stringResource(R.string.group_setup_activities_detail), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            "running" to R.string.group_plan_running,
-                            "walking" to R.string.group_plan_walking,
-                            "cycling" to R.string.group_plan_cycling,
-                            "hiking" to R.string.group_plan_hiking,
-                            "swimming" to R.string.group_plan_swimming,
-                            "strength" to R.string.group_plan_strength,
-                            "mixed" to R.string.community_mixed,
-                        ).forEach { (value, label) ->
+                        listOf("running" to R.string.group_plan_running, "walking" to R.string.group_plan_walking,
+                            "cycling" to R.string.group_plan_cycling, "hiking" to R.string.group_plan_hiking,
+                            "swimming" to R.string.group_plan_swimming, "strength" to R.string.group_plan_strength,
+                            "mixed" to R.string.community_mixed).forEach { (value, label) ->
                             FilterChip(value in draft.interests, {
                                 draft = draft.copy(interests = if (value in draft.interests) draft.interests - value else draft.interests + value)
                             }, label = { Text(stringResource(label)) })
                         }
                     }
                 }
+                GroupCreationStep.ACCESS -> {
+                    listOf("open" to R.string.group_setup_open, "request" to R.string.community_approval,
+                        "invite_only" to R.string.group_setup_private).forEach { (value, label) ->
+                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                            Row(Modifier.fillMaxWidth().selectable(draft.policy == value, role = androidx.compose.ui.semantics.Role.RadioButton,
+                                onClick = { draft = draft.copy(policy = value); validation = null }).padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text(stringResource(label), Modifier.weight(1f))
+                                RadioButton(draft.policy == value, onClick = null)
+                            }
+                        }
+                    }
+                    if (draft.policy == "invite_only") Text(stringResource(R.string.group_setup_private_sharing), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (draft.policy != null) {
+                        Text(stringResource(R.string.community_visibility), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.community_visibility_detail), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("public" to R.string.community_listed, "unlisted" to R.string.community_unlisted).forEach { (value, label) ->
+                                FilterChip(draft.visibility == value, { draft = draft.copy(visibility = value); validation = null }, label = { Text(stringResource(label)) })
+                            }
+                        }
+                    }
+                }
                 GroupCreationStep.DETAILS -> {
-                    if (!organizer) Text(stringResource(R.string.group_setup_private_detail), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(draft.name, { draft = draft.copy(name = it.take(80)) }, Modifier.fillMaxWidth(),
+                    OutlinedTextField(draft.name, { draft = draft.copy(name = it.take(80)); validation = null }, Modifier.fillMaxWidth(),
                         label = { Text(stringResource(if (organizer) R.string.group_setup_required_name else R.string.group_setup_optional_name)) },
                         singleLine = true, enabled = !saving)
                     if (organizer) {
-                        OutlinedTextField(draft.city, { draft = draft.copy(city = it.take(120)) }, Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.group_create_city)) }, singleLine = true, enabled = !saving)
-                        OutlinedTextField(draft.description, { draft = draft.copy(description = it.take(500)) }, Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.community_description)) }, minLines = 2, enabled = !saving)
-                        OutlinedButton({ photoPicker.launch("image/*") }, enabled = !preparingPhoto) {
+                        OutlinedTextField(draft.city, { draft = draft.copy(city = it.take(120)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.group_create_city)) }, singleLine = true, enabled = !saving)
+                        OutlinedTextField(draft.description, { draft = draft.copy(description = it.take(500)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.community_description)) }, minLines = 2, enabled = !saving)
+                        OutlinedButton({ photoPicker.launch("image/*") }, enabled = !saving && !preparingPhoto) {
                             Text(stringResource(if (photo == null) R.string.community_photo else R.string.community_photo_selected))
                         }
-                    } else Text(stringResource(R.string.group_create_name_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                GroupCreationStep.ACCESS -> {
-                    Text(stringResource(R.string.community_visibility), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.community_visibility_detail), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("public" to R.string.community_listed, "unlisted" to R.string.community_unlisted).forEach { (value, label) ->
-                            FilterChip(draft.visibility == value, { draft = draft.copy(visibility = value) }, label = { Text(stringResource(label)) }, enabled = !saving)
-                        }
-                    }
-                    Text(stringResource(R.string.community_membership), style = MaterialTheme.typography.titleMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("open" to R.string.community_open, "request" to R.string.community_approval).forEach { (value, label) ->
-                            FilterChip(draft.policy == value, { draft = draft.copy(policy = value) }, label = { Text(stringResource(label)) }, enabled = !saving)
-                        }
-                    }
-                }
-                GroupCreationStep.INVITE -> {
-                    Text(stringResource(R.string.group_setup_invite_detail), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.group_create_selected, invited.size), style = MaterialTheme.typography.bodySmall)
-                    if (connections.isEmpty()) Text(stringResource(R.string.group_setup_no_connections))
-                    connections.forEach { person ->
-                        val selected = person.id in draft.memberIds
-                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                            Row(Modifier.fillMaxWidth().toggleable(value = selected, enabled = !saving, role = androidx.compose.ui.semantics.Role.Checkbox) {
-                                draft = draft.copy(memberIds = if (selected) draft.memberIds - person.id else draft.memberIds + person.id)
-                            }.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                SocialProfileAvatar(person, entrySource = "group_create_picker")
-                                Text(person.displayName, Modifier.weight(1f).padding(horizontal = 12.dp))
-                                Checkbox(selected, onCheckedChange = null)
+                        if (preparingPhoto) CircularProgressIndicator(Modifier.size(24.dp))
+                    } else {
+                        Text(stringResource(R.string.group_create_name_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.group_setup_invite_detail), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.group_create_selected, invited.size), style = MaterialTheme.typography.bodySmall)
+                        if (connections.isEmpty()) Text(stringResource(R.string.group_setup_no_connections))
+                        connections.forEach { person ->
+                            val selected = person.id in draft.memberIds
+                            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                                Row(Modifier.fillMaxWidth().toggleable(selected, enabled = !saving, role = androidx.compose.ui.semantics.Role.Checkbox) {
+                                    draft = draft.copy(memberIds = if (selected) draft.memberIds - person.id else draft.memberIds + person.id); validation = null
+                                }.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    SocialProfileAvatar(person, entrySource = "group_create_picker")
+                                    Text(person.displayName, Modifier.weight(1f).padding(horizontal = 12.dp))
+                                    Checkbox(selected, onCheckedChange = null)
+                                }
                             }
                         }
                     }
@@ -265,61 +247,42 @@ fun GuidedGroupCreation(
             }
         }
         Surface(color = MaterialTheme.colorScheme.surface) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Button(
-                    onClick = {
-                        keyboard?.hide()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                validation?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("group.setup.validation")) }
+                Button(onClick = {
+                    keyboard?.hide()
+                    validation = when {
+                        draft.step == GroupCreationStep.ACCESS && draft.policy == null -> R.string.group_setup_choose_access
+                        draft.step == GroupCreationStep.ACCESS && organizer && draft.visibility == null -> R.string.group_setup_choose_visibility
+                        finalStep && organizer && draft.name.isBlank() -> R.string.group_setup_enter_name
+                        finalStep && !organizer && invited.isEmpty() -> R.string.group_setup_choose_invitee
+                        else -> null
+                    }
+                    if (validation == null) {
                         if (!finalStep) {
-                            if (draft.step == GroupCreationStep.PURPOSE && !organizer) selectTemplate("motivation")
-                            if (draft.step == GroupCreationStep.ACTIVITIES) selectTemplate(if (draft.runClub) "run_club" else "activities")
-                            draft = draft.copy(step = when (draft.step) {
-                                GroupCreationStep.PURPOSE -> if (organizer) GroupCreationStep.ACTIVITIES else GroupCreationStep.DETAILS
-                                GroupCreationStep.ACTIVITIES -> GroupCreationStep.DETAILS
-                                else -> if (organizer) GroupCreationStep.ACCESS else GroupCreationStep.INVITE
-                            })
+                            if (draft.step == GroupCreationStep.ACCESS) selectTemplate(if (!organizer) "motivation" else if (draft.runClub) "run_club" else "activities")
+                            draft = draft.copy(step = if (draft.step == GroupCreationStep.ACTIVITIES) GroupCreationStep.ACCESS else GroupCreationStep.DETAILS)
                         } else {
                             saving = true
                             if (organizer) createCommunity(
-                                SetupGroupBody(name = draft.name.trim(), description = draft.description.trim().ifEmpty { null },
-                                    city = draft.city.trim().ifEmpty { null }, activityInterests = draft.interests,
-                                    visibility = requireNotNull(draft.visibility), joinPolicy = requireNotNull(draft.policy),
-                                    timeZone = java.util.TimeZone.getDefault().id, idempotencyKey = draft.creationKey),
-                                draft.runClub, photo,
+                                SetupGroupBody(name = draft.name.trim(), description = draft.description.trim().ifEmpty { null }, city = draft.city.trim().ifEmpty { null },
+                                    activityInterests = draft.interests, visibility = requireNotNull(draft.visibility), joinPolicy = requireNotNull(draft.policy),
+                                    timeZone = java.util.TimeZone.getDefault().id, idempotencyKey = draft.creationKey), draft.runClub, photo,
                             ) { saving = false }
-                            else createPrivate(draft.name.trim().ifEmpty { null }, invited, draft.creationKey) { success ->
-                                saving = false
-                                if (success) close()
-                            }
+                            else createPrivate(draft.name.trim().ifEmpty { null }, invited, draft.interests, draft.creationKey) { success -> saving = false; if (success) close() }
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                    enabled = canContinue && !saving && !preparingPhoto,
-                    modifier = Modifier.testTag("group.setup.next"),
-                ) {
+                    }
+                }, enabled = !saving && !preparingPhoto, modifier = Modifier.testTag("group.setup.next")) {
                     if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                    else Text(stringResource(if (finalStep) R.string.group_create_action else R.string.group_setup_continue))
+                    else Text(stringResource(if (finalStep) R.string.group_setup_create else R.string.group_setup_continue))
                 }
             }
         }
     }
-}
-
-@Composable
-private fun GroupPurposeChoice(title: Int, detail: Int, selected: Boolean, choose: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface) {
-        Row(Modifier.fillMaxWidth().selectable(selected, onClick = choose, role = androidx.compose.ui.semantics.Role.RadioButton).padding(16.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(detail), style = MaterialTheme.typography.bodyMedium)
-            }
-            RadioButton(selected, onClick = null)
-        }
-    }
+    if (confirmDiscard) AlertDialog(onDismissRequest = { confirmDiscard = false },
+        title = { Text(stringResource(R.string.group_setup_discard_title)) },
+        confirmButton = { TextButton({ confirmDiscard = false; close() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.group_setup_discard)) } },
+        dismissButton = { TextButton({ confirmDiscard = false }) { Text(stringResource(R.string.group_setup_keep_editing)) } })
 }
 
 @Composable

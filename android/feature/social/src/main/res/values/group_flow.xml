@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_setup_activity">Activity</string>
+    <string name="group_setup_close">Close</string>
+    <string name="group_setup_create">Create</string>
+    <string name="group_setup_open">Open</string>
+    <string name="group_setup_private">Private · invite-only</string>
+    <string name="group_setup_private_sharing">Qualifying workouts are shared inside this private group. Invite people you trust.</string>
+    <string name="group_setup_choose_access">Choose who can join to continue.</string>
+    <string name="group_setup_choose_visibility">Choose Listed or Unlisted to continue.</string>
+    <string name="group_setup_enter_name">Enter a group name to create your group.</string>
+    <string name="group_setup_choose_invitee">Choose at least one connection to invite.</string>
+    <string name="group_setup_discard_title">Discard this draft?</string>
+    <string name="group_setup_discard">Discard draft</string>
+    <string name="group_setup_keep_editing">Keep editing</string>
+</resources>

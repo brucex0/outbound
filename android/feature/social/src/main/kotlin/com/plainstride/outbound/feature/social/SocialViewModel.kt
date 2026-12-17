@@ -1118,8 +1118,8 @@ sealed interface ConnectionEffect {
         result.onSuccess { response -> response.group?.let { group -> mutableState.update{it.copy(selectedGroupDetail=group)} }; refresh() }
         analytics.record(AnalyticsEvent("group_share_join",mapOf(AnalyticsProperty.Result to (result.getOrNull()?.status ?: "failure"))))
     }
-    fun createGroup(template:String,name:String?,city:String?,members:List<SocialPerson>,timeZone:String?,idempotencyKey:String,onComplete:(Boolean)->Unit={})=viewModelScope.launch {
-        repository.createGroup(template,name,city,members.map{it.id},timeZone,idempotencyKey).fold(
+    fun createGroup(template:String,name:String?,city:String?,members:List<SocialPerson>,timeZone:String?,idempotencyKey:String,activityInterests:List<String> = emptyList(),onComplete:(Boolean)->Unit={})=viewModelScope.launch {
+        repository.createGroup(template,name,city,members.map{it.id},timeZone,idempotencyKey,activityInterests).fold(
             onSuccess = { created ->
                 mutableState.update { it.copy(selectedGroupDetail=created) }
                 refresh()

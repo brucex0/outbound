@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_setup_activity">活动</string>
+    <string name="group_setup_close">关闭</string>
+    <string name="group_setup_create">创建</string>
+    <string name="group_setup_open">开放加入</string>
+    <string name="group_setup_private">私密 · 仅限邀请</string>
+    <string name="group_setup_private_sharing">符合条件的锻炼会在这个私密群组内分享。请邀请你信任的好友。</string>
+    <string name="group_setup_choose_access">请选择谁可以加入，然后继续。</string>
+    <string name="group_setup_choose_visibility">请选择公开展示或不公开展示，然后继续。</string>
+    <string name="group_setup_enter_name">请输入群组名称，再创建群组。</string>
+    <string name="group_setup_choose_invitee">请至少选择一位好友进行邀请。</string>
+    <string name="group_setup_discard_title">放弃这个草稿？</string>
+    <string name="group_setup_discard">放弃草稿</string>
+    <string name="group_setup_keep_editing">继续编辑</string>
+</resources>
