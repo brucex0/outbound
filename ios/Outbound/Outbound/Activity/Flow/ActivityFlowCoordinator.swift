@@ -216,8 +216,13 @@ final class ActivityFlowStore: ObservableObject {
             return nil
         }
     }
+    /// The launch may deliberately be solo while the durable RSVP/Join choice
+    /// remains available for future launches. All current-setup UI shares this policy.
+    var currentSetupSelectedEvent: ActivityEventLaunchContext? {
+        launch?.includesSelectedEvent == false ? nil : selectedEvent
+    }
     func selectedEventForStart(in events: [ActivityEventDTO]) -> ActivityEventLaunchContext? {
-        guard launch?.includesSelectedEvent != false, let selected = selectedEvent,
+        guard let selected = currentSetupSelectedEvent,
               (events + (coordinator?.dependencies.liveGroupStore.selectedRoomEvent.map { [$0] } ?? [])).contains(where: { event in
                   event.id == selected.id
                     && !(event.kind == "adhoc" ? hasCompletedEvent(event.id) : hasSavedEvent(event.id))

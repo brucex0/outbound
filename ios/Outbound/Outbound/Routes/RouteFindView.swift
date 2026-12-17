@@ -174,6 +174,7 @@ private struct RouteFindPreview: View {
     @State private var loading = false
     @State private var failed = false
     @State private var toast: String?
+    @State private var removingSavedRace = false
     @State private var account = ActivityAccountBoundary.current
     private var summary: RouteFindSummary { detail ?? item.summary }
     private var canUse: Bool {
@@ -204,7 +205,7 @@ private struct RouteFindPreview: View {
                     }
                     if failed {
                         Text(String(localized: "route.find.detail_failed", defaultValue: "Route details couldn’t be loaded."))
-                        Button(String(localized: "Retry")) { Task { await load() } }
+                        Button(String(localized: "Retry")) { Task { await load() } }.disabled(removingSavedRace)
                     }
                 }
                 if context.selectsForGarminExport, let route, canUse {
@@ -223,6 +224,15 @@ private struct RouteFindPreview: View {
         .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .top) { if let toast { RouteToast(message: toast) } }
         .task { await load() }
+        .task(id: removingSavedRace) {
+            guard removingSavedRace else { return }
+            await removeSavedRace()
+        }
+        .task(id: toast) {
+            guard toast != nil else { return }
+            do { try await Task.sleep(for: .seconds(4)); toast = nil }
+            catch { /* Dismissed preview or replaced transient feedback. */ }
+        }
     }
     @ViewBuilder private var actions: some View {
         Button(context.garminActionTitle ?? String(localized: "route.planner.use_short", defaultValue: "Use")) {
@@ -232,13 +242,34 @@ private struct RouteFindPreview: View {
                     return
                 }
                 track("used"); onUse(route)
-            }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!canUse)
+            }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!canUse || removingSavedRace)
                 .accessibilityIdentifier("route.find.use")
         if let onCustomize, let route, canUse {
             Button(String(localized: "route.finder.customize", defaultValue: "Customize")) {
                 guard account == ActivityAccountBoundary.current else { return }
                 track("customized"); onCustomize(route)
-            }.buttonStyle(OutboundButtonStyle(.secondary)).accessibilityIdentifier("route.find.customize")
+            }.buttonStyle(OutboundButtonStyle(.secondary)).disabled(removingSavedRace).accessibilityIdentifier("route.find.customize")
+        }
+        if summary.source == "race_course", summary.isSaved {
+            Button(String(localized: "route.find.remove_saved", defaultValue: "Remove from Saved")) {
+                guard account == ActivityAccountBoundary.current, !removingSavedRace else { return }
+                removingSavedRace = true
+            }.buttonStyle(OutboundButtonStyle(.secondary)).disabled(loading || removingSavedRace)
+                .accessibilityIdentifier("route.find.remove_saved")
+        }
+    }
+    private func removeSavedRace() async {
+        defer { removingSavedRace = false }
+        guard account == ActivityAccountBoundary.current else { return }
+        do {
+            guard try await finder.removeSavedRace(summary), account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
+            var updated = summary; updated.isSaved = false; detail = updated
+            track("unsaved")
+            toast = String(localized: "route.find.unsave_success", defaultValue: "Route removed from Saved")
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError), account == ActivityAccountBoundary.current else { return }
+            ActivityDiagnosticLog.error(.sync, "route_find_remove_saved_race_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+            toast = String(localized: "route.find.remove_failed", defaultValue: "Route couldn’t be removed from Saved. Try again.")
         }
     }
     private func load() async {

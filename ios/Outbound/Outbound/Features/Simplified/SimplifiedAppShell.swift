@@ -1591,7 +1591,7 @@ private struct SimplifiedTodayView: View {
                 activityEventCard(event)
             }
         }
-        .task(id: "\(event.id):\(event.currentUserGoing == true):\(activityFlowStore.selectedEvent?.id ?? ""):\(isSelected):\(liveGroupStore.isJoining):\(liveGroupStore.activeSession?.id ?? ""):\(liveGroupStore.isSharing)") {
+        .task(id: "\(event.id):\(event.currentUserGoing == true):\(activityFlowStore.currentSetupSelectedEvent?.id ?? ""):\(isSelected):\(liveGroupStore.isJoining):\(liveGroupStore.activeSession?.id ?? ""):\(liveGroupStore.isSharing)") {
             guard isSelected, event.kind != "adhoc" else { return }
             activityFlowStore.applyParticipationDefault(event)
             activityFlowStore.ensureGroupRoute(for: event)
@@ -1607,13 +1607,13 @@ private struct SimplifiedTodayView: View {
 
     private func activityEventCard(_ event: ActivityEventDTO, opensAfterDismissal: Bool = false) -> some View {
         TodayGroupActivityCard(event: event, attendees: todayAttendeePreview(event),
-            isJoined: activityFlowStore.selectedEvent?.id == event.id,
+            isJoined: activityFlowStore.currentSetupSelectedEvent?.id == event.id,
             opensAfterDismissal: opensAfterDismissal,
             joinLabel: todayGroupJoinActionLabel(event),
             hasUnfinishedSession: activityFlowStore.hasUnfinishedSession,
             isSharing: isSharingLiveMap(for: event),
             isLocationDisabled: liveGroupStore.isJoining || hasDifferentActiveLiveMap(for: event)
-                || activityFlowStore.selectedEvent?.id != event.id,
+                || (activityFlowStore.currentSetupSelectedEvent?.id != event.id && !isSharingLiveMap(for: event)),
             onRetryRoute: activityFlowStore.canRetryGroupRoute(for: event.id)
                 ? { activityFlowStore.retryGroupRoute(for: event.id) } : nil,
             onMinimize: { setGroupCardMinimized(true, event: event) },
@@ -1622,11 +1622,11 @@ private struct SimplifiedTodayView: View {
                 pendingGroupDetails = event
                 showsPlannedGroupControls = false
             },
-            onJoin: { activityFlowStore.setJoined(event, joined: activityFlowStore.selectedEvent?.id != event.id) },
+            onJoin: { activityFlowStore.setJoined(event, joined: activityFlowStore.currentSetupSelectedEvent?.id != event.id) },
             onSharingChange: { enabled in
                 if enabled != isSharingLiveMap(for: event) { toggleTodayActivityLiveMapSharing(for: event) }
             })
-        .liveLocationSharingNotice(locationNotice, contextID: activityFlowStore.selectedEvent?.id)
+        .liveLocationSharingNotice(locationNotice, contextID: activityFlowStore.currentSetupSelectedEvent?.id)
     }
 
     private func openTodayRoom() {
@@ -1646,20 +1646,20 @@ private struct SimplifiedTodayView: View {
 
     private func groupChipVisibleLabel(_ event: ActivityEventDTO) -> String {
         guard showsTodayScheduleCard, dynamicTypeSize.isAccessibilitySize else { return groupParticipationLabel(event) }
-        return activityFlowStore.selectedEvent?.id == event.id
+        return activityFlowStore.currentSetupSelectedEvent?.id == event.id
             ? String(localized: "today.group.joined", defaultValue: "Joined", table: "GroupActivity")
             : String(localized: "today.group.available_short", defaultValue: "Group", table: "GroupActivity")
     }
 
     private func groupParticipationLabel(_ event: ActivityEventDTO) -> String {
-        let format = activityFlowStore.selectedEvent?.id == event.id
+        let format = activityFlowStore.currentSetupSelectedEvent?.id == event.id
             ? String(localized: "today.group.joined_named", defaultValue: "Joined · %@", table: "GroupActivity")
             : String(localized: "today.group.available_named", defaultValue: "Group · %@", table: "GroupActivity")
         return String(format: format, event.title)
     }
 
     private func todayGroupJoinActionLabel(_ event: ActivityEventDTO) -> String {
-        activityFlowStore.selectedEvent?.id == event.id
+        activityFlowStore.currentSetupSelectedEvent?.id == event.id
             ? String(localized: "today.group.leave", defaultValue: "Leave", table: "GroupActivity")
             : String(localized: "group.activity.join_short", table: "GroupActivity")
     }
@@ -1682,7 +1682,7 @@ private struct SimplifiedTodayView: View {
             return
         }
 
-        locationNotice.request(isValid: { activityFlowStore.selectedEvent?.id == event.id && !liveGroupStore.isSharing && !liveGroupStore.isJoining }) {
+        locationNotice.request(isValid: { activityFlowStore.currentSetupSelectedEvent?.id == event.id && !liveGroupStore.isSharing && !liveGroupStore.isJoining }) {
             Task {
                 await analyticsManager?.track(.init(.groupRunJoinAttempted))
                 await liveGroupStore.joinActivityEvent(event.id)

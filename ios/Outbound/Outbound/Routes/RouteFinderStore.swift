@@ -152,6 +152,23 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
             }
         }
     }
+    // The only historical race mutation offered by the finder is removal of
+    // an existing revision pin. There is deliberately no create-bookmark action.
+    var removeRaceBookmark: (String, String) async throws -> Void = { id, revision in
+        try await APIClient.shared.setRaceCourseBookmark(id: id, revisionID: revision, saved: false)
+    }
+    @discardableResult func removeSavedRace(_ summary: RouteFindSummary) async throws -> Bool {
+        let owner = account
+        guard owner == ActivityAccountBoundary.current, summary.source == "race_course",
+              summary.isSaved, let race = summary.race, !Task.isCancelled else { return false }
+        try await removeRaceBookmark(summary.id, race.revisionId)
+        // A confirmed server removal still reconciles this account's Saved
+        // state if its preview was dismissed just after the request succeeded.
+        guard owner == ActivityAccountBoundary.current else { return false }
+        cancel() // An overlapping pre-removal read must not restore the old pin.
+        updateSaved(summary.identity, saved: false)
+        return true
+    }
     func cancel() { task?.cancel(); task = nil; revision = UUID(); loading = false }
     func invalidateBookmarks() { cache = [:] }
     func updateSaved(_ identity: String, saved: Bool) {

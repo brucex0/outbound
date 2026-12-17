@@ -45,6 +45,30 @@ import Testing
         #expect(body["savedOnly"] as? Bool == true)
         #expect(body["raceOnly"] as? Bool == true)
     }
+    @Test func historicalRaceRemovalPinsRevisionAndInvalidatesSavedSearchWithoutCreatingBookmarks() async throws {
+        var saved = try summary(); saved.isSaved = true
+        let store = RouteFinderStore()
+        var removals: [(String, String)] = []
+        store.search = { _ in .init(routes: [saved], nextCursor: nil) }
+        store.removeRaceBookmark = { removals.append(($0, $1)) }
+        store.load(.init(savedOnly: true), local: [])
+        for _ in 0..<20 where store.loading { await Task.yield() }
+        #expect(store.items.count == 1)
+        #expect(try await store.removeSavedRace(saved))
+        #expect(removals.count == 1)
+        #expect(removals.first?.0 == saved.id)
+        #expect(removals.first?.1 == "rev-2026")
+        #expect(store.items.isEmpty)
+        let unpinned = try summary()
+        #expect(try await store.removeSavedRace(unpinned) == false)
+        #expect(removals.count == 1, "An unpinned discovery has no bookmark mutation")
+        var fetches = 0
+        store.search = { _ in fetches += 1; return .init(routes: [], nextCursor: nil) }
+        store.load(.init(savedOnly: true), local: [])
+        for _ in 0..<20 where store.loading { await Task.yield() }
+        #expect(fetches == 1, "Removal invalidates cached saved coverage")
+    }
+
     @Test func staleSearchCannotOverwriteNewerResultsAndUnsaveUpdatesSavedCoverage() async throws {
         let old = try summary("old"), new = try summary("new")
         let store = RouteFinderStore()

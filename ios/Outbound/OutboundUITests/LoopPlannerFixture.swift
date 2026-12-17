@@ -14,6 +14,9 @@ final class LoopPlannerFixture: @unchecked Sendable {
     func failGarminExport() { lock.lock(); defer { lock.unlock() }; rejectGarminExport = true }
     private let routeFindFixture: Bool
     private var savedRaceIDs = Set<String>()
+    func seedHistoricalRaceBookmark() {
+        lock.lock(); defer { lock.unlock() }; savedRaceIDs.insert("tokyo-marathon")
+    }
     private let publicRoutesEnabled: Bool
     private let mapFirstEnabled: Bool?
     private let garminExportFixture: Bool

@@ -47,6 +47,33 @@ final class MapFirstRoutesUITests: XCTestCase {
         capture(app, "Named race attached without changing workout or auto-bookmarking")
     }
 
+    @MainActor func testHistoricalSavedRaceCanBeRemovedWithoutOfferingSave() throws {
+        let fixture = try LoopPlannerFixture(mapFirstEnabled: true, routeFindFixture: true)
+        fixture.seedHistoricalRaceBookmark()
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "historical-race-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start()] + dismissedTips)
+        XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
+        if !app.buttons["Route"].isHittable { app.buttons["today.overflow"].tap() }
+        app.buttons["Route"].tap()
+        XCTAssertTrue(app.buttons["loop.settings"].waitForExistence(timeout: 10))
+        app.buttons["loop.settings"].tap()
+        app.buttons["route.find.saved"].tap()
+        let race = app.staticTexts["Tokyo Marathon 2026"]
+        XCTAssertTrue(race.waitForExistence(timeout: 10)); race.tap()
+        let remove = app.buttons["route.find.remove_saved"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["route.find.save"].exists)
+        remove.tap()
+        let removed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.bodies("DELETE /routes/race-courses/tokyo-marathon/bookmark").count == 1
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 10), .completed)
+        XCTAssertTrue(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").isEmpty)
+        XCTAssertFalse(app.buttons["route.find.save"].exists)
+        capture(app, "Historical race removal has no Save replacement")
+    }
+
     @MainActor func testSocialFindUseOpensNormalSetupWithoutSaving() throws {
         // The capability switch is off: presentation still shares Find/Create.
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: false, routeFindFixture: true)

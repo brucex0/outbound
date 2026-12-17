@@ -512,7 +512,9 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertEqual(near["radiusKm"] as? Double, 10, "Shared Find keeps its committed radius contract")
         XCTAssertNil(search["targetDistanceM"], "Find never applies the workout generation target")
         attach(app, name: "Shared event Find searches around distinct meetup")
-        app.buttons["Close"].tap()
+        let findNavigation = app.navigationBars["Find"]
+        findNavigation.buttons["Close"].tap()
+        waitFor { !findNavigation.exists }
         XCTAssertTrue(closePicker.waitForExistence(timeout: 5))
         closePicker.tap()
         XCTAssertTrue(reverse.waitForExistence(timeout: 10))
