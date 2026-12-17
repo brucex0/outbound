@@ -3,7 +3,10 @@ import SwiftUI
 
 /// Shared native search path for both the map-first finder and legacy library.
 struct RouteFindView: View {
-    enum Filter { case all, saved, races }
+    enum Filter: String, Identifiable {
+        case all, saved, races
+        var id: Self { self }
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analytics
     @EnvironmentObject private var routes: CommunityRouteStore

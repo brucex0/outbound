@@ -110,11 +110,10 @@ private struct LoopPlannerScreen: View {
     @State private var startResultsHeight: CGFloat = 44
     @FocusState private var placeSearchFocused: Bool
     @FocusState private var startSearchFocused: Bool
-    @State private var showsRouteSearch = false
     @State private var searchAreaCenter: CLLocationCoordinate2D?
     @State private var opensLibraryAfterSearch = false
     @State private var detailsCandidate: LoopPlanningCandidate?
-    @State private var routeSearchFilter = RouteFindView.Filter.all
+    @State private var routeSearchFilter: RouteFindView.Filter?
     @State private var query = ""
     @State private var startQuery = ""
     @State private var distanceDraft = ""
@@ -208,16 +207,16 @@ private struct LoopPlannerScreen: View {
                         .preferredColorScheme(colorScheme)
                         .tint(theme.accentColor)
                 }
-                .sheet(isPresented: $showsRouteSearch, onDismiss: {
+                .sheet(item: $routeSearchFilter, onDismiss: {
                     if opensLibraryAfterSearch { opensLibraryAfterSearch = false; presentation.openSavedRoutes() }
-                }) {
-                    RouteFindView(filter: routeSearchFilter, near: session.start.map {
+                }) { filter in
+                    RouteFindView(filter: filter, near: session.start.map {
                         .init(latitude: $0.latitude, longitude: $0.longitude, radiusKm: session.nearbyRadius.rawValue / 1000)
                     }, finder: presentation.routeFinder, onSelectPlace: selectionContext.sharedFinderModes ? { place in
                         session.showNearby(); session.setStart(place.coordinate, label: place.name)
                         searchAreaCenter = nil
                     } : nil, onManageSaved: selectionContext.sharedFinderModes ? {
-                        opensLibraryAfterSearch = true; showsRouteSearch = false
+                        opensLibraryAfterSearch = true; routeSearchFilter = nil
                     } : nil, onUse: { route in
                         guard session.current else { return }
                         onSavedSelection(route.preservingWorkoutContext())
@@ -615,7 +614,7 @@ private struct LoopPlannerScreen: View {
         }.padding(.horizontal, OutboundSpacing.screen).padding(.bottom, OutboundSpacing.compact)
     }
     private func openRouteSearch(_ filter: RouteFindView.Filter) {
-        startSearchFocused = false; routeSearchFilter = filter; showsRouteSearch = true
+        startSearchFocused = false; routeSearchFilter = filter
         Task {
             await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string("opened")]))
             switch filter {
@@ -1518,7 +1517,7 @@ private struct LoopPlannerScreen: View {
             .onMapCameraChange(frequency: .onEnd) { context in
                 guard compactFind else { return }
                 guard camera.positionedByUser else { searchAreaCenter = nil; return }
-                guard !startDragActive, !sharedMapPlacement, presentation.sheet == nil, !showsRouteSearch, detailsCandidate == nil else { return }
+                guard !startDragActive, !sharedMapPlacement, presentation.sheet == nil, routeSearchFilter == nil, detailsCandidate == nil else { return }
                 searchAreaCenter = context.region.center
             }
             .onChange(of: startDragActive) { _, active in

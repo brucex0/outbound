@@ -304,6 +304,10 @@ final class MapFirstRoutesUITests: XCTestCase {
         let saved = menuAction("Saved", excluding: "loop.settings", in: app)
         XCTAssertTrue(saved.waitForExistence(timeout: 5)); saved.tap()
         XCTAssertTrue(app.buttons["route.find.filter.saved"].waitForExistence(timeout: 5))
+        let requestedSaved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.bodies("POST /routes/find").contains { $0["savedOnly"] as? Bool == true }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [requestedSaved], timeout: 10), .completed)
         XCTAssertTrue(app.buttons["loop.library"].isHittable, "Saved shortcut opens the same prefiltered search and management")
         capture(app, "Find filter shortcut opens Saved results and library")
         app.navigationBars.buttons["Close"].tap()
