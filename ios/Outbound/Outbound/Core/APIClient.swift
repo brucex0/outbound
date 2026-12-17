@@ -177,6 +177,36 @@ final class APIClient {
         try await post("/recognition/claims", body: RecognitionClaimsRequestDTO(claims: claims))
     }
 
+    func findRoutes(_ request: RouteFindRequest) async throws -> RouteFindResponse {
+        do { return try await post("/routes/find", body: request) }
+        catch APIError.http(let status, _, _) where status == 404 {
+            // Older servers retain useful community search; only the missing
+            // endpoint uses this fallback, never authorization/network failures.
+            if request.raceOnly == true { return .init(routes: [], nextCursor: nil) }
+            let routes: [CommunityRoute]
+            if request.savedOnly == true { routes = try await fetchMyRoutes().routes }
+            else if let q = request.q, !q.isEmpty { routes = try await fetchCommunityRoutes(query: q).routes }
+            else if let near = request.near {
+                routes = try await fetchNearbyRoutes(latitude: near.latitude, longitude: near.longitude, radiusKM: near.radiusKm).routes
+            } else { routes = try await fetchCommunityRoutes().routes }
+            return .init(routes: routes.filter {
+                (request.activityType == nil || $0.activityType == request.activityType)
+                && (request.q?.isEmpty != false || $0.name.localizedStandardContains(request.q!))
+            }.map(RouteFindSummary.community), nextCursor: nil)
+        }
+    }
+
+    func fetchRaceCourse(id: String, revisionID: String) async throws -> RouteFindSummary {
+        try await get("/routes/race-courses/\(id)", queryItems: [URLQueryItem(name: "revisionId", value: revisionID)])
+    }
+    func setRaceCourseBookmark(id: String, revisionID: String, saved: Bool) async throws {
+        struct Body: Encodable { let revisionId: String }
+        struct Response: Decodable { let ok: Bool }
+        let _: Response = saved
+            ? try await put("/routes/race-courses/\(id)/bookmark", body: Body(revisionId: revisionID))
+            : try await delete("/routes/race-courses/\(id)/bookmark")
+    }
+
     func fetchCommunityRoutes(query: String = "") async throws -> CommunityRouteListResponse {
         try await get("/routes/search", queryItems: query.isEmpty ? [] : [URLQueryItem(name: "q", value: query)])
     }

@@ -40,7 +40,7 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
     let quality: RoutePlanningQuality?
     let provenance: RoutePlanningProvenance?
 
-    nonisolated enum Source: String, Codable, Hashable { case community, imported, generated }
+    nonisolated enum Source: String, Codable, Hashable { case community, imported, generated, raceCourse = "race_course" }
 
     init(
         id: String,
@@ -654,6 +654,18 @@ final class CommunityRouteStore: ObservableObject {
     /// Social Save uses the canonical bookmark owner for public routes and local
     /// persistence for private routes. It never writes the launch selection.
     func saveFinderRoute(_ route: PreparedRoute) async -> Bool {
+        if route.source == .raceCourse {
+            guard let revision = route.provenance?.trailId else { return false }
+            let account = ActivityAccountBoundary.current
+            do {
+                try await APIClient.shared.setRaceCourseBookmark(id: route.id, revisionID: revision, saved: true)
+                return !Task.isCancelled && account == ActivityAccountBoundary.current
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return false }
+                ActivityDiagnosticLog.error(.sync, "race_course_save_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                return false
+            }
+        }
         guard route.source == .community else { return persistPlannerSelection(route) }
         let account = ActivityAccountBoundary.current
         do {

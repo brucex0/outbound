@@ -9,7 +9,7 @@ nonisolated struct LoopPlanningCoordinate: Codable, Hashable {
     }
 }
 nonisolated enum LoopPlanningActivity: String, Codable { case running, walking, hiking, cycling }
-nonisolated enum LoopPlanningSource: String, Codable { case generated, community, imported }
+nonisolated enum LoopPlanningSource: String, Codable { case generated, community, imported, raceCourse = "race_course" }
 
 nonisolated enum NearbyRouteRadius: Double, CaseIterable {
     case fiveKilometers = 5_000

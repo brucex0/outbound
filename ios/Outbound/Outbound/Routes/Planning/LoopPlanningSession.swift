@@ -180,6 +180,20 @@ import Foundation
         startLabel = String(localized: "route.planner.map_start", defaultValue: "Map location")
         retainCreateInputs(); loadRecommendations()
     }
+    /// A named route supplies a Create draft, never a generated replacement or bookmark.
+    func customizeRoute(_ route: PreparedRoute) {
+        guard current, supported, route.isUsableForGuidance, let first = route.points.first else { return }
+        showCreate(); invalidate(preserveNearby: true); stopLocation()
+        start = .init(latitude: first.latitude, longitude: first.longitude, altitude: first.altitude)
+        waypoints = []; locationUnavailable = false
+        let length = zip(route.points, route.points.dropFirst()).reduce(0.0) {
+            $0 + CLLocation(latitude: $1.0.latitude, longitude: $1.0.longitude).distance(from: CLLocation(latitude: $1.1.latitude, longitude: $1.1.longitude))
+        }
+        committedDistanceM = min(50000, max(1000, length))
+        distanceText = String(format: "%.1f", units.distanceValue(meters: committedDistanceM))
+        startLabel = String(localized: "route.planner.map_start", defaultValue: "Map location")
+        retainCreateInputs(); loadRecommendations()
+    }
     private func refreshForIntent(trigger: GenerationTrigger = .explicit) {
         if mapFirstEnabled {
             if !sharedCreateDrafts {

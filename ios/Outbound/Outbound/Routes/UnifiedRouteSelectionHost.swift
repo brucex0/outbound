@@ -49,6 +49,8 @@ struct UnifiedRouteSelectionHost: View {
     let onCancel: () -> Void
     var isActive = true
 
+    @StateObject private var routeFinder = RouteFinderStore()
+    @State private var showsRouteSearch = false
     @State private var capabilityResolved = false
     @State private var mapFirstEnabled = false
 
@@ -60,8 +62,10 @@ struct UnifiedRouteSelectionHost: View {
                     LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
                         onSavedSelection: onSelect, onCancel: onCancel, embedded: true)
                 } else if selectionContext.savesToLibrary {
+                    legacyFindAction
                     CommunityRouteLibraryView(embedded: true)
                 } else {
+                if selectionContext.sharedFinderModes { legacyFindAction }
                 modeControl
                     .padding(.horizontal, OutboundSpacing.screen)
                     .padding(.bottom, OutboundSpacing.compact)
@@ -104,10 +108,25 @@ struct UnifiedRouteSelectionHost: View {
                 capabilityResolved = true
                 await analytics?.track(.init(.featureExposed, properties: [.feature: .string("map_first_route_finder"), .result: .string(mapFirstEnabled ? "enabled" : "legacy")]))
             }
+            .sheet(isPresented: $showsRouteSearch) {
+                RouteFindView(near: nil, finder: routeFinder, onUse: { route in
+                    guard !selectionContext.updatesToday || ActivityLaunchPreferenceStore.selectRoute(route.preservingWorkoutContext()) else { return }
+                    onSelect(route.preservingWorkoutContext())
+                })
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Back"), action: onCancel) }
             }
         }
+    }
+
+    private var legacyFindAction: some View {
+        Button { showsRouteSearch = true } label: {
+            Label(String(localized: "route.find.search", defaultValue: "Search routes"), systemImage: "magnifyingglass").outboundTapTarget()
+        }.buttonStyle(OutboundButtonStyle(.secondary))
+            .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+            .padding(.horizontal, OutboundSpacing.screen).padding(.bottom, OutboundSpacing.compact)
+            .accessibilityIdentifier("route.find.open")
     }
 
     @ViewBuilder private var modeControl: some View {

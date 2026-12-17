@@ -1,0 +1,64 @@
+import Foundation
+import Testing
+@testable import Outbound
+
+@MainActor struct RouteFinderTests {
+    private func summary(_ id: String = "race-1", access: String = "verified_public", geometry: Bool = true, revision: String = "rev-2026") throws -> RouteFindSummary {
+        let data: [String: Any] = ["id": id, "source": "race_course", "name": "Tokyo Marathon", "activityType": "running", "distanceM": 42195,
+            "isSaved": false, "race": ["year": 2026, "distanceCategory": "marathon", "city": "Tokyo", "revisionId": revision,
+                "sourceUrl": "https://example.org/course", "access": access, "hasGeometry": geometry],
+            "points": [["latitude": 35.6895, "longitude": 139.6917], ["latitude": 35.6905, "longitude": 139.6927]], "routeShape": "point_to_point"]
+        return try JSONDecoder().decode(RouteFindSummary.self, from: JSONSerialization.data(withJSONObject: data))
+    }
+    @Test func raceWireEligibilityPreservesOrderedGeometryAndTypedSource() throws {
+        let verified = try summary()
+        let route = try #require(verified.preparedRace)
+        #expect(route.source == .raceCourse)
+        #expect(route.points.first?.latitude == 35.6895)
+        #expect(route.points.last?.latitude == 35.6905)
+        #expect(route.provenance?.trailId == "rev-2026")
+        #expect(route.preservesWorkoutContext)
+        #expect(try summary(access: "race_day_only").preparedRace == nil)
+        #expect(try summary(access: "unknown").preparedRace == nil)
+        #expect(try summary(geometry: false).preparedRace == nil)
+        #expect(try summary(access: "unknown").previewRace != nil)
+    }
+    @Test func serverRankingDeduplicatesAndOnlyEnrichesMatchingRaceRevision() throws {
+        let first = try summary("remote-first"), second = try summary("race-1")
+        let local = try #require(second.preparedRace)
+        let merged = RouteFindItem.merge([first, second, second], local: [local], request: .init(q: "Tokyo"))
+        #expect(merged.map(\.summary.id) == ["remote-first", "race-1"])
+        #expect(merged[1].summary.isSaved)
+        #expect(merged[1].local == local)
+        let revised = try summary(revision: "rev-2027")
+        let changed = RouteFindItem.merge([revised], local: [local], request: .init(q: "Tokyo"))
+        #expect(changed.count == 1)
+        #expect(changed[0].local == nil)
+        #expect(!changed[0].summary.isSaved)
+    }
+    @Test func namedRequestOmitsLocationAndWorkoutTargetAndAllowsCombinedFilters() throws {
+        let request = RouteFindRequest(q: "Tokyo 2026", savedOnly: true, raceOnly: true)
+        let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        #expect(body["q"] as? String == "Tokyo 2026")
+        #expect(body["near"] == nil)
+        #expect(body["targetDistanceM"] == nil)
+        #expect(body["savedOnly"] as? Bool == true)
+        #expect(body["raceOnly"] as? Bool == true)
+    }
+    @Test func staleSearchCannotOverwriteNewerResultsAndUnsaveUpdatesSavedCoverage() async throws {
+        let old = try summary("old"), new = try summary("new")
+        let store = RouteFinderStore()
+        store.search = { request in
+            if request.q == "old" { try? await Task.sleep(for: .milliseconds(120)); return .init(routes: [old], nextCursor: "old-page") }
+            return .init(routes: [new], nextCursor: nil)
+        }
+        store.load(.init(q: "old"), local: [])
+        await Task.yield()
+        store.load(.init(q: "new", savedOnly: true), local: [])
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(store.items.map(\.summary.id) == ["new"])
+        #expect(store.nextCursor == nil)
+        store.updateSaved(new.identity, saved: false)
+        #expect(store.items.isEmpty)
+    }
+}

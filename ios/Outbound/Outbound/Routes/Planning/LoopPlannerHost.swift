@@ -26,7 +26,10 @@ struct LoopPlannerHost: View {
                 guard await routeStore.saveFinderRoute(route) else { return false }
             }
             if selectionContext.updatesToday {
-                guard routeStore.persistPlannerSelection(route), ActivityLaunchPreferenceStore.selectRoute(route) else { return false }
+                // Race Use retains only the durable launch attachment; it never
+                // creates an imported Saved item or a remote bookmark.
+                guard (route.source == .raceCourse || routeStore.persistPlannerSelection(route)),
+                      ActivityLaunchPreferenceStore.selectRoute(route) else { return false }
             }
             onSelect(route); return true
         }, onSavedSelection: { route in
@@ -107,6 +110,8 @@ private struct LoopPlannerScreen: View {
     @State private var startResultsHeight: CGFloat = 44
     @FocusState private var placeSearchFocused: Bool
     @FocusState private var startSearchFocused: Bool
+    @State private var showsRouteSearch = false
+    @State private var routeSearchFilter = RouteFindView.Filter.all
     @State private var query = ""
     @State private var startQuery = ""
     @State private var distanceDraft = ""
@@ -198,6 +203,19 @@ private struct LoopPlannerScreen: View {
                         .environment(\.outboundTheme, theme)
                         .preferredColorScheme(colorScheme)
                         .tint(theme.accentColor)
+                }
+                .sheet(isPresented: $showsRouteSearch) {
+                    RouteFindView(filter: routeSearchFilter, near: session.start.map {
+                        .init(latitude: $0.latitude, longitude: $0.longitude, radiusKm: session.nearbyRadius.rawValue / 1000)
+                    }, finder: presentation.routeFinder, onUse: { route in
+                        guard session.current else { return }
+                        onSavedSelection(route.preservingWorkoutContext())
+                    }, onCustomize: { route in
+                        guard session.current else { return }
+                        session.customizeRoute(route)
+                        needsInputFit = true; fitCandidates()
+                    })
+                    .environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
                 }
                 .onChange(of: session.waypoints.map(\.id)) { _, _ in
                     showingWaypointName = nil; needsInputFit = true; fitCandidates()
@@ -401,22 +419,13 @@ private struct LoopPlannerScreen: View {
     }
     @ViewBuilder private var mapFirstTitleLabel: some View {
         if selectionContext.sharedFinderModes {
-            StableActionMenu(accessibilityLabel: finderModeTitle(currentMode), accessibilityIdentifier: "loop.route_mode",
-                             preservesItemOrder: true, items: [RouteSelectionMode.nearby, .saved, .generate].map { mode in
-                StableLaunchMenuItem(id: "loop.mode.\(mode == .generate ? "create" : mode.rawValue)", title: finderModeTitle(mode),
-                                     selected: currentMode == mode, disabled: mode == .generate && !session.supported)
-            }, onAction: { id in
-                if let mode = [RouteSelectionMode.nearby, .saved, .generate].first(where: { "loop.mode.\($0 == .generate ? "create" : $0.rawValue)" == id }) {
-                    selectFinderMode(mode)
-                }
-            }) {
-                HStack(spacing: OutboundSpacing.compact) {
-                    Text(finderModeTitle(currentMode)).outboundTextStyle(.sectionHeading)
-                    Image(systemName: "chevron.down").font(.caption)
-                }
-                .padding(.horizontal, OutboundSpacing.compact)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control)).outboundTapTarget()
-            }
+            Picker(String(localized: "record.setup.route", defaultValue: "Route"), selection: Binding(
+                get: { currentMode == .generate },
+                set: { selectFinderMode($0 ? .generate : .nearby) }
+            )) {
+                Text(String(localized: "route.mode.find", defaultValue: "Find")).tag(false)
+                Text(String(localized: "route.mode.create", defaultValue: "Create")).tag(true)
+            }.pickerStyle(.segmented).accessibilityIdentifier("loop.route_mode")
         } else if selectionContext.selectsForGarminExport {
             Menu {
                 Button(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes")) { returnToNearby() }
@@ -470,6 +479,17 @@ private struct LoopPlannerScreen: View {
                 Spacer(minLength: 0)
                 if !session.showingSaved { finderSettingsMenu.fixedSize(horizontal: false, vertical: true) }
             }
+            if currentMode != .generate {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: OutboundSpacing.compact) { routeSearchButton; routeSearchFilters }
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        routeSearchButton
+                        HStack(spacing: OutboundSpacing.compact) { routeSearchFilters }
+                    }
+                }.buttonStyle(OutboundButtonStyle(.secondary))
+                    .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+
+            }
         } else {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: OutboundSpacing.compact) {
@@ -499,6 +519,21 @@ private struct LoopPlannerScreen: View {
         .buttonStyle(.plain)
         .padding(.horizontal, OutboundSpacing.screen)
         .padding(.vertical, OutboundSpacing.compact)
+    }
+    private var routeSearchButton: some View {
+        Button { openRouteSearch(.all) } label: {
+            Label(String(localized: "route.find.search", defaultValue: "Search routes"), systemImage: "magnifyingglass").outboundTapTarget()
+        }.accessibilityIdentifier("route.find.open")
+    }
+    @ViewBuilder private var routeSearchFilters: some View {
+        Button(String(localized: "route.discovery.saved", defaultValue: "Saved")) { openRouteSearch(.saved) }
+            .accessibilityIdentifier("route.find.saved")
+        Button(String(localized: "route.find.races", defaultValue: "Race courses")) { openRouteSearch(.races) }
+            .accessibilityIdentifier("route.find.races")
+    }
+    private func openRouteSearch(_ filter: RouteFindView.Filter) {
+        startSearchFocused = false; routeSearchFilter = filter; showsRouteSearch = true
+        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string("opened")])) }
     }
     // Explicit point selection hides finder chrome; direct pin dragging retains
     // its original map layout and projection throughout the gesture.

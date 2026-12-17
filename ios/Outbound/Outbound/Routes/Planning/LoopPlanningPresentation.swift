@@ -17,6 +17,7 @@ import Foundation
         }
     }
     let id = UUID()
+    let routeFinder = RouteFinderStore()
     private let attachedRoute: PreparedRoute?
     private let initialStart: LoopPlanningPlace?
     private(set) var savedDraft: CommunityRouteSelectionDraft

@@ -5,6 +5,53 @@ final class MapFirstRoutesUITests: XCTestCase {
         .flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    @MainActor func testNamedRaceSearchPreviewSaveAndUsePreserveWorkout() throws {
+        let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true, routeFindFixture: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "named-find-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start(), "-measurement_unit_system_v1", "metric"] + dismissedTips)
+        XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
+        selectLaunchMode("time", in: app)
+        let goal = app.buttons["activity.goal.edit"].label
+        if !app.buttons["Route"].isHittable { app.buttons["today.overflow"].tap() }
+        app.buttons["Route"].tap()
+        XCTAssertTrue(app.buttons["route.find.open"].waitForExistence(timeout: 20))
+        app.buttons["route.find.open"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5)); search.tap(); search.typeText("Tokyo\n")
+        let submitted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.bodies("POST /routes/find").contains { $0["q"] as? String == "Tokyo" && $0["near"] == nil && $0["targetDistanceM"] == nil }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [submitted], timeout: 10), .completed)
+        XCTAssertTrue(app.staticTexts["Tokyo Marathon 2026"].waitForExistence(timeout: 10))
+        capture(app, "Named race search independent of nearby GPS and workout distance")
+        app.staticTexts["Tokyo Half 2026"].tap()
+        XCTAssertTrue(app.staticTexts["Race-day access only"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["route.find.use"].isEnabled)
+        XCTAssertTrue(app.links["Organizer’s course map"].exists)
+        capture(app, "Race-day course preview gates navigation")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.staticTexts["Tokyo Marathon 2026"].tap()
+        XCTAssertTrue(app.buttons["route.find.use"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["route.find.use"].isEnabled)
+        XCTAssertTrue(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").isEmpty)
+        app.buttons["route.find.save"].tap()
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").contains { $0["revisionId"] as? String == "revision-2026" }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 10), .completed)
+        XCTAssertTrue(app.staticTexts["Route saved"].waitForExistence(timeout: 5))
+        capture(app, "Verified course with separate Save and Use")
+        app.buttons["route.find.use"].tap()
+        // Explicit Use dismisses the finder and retains the existing workout goal.
+        if app.buttons["loop.close"].waitForExistence(timeout: 3) { app.buttons["loop.close"].tap() }
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, goal)
+        XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+        XCTAssertEqual(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").count, 1)
+        capture(app, "Named race attached without changing workout or auto-bookmarking")
+    }
+
     @MainActor func testSharedModesCustomizeAndWaypointDraftPreserveNearbyAndWorkout() throws {
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true)
         defer { fixture.stop() }
@@ -17,11 +64,11 @@ final class MapFirstRoutesUITests: XCTestCase {
         if !route.isHittable { app.buttons["today.overflow"].tap() }
         route.tap()
         assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
-        app.buttons["loop.route_mode"].tap()
-        for mode in ["Nearby", "Saved", "Create"] {
-            XCTAssertTrue(menuAction(mode, excluding: "loop.route_mode", in: app).waitForExistence(timeout: 5))
-        }
-        menuAction("Nearby", excluding: "loop.route_mode", in: app).tap()
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Find"].exists)
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Create"].exists)
+        XCTAssertTrue(app.buttons["route.find.open"].exists)
+        XCTAssertTrue(app.buttons["route.find.saved"].exists)
+        XCTAssertTrue(app.buttons["route.find.races"].exists)
         capture(app, "Shared Nearby map and persistent modes")
         app.buttons["loop.customize"].tap()
         XCTAssertTrue(app.buttons["loop.add_waypoint"].waitForExistence(timeout: 5))
@@ -67,9 +114,8 @@ final class MapFirstRoutesUITests: XCTestCase {
         chooseFinderMode("Nearby", in: app)
         assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         chooseFinderMode("Saved", in: app)
-        XCTAssertTrue(app.buttons["loop.library"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["loop.settings"].exists)
-        XCTAssertFalse(app.textFields["loop.start"].exists)
+        XCTAssertTrue(app.buttons["route.find.filter.saved"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.searchFields.firstMatch.exists)
         XCTAssertFalse(app.buttons["Generate"].exists, "Saved never exposes generation")
         XCTAssertFalse(app.buttons["Try again"].exists)
         capture(app, "Saved mode retains library management")
@@ -82,7 +128,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.buttons["tab.social"].tap()
         XCTAssertTrue(app.buttons["Routes"].waitForExistence(timeout: 5))
         app.buttons["Routes"].tap()
-        XCTAssertTrue(app.buttons["loop.route_mode"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 20))
         chooseFinderMode("Create", in: app)
         app.buttons["loop.generate"].tap()
         XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 20))
@@ -242,7 +288,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         if !route.isHittable { app.buttons["today.overflow"].tap() }
         route.tap()
         XCTAssertTrue(app.staticTexts["Loop 1"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["loop.route_mode"].exists)
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].exists)
         chooseFinderMode("Nearby", in: app)
         XCTAssertTrue(title.waitForExistence(timeout: 10), "Reopening an attached generated route must still discover actual Nearby routes")
         let reopenedPosition = app.staticTexts["loop.position"]
@@ -386,10 +432,15 @@ final class MapFirstRoutesUITests: XCTestCase {
     }
 
     @MainActor private func chooseFinderMode(_ title: String, in app: XCUIApplication) {
-        app.buttons["loop.route_mode"].tap()
-        let action = menuAction(title, excluding: "loop.route_mode", in: app)
-        XCTAssertTrue(action.waitForExistence(timeout: 5))
-        action.tap()
+        if app.buttons["route.find.filter.saved"].exists {
+            app.navigationBars.buttons["Close"].tap()
+        }
+        let picker = app.segmentedControls["loop.route_mode"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        if title == "Saved" {
+            picker.buttons["Find"].tap()
+            app.buttons["route.find.saved"].tap()
+        } else { picker.buttons[title == "Nearby" ? "Find" : title].tap() }
     }
 
     @MainActor private func openFinderOptions(in app: XCUIApplication) {

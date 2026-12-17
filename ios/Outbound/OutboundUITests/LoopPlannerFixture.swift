@@ -12,6 +12,8 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private var rejectGeneration = false
     private var rejectGarminExport = false
     func failGarminExport() { lock.lock(); defer { lock.unlock() }; rejectGarminExport = true }
+    private let routeFindFixture: Bool
+    private var savedRaceIDs = Set<String>()
     private let publicRoutesEnabled: Bool
     private let mapFirstEnabled: Bool?
     private let garminExportFixture: Bool
@@ -24,7 +26,8 @@ final class LoopPlannerFixture: @unchecked Sendable {
     func delayPublicRoutes(_ seconds: Double) {
         lock.lock(); defer { lock.unlock() }; publicRoutesDelay = seconds
     }
-    init(publicRoutesEnabled: Bool = false, mapFirstEnabled: Bool? = nil, garminExportFixture: Bool = false) throws {
+    init(publicRoutesEnabled: Bool = false, mapFirstEnabled: Bool? = nil, garminExportFixture: Bool = false, routeFindFixture: Bool = false) throws {
+        self.routeFindFixture = routeFindFixture
         self.mapFirstEnabled = mapFirstEnabled
         self.garminExportFixture = garminExportFixture
         self.publicRoutesEnabled = publicRoutesEnabled
@@ -123,6 +126,30 @@ final class LoopPlannerFixture: @unchecked Sendable {
                 "geometry": ["type": "LineString", "coordinates": [[-122.2015, 47.6101], [-122.2081, 47.62]]],
             ]
             return (200, ["routes": [route]])
+        }
+        if routeFindFixture {
+            func race(_ id: String, publicAccess: Bool) -> [String: Any] {
+                ["id": id, "source": "race_course", "name": publicAccess ? "Tokyo Marathon 2026" : "Tokyo Half 2026",
+                 "activityType": "running", "distanceM": publicAccess ? 42195 : 21097.5, "isSaved": savedRaceIDs.contains(id),
+                 "race": ["year": 2026, "distanceCategory": publicAccess ? "marathon" : "half_marathon", "city": "Tokyo",
+                          "revisionId": "revision-2026", "sourceUrl": "https://example.org/course", "attribution": "Synthetic organizer",
+                          "access": publicAccess ? "verified_public" : "race_day_only", "hasGeometry": true],
+                 "points": [["latitude": 35.6895, "longitude": 139.6917], ["latitude": 35.6955, "longitude": 139.6957],
+                            ["latitude": 35.7005, "longitude": 139.7007]], "routeShape": "point_to_point"]
+            }
+            if path == "/routes/find" {
+                var summaries = [race("tokyo-marathon", publicAccess: true), race("tokyo-half", publicAccess: false)]
+                if body["savedOnly"] as? Bool == true { summaries = summaries.filter { $0["isSaved"] as? Bool == true } }
+                return (200, ["routes": summaries])
+            }
+            if path.hasPrefix("/routes/race-courses/") {
+                let id = path.components(separatedBy: "/")[3]
+                if path.hasSuffix("/bookmark") {
+                    if method == "PUT" { savedRaceIDs.insert(id) } else { savedRaceIDs.remove(id) }
+                    return (200, ["ok": true])
+                }
+                return (200, race(id, publicAccess: id == "tokyo-marathon"))
+            }
         }
         if path == "/routes/capabilities" {
             var flags: [String: Any] = ["hybridEnabled": false, "enrichmentEnabled": false, "publicRoutesEnabled": publicRoutesEnabled]
