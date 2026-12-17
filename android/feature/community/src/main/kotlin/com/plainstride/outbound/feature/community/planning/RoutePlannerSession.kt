@@ -312,6 +312,7 @@ class RoutePlannerSession(
     fun consumeMessage() { mutable.value = state.value.copy(message = null) }
     fun canUse(candidate: PlannerCandidate): Boolean {
         val value = state.value
+        if (candidate.source == PlannerSource.RACE_COURSE && (candidate.race?.access != "verified_public" || candidate.race.hasGeometry != true)) return false
         if (!current || value.accepting || value.busy || !value.resultsCurrent || value.locating || value.choosingStart || value.candidates.none { it.id == candidate.id }) return false
         if (value.explicitPreview || mapFirst && value.nearbyMode) return true
         val start = value.start ?: return false
@@ -367,6 +368,16 @@ class RoutePlannerSession(
             candidates = emptyList(), selected = null, resultsCurrent = false, completed = false, busy = false,
             explicitPreview = false, reverse = false, locating = false, choosingStart = false, nextPageToken = null, continuationExhausted = false)
         event("mode_create")
+    }
+    /** Named discovery is independent of proximity and the workout target. */
+    fun previewFound(candidate: PlannerCandidate) {
+        if (!mapFirst || !current || state.value.accepting || candidate.activity != state.value.activity || candidate.points.size < 2) return
+        if (state.value.finderMode != FinderMode.NEARBY) saveMode()
+        invalidate(); nearbyJob?.cancel(); clearSearch()
+        mutable.value = state.value.copy(finderMode = FinderMode.NEARBY, nearbyMode = true, candidates = listOf(candidate), selected = candidate,
+            busy = false, locating = false, resultsCurrent = true, completed = true, explicitPreview = true, reverse = false,
+            locationUnavailable = false, nearbyLoaded = true, nearbyFailed = false, choosingStart = false)
+        event("named_preview")
     }
     fun customize(candidate: PlannerCandidate) {
         if (!mapFirst || !current || state.value.accepting || candidate.activity == PlannerActivity.CYCLING || candidate.points.firstOrNull()?.valid != true || !candidate.distanceM.isFinite() || candidate.distanceM <= 0) return

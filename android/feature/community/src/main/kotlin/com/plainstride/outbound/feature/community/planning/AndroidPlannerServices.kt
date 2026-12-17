@@ -22,7 +22,7 @@ import java.util.Locale
 /** Provider DTOs, Android location, geocoding and durable snapshots stop at this adapter. */
 class AndroidPlannerServices @Inject constructor(
     private val api: CommunityRoutesApi, private val tokens: AccessTokenProvider,
-    private val cache: AccountCacheDao, private val routeRepository: CommunityRouteRepository, private val analytics: ProductAnalytics,
+    private val cache: AccountCacheDao, private val routeRepository: CommunityRouteRepository, private val analytics: ProductAnalytics, private val finder: FindRouteRepository,
     @ApplicationContext private val context: Context,
 ) : PlannerServices {
     override suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> {
@@ -361,6 +361,9 @@ class AndroidPlannerServices @Inject constructor(
     } catch(e:CancellationException){throw e} catch(e:Exception){Log.w("PlainstridePlanner","plan_routes failed type=${e.javaClass.simpleName}");throw e}
     override suspend fun saveRoute(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute {
         val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        if (candidate.source == PlannerSource.RACE_COURSE) {
+            finder.bookmark(accountId,candidate.findSummary(),true)
+        }
         if (candidate.source == PlannerSource.COMMUNITY) {
             routeRepository.bookmark(owner, candidate.id).getOrThrow()
             routeRepository.invalidateSaved(owner)

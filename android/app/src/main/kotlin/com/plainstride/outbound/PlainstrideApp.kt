@@ -1414,6 +1414,7 @@ private fun SignedInApp(
                                     viewModel = hiltViewModel(key = "social_route_planner"))
                                 val libraryContent: @Composable () -> Unit = {
                                     CommunityRouteScreen(
+                                        enableUnifiedFind = true,
                                     accountId = accountId, onOpenRoute = { navController.navigate(AppDetailRoutes.route(it.id)) },
                                     library = integration.routes, scope = integration.routeScope, onScope = integrationViewModel::scope,
                                     onRefresh = integrationViewModel::refreshRoutes, onSearch = integrationViewModel::search,
@@ -1885,7 +1886,7 @@ private fun SignedInApp(
                                         routeSelectionMode="generate"
                                         integrationViewModel.rememberRouteSelectionMode("generate")
                                     } else navController.navigate("route_loop_planner/${PlannerActivity.RUNNING.name}?distance=0.0")
-                                },embeddedSelection=selectingRouteForToday,publicRoutesStart=integration.routeNearbyStart,publicRoutesActivity=PlannerActivity.entries.firstOrNull{it.name==plannerActivityContext} ?: PlannerActivity.RUNNING)
+                                },embeddedSelection=selectingRouteForToday,publicRoutesStart=integration.routeNearbyStart,publicRoutesActivity=PlannerActivity.entries.firstOrNull{it.name==plannerActivityContext} ?: PlannerActivity.RUNNING,enableUnifiedFind=true)
                         }
                     }
                 }

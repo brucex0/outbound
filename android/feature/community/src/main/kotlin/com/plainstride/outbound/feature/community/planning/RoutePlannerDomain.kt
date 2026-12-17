@@ -10,12 +10,12 @@ import kotlin.math.*
 }
 @Serializable data class PlannerPlace(val coordinate: PlannerCoordinate, val name: String? = null)
 @Serializable enum class PlannerActivity { RUNNING, WALKING, HIKING, CYCLING }
-@Serializable enum class PlannerSource { COMMUNITY, IMPORTED, GENERATED }
+@Serializable enum class PlannerSource { COMMUNITY, IMPORTED, GENERATED, RACE_COURSE }
 @Serializable data class PlannerCandidate(
     val id: String, val source: PlannerSource, val name: String?, val activity: PlannerActivity,
     val points: List<PlannerCoordinate>, val distanceM: Double, val elevationGainM: Double?,
     val attribution: String?, val requestedStart: PlannerCoordinate,
-    val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null, @kotlinx.serialization.Transient val personalMatch: Boolean = false,
+    val snappedStart:PlannerCoordinate?=null, val shape:String?=null, val quality:RoutePlanningQuality?=null, val provenance:RoutePlanningProvenance?=null, val elevationLossM:Double?=null, @kotlinx.serialization.Transient val personalMatch: Boolean = false, val race: com.plainstride.outbound.feature.community.RaceCourseMetadata? = null, val isSaved: Boolean = false,
 ) { val startDisplacementM get() = points.firstOrNull()?.let { distanceBetween(requestedStart, it) } ?: 0.0 }
 data class PlannerRequest(val start: PlannerCoordinate, val waypoints: List<PlannerCoordinate>, val targetDistanceM: Double, val activity: PlannerActivity, val lessClimbing: Boolean, val variationSeed: Int, val shape:String="loop", val pageToken:String?=null,val enrichmentEnabled:Boolean=false, val reuseExisting: Boolean = false, val cachedCandidates: List<PlannerCandidate> = emptyList(), val generatedOnly: Boolean = false)
 /** Private attachment target, independent of candidate geometry length and workout goals. */

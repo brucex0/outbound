@@ -302,7 +302,7 @@ data class P0IntegrationState(
 
     fun trackTodayRouteSelected(route: CommunityRoute) {
         analytics.record(AnalyticsEvent("route_selected", mapOf(
-            AnalyticsProperty.SourceType to if (route.source == com.plainstride.outbound.feature.community.CommunityRouteSource.GENERATED) "generated" else if (route.id.startsWith("import:")) "imported" else "community",
+            AnalyticsProperty.SourceType to if (route.source == com.plainstride.outbound.feature.community.CommunityRouteSource.RACE_COURSE) "race_course" else if (route.source == com.plainstride.outbound.feature.community.CommunityRouteSource.GENERATED) "generated" else if (route.id.startsWith("import:")) "imported" else "community",
             AnalyticsProperty.DistanceBucket to routeDistanceBucket(route.distanceM),
         )))
     }
@@ -310,7 +310,7 @@ data class P0IntegrationState(
     fun trackTodayRouteRemoved(route: CommunityRoute?) {
         route ?: return
         analytics.record(AnalyticsEvent("route_removed", mapOf(
-            AnalyticsProperty.SourceType to if (route.source == com.plainstride.outbound.feature.community.CommunityRouteSource.GENERATED) "generated" else if (route.id.startsWith("import:")) "imported" else "community",
+            AnalyticsProperty.SourceType to if (route.source == com.plainstride.outbound.feature.community.CommunityRouteSource.RACE_COURSE) "race_course" else if (route.source == com.plainstride.outbound.feature.community.CommunityRouteSource.GENERATED) "generated" else if (route.id.startsWith("import:")) "imported" else "community",
         )))
     }
 

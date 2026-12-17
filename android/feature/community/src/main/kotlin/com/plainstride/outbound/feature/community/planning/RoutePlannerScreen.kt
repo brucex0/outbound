@@ -115,6 +115,9 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
     var pickingVia by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var waypointNameVisible by remember { mutableStateOf<Int?>(null) }
     var savedLibrarySheet by rememberSaveable { mutableStateOf(false) }
+    var findSheet by rememberSaveable { mutableStateOf(false) }
+    var findSaved by rememberSaveable { mutableStateOf(false) }
+    var findRaces by rememberSaveable { mutableStateOf(false) }
     var handledImport by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(importRequest) { if (importRequest > handledImport) { handledImport = importRequest; savedLibrarySheet = true } }
     var showingTrails by rememberSaveable { mutableStateOf(false) }
@@ -269,7 +272,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         val finderToolbar: @Composable () -> Unit = {
             if (state.mapFirst && !placingOnMap) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!embedded) PlannerIconButton(filled = true, onClick = { if (state.finderMode != FinderMode.NEARBY) session.showNearby() else cancel() }, enabled = !state.accepting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.planner_back)) }
-                val modes = listOf(FinderMode.NEARBY to R.string.routes_nearby, FinderMode.SAVED to R.string.route_discovery_saved, FinderMode.CREATE to R.string.finder_create)
+                val modes = listOf(FinderMode.NEARBY to R.string.finder_find, FinderMode.CREATE to R.string.finder_create)
                 fun switchMode(mode: FinderMode) {
                     rememberCamera(); session.cancelChoosingStart(); focusManager.clearFocus()
                     when (mode) {
@@ -283,7 +286,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                     var modeMenu by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
                         FilledTonalButton(onClick = { modeMenu = true }, enabled = !state.accepting, modifier = PlainstrideButtonDefaults.CompactModifier, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) {
-                            Text(stringResource(modes.first { it.first == state.finderMode }.second)); Icon(Icons.Outlined.ArrowDropDown, null)
+                            Text(stringResource(modes.first { it.first == if (state.finderMode == FinderMode.SAVED) FinderMode.NEARBY else state.finderMode }.second)); Icon(Icons.Outlined.ArrowDropDown, null)
                         }
                         DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
                             modes.forEach { (mode, title) -> DropdownMenuItem(text = { Text(stringResource(title)) }, enabled = mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING, onClick = { modeMenu = false; switchMode(mode) }, trailingIcon = { if (state.finderMode == mode) Icon(Icons.Outlined.Check, null) }) }
@@ -317,6 +320,11 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
             }
         }
         val startControls: @Composable () -> Unit = {
+            if (state.mapFirst && state.finderMode != FinderMode.CREATE && !placingOnMap) FlowRow(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick={findSaved=false;findRaces=false;findSheet=true},enabled=!state.accepting) { Icon(Icons.Outlined.Search,null);Spacer(Modifier.width(6.dp));Text(stringResource(R.string.finder_search_routes)) }
+                FilterChip(selected=false,onClick={findSaved=true;findRaces=false;findSheet=true},label={Text(stringResource(R.string.route_discovery_saved))})
+                FilterChip(selected=false,onClick={findSaved=false;findRaces=true;findSheet=true},label={Text(stringResource(R.string.finder_race_courses))})
+            }
             if (!(state.mapFirst && placingOnMap) && (!state.mapFirst || state.finderMode != FinderMode.SAVED)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(if (state.mapFirst) Modifier.padding(bottom = 8.dp) else Modifier), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
             if (state.mapFirst) {
@@ -532,6 +540,9 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         }
         }
     }
+    if (findSheet) com.plainstride.outbound.feature.community.FindRoutesSheet(accountId,state.activity,state.start?.coordinate,unitSystem,
+        onClose={findSheet=false},onPreview={candidate->rememberCamera();session.previewFound(candidate);findSheet=false;restoreNearbyCamera=null},
+        onCustomize={candidate->rememberCamera();session.customize(candidate);findSheet=false;restoreNearbyCamera=null},initialSaved=findSaved,initialRaces=findRaces)
     if (savedLibrarySheet && savedLibraryContent != null) ModalBottomSheet(onDismissRequest = { savedLibrarySheet = false; if (state.finderMode == FinderMode.SAVED) session.showSaved() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Box(Modifier.fillMaxWidth().fillMaxHeight(.9f)) { savedLibraryContent() }
     }
@@ -646,6 +657,11 @@ private fun routeDistance(meters: Double, metric: Boolean, decimals: Int = 2): S
     }
     if (candidate.startDisplacementM >= 50) Text(stringResource(R.string.planner_start_displacement, routeDistance(candidate.startDisplacementM, metric)), style = MaterialTheme.typography.bodySmall)
     if (enriched) CrossingEvidence(candidate)
+    if (candidate.isSaved) Text(stringResource(R.string.route_discovery_saved),style=MaterialTheme.typography.labelMedium)
+    candidate.race?.let { race ->
+        Text("${race.year} · ${race.city}",style=MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.finder_public_access),style=MaterialTheme.typography.bodySmall)
+    }
     if (showAttribution) candidate.attribution?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     candidate.provenance?.trailName?.takeIf { it != candidate.name }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }

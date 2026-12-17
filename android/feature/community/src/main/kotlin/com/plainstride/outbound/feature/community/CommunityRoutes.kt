@@ -13,7 +13,7 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import com.plainstride.outbound.core.network.PlainstrideJson
 
 @Serializable data class RouteOwner(val id: String, val displayName: String, val username: String? = null, val avatarUrl: String? = null)
-@Serializable enum class CommunityRouteSource { COMMUNITY, IMPORTED, GENERATED }
+@Serializable enum class CommunityRouteSource { COMMUNITY, IMPORTED, GENERATED, RACE_COURSE }
 @Serializable data class CommunityRoute(
  val id: String, val name: String, val description: String? = null, val activityType: String, val distanceM: Double,
  val elevationGainM: Double? = null, val routeShape: String, val bookmarkCount: Int = 0, val completionCount: Int = 0,
@@ -38,6 +38,10 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class RouteAssessment(val quality:RoutePlanningQuality)
 @Serializable data class AssessRoutesResponse(val assessments:List<RouteAssessment>)
 interface CommunityRoutesApi {
+ @POST("v1/routes/find") suspend fun find(@Header("Authorization") auth: String, @Body request: FindRoutesRequest): Response<FindRoutesResponse>
+ @GET("v1/routes/race-courses/{id}") suspend fun raceCourse(@Header("Authorization") auth: String, @Path("id") id: String, @Query("revisionId") revisionId: String): Response<FindRouteSummary>
+ @PUT("v1/routes/race-courses/{id}/bookmark") suspend fun saveRace(@Header("Authorization") auth: String, @Path("id") id: String, @Body request: RaceBookmarkRequest): Response<Unit>
+ @DELETE("v1/routes/race-courses/{id}/bookmark") suspend fun unsaveRace(@Header("Authorization") auth: String, @Path("id") id: String): Response<Unit>
  @GET("v1/routes/capabilities") suspend fun capabilities(@Header("Authorization") auth:String):Response<RoutePlanningCapabilities>
  @POST("v1/routes/public-routes") suspend fun publicRoutes(@Header("Authorization") auth:String,@Body request:NearbyTrailRequest):Response<PublicRoutesResponse>
  @POST("v1/routes/nearby-trails") suspend fun nearbyTrails(@Header("Authorization") auth:String,@Body request:NearbyTrailRequest):Response<NearbyTrailResponse>

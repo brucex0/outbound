@@ -21,6 +21,7 @@ object CommunityRecordingCoordinator {
             followedRoute = FollowedRouteConfiguration(
                 id = route.id,
                 source = when (route.source) {
+                    CommunityRouteSource.RACE_COURSE -> com.plainstride.outbound.feature.recording.FollowedRouteSource.RACE_COURSE
                     CommunityRouteSource.GENERATED -> com.plainstride.outbound.feature.recording.FollowedRouteSource.GENERATED
                     CommunityRouteSource.IMPORTED -> com.plainstride.outbound.feature.recording.FollowedRouteSource.IMPORTED
                     else -> com.plainstride.outbound.feature.recording.FollowedRouteSource.COMMUNITY

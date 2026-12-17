@@ -497,6 +497,50 @@ class NavigationInteractionTest {
         ui.onAllNodesWithText("Undo completion").assertCountEquals(0)
     }
 
+    @Test fun findNamedRacePreviewSaveAndUseKeepsWorkoutTarget() {
+        publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true}""")
+        val summary=FindRouteSummary("fixture-half","race_course","Seattle Half Marathon","running",21097.5,
+            race=RaceCourseMetadata(2025,"half_marathon","Seattle","fixture-revision","https://example.org/course","Fixture organizer","verified_public",true))
+        responses["/v1/routes/find"]=PlainstrideJson.encodeToString(FindRoutesResponse.serializer(),FindRoutesResponse(listOf(summary)))
+        responses["/v1/routes/race-courses/fixture-half"]=PlainstrideJson.encodeToString(FindRouteSummary.serializer(),summary.copy(points=listOf(GeneratedRouteCoordinate(47.6,-122.3),GeneratedRouteCoordinate(47.7,-122.2)),routeShape="point_to_point"))
+        responses["/v1/routes/race-courses/fixture-half/bookmark"]="""{"ok":true}"""
+        responses["/v1/routes/nearby"]="""{"routes":[]}""";responses["/v1/routes/mine"]="""{"routes":[]}"""
+        var accepted:com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute?=null
+        launch()
+        scenario!!.onActivity { activity->activity.setContent {
+            com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                val point=com.plainstride.outbound.feature.community.planning.PlannerCoordinate(47.67,-122.1)
+                val initial=com.plainstride.outbound.feature.community.planning.PlannerCandidate("fixture-initial",com.plainstride.outbound.feature.community.planning.PlannerSource.COMMUNITY,"Initial route",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,listOf(point,point.copy(latitude=47.68)),5000.0,null,null,point)
+                com.plainstride.outbound.feature.community.planning.RoutePlannerScreen("fixture-self",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,5000.0,com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
+                    onAccepted={accepted=it},onCancel={},mapFirst=true,embedded=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",initial))
+            }
+        } }
+        shown("Find");click("Search routes")
+        ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("find.routes.sheet"))).performTextInput("Seattle half 2025")
+        ui.waitUntil(20_000){ui.mainClock.advanceTimeBy(500);requestBodies["/v1/routes/find"]?.contains("Seattle half 2025")==true}
+        shown("Seattle Half Marathon")
+        val body=requestBodies.getValue("/v1/routes/find")
+        Assert.assertFalse(body.contains("near"));Assert.assertFalse(body.contains("targetDistance"))
+        publicScreenshot("find-named-race-results")
+        click("Seattle Half Marathon");shown("Verified public route");shown("Fixture organizer")
+        shown("Preview on map")
+        publicScreenshot("find-named-race-preview")
+        click("Save route")
+        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(500);requests.contains("/v1/routes/race-courses/fixture-half/bookmark")}
+        shown("Unsave")
+        Assert.assertTrue(requestBodies.getValue("/v1/routes/race-courses/fixture-half/bookmark").contains("fixture-revision"))
+        val saves=requestCounts.getValue("/v1/routes/race-courses/fixture-half/bookmark")
+        click("Preview on map");shown("Seattle Half Marathon")
+        ui.onNodeWithContentDescription("Use route").performClick()
+        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(500);accepted!=null}
+        Assert.assertEquals(com.plainstride.outbound.feature.community.planning.PlannerSource.RACE_COURSE,accepted!!.candidate.source)
+        Assert.assertEquals(5000.0,accepted!!.plannerTargetDistanceM!!,.01)
+        Assert.assertEquals(21097.5,accepted!!.candidate.distanceM,.01)
+        Assert.assertEquals(saves,requestCounts.getValue("/v1/routes/race-courses/fixture-half/bookmark"))
+        Assert.assertFalse(requests.contains("/v1/routes/generate"))
+        publicScreenshot("find-named-race-used")
+    }
+
     @Test fun sharedFinderSocialEntryKeepsModesAndDraftActionsAboveDock() {
         publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
         responses["/v1/routes/mine"] = """{"routes":[]}"""
@@ -506,7 +550,7 @@ class NavigationInteractionTest {
         shown("Create");click("Create");shown("Add waypoint")
         ui.onNodeWithText("Add waypoint").assertIsDisplayed()
         publicScreenshot("shared-finder-social-entry-create")
-        click("Saved");shown("No saved routes yet. Create a route or import one.")
+        click("Find");click("Saved");shown("No routes found. Try another name or filter.")
         ui.onNodeWithContentDescription("Route options").assertDoesNotExist()
         publicScreenshot("shared-finder-social-entry-saved")
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
@@ -587,7 +631,7 @@ class NavigationInteractionTest {
         ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("1 of 2")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Previous route").assertDoesNotExist()
         ui.onNodeWithContentDescription("Next route").assertDoesNotExist()
-        val searchBeforeSwipe = ui.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        val searchBeforeSwipe = ui.onNodeWithText("Search routes").fetchSemanticsNode().boundsInRoot
         ui.onNodeWithTag("route.planner.candidates").performTouchInput {
             down(center)
             moveTo(center.copy(x = center.x - width * .15f), delayMillis = 400)
@@ -598,7 +642,7 @@ class NavigationInteractionTest {
         ui.onNodeWithContentDescription("1 of 2").assertExists()
         ui.onNodeWithTag("route.planner.candidates").performTouchInput { swipeLeft() }
         shown("Fixture Public Trail")
-        Assert.assertEquals(searchBeforeSwipe, ui.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot)
+        Assert.assertEquals(searchBeforeSwipe, ui.onNodeWithText("Search routes").fetchSemanticsNode().boundsInRoot)
         ui.onNode(hasContentDescription("2 of 2") and hasAnyAncestor(hasTestTag("route.planner.card.1"))).assertExists()
         ui.onNodeWithContentDescription("2 of 2").assertExists()
         ui.onNodeWithTag("route.planner.candidates").performTouchInput { swipeRight() }
@@ -622,10 +666,11 @@ class NavigationInteractionTest {
         publicScreenshot("map-first-keyboard")
         back();ui.onNodeWithText("Fixture start draft").assertExists()
         publicScreenshot("map-first-keyboard-dismissed")
-        click("Saved");shown("No saved routes yet. Create a route or import one.")
+        click("Find");click("Saved");shown("No routes found. Try another name or filter.")
         ui.onNodeWithContentDescription("Route options").assertDoesNotExist()
         publicScreenshot("shared-finder-saved-empty")
-        click("Nearby");shown("Fixture Public Trail")
+        back()
+        click("Find");shown("Fixture Public Trail")
         click("Customize");shown("Add waypoint")
         ui.onNodeWithText("Fixture start draft").assertDoesNotExist()
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
@@ -651,7 +696,7 @@ class NavigationInteractionTest {
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
         Assert.assertNull(accepted)
         publicScreenshot("shared-finder-placement-cancelled")
-        click("Nearby");shown("Fixture Public Trail")
+        click("Find");shown("Fixture Public Trail")
         click("Create");shown("Add waypoint")
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
         gate=CountDownLatch(1);gatedPath="/v1/routes/generate"
@@ -662,7 +707,7 @@ class NavigationInteractionTest {
         gate!!.countDown()
         shown("No matching loops found. Try another start or distance.")
         publicScreenshot("map-first-generated-empty")
-        click("Nearby");shown("Fixture Public Trail")
+        click("Find");shown("Fixture Public Trail")
         ui.onNodeWithContentDescription("Use route").performClick()
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); accepted!=null }
         Assert.assertEquals("Fixture Public Trail",accepted!!.candidate.name)

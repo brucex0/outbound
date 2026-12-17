@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun CommunityRouteScreen(
  accountId:String, onOpenRoute:(CommunityRoute)->Unit,
  library:RouteLibrary, scope:RouteScope, onScope:(RouteScope)->Unit, onRefresh:()->Job?, onSearch:(String)->Unit,
@@ -77,8 +78,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  onSelectRoute:(CommunityRoute?,Boolean)->Unit={_,_->}, onDismissSelection:()->Unit={}, onFindLoop:(()->Unit)?=null,
  loading:Boolean=false, loadFailed:Boolean=false, embeddedSelection:Boolean=false,
  publicRoutesStart:PlannerCoordinate?=null, publicRoutesActivity:PlannerActivity=PlannerActivity.RUNNING,
+ enableUnifiedFind:Boolean=false,
 ) {
- SharedCommunityRouteLibrary(accountId,onOpenRoute,library,scope,onScope,onRefresh,onSearch,onImport,routeDetail,routeDetailLoading,onLoadDetail,unitSystem,onImportedDelete,bottomContentPadding,importRequest,searchQuery,selectionMode,initialSelection,initialSelectionReverse,onSelectRoute,onDismissSelection,onFindLoop,loading,loadFailed,embeddedSelection,publicRoutesStart,publicRoutesActivity)
+ var findSheet by rememberSaveable(accountId) { mutableStateOf(false) }
+ var customize by remember(accountId) { mutableStateOf<PlannerCandidate?>(null) }
+ Column(Modifier.fillMaxSize()) {
+  if(enableUnifiedFind)OutlinedButton(onClick={findSheet=true},modifier=Modifier.padding(horizontal=16.dp)) { Icon(Icons.Outlined.Search,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.finder_search_routes)) }
+  SharedCommunityRouteLibrary(accountId,onOpenRoute,library,scope,onScope,onRefresh,onSearch,onImport,routeDetail,routeDetailLoading,onLoadDetail,unitSystem,onImportedDelete,bottomContentPadding,importRequest,searchQuery,selectionMode,initialSelection,initialSelectionReverse,onSelectRoute,onDismissSelection,onFindLoop,loading,loadFailed,embeddedSelection,publicRoutesStart,publicRoutesActivity)
+ }
+ if(findSheet)FindRoutesSheet(accountId,publicRoutesActivity,publicRoutesStart,unitSystem,onClose={findSheet=false},onUse=if(selectionMode)({candidate->findSheet=false;onSelectRoute(candidate.asCommunityRoute(),false)})else null,
+  onCustomize={candidate->customize=candidate;findSheet=false})
+ customize?.let { candidate ->
+  Dialog(onDismissRequest={customize=null},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+   val planner:RoutePlannerViewModel=androidx.hilt.navigation.compose.hiltViewModel(key="find_customize_${candidate.source}_${candidate.id}")
+   val start=PlannerPlace(candidate.points.first())
+   val session=remember(accountId,candidate,planner){planner.session(accountId,candidate.activity,candidate.distanceM.coerceIn(1000.0,50000.0),null,mapFirst=true,initialStart=start)}
+   LaunchedEffect(session){session.customize(candidate)}
+   Surface(Modifier.fillMaxSize()) {
+    RoutePlannerScreen(accountId,candidate.activity,candidate.distanceM.coerceIn(1000.0,50000.0),unitSystem,
+     onAccepted={accepted->customize=null;if(selectionMode)onSelectRoute(accepted.candidate.asCommunityRoute(),accepted.reverse)},
+     onCancel={customize=null},mapFirst=true,viewModel=planner,initialStart=start,saveOnly=!selectionMode)
+   }
+  }
+ }
 }
 
 @Composable
