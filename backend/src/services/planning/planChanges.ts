@@ -6,19 +6,20 @@ import { z } from "zod";
 import { getPrismaClient } from "../prisma.js";
 import { accountDateLabel, accountTimeZone } from "../accountCalendar.js";
 import { lockPlanningUser, json, isOptionalWorkout } from "./persistence.js";
-import { planAvailability, planDateExcluded, planPausedOn, requiresRecoverySpacing } from "./planAvailability.js";
+import { planAvailability, planDateExcluded, planPausedOn, requiresRecoverySpacing, type PlanAvailability } from "./planAvailability.js";
 import { refreshGeneratedPlanInTransaction } from "./planRefresh.js";
 import { assemblePlanningState } from "./planningService.js";
 import { canonicalWorkoutSuggestion } from "./workoutEdits.js";
 
+const reasonSchema = z.enum(["schedule", "travel", "weather", "illness", "recovery", "other"]);
 export const planChangeSchema = z.object({
   planId: z.string().min(1).max(160), idempotencyKey: z.string().uuid(),
-  reason: z.enum(["schedule", "travel", "weather", "illness", "recovery", "other"]).nullish(),
+  reason: reasonSchema.nullish(),
   change: z.discriminatedUnion("operation", [
     z.object({ operation: z.literal("move"), workoutId: z.string().min(1).max(160), toDate: z.string().date() }).strict(),
     z.object({ operation: z.literal("availability"), fromDate: z.string().date().nullable(), throughDate: z.string().date().nullable(), availableDays: z.array(z.number().int().min(1).max(7)).max(7) }).strict(),
     z.object({ operation: z.literal("pause"), fromDate: z.string().date(), reminderDate: z.string().date().nullable() }).strict(),
-    z.object({ operation: z.literal("resume") }).strict(),
+    z.object({ operation: z.literal("resume"), scheduledOnly: z.literal(true).optional() }).strict(),
     z.object({ operation: z.literal("rebuild") }).strict(),
     z.object({ operation: z.literal("undo"), commandId: z.string().min(1).max(160) }).strict(),
   ]),
@@ -70,14 +71,30 @@ function previewResponse(command: { id: string; operation: string; before: Prism
     before: summary(unpack(command.before)), after: summary(unpack(command.after)), availability: planAvailability(unpack(command.after).constraints) };
 }
 
+async function currentPauseReason(db: DB, userId: string, planId: string, availability: PlanAvailability) {
+  if (!availability.paused) return null;
+  const command = await db.planChangeCommand.findFirst({
+    where: { userId, planId, operation: { in: ["pause", "resume"] }, appliedAt: { not: null }, undoneAt: null },
+    orderBy: [{ appliedAt: "desc" }, { id: "desc" }],
+    select: { operation: true, reason: true, after: true },
+  });
+  if (command?.operation !== "pause") return null;
+  const saved = planAvailability(record(command.after).constraints);
+  if (!saved.paused || saved.pausedOn !== availability.pausedOn || (saved.reminderDate ?? null) !== (availability.reminderDate ?? null)) return null;
+  const parsed = reasonSchema.safeParse(command.reason);
+  return parsed.success ? parsed.data : null;
+}
+
 export async function planChangeContext(userId: string) {
   return getPrismaClient().$transaction(async (db) => {
     await lockPlanningUser(db, userId);
     const plan = await active(db, userId); const today = accountDateLabel(new Date(), await accountTimeZone(userId, undefined, db));
     const state = await snapshot(db, userId, plan.id, today);
+    const availability = planAvailability(state.constraints);
+    const pauseReason = await currentPauseReason(db, userId, plan.id, availability);
     const last = await db.planChangeCommand.findFirst({ where: { userId, planId: plan.id, appliedAt: { not: null }, undoneAt: null, operation: { not: "undo" } }, orderBy: { appliedAt: "desc" } });
     const canUndo = last && last.validForDate === key(today) && last.resultRevision === await revision(db, userId, plan.id, today);
-    return { planId: plan.id, today: key(today), timeZone: await accountTimeZone(userId, undefined, db), workouts: summary(state), availability: planAvailability(state.constraints), undoCommandId: canUndo ? last.id : null };
+    return { planId: plan.id, today: key(today), timeZone: await accountTimeZone(userId, undefined, db), workouts: summary(state), availability, pauseReason, undoCommandId: canUndo ? last.id : null };
   }, { timeout: 30_000 });
 }
 
@@ -92,6 +109,12 @@ export async function previewPlanChange(userId: string, input: Input) {
     const today = accountDateLabel(now, await accountTimeZone(userId, undefined, db));
     const before = await snapshot(db, userId, plan.id, today); const baseRevision = await revision(db, userId, plan.id, today);
     const change = input.change; const constraints = record(before.constraints); let availability = { ...planAvailability(constraints) };
+    const returning = change.operation === "resume" && planPausedOn(constraints, today);
+    if (change.operation === "resume" && change.scheduledOnly && returning) fail("pause_started", 409);
+    // Legacy clients may still send a resume reason. The server links the saved pause under the same lock as preview.
+    const reason = change.operation === "resume" || (change.operation === "pause" && input.reason === undefined)
+      ? await currentPauseReason(db, userId, plan.id, availability)
+      : input.reason ?? null;
     let after: Snapshot;
     await db.$executeRawUnsafe("SAVEPOINT plan_change_preview");
     try {
@@ -141,7 +164,7 @@ export async function previewPlanChange(userId: string, input: Input) {
           }
           if ((change.operation !== "pause" || planAvailability(before.constraints).paused) && !planPausedOn({ planAvailability: availability }, today)) {
             // Full athlete/readiness-aware production engine. No elapsed/missed workouts are caught up.
-            await refreshGeneratedPlanInTransaction(db, userId, now, true, change.operation === "resume", true);
+            await refreshGeneratedPlanInTransaction(db, userId, now, true, returning, true);
           }
           after = await snapshot(db, userId, plan.id, today);
           if (["resume", "rebuild"].includes(change.operation) && after.version?.id === before.version?.id) fail("rebuild_unavailable");
@@ -149,7 +172,7 @@ export async function previewPlanChange(userId: string, input: Input) {
       }
     } finally { await db.$executeRawUnsafe("ROLLBACK TO SAVEPOINT plan_change_preview"); await db.$executeRawUnsafe("RELEASE SAVEPOINT plan_change_preview"); }
     assertSessionAvailability({ ...plan.goal, constraints: after!.constraints }, after!.rows.filter((row) => row.status === "planned"));
-    const command = await db.planChangeCommand.create({ data: { userId, planId: plan.id, idempotencyKey: input.idempotencyKey, requestHash, operation: change.operation, reason: input.reason ?? null,
+    const command = await db.planChangeCommand.create({ data: { userId, planId: plan.id, idempotencyKey: input.idempotencyKey, requestHash, operation: change.operation, reason,
       baseRevision, validForDate: key(today), expiresAt: new Date(now.getTime() + 15 * 60_000), before: packed(before), after: packed(after!), } });
     console.info("[planning] plan_change_preview", { operation: change.operation, result: "ready" });
     return previewResponse(command);

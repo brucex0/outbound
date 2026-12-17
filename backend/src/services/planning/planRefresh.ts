@@ -88,14 +88,14 @@ async function refreshGeneratedPlanCandidate(tx: Prisma.TransactionClient, userI
   let windowStart = today;
   const progressionBlocked = runningProgressionBlocked(readiness, planned, today);
   const planStart = accountDateLabel(plan.createdAt, timeZone);
-  let generation = generateNextWindow({ goal, athleteState, runWalkProgramme: runningContext?.state, progressionBlocked, planStart, previousWorkouts: version?.workouts, now, scheduleStart: windowStart, reason: force ? "goalUpdated" : policyChanged ? "policyUpdated" : "weeklyRollover" });
+  let generation = generateNextWindow({ goal, athleteState, runWalkProgramme: runningContext?.state, progressionBlocked, planStart, previousWorkouts: version?.workouts, now, scheduleStart: windowStart, reason: force ? "goalUpdated" : policyChanged ? "policyUpdated" : "weeklyRollover" }, returning);
   const required = generation.workouts.filter((workout) => !isOptionalWorkout(workout));
   if (required.length > 0 && required.every((workout) => protectedDays.has(workoutSlotKey(workout)))) {
     // Skip the entire protected horizon, even when several windows were completed
     // in advance. Optional supports cannot prevent required-run replenishment.
     const latest = Math.max(...protectedWorkouts.filter((workout) => !isOptionalWorkout(workout)).map((workout) => workout.scheduledDate.getTime()));
     windowStart = addDays(new Date(latest), 1);
-    generation = generateNextWindow({ goal, athleteState, runWalkProgramme: runningContext?.state, progressionBlocked, planStart, previousWorkouts: version?.workouts, now, scheduleStart: windowStart, reason: "weeklyRollover" });
+    generation = generateNextWindow({ goal, athleteState, runWalkProgramme: runningContext?.state, progressionBlocked, planStart, previousWorkouts: version?.workouts, now, scheduleStart: windowStart, reason: "weeklyRollover" }, returning);
   }
   const latestReadiness = runningContext ? runningContext.latestReadiness : readiness.find((entry) => entry.date >= addDays(today, -1));
   const adapted = returning ? adaptReturnPlan({ goal, athleteState, now: windowStart, latestReadiness, basePlan: generation }) : latestReadiness && (latestReadiness.illnessOrPain || latestReadiness.energy <= 2 || latestReadiness.soreness >= 4 || latestReadiness.stress >= 4)

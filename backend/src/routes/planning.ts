@@ -5,6 +5,7 @@ import { intakeBaselineSchema } from "../services/planning/intakeBaseline.js";
 import { LongRunDaysError } from "../services/planning/longRunDays.js";
 import { PerformedWorkoutConflictError, performedWorkoutReferenceSchema } from "../services/planning/workoutIssuance.js";
 import { RunningScheduleError, ProgrammeTimelineError, ProgrammeConstraintError } from "../services/planning/runningDosePolicy.js";
+import { runningConstraintReview } from "../services/planning/runningPlanReview.js";
 import { GoalFeasibilityError } from "../services/planning/goalFeasibility.js";
 import { RunningBenchmarkError, RunningBenchmarkConflictError } from "../services/planning/runningBenchmark.js";
 import { PublicCatalogChangedError } from "../services/trainingPlans.js";
@@ -42,19 +43,23 @@ import { applyWorkoutEdit, workoutEditApplySchema, WorkoutEditError } from "../s
 
 const router = new Hono<AppEnv>();
 
-async function planChangeFailure(c: Context<AppEnv>, operation: string, error: unknown) {
-  const status = error instanceof RunningScheduleError ? 422 : error instanceof PlanChangeError ? error.status : 500;
-  const code = error instanceof RunningScheduleError ? error.code : error instanceof PlanChangeError ? error.code : "plan_change_failed";
-  console.error("[planning] plan_change_failed", { operation, status, category: code, errorType: error instanceof Error ? error.name : "unknown" });
-  return c.json({ error: error instanceof RunningScheduleError ? error.message : "The plan change could not be confirmed. Review the preview and try again.", code }, status);
+async function planChangeFailure(c: Context<AppEnv>, operation: "context" | "preview" | "apply", error: unknown,
+  changeOperation?: Parameters<typeof previewPlanChange>[1]["change"]["operation"]) {
+  const constraint = runningConstraintReview(error);
+  const status = constraint ? 422 : error instanceof PlanChangeError ? error.status : 500;
+  const code = constraint?.code ?? (error instanceof PlanChangeError ? error.code : "plan_change_failed");
+  console.error("[planning] plan_change_failed", { operation, changeOperation, status, category: constraint?.category ?? code, errorType: error instanceof Error ? error.name : "unknown" });
+  return c.json({ error: constraint && error instanceof Error ? error.message : "The plan change could not be confirmed. Review the preview and try again.", code }, status);
 }
 router.get("/plan-changes/context", async (c) => {
   const user = await requirePlanningUser(c); if (user instanceof Response) return user;
+  c.header("Cache-Control", "private, no-store");
   try { return c.json(await planChangeContext(user.id)); } catch (error) { return planChangeFailure(c, "context", error); }
 });
 router.post("/plan-changes/preview", zValidator("json", planChangeSchema), async (c) => {
   const user = await requirePlanningUser(c); if (user instanceof Response) return user;
-  try { return c.json(await previewPlanChange(user.id, c.req.valid("json"))); } catch (error) { return planChangeFailure(c, "preview", error); }
+  const input = c.req.valid("json");
+  try { return c.json(await previewPlanChange(user.id, input)); } catch (error) { return planChangeFailure(c, "preview", error, input.change.operation); }
 });
 router.post("/plan-changes/apply", zValidator("json", planChangeApplySchema), async (c) => {
   const user = await requirePlanningUser(c); if (user instanceof Response) return user;

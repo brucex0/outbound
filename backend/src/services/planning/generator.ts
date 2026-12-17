@@ -88,11 +88,17 @@ export function generateInitialPlan(input: GeneratePlanInput): PlanGenerationRes
   return generateWindow({ ...input, planStart: input.planStart ?? input.scheduleStart ?? startOfDay(input.now ?? new Date()) }, "Initial adaptive plan");
 }
 
-export function generateNextWindow(input: GeneratePlanInput): PlanGenerationResult {
-  return generateWindow(input, "Updated adaptive plan");
+export function generateNextWindow(input: GeneratePlanInput, returningFromPause = false): PlanGenerationResult {
+  try {
+    return generateWindow(input, "Updated adaptive plan");
+  } catch (error) {
+    if (!returningFromPause || !(error instanceof LongRunDaysError) || error.category !== "capacity") throw error;
+    // Retain the dates and sport allocation. A return can use ordinary doses until long runs are supported again.
+    return generateWindow(input, "Updated adaptive plan", true);
+  }
 }
 
-function generateWindow(input: GeneratePlanInput, summaryPrefix: string): PlanGenerationResult {
+function generateWindow(input: GeneratePlanInput, summaryPrefix: string, deferLongRunDose = false): PlanGenerationResult {
   const now = input.now ?? new Date();
   const scheduleStart = input.scheduleStart ?? startOfDay(now);
   const calendarStart = mondayDateLabel(scheduleStart);
@@ -114,7 +120,7 @@ function generateWindow(input: GeneratePlanInput, summaryPrefix: string): PlanGe
     .filter((date) => !input.goal.activities.includes("run") || input.goal.type !== "eventPreparation" || !input.goal.targetDate || date < startOfDay(new Date(input.goal.targetDate)));
   const render = () => dates.map((date, index) => workoutForDate({ date, index, total: dates.length,
     isPreferredLongSessionDay: longDays.length ? longDays.some((day) => isDay(date, day)) : isDay(date, input.goal.preferredLongSessionDay),
-    explicitModality: weekModalities?.get(date.getUTCDay()), longDays, goal: effectiveGoal, athleteState: input.athleteState,
+    explicitModality: weekModalities?.get(date.getUTCDay()), longDays, deferLongRunDose, goal: effectiveGoal, athleteState: input.athleteState,
     phase: input.goal.activities.includes("run") ? phaseForGoal(input.goal, date) : phase, budget, programme }));
   let workouts = render();
   const runCounts = [0, 0];
@@ -126,7 +132,7 @@ function generateWindow(input: GeneratePlanInput, summaryPrefix: string): PlanGe
     workouts = render();
   }
   const progression = genericWeekProgressionDecision(input, budget, programme, workouts);
-  let balancedWorkouts = balanceRunningWeek(workouts, input, budget, programme, progression);
+  let balancedWorkouts = balanceRunningWeek(workouts, input, budget, programme, progression, deferLongRunDose);
   if (progression.safetyHold && input.previousWorkouts?.length) {
     const previous = new Map(input.previousWorkouts.filter((row) => row.modality === "run")
       .map((row) => [row.scheduledDate.getTime(), row.durationSeconds]));
@@ -138,7 +144,7 @@ function generateWindow(input: GeneratePlanInput, summaryPrefix: string): PlanGe
     });
   }
   if (progression.eligible) {
-    const supported = balanceRunningWeek(workouts, input, budget, programme);
+    const supported = balanceRunningWeek(workouts, input, budget, programme, undefined, deferLongRunDose);
     progression.applied = balancedWorkouts.some((row, index) => row.scheduledDate >= scheduleStart
       && row.modality === "run" && row.durationSeconds < supported[index].durationSeconds);
   }
@@ -163,6 +169,7 @@ function generateWindow(input: GeneratePlanInput, summaryPrefix: string): PlanGe
       reportedCapacityApplied: budget?.reportedCapacityApplied ?? false,
       weeklyLoadAnchor: budget?.basis ?? null,
       explicitLongRunDays: longDays,
+      ...(deferLongRunDose ? { explicitLongRunDoseDeferred: true } : {}),
       runWalkProgramme: programme ?? null,
       effectiveBaselineContext: effectiveGoal.baselineContext,
       runningBenchmark: runningBenchmarkDecision(input.goal.constraints, now),
@@ -193,7 +200,7 @@ function generateWindow(input: GeneratePlanInput, summaryPrefix: string): PlanGe
 
 /** Allocate the weekly budget with a separate evidenced long slot, then taper it. */
 function balanceRunningWeek(workouts: PlannedWorkoutDraft[], input: GeneratePlanInput, budget?: RunningDoseBudget, programme?: RunWalkProgramme,
-  progression?: ReturnType<typeof genericWeekProgressionDecision>): PlannedWorkoutDraft[] {
+  progression?: ReturnType<typeof genericWeekProgressionDecision>, deferLongRunDose = false): PlannedWorkoutDraft[] {
   if (!budget) return workouts;
   const result = [...workouts];
   const longDays = preferredLongRunDays(input.goal.constraints);
@@ -215,7 +222,7 @@ function balanceRunningWeek(workouts: PlannedWorkoutDraft[], input: GeneratePlan
       weeklySeconds: weeklyMinutes * 60, ordinaryCeiling: budget.perSessionCeilingMinutes * 60,
       longCeiling: Math.min(budget.longSessionCeilingMinutes, ...longDays.map((day) => ((input.goal.constraints?.weekdaySessionMinutes ?? {}) as Record<string, number>)[day] ?? input.goal.maxSessionMinutes)) * 60, minimum: budget.minimumMinutes * 60, ordinaryFloor });
   }
-  const allocation = explicitAllocation(budget.targetWeeklyMinutes);
+  const allocation = deferLongRunDose ? undefined : explicitAllocation(budget.targetWeeklyMinutes);
   let initialAllocation = allocation;
   if (allocation && progression?.eligible) {
     try {
@@ -342,6 +349,7 @@ function workoutForDate(params: {
   isPreferredLongSessionDay: boolean;
   explicitModality?: Modality;
   longDays?: string[];
+  deferLongRunDose?: boolean;
   goal: GeneratePlanInput["goal"];
   athleteState: AthleteTrainingStateSnapshot;
   phase: TrainingPlanPhase;
@@ -356,7 +364,7 @@ function workoutForDate(params: {
     params.isPreferredLongSessionDay,
     params.phase
   );
-  if (params.longDays?.length && stimulus === "longEndurance" && !params.isPreferredLongSessionDay) stimulus = "easyAerobic";
+  if (params.longDays?.length && stimulus === "longEndurance" && (params.deferLongRunDose || !params.isPreferredLongSessionDay)) stimulus = "easyAerobic";
   const modality = params.explicitModality ?? modalityFor(params.goal, stimulus, params.index);
   if (params.explicitModality && !activitySupports(modality, stimulus)) stimulus = "easyAerobic";
   if (modality === "run") {
