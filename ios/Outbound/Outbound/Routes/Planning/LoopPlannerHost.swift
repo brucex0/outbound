@@ -111,6 +111,9 @@ private struct LoopPlannerScreen: View {
     @FocusState private var placeSearchFocused: Bool
     @FocusState private var startSearchFocused: Bool
     @State private var showsRouteSearch = false
+    @State private var searchAreaCenter: CLLocationCoordinate2D?
+    @State private var opensLibraryAfterSearch = false
+    @State private var detailsCandidate: LoopPlanningCandidate?
     @State private var routeSearchFilter = RouteFindView.Filter.all
     @State private var query = ""
     @State private var startQuery = ""
@@ -167,7 +170,8 @@ private struct LoopPlannerScreen: View {
                     VStack(spacing: 0) {
                         if sharedMapPlacement { placementControls }
                         else {
-                            if session.mapFirstEnabled && !(selectionContext.sharedFinderModes && session.showingSaved) { mapControls }
+                            if compactFind { findMapControls }
+                            else if session.mapFirstEnabled && !(selectionContext.sharedFinderModes && session.showingSaved) { mapControls }
                             comparison
                         }
                     }
@@ -204,10 +208,17 @@ private struct LoopPlannerScreen: View {
                         .preferredColorScheme(colorScheme)
                         .tint(theme.accentColor)
                 }
-                .sheet(isPresented: $showsRouteSearch) {
+                .sheet(isPresented: $showsRouteSearch, onDismiss: {
+                    if opensLibraryAfterSearch { opensLibraryAfterSearch = false; presentation.openSavedRoutes() }
+                }) {
                     RouteFindView(filter: routeSearchFilter, near: session.start.map {
                         .init(latitude: $0.latitude, longitude: $0.longitude, radiusKm: session.nearbyRadius.rawValue / 1000)
-                    }, finder: presentation.routeFinder, onUse: { route in
+                    }, finder: presentation.routeFinder, onSelectPlace: selectionContext.sharedFinderModes ? { place in
+                        session.showNearby(); session.setStart(place.coordinate, label: place.name)
+                        searchAreaCenter = nil
+                    } : nil, onManageSaved: selectionContext.sharedFinderModes ? {
+                        opensLibraryAfterSearch = true; showsRouteSearch = false
+                    } : nil, onUse: { route in
                         guard session.current else { return }
                         onSavedSelection(route.preservingWorkoutContext())
                     }, onCustomize: { route in
@@ -216,6 +227,32 @@ private struct LoopPlannerScreen: View {
                         needsInputFit = true; fitCandidates()
                     })
                     .environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
+                }
+                .sheet(isPresented: Binding(get: { detailsCandidate != nil }, set: { if !$0 { detailsCandidate = nil } })) {
+                    if let candidate = detailsCandidate {
+                        NavigationStack {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                                    Text(candidateTitle(candidate, number: selectedIndex + 1)).outboundTextStyle(.title)
+                                    candidateSummary(candidate, number: selectedIndex + 1)
+                                    if session.supported {
+                                        Button(String(localized: "route.finder.customize", defaultValue: "Customize")) {
+                                            guard session.current, session.candidates.indices.contains(selectedIndex),
+                                                  session.candidates[selectedIndex].id == candidate.id,
+                                                  session.candidates[selectedIndex].points == candidate.points,
+                                                  isSettledCard(candidate, index: selectedIndex, deck: cardDeckIdentity), session.canUse(candidate) else { return }
+                                            detailsCandidate = nil; session.customize(candidate)
+                                            needsInputFit = true; fitCandidates()
+                                            Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_finder_customize"), .result: .string("started")])) }
+                                        }.buttonStyle(OutboundButtonStyle(.secondary)).disabled(!session.canUse(candidate))
+                                            .accessibilityIdentifier("loop.customize")
+                                    }
+                                }.padding(OutboundSpacing.screen)
+                            }.navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { detailsCandidate = nil } } }
+                        }.environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
+                    }
                 }
                 .onChange(of: session.waypoints.map(\.id)) { _, _ in
                     showingWaypointName = nil; needsInputFit = true; fitCandidates()
@@ -390,7 +427,7 @@ private struct LoopPlannerScreen: View {
     }
     private var currentMode: RouteSelectionMode { session.showingSaved ? .saved : session.showingNearby ? .nearby : .generate }
     private func selectFinderMode(_ mode: RouteSelectionMode) {
-        startSearchFocused = false; placingWaypoint = false
+        startSearchFocused = false; placingWaypoint = false; searchAreaCenter = nil
         if session.showingNearby, mode != .nearby {
             nearbyCamera = camera; nearbySelectedIndex = selectedIndex; nearbySnapshotRevision = session.nearbyIntentRevision
         }
@@ -477,17 +514,13 @@ private struct LoopPlannerScreen: View {
                 if !selectionContext.savesToLibrary { mapFirstCloseButton.fixedSize() }
                 mapFirstTitleLabel.layoutPriority(1)
                 Spacer(minLength: 0)
-                if !session.showingSaved { finderSettingsMenu.fixedSize(horizontal: false, vertical: true) }
+                if currentMode == .generate { finderSettingsMenu.fixedSize(horizontal: false, vertical: true) }
             }
             if currentMode != .generate {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: OutboundSpacing.compact) { routeSearchButton; routeSearchFilters }
-                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        routeSearchButton
-                        HStack(spacing: OutboundSpacing.compact) { routeSearchFilters }
-                    }
-                }.buttonStyle(OutboundButtonStyle(.secondary))
+                routeSearchButton
+                    .buttonStyle(OutboundButtonStyle(.secondary))
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
             }
         } else {
@@ -522,14 +555,26 @@ private struct LoopPlannerScreen: View {
     }
     private var routeSearchButton: some View {
         Button { openRouteSearch(.all) } label: {
-            Label(String(localized: "route.find.search", defaultValue: "Search routes"), systemImage: "magnifyingglass").outboundTapTarget()
+            Label(String(localized: "route.find.search_routes_places", defaultValue: "Search routes or places"), systemImage: "magnifyingglass").outboundTapTarget()
         }.accessibilityIdentifier("route.find.open")
     }
-    @ViewBuilder private var routeSearchFilters: some View {
-        Button(String(localized: "route.discovery.saved", defaultValue: "Saved")) { openRouteSearch(.saved) }
-            .accessibilityIdentifier("route.find.saved")
-        Button(String(localized: "route.find.races", defaultValue: "Race courses")) { openRouteSearch(.races) }
-            .accessibilityIdentifier("route.find.races")
+    private var compactFind: Bool { session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode != .generate }
+    private var findMapControls: some View {
+        HStack(spacing: OutboundSpacing.compact) {
+            if let center = searchAreaCenter {
+                Button(String(localized: "route.find.search_area", defaultValue: "Search this area")) {
+                    session.showNearby()
+                    session.setStart(.init(latitude: center.latitude, longitude: center.longitude))
+                    searchAreaCenter = nil
+                    Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string("area_searched")])) }
+                }.buttonStyle(OutboundButtonStyle(.secondary)).accessibilityIdentifier("route.find.search_area")
+            }
+            Spacer(minLength: 0)
+            Button { searchAreaCenter = nil; useMyLocation() } label: { Image(systemName: "location.fill") }
+                .buttonStyle(OutboundIconButtonStyle(.secondary))
+                .accessibilityLabel(String(localized: "route.planner.my_location", defaultValue: "My location"))
+                .accessibilityIdentifier("loop.my_location").disabled(session.locating)
+        }.padding(.horizontal, OutboundSpacing.screen).padding(.bottom, OutboundSpacing.compact)
     }
     private func openRouteSearch(_ filter: RouteFindView.Filter) {
         startSearchFocused = false; routeSearchFilter = filter; showsRouteSearch = true
@@ -625,10 +670,10 @@ private struct LoopPlannerScreen: View {
     }
     private var comparison: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if session.mapFirstEnabled && selectionContext.sharedFinderModes {
+            if session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode == .generate {
                 ViewThatFits(in: .horizontal) {
-                    HStack { finderActions }
-                    VStack(alignment: .leading) { finderActions }
+                    HStack { createActions }
+                    VStack(alignment: .leading) { createActions }
                 }.buttonStyle(OutboundButtonStyle(.secondary))
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
             }
@@ -682,28 +727,14 @@ private struct LoopPlannerScreen: View {
         }.padding(.horizontal, OutboundSpacing.compact).padding(.top, 4)
             .background { keyboardDismissalBackground.background(.regularMaterial) }
     }
-    @ViewBuilder private var finderActions: some View {
-        if currentMode == .generate {
-            Button(String(localized: "route.planner.include_place", defaultValue: "Add waypoint")) {
-                openWaypointEditor(); query = ""; session.clearSearch(); presentation.sheet = .via
-            }.disabled(session.waypoints.count >= 5).accessibilityIdentifier("loop.add_waypoint")
-            Button { startSearchFocused = false; session.generate() } label: {
-                Text(String(localized: "route.mode.generate", defaultValue: "Generate")).fixedSize(horizontal: false, vertical: true).outboundTapTarget()
-            }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.canGenerate)
-                .accessibilityIdentifier("loop.generate")
-        } else {
-            Button(String(localized: "route.finder.manage", defaultValue: "Route library")) { presentation.openSavedRoutes() }
-                .accessibilityIdentifier("loop.library")
-            if !selectionContext.selectsForGarminExport, session.supported, session.candidates.indices.contains(selectedIndex) {
-                let candidate = session.candidates[selectedIndex]
-                Button(String(localized: "route.finder.customize", defaultValue: "Customize")) {
-                    guard isSettledCard(candidate, index: selectedIndex, deck: cardDeckIdentity) else { return }
-                    session.customize(candidate)
-                    needsInputFit = true; fitCandidates()
-                    Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_finder_customize"), .result: .string("started")])) }
-                }.disabled(!session.canUse(candidate)).accessibilityIdentifier("loop.customize")
-            }
-        }
+    @ViewBuilder private var createActions: some View {
+        Button(String(localized: "route.planner.include_place", defaultValue: "Add waypoint")) {
+            openWaypointEditor(); query = ""; session.clearSearch(); presentation.sheet = .via
+        }.disabled(session.waypoints.count >= 5).accessibilityIdentifier("loop.add_waypoint")
+        Button { startSearchFocused = false; session.generate() } label: {
+            Text(String(localized: "route.mode.generate", defaultValue: "Generate")).fixedSize(horizontal: false, vertical: true).outboundTapTarget()
+        }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!session.canGenerate)
+            .accessibilityIdentifier("loop.generate")
     }
     private func openWaypointEditor() {
         startSearchFocused = false; waypointDraft = session.waypoints; climbingDraft = session.lessClimbing
@@ -747,7 +778,7 @@ private struct LoopPlannerScreen: View {
     }
     private var usesAccessibleGarminCard: Bool { selectionContext.selectsForGarminExport && dynamicTypeSize.isAccessibilitySize }
     private var mapFirstCardHeight: CGFloat {
-        usesAccessibleGarminCard ? max(210, min(340, CGFloat(viewportHeight) * 0.34)) : comparisonSummaryHeight + cardHeaderHeight
+        (compactFind && dynamicTypeSize.isAccessibilitySize) || usesAccessibleGarminCard ? max(210, min(340, CGFloat(viewportHeight) * 0.34)) : comparisonSummaryHeight + cardHeaderHeight
     }
     private var mapFirstComparisonPages: some View {
         let deck = cardDeckIdentity
@@ -760,7 +791,9 @@ private struct LoopPlannerScreen: View {
                     let index = page.index
                     let candidate = page.candidate
                     VStack(spacing: 0) {
-                        if usesAccessibleGarminCard {
+                        if compactFind {
+                            compactFindCard(candidate, index: index, deck: deck)
+                        } else if usesAccessibleGarminCard {
                             accessibleGarminCard(candidate, index: index, deck: deck)
                         } else {
                             mapFirstComparisonHeader(candidate, index: index, deck: deck)
@@ -863,31 +896,76 @@ private struct LoopPlannerScreen: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(settled ? "loop.card_title" : "loop.card_title.inactive.\(index)")
                 .accessibilityHidden(!settled)
-            Text(String(format: String(localized: "route.planner.position_compact", defaultValue: "%d/%d"), index + 1, deck.count))
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
-                .accessibilityLabel(String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), index + 1, deck.count))
-                // Native lazy paging can retain inactive accessibility descendants.
-                // Reserve shared identifiers for the physically settled page.
-                .accessibilityIdentifier(settled ? "loop.position" : "loop.position.inactive.\(index)")
-                .accessibilityHidden(!settled)
-                .contentShape(Rectangle())
-                .simultaneousGesture(dismissSearchKeyboardOnTap)
-                .simultaneousGesture(dismissSearchKeyboardOnDrag)
-            if session.nearbyFailed && !session.resultsCurrent && !session.busy {
-                Button(String(localized: "Retry")) {
-                    guard isSettledCard(candidate, index: index, deck: deck) else { return }
-                    session.loadNearby()
-                }.buttonStyle(OutboundButtonStyle(.primary))
-                    .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
-                    .disabled(!isSettledCard(candidate, index: index, deck: deck) || session.nearbyLoading || session.busy || session.locating)
-                    .accessibilityIdentifier(settled ? "loop.retry_nearby" : "loop.retry_nearby.inactive.\(index)")
+            if !compactFind || deck.count > 1 {
+                Text(String(format: String(localized: "route.planner.position_compact", defaultValue: "%d/%d"), index + 1, deck.count))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).fixedSize()
+                    .accessibilityLabel(String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), index + 1, deck.count))
+                    // Reserve shared identifiers for the physically settled page.
+                    .accessibilityIdentifier(settled ? "loop.position" : "loop.position.inactive.\(index)")
                     .accessibilityHidden(!settled)
-            } else {
-                useButton(candidate, mayUse: { isSettledCard(candidate, index: index, deck: deck) })
-                    .accessibilityIdentifier(settled ? "loop.use_route" : "loop.use_route.inactive.\(index)")
-                    .accessibilityHidden(!settled)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(dismissSearchKeyboardOnTap)
+                    .simultaneousGesture(dismissSearchKeyboardOnDrag)
             }
+            mapFirstComparisonAction(candidate, index: index, deck: deck)
         }
+    }
+    @ViewBuilder private func mapFirstComparisonAction(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
+        let settled = isSettledCard(candidate, index: index, deck: deck)
+        if session.nearbyFailed && !session.resultsCurrent && !session.busy {
+            Button(String(localized: "Retry")) {
+                guard isSettledCard(candidate, index: index, deck: deck) else { return }
+                session.loadNearby()
+            }.buttonStyle(OutboundButtonStyle(.primary))
+                .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control)).frame(minHeight: 44)
+                .disabled(!settled || session.nearbyLoading || session.busy || session.locating)
+                .accessibilityIdentifier(settled ? "loop.retry_nearby" : "loop.retry_nearby.inactive.\(index)")
+                .accessibilityHidden(!settled)
+        } else {
+            useButton(candidate, mayUse: { isSettledCard(candidate, index: index, deck: deck) })
+                .accessibilityIdentifier(settled ? "loop.use_route" : "loop.use_route.inactive.\(index)")
+                .accessibilityHidden(!settled)
+        }
+    }
+    private func compactFindCard(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        Text(candidateTitle(candidate, number: index + 1)).outboundTextStyle(.sectionHeading)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("loop.card_title")
+                        if deck.count > 1 {
+                            Text(String(format: String(localized: "route.planner.position", defaultValue: "%d of %d"), index + 1, deck.count))
+                                .outboundTextStyle(.caption).accessibilityIdentifier("loop.position")
+                        }
+                        mapFirstComparisonAction(candidate, index: index, deck: deck)
+                    }
+                } else { mapFirstComparisonHeader(candidate, index: index, deck: deck) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: OutboundSpacing.standard) {
+                        candidateMetrics(candidate)
+                        Spacer(minLength: 0)
+                        candidateDetailsButton(candidate, index: index, deck: deck)
+                    }
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        candidateMetrics(candidate)
+                        candidateDetailsButton(candidate, index: index, deck: deck)
+                    }
+                }
+                if !candidate.attribution.isEmpty {
+                    Text(candidate.attribution).outboundTextStyle(.caption).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.accessibilityIdentifier("loop.candidate.\(index)")
+    }
+    private func candidateDetailsButton(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
+        Button(String(localized: "Details")) {
+            guard isSettledCard(candidate, index: index, deck: deck), session.current else { return }
+            detailsCandidate = candidate
+        }.buttonStyle(OutboundButtonStyle(.secondary))
+            .disabled(!isSettledCard(candidate, index: index, deck: deck))
+            .accessibilityIdentifier("loop.details")
     }
     private func accessibleGarminCard(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
         let settled = isSettledCard(candidate, index: index, deck: deck)
@@ -988,6 +1066,7 @@ private struct LoopPlannerScreen: View {
     }
     private var comparisonSummaryHeight: CGFloat {
         if session.mapFirstEnabled {
+            if compactFind { return dynamicTypeSize.isAccessibilitySize ? 200 : 125 }
             // One bounded content area across both sets. Optional details and
             // public credit scroll within it instead of moving map controls.
             let limit = min(dynamicTypeSize.isAccessibilitySize ? 220 : 144, max(120, CGFloat(viewportHeight) * 0.30))
@@ -1381,6 +1460,12 @@ private struct LoopPlannerScreen: View {
                         startPin(proxy: proxy)
                     }.annotationTitles(.hidden)
                 }
+            }
+            .onMapCameraChange(frequency: .onEnd) { context in
+                guard compactFind else { return }
+                guard camera.positionedByUser else { searchAreaCenter = nil; return }
+                guard !startDragActive, !sharedMapPlacement, presentation.sheet == nil, !showsRouteSearch, detailsCandidate == nil else { return }
+                searchAreaCenter = context.region.center
             }
             .onChange(of: startDragActive) { _, active in
                 if !active {

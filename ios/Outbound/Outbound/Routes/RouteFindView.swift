@@ -11,13 +11,19 @@ struct RouteFindView: View {
     @State private var query = ""
     @State private var savedOnly: Bool
     @State private var raceOnly: Bool
+    @State private var places: [LoopPlanningPlace] = []
+    @State private var placesFailed = false
+    var onSelectPlace: ((LoopPlanningPlace) -> Void)? = nil
+    var onManageSaved: (() -> Void)? = nil
     let near: RouteFindRequest.Near?
     let onUse: (PreparedRoute) -> Void
     var onCustomize: ((PreparedRoute) -> Void)? = nil
     init(filter: Filter = .all, near: RouteFindRequest.Near?, finder: RouteFinderStore? = nil,
+         onSelectPlace: ((LoopPlanningPlace) -> Void)? = nil, onManageSaved: (() -> Void)? = nil,
          onUse: @escaping (PreparedRoute) -> Void, onCustomize: ((PreparedRoute) -> Void)? = nil) {
         _finder = StateObject(wrappedValue: finder ?? RouteFinderStore())
         _savedOnly = State(initialValue: filter == .saved); _raceOnly = State(initialValue: filter == .races)
+        self.onSelectPlace = onSelectPlace; self.onManageSaved = onManageSaved
         self.near = near; self.onUse = onUse; self.onCustomize = onCustomize
     }
     private var request: RouteFindRequest {
@@ -33,6 +39,13 @@ struct RouteFindView: View {
                         HStack { filters }
                         VStack(alignment: .leading) { filters }
                     }.buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                }
+                if savedOnly, let onManageSaved {
+                    Section {
+                        Button(String(localized: "route.finder.manage", defaultValue: "Route library")) {
+                            dismiss(); onManageSaved()
+                        }.accessibilityIdentifier("loop.library")
+                    }
                 }
                 if finder.failed {
                     Section {
@@ -69,11 +82,25 @@ struct RouteFindView: View {
                         }
                     }
                 }
+                if onSelectPlace != nil, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !savedOnly, !raceOnly {
+                    Section(String(localized: "route.find.places", defaultValue: "Places")) {
+                        ForEach(places) { place in
+                            Button { track("place_selected"); onSelectPlace?(place); dismiss() } label: {
+                                Text(place.name).outboundTapTarget()
+                            }
+                            .listRowSeparator(.hidden)
+                            .accessibilityIdentifier("route.find.place")
+                        }
+                        if placesFailed {
+                            Text(String(localized: "route.find.places_failed", defaultValue: "Places couldn’t be loaded. Try searching again.")).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
             .navigationTitle(String(localized: "route.mode.find", defaultValue: "Find"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                prompt: String(localized: "route.find.search", defaultValue: "Search routes"))
+                prompt: onSelectPlace == nil ? String(localized: "route.find.search", defaultValue: "Search routes") : String(localized: "route.find.search_routes_places", defaultValue: "Search routes or places"))
             .onSubmit(of: .search) {
                 load()
                 track("search_submitted")
@@ -84,6 +111,20 @@ struct RouteFindView: View {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                 guard !Task.isCancelled else { return }
                 load()
+            }
+            .task(id: request) {
+                places = []; placesFailed = false
+                guard onSelectPlace != nil, let text = request.q, !savedOnly, !raceOnly else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(300))
+                    let result = try await MapKitLoopPlaceSearch().search(text, near: near.map { .init(latitude: $0.latitude, longitude: $0.longitude) })
+                    try Task.checkCancellation()
+                    places = result
+                } catch {
+                    guard !Task.isCancelled, !(error is CancellationError) else { return }
+                    placesFailed = true
+                    ActivityDiagnosticLog.error(.sync, "route_find_places_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                }
             }
             .onChange(of: savedOnly) { _, _ in track("saved_filter") }
             .onChange(of: raceOnly) { _, _ in track("race_filter") }

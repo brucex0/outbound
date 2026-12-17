@@ -803,6 +803,58 @@ final class GroupRecoveryUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodayRouteWithoutGeometryOpensSelectorDirectly() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(includesRoute: false)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundTodayGroupJoinUITest", "-OutboundTodayGroupRouteUITest"] + routeDismissedTips)
+        dismissFixturePermissionAlerts(app)
+        XCTAssertTrue(app.buttons["today.group.join"].waitForExistence(timeout: 15))
+        let route = app.buttons["activity.launch.route"]
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.requestCount("GET /social/activity-events/ui-recovery-event") > 0
+                && route.value as? String != "Loading group route" && app.buttons["tab.start"].isEnabled
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed)
+        XCTAssertFalse(app.buttons["today.event.route.retry"].exists, "A successful detail without geometry is not a failed read")
+        XCTAssertTrue(app.buttons["tab.start"].isEnabled)
+        tapStableElement(route, in: app)
+        XCTAssertTrue(app.navigationBars["Route"].buttons["Back"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["Choose route"].exists, "Without a usable alternative, the dock bypasses its popover")
+        captureGroupRoute(app, "Route-less event opens the route selector directly")
+    }
+
+    @MainActor
+    func testTodayPendingAndFailedRouteOpenSelectorWithRetryOnEventCard() throws {
+        continueAfterFailure = false
+        let fixture = try GroupRecoveryFixture(includesRoute: true, routeDelay: 8)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: ["-OutboundAPIBaseURL", try fixture.start(),
+            "-OutboundTodayGroupJoinUITest", "-OutboundTodayGroupRouteUITest"] + routeDismissedTips)
+        dismissFixturePermissionAlerts(app)
+        let route = app.buttons["activity.launch.route"]
+        XCTAssertTrue(route.waitForExistence(timeout: 15))
+        let retry = app.buttons["today.event.route.retry"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        retry.tap()
+        let pending = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Loading group route"), object: route)
+        XCTAssertEqual(XCTWaiter.wait(for: [pending], timeout: 3), .completed)
+        tapStableElement(route, in: app)
+        let back = app.navigationBars["Route"].buttons["Back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "An optional pending read must not intercept Route")
+        captureGroupRoute(app, "Pending event route opens the selector directly")
+        back.tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 8), "The matching event card retains route recovery")
+        XCTAssertTrue(app.buttons["tab.start"].isEnabled, "The existing three-second bound still releases Start")
+        captureGroupRoute(app, "Route retry belongs to its scheduled event card")
+        tapStableElement(route, in: app)
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "A failed optional read must not add a dock popover")
+        XCTAssertFalse(app.buttons["Choose route"].exists)
+        captureGroupRoute(app, "Failed event route still opens the selector directly")
+    }
+
+    @MainActor
     func testTodayGroupRouteExplicitChoiceRestoreAndRetry() throws {
         continueAfterFailure = false
         let fixture = try GroupRecoveryFixture(includesRoute: true)
@@ -838,8 +890,7 @@ final class GroupRecoveryUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
         fixture.setRouteFailure(true)
         join.tap()
-        let retry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Retry group route")).firstMatch
-        openGroupRouteMenu(app)
+        let retry = app.buttons["today.event.route.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(summary.label.contains("My fixture route"))
         captureGroupRoute(app, "Route fetch failure keeps own selection and offers retry")
@@ -865,8 +916,7 @@ final class GroupRecoveryUITests: XCTestCase {
         dismissFixturePermissionAlerts(app)
         XCTAssertTrue(app.buttons["today.group.join"].waitForExistence(timeout: 15))
         selectLaunchMode("freestyle", in: app)
-        let retry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Retry group route")).firstMatch
-        openGroupRouteMenu(app)
+        let retry = app.buttons["today.event.route.retry"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8), "A bounded timeout must preserve a visible retry")
         let previousReads = fixture.requestCount("GET /social/activity-events/ui-recovery-event")
         retry.tap()
@@ -880,7 +930,6 @@ final class GroupRecoveryUITests: XCTestCase {
         let cancel = app.buttons["Cancel activity start"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
         cancel.tap()
-        openGroupRouteMenu(app)
         XCTAssertTrue(retry.waitForExistence(timeout: 8), "Countdown cancellation must retain retry after the pending read times out")
         XCTAssertTrue(app.buttons["activity.route.summary"].label.contains("My fixture route"))
         captureGroupRoute(app, "Cancelled countdown retains own route and retry")

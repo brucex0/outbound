@@ -15,6 +15,10 @@ struct TodayGroupRouteSelection {
 
     var awaitsAutomaticSelection: Bool { isLoading && mayAutoSelect }
 
+    func canRetry(for eventID: String) -> Bool {
+        self.eventID == eventID && failed && !isLoading
+    }
+
     mutating func begin(eventID: String, currentRoute: PreparedRoute?, routeName: String? = nil, isGroupLinked: Bool = false) -> UUID {
         self.eventID = eventID
         self.isGroupLinked = isGroupLinked

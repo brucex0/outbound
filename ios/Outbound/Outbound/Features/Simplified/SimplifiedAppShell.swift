@@ -1613,6 +1613,8 @@ private struct SimplifiedTodayView: View {
             isSharing: isSharingLiveMap(for: event),
             isLocationDisabled: liveGroupStore.isJoining || hasDifferentActiveLiveMap(for: event)
                 || activityFlowStore.selectedEvent?.id != event.id,
+            onRetryRoute: activityFlowStore.canRetryGroupRoute(for: event.id)
+                ? { activityFlowStore.retryGroupRoute(for: event.id) } : nil,
             onMinimize: { setGroupCardMinimized(true, event: event) },
             onOpenRoom: openTodayRoom,
             onDeferredOpen: {

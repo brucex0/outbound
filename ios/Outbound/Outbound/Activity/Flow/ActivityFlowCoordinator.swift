@@ -344,9 +344,15 @@ final class ActivityFlowStore: ObservableObject {
         )
         fetchGroupRoute(eventID: event.id, request: request)
     }
-    func retryGroupRoute() {
-        guard !hasUnfinishedSession, let eventID = groupRouteSelection.eventID, selectedEvent?.id == eventID else { return }
+    func canRetryGroupRoute(for eventID: String) -> Bool {
+        !hasUnfinishedSession && selectedEvent?.id == eventID && groupRouteSelection.canRetry(for: eventID)
+    }
+    func retryGroupRoute(for eventID: String) {
+        guard canRetryGroupRoute(for: eventID) else { return }
         let request = groupRouteSelection.retry()
+        coordinator?.track(.init(.activityConfigurationChanged, properties: [
+            .changeType: .string(eventRouteAnalyticsType), .selectionType: .string("retry")
+        ]))
         fetchGroupRoute(eventID: eventID, request: request)
     }
     private func fetchGroupRoute(eventID: String, request: UUID) {

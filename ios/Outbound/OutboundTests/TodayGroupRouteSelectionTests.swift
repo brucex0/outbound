@@ -47,6 +47,30 @@ struct TodayGroupRouteSelectionTests {
         #expect(!draft.failed && !draft.isLoading && !draft.offersGroupRoute(currentRoute: own))
         #expect(draft.previousRoute == own)
     }
+    @Test func pendingFailedAndRouteLessReadsDoNotOfferRouteChoiceAndRetryIsEventScoped() {
+        var draft = TodayGroupRouteSelection()
+        let own = route("own")
+        let pending = draft.begin(eventID: "event", currentRoute: own)
+        #expect(!draft.offersGroupRoute(currentRoute: own))
+        #expect(!draft.canRetry(for: "event"))
+        draft.fail(request: pending)
+        #expect(!draft.offersGroupRoute(currentRoute: own))
+        #expect(draft.canRetry(for: "event"))
+        #expect(!draft.canRetry(for: "different-event"))
+        let retry = draft.retry()
+        #expect(!draft.canRetry(for: "event"))
+        #expect(draft.receive(nil, request: retry, currentRoute: own) == nil)
+        #expect(!draft.failed && !draft.isLoading)
+        #expect(!draft.offersGroupRoute(currentRoute: own))
+        #expect(!draft.canRetry(for: "event"))
+        #expect(draft.previousRoute == own)
+        let empty = draft.begin(eventID: "next", currentRoute: nil)
+        let invalid = PreparedRoute(id: "invalid", name: "No usable geometry", points: [], source: .imported)
+        #expect(draft.receive(invalid, request: empty, currentRoute: nil) == nil)
+        #expect(!draft.failed && !draft.isLoading && !draft.awaitsAutomaticSelection)
+        #expect(!draft.offersGroupRoute(currentRoute: nil))
+    }
+
     @Test func directionSourceAndGeometryArePartOfSelectionIdentity() {
         let forward = route()
         #expect(!TodayGroupRouteSelection.sameSelection(forward, forward.withDirection(.reverse)))

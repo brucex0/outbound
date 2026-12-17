@@ -11,6 +11,7 @@ struct TodayGroupActivityCard: View {
     let hasUnfinishedSession: Bool
     let isSharing: Bool
     let isLocationDisabled: Bool
+    let onRetryRoute: (() -> Void)?
     let onMinimize: () -> Void
     let onOpenRoom: () -> Void
     let onDeferredOpen: () -> Void
@@ -47,6 +48,22 @@ struct TodayGroupActivityCard: View {
                         hasUnfinishedSession: hasUnfinishedSession, isSharing: isSharing,
                         isLocationDisabled: isLocationDisabled, onJoin: onJoin, onSharingChange: onSharingChange
                     )
+                }
+                if let onRetryRoute {
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        Text(event.group != nil
+                             ? String(localized: "today.group.route.failed", defaultValue: "Group route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute")
+                             : String(localized: "today.activity.route.failed", defaultValue: "Activity route couldn’t be loaded. Your route is unchanged.", table: "TodayGroupRoute"))
+                            .outboundTextStyle(.caption).foregroundStyle(.secondary)
+                        Button(action: onRetryRoute) {
+                            Label(event.group != nil
+                                  ? String(localized: "today.group.route.retry", defaultValue: "Retry group route", table: "TodayGroupRoute")
+                                  : String(localized: "today.activity.route.retry", defaultValue: "Retry activity route", table: "TodayGroupRoute"),
+                                  systemImage: "arrow.clockwise")
+                                .outboundTapTarget()
+                        }.buttonStyle(OutboundButtonStyle(.quiet))
+                            .accessibilityIdentifier("today.event.route.retry")
+                    }
                 }
             }
         }
