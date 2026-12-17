@@ -28,7 +28,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.staticTexts["Tokyo Half 2026"].tap()
         XCTAssertTrue(app.staticTexts["Race-day access only"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["route.find.use"].isEnabled)
-        XCTAssertTrue(app.links["Organizer’s course map"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["route.find.organizer"].firstMatch.isHittable)
         capture(app, "Race-day course preview gates navigation")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.staticTexts["Tokyo Marathon 2026"].tap()

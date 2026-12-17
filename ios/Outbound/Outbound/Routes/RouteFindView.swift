@@ -54,7 +54,9 @@ struct RouteFindView: View {
                                 }
                                 RouteFindMetadata(summary: item.summary)
                             }.padding(.vertical, OutboundSpacing.compact).outboundTapTarget()
-                        }.accessibilityIdentifier("route.find.result")
+                        }
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("route.find.result")
                     }
                     if finder.loading { ProgressView().frame(maxWidth: .infinity) }
                     else if finder.items.isEmpty && !finder.failed {
@@ -153,6 +155,7 @@ private struct RouteFindPreview: View {
                         if let url = URL(string: race.sourceUrl), ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
                             Link(String(localized: "route.find.organizer", defaultValue: "Organizer’s course map"), destination: url)
                                 .outboundTapTarget()
+                                .accessibilityIdentifier("route.find.organizer")
                         }
                         if !canUse && !loading {
                             Text(String(localized: "route.find.link_only", defaultValue: "Navigation requires a verified public course with route geometry.")).outboundTextStyle(.supporting).foregroundStyle(.secondary)
@@ -248,6 +251,6 @@ private struct RouteFindPreview: View {
         }
     }
     private func track(_ result: String) {
-        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string(result), .sourceType: .string(summary.source)])) }
+        Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string(result)])) }
     }
 }
