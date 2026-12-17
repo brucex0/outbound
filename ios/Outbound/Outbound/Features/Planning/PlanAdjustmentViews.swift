@@ -42,13 +42,36 @@ struct PlanChangeContextDTO: Decodable {
     let timeZone: String
     let workouts: [PlanChangeWorkoutDTO]
     let availability: PlanAvailabilityDTO
+    let pauseReason: String?
     let undoCommandId: String?
 }
+
+private enum PlanAdjustmentReason: String, CaseIterable {
+    case schedule, travel, weather, illness, recovery, other
+
+    var label: String { planAdjustText("reason_" + rawValue) }
+}
+
 struct PlanChangeRequestDTO: Encodable {
     let planId: String
     let idempotencyKey: String
     let reason: String?
     let change: Change
+
+    private enum CodingKeys: String, CodingKey { case planId, idempotencyKey, reason, change }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(planId, forKey: .planId)
+        try container.encode(idempotencyKey, forKey: .idempotencyKey)
+        if change.operation == "pause" {
+            try container.encode(reason, forKey: .reason)
+        } else {
+            try container.encodeIfPresent(reason, forKey: .reason)
+        }
+        try container.encode(change, forKey: .change)
+    }
+
     struct Change: Encodable {
         var operation: String
         var workoutId: String? = nil
@@ -58,12 +81,14 @@ struct PlanChangeRequestDTO: Encodable {
         var availableDays: [Int]? = nil
         var reminderDate: String? = nil
         var commandId: String? = nil
-        enum CodingKeys: String, CodingKey { case operation, workoutId, toDate, fromDate, throughDate, availableDays, reminderDate, commandId }
+        var scheduledOnly: Bool? = nil
+        enum CodingKeys: String, CodingKey { case operation, workoutId, toDate, fromDate, throughDate, availableDays, reminderDate, commandId, scheduledOnly }
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(operation, forKey: .operation)
             try c.encodeIfPresent(workoutId, forKey: .workoutId); try c.encodeIfPresent(toDate, forKey: .toDate)
             try c.encodeIfPresent(commandId, forKey: .commandId)
+            try c.encodeIfPresent(scheduledOnly, forKey: .scheduledOnly)
             if operation == "availability" {
                 try c.encode(fromDate, forKey: .fromDate); try c.encode(throughDate, forKey: .throughDate)
                 try c.encode(availableDays ?? [], forKey: .availableDays)
@@ -102,7 +127,7 @@ struct PlanAdjustmentSheet: View {
     @State private var reminderDate = Date()
     @State private var hasReminder = false
     @State private var availableDays: Set<Int> = [2, 4, 6]
-    @State private var reason = "none"
+    @State private var reason: PlanAdjustmentReason?
     @State private var readyToResume = false
     @State private var moreOptions = false
     @State private var showsEventEditor = false
@@ -111,7 +136,7 @@ struct PlanAdjustmentSheet: View {
     @State private var toastTask: Task<Void, Never>?
     private struct Draft {
         let workout: String; let move: Date; let from: Date; let through: Date
-        let reminder: Date; let hasReminder: Bool; let days: Set<Int>; let reason: String; let ready: Bool
+        let reminder: Date; let hasReminder: Bool; let days: Set<Int>; let reason: PlanAdjustmentReason?; let ready: Bool
     }
     @State private var drafts: [String: Draft] = [:]
 
@@ -121,12 +146,19 @@ struct PlanAdjustmentSheet: View {
     private var isPaused: Bool { context?.availability.paused == true }
     private var activelyPaused: Bool { isPaused && (availability?.pausedOn ?? "") <= (context?.today ?? "") }
     private var availability: PlanAvailabilityDTO? { context?.availability }
+    private var pauseReason: PlanAdjustmentReason? { context?.pauseReason.flatMap(PlanAdjustmentReason.init(rawValue:)) }
+    private var resumeTitle: String { planAdjustText(activelyPaused ? "resume_plan" : "cancel_pause") }
+    private var navigationTitle: String {
+        if preview != nil { return planAdjustText("review_title") }
+        if action == "resume" { return resumeTitle }
+        return planAdjustText(action ?? "title")
+    }
     private var canPreview: Bool {
         guard context != nil, let action else { return false }
         if action == "move" { return !selectedWorkout.isEmpty && workouts.first(where: { $0.id == selectedWorkout })?.date != dateKey(moveDate) }
         if action == "availability" { return throughDate >= fromDate }
         if action == "pause" || action == "edit_pause" { return !hasReminder || reminderDate >= fromDate }
-        if action == "resume" { return readyToResume }
+        if action == "resume" { return isPaused && (!activelyPaused || readyToResume) }
         return true
     }
 
@@ -145,7 +177,7 @@ struct PlanAdjustmentSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(OutboundPalette.background)
-            .navigationTitle(planAdjustText(preview != nil ? "review_title" : action ?? "title"))
+            .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Let the navigation bar provide its native button chrome without a second bordered surface.
@@ -196,7 +228,7 @@ struct PlanAdjustmentSheet: View {
                 Text(String(format: planAdjustText(availability?.pausedOn.map { $0 > (context?.today ?? "") } == true ? "pause_scheduled" : "paused_since"), dateLabel(availability?.pausedOn ?? ""))).font(.headline)
                 if let reminder = availability?.reminderDate { Text(String(format: planAdjustText("reminder_summary"), dateLabel(reminder))).font(.subheadline).foregroundStyle(.secondary) }
                 actionButton("edit_pause", image: "pencil")
-                actionButton("resume", image: "play.fill")
+                actionButton("resume", image: activelyPaused ? "play.fill" : "calendar.badge.minus", title: resumeTitle)
             }
             actionButton("move", image: "calendar")
             actionButton("availability", image: "calendar.badge.clock")
@@ -221,8 +253,8 @@ struct PlanAdjustmentSheet: View {
             Text(planAdjustText("workout_hint")).font(.footnote).foregroundStyle(.secondary)
         }
     }
-    private func actionButton(_ operation: String, image: String) -> some View {
-        Button { choose(operation) } label: { Label(planAdjustText(operation), systemImage: image).multilineTextAlignment(.leading).frame(minHeight: 44) }.buttonStyle(OutboundButtonStyle(.secondary))
+    private func actionButton(_ operation: String, image: String, title: String? = nil) -> some View {
+        Button { choose(operation) } label: { Label(title ?? planAdjustText(operation), systemImage: image).multilineTextAlignment(.leading).frame(minHeight: 44) }.buttonStyle(OutboundButtonStyle(.secondary))
             .disabled((operation == "move" && (workouts.isEmpty || activelyPaused)) || (operation == "rebuild" && activelyPaused))
     }
     private func goBack() {
@@ -239,7 +271,8 @@ struct PlanAdjustmentSheet: View {
             reminderDate = draft.reminder; hasReminder = draft.hasReminder; availableDays = draft.days; reason = draft.reason; readyToResume = draft.ready
             return
         }
-        reason = "none"
+        reason = operation == "edit_pause" ? pauseReason : nil
+        readyToResume = false
         if operation == "availability" {
             fromDate = availability?.unavailableFrom.flatMap(Self.date) ?? minimumDate
             if fromDate < minimumDate { fromDate = minimumDate }
@@ -283,17 +316,35 @@ struct PlanAdjustmentSheet: View {
             if hasReminder { DatePicker(planAdjustText("return_date"), selection: $reminderDate, in: fromDate..., displayedComponents: .date).environment(\.timeZone, TimeZone(secondsFromGMT: 0)!) }
             Text(planAdjustText("reminder_detail")).font(.footnote).foregroundStyle(.secondary)
         } else if operation == "resume" {
-            Text(planAdjustText("resume_detail")).font(.body)
-            Toggle(planAdjustText("ready"), isOn: $readyToResume)
-            Text(planAdjustText("not_ready")).font(.footnote).foregroundStyle(.secondary)
+            resumeConfiguration
         } else {
             Text(planAdjustText(operation + "_detail")).font(.body)
         }
-        if operation != "undo" {
+        if operation != "undo" && operation != "resume" {
             Picker(planAdjustText("reason"), selection: $reason) {
-                ForEach(["none", "schedule", "travel", "weather", "illness", "recovery", "other"], id: \.self) { Text(planAdjustText("reason_" + $0)).tag($0) }
+                Text(planAdjustText("reason_none")).tag(nil as PlanAdjustmentReason?)
+                ForEach(PlanAdjustmentReason.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
             }.pickerStyle(.menu).buttonStyle(OutboundButtonStyle(.secondary))
             Text(planAdjustText("reason_detail")).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var resumeConfiguration: some View {
+        if let pauseReason {
+            Text(String(format: planAdjustText("saved_pause_reason"), pauseReason.label))
+                .outboundTextStyle(.supporting)
+                .foregroundStyle(.secondary)
+        }
+        if activelyPaused {
+            Text(planAdjustText("resume_detail")).outboundTextStyle(.body)
+            Toggle(planAdjustText("ready"), isOn: $readyToResume)
+            if pauseReason == .illness || pauseReason == .recovery {
+                Text(planAdjustText(pauseReason == .illness ? "resume_illness" : "resume_recovery"))
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Text(planAdjustText("cancel_pause_detail")).outboundTextStyle(.body)
         }
     }
 
@@ -312,7 +363,7 @@ struct PlanAdjustmentSheet: View {
                 let days = (value.availability.availableDays ?? []).sorted().map { calendar.weekdaySymbols[$0 - 1] }.joined(separator: ", ")
                 Text(days.isEmpty ? planAdjustText("none_available") : days).font(.subheadline)
             }
-            if value.operation == "resume" || value.operation == "rebuild" { Text(planAdjustText("no_catchup")).font(.footnote).foregroundStyle(.secondary) }
+            if (value.operation == "resume" && activelyPaused) || value.operation == "rebuild" { Text(planAdjustText("no_catchup")).font(.footnote).foregroundStyle(.secondary) }
             let changed = changedRows(value)
             if changed.isEmpty { Text(planAdjustText("no_rows")).font(.subheadline).foregroundStyle(.secondary) }
             ForEach(changed, id: \.self) { id in
@@ -348,9 +399,14 @@ struct PlanAdjustmentSheet: View {
     }
     private func loadContext() async {
         guard !busy else { return }; busy = true; defer { busy = false }
+        await refreshContext()
+    }
+    private func refreshContext() async {
         do {
             let value = try await store.fetchPlanChangeContext()
             guard value.planId == plan.id else {
+                context = nil
+                action = nil
                 ActivityDiagnosticLog.error(.sync, "Plan adjustment operation=context error=plan_changed")
                 showToast(planAdjustText("stale")); return
             }
@@ -362,21 +418,32 @@ struct PlanAdjustmentSheet: View {
         } catch { report(error, operation: "context") }
     }
     private func createPreview() async {
-        guard let context, let action, !busy else { return }
+        guard let context, let action, !busy, canPreview else { return }
         busy = true; defer { busy = false }
+        toastTask?.cancel()
+        toast = nil
         var change = PlanChangeRequestDTO.Change(operation: action)
         switch action {
         case "move": change.workoutId = selectedWorkout; change.toDate = dateKey(moveDate)
         case "availability": change.fromDate = dateKey(fromDate); change.throughDate = dateKey(throughDate); change.availableDays = availableDays.sorted()
         case "pause", "edit_pause": change.operation = "pause"; change.fromDate = dateKey(fromDate); change.reminderDate = hasReminder ? dateKey(reminderDate) : nil
+        case "resume": change.scheduledOnly = activelyPaused ? nil : true
         case "end": change = .init(operation: "availability", availableDays: [])
         case "undo": change.commandId = context.undoCommandId
         default: break
         }
         // New preview for every review; an ambiguous Apply always retries the retained preview/key.
-        let request = PlanChangeRequestDTO(planId: context.planId, idempotencyKey: UUID().uuidString, reason: reason == "none" ? nil : reason, change: change)
+        let request = PlanChangeRequestDTO(planId: context.planId, idempotencyKey: UUID().uuidString, reason: action == "resume" ? nil : reason?.rawValue, change: change)
         do { preview = try await store.previewPlanChange(request); previewKey = request.idempotencyKey; await track(action, "previewed") }
-        catch { report(error, operation: "preview"); await track(action, "failed") }
+        catch {
+            report(error, operation: "preview")
+            if let api = error as? APIError, case .http(_, _, "pause_started") = api {
+                readyToResume = false
+                await refreshContext()
+                if !isPaused { self.action = nil }
+            }
+            await track(action, "failed")
+        }
     }
     private func apply() async {
         guard let preview, !busy else { return }; busy = true; defer { busy = false }
@@ -388,14 +455,19 @@ struct PlanAdjustmentSheet: View {
     private func report(_ error: Error, operation: String) {
         guard !(error is CancellationError) else { return }
         ActivityDiagnosticLog.error(.sync, "Plan adjustment operation=\(operation) error=\(ActivityDiagnosticLog.errorCategory(error))")
-        toastTask?.cancel(); toast = planAdjustText(operation == "context" ? "load_failed" : "failed")
-        if let api = error as? APIError, case let .http(_, _, code) = api, let code {
-            if code == "daily_availability_conflict" { toast = eventText("daily_conflict") }
-            else if ["preview_stale", "preview_expired", "plan_changed", "undo_changed"].contains(code) { toast = planAdjustText("stale") }
-            else if ["invalid_move", "closed_day", "recovery_spacing", "event_boundary"].contains(code) { toast = planAdjustText("move_invalid") }
-            else if code == "rebuild_unavailable" { toast = planAdjustText("rebuild_unavailable") }
+        let fallback = switch operation {
+        case "context": planAdjustText("load_failed")
+        case "preview": planAdjustText("preview_failed")
+        default: planAdjustText("failed")
         }
-        if let toast { showToast(toast) }
+        var message = error.planningValidationMessage ?? fallback
+        if let api = error as? APIError, case let .http(_, _, code) = api, let code {
+            if ["preview_stale", "preview_expired", "plan_changed", "undo_changed"].contains(code) { message = planAdjustText("stale") }
+            else if ["invalid_move", "closed_day", "recovery_spacing", "event_boundary"].contains(code) { message = planAdjustText("move_invalid") }
+            else if code == "rebuild_unavailable" { message = planAdjustText("rebuild_unavailable") }
+            else if code == "pause_started" { message = planAdjustText("pause_started") }
+        }
+        showToast(message)
     }
     private func showToast(_ value: String) {
         toastTask?.cancel(); toast = value

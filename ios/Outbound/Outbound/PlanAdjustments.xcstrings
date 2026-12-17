@@ -898,13 +898,115 @@
         }
       }
     },
+    "plan.adjust.resume_plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume plan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复计划"
+          }
+        }
+      }
+    },
+    "plan.adjust.cancel_pause": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel pause"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消暂停"
+          }
+        }
+      }
+    },
+    "plan.adjust.saved_pause_reason": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause reason: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停原因：%@"
+          }
+        }
+      }
+    },
+    "plan.adjust.resume_illness": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you still feel unwell, leave your plan paused."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果仍感不适，请保持计划暂停。"
+          }
+        }
+      }
+    },
+    "plan.adjust.resume_recovery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you still need more rest, leave your plan paused."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果还需要休息，请保持计划暂停。"
+          }
+        }
+      }
+    },
+    "plan.adjust.cancel_pause_detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your pause hasn’t started. Preview your training schedule with the pause removed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停尚未开始。你可以先查看取消暂停后的训练安排。"
+          }
+        }
+      }
+    },
     "plan.adjust.resume_detail": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check how you feel before returning. Your recent training and current readiness guide the refreshed schedule; missed sessions are not caught up."
+            "value": "Your recent training and readiness guide the updated schedule. It won’t add make-up workouts."
           }
         },
         "es": {
@@ -916,7 +1018,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "恢复前请确认身体状态。新日程会依据近期训练和当前恢复状态安排，不补练错过的训练。"
+            "value": "新的训练安排会参考你近期的训练和恢复状态，不会加入补练课程。"
           }
         }
       }
@@ -1446,6 +1548,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "预览会在 15 分钟后或训练状态变化时失效。需要时请返回并重新预览。"
+          }
+        }
+      }
+    },
+    "plan.adjust.preview_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t preview changes. Tap Preview changes to try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法预览更改。请轻点“预览更改”重试。"
+          }
+        }
+      }
+    },
+    "plan.adjust.pause_started": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your pause has started. Confirm you’re ready to resume."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停已经开始。请确认你已准备好恢复训练。"
           }
         }
       }
