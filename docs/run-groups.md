@@ -10,7 +10,7 @@ Consolidate Circle and Group into one user-facing **Group** product, one Social 
 
 - A private motivation Group carries forward Circle's weekly theme, optional commitments, workout contributions, and preset Cheers.
 - A community activity Group carries forward Group discovery and membership, then adds notices, administration, and scheduled activities.
-- Creation offers private accountability and community activity setup. `Create a run club` opens community activity setup with running selected. The setup choices seed defaults and permissions are evaluated from the saved Group and membership.
+- `Create Group` guides the organizer through purpose, profile, and access. Choosing running as the only activity offers run-club next steps after creation. The server evaluates permissions from the saved Group and membership.
 - Features are independent capabilities. A Group may enable a weekly theme, notices, or scheduled activities without being re-created.
 - A server-owned trust policy remains a hard security boundary. It is not a marketing label and does not grant administrative authority.
 - `Circle` stops being a destination, entity, API namespace, analytics namespace, and user-facing noun after migration.
@@ -113,27 +113,26 @@ Social has four destinations after consolidation:
 
 ## Creation UX
 
-`Create Group` first asks one human question:
+`Create Group` opens one guided flow. The organizer first chooses the group's purpose. Each screen has one forward action and Back retains the draft. Create saves the Group on the final input screen. A failed save keeps the draft and creation key available for retry.
 
 ### Stay motivated together
 
 - Promise: share progress and encourage a few people you trust.
 - Defaults: `trusted_private`, private, invitation-only, weekly theme/contributions/Cheers enabled, scheduled activities enabled, notices disabled.
-- The tailored form asks for at least one accepted connection and an optional name. It may generate and store a localized name.
+- `Group details` offers an optional name. `Invite people` requires at least one accepted connection. The server can generate a localized name when the field is empty.
 - After creation, show invited people, explain that qualifying workouts are visible inside this private Group, and offer `Choose a weekly theme` or `Open Group`.
 - Display accepted members separately from pending invitees so the member count reflects active membership while the owner can still see who has been invited.
 
 ### Organize activities
 
 - Promise: coordinate a community, publish updates, and plan activities.
-- Defaults: `community`, listed and open to join, with notices and scheduled activities enabled. The organizer can choose unlisted or approval required before saving.
-- Use a shared profile with name, optional description, home city, image, and activity interests. The organizer can leave setup without scheduling an activity.
-- Activity interests such as running, walking, hiking, cycling, swimming, strength, or mixed improve discovery but never restrict which activities the Group may schedule.
-- After creation, offer the existing activity composer and Group sharing. The run-club preset opens the same composer with running selected and weekly repetition offered.
+- `Activities` offers optional discovery interests once. Running as the sole interest enables the run-club next steps. Other selections, including mixed or empty, use the general activity flow. Any Group with scheduling enabled can still plan an activity of any supported sport.
+- `Group details` asks for a name and offers an optional description, home city, and image. `Access` requires choices for discovery (listed or unlisted) and admission (open or approval required). These selections are saved together on Create. Community Groups begin with notices and scheduling enabled.
+- After creation, offer Group sharing and optional activity planning. `Plan first run` opens the existing composer with running selected and weekly repetition offered. General Groups offer `Plan an activity`.
 
 The choice is a template, not stored authority. Management shows the resulting settings and capabilities. Advanced settings do not expose invalid combinations.
 
-Use one scrollable form after template selection rather than a multi-step configuration wizard. API results use transient toast feedback unless the result requires action.
+Each step uses a scrollable form where needed for large text and keyboard access. Transient API results use toast feedback.
 
 ### Community setup and share links
 
@@ -362,6 +361,8 @@ Typed events cover:
 - mute, leave, remove, block, report, archive, and ownership outcomes.
 
 Allowed properties are bounded: entry source, template, trust policy, visibility, join policy, viewer role, enabled capability, coarse member-count bucket, outcome, and normalized failure category.
+
+The guided flow emits `group_template_selected` when the organizer advances from Activities (`selection_type=run_club|activities`) or advances from Purpose on the private path (`selection_type=motivation`).
 
 Never send Group IDs, user IDs beyond the existing analytics identity contract, names, invitation tokens, cities, exact counts, notice text, member identities, activity IDs or facts, locations, routes, health data, custom theme text, or notification copy.
 

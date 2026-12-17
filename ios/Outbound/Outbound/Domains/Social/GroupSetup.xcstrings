@@ -1,6 +1,38 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Activities": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activities"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活动类型"
+          }
+        }
+      }
+    },
+    "Add a connection in Social before creating a private Group.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a connection in Social before creating a private Group."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在社交页面添加一位好友，再创建私密群组。"
+          }
+        }
+      }
+    },
     "An owner or admin reviews each request.": {
       "localizations": {
         "en": {
@@ -33,6 +65,22 @@
         }
       }
     },
+    "Back": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回"
+          }
+        }
+      }
+    },
     "Bring runners together and plan your first run.": {
       "localizations": {
         "en": {
@@ -49,6 +97,22 @@
         }
       }
     },
+    "Choose any activities your Group enjoys. You can leave this blank.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose any activities your Group enjoys. You can leave this blank."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择群组感兴趣的活动，也可以暂时不选。"
+          }
+        }
+      }
+    },
     "Community Group": {
       "localizations": {
         "en": {
@@ -61,6 +125,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "社区群组"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
           }
         }
       }
@@ -145,6 +225,22 @@
         }
       }
     },
+    "Group details": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group details"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "群组资料"
+          }
+        }
+      }
+    },
     "Group link copied": {
       "localizations": {
         "en": {
@@ -205,6 +301,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "大家如何加入？"
+          }
+        }
+      }
+    },
+    "Invite people": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invite people"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "邀请成员"
           }
         }
       }
@@ -321,6 +433,22 @@
         }
       }
     },
+    "Organize activities": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organize activities"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "组织活动"
+          }
+        }
+      }
+    },
     "People can find it in community search.": {
       "localizations": {
         "en": {
@@ -401,6 +529,22 @@
         }
       }
     },
+    "Purpose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purpose"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建目的"
+          }
+        }
+      }
+    },
     "Remove photo": {
       "localizations": {
         "en": {
@@ -417,22 +561,6 @@
         }
       }
     },
-    "Retry photo upload": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retry photo upload"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重新上传照片"
-          }
-        }
-      }
-    },
     "Request to join": {
       "localizations": {
         "en": {
@@ -445,6 +573,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "申请加入"
+          }
+        }
+      }
+    },
+    "Retry photo upload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry photo upload"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新上传照片"
           }
         }
       }
@@ -509,6 +653,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "分享群组链接"
+          }
+        }
+      }
+    },
+    "Stay motivated together": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stay motivated together"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相互鼓励，坚持运动"
+          }
+        }
+      }
+    },
+    "Step %lld of %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %lld of %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %1$lld 步，共 %2$lld 步"
           }
         }
       }
@@ -641,6 +817,22 @@
         }
       }
     },
+    "Who can find and join": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Who can find and join"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "谁可以发现和加入"
+          }
+        }
+      }
+    },
     "Who can find this Group?": {
       "localizations": {
         "en": {
@@ -669,6 +861,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "你已加入群组。"
+          }
+        }
+      }
+    },
+    "Your Group is private and invitation-only. Share progress with accepted connections you trust.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Group is private and invitation-only. Share progress with accepted connections you trust."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是仅限邀请加入的私密群组。和已建立连接、值得信任的亲友分享运动进展。"
           }
         }
       }

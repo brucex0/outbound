@@ -372,148 +372,138 @@ struct GroupCompactContent: View {
     }
 }
 
+private enum GroupCreationPurpose: String { case activities, motivation }
+private enum GroupCreationStep {
+    case purpose, activities, details, access, invitations
+    var isFinal: Bool { self == .access || self == .invitations }
+}
+
+/// Draft-only setup state. The store is mutated only by the final Create action.
+private struct GroupCreationDraft {
+    var purpose: GroupCreationPurpose?
+    var name = ""
+    var description = ""
+    var city = ""
+    var activityInterests: Set<String> = []
+    private var communityInviteIDs: Set<String> = []
+    private var privateInviteIDs: Set<String> = []
+    var selectedIDs: Set<String> {
+        get { purpose == .activities ? communityInviteIDs : privateInviteIDs }
+        set {
+            if purpose == .activities { communityInviteIDs = newValue }
+            else { privateInviteIDs = newValue }
+        }
+    }
+    var visibility: String?
+    var joinPolicy: String?
+    // Both creation endpoints share the same server-side key namespace.
+    let communityCreationKey = UUID().uuidString
+    let privateCreationKey = UUID().uuidString
+}
+
 struct GroupCreateView: View {
     @FocusState private var focusedInput: String?
     @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var groupStore: GroupStore
     @EnvironmentObject private var socialStore: TogetherStore
-    @State private var name = ""
-    @State private var description = ""
-    @State private var city = ""
-    @State private var activityInterests: Set<String> = []
-    @State private var selectedIDs: Set<String> = []
-    @State private var selectedTemplate: String?
+    @State private var draft = GroupCreationDraft()
+    @State private var step: GroupCreationStep = .purpose
     @State private var photoItem: PhotosPickerItem?
     @State private var photoData: Data?
     @State private var loadingPhoto = false
-    @State private var photoFeedback: String?
-    @State private var runClub = false
-    @State private var visibility: String?
-    @State private var joinPolicy: String?
+    @State private var setupFeedback: String?
     @State private var createdGroup: GroupDTO?
     @State private var isSubmitting = false
-    @State private var createIdempotencyKey = UUID().uuidString
 
-    // Keep setup guidance readable on opaque neutral cards in both appearances.
+    private var name: String { draft.name }
+    private var description: String { draft.description }
+    private var city: String { draft.city }
+    private var activityInterests: Set<String> { draft.activityInterests }
+    private var selectedIDs: Set<String> { draft.selectedIDs }
+    private var visibility: String? { draft.visibility }
+    private var joinPolicy: String? { draft.joinPolicy }
+    private var preparingCommunityPhoto: Bool { draft.purpose == .activities && loadingPhoto }
+    private var runClub: Bool { draft.purpose == .activities && activityInterests == ["running"] }
     private var supportingInk: Color { OutboundPalette.primaryText.opacity(0.80) }
-
     private var connections: [SocialConnectionDTO] { socialStore.connections.filter { $0.status == "accepted" } }
-    private var inviteLimit: Int { selectedTemplate == "activities" ? 99 : max(1, groupStore.memberLimit - 1) }
+    private var inviteLimit: Int { draft.purpose == .activities ? 99 : max(1, groupStore.memberLimit - 1) }
+    private var steps: [GroupCreationStep] { draft.purpose == .motivation ? [.purpose, .details, .invitations] : [.purpose, .activities, .details, .access] }
+    private var stepTitle: String {
+        switch step {
+        case .purpose: String(localized: "Purpose", table: "GroupSetup")
+        case .activities: String(localized: "Activities", table: "GroupSetup")
+        case .details: String(localized: "Group details", table: "GroupSetup")
+        case .access: String(localized: "Who can find and join", table: "GroupSetup")
+        case .invitations: String(localized: "Invite people", table: "GroupSetup")
+        }
+    }
+    private var canContinue: Bool {
+        switch step {
+        case .purpose: draft.purpose != nil
+        case .activities: true
+        case .details: draft.purpose == .motivation || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .access: visibility != nil && joinPolicy != nil
+        case .invitations: !selectedIDs.isEmpty && selectedIDs.count <= inviteLimit
+        }
+    }
 
     var body: some View {
         Group {
             if let createdGroup {
-                GroupCreatedView(group: createdGroup, runClub: runClub, retryPhoto: photoData == nil ? nil : { await retryPhoto(for: createdGroup) }, uploadingPhoto: isSubmitting)
-            } else if selectedTemplate == nil {
-                templateChooser
+                GroupCreatedView(group: createdGroup, runClub: runClub, retryPhoto: draft.purpose == .activities && photoData != nil ? { await retryPhoto(for: createdGroup) } : nil, uploadingPhoto: isSubmitting)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-                        creationHero
-
-                        if selectedTemplate == "activities" {
-                            communityFields
-                        } else {
-                        VStack(alignment: .leading, spacing: 5) {
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                            if step != .purpose {
+                                Text(String(localized: "Step \(steps.firstIndex(of: step).map { $0 + 1 } ?? 1) of \(steps.count)", table: "GroupSetup"))
+                                    .font(.subheadline).foregroundStyle(supportingInk)
+                                    .accessibilityIdentifier("group.setup.progress")
+                            }
+                            Text(stepTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                            stepContent.disabled(isSubmitting)
+                        }.padding(OutboundSpacing.screen).id("group.setup.top")
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .outboundDismissKeyboardOnOutsideTap { focusedInput = nil }
+                    .background(OutboundPalette.background)
+                    .safeAreaInset(edge: .bottom) {
+                        Button { advance() } label: {
                             HStack {
-                                Text(String(localized: "group.create.people", defaultValue: "Who helps you keep moving?"))
-                                    .font(.headline)
                                 Spacer()
-                                if !selectedIDs.isEmpty {
-                                    Text(String(localized: "group.create.selected", defaultValue: "\(selectedIDs.count) selected"))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(OutboundPalette.companion)
-                                }
-                            }
-                            Text(String(localized: "group.create.people_help", defaultValue: "Choose at least one friend or family member. You can invite more later."))
-                                .font(.subheadline)
-                                .foregroundStyle(supportingInk)
+                                if isSubmitting { ProgressView() }
+                                else { Text(step.isFinal ? String(localized: "group.create.action", defaultValue: "Create your Group") : String(localized: "Continue", table: "GroupSetup")).fontWeight(.semibold) }
+                                Spacer()
+                            }.frame(minHeight: 50)
                         }
-
-                        OutboundCard {
-                            VStack(spacing: 0) {
-                                ForEach(Array(connections.enumerated()), id: \.element.id) { index, connection in
-                                    SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: selectedIDs.contains(connection.person.id) || selectedIDs.count < inviteLimit) { toggle(connection.person.id) } label: {
-                                        HStack(spacing: 12) {
-                                            Text(connection.person.displayName).foregroundStyle(.primary)
-                                            Spacer()
-                                            Image(systemName: selectedIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle")
-                                                .font(.title3)
-                                                .foregroundStyle(selectedIDs.contains(connection.person.id) ? OutboundPalette.companion : .secondary)
-                                                .accessibilityHidden(true)
-                                        }
-                                        .frame(minHeight: 52)
-                                        .contentShape(Rectangle())
-                                    }
-                                    .accessibilityIdentifier("group.create.connection.\(connection.person.id)")
-                                    .accessibilityValue(selectedIDs.contains(connection.person.id)
-                                        ? String(localized: "group.connection.selected", defaultValue: "Selected")
-                                        : String(localized: "group.connection.unselected", defaultValue: "Not selected"))
-                                    .buttonStyle(.plain)
-
-                                    if index < connections.count - 1 { Divider().padding(.leading, 52) }
-                                }
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(String(localized: "group.create.name", defaultValue: "Name your Group · Optional"))
-                                .font(.headline)
-                            TextField(text: $name, prompt: Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…")).foregroundStyle(supportingInk)) {
-                                Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…"))
-                            }
-                                .outboundInputFocus($focusedInput, equals: "name")
-                                .submitLabel(.done)
-                                .inputSubmissionAnalytics(.groups)
-                                .onSubmit { focusedInput = nil }
-                                .textInputAutocapitalization(.words)
-                                .padding(12)
-                                .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            Text(String(localized: "group.create.name_help", defaultValue: "Leave it blank and Plainstride will suggest a name."))
-                                .font(.caption)
-                                .foregroundStyle(supportingInk)
-                        }
-
-                        Label(
-                            String(localized: "group.create.closeness", defaultValue: "Made for the family and friends who know you best."),
-                            systemImage: "heart.fill"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(supportingInk)
-                        }
+                        .buttonStyle(GroupSetupCreateButtonStyle())
+                        .accessibilityIdentifier(step.isFinal ? "group.setup.create" : "group.setup.continue")
+                        .disabled(isSubmitting || preparingCommunityPhoto || !canContinue)
+                        .padding(.horizontal, OutboundSpacing.screen).padding(.vertical, 10).background(.bar)
                     }
-                    .padding(OutboundSpacing.screen)
+                    .onChange(of: step) { _, _ in scroll.scrollTo("group.setup.top", anchor: .top) }
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .outboundDismissKeyboardOnOutsideTap { focusedInput = nil }
-                .background(OutboundPalette.background)
-                .safeAreaInset(edge: .bottom) {
-                    Button { Task { await create() } } label: {
-                        HStack {
-                            Spacer()
-                            if isSubmitting { ProgressView() } else { Text(String(localized: "group.create.action", defaultValue: "Create your Group")).fontWeight(.semibold) }
-                            Spacer()
-                        }
-                        .frame(minHeight: 50)
-                    }
-                    .buttonStyle(GroupSetupCreateButtonStyle())
-                    .accessibilityIdentifier("group.setup.create")
-                    .disabled(isSubmitting || loadingPhoto || (selectedTemplate == "motivation" && selectedIDs.isEmpty) || (selectedTemplate == "activities" && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || visibility == nil || joinPolicy == nil)))
-                    .padding(.horizontal, OutboundSpacing.screen)
-                    .padding(.vertical, 10)
-                    .background(.bar)
-                }
-                .navigationTitle(String(localized: "group.create.navigation", defaultValue: "Create your Group"))
+                .navigationTitle(String(localized: "group.create.navigation", defaultValue: "Create Group"))
                 .navigationBarTitleDisplayMode(.inline)
+                .navigationBarBackButtonHidden(step != .purpose)
+                .interactiveDismissDisabled(step != .purpose)
+                .toolbar {
+                    if step != .purpose {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { goBack() } label: { Label(String(localized: "Back", table: "GroupSetup"), systemImage: "chevron.left") }
+                                .accessibilityIdentifier("group.setup.back").disabled(isSubmitting)
+                        }
+                    }
+                }
             }
         }
         .overlay(alignment: .top) {
-            if let photoFeedback { Text(photoFeedback).padding().background(.regularMaterial, in: Capsule()).allowsHitTesting(false) }
+            if let setupFeedback { Text(setupFeedback).padding().background(.regularMaterial, in: Capsule()).allowsHitTesting(false) }
         }
-        .task(id: photoFeedback) {
-            guard photoFeedback != nil else { return }
+        .task(id: setupFeedback) {
+            guard setupFeedback != nil else { return }
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            photoFeedback = nil
+            setupFeedback = nil
         }
         .task(id: photoItem) {
             guard let photoItem else { loadingPhoto = false; return }
@@ -522,7 +512,7 @@ struct GroupCreateView: View {
             guard !Task.isCancelled else { return }
             loadingPhoto = false
             if let data { photoData = data }
-            else { photoFeedback = String(localized: "Photo couldn’t load. Choose another photo.", table: "GroupSetup") }
+            else if draft.purpose == .activities { setupFeedback = String(localized: "Photo couldn’t load. Choose another photo.", table: "GroupSetup") }
         }
         .task {
             await analyticsManager?.track(.init(.groupCreationStarted, properties: [.entrySource: .string("social")]))
@@ -531,59 +521,107 @@ struct GroupCreateView: View {
         }
     }
 
-    private var templateChooser: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-                Text(String(localized: "social.groups.create.choose_title", defaultValue: "What kind of group are you creating?"))
-                    .font(.largeTitle.bold())
-                Text(String(localized: "social.groups.create.choose_detail", defaultValue: "Choose who can join. You can adjust other settings later."))
-                    .font(.subheadline)
-                    .foregroundStyle(supportingInk)
-                templateCard(
-                    title: String(localized: "Create a run club", table: "GroupSetup"),
-                    detail: String(localized: "Bring runners together and plan your first run.", table: "GroupSetup"),
-                    template: "run_club"
-                )
-                templateCard(
-                    title: String(localized: "social.groups.template.private.title", defaultValue: "Private circle · Invite only"),
-                    detail: String(localized: "social.groups.template.private.detail", defaultValue: "Share progress and encourage people you trust."),
-                    template: "motivation"
-                )
-                templateCard(
-                    title: String(localized: "Community Group", table: "GroupSetup"),
-                    detail: String(localized: "social.groups.template.community.detail", defaultValue: "Bring people together to share updates and organize activities."),
-                    template: "activities"
-                )
-            }
-            .padding(OutboundSpacing.screen)
-        }
-        .background(OutboundPalette.background)
-        .navigationTitle(String(localized: "group.create.navigation", defaultValue: "Create Group"))
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func templateCard(title: String, detail: String, template: String) -> some View {
-        Button { selectTemplate(template) } label: {
-            OutboundCard(style: .neutralHero) {
-                HStack(spacing: 14) {
-                    groupTypeMark(template: template).foregroundStyle(Color.primary).frame(width: 24, height: 24).frame(width: 44, height: 44).background(OutboundPalette.avatarSurface, in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(.headline).foregroundStyle(.primary)
-                        Text(detail).font(.subheadline).foregroundStyle(supportingInk).multilineTextAlignment(.leading)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(supportingInk)
+    @ViewBuilder
+    private var stepContent: some View {
+        switch step {
+        case .purpose:
+            purposeChoice(.activities, title: String(localized: "Organize activities", table: "GroupSetup"), detail: String(localized: "social.groups.template.community.detail", defaultValue: "Bring people together to share updates and organize activities."))
+            purposeChoice(.motivation, title: String(localized: "Stay motivated together", table: "GroupSetup"), detail: String(localized: "social.groups.template.private.detail", defaultValue: "Share progress and encourage people you trust."))
+        case .activities:
+            Text(String(localized: "Choose any activities your Group enjoys. You can leave this blank.", table: "GroupSetup")).font(.subheadline).foregroundStyle(supportingInk)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                ForEach(["running", "walking", "hiking", "cycling", "swimming", "strength", "mixed"], id: \.self) { interest in
+                    Button {
+                        if draft.activityInterests.contains(interest) { draft.activityInterests.remove(interest) } else { draft.activityInterests.insert(interest) }
+                    } label: { Text(GroupSetupLabels.interest(interest)).frame(maxWidth: .infinity, minHeight: 44) }
+                    .buttonStyle(OutboundButtonStyle(.choice(isSelected: activityInterests.contains(interest))))
+                    .accessibilityIdentifier("group.setup.interest.\(interest)")
                 }
             }
+        case .details:
+            if draft.purpose == .activities { communityFields }
+            else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(String(localized: "group.create.name", defaultValue: "Name your Group · Optional"))
+                        .font(.headline)
+                    TextField(text: limited($draft.name, to: 80), prompt: Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…")).foregroundStyle(supportingInk)) {
+                        Text(String(localized: "group.create.name_placeholder", defaultValue: "Weekend energy, Family movers…"))
+                    }
+                        .accessibilityIdentifier("group.setup.name")
+                        .outboundInputFocus($focusedInput, equals: "name")
+                        .submitLabel(.done)
+                        .inputSubmissionAnalytics(.groups)
+                        .onSubmit { focusedInput = nil }
+                        .textInputAutocapitalization(.words)
+                        .padding(12)
+                        .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    Text(String(localized: "group.create.name_help", defaultValue: "Leave it blank and Plainstride will suggest a name."))
+                        .font(.caption)
+                        .foregroundStyle(supportingInk)
+                }
+
+                Text(String(localized: "group.create.closeness", defaultValue: "Made for the family and friends who know you best.")).font(.subheadline).foregroundStyle(supportingInk)
+                Text(String(localized: "Your Group is private and invitation-only. Share progress with accepted connections you trust.", table: "GroupSetup")).font(.subheadline).foregroundStyle(supportingInk)
+            }
+        case .access:
+            GroupSetupAccessFields(visibility: $draft.visibility, joinPolicy: $draft.joinPolicy)
+            connectionPicker(title: String(localized: "group.create.community.invite", defaultValue: "Invite people now (optional)"))
+        case .invitations:
+            if connections.isEmpty {
+                Text(String(localized: "Add a connection in Social before creating a private Group.", table: "GroupSetup")).font(.subheadline).foregroundStyle(supportingInk)
+            } else {
+                Text(String(localized: "group.create.people_help", defaultValue: "Choose at least one friend or family member. You can invite more later.")).font(.subheadline).foregroundStyle(supportingInk)
+                connectionPicker(title: String(localized: "group.create.people", defaultValue: "Who helps you keep moving?"))
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("group.create.template.\(template)")
+    }
+
+    private func purposeChoice(_ purpose: GroupCreationPurpose, title: String, detail: String) -> some View {
+        Button {
+            if draft.purpose != purpose { setupFeedback = nil }
+            draft.purpose = purpose
+        } label: {
+            OutboundCard(style: .neutralHero) {
+                HStack(spacing: 14) {
+                    groupTypeMark(purpose: purpose).frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.headline)
+                        Text(detail).font(.subheadline).foregroundStyle(supportingInk)
+                    }.multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: draft.purpose == purpose ? "checkmark.circle.fill" : "circle")
+                }.foregroundStyle(.primary)
+            }
+        }.buttonStyle(.plain)
+        .accessibilityIdentifier("group.create.template.\(purpose.rawValue)")
+        .accessibilityAddTraits(draft.purpose == purpose ? .isSelected : [])
+    }
+
+    private func advance() {
+        guard canContinue, !isSubmitting, !preparingCommunityPhoto else { return }
+        focusedInput = nil
+        if step.isFinal { Task { await create() }; return }
+        let analyticsTemplate: String? = switch step {
+        case .purpose where draft.purpose == .motivation: "motivation"
+        case .activities: runClub ? "run_club" : "activities"
+        default: nil
+        }
+        if let analyticsTemplate {
+            Task { await analyticsManager?.track(.init(.groupTemplateSelected, properties: [.selectionType: .string(analyticsTemplate)])) }
+        }
+        if let index = steps.firstIndex(of: step), index + 1 < steps.count { step = steps[index + 1] }
+    }
+
+    private func goBack() {
+        guard !isSubmitting, let index = steps.firstIndex(of: step), index > 0 else { return }
+        focusedInput = nil
+        step = steps[index - 1]
     }
 
     private var communityFields: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(String(localized: "group.create.community.required", defaultValue: "Name your community" )).font(.headline)
-            TextField(text: limited($name, to: 80), prompt: Text(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers")).foregroundStyle(supportingInk)) {
+            TextField(text: limited($draft.name, to: 80), prompt: Text(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers")).foregroundStyle(supportingInk)) {
                 Text(String(localized: "group.create.community.name_placeholder", defaultValue: "Saturday hikers"))
             }
                 .accessibilityIdentifier("group.setup.name")
@@ -594,14 +632,14 @@ struct GroupCreateView: View {
                 .textInputAutocapitalization(.words)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            TextField(text: limited($description, to: 500), prompt: Text(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?")).foregroundStyle(supportingInk), axis: .vertical) {
+            TextField(text: limited($draft.description, to: 500), prompt: Text(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?")).foregroundStyle(supportingInk), axis: .vertical) {
                 Text(String(localized: "group.create.community.description_placeholder", defaultValue: "What should people know?"))
             }
                 .outboundInputFocus($focusedInput, equals: "description")
                 .lineLimit(3...6)
                 .padding(12)
                 .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            TextField(text: limited($city, to: 120), prompt: Text(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)")).foregroundStyle(supportingInk)) {
+            TextField(text: limited($draft.city, to: 120), prompt: Text(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)")).foregroundStyle(supportingInk)) {
                 Text(String(localized: "group.create.community.city_placeholder", defaultValue: "City (optional)"))
             }
                 .outboundInputFocus($focusedInput, equals: "city")
@@ -619,16 +657,6 @@ struct GroupCreateView: View {
                 Button(String(localized: "Remove photo", table: "GroupSetup")) { self.photoData = nil; photoItem = nil }
                     .buttonStyle(OutboundButtonStyle(.secondary))
             }
-            Text(String(localized: "group.create.community.interests", defaultValue: "Activity interests" )).font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
-                ForEach(["running", "walking", "hiking", "cycling", "swimming", "strength", "mixed"], id: \.self) { interest in
-                    Button { if activityInterests.contains(interest) { activityInterests.remove(interest) } else { activityInterests.insert(interest) } } label: {
-                        Text(GroupSetupLabels.interest(interest)).frame(maxWidth: .infinity, minHeight: 40)
-                    }.buttonStyle(OutboundButtonStyle(.choice(isSelected: activityInterests.contains(interest))))
-                }
-            }
-            GroupSetupAccessFields(visibility: $visibility, joinPolicy: $joinPolicy)
-            connectionPicker(title: String(localized: "group.create.community.invite", defaultValue: "Invite people now (optional)"))
         }
     }
 
@@ -646,66 +674,42 @@ struct GroupCreateView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
             ForEach(connections) { connection in
-                SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker") { toggle(connection.person.id) } label: {
+                SocialProfileSelectionRow(person: connection.person, entrySource: "member_invite_picker", isEnabled: selectedIDs.contains(connection.person.id) || selectedIDs.count < inviteLimit) { toggle(connection.person.id) } label: {
                     HStack { Text(connection.person.displayName).foregroundStyle(.primary); Spacer(); Image(systemName: selectedIDs.contains(connection.person.id) ? "checkmark.circle.fill" : "circle") }
                         .outboundTapTarget()
                 }.buttonStyle(.plain)
-            }
-        }
-    }
-
-    private var creationHero: some View {
-        OutboundCard(style: .neutralHero) {
-            VStack(alignment: .leading, spacing: 14) {
-                groupTypeMark(template: selectedTemplate ?? "motivation").foregroundStyle(Color.primary).frame(width: 28, height: 28).frame(width: 52, height: 52).background(OutboundPalette.avatarSurface, in: Circle())
-                Text(selectedTemplate == "activities"
-                    ? String(localized: "social.groups.create.community.hero_title", defaultValue: "Bring your community together.")
-                    : String(localized: "social.groups.create.private.hero_title", defaultValue: "Active. Positive. Together."))
-                    .font(.title2.bold())
-                Text(selectedTemplate == "activities"
-                    ? String(localized: "social.groups.create.community.hero_detail", defaultValue: "Create a welcoming place to share updates and plan activities.")
-                    : String(localized: "social.groups.create.private.hero_detail", defaultValue: "Share goals and progress with the people closest to you—and cheer each other on."))
-                    .font(.subheadline)
-                    .foregroundStyle(supportingInk)
+                .accessibilityIdentifier("group.create.connection.\(connection.person.id)")
+                .accessibilityValue(selectedIDs.contains(connection.person.id) ? String(localized: "group.connection.selected", defaultValue: "Selected") : String(localized: "group.connection.unselected", defaultValue: "Not selected"))
             }
         }
     }
 
     @ViewBuilder
-    private func groupTypeMark(template: String) -> some View {
-        if template == "activities" || template == "run_club" {
+    private func groupTypeMark(purpose: GroupCreationPurpose) -> some View {
+        if purpose == .activities {
             CommunityGroupMark()
         } else {
             GroupMark()
         }
     }
 
-    private func selectTemplate(_ template: String) {
-        runClub = template == "run_club"
-        selectedTemplate = runClub ? "activities" : template
-        if runClub { activityInterests = ["running"] }
-        Task {
-            await analyticsManager?.track(.init(.groupTemplateSelected, properties: [.selectionType: .string(template)]))
-        }
-    }
-
-    private func toggle(_ id: String) { if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) } }
+    private func toggle(_ id: String) { if draft.selectedIDs.contains(id) { draft.selectedIDs.remove(id) } else if draft.selectedIDs.count < inviteLimit { draft.selectedIDs.insert(id) } }
 
     private func create() async {
+        guard !isSubmitting, canContinue, step.isFinal else { return }
         focusedInput = nil
         isSubmitting = true
         defer { isSubmitting = false }
         let result: GroupDTO?
-        if selectedTemplate == "activities" {
+        if draft.purpose == .activities {
             guard let visibility, let joinPolicy else { return }
-            result = await groupStore.setupCommunity(name: name, description: description, city: city, interests: Array(activityInterests), members: Array(selectedIDs), visibility: visibility, joinPolicy: joinPolicy, key: createIdempotencyKey)
+            result = await groupStore.setupCommunity(name: name, description: description, city: city, interests: Array(activityInterests), members: Array(selectedIDs), visibility: visibility, joinPolicy: joinPolicy, key: draft.communityCreationKey)
         } else {
-            result = await groupStore.create(template: selectedTemplate ?? "motivation", name: name, memberUserIDs: Array(selectedIDs), idempotencyKey: createIdempotencyKey)
+            result = await groupStore.create(name: name, memberUserIDs: Array(selectedIDs), idempotencyKey: draft.privateCreationKey)
         }
         if let created = result {
             createdGroup = await uploadPhoto(for: created) ?? created
-            createIdempotencyKey = UUID().uuidString
-            if selectedTemplate == "activities", let visibility, let joinPolicy {
+            if draft.purpose == .activities, let visibility, let joinPolicy {
                 await analyticsManager?.track(.init(.groupMembershipPolicyChanged, properties: [.sourceType: .string("community_setup"), .selectionType: .string(joinPolicy), .changeType: .string(visibility), .result: .string("success")]))
             }
             await analyticsManager?.track(.init(.groupCreationCompleted, properties: [.entrySource: .string("social"), .participantCountBucket: .string(ProductAnalyticsBucket.count(selectedIDs.count + 1))]))
@@ -713,7 +717,7 @@ struct GroupCreateView: View {
                 await analyticsManager?.track(.init(.groupInvitationSent, properties: [.entrySource: .string("creation"), .participantCountBucket: .string(ProductAnalyticsBucket.count(selectedIDs.count)), .result: .string("success")]))
             }
         } else {
-            photoFeedback = String(localized: "This Group couldn’t be created. Check your connection and try again.", table: "GroupSetup")
+            setupFeedback = String(localized: "This Group couldn’t be created. Check your connection and try again.", table: "GroupSetup")
             await analyticsManager?.track(.init(.groupCreationFailed, properties: [.entrySource: .string("social"), .errorCategory: .string("api_unavailable")]))
         }
     }
@@ -726,13 +730,13 @@ struct GroupCreateView: View {
     }
 
     private func uploadPhoto(for group: GroupDTO) async -> GroupDTO? {
-        guard let photoData else { return nil }
+        guard draft.purpose == .activities, let photoData else { return nil }
         if let updated = await groupStore.updateCommunityImage(group, data: photoData) {
             self.photoData = nil
-            photoFeedback = nil
+            setupFeedback = nil
             return updated
         }
-        photoFeedback = String(localized: "Group created, but the photo couldn’t upload.", table: "GroupSetup")
+        setupFeedback = String(localized: "Group created, but the photo couldn’t upload.", table: "GroupSetup")
         return nil
     }
 }

@@ -97,9 +97,19 @@ final class GroupImprovementsUITests: XCTestCase {
         let app = try launch(fixture, extraArguments: ["-OutboundUITestInvitationURL", ""])
         app.buttons["Create or add"].tap()
         app.buttons["Create Group"].tap()
-        let preset = app.buttons["group.create.template.run_club"]
+        let preset = app.buttons["group.create.template.activities"]
         XCTAssertTrue(preset.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["group.setup.continue"].isEnabled)
+        attach(app, name: "Guided Group purpose before selection")
         preset.tap()
+        app.buttons["group.setup.continue"].tap()
+        let running = app.buttons["group.setup.interest.running"]
+        XCTAssertTrue(running.waitForExistence(timeout: 5))
+        running.tap()
+        XCTAssertTrue(app.buttons["group.setup.interest.mixed"].exists)
+        XCTAssertEqual(app.staticTexts["group.setup.progress"].label, "Step 2 of 4")
+        attach(app, name: "Guided Group activity interests with Running selected")
+        app.buttons["group.setup.continue"].tap()
 
         let name = app.textFields["group.setup.name"]
         name.tap()
@@ -107,7 +117,17 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         app.staticTexts["Name your community"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(fixture.bodies("POST /social/groups/setup").isEmpty)
+        XCTAssertTrue(fixture.bodies("POST /social/groups").isEmpty)
+        app.buttons["group.setup.back"].tap()
+        XCTAssertTrue(running.waitForExistence(timeout: 5))
+        XCTAssertTrue(running.isSelected)
+        app.buttons["group.setup.continue"].tap()
+        XCTAssertEqual(name.value as? String, "Fixture Run Club")
+        app.buttons["group.setup.continue"].tap()
+        XCTAssertFalse(app.buttons["group.setup.interest.running"].exists, "Interests must not repeat on the access page")
         let create = app.buttons["group.setup.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
         XCTAssertFalse(create.isEnabled)
         let visibility = app.buttons["group.setup.unlisted"]
         reveal(visibility, in: app)
@@ -119,12 +139,14 @@ final class GroupImprovementsUITests: XCTestCase {
         approval.tap()
         XCTAssertTrue(approval.isSelected)
         reveal(create, in: app)
-        attach(app, name: "Run club access before submission")
+        XCTAssertTrue(fixture.bodies("POST /social/groups/setup").isEmpty)
+        attach(app, name: "Guided Group access before submission")
         create.tap()
         let path = "POST /social/groups/setup"
         waitFor { fixture.bodies(path).count == 1 && create.isEnabled }
         XCTAssertFalse(app.buttons["group.setup.plan_first"].exists)
-        attach(app, name: "Run club access retained after service failure")
+        XCTAssertTrue(visibility.isSelected)
+        XCTAssertTrue(approval.isSelected)
         create.tap()
 
         let plan = app.descendants(matching: .any)["group.setup.plan_first"].firstMatch
@@ -142,7 +164,6 @@ final class GroupImprovementsUITests: XCTestCase {
         plan.tap()
         let repeats = app.switches["group.activity.repeat"]
         reveal(repeats, in: app)
-        attach(app, name: "First run composer offers weekly schedule")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         let share = app.buttons["Share Group"]
@@ -151,7 +172,55 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Approval required"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(fixture.bodies("POST /social/groups/ui-test-group/share-links").count, 1)
         XCTAssertTrue(fixture.bodies("POST /social/groups/ui-test-group/invite-links").isEmpty)
-        attach(app, name: "Run club share preview with approval required")
+    }
+
+    @MainActor
+    func testGuidedGroupAllowsEmptyActivitiesAndPreservesPrivateDraft() throws {
+        let fixture = try GroupImprovementsFixture()
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        app.buttons["Create or add"].tap()
+        app.buttons["Create Group"].tap()
+        let organize = app.buttons["group.create.template.activities"]
+        XCTAssertTrue(organize.waitForExistence(timeout: 5))
+        organize.tap()
+        app.buttons["group.setup.continue"].tap()
+        XCTAssertTrue(app.buttons["group.setup.interest.mixed"].waitForExistence(timeout: 5))
+        app.buttons["group.setup.continue"].tap()
+        XCTAssertTrue(app.textFields["group.setup.name"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["group.setup.continue"].isEnabled, "Organizers require a name")
+        app.buttons["group.setup.back"].tap()
+        app.buttons["group.setup.back"].tap()
+        app.buttons["group.create.template.motivation"].tap()
+        app.buttons["group.setup.continue"].tap()
+        let name = app.textFields["group.setup.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["group.setup.continue"].isEnabled, "Private Group name is optional")
+        XCTAssertEqual(app.staticTexts["group.setup.progress"].label, "Step 2 of 3")
+        name.tap()
+        name.typeText("Family movers")
+        app.buttons["group.setup.continue"].tap()
+        let create = app.buttons["group.setup.create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertFalse(create.isEnabled, "Private Groups require an accepted connection")
+        let connection = app.buttons["group.create.connection.fixture-target"]
+        XCTAssertTrue(connection.waitForExistence(timeout: 5))
+        connection.tap()
+        XCTAssertTrue(create.isEnabled)
+        app.buttons["group.setup.back"].tap()
+        XCTAssertEqual(name.value as? String, "Family movers")
+        app.buttons["group.setup.continue"].tap()
+        XCTAssertTrue(create.isEnabled, "Back must retain invitations")
+        app.buttons["group.setup.back"].tap()
+        app.buttons["group.setup.back"].tap()
+        organize.tap()
+        app.buttons["group.setup.continue"].tap()
+        app.buttons["group.setup.continue"].tap()
+        app.buttons["group.setup.continue"].tap()
+        XCTAssertTrue(connection.waitForExistence(timeout: 5))
+        XCTAssertEqual(connection.value as? String, "Not selected", "Private invitations must not carry into organizer setup")
+        XCTAssertTrue(fixture.bodies("POST /social/groups/setup").isEmpty)
+        XCTAssertTrue(fixture.bodies("POST /social/groups").isEmpty)
     }
 
     @MainActor

@@ -43,6 +43,13 @@ The implementation keeps private and community projections separate. Community q
 - Ownership — Backend validates create-time access, owns share-link scope and existing membership admission, and returns a limited preview. iOS and Android use the same contract. The Group owns profile data, and the series and event own run details. Keep pre-approved invitations distinct from share links.
 - Verification — Target policy persistence, open and approval-required joins, limited previews, repeat defaults, and preserved private setup. Compile both clients, inspect an isolated UI path, and coordinate independent UX review and device installation.
 
+## Guided Group creation task brief
+
+- Start from one Create Group action. Ask whether the group organizes activities or supports trusted friends. Use the existing Group choice styles and the readable pinned Create button.
+- Organizer sketch — Purpose → Activities → Group details → Who can find and join → Created. Running as the sole activity leads to Plan first run. The other selections lead to Plan an activity. Keep the existing composer and sharing actions.
+- Trusted group sketch — Purpose → Group details → Invite people → Created. Preserve invite-only privacy, the optional name, and the accepted-connection requirement.
+- Keep the draft across Back and failed saves. Keep optional organizer photos, invitation selections, and retry keys scoped to their purpose. Save only on Create using the existing API. Verify the running, mixed-activity, and trusted paths, with a focused look at draft recovery and the in-form Back control.
+
 ## Key Pointers
 
 - `docs/run-groups.md` — canonical consolidated product, UX, privacy, data, API, client, analytics, rollout, and acceptance contract.
