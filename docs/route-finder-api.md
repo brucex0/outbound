@@ -61,4 +61,4 @@ Saved finder rows return the pinned revision even when a newer current revision 
 
 ## Deployment dependency
 
-Backend must be built, schema applied and explicitly authorized for deployment before clients rely on these endpoints. The operator setup and publication controls are in [race catalog operations](race-course-catalog.md). No deployed availability is established by source integration or tests.
+The backend and additive schema were deployed on 2026-12-17; see the exact image and bounded runtime checks in [the deployment record](backend-deploy.md#race-catalog-and-unified-finder--2026-12-17). The race catalog is empty, and collection/publication remains separately authorized. The operator setup and publication controls are in [race catalog operations](race-course-catalog.md).

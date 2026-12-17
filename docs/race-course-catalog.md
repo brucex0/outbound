@@ -1,6 +1,6 @@
 # Race course catalog operations
 
-Open for backend setup, private object storage, manual acquisition, evidence/rights review, publication and withdrawal. This is operator-maintained inventory; there is no user-facing Collections feature. Broad collection, autonomous fetching and deployment remain deferred. No real third-party assets are bundled or published.
+Open for backend setup, private object storage, manual acquisition, evidence/rights review, publication and withdrawal. This is operator-maintained inventory; there is no user-facing Collections feature. The backend implementation was deployed on 2026-12-17. Broad collection, autonomous fetching and third-party asset publication remain deferred. No real third-party assets are bundled or published.
 
 ## Ownership and setup
 
@@ -22,11 +22,23 @@ DATABASE_URL=postgresql://fixture:fixture@localhost:1/fixture npx prisma validat
 node --test dist/services/raceCatalog/domain.test.js dist/services/raceCatalog/geometry.test.js dist/services/routeFinder.postgres.test.js
 ```
 
-### Unpublished catalog replacement
+### Fresh additive cloud installation
 
-The previous edition-centric catalog schema was never deployed. This replacement intentionally resets **only race catalog tables and race bookmarks**, preserving users, community routes/bookmarks, activities and every other table. It does not convert staged old manifests or rewrite the existing local source archive. Re-review/reimport those sources into the current model when authorized.
+Production installation on 2026-12-17 found no race tables and added only the five current catalog tables. All 103 pre-existing table counts were preserved inside the same repeatable-read transaction. The catalog remains empty.
 
-On an existing database with the old race schema, use an authorized maintenance window and a reviewed backup before the explicit replacement:
+Use `backend/prisma/maintenance/install-race-catalog.sql` for an explicitly authorized **fresh** install. It aborts if any `RaceCourse*` table exists, installs the current tables/indexes/foreign keys, and verifies existing table counts before commit. Execute through a dedicated zero-retry Cloud Run Job with the database secret mounted by reference and the documented private VPC connection; inspect its exact command before execution. Do not print the database URL or use `db:push` against production. A local operator with an authorized database connection can run:
+
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/prisma/maintenance/install-race-catalog.sql
+```
+
+For an existing catalog, inspect its schema/counts and obtain a reviewed backup/change plan before any change. The fresh installer deliberately refuses replacement.
+
+### Historical unpublished schema replacement
+
+The previous edition-centric catalog schema was never deployed. The historical replacement below intentionally resets **only race catalog tables and race bookmarks**, preserving users, community routes/bookmarks, activities and every other table. It does not convert staged old manifests or rewrite the existing local source archive. Re-review/reimport those sources into the current model when authorized.
+
+This is **not the production deployment path**. Only for an explicitly authorized reset of an old development/staging race schema, use a reviewed backup before the replacement:
 
 ```sh
 # From repository root; DATABASE_URL must name the intended authorized target.
@@ -35,7 +47,7 @@ cd backend
 npm run db:push
 ```
 
-The SQL transaction drops/recreates only five named race tables. It is destructive to race catalog staging, publications and pins; do not rerun after importing current records. Fresh databases can use the existing `db:push` workflow directly. Do not use a whole-database reset or assume `prisma migrate deploy` can bootstrap the repository's historical partial migrations. Database schema and runtime deployment remain separate explicitly authorized operations.
+The SQL transaction drops/recreates only five named race tables. It is destructive to race catalog staging, publications and pins; do not rerun after importing current records. Fresh local development/test databases can use the existing `db:push` workflow directly. Do not use a whole-database reset or assume `prisma migrate deploy` can bootstrap the repository's historical partial migrations. Database schema and runtime deployment remain separate explicitly authorized operations.
 
 ### Private object configuration
 
@@ -48,7 +60,9 @@ export RACE_CATALOG_LOCAL_OBJECT_DIR=/absolute/private/operator-archive/catalog-
 
 `RACE_CATALOG_LOCAL_OBJECT_DIR` is rejected under production/Cloud Run. Cloud code requires an explicit dedicated `RACE_CATALOG_STORAGE_BUCKET`; it never falls back to avatar/media buckets. Metadata-only Find/link detail works without object configuration. Geometry acquisition/detail fails closed when configuration is missing.
 
-Before a future authorized cloud rollout, provision a **private** dedicated bucket with uniform bucket-level access and public access prevention enforced. Grant runtime identity only object-read access (`storage.objects.get`, with a narrowly scoped custom role if needed). Grant a separate operator identity object create/read permissions for immutable acquisition; no overwrite/delete or public ACL permission is needed. Do not grant anonymous read or reuse an existing public asset bucket. Provisioning/IAM, uploads and asset publication are not performed by code integration. `scripts/deploy-backend-gcloud.sh` binds `RACE_CATALOG_STORAGE_BUCKET` only when explicitly supplied; omission preserves its prior value, an empty value removes usable configuration. Do not configure the local adapter on Cloud Run.
+Production uses `outbound-494602-race-catalog` in `us-central1`. Runtime has the bucket-scoped custom role `raceCatalogObjectReader` containing only `storage.objects.get`; the separate Bruce operator handles acquisition. The production cursor secret is mounted from `outbound-route-finder-cursor-secret:latest`. See [the deployment record](backend-deploy.md#race-catalog-and-unified-finder--2026-12-17) for exact image, verification and rollback.
+
+For another authorized cloud rollout, provision a **private** dedicated bucket with uniform bucket-level access and public access prevention enforced. Grant runtime identity only object-read access (`storage.objects.get`, with a narrowly scoped custom role if needed). Grant a separate operator identity object create/read permissions for immutable acquisition; no overwrite/delete or public ACL permission is needed. Do not grant anonymous read or reuse an existing public asset bucket. Provisioning/IAM, uploads and asset publication are not performed by code integration. `scripts/deploy-backend-gcloud.sh` binds `RACE_CATALOG_STORAGE_BUCKET` only when explicitly supplied; omission preserves its prior value, an empty value removes usable configuration. Do not configure the local adapter on Cloud Run.
 
 Original bytes and geometry objects use separate `originals/sha256/HASH` and `geometry/sha256/HASH` keys. SHA-256 and size are verified on create/read. GCS writes use `ifGenerationMatch:0`; a 412 verifies existing bytes instead of trusting a collision. Payloads use `application/octet-stream`, no gzip Content-Encoding, private/no-store metadata, and decompression disabled on read. Local writes use exclusive temporary files and atomic hard-link publication; concurrent readers cannot see a partial object. Failed DB writes can leave immutable unreferenced objects; retain them pending a separately designed/authorized GC policy.
 
