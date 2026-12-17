@@ -220,6 +220,7 @@ struct DogOutingSettingsView: View {
                     Text(hasPhoto
                          ? String(localized: "dog_outing.photo.change", defaultValue: "Change photo")
                          : String(localized: "dog_outing.photo.add", defaultValue: "Add photo"))
+                        .foregroundStyle(.primary)
                     Spacer()
                     if selectedPhoto != nil {
                         ProgressView()
@@ -237,6 +238,7 @@ struct DogOutingSettingsView: View {
                     draft.selectedPreview = nil
                 } label: {
                     Text(String(localized: "dog_outing.photo.remove", defaultValue: "Remove photo"))
+                        .foregroundStyle(.primary)
                         .outboundTapTarget()
                 }
                 .disabled(selectedPhoto != nil)
