@@ -520,8 +520,16 @@ model Dog {
   updatedAt  DateTime      @updatedAt
   archivedAt DateTime?
   outings    ActivityDog[]
+  photo      DogPhoto?
 
   @@index([ownerId, archivedAt])
+}
+
+model DogPhoto {
+  dogId    String @id
+  dog      Dog    @relation(fields: [dogId], references: [id], onDelete: Cascade)
+  jpeg     Bytes
+  revision String
 }
 
 model ActivityDog {

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import EmbeddedPostgres from "embedded-postgres";
 import { Hono } from "hono";
+import sharp from "sharp";
 
 if (process.env.DATABASE_URL || process.env.NODE_ENV === "production" || process.env.K_SERVICE) {
   throw new Error("Fixture requires an isolated environment.");
@@ -32,13 +33,15 @@ try {
   const { default: dogs } = await import("../dist/routes/dogs.js");
   const { default: social } = await import("../dist/routes/social.js");
   db = getPrismaClient();
-  await db.$executeRaw`DROP TABLE "ActivityDog", "Dog"`;
-  const migration = spawnSync(join(backendDir, "node_modules/.bin/prisma"), [
-    "db", "execute", "--schema", "prisma/schema.prisma",
-    "--file", "prisma/migrations/20261215060000_dogs/migration.sql",
-  ], { cwd: backendDir, env: process.env, encoding: "utf8" });
-  assert.equal(migration.status, 0, "additive dog migration");
-  for (const id of ["owner", "connected", "stranger"]) {
+  await db.$executeRaw`DROP TABLE "DogPhoto", "ActivityDog", "Dog"`;
+  for (const folder of ["20261215060000_dogs", "20261216090000_dog_photos"]) {
+    const migration = spawnSync(join(backendDir, "node_modules/.bin/prisma"), [
+      "db", "execute", "--schema", "prisma/schema.prisma",
+      "--file", `prisma/migrations/${folder}/migration.sql`,
+    ], { cwd: backendDir, env: process.env, encoding: "utf8" });
+    assert.equal(migration.status, 0, `additive migration ${folder}`);
+  }
+  for (const id of ["owner", "connected", "stranger", "photographer"]) {
     await db.user.create({ data: { id, username: id, displayName: id, calendarTimeZone: "UTC" } });
   }
   await db.connection.create({ data: { requesterId: "owner", addresseeId: "connected", status: "accepted" } });
@@ -121,7 +124,52 @@ try {
     body: { ...legacyEdit, companionType: null, clientUpdatedAt: "2030-01-04T00:00:00.000Z" },
   })).status, 200);
   assert.deepEqual(await readDogSnapshots(), []);
-  console.info("Dog regression passed: ownership, repeat writes, multi-dog outings, historical snapshots, and Social visibility.");
+
+  const owner = "photographer";
+  const dogId = randomUUID();
+  const dogPath = `/dogs/${dogId}`;
+  const photoPath = `${dogPath}/photo`;
+  const savePhoto = (name, photoBase64, user = owner) =>
+    request(dogPath, { method: "PUT", body: { name, photoBase64 }, user });
+  const readPhoto = user => app.request(photoPath, { headers: { "X-Fixture-User": user } });
+  const source = sharp({ create: { width: 24, height: 16, channels: 3, background: "red" } });
+  const jpeg = (await source.clone().jpeg().withMetadata({ orientation: 6 }).toBuffer()).toString("base64");
+  const png = (await source.clone().png().toBuffer()).toString("base64");
+  const tooWide = (await sharp({ create: { width: 513, height: 1, channels: 3, background: "red" } })
+    .jpeg().toBuffer()).toString("base64");
+  assert.deepEqual((await request("/dogs", { user: owner })).data, { dogs: [], hasCreatedDog: false });
+  for (const invalid of ["bad base64", png, tooWide]) {
+    assert.equal((await savePhoto("Poppy", invalid)).status, 400);
+    assert.equal(await db.dog.count({ where: { id: dogId } }), 0, "invalid photo rolls back profile creation");
+  }
+  assert.equal((await savePhoto("Poppy", "A".repeat(360_000))).status, 413);
+  const firstSave = await savePhoto("Poppy", jpeg);
+  assert.equal(firstSave.status, 200);
+  const { photoRevision } = firstSave.data;
+  assert.match(photoRevision, /^[0-9a-f]{64}$/);
+  assert.equal((await savePhoto("Poppy", jpeg)).data.photoRevision, photoRevision, "same photo save is safe to retry");
+  assert.equal((await savePhoto("Poppy", jpeg, "stranger")).status, 409);
+  assert.equal((await readPhoto("stranger")).status, 404);
+  const download = await readPhoto(owner);
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get("Content-Type"), "image/jpeg");
+  assert.equal(download.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(download.headers.get("ETag"), `"${photoRevision}"`);
+  const metadata = await sharp(Buffer.from(await download.arrayBuffer())).metadata();
+  assert.deepEqual({ width: metadata.width, height: metadata.height }, { width: 16, height: 24 });
+  assert.equal(metadata.exif, undefined, "orientation is applied and source EXIF is removed");
+  const renamed = await savePhoto("Pops", undefined);
+  assert.deepEqual(renamed.data, { id: dogId, name: "Pops", photoRevision });
+  assert.deepEqual((await request("/dogs", { user: owner })).data, { dogs: [renamed.data], hasCreatedDog: true });
+  assert.deepEqual((await savePhoto("Pops", null)).data, { id: dogId, name: "Pops" });
+  assert.equal((await readPhoto(owner)).status, 404);
+  assert.equal((await savePhoto("Pops", jpeg)).status, 200);
+  assert.equal((await request(dogPath, { method: "DELETE", user: owner })).status, 204);
+  assert.equal((await readPhoto(owner)).status, 404);
+  assert.equal(await db.dogPhoto.count({ where: { dogId } }), 0);
+  assert.deepEqual((await request("/dogs", { user: owner })).data, { dogs: [], hasCreatedDog: true });
+
+  console.info("Dog regression passed: first creation, ownership, private photos, historical snapshots, and Social visibility.");
 } finally {
   if (db) await db.$disconnect();
   await postgres.stop();
