@@ -2330,6 +2330,7 @@ struct ActivityEventDetailView: View {
                 CreateActivityEventView(editingActivity: detail, onUpdated: { updated in
                     detailRevision += 1
                     self.detail = updated
+                    groupStore.reconcileActivityEvent(updated)
                     if updated.startsAt <= Date() {
                         Task { await socialStore.loadActivityEventResults(id: run.id) }
                     }
@@ -2643,6 +2644,7 @@ struct ActivityEventDetailView: View {
             let updated = await socialStore.toggleRSVP(for: detail, attendanceMode: attendanceMode)
             if let updated {
                 self.detail = updated
+                groupStore.reconcileActivityEvent(updated)
                 if isJoining { _ = socialRecognitionStore.registerGroupJoin(groupID: "run:\(run.id)") }
             }
             cancellationToast = updated != nil
@@ -2670,7 +2672,7 @@ struct ActivityEventDetailView: View {
             if let updated {
                 detail = updated
                 cancellationToast = String(localized: "social.event.cancel.success", table: "ActivityCancellation")
-                await groupStore.refresh()
+                groupStore.reconcileActivityEvent(updated)
             } else {
                 cancellationToast = String(localized: "social.event.cancel.failure", table: "ActivityCancellation")
                 if let current = await socialStore.activityEventDetail(id: run.id) { detail = current }

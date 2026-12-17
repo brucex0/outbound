@@ -28,7 +28,7 @@ struct GroupDTO: Codable, Identifiable, Sendable {
     let completionPresentationPending: Bool
     let cheers: [GroupCheerDTO]
     let invitations: [GroupInvitationDTO]
-    let upcomingActivities: [GroupActivityEventDTO]
+    var upcomingActivities: [GroupActivityEventDTO]
     let recentMoments: [GroupMomentDTO]
     let history: [GroupWeekHistoryDTO]?
     var imageUrl: String? = nil
@@ -331,6 +331,8 @@ struct GroupMomentDTO: Codable, Identifiable, Sendable {
 struct GroupActivityEventDTO: Codable, Identifiable, Sendable {
     let id: String
     let title: String
+    let seriesId: String?
+    let seriesFamilyId: String?
     let startsAt: Date
     let endsAt: Date?
     let locationName: String?
@@ -342,14 +344,17 @@ struct GroupActivityEventDTO: Codable, Identifiable, Sendable {
     let currentUserRole: String
     let currentUserCanCancel: Bool
 
-    init(id: String, title: String, startsAt: Date, endsAt: Date?, locationName: String?, paceNote: String?, status: String, creator: GroupPersonDTO, attendeeCount: Int, currentUserGoing: Bool, currentUserRole: String, currentUserCanCancel: Bool = false) {
+    init(id: String, title: String, startsAt: Date, endsAt: Date?, locationName: String?, paceNote: String?, status: String, creator: GroupPersonDTO, attendeeCount: Int, currentUserGoing: Bool, currentUserRole: String, currentUserCanCancel: Bool = false, seriesId: String? = nil, seriesFamilyId: String? = nil) {
+        self.seriesId = seriesId; self.seriesFamilyId = seriesFamilyId
         self.id = id; self.title = title; self.startsAt = startsAt; self.endsAt = endsAt; self.locationName = locationName; self.paceNote = paceNote; self.status = status; self.creator = creator; self.attendeeCount = attendeeCount; self.currentUserGoing = currentUserGoing; self.currentUserRole = currentUserRole; self.currentUserCanCancel = currentUserCanCancel
     }
 
-    private enum CodingKeys: String, CodingKey { case id, title, startsAt, endsAt, locationName, paceNote, status, creator, attendeeCount, currentUserGoing, currentUserRole, currentUserCanCancel }
+    private enum CodingKeys: String, CodingKey { case id, title, seriesId, seriesFamilyId, startsAt, endsAt, locationName, paceNote, status, creator, attendeeCount, currentUserGoing, currentUserRole, currentUserCanCancel }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        seriesId = try container.decodeIfPresent(String.self, forKey: .seriesId)
+        seriesFamilyId = try container.decodeIfPresent(String.self, forKey: .seriesFamilyId)
         id = try container.decode(String.self, forKey: .id)
         title = try container.decode(String.self, forKey: .title)
         startsAt = try container.decode(Date.self, forKey: .startsAt)

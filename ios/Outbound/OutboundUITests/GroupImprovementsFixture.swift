@@ -26,11 +26,14 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private let hasEditablePost: Bool
     private var hidesPostRouteEndpoints = true
     private var rejectsFirstMapVisibilityUpdate = true
+    private let recurringDates: Bool
+    private var cancelledDates: Set<String> = []
     private let standaloneActivity: Bool
     private let rescheduleOnUpdate: Bool
     let rescheduledStart = Date().addingTimeInterval(-600)
 
-    init(viewer: String = "owner", attachedRoute: Bool = false, rescheduleOnUpdate: Bool = false, standaloneActivity: Bool = false, startsToday: Bool = false, scheduledStart: Date? = nil, hasEditablePost: Bool = false) throws {
+    init(viewer: String = "owner", attachedRoute: Bool = false, rescheduleOnUpdate: Bool = false, standaloneActivity: Bool = false, startsToday: Bool = false, scheduledStart: Date? = nil, hasEditablePost: Bool = false, recurringDates: Bool = false) throws {
+        self.recurringDates = recurringDates
         self.hasEditablePost = hasEditablePost
         self.standaloneActivity = standaloneActivity
         if standaloneActivity { homeHasUpcomingActivity = true }
@@ -226,6 +229,11 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             eventBody = body
             return (201, event())
         }
+        if recurringDates, let id = path.split(separator: "/").dropFirst(2).first.map(String.init),
+           id.hasPrefix("fixture-date-") {
+            if path.hasSuffix("/cancel") { cancelledDates.insert(id) }
+            return (200, recurringEvent(id))
+        }
         if path == "/social/activity-events/fixture-event" {
             if method == "PATCH" {
                 eventBody = (eventBody ?? [:]).merging(body) { _, new in new }
@@ -312,6 +320,25 @@ final class GroupImprovementsFixture: @unchecked Sendable {
         payload["pendingRequestCount"] = viewer == "owner" ? reviewIDs.count : 0
         payload["joinRequests"] = viewer == "owner" ? reviewIDs.map { ["id": $0, "requester": person($0, "Applicant \($0)"), "inviter": person("fixture-member", "Fixture Inviter"), "createdAt": timestamp(-30)] } : []
         if eventBody != nil { payload["upcomingActivities"] = [event()] }
+        if recurringDates {
+            payload["upcomingActivities"] = ["fixture-date-next", "fixture-date-oneoff", "fixture-date-later", "fixture-date-last"]
+                .filter { !cancelledDates.contains($0) }.map { recurringEvent($0) }
+        }
+        return payload
+    }
+
+    private func recurringEvent(_ id: String) -> [String: Any] {
+        let index = ["fixture-date-next": 1, "fixture-date-oneoff": 2, "fixture-date-later": 8, "fixture-date-last": 15][id] ?? 1
+        var payload = event(cancelled: cancelledDates.contains(id))
+        payload["id"] = id
+        payload["title"] = id == "fixture-date-oneoff" ? "One-off fixture walk" : "Weekly fixture run"
+        payload["startsAt"] = timestamp(Double(index) * 86_400)
+        payload["endsAt"] = timestamp(Double(index) * 86_400 + 3_600)
+        payload["seriesId"] = id == "fixture-date-oneoff" ? NSNull() : (id == "fixture-date-last" ? "fixture-edited-series" : "fixture-series")
+        payload["seriesFamilyId"] = id == "fixture-date-oneoff" ? NSNull() : "fixture-family"
+        payload["recurrence"] = id == "fixture-date-oneoff" ? NSNull() : ["timeZone": "America/Los_Angeles", "intervalWeeks": 1, "weekdays": [6]]
+        payload["attendeeCount"] = index
+        payload["currentUserGoing"] = id == "fixture-date-later"
         return payload
     }
 

@@ -32,6 +32,7 @@ final class GroupStore: ObservableObject {
     private let cachePrefix = "group_store_v2_account_"
     private var activeUserID: String?
     private var authGeneration = 0
+    private var detailRequestRevisions: [String: Int] = [:]
     private var contributionObserver: AnyCancellable?
     private var uiTestThemeKey = "build_consistency"
 
@@ -61,6 +62,7 @@ final class GroupStore: ObservableObject {
         guard activeUserID != userID else { return }
         if let activeUserID { defaults.removeObject(forKey: cacheKey(activeUserID)) }
         authGeneration += 1
+        detailRequestRevisions = [:]
         activeUserID = userID
         groups = []
         invitations = []
@@ -144,10 +146,12 @@ final class GroupStore: ObservableObject {
         unavailableGroupIDs.remove(id)
         if isUITestSeedData { upsert(Self.uiTestGroup(themeKey: uiTestThemeKey)); errorMessage = nil; return true }
         let generation = authGeneration
+        let requestRevision = (detailRequestRevisions[id] ?? 0) + 1
+        detailRequestRevisions[id] = requestRevision
         guard activeUserID != nil else { return false }
         do {
             let group = try await api.fetchGroup(id: id, invitationID: invitationID)
-            guard generation == authGeneration else { return false }
+            guard generation == authGeneration, detailRequestRevisions[id] == requestRevision else { return false }
             guard !Task.isCancelled else { return false }
             unavailableGroupIDs.remove(id)
             if group.invitationPreview {
@@ -162,7 +166,7 @@ final class GroupStore: ObservableObject {
             errorMessage = nil
             return true
         } catch {
-            guard generation == authGeneration else { return false }
+            guard generation == authGeneration, detailRequestRevisions[id] == requestRevision else { return false }
             guard !Self.isCancelledRead(error) else { return false }
             Self.logFailure(error, operation: "refresh group detail")
             if case APIError.http(let status, _, _) = error, [403, 404, 409, 410].contains(status) {
@@ -173,6 +177,41 @@ final class GroupStore: ObservableObject {
             }
             errorMessage = String(localized: "group.error.operation", defaultValue: "That Group update didn’t go through. Try again.")
             return false
+        }
+    }
+
+    /// Apply the confirmed occurrence immediately, then reconcile siblings from the
+    /// canonical Group endpoint (series edits/cancellations may affect other dates).
+    func reconcileActivityEvent(_ event: ActivityEventDetailDTO) {
+        guard let groupID = event.group?.id, let userID = activeUserID else { return }
+        let generation = authGeneration
+        // Fence reads before scheduling refresh, so a pre-mutation response cannot
+        // overwrite the confirmed result while the new Task waits for execution.
+        let revision = (detailRequestRevisions[groupID] ?? 0) + 1
+        detailRequestRevisions[groupID] = revision
+        if var group = groups.first(where: { $0.id == groupID }),
+           let index = group.upcomingActivities.firstIndex(where: { $0.id == event.id }) {
+            let old = group.upcomingActivities[index]
+            if let status = event.status {
+                if ["scheduled", "active"].contains(status) {
+                    group.upcomingActivities[index] = .init(
+                        id: event.id, title: event.title, startsAt: event.startsAt, endsAt: event.endsAt,
+                        locationName: event.locationName, paceNote: event.paceNote, status: status,
+                        creator: old.creator, attendeeCount: event.attendeeCount,
+                        currentUserGoing: event.currentUserGoing, currentUserRole: event.currentUserRole ?? old.currentUserRole,
+                        currentUserCanCancel: event.currentUserCanCancel ?? old.currentUserCanCancel,
+                        seriesId: event.seriesId, seriesFamilyId: event.seriesId == nil ? nil : old.seriesFamilyId
+                    )
+                } else {
+                    group.upcomingActivities.remove(at: index)
+                }
+                upsert(group)
+            } // A partial detail without status keeps its existing summary until reconciliation.
+        }
+        Task { [weak self] in
+            guard let self, self.authGeneration == generation, self.activeUserID == userID,
+                  self.detailRequestRevisions[groupID] == revision else { return }
+            await self.refreshGroup(id: groupID)
         }
     }
 

@@ -860,6 +860,7 @@ private struct GroupCreatedView: View {
 struct GroupDetailView: View {
     @EnvironmentObject private var liveGroupStore: LiveGroupStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showsLeaveConfirmation = false
     @State private var isLeaving = false
     @Environment(\.analyticsManager) private var analyticsManager
@@ -874,6 +875,12 @@ struct GroupDetailView: View {
     @State private var showsMembers = false
     @State private var showsMemberInvite = false
     @State private var memberPendingRemoval: GroupMemberDTO?
+    @State private var upcomingNow = Date()
+    @State private var futureDatesSelection: GroupUpcomingActivity?
+
+    private var upcomingRows: [GroupUpcomingActivity] {
+        GroupUpcomingActivities.rows(current.upcomingActivities, now: upcomingNow)
+    }
 
     private var current: GroupDTO { groupStore.groups.first(where: { $0.id == group.id }) ?? group }
     private var orderedMembers: [GroupMemberDTO] {
@@ -896,7 +903,7 @@ struct GroupDetailView: View {
                     }
                     communityOverview
                 } else {
-                    if !current.upcomingActivities.isEmpty { upcomingActivitiesSection }
+                    if !upcomingRows.isEmpty { upcomingActivitiesSection }
                     focusCard
                     membersSection
                     if !current.invitations.isEmpty { pendingInvitationsSection }
@@ -957,7 +964,27 @@ struct GroupDetailView: View {
         .sheet(isPresented: $showsFocus) { NavigationStack { GroupFocusEditor(group: current) } }
         .sheet(isPresented: $showsNoticeComposer) { CommunityNoticeComposer(group: current) }
         .sheet(isPresented: $showsMembers) { fullMembersSheet }
+        .sheet(item: $futureDatesSelection) { selection in
+            futureDatesSheet(selection)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                upcomingNow = Date()
+                Task { await groupStore.refreshGroup(id: current.id) }
+            }
+        }
+        .task(id: current.upcomingActivities.map { "\($0.id):\($0.status):\($0.endsAt?.timeIntervalSince1970 ?? 0)" }) {
+            // Clock updates must not change this task's identity and cancel its refresh.
+            while let expiry = GroupUpcomingActivities.nextExpiry(current.upcomingActivities, now: Date()) {
+                do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) }
+                catch { return } // Navigation cancels this screen's one expiry task.
+                upcomingNow = Date()
+                await groupStore.refreshGroup(id: current.id)
+                guard !Task.isCancelled else { return }
+            }
+        }
         .task {
+            upcomingNow = Date()
             await groupStore.refreshGroup(id: current.id)
             if current.trustPolicy == "community", current.unreadNoticeCount > 0 {
                 _ = await groupStore.markNoticesRead(in: current)
@@ -970,44 +997,108 @@ struct GroupDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(localized: "group.up_next", defaultValue: "UP NEXT"))
                 .socialSectionLabel()
-
-            ForEach(current.upcomingActivities) { activity in
-                NavigationLink {
-                    ActivityEventDetailView(
-                        run: activity.activityEvent,
-                        entrySource: "group_up_next"
-                    )
-                } label: {
-                    OutboundCard(style: .companion) {
-                        HStack(spacing: OutboundSpacing.standard) {
-                            Image(systemName: "calendar.badge.clock")
-                                .font(.title2)
-                                .foregroundStyle(Color.primary)
-                                .frame(width: 42, height: 42)
-                                .background(OutboundPalette.surface, in: Circle())
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(activity.title)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Text(upcomingActivitySummary(activity))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
+            ForEach(upcomingRows) { row in
+                OutboundCard {
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        NavigationLink {
+                            ActivityEventDetailView(run: row.next.activityEvent, entrySource: "group_up_next")
+                        } label: {
+                            HStack(spacing: OutboundSpacing.standard) {
+                                Image(systemName: "calendar.badge.clock")
+                                    .font(.title2)
+                                    .foregroundStyle(Color.primary)
+                                    .frame(width: 42, height: 42)
+                                    .background(OutboundPalette.surface, in: Circle())
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(row.next.title).font(.headline).foregroundStyle(.primary)
+                                    Text(upcomingActivitySummary(row.next))
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                             }
-
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                            .outboundTapTarget()
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("group.upcoming.\(row.next.id)")
+                        if !row.laterDates.isEmpty {
+                            Button {
+                                futureDatesSelection = row
+                                track(.featureExposed, [.feature: .string("group_future_dates"), .result: .string("opened")])
+                            } label: {
+                                Text(String(localized: "Future dates", table: "GroupRecurrence"))
+                                    .font(.subheadline.weight(.semibold))
+                                    .outboundTapTarget()
+                            }
+                            .buttonStyle(OutboundButtonStyle(.secondary))
+                            .accessibilityLabel(String(localized: "Future dates for \(row.next.title)", table: "GroupRecurrence"))
+                            .accessibilityIdentifier("group.future_dates.\(row.next.id)")
+                        }
                     }
                 }
-                .buttonStyle(.plain)
             }
         }
+    }
+
+    private func futureDatesSheet(_ selection: GroupUpcomingActivity) -> some View {
+        // Re-derive from the observed Group so date-specific RSVP/cancellations update in place.
+        let family = selection.next.seriesFamilyId ?? selection.next.seriesId
+        let dates = GroupUpcomingActivities.rows(current.upcomingActivities, now: upcomingNow)
+            .first { ($0.next.seriesFamilyId ?? $0.next.seriesId) == family }
+            .map { [$0.next] + $0.laterDates } ?? []
+        let laterDates = dates.filter { activity in
+            activity.id != selection.next.id && activity.startsAt >= selection.next.startsAt
+        }
+        return NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                    Text(selection.next.title).font(.headline)
+                    if laterDates.isEmpty {
+                        Text(String(localized: "No future dates", table: "GroupRecurrence"))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    ForEach(laterDates) { activity in
+                        NavigationLink {
+                            ActivityEventDetailView(run: activity.activityEvent, entrySource: "group_future_dates")
+                        } label: {
+                            HStack(spacing: OutboundSpacing.standard) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(activity.startsAt.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.body).foregroundStyle(.primary)
+                                    Text(occurrenceAttendanceSummary(activity))
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .outboundTapTarget()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("group.future_date.\(activity.id)")
+                    }
+                }
+                .padding(OutboundSpacing.screen)
+            }
+            .background(OutboundPalette.background)
+            .navigationTitle(String(localized: "Future dates", table: "GroupRecurrence"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Done")) { futureDatesSelection = nil }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func occurrenceAttendanceSummary(_ activity: GroupActivityEventDTO) -> String {
+        let count = String(localized: "group.activity.going_count", defaultValue: "\(activity.attendeeCount) going")
+        return activity.currentUserGoing
+            ? String(localized: "You’re going", table: "GroupRecurrence") + " · " + count
+            : count
     }
 
     private var planActivityButton: some View {
@@ -1106,7 +1197,7 @@ struct GroupDetailView: View {
                     }
                 }
             }
-            if !current.upcomingActivities.isEmpty { upcomingActivitiesSection }
+            if !upcomingRows.isEmpty { upcomingActivitiesSection }
             if current.role != nil || current.members.contains(where: \.isCurrentUser) {
                 communityMembersSection
             }
@@ -1537,7 +1628,7 @@ struct GroupDetailView: View {
         if let locationName = activity.locationName, !locationName.isEmpty {
             parts.append(locationName)
         }
-        parts.append(String(localized: "group.activity.going_count", defaultValue: "\(activity.attendeeCount) going"))
+        parts.append(occurrenceAttendanceSummary(activity))
         return parts.joined(separator: " · ")
     }
 

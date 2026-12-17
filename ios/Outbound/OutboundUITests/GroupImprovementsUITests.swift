@@ -19,6 +19,33 @@ final class GroupImprovementsUITests: XCTestCase {
     }
 
     @MainActor
+    func testRecurringGroupShowsNextAndBrowsableExactFutureDates() throws {
+        let fixture = try GroupImprovementsFixture(recurringDates: true)
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        openGroup(app)
+        let next = app.descendants(matching: .any)["group.upcoming.fixture-date-next"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["group.upcoming.fixture-date-oneoff"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["group.upcoming.fixture-date-later"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["group.upcoming.fixture-date-last"].firstMatch.exists)
+        attach(app, name: "Group Up Next one recurring card and separate one-off")
+        app.buttons["group.future_dates.fixture-date-next"].tap()
+        let later = app.descendants(matching: .any)["group.future_date.fixture-date-later"].firstMatch
+        XCTAssertTrue(later.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["group.future_date.fixture-date-last"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["group.future_date.fixture-date-oneoff"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["group.future_date.fixture-date-next"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "You’re going")).firstMatch.exists)
+        attach(app, name: "Future dates with occurrence-specific RSVP and counts")
+        later.tap()
+        waitFor { !fixture.bodies("GET /social/activity-events/fixture-date-later").isEmpty }
+        XCTAssertTrue(app.staticTexts["Weekly fixture run"].firstMatch.waitForExistence(timeout: 5))
+        attach(app, name: "Exact selected future occurrence details")
+        XCTAssertTrue(fixture.bodies("GET /social/activity-events/fixture-date-last").isEmpty)
+    }
+
+    @MainActor
     func testPostMapVisibilityCancelsRetriesAndUpdates() throws {
         let fixture = try GroupImprovementsFixture(hasEditablePost: true)
         defer { fixture.stop() }

@@ -738,3 +738,7 @@ The Garmin shared finder additionally emits `activity_configuration_changed` wit
 
 - Android `social_activity_link_shared` uses only `selection_type=occurrence|series` and the shared mutation result; existing `weekly_run_guest_link_changed` retains enable/revoke diagnostics. iOS reuses `feature_exposed(feature=social_invitation_qr_scheduled_activity|social_invitation_qr_weekly_series, result=opened|shared|copied|failed)` from the common QR/share destination. No activity, Group, date, identity, email or link/token property is added.
 - Native weekly invitation Join keeps existing RSVP-result analytics and never implies map consent. Android occurrence invitations retain their explicit **Join and share live map** consent. Backend lifecycle events remain bounded as documented above.
+
+### iOS Group future dates
+
+- Opening the recurring Group Future dates list reuses `feature_exposed(feature=group_future_dates, result=opened)`. Occurrence details retain existing activity events with `entry_source=group_future_dates`; Up Next retains `group_up_next`. No Group, series, occurrence, date, title, attendance identity or RSVP contents are added as analytics properties.
