@@ -1,78 +1,122 @@
 # Race course catalog operations
 
-Open for backend setup, acquiring race inventory/artifacts, review, publication, updates or withdrawal. This is operator-maintained backend inventory, not a user-facing Collections feature. There is no pilot or account allowlist. No real third-party race inventory or geometry is shipped in this change.
+Open for backend setup, private object storage, manual acquisition, evidence/rights review, publication and withdrawal. This is operator-maintained inventory; there is no user-facing Collections feature. Broad collection, autonomous fetching and deployment remain deferred. No real third-party assets are bundled or published.
 
-## Storage and setup
+## Ownership and setup
 
-Existing community `Route` ownership and generation APIs are unchanged. Additive Postgres tables own stable course-edition identities, immutable content revisions, revision lifecycle, and account-scoped revision pins. Deleting an account cascades its race bookmarks. Full canonical documents/geometry stay separate from the small summary JSON used in finder SQL. Search filters, access and keyset pagination execute in Postgres; no entire-catalog geometry loads occur in the app process.
+- `RaceCourse` identifies an event + distance category, independent of year. Operators reconcile inventory candidates to this identity; adapter IDs are suggestions, not authoritative event matching.
+- `RaceCourseRevision` is immutable metadata/provenance/rights plus content-addressed original and geometry references. Postgres never stores point arrays or original bytes. A meaningful route, provenance or rights change creates a new revision.
+- `RaceCourseYear` is a lightweight public course/year view, with an opaque deterministic `race_year_…` ID and current association pointer. This preserves the v1 single-year result/detail/bookmark contract without copying geometry.
+- `RaceCourseYearAssociation` carries immutable dated applicability evidence for one year + revision, with its own lifecycle. One revision can serve many verified years. Merely adding a year never changes revision ID. Changing association evidence creates a new association, not a revision. This is a join/evidence record, not a full event-edition snapshot.
+- Bookmarks are scoped to user + year view and pin revision + association exactly. Same-year `isSaved` means any valid pin for that year, including on a different current revision. Saving 2026 does not mark 2025 saved. Account deletion cascades pins.
+
+Existing community routes, community bookmarks and generation endpoints are unchanged. Finder filtering/pagination remains entirely in Postgres, with no object reads. Detail checks authentication, course/year/association/revision publication and withdrawal on every request before private geometry access. Course locks serialize publication, bookmarks and withdrawal; detail holds a shared lock until decode/response construction. Already delivered/offline copies cannot be remotely erased.
 
 ```sh
 cd backend
 npm ci
 npm run db:generate
 npm run build
-# Existing deployment workflow applies schema.prisma through db:push, without a reset:
-npm run db:push
-# Focused regression only (ephemeral local Postgres, no production access):
-node --test dist/services/raceCatalog/domain.test.js dist/services/routeFinder.postgres.test.js
+DATABASE_URL=postgresql://fixture:fixture@localhost:1/fixture npx prisma validate
+# Focused tests only; starts/deletes an isolated real local Postgres:
+node --test dist/services/raceCatalog/domain.test.js dist/services/raceCatalog/geometry.test.js dist/services/routeFinder.postgres.test.js
 ```
 
-The additive SQL is `backend/prisma/migrations/20261217010000_race_course_catalog/migration.sql`. Follow the repository's existing schema/deployment procedure; do not assume `prisma migrate deploy` can bootstrap its historical partial migrations. No data reset is needed.
+### Unpublished catalog replacement
 
-Production startup requires `ROUTE_FINDER_CURSOR_SECRET` with at least 32 characters, identical across instances/restarts. Provision a random secret in Secret Manager before any authorized deployment; grant the runtime service account access. Deployment script binds secret `outbound-route-finder-cursor-secret:latest`, overridable with `ROUTE_FINDER_CURSOR_SECRET_NAME`. Rotating it invalidates outstanding cursors. Local development/tests may use the per-process random fallback. Never place secrets in manifests or commit them. Deployment remains a separate explicitly authorized operation.
+The previous edition-centric catalog schema was never deployed. This replacement intentionally resets **only race catalog tables and race bookmarks**, preserving users, community routes/bookmarks, activities and every other table. It does not convert staged old manifests or rewrite the existing local source archive. Re-review/reimport those sources into the current model when authorized.
 
-## Acquire inventory and artifacts
-
-1. Obtain the official event edition page, official certification export or organizer calendar manually. Save dated source evidence and any edition-specific official map/download link in an operator-controlled archive. Record original HTTPS source URLs and observation timestamps, not local paths as public provenance.
-2. Normalize an official certification export to JSON rows `{certificationId,name,year,city,distanceCategory,sourceUrl,distanceM?}`. The `certification-json` adapter accepts this local export; it does not scrape or claim automatic upstream coverage. A certification expiration or measurement date is **not** an event edition year; reconcile against the organizer's dated event page.
-3. Optionally parse an acquired iCalendar feed. The adapter accepts unfolded VEVENT UID, SUMMARY, DTSTART, LOCATION and optional URL. It includes explicitly named marathon/half-marathon events; other events or missing location/date/UID are skipped. LOCATION is only a candidate city until human normalization. Recurrence expansion, generic race titles, remote downloading and provider-specific proprietary exports are not implemented.
+On an existing database with the old race schema, use an authorized maintenance window and a reviewed backup before the explicit replacement:
 
 ```sh
-# Output is a review array; flags are false/pending. Output must not already exist.
+# From repository root; DATABASE_URL must name the intended authorized target.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/prisma/migrations/20261218010000_course_revision_objects/migration.sql
+cd backend
+npm run db:push
+```
+
+The SQL transaction drops/recreates only five named race tables. It is destructive to race catalog staging, publications and pins; do not rerun after importing current records. Fresh databases can use the existing `db:push` workflow directly. Do not use a whole-database reset or assume `prisma migrate deploy` can bootstrap the repository's historical partial migrations. Database schema and runtime deployment remain separate explicitly authorized operations.
+
+### Private object configuration
+
+For local operator/test use only:
+
+```sh
+export RACE_CATALOG_LOCAL_OBJECT_DIR=/absolute/private/operator-archive/catalog-objects
+# Then run collect/validation commands below. Local directories/files use 0700/0600 modes.
+```
+
+`RACE_CATALOG_LOCAL_OBJECT_DIR` is rejected under production/Cloud Run. Cloud code requires an explicit dedicated `RACE_CATALOG_STORAGE_BUCKET`; it never falls back to avatar/media buckets. Metadata-only Find/link detail works without object configuration. Geometry acquisition/detail fails closed when configuration is missing.
+
+Before a future authorized cloud rollout, provision a **private** dedicated bucket with uniform bucket-level access and public access prevention enforced. Grant runtime identity only object-read access (`storage.objects.get`, with a narrowly scoped custom role if needed). Grant a separate operator identity object create/read permissions for immutable acquisition; no overwrite/delete or public ACL permission is needed. Do not grant anonymous read or reuse an existing public asset bucket. Provisioning/IAM, uploads and asset publication are not performed by code integration. `scripts/deploy-backend-gcloud.sh` binds `RACE_CATALOG_STORAGE_BUCKET` only when explicitly supplied; omission preserves its prior value, an empty value removes usable configuration. Do not configure the local adapter on Cloud Run.
+
+Original bytes and geometry objects use separate `originals/sha256/HASH` and `geometry/sha256/HASH` keys. SHA-256 and size are verified on create/read. GCS writes use `ifGenerationMatch:0`; a 412 verifies existing bytes instead of trusting a collision. Payloads use `application/octet-stream`, no gzip Content-Encoding, private/no-store metadata, and decompression disabled on read. Local writes use exclusive temporary files and atomic hard-link publication; concurrent readers cannot see a partial object. Failed DB writes can leave immutable unreferenced objects; retain them pending a separately designed/authorized GC policy.
+
+The initial codec is `coordinate-array-f64le-gzip-v1`: gzip of a little-endian uint32 point count followed by ordered tuples `[altitude-presence uint8, latitude float64, longitude float64, altitude float64 if present]`. It is lossless for finite coordinate doubles, including negative zero, altitude absence and repeated points/laps. It neither simplifies nor reconstructs routes, makes no routing calls and never reverses race direction. Geometry identity hashes the decoded binary array; compressed bytes have a separate object SHA. Different originals can share the same normalized geometry object. Limits: original/object 8 MB; 2–100,000 points; decoded geometry <=2,500,004 bytes. GCS reads destroy the stream after 12 seconds, bounding the shared course lock as well as bytes. Missing/corrupt/oversized/unsupported objects return generic HTTP 503 with safe bounded diagnostics, never successful empty geometry. Originals, object keys and bucket URLs never enter client DTOs; there are no signed/raw public download URLs.
+
+Cursor production setup remains `ROUTE_FINDER_CURSOR_SECRET` >=32 characters shared across instances/restarts. Deployment binds Secret Manager `outbound-route-finder-cursor-secret:latest` (override `ROUTE_FINDER_CURSOR_SECRET_NAME`). Rotation invalidates pending cursors. Local tests may use a process-random fallback.
+
+## Acquire and review manually
+
+1. Obtain official dated event pages/maps and source artifacts manually after reviewing acquisition terms. Keep exact original bytes and dated evidence in an operator-controlled archive. Record original HTTPS source URLs/observation timestamps, never local paths as public provenance.
+2. Optional local inventory adapters accept normalized certification JSON rows `{certificationId,name,year,city,distanceCategory,sourceUrl,distanceM?}` or acquired iCalendar VEVENT UID/SUMMARY/DTSTART/LOCATION/URL. Outputs are candidates `{manifest,year,evidence}`, not directly publishable records. Verification/rights remain pending. Reconcile candidate IDs to a stable event+distance course ID; certification IDs, measurement dates, expiration dates and calendar titles do not establish annual route applicability. Calendar recurrence expansion and proprietary federation integrations are not implemented.
+
+```sh
 node dist/scripts/raceInventory.js certification-json /archive/certification.json /tmp/candidates.json https://official.example/export 2026-12-01T00:00:00Z
 node dist/scripts/raceInventory.js calendar /archive/calendar.ics /tmp/calendar-candidates.json https://official.example/calendar.ics 2026-12-01T00:00:00Z
 ```
 
-4. Review each candidate into a single manifest. Use `backend/fixtures/race-catalog/synthetic.json` as the schema example only; it is invented and permanently barred from publication. In a real manifest, use a stable operator-chosen course-edition id, meaningful city/aliases, official source link, edition year, dated edition evidence and source notes. A changed edition gets a different course id. Updated geometry/evidence of the same edition produces a new revision.
-5. For geometry, manually download the organizer's GPX, KML or GeoJSON to a local archive only after reviewing acquisition terms. Keep original bytes; the importer records their SHA-256. Set `format` and pass the file during collect. A single continuous GPX track/route, one KML LineString, or GeoJSON LineString/Feature is accepted; disconnected/multiple tracks are rejected rather than stitched. The bounded parser rejects DTD/entity XML, invalid coordinates, degenerate geometry and oversized files. Maximum artifact 8 MB, 100,000 points; preserve altitude and point order.
-6. Verify start-to-finish direction and the exact edition against the official dated map. Set `direction=source_race_order`, `geometryVerified=true` only after review. Record geometry redistribution permission/license URL and notes with `rights.status=permitted`; a downloadable file, certification listing or official map alone is not permission. Do not infer geometry rights from metadata rights.
-7. If geometry reuse rights or course verification are pending, omit `format` and artifact. Publish a link-only entry only after verifying the event edition evidence (`evidence.verified=true`). Keep rights pending and everyday access unknown as appropriate. The official source/map link is the fallback; no inferred map tracing is published.
-
-Source acquisition is deliberately local: no backend URL fetch/SSRF surface and no assertion that any live export is complete. The inventory adapter accepts operator-normalized official data and iCalendar, not a guaranteed federation-specific API integration. Synthetic fixture flags cannot be overridden for publication; no fixture CLI bypass exists.
+3. Create a revision manifest using `backend/fixtures/race-catalog/synthetic.json` only as a schema example. It is invented and permanently barred from publication. `provenance` describes the revision source; annual evidence belongs in a separate association manifest. Keep event+distance identity stable. Source/provenance/rights changes intentionally produce new immutable revisions; annual applicability evidence alone does not.
+4. For geometry, pass the acquired GPX/KML/GeoJSON original to collect with manifest `format`. A single continuous GPX track/route, KML LineString, or GeoJSON LineString/Feature is supported. Multiple/disconnected tracks, DTD/entity XML, malformed coordinates, degenerate geometry and oversized files are rejected. Preserve race order and altitude; no inferred stitching, tracing or geocoding.
+5. Review exact start-to-finish direction and geometry. Set `direction=source_race_order`, `geometryVerified=true` only after verification. Record redistribution permission/license URL/notes with `rights.status=permitted`; a downloadable file, official map or certification alone grants no redistribution rights. Everyday road/trail access is separate (`unknown|race_day_only|verified_public`), never inferred from race authenticity.
+6. Pending geometry/rights stays staged/private. A reviewed link-only revision omits `format` and artifact; it may retain pending geometry rights, but still requires verified dated year applicability before appearing in the finder. No unverified geometry can be published as a link-only workaround.
 
 ## Collect, validate, stage and publish
 
-Each step is separate and explicit. Collect computes a canonical sorted-key content hash/revision id; identical content and artifact bytes are idempotent even after JSONB key reordering. Evidence/rights edits require a new revision, never mutation of existing content. Artifact hashes are content provenance, not proof of rights.
+Each revision transition is explicit. Acquisition archives original bytes first, then compressed canonical geometry; DB rows contain only small metadata and immutable refs. Identical manifests + originals are idempotent. Canonical sorted-key hashing survives JSONB key ordering. Validation/staging/publication verify referenced geometry and original object integrity. Publication requires non-synthetic content and, for geometry, verified direction + geometry + permitted redistribution rights and URL. Operator flags attest review; the software cannot independently grant rights or establish factual truth.
 
 ```sh
-node dist/scripts/raceCatalog.js collect /archive/reviewed-edition.json /archive/organizer.gpx
-# Link-only: omit artifact and manifest format.
-node dist/scripts/raceCatalog.js collect /archive/reviewed-link-only.json
+# In backend/, with explicit local object directory or authorized private bucket:
+node dist/scripts/raceCatalog.js collect /archive/reviewed-course.json /archive/organizer.gpx
+# Link-only: omit format/artifact.
+node dist/scripts/raceCatalog.js collect /archive/reviewed-link.json
 node dist/scripts/raceCatalog.js validate race_rev_HASH
 node dist/scripts/raceCatalog.js stage race_rev_HASH
-# Requires separate authorization when publishing third-party assets:
+# Third-party publication still requires separate authorization:
 node dist/scripts/raceCatalog.js publish race_rev_HASH
 ```
 
-Collect validates schema, acquisition limits, coordinates and edition-year consistency. Validate checks immutable hash integrity; stage marks the candidate ready for operator review. Publication requires the staged state, verified dated matching-edition evidence, a non-synthetic source, and, for geometry, explicit permitted rights + rights URL + geometry verification + canonical direction. Pending or unlicensed geometry cannot be published. Link-only entries never return points. Operator-supplied verification flags reflect the operator's review; the backend cannot independently establish factual truth or grant permission.
+Publishing a revision alone exposes no year result. Create `/archive/year.json` from `backend/fixtures/race-catalog/synthetic-year.json`, replacing its placeholder with the collected revision ID and real dated applicability evidence. Evidence must match its year, must not be future-dated, and must explicitly verify this exact revision applies that year. Do not associate today's course with historical years based on event existence.
 
-Publishing atomically moves the edition's current pointer; earlier published revisions remain accessible and existing bookmarks stay pinned. Lifecycle/bookmark mutations serialize on the course row to avoid saving withdrawn content. Current publication changes do not silently upgrade pins. Production publication and deployment are never implicit consequences of collecting, staging, tests or merging code.
+```sh
+node dist/scripts/raceCatalog.js associate-year /archive/year.json
+# Use returned associationId (and retain returned yearId for detail/withdrawal):
+node dist/scripts/raceCatalog.js validate-year race_assoc_HASH
+node dist/scripts/raceCatalog.js stage-year race_assoc_HASH
+node dist/scripts/raceCatalog.js publish-year race_assoc_HASH
+```
+
+Association publication requires verified matching-year evidence and an already published unwithdrawn revision. It atomically moves only that year's current pointer. To reuse the same revision for a second year, associate another explicit verified evidence document with the same revisionId. No geometry/revision copy occurs. Prior published associations remain historical access grants and keep valid bookmarks pinned; new current revision publication never upgrades them. An arbitrary published revision cannot be fetched/bookmarked under a year where it was never published.
 
 ## Withdrawal and maintenance
 
 ```sh
-# Revoke a particular geometry/evidence revision, including its saved pins:
+# Withdraw one applicability evidence mapping; other years/revisions remain valid:
+node dist/scripts/raceCatalog.js withdraw-association race_assoc_HASH
+# Withdraw ALL mappings/pins for this public year view:
+node dist/scripts/raceCatalog.js withdraw-year race_year_HASH
+# Withdraw revision across EVERY associated year and pin:
 node dist/scripts/raceCatalog.js withdraw race_rev_HASH
-# Revoke every revision for a course edition:
-node dist/scripts/raceCatalog.js withdraw-course stable-course-edition-id
+# Withdraw the stable event+distance course across all years/revisions:
+node dist/scripts/raceCatalog.js withdraw-course stable-event-distance-id
 ```
 
-Withdrawing the current revision clears its current pointer; no automatic fallback to old geometry occurs. Withdrawing an old revision leaves the newer publication intact. Whole-course withdrawal revokes all revisions. Withdrawn content cannot be republished under the same revision; a wholly withdrawn course remains blocked. Preserve audit/archive evidence outside app analytics. Existing offline client copies cannot be remotely erased by this API; refresh must honor 404 and stop offering revoked geometry. Never treat `verified_public` as live road-closure information.
+Withdrawal clears affected current pointers with no fallback to earlier geometry. Historical pinned mappings are checked independently of current pointers. Revocation is permanent for that association/revision/year/course identity; an old idempotent collect/associate request does not undo withdrawal. Different evidence can create a new association only while its year, revision and course remain active. A withdrawn revision needs a new reviewed revision; wholly withdrawn year/course identities remain blocked. DELETE bookmark remains available after withdrawal. Read-only published metadata without geometry remains distinct from object corruption, which returns 503.
 
-Review official sources at least at each edition announcement, route change and rights withdrawal; compare artifact/content hashes, record fresh dated evidence in a new revision, validate/stage/review again. No autonomous fetcher, cron maintenance job, legal rights adjudication, live closure feed, map tracing or geocoding service is claimed by this implementation.
+Review official sources when each year is announced and whenever routes/rights change. New yearly evidence can reuse an unchanged revision. Geometry/provenance/rights changes require new collect/validate/stage/review; do not mutate existing records or infer annual reuse. No automated collector, cron job, live closure feed or broad catalog acquisition is included.
 
-## Diagnostics and limits
+## Diagnostics and verification limits
 
-`route_finder_result`, schema version 1, emits only `operation=find|detail|bookmark` and `result=success|invalid|not_found|failure`. Failure diagnostics include bounded category/Prisma code, never raw errors. Operator commands report bounded operation/outcome/validation categories; collect intentionally prints its revision id for the operator's next step. No query, location, route name/ID, geometry, source content, user identity or credentials enter general product analytics.
+`route_finder_result` schema version 1 retains bounded `operation=find|detail|bookmark`, `result=success|invalid|not_found|failure`. Storage diagnostics distinguish missing objects, integrity/size, unsupported codec, decode failure, network read failure/timeout and missing configuration without paths/IDs/source contents. Operator outcomes are bounded; collect/associate intentionally print their IDs for the next explicit command. No query, location, name, geometry, user identity or credentials enter product analytics.
 
-Search is token-based and indexed by current lifecycle/identity and existing community visibility indexes; it is not fuzzy full-text ranking. Database filtering avoids in-process catalog scans, but very large inventories should be profiled before adding specialized full-text/spatial indexes. Supported search and concurrency behavior is documented in [the API contract](route-finder-api.md).
+Focused tests exercise lossless compression, local atomic/create-only storage, mocked GCS preconditions/privacy/decompression/timeout, and real ephemeral Postgres HTTP searches, year reuse/access/pins/withdrawal, pagination and no finder object reads. These do not establish deployed bucket IAM, live GCS delivery or real third-party permission/applicability. Read-only compression experiments on an existing local source archive do not authorize importing, uploading or publishing it. API semantics are in [the backend-owned wire contract](route-finder-api.md).

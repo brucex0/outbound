@@ -1,0 +1,12 @@
+{
+  "courseId": "synthetic-vancouver-half",
+  "revisionId": "race_rev_REPLACE_WITH_COLLECT_RESULT",
+  "year": 2026,
+  "evidence": {
+    "url": "https://example.invalid/2026/course",
+    "observedAt": "2026-12-01T00:00:00Z",
+    "editionYear": 2026,
+    "verified": false,
+    "note": "Invented example only. Verify actual dated applicability to this exact revision; no inference from current map or certification date."
+  }
+}

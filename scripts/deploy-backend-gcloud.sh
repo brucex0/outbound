@@ -53,6 +53,7 @@ Environment overrides:
   AI_FALLBACK_VALIDATED       default: false; enable only after workload validation
   OPENAI_API_KEY_SECRET       default: outbound-openai-api-key for production; required for configured GPT models
   ROUTE_FINDER_CURSOR_SECRET_NAME default: outbound-route-finder-cursor-secret; stable >=32 character Secret Manager value required
+  RACE_CATALOG_STORAGE_BUCKET optional dedicated PRIVATE immutable catalog object bucket; omitted preserves existing binding
   ORS_API_KEY_SECRET          optional Secret Manager secret name; preserves the existing binding when omitted
   ORS_API_BASE_URL            optional provider URL; preserves the existing value when omitted
   ROUTE_HYBRID_ENABLED        optional true/false; omitted preserves existing configuration
@@ -360,11 +361,15 @@ if [[ -n "$ORS_API_BASE_URL" ]]; then
 fi
 # Hybrid settings are opt-in; unset values preserve the deployed configuration.
 # An explicitly empty endpoint disables that optional source.
-for routing_name in ROUTE_HYBRID_ENABLED ROUTE_ENRICHMENT_ENABLED TRAIL_ROUTER_BASE_URL WAYMARKED_API_BASE_URL ROUTE_OSM_STORE_DIR PUBLIC_ROUTE_CATALOG_DIR PUBLIC_ROUTE_PREVIEW_USER_IDS MAP_FIRST_ROUTE_FINDER_PREVIEW_USER_IDS; do
+for routing_name in RACE_CATALOG_STORAGE_BUCKET ROUTE_HYBRID_ENABLED ROUTE_ENRICHMENT_ENABLED TRAIL_ROUTER_BASE_URL WAYMARKED_API_BASE_URL ROUTE_OSM_STORE_DIR PUBLIC_ROUTE_CATALOG_DIR PUBLIC_ROUTE_PREVIEW_USER_IDS MAP_FIRST_ROUTE_FINDER_PREVIEW_USER_IDS; do
   if [[ -n "${!routing_name+x}" ]]; then
     routing_value="${!routing_name}"
     if [[ "$routing_value" == *'|'* || "$routing_value" == *$'\n'* ]]; then
       echo "Invalid delimiter in $routing_name." >&2
+      exit 1
+    fi
+    if [[ "$routing_name" == RACE_CATALOG_STORAGE_BUCKET && -n "$routing_value" && ! "$routing_value" =~ ^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$ ]]; then
+      echo "Invalid RACE_CATALOG_STORAGE_BUCKET." >&2
       exit 1
     fi
     if [[ ( "$routing_name" == ROUTE_HYBRID_ENABLED || "$routing_name" == ROUTE_ENRICHMENT_ENABLED ) && "$routing_value" != true && "$routing_value" != false ]]; then

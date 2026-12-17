@@ -1,15 +1,24 @@
 {
-  "courseId": "synthetic-vancouver-half-2026",
+  "courseId": "synthetic-vancouver-half",
   "name": "Synthetic Vancouver Half Marathon",
-  "year": 2026,
   "distanceCategory": "half_marathon",
   "city": "Vancouver",
-  "aliases": ["Van City", "温哥华"],
+  "aliases": [
+    "Van City",
+    "温哥华"
+  ],
   "sourceUrl": "https://example.invalid/2026/course",
-  "evidence": {"url":"https://example.invalid/2026/course", "observedAt":"2026-12-01T00:00:00Z", "editionYear":2026, "verified":false, "note":"Deterministic invented fixture; no real event evidence."},
-  "rights": {"status":"pending", "note":"No third-party geometry acquired or licensed."},
-  "access":"unknown",
-  "direction":"unverified",
-  "geometryVerified":false,
-  "synthetic":true
+  "rights": {
+    "status": "pending",
+    "note": "No third-party geometry acquired or licensed."
+  },
+  "access": "unknown",
+  "direction": "unverified",
+  "geometryVerified": false,
+  "synthetic": true,
+  "provenance": {
+    "url": "https://example.invalid/2026/course",
+    "observedAt": "2026-12-01T00:00:00Z",
+    "note": "Deterministic invented fixture; no real event evidence."
+  }
 }
