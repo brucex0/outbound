@@ -34,11 +34,11 @@ The title makes the deprioritized promise. The subtitle misses route planning an
 | Field | Proposed | Limit check |
 |---|---|---|
 | Title | **Plainstride: Run Route Planner** | 30/30 characters |
-| Subtitle | **GPS Tracker & Pace Alerts** | 25/30 characters |
-| Keywords | `loop,map,running,walk,dog,bike,group,club,live,location,share,voice,cadence,pacer,treadmill,indoor` | 98/100 UTF-8 bytes |
+| Subtitle | **Pace Alerts & Live Location** | 27/30 characters |
+| Keywords | `loop,map,running,walk,dog,bike,group,club,gps,tracker,share,voice,cadence,pacer,treadmill,indoor` | 96/100 UTF-8 bytes |
 | Promotional text | Plan a route. Hear pace, distance and time updates. Share live location, send short voice messages during activities, and scan a treadmill display. | 147/170 characters |
 
-The title leads with route planning and the subtitle adds GPS tracking and pace alerts. Keywords cover walking, dog outings, group activities, cadence and indoor workouts. `running` tests a common search form, and `pacer` describes the cadence beats.
+The title leads with route planning and the subtitle highlights pace alerts and live location. Bruce chose the subtitle on December 17 and moved `gps` and `tracker` into Keywords. `voice` covers spoken guidance and voice messages, and `pacer` describes the cadence beats. The remaining keywords cover running, walking, dog outings, group activities and indoor workouts.
 
 The keyword list follows Apple's rule on other companies' names. The description names Apple Watch and Garmin Connect in context. [Apple's keyword-field rules](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)
 
