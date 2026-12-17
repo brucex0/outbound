@@ -515,9 +515,17 @@ class NavigationInteractionTest {
                     onAccepted={accepted=it},onCancel={},mapFirst=true,embedded=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",initial))
             }
         } }
-        shown("Find");click("Search routes")
-        ui.waitUntil(20_000){ui.mainClock.advanceTimeBy(250);ui.onAllNodesWithTag("find.routes.search").fetchSemanticsNodes().isNotEmpty()}
-        ui.onNodeWithTag("find.routes.search").assertIsDisplayed().performTextInput("Seattle half 2025")
+        shown("Find")
+        // Material's dialog can expose its semantics before the opening animation brings it onscreen.
+        ui.mainClock.autoAdvance = true
+        click("Search routes")
+        try {
+            ui.waitUntil(20_000) { ui.onNodeWithTag("find.routes.search").isDisplayed() }
+        } catch (error: ComposeTimeoutException) {
+            publicScreenshot("find-search-sheet-not-visible")
+            throw error
+        }
+        ui.onNodeWithTag("find.routes.search").performTextInput("Seattle half 2025")
         ui.waitUntil(20_000){ui.mainClock.advanceTimeBy(500);requestBodies["/v1/routes/find"]?.contains("Seattle half 2025")==true}
         shown("Seattle Half Marathon")
         val body=requestBodies.getValue("/v1/routes/find")
@@ -533,7 +541,9 @@ class NavigationInteractionTest {
         // System Back returns within the still-open sheet, retaining the named query.
         back();ui.onNodeWithTag("find.routes.search").assertIsDisplayed().assertTextContains("Seattle half 2025")
         responses["/v1/routes/find"]=PlainstrideJson.encodeToString(FindRoutesResponse.serializer(),FindRoutesResponse(listOf(summary.copy(isSaved=true))))
-        ui.onNode(hasText("Saved") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and hasClickAction()).performClick()
+        val savedFilter = hasText("Saved") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+        ui.onNode(savedFilter).performClick()
         shown("Seattle Half Marathon");click("Seattle Half Marathon");shown("Unsave")
         gate=CountDownLatch(1);gatedPath="/v1/routes/race-courses/fixture-half/bookmark"
         click("Unsave")
@@ -547,7 +557,7 @@ class NavigationInteractionTest {
         ui.onNodeWithTag("find.routes.search").assertIsDisplayed()
         ui.onAllNodesWithText("Seattle Half Marathon").assertCountEquals(0)
         responses["/v1/routes/find"]=PlainstrideJson.encodeToString(FindRoutesResponse.serializer(),FindRoutesResponse(listOf(summary)))
-        ui.onNode(hasText("Saved") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and hasClickAction()).performClick()
+        ui.onNode(savedFilter).performClick()
         shown("Seattle Half Marathon");click("Seattle Half Marathon");shown("Preview on map")
         val saves=requestCounts.getValue("/v1/routes/race-courses/fixture-half/bookmark")
         click("Preview on map");shown("Seattle Half Marathon")
