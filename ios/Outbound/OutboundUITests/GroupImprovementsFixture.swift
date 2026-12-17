@@ -9,6 +9,8 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private let queue = DispatchQueue(label: "GroupImprovementsFixture")
     private let lock = NSLock()
     private let viewer: String
+    private let emptyGroups: Bool
+    private var privateGroupCreated = false
     private var requests: [(String, [String: Any])] = []
     private var holdsHomeResponses = false
     private var holdsIdentityResponses = false
@@ -32,7 +34,8 @@ final class GroupImprovementsFixture: @unchecked Sendable {
     private let rescheduleOnUpdate: Bool
     let rescheduledStart = Date().addingTimeInterval(-600)
 
-    init(viewer: String = "owner", attachedRoute: Bool = false, rescheduleOnUpdate: Bool = false, standaloneActivity: Bool = false, startsToday: Bool = false, scheduledStart: Date? = nil, hasEditablePost: Bool = false, recurringDates: Bool = false) throws {
+    init(viewer: String = "owner", attachedRoute: Bool = false, rescheduleOnUpdate: Bool = false, standaloneActivity: Bool = false, startsToday: Bool = false, scheduledStart: Date? = nil, hasEditablePost: Bool = false, recurringDates: Bool = false, emptyGroups: Bool = false) throws {
+        self.emptyGroups = emptyGroups
         self.recurringDates = recurringDates
         self.hasEditablePost = hasEditablePost
         self.standaloneActivity = standaloneActivity
@@ -183,9 +186,14 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             invitationStatus = "declined"
             return (200, ["status": "declined"])
         }
+        if method == "POST", path == "/social/groups" {
+            privateGroupCreated = true
+            groupSetup = body
+            return (201, group())
+        }
         if path == "/social/groups" {
             let discovered = target.contains("scope=discover")
-            return (200, ["groups": viewer == "invitee" || discovered ? [] : [group()], "policy": ["memberLimit": 500], "nextCursor": NSNull()])
+            return (200, ["groups": viewer == "invitee" || discovered || (emptyGroups && !privateGroupCreated) ? [] : [group()], "policy": ["memberLimit": 500], "nextCursor": NSNull()])
         }
         if method == "POST", path == "/social/groups/setup" {
             if !requests.dropLast().contains(where: { $0.0 == "POST /social/groups/setup" }) {
@@ -308,6 +316,13 @@ final class GroupImprovementsFixture: @unchecked Sendable {
             payload["city"] = groupSetup["city"]
             payload["visibility"] = groupSetup["visibility"]
             payload["activityInterests"] = groupSetup["activityInterests"]
+        }
+        if privateGroupCreated {
+            payload["name"] = (groupSetup?["name"] as? String) ?? "Family movers"
+            payload["trustPolicy"] = "trusted_private"
+            payload["groupType"] = "private"
+            payload["visibility"] = "private"
+            payload["joinPolicy"] = "invite_only"
         }
         if viewer == "invitee" {
             payload["invitationPreview"] = true

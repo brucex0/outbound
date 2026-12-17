@@ -105,7 +105,6 @@ struct SocialHomeView: View {
             trackUpcomingInteraction("plan")
         case "person": openAddConnection(entrySource: "social_create_menu")
         case "group":
-            selectFeatureTab(.groups, entrySource: "create_menu")
             isGroupCreationPresented = true
         case "route":
             selectFeatureTab(.routes, entrySource: "create_menu")
@@ -236,8 +235,8 @@ struct SocialHomeView: View {
             .sheet(isPresented: $showsAddConnectionSheet) {
                 AddConnectionSheet()
             }
-            .navigationDestination(isPresented: $isGroupCreationPresented) {
-                GroupCreateView()
+            .fullScreenCover(isPresented: $isGroupCreationPresented) {
+                NavigationStack { GroupCreateView() }
             }
             .onChange(of: appNavigationStore.sharedDestinations.last?.id) { previous, current in
                 guard previous?.hasPrefix("social_activity_") == true, current == nil else { return }
@@ -1583,6 +1582,7 @@ private struct SocialGroupsView: View {
     @EnvironmentObject private var socialRecognitionStore: SocialRecognitionStore
     @Environment(\.analyticsManager) private var analyticsManager
     @State private var groupSearch = ""
+    @State private var showsGroupCreation = false
     let embedded: Bool
 
     init(embedded: Bool = false) {
@@ -1686,12 +1686,11 @@ private struct SocialGroupsView: View {
             Task { await analyticsManager?.track(.init(.groupSectionExposed, properties: [.entrySource: .string(embedded ? "social_embedded" : "social_groups")])) }
         }
         .refreshable { await refresh() }
+        .fullScreenCover(isPresented: $showsGroupCreation) { NavigationStack { GroupCreateView() } }
     }
 
     private var firstGroupCard: some View {
-        NavigationLink {
-            GroupCreateView()
-        } label: {
+        Button { showsGroupCreation = true } label: {
             OutboundCard {
                 HStack(spacing: 12) {
                     Image(systemName: "person.3.fill")
@@ -1715,6 +1714,7 @@ private struct SocialGroupsView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("group.create.first")
     }
 
     @ViewBuilder

@@ -10,7 +10,7 @@ Consolidate Circle and Group into one user-facing **Group** product, one Social 
 
 - A private motivation Group carries forward Circle's weekly theme, optional commitments, workout contributions, and preset Cheers.
 - A community activity Group carries forward Group discovery and membership, then adds notices, administration, and scheduled activities.
-- `Create Group` guides the organizer through purpose, profile, and access. Choosing running as the only activity offers run-club next steps after creation. The server evaluates permissions from the saved Group and membership.
+- `Create Group` guides the organizer through activity interests, access, and profile. Choosing running as the only activity in a community Group offers run-club next steps after creation. The server evaluates permissions from the saved Group and membership.
 - Features are independent capabilities. A Group may enable a weekly theme, notices, or scheduled activities without being re-created.
 - A server-owned trust policy remains a hard security boundary. It is not a marketing label and does not grant administrative authority.
 - `Circle` stops being a destination, entity, API namespace, analytics namespace, and user-facing noun after migration.
@@ -113,24 +113,19 @@ Social has four destinations after consolidation:
 
 ## Creation UX
 
-`Create Group` opens one guided flow. The organizer first chooses the group's purpose. Each screen has one forward action and Back retains the draft. Create saves the Group on the final input screen. A failed save keeps the draft and creation key available for retry.
+`Create Group` opens a full-screen flow with centered progress, Back after the first step, and Close on the right. Close returns to the Social tab where setup started. Entered details, selected photos, and invitations prompt for confirmation before discard. Back retains the draft.
 
-### Stay motivated together
+1. **Activity** collects optional activity interests once. They describe the Group and each Group can still schedule any supported activity.
+2. **Who can join?** offers open admission, approval required, or a private Group for invited friends. Open and approval-required Groups also require a discovery choice of listed or unlisted. The private choice explains which workouts members can see inside the Group.
+3. **Group details** asks for a name and offers an optional description, home city, and image for community Groups. Private Groups offer an optional name and require at least one accepted connection to invite. The server can generate a private Group name when the field is empty.
 
-- Promise: share progress and encourage a few people you trust.
-- Defaults: `trusted_private`, private, invitation-only, weekly theme/contributions/Cheers enabled, scheduled activities enabled, notices disabled.
-- `Group details` offers an optional name. `Invite people` requires at least one accepted connection. The server can generate a localized name when the field is empty.
-- After creation, show invited people, explain that qualifying workouts are visible inside this private Group, and offer `Choose a weekly theme` or `Open Group`.
-- Display accepted members separately from pending invitees so the member count reflects active membership while the owner can still see who has been invited.
+The compact footer uses Continue on the first two steps and Create on the last step. Missing required answers get specific feedback on tap. Create saves the Group on the final input screen. A failed save retains the draft and its creation key for retry.
 
-### Organize activities
+### After creation
 
-- Promise: coordinate a community, publish updates, and plan activities.
-- `Activities` offers optional discovery interests once. Running as the sole interest enables the run-club next steps. Other selections, including mixed or empty, use the general activity flow. Any Group with scheduling enabled can still plan an activity of any supported sport.
-- `Group details` asks for a name and offers an optional description, home city, and image. `Access` requires choices for discovery (listed or unlisted) and admission (open or approval required). These selections are saved together on Create. Community Groups begin with notices and scheduling enabled.
-- After creation, offer Group sharing and optional activity planning. `Plan first run` opens the existing composer with running selected and weekly repetition offered. General Groups offer `Plan an activity`.
-
-The choice is a template, not stored authority. Management shows the resulting settings and capabilities. Advanced settings do not expose invalid combinations.
+- Community Groups begin with notices and scheduling enabled. Offer Group sharing and optional activity planning. Running as the sole interest offers `Plan first run`, which opens the activity composer with running selected and weekly repetition available. Other selections offer `Plan an activity`.
+- Private Groups use `trusted_private` and invitation-only admission. Weekly themes, contributions, Cheers, and scheduling are available. Show accepted members separately from pending invitees and offer the existing Group and weekly theme actions.
+- Management shows the saved settings and capabilities. The server evaluates permissions from the saved Group and membership.
 
 Each step uses a scrollable form where needed for large text and keyboard access. Transient API results use toast feedback.
 
@@ -362,7 +357,7 @@ Typed events cover:
 
 Allowed properties are bounded: entry source, template, trust policy, visibility, join policy, viewer role, enabled capability, coarse member-count bucket, outcome, and normalized failure category.
 
-The guided flow emits `group_template_selected` when the organizer advances from Activities (`selection_type=run_club|activities`) or advances from Purpose on the private path (`selection_type=motivation`).
+The guided flow emits `group_template_selected` when the organizer advances from **Who can join?** with `selection_type=run_club|activities|motivation`.
 
 Never send Group IDs, user IDs beyond the existing analytics identity contract, names, invitation tokens, cities, exact counts, notice text, member identities, activity IDs or facts, locations, routes, health data, custom theme text, or notification copy.
 

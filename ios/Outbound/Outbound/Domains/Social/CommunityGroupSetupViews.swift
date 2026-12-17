@@ -7,15 +7,18 @@ import UIKit
 struct GroupSetupAccessFields: View {
     @Binding var visibility: String?
     @Binding var joinPolicy: String?
+    var showsJoinPolicy = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
             Text(String(localized: "Who can find this Group?", table: "GroupSetup")).font(.headline)
             choice(String(localized: "Listed", table: "GroupSetup"), detail: String(localized: "People can find it in community search.", table: "GroupSetup"), value: "public", selection: $visibility)
             choice(String(localized: "Unlisted", table: "GroupSetup"), detail: String(localized: "People need your Group link to find it.", table: "GroupSetup"), value: "unlisted", selection: $visibility)
+            if showsJoinPolicy {
             Text(String(localized: "How can people join?", table: "GroupSetup")).font(.headline)
             choice(String(localized: "Open", table: "GroupSetup"), detail: String(localized: "People join after choosing Join.", table: "GroupSetup"), value: "open", selection: $joinPolicy)
             choice(String(localized: "Approval required", table: "GroupSetup"), detail: String(localized: "An owner or admin reviews each request.", table: "GroupSetup"), value: "request", selection: $joinPolicy)
+            }
             Text(String(localized: "Members’ personal workouts stay private.", table: "GroupSetup"))
                 .font(.caption).foregroundStyle(.secondary)
         }

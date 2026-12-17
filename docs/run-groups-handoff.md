@@ -50,6 +50,13 @@ The implementation keeps private and community projections separate. Community q
 - Trusted group sketch — Purpose → Group details → Invite people → Created. Preserve invite-only privacy, the optional name, and the accepted-connection requirement.
 - Keep the draft across Back and failed saves. Keep optional organizer photos, invitation selections, and retry keys scoped to their purpose. Save only on Create using the existing API. Verify the running, mixed-activity, and trusted paths, with a focused look at draft recovery and the in-form Back control.
 
+## Full-screen Group setup brief
+
+- Social opens one full-screen setup and restores its selected tab on close. The top row shows Back when available, centered progress, and Close on the right. Use the native shared icon buttons and a compact, centered filled footer action.
+- Sketch: `‹   2 of 3   ×` above `Who can join?`; `Continue` below. Activity → Who can join → Group details. The last footer says Create. Activity is optional. Community access asks how to join and whether the Group is listed. The private choice explains workout sharing, and its details require an accepted connection.
+- Back keeps the draft. Close works on all steps and confirms discard after entering details, selecting a photo, or picking invitees. A required answer gets specific feedback when the user taps the footer. Keep the existing creation APIs, purpose-specific retry keys, and post-create actions.
+- Verify the Social return path, compact controls, validation, clean and edited dismissals, Running setup, private invites, and save retry with focused fixtures and independent review.
+
 ## Key Pointers
 
 - `docs/run-groups.md` — canonical consolidated product, UX, privacy, data, API, client, analytics, rollout, and acceptance contract.

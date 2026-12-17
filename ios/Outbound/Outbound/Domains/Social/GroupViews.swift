@@ -374,8 +374,8 @@ struct GroupCompactContent: View {
 
 private enum GroupCreationPurpose: String { case activities, motivation }
 private enum GroupCreationStep {
-    case purpose, activities, details, access, invitations
-    var isFinal: Bool { self == .access || self == .invitations }
+    case activities, access, details
+    var isFinal: Bool { self == .details }
 }
 
 /// Draft-only setup state. The store is mutated only by the final Create action.
@@ -394,6 +394,9 @@ private struct GroupCreationDraft {
             else { privateInviteIDs = newValue }
         }
     }
+    var hasPersonalDraft: Bool {
+        !name.isEmpty || !description.isEmpty || !city.isEmpty || !communityInviteIDs.isEmpty || !privateInviteIDs.isEmpty
+    }
     var visibility: String?
     var joinPolicy: String?
     // Both creation endpoints share the same server-side key namespace.
@@ -403,11 +406,14 @@ private struct GroupCreationDraft {
 
 struct GroupCreateView: View {
     @FocusState private var focusedInput: String?
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var groupStore: GroupStore
     @EnvironmentObject private var socialStore: TogetherStore
     @State private var draft = GroupCreationDraft()
-    @State private var step: GroupCreationStep = .purpose
+    @State private var step: GroupCreationStep = .activities
+    @State private var showsDiscardConfirmation = false
+    @State private var validationMessage: String?
     @State private var photoItem: PhotosPickerItem?
     @State private var photoData: Data?
     @State private var loadingPhoto = false
@@ -427,23 +433,19 @@ struct GroupCreateView: View {
     private var supportingInk: Color { OutboundPalette.primaryText.opacity(0.80) }
     private var connections: [SocialConnectionDTO] { socialStore.connections.filter { $0.status == "accepted" } }
     private var inviteLimit: Int { draft.purpose == .activities ? 99 : max(1, groupStore.memberLimit - 1) }
-    private var steps: [GroupCreationStep] { draft.purpose == .motivation ? [.purpose, .details, .invitations] : [.purpose, .activities, .details, .access] }
+    private let steps: [GroupCreationStep] = [.activities, .access, .details]
     private var stepTitle: String {
         switch step {
-        case .purpose: String(localized: "Purpose", table: "GroupSetup")
-        case .activities: String(localized: "Activities", table: "GroupSetup")
+        case .activities: String(localized: "Activity", table: "GroupSetup")
+        case .access: String(localized: "Who can join?", table: "GroupSetup")
         case .details: String(localized: "Group details", table: "GroupSetup")
-        case .access: String(localized: "Who can find and join", table: "GroupSetup")
-        case .invitations: String(localized: "Invite people", table: "GroupSetup")
         }
     }
     private var canContinue: Bool {
         switch step {
-        case .purpose: draft.purpose != nil
         case .activities: true
-        case .details: draft.purpose == .motivation || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .access: visibility != nil && joinPolicy != nil
-        case .invitations: !selectedIDs.isEmpty && selectedIDs.count <= inviteLimit
+        case .access: draft.purpose == .motivation || (draft.purpose == .activities && visibility != nil && joinPolicy != nil)
+        case .details: draft.purpose == .motivation ? !selectedIDs.isEmpty && selectedIDs.count <= inviteLimit : !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 
@@ -451,15 +453,11 @@ struct GroupCreateView: View {
         Group {
             if let createdGroup {
                 GroupCreatedView(group: createdGroup, runClub: runClub, retryPhoto: draft.purpose == .activities && photoData != nil ? { await retryPhoto(for: createdGroup) } : nil, uploadingPhoto: isSubmitting)
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { closeButton } }
             } else {
                 ScrollViewReader { scroll in
                     ScrollView {
                         VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-                            if step != .purpose {
-                                Text(String(localized: "Step \(steps.firstIndex(of: step).map { $0 + 1 } ?? 1) of \(steps.count)", table: "GroupSetup"))
-                                    .font(.subheadline).foregroundStyle(supportingInk)
-                                    .accessibilityIdentifier("group.setup.progress")
-                            }
                             Text(stepTitle).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             stepContent.disabled(isSubmitting)
                         }.padding(OutboundSpacing.screen).id("group.setup.top")
@@ -468,34 +466,51 @@ struct GroupCreateView: View {
                     .outboundDismissKeyboardOnOutsideTap { focusedInput = nil }
                     .background(OutboundPalette.background)
                     .safeAreaInset(edge: .bottom) {
-                        Button { advance() } label: {
-                            HStack {
-                                Spacer()
+                        VStack(spacing: OutboundSpacing.compact) {
+                            if let validationMessage {
+                                Text(validationMessage).font(.subheadline).foregroundStyle(.red)
+                                    .multilineTextAlignment(.center)
+                                    .accessibilityIdentifier("group.setup.validation")
+                            }
+                            Button { advance() } label: {
                                 if isSubmitting { ProgressView() }
-                                else { Text(step.isFinal ? String(localized: "group.create.action", defaultValue: "Create your Group") : String(localized: "Continue", table: "GroupSetup")).fontWeight(.semibold) }
-                                Spacer()
-                            }.frame(minHeight: 50)
+                                else { Text(step.isFinal ? String(localized: "Create", table: "GroupSetup") : String(localized: "Continue", table: "GroupSetup")) }
+                            }
+                            .buttonStyle(OutboundButtonStyle(.primary))
+                            .accessibilityIdentifier(step.isFinal ? "group.setup.create" : "group.setup.continue")
+                            .disabled(isSubmitting)
                         }
-                        .buttonStyle(GroupSetupCreateButtonStyle())
-                        .accessibilityIdentifier(step.isFinal ? "group.setup.create" : "group.setup.continue")
-                        .disabled(isSubmitting || preparingCommunityPhoto || !canContinue)
-                        .padding(.horizontal, OutboundSpacing.screen).padding(.vertical, 10).background(.bar)
+                        .frame(maxWidth: .infinity).padding(.horizontal, OutboundSpacing.screen).padding(.vertical, 10).background(.bar)
                     }
                     .onChange(of: step) { _, _ in scroll.scrollTo("group.setup.top", anchor: .top) }
+                    .onChange(of: canContinue && !preparingCommunityPhoto) { _, ready in
+                        if ready { validationMessage = nil }
+                    }
                 }
-                .navigationTitle(String(localized: "group.create.navigation", defaultValue: "Create Group"))
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationBarBackButtonHidden(step != .purpose)
-                .interactiveDismissDisabled(step != .purpose)
+                .navigationBarBackButtonHidden()
                 .toolbar {
-                    if step != .purpose {
+                    ToolbarItem(placement: .principal) {
+                        Text(String(localized: "\(steps.firstIndex(of: step).map { $0 + 1 } ?? 1) of 3", table: "GroupSetup"))
+                            .font(.subheadline).foregroundStyle(supportingInk)
+                            .accessibilityIdentifier("group.setup.progress")
+                    }
+                    if step != .activities {
                         ToolbarItem(placement: .topBarLeading) {
-                            Button { goBack() } label: { Label(String(localized: "Back", table: "GroupSetup"), systemImage: "chevron.left") }
+                            Button { goBack() } label: { Image(systemName: "chevron.left") }
+                                .accessibilityLabel(String(localized: "Back", table: "GroupSetup"))
                                 .accessibilityIdentifier("group.setup.back").disabled(isSubmitting)
                         }
                     }
+                    ToolbarItem(placement: .topBarTrailing) { closeButton }
                 }
+
             }
+        }
+        .interactiveDismissDisabled()
+        .confirmationDialog(String(localized: "Discard this draft?", table: "GroupSetup"), isPresented: $showsDiscardConfirmation, titleVisibility: .visible) {
+            Button(String(localized: "Discard draft", table: "GroupSetup"), role: .destructive) { dismiss() }
+            Button(String(localized: "Keep editing", table: "GroupSetup"), role: .cancel) { }
         }
         .overlay(alignment: .top) {
             if let setupFeedback { Text(setupFeedback).padding().background(.regularMaterial, in: Capsule()).allowsHitTesting(false) }
@@ -524,9 +539,6 @@ struct GroupCreateView: View {
     @ViewBuilder
     private var stepContent: some View {
         switch step {
-        case .purpose:
-            purposeChoice(.activities, title: String(localized: "Organize activities", table: "GroupSetup"), detail: String(localized: "social.groups.template.community.detail", defaultValue: "Bring people together to share updates and organize activities."))
-            purposeChoice(.motivation, title: String(localized: "Stay motivated together", table: "GroupSetup"), detail: String(localized: "social.groups.template.private.detail", defaultValue: "Share progress and encourage people you trust."))
         case .activities:
             Text(String(localized: "Choose any activities your Group enjoys. You can leave this blank.", table: "GroupSetup")).font(.subheadline).foregroundStyle(supportingInk)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
@@ -561,53 +573,96 @@ struct GroupCreateView: View {
                 }
 
                 Text(String(localized: "group.create.closeness", defaultValue: "Made for the family and friends who know you best.")).font(.subheadline).foregroundStyle(supportingInk)
-                Text(String(localized: "Your Group is private and invitation-only. Share progress with accepted connections you trust.", table: "GroupSetup")).font(.subheadline).foregroundStyle(supportingInk)
+            }
+            if draft.purpose == .activities {
+                connectionPicker(title: String(localized: "group.create.community.invite", defaultValue: "Invite people now (optional)"))
+            } else {
+                privateInvitations
             }
         case .access:
-            GroupSetupAccessFields(visibility: $draft.visibility, joinPolicy: $draft.joinPolicy)
-            connectionPicker(title: String(localized: "group.create.community.invite", defaultValue: "Invite people now (optional)"))
-        case .invitations:
-            if connections.isEmpty {
-                Text(String(localized: "Add a connection in Social before creating a private Group.", table: "GroupSetup")).font(.subheadline).foregroundStyle(supportingInk)
-            } else {
-                Text(String(localized: "group.create.people_help", defaultValue: "Choose at least one friend or family member. You can invite more later.")).font(.subheadline).foregroundStyle(supportingInk)
-                connectionPicker(title: String(localized: "group.create.people", defaultValue: "Who helps you keep moving?"))
+            accessChoices
+        }
+    }
+
+    @ViewBuilder
+    private var privateInvitations: some View {
+        if connections.isEmpty {
+            Text(String(localized: "Add a connection in Social before creating a private Group.", table: "GroupSetup")).font(.subheadline).foregroundStyle(supportingInk)
+        } else {
+            Text(String(localized: "group.create.people_help", defaultValue: "Choose at least one friend or family member. You can invite more later.")).font(.subheadline).foregroundStyle(supportingInk)
+            connectionPicker(title: String(localized: "group.create.people", defaultValue: "Who helps you keep moving?"))
+        }
+    }
+
+    private var closeButton: some View {
+        Button {
+            focusedInput = nil
+            if createdGroup == nil && (draft.hasPersonalDraft || photoItem != nil || photoData != nil || loadingPhoto) {
+                showsDiscardConfirmation = true
+            } else { dismiss() }
+        } label: { Image(systemName: "xmark") }
+        .accessibilityLabel(String(localized: "Close", table: "GroupSetup"))
+        .accessibilityIdentifier("group.setup.close")
+        .disabled(isSubmitting)
+    }
+
+    private var accessChoices: some View {
+        VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+            accessChoice("open", title: String(localized: "Open", table: "GroupSetup"), detail: String(localized: "People join after choosing Join.", table: "GroupSetup"))
+            accessChoice("request", title: String(localized: "Approval required", table: "GroupSetup"), detail: String(localized: "An owner or admin reviews each request.", table: "GroupSetup"))
+            accessChoice("private", title: String(localized: "Private · Invite-only", table: "GroupSetup"), detail: String(localized: "Qualifying workouts are shared with accepted connections you invite and trust.", table: "GroupSetup"))
+            if draft.purpose == .activities {
+                GroupSetupAccessFields(visibility: $draft.visibility, joinPolicy: $draft.joinPolicy, showsJoinPolicy: false)
             }
         }
     }
 
-    private func purposeChoice(_ purpose: GroupCreationPurpose, title: String, detail: String) -> some View {
-        Button {
-            if draft.purpose != purpose { setupFeedback = nil }
-            draft.purpose = purpose
+    private func accessChoice(_ value: String, title: String, detail: String) -> some View {
+        let selected = value == "private" ? draft.purpose == .motivation : draft.purpose == .activities && joinPolicy == value
+        return Button {
+            draft.purpose = value == "private" ? .motivation : .activities
+            if value != "private" { draft.joinPolicy = value }
+            validationMessage = nil
         } label: {
-            OutboundCard(style: .neutralHero) {
-                HStack(spacing: 14) {
-                    groupTypeMark(purpose: purpose).frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(.headline)
-                        Text(detail).font(.subheadline).foregroundStyle(supportingInk)
-                    }.multilineTextAlignment(.leading)
-                    Spacer()
-                    Image(systemName: draft.purpose == purpose ? "checkmark.circle.fill" : "circle")
-                }.foregroundStyle(.primary)
-            }
-        }.buttonStyle(.plain)
-        .accessibilityIdentifier("group.create.template.\(purpose.rawValue)")
-        .accessibilityAddTraits(draft.purpose == purpose ? .isSelected : [])
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.subheadline).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                if selected { Image(systemName: "checkmark") }
+            }.outboundTapTarget()
+        }
+        .buttonStyle(OutboundButtonStyle(.choice(isSelected: selected)))
+        .accessibilityIdentifier("group.setup.\(value)")
     }
 
     private func advance() {
-        guard canContinue, !isSubmitting, !preparingCommunityPhoto else { return }
-        focusedInput = nil
-        if step.isFinal { Task { await create() }; return }
-        let analyticsTemplate: String? = switch step {
-        case .purpose where draft.purpose == .motivation: "motivation"
-        case .activities: runClub ? "run_club" : "activities"
-        default: nil
+        guard !isSubmitting else { return }
+        guard canContinue, !preparingCommunityPhoto else {
+            if preparingCommunityPhoto { validationMessage = String(localized: "Wait for your photo to finish loading.", table: "GroupSetup") }
+            else if step == .access {
+                validationMessage = draft.purpose == nil
+                    ? String(localized: "Choose who can join.", table: "GroupSetup")
+                    : String(localized: "Choose Listed or Unlisted.", table: "GroupSetup")
+            }
+            else if draft.purpose == .activities {
+                validationMessage = String(localized: "Enter a Group name to continue.", table: "GroupSetup")
+                focusedInput = "name"
+            } else { validationMessage = String(localized: "Choose at least one accepted connection to invite.", table: "GroupSetup") }
+            return
         }
-        if let analyticsTemplate {
-            Task { await analyticsManager?.track(.init(.groupTemplateSelected, properties: [.selectionType: .string(analyticsTemplate)])) }
+        focusedInput = nil
+        validationMessage = nil
+        if step.isFinal {
+            // Claim submission synchronously so repeated taps cannot schedule concurrent requests.
+            isSubmitting = true
+            Task { await create() }
+            return
+        }
+        if step == .access {
+            let selection = draft.purpose == .motivation ? "motivation" : (runClub ? "run_club" : "activities")
+            Task { await analyticsManager?.track(.init(.groupTemplateSelected, properties: [.selectionType: .string(selection)])) }
         }
         if let index = steps.firstIndex(of: step), index + 1 < steps.count { step = steps[index + 1] }
     }
@@ -615,6 +670,7 @@ struct GroupCreateView: View {
     private func goBack() {
         guard !isSubmitting, let index = steps.firstIndex(of: step), index > 0 else { return }
         focusedInput = nil
+        validationMessage = nil
         step = steps[index - 1]
     }
 
@@ -710,7 +766,7 @@ struct GroupCreateView: View {
     private func toggle(_ id: String) { if draft.selectedIDs.contains(id) { draft.selectedIDs.remove(id) } else if draft.selectedIDs.count < inviteLimit { draft.selectedIDs.insert(id) } }
 
     private func create() async {
-        guard !isSubmitting, canContinue, step.isFinal else { return }
+        guard isSubmitting, canContinue, step.isFinal else { return }
         focusedInput = nil
         isSubmitting = true
         defer { isSubmitting = false }
@@ -719,7 +775,7 @@ struct GroupCreateView: View {
             guard let visibility, let joinPolicy else { return }
             result = await groupStore.setupCommunity(name: name, description: description, city: city, interests: Array(activityInterests), members: Array(selectedIDs), visibility: visibility, joinPolicy: joinPolicy, key: draft.communityCreationKey)
         } else {
-            result = await groupStore.create(name: name, memberUserIDs: Array(selectedIDs), idempotencyKey: draft.privateCreationKey)
+            result = await groupStore.create(name: name, activityInterests: Array(activityInterests), memberUserIDs: Array(selectedIDs), idempotencyKey: draft.privateCreationKey)
         }
         if let created = result {
             createdGroup = await uploadPhoto(for: created) ?? created
@@ -752,23 +808,6 @@ struct GroupCreateView: View {
         }
         setupFeedback = String(localized: "Group created, but the photo couldn’t upload.", table: "GroupSetup")
         return nil
-    }
-}
-
-/// Keep the form action opaque even when native prominent buttons use glass or dim disabled ink.
-/// Disabled remains a neutral, non-action surface while retaining a readable label.
-private struct GroupSetupCreateButtonStyle: ButtonStyle {
-    @Environment(\.outboundTheme) private var theme
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(isEnabled ? theme.actionForegroundColor : OutboundPalette.primaryText)
-            .tint(isEnabled ? theme.actionForegroundColor : OutboundPalette.primaryText)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(isEnabled ? theme.actionColor : OutboundPalette.surface, in: Capsule())
-            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
