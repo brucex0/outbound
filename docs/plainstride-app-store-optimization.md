@@ -8,8 +8,8 @@
 
 ## Brief and decisions
 
-- Improve discovery beyond exact-name search and show how people use routes, spoken pace updates, live sharing, activity voice messages and indoor console scanning.
-- Bruce's positioning decision keeps routes in the lead, with dog walks in the supporting copy. AI coaching and training plans appear lower in the description.
+- Increase relevant US App Store Search impressions beyond exact-name search. Show how people use routes, spoken pace updates, live sharing, activity voice messages and indoor console scanning.
+- Routes lead the listing. Training plans are part of keyword discovery and sit alongside dog walks in the supporting copy. AI coaching remains optional in the description.
 
 Bruce reports that the US app did not appear in the visible results for `run`, `running` or `ai running coach`.
 
@@ -27,7 +27,7 @@ Apple lists title, subtitle, keywords and primary category as relevance signals 
 | Subtitle | Daily Plans & Live Guidance |
 | Keywords | `walk,hike,bike,GPS,tracker,race,workout,training,pace,marathon,5K,fitness,health,cadence,10K` |
 
-The title makes the deprioritized promise. The subtitle misses route planning and tracking intent. Training/race keywords attract a different need; `fitness,health` duplicate category words. Existing copy also contains “run with with friends” and “Plainstride bring it all.” Replace the relevant fields with the clean copy below.
+The current title and subtitle emphasize coaching and daily plans. The proposed title adds route planning and the proposed subtitle makes tracking and pace feedback explicit. The keyword test includes specific training goals and removes category terms `fitness,health`. The new copy fixes “run with with friends” and “Plainstride bring it all.”
 
 ## Ready-to-paste US English listing
 
@@ -35,10 +35,12 @@ The title makes the deprioritized promise. The subtitle misses route planning an
 |---|---|---|
 | Title | **Plainstride: Run Route Planner** | 30/30 characters |
 | Subtitle | **Running Tracker & Pace Coach** | 28/30 characters |
-| Keywords | `loop,map,walk,dog,bike,group,club,gps,live,location,share,voice,cadence,pacer,treadmill,indoor` | 94/100 UTF-8 bytes |
+| Keywords | `loop,walk,dog,gps,voice,cadence,pacer,treadmill,marathon training,mile,workout,5k plan,race` | 91/100 UTF-8 bytes |
 | Promotional text | Plan a route. Hear pace, distance and time updates. Share live location, send short voice messages during activities, and scan a treadmill display. | 147/170 characters |
 
-The title leads with route planning. Bruce chose `Running Tracker & Pace Coach` on December 17 to highlight run recording and spoken pace feedback. Keywords include `gps`, `live`, `location` and `share` for tracking and live sharing. `voice` covers spoken guidance and voice messages, and `pacer` describes the cadence beats.
+The title leads with route planning. Bruce chose `Running Tracker & Pace Coach` on December 17 to highlight run recording and spoken pace feedback. `loop`, `treadmill`, `voice`, `cadence` and `pacer` cover the app's distinctive features. `workout` and `mile` extend coverage to `treadmill workout` and `mile tracker`. Live sharing stays visible in the promotional text, description and screenshots.
+
+Test `marathon training` and `5k plan`. The August 2026 US Apple Ads dataset scored the related `couch to 5k` query at 58/100, `workout` at 63/100 and `mile tracker` at 54/100. It provided no comparable scores for the exact `marathon training` and `10k training` queries. September web estimates for the longer phrases `marathon training plan` and `10k training plan` were 49,500 and 8,100 per month, respectively. The December 17 Apple catalog check also found a lower top-10 median rating count for `marathon training` (about 21,100 versus 29,200), so marathon goes in the first test. [Apple Ads data coverage](https://apprevs.com/docs/api/#most-searched) · [September web keyword report](https://analytics.explodingtopics.com/website/trainingpeaks.com)
 
 The keyword list follows Apple's rule on other companies' names. The description names Apple Watch and Garmin Connect in context. [Apple's keyword-field rules](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)
 
@@ -65,7 +67,7 @@ Track a solo run, a walk with your dog or a ride. Keep your activity history and
 CONNECT YOUR DEVICES
 Record with Apple Watch. Link Garmin Connect to import supported activities and send eligible routes to compatible Garmin devices.
 
-Optional AI coaching and training-plan features are also available alongside your tracking and route tools.
+Build toward a 5K, 10K, half marathon or marathon with a running plan. Optional AI coaching is available alongside your tracking and route tools.
 
 Live location sharing is optional and requires your consent. Invited connections need Plainstride accounts. Audio requires Voice to be enabled; cadence beats depend on measured cadence and workout conditions. Some features require internet access and permissions.
 ```
@@ -90,16 +92,19 @@ Capture and inspect this exact sequence before upload. Confirm the public shippi
 Priority reflects product fit and specificity, not measured search volume or difficulty:
 
 1. `run route planner`, `running loop route`
-2. `running pace tracker`, `run tracker`
+2. `running tracker`, `running pace tracker`, `run tracker`
 3. `treadmill run tracker`, `treadmill workout log`
 4. `dog walk tracker`
-5. Exploratory: `group running tracker`, `run club`, `share running location`, `running voice messages`, `cadence pacer`. Sharing and voice are strong conversion stories; demand for these exact queries is unproven.
+5. Training tests: `marathon training`, `5k plan`. Track `10k training` as a comparator.
+6. Exploratory: `cadence pacer`, `live run tracking`, `mile tracker`. Sharing and voice are strong conversion stories. The weekly skill keeps their catalog checks alongside the route and training terms.
 
 Track `route planner`, `gps tracker`, `run` and `running` as broad diagnostic queries, not near-term success requirements. Earlier competitor rating counts and “winnable” dog-keyword claims are not validated demand/ranking evidence and should not drive the test.
 
 A read-only [US iTunes software catalog](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/) sanity check on 2026-12-17 found Plainstride #1 for its brand and absent from up to 50 returned rows for the checked route, pace and treadmill queries. Route/loop, pace-tracker and treadmill-tracker probes returned relevant competing products. `treadmill scanner` returned document scanners; `running voice cues` returned general voice recorders; location-sharing probes also returned unrelated location/live-streaming apps. These results test wording coherence, not search volume, native iPhone rank or competitiveness.
 
-Early success means repeatable organic appearance for at least one priority query in the native US iPhone App Store. Then compare US Search first-time downloads and conversion with the baseline; an appearance alone does not establish useful acquisition.
+The first fixed weekly catalog snapshot, also on December 17, found Plainstride at #1 for the brand and #41 of 41 for `running tracker`. Plainstride was absent within the observed depth for the other 11 fixed queries. The skill keeps the exact query depths in `history/catalog/2026-W51.json`.
+
+Early success means repeatable organic appearance for at least one priority query in the native US iPhone App Store. Compare US App Store Search impressions with the pre-release baseline and use first-time downloads and conversion as secondary checks.
 
 Before any release, record a dated US iPhone baseline for this fixed query set: device/iOS, storefront, organic position or “not found within first N results,” N inspected, and sponsored results separately. Do not convert an Apple web/API result into an iPhone App Store rank. Repeat with the same method after approval/indexing and weekly for 2–4 weeks. Label personalized/device variation and avoid daily metadata churn.
 
@@ -112,7 +117,9 @@ App Store Connect Metrics, **November 17–December 16, 2026 inclusive (UTC)**, 
 | Unique product-page views | 1 daily average |
 | Conversion rate | 17.31% daily average |
 
-Refresh the 30-day baseline immediately before the metadata change and compare the first 30 complete days after the updated listing appears. Keep the country, source and aggregation consistent. Use first-time downloads and organic appearance for the priority queries as primary measures. Report conversion as the dashboard displays it, since the daily averages use a different aggregation from period download totals. Log days with outreach or ads. App Store Search includes search ads and reports a source total across branded and non-brand searches. [Apple's acquisition guide](https://developer.apple.com/help/app-store-connect-analytics/acquisition/acquisition/) · [Metric definitions](https://developer.apple.com/help/app-store-connect-analytics/reference/metrics-definitions/)
+Refresh the 30-day baseline immediately before the metadata change and compare the first 30 complete days after the updated listing appears. Keep the country, source and aggregation consistent. Report conversion as the dashboard displays it, since daily averages use a different aggregation from period download totals. Log days with outreach or ads. App Store Search includes search ads and reports a source total across branded and non-brand searches. [Apple's acquisition guide](https://developer.apple.com/help/app-store-connect-analytics/acquisition/acquisition/) · [Metric definitions](https://developer.apple.com/help/app-store-connect-analytics/reference/metrics-definitions/)
+
+Run `$plainstride-aso-research` weekly for catalog snapshots, comparable App Store Search metrics when available, and dated notes. The skill keeps its research sources and weekly history under `~/.codex/skills/plainstride-aso-research/`.
 
 ## Claims to verify before submission
 
@@ -127,3 +134,14 @@ Refresh the 30-day baseline immediately before the metadata change and compare t
 1. Get Bruce's approval for the exact copy and screenshot direction. Recheck the active submission, then use the next eligible editable iOS version for the English (US) listing.
 2. Record the approved promotional text in the submission sheet and match it exactly in App Store Connect. Apple allows promotional text updates independently of a new version. Enter name and subtitle under localized App Information, and keywords, description and screenshots under the version localization. [Plainstride release runbook](app-store-release.md) · [Apple's version-field reference](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)
 3. Verify the saved fields, screenshots and release behavior before submission. Record the approved values, version, storefront effective date and baseline. Confirm the new listing in the public US storefront and start the measurement window.
+
+## Revision log
+
+Append a dated entry for a material change to the ASO draft or its measurement. Record the decision and the evidence that prompted it. Record the public version and effective date when a change is verified live.
+
+| Date | Draft decision | Reason |
+|---|---|---|
+| 2026-12-17 | Chose **Plainstride: Run Route Planner** with **GPS Tracker & Pace Alerts** as the first revised subtitle. | Routes lead and spoken pace feedback supports the title. Live sharing, short clips and indoor scans get space in the description and screenshot sequence. |
+| 2026-12-17 | Tried **Pace Alerts & Live Location** and moved `gps` and `tracker` into the keyword field. | The subtitle highlighted two features. The US catalog later showed family and phone trackers dominating the exact `live location` query. |
+| 2026-12-17 | Chose **Running Tracker & Pace Coach**. | Running trackers were more relevant to Plainstride, and `running tracker` had an August US Apple Ads popularity score of 55/100. [Running tracker data](https://apprevs.com/us/keyword/running-tracker/) |
+| 2026-12-17 | Drafted `marathon training` and `5k plan` as search tests and added `mile`, `workout` and `race`. Established the weekly research skill and made US search impressions the primary outcome. | Bruce confirmed training plans are in scope. Search intent and directional demand support testing marathon before 10K. See the keyword rationale and weekly research record for the evidence. |
