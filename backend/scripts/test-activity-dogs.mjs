@@ -143,6 +143,8 @@ try {
     assert.equal(await db.dog.count({ where: { id: dogId } }), 0, "invalid photo rolls back profile creation");
   }
   assert.equal((await savePhoto("Poppy", "A".repeat(360_000))).status, 413);
+  assert.equal((await savePhoto(undefined, undefined)).status, 400);
+  assert.equal((await savePhoto(undefined, jpeg)).status, 409, "a photo-only request cannot create a dog");
   const firstSave = await savePhoto("Poppy", jpeg);
   assert.equal(firstSave.status, 200);
   const { photoRevision } = firstSave.data;
@@ -161,9 +163,9 @@ try {
   const renamed = await savePhoto("Pops", undefined);
   assert.deepEqual(renamed.data, { id: dogId, name: "Pops", photoRevision });
   assert.deepEqual((await request("/dogs", { user: owner })).data, { dogs: [renamed.data], hasCreatedDog: true });
-  assert.deepEqual((await savePhoto("Pops", null)).data, { id: dogId, name: "Pops" });
+  assert.deepEqual((await savePhoto(undefined, null)).data, { id: dogId, name: "Pops" });
   assert.equal((await readPhoto(owner)).status, 404);
-  assert.equal((await savePhoto("Pops", jpeg)).status, 200);
+  assert.deepEqual((await savePhoto(undefined, jpeg)).data, { id: dogId, name: "Pops", photoRevision });
   assert.equal((await request(dogPath, { method: "DELETE", user: owner })).status, 204);
   assert.equal((await readPhoto(owner)).status, 404);
   assert.equal(await db.dogPhoto.count({ where: { dogId } }), 0);

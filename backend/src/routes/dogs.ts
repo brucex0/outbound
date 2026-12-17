@@ -43,9 +43,9 @@ router.put("/:id", bodyLimit({
 }),
   zValidator("param", dogParameters),
   zValidator("json", z.object({
-    name: dogName,
+    name: dogName.optional(),
     photoBase64: z.string().min(1).max(maximumDogPhotoBase64Length).optional().nullable(),
-  })), async c => {
+  }).refine(body => body.name !== undefined || body.photoBase64 !== undefined, "A dog name or photo change is required.")), async c => {
   const unavailable = requireDatabase(c); if (unavailable) return unavailable;
   const user = await getAuthenticatedAppUser(c);
   if (!user) return c.json({ error: "Authentication is required." }, 401);
@@ -58,14 +58,18 @@ router.put("/:id", bodyLimit({
   }
   const dog = await getPrismaClient().$transaction(async transaction => {
     // Client-generated IDs permit retry after an offline save or a lost response.
-    await transaction.dog.createMany({ data: [{ id, name, ownerId: user.id }], skipDuplicates: true });
+    if (name !== undefined) {
+      await transaction.dog.createMany({ data: [{ id, name, ownerId: user.id }], skipDuplicates: true });
+    }
     const activeDog = { id, ownerId: user.id, archivedAt: null };
     // Serialize photo edits with each other and with archiving the same dog.
     const [ownedDog] = await transaction.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "Dog" WHERE "id" = ${id} AND "ownerId" = ${user.id} AND "archivedAt" IS NULL FOR UPDATE
     `;
     if (!ownedDog) return null;
-    await transaction.dog.updateMany({ where: { ...activeDog, name: { not: name } }, data: { name } });
+    if (name !== undefined) {
+      await transaction.dog.updateMany({ where: { ...activeDog, name: { not: name } }, data: { name } });
+    }
     if (photoBase64 === null) {
       await transaction.dogPhoto.deleteMany({ where: { dogId: id } });
     } else if (photo) {
