@@ -12,8 +12,8 @@ Every UX change receives an independent review. UX includes visual layout and co
 
 - The installer uses Python 3.11 or newer for the standard-library `tomllib` parser.
 - Installation targets `~/.codex/agents/plainstride-ux-qa.toml`, is repeatable, and refuses to replace different content unless explicitly passed `--force`. Use `--destination /tmp/agents` to inspect or verify an isolated installation.
-- Start a fresh Codex session so it discovers the personal agent definition. If the named agent is unavailable, the coordinator may spawn a configured GPT-6.1 Sol reviewer at Medium reasoning with this same contract. Record the actual model and reviewer path. If that model is unavailable, report the review limitation and leave review outstanding; do not substitute or claim an independent review. Continue the authorized implementation/merge workflow.
-- Spawn with `fork_turns="none"`, `model="gpt-6.1-sol"`, and `reasoning_effort="medium"`. Supply a self-contained handoff and the tracked agent instructions if using the fallback. Verify the actual session model/effort: a full-history fork can inherit the coordinator's settings even when a custom role was selected.
+- Start a fresh Codex session so it discovers the personal agent definition. If the named agent is unavailable, the coordinator may spawn a configured GPT-6.2 Sol reviewer at High reasoning with the same contract. Record the actual model and reviewer path. If that model is unavailable, report the limitation, leave review outstanding, and continue the authorized implementation/merge workflow.
+- Spawn with `fork_turns="none"`, `model="gpt-6.2-sol"`, and `reasoning_effort="high"`. Supply a self-contained handoff and the tracked agent instructions if using the fallback. Verify the actual session model and effort because a full-history fork can inherit the coordinator's settings.
 
 ## Review scope
 

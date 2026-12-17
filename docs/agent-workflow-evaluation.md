@@ -13,7 +13,7 @@ Choose three matched pairs of distinct real tasks (six tasks total); do each tas
 | 3 | B then A | TBD | TBD | TBD | TBD |
 
 - A: one execution worker with the existing compact handoff. B: select relevant platform profiles; one-platform work uses one specialist. Use multiple specialists only for meaningful independent chunks after interface/UX agreement. Both retain a lead and required independent QA.
-- Keep initial lead/worker/QA model, reasoning, Standard tier, acceptance criteria, focused checks, device obligations, and QA policy comparable. Record actual settings and any escalation, fallback, or capacity wait. Never skip a required check to improve time.
+- Use the model and reasoning defaults in `AGENTS.md` for both cohorts. Keep lead/worker/QA settings, Standard tier, acceptance criteria, focused checks, device obligations, and QA policy comparable. Record actual settings and any fallback, ownership change, or capacity wait. Never skip a required check to improve time.
 - Log complexity surprises, task-size mismatch, outages, cache warmth, prior context, human availability, concurrent work, and model/tier changes as confounders. Keep blocked/incomplete runs visible; they are not successes. Explain deviations rather than silently replacing unfavorable tasks.
 
 ## Task scorecard
@@ -29,7 +29,7 @@ Copy this into the existing handoff/task record. Use ISO timestamps with timezon
 | Approval-to-merge / approval-to-quality-evidenced elapsed | Headline endpoint includes selected checks, independent QA, and resulting fixes at the final revision |
 | Wait minutes and intervals: pre-start queue, human, tool/build, capacity/QA, external block | Mark overlapping intervals; do not sum overlaps or subtract waits from headline elapsed |
 | Human interruptions after approval | Count and reason; distinguish user scope changes from agent clarification/correction |
-| Lead / worker(s) / QA: actual model, effort, tier, role route | Include fallback/escalation and why |
+| Lead / worker(s) / QA: actual model, effort, tier, role route | Include any fallback or settings change and its cause |
 | Usage completeness: unavailable / partial / complete | Which participants, turns, retries and units are covered or missing |
 | Usage rows (one per participant/run) | See accounting below |
 | Correction rounds / integration defects | Trigger, affected scope, time/usage included; zero only if observed |
@@ -61,4 +61,4 @@ Predeclare a tentative preference for B only if quality and human interruptions 
 - Aggregate elapsed time is about 20% lower with no more than 10% higher aggregate usage; or
 - Aggregate usage is about 20% lower with no more than 10% higher aggregate elapsed time.
 
-If time or total usage is missing/noncommensurate, either threshold is unevaluable; report available evidence and retain the default rather than assert savings. Escalations and mixed settings can make a pair noncommensurate. Three pairs cannot establish statistical certainty or erase task mismatch/learning effects. Any routing preference is provisional and reversible; preserve one-worker execution when extra coordination is not justified.
+If time or total usage is missing/noncommensurate, either threshold is unevaluable; report available evidence and retain the default rather than assert savings. Model or reasoning changes can make a pair noncommensurate. Three pairs cannot establish statistical certainty or erase task mismatch/learning effects. Any routing preference is provisional and reversible; preserve one-worker execution when extra coordination is not justified.

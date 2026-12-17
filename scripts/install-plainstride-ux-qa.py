@@ -12,8 +12,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "config/codex/agents/plainstride-ux-qa.toml"
 REQUIRED = {
     "name": "plainstride_ux_qa",
-    "model": "gpt-6.1-sol",
-    "model_reasoning_effort": "medium",
+    "model": "gpt-6.2-sol",
+    "model_reasoning_effort": "high",
 }
 
 

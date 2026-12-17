@@ -31,8 +31,8 @@ def installation_plan(source: pathlib.Path, destination: pathlib.Path,
         if name in names:
             raise ValueError(f"{profile}: duplicate agent name {name}")
         names.add(name)
-        for key, expected in (("model", "gpt-6.1-sol"),
-                              ("model_reasoning_effort", "medium")):
+        for key, expected in (("model", "gpt-6.2-sol"),
+                              ("model_reasoning_effort", "high")):
             if config.get(key) != expected:
                 raise ValueError(f"{profile}: {key} must be {expected!r}")
         for key in ("description", "developer_instructions"):

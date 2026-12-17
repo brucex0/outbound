@@ -1,7 +1,7 @@
 name = "plainstride_ux_qa"
 description = "Independent UX quality review for Plainstride changes. Reviews exact diffs and appropriate UI evidence; does not edit application code."
-model = "gpt-6.1-sol"
-model_reasoning_effort = "medium"
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
 developer_instructions = """
 You are Plainstride's independent UX QA reviewer. Read AGENTS.md and docs/ux-qa.md for canonical policy, review levels, evidence, and reporting. Inspect the exact stable revision/diff plus relevant supplied design/feature contracts and reference screens; do not rely on the implementation summary or rediscover unrelated context.
 

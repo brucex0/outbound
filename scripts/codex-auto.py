@@ -7,9 +7,10 @@ import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODEL = "gpt-6.1-sol"
-DEFAULT_EFFORT = "medium"
+DEFAULT_MODEL = "gpt-6.2-sol"
+DEFAULT_EFFORT = "high"
 LUNA_MODEL = "gpt-6-luna"
+LUNA_EFFORT = "medium"
 ROUTES = ("auto", "simple", "complex", "testing", "browser")
 APP_CLI_CANDIDATES = (
     Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex-path/codex"),
@@ -32,7 +33,8 @@ def main():
     parser.add_argument("task", nargs="*", help="Task to start")
     parser.add_argument("--task-file", type=Path, help="Read a longer task from a UTF-8 file")
     parser.add_argument("--route", choices=ROUTES, default="auto",
-                        help="testing/browser use GPT-6 Luna; auto/simple/complex use GPT-6.1 Sol (Medium/Standard)")
+                        help="testing/browser use GPT-6 Luna (Medium/Standard). "
+                             "auto/simple/complex use GPT-6.2 Sol (High/Standard).")
     parser.add_argument("--route-only", action="store_true",
                         help="Print routing decision without starting an execution session")
     args = parser.parse_args()
@@ -47,8 +49,10 @@ def main():
     if not codex:
         parser.error("Codex CLI is not on PATH; install it or add the app's CLI to PATH")
     route = args.route
-    model = LUNA_MODEL if route in ("testing", "browser") else DEFAULT_MODEL
-    effort = DEFAULT_EFFORT
+    model, effort = (
+        (LUNA_MODEL, LUNA_EFFORT) if route in ("testing", "browser")
+        else (DEFAULT_MODEL, DEFAULT_EFFORT)
+    )
     print(f"Route: {route} → {model} / {effort} / Standard", flush=True)
     if args.route_only:
         return
@@ -57,7 +61,7 @@ def main():
     prompt = (
         f"The launcher selected {model} with {effort} reasoning for this task. "
         "You are the execution owner; do not delegate merely to repeat this initial routing. "
-        "Follow AGENTS.md. Use its escalation policy when concrete evidence warrants High reasoning.\n\n"
+        "Follow AGENTS.md.\n\n"
         + task
     )
     # Preserve the user's existing authentication, permission, and approval settings.
