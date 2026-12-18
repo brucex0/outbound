@@ -766,16 +766,7 @@ private struct LoopPlannerScreen: View {
     private var comparison: some View {
         VStack(alignment: .leading, spacing: 0) {
             if session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode == .generate {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: OutboundSpacing.compact) {
-                        waypointListButton.fixedSize()
-                        addWaypointButton
-                    }
-                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        waypointListButton
-                        addWaypointButton
-                    }
-                }
+                comparisonWaypointControls
             }
 
             if let waypointPlacementEditor {
@@ -817,15 +808,35 @@ private struct LoopPlannerScreen: View {
                         }
                     }
                 }
-                if session.mapFirstEnabled && !session.candidates.isEmpty { mapFirstComparisonPages }
-                else { comparisonPages }
-
+                comparisonDeck
             }
             if !session.mapFirstEnabled && session.candidates.isEmpty && !session.busy && !session.locating && session.start != nil && !session.choosingStart && !session.locationUnavailable {
                 moreRoutesButton
             }
         }.padding(.horizontal, OutboundSpacing.compact).padding(.top, 4)
             .background { keyboardDismissalBackground.background(.regularMaterial) }
+    }
+    // Keep the controls, status, and pager types out of the comparison stack's
+    // tuple to avoid overflowing Swift's metadata resolver when the finder opens.
+    private var comparisonWaypointControls: AnyView {
+        AnyView(
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: OutboundSpacing.compact) {
+                    waypointListButton.fixedSize()
+                    addWaypointButton
+                }
+                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                    waypointListButton
+                    addWaypointButton
+                }
+            }
+        )
+    }
+    private var comparisonDeck: AnyView {
+        if session.mapFirstEnabled && !session.candidates.isEmpty {
+            return AnyView(mapFirstComparisonPages)
+        }
+        return AnyView(comparisonPages)
     }
     private let waypointLimit = 5
     private var waypointsTitle: String {
@@ -1169,7 +1180,9 @@ private struct LoopPlannerScreen: View {
             startSearchFocused = false
         }
     }
-    @ViewBuilder private var comparisonStatus: some View {
+    private var comparisonStatus: AnyView { AnyView(comparisonStatusContent) }
+
+    @ViewBuilder private var comparisonStatusContent: some View {
         if session.showingSaved {
             if session.savedLoading { ProgressView() }
             else if session.savedFailed {
