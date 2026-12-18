@@ -35,7 +35,7 @@ Backend data is not reset and can synchronize after sign-in. Supported Android O
 Run from `android/`:
 
 ```sh
-./gradlew :app:assembleDebug :app:assembleRelease :wear:assembleDebug :wear:assembleRelease
+./gradlew :app:assembleDebug :app:assembleRelease :wear:assembleDebug :wear:assembleRelease -PPLAINSTRIDE_SKIP_CRASHLYTICS_MAPPING_UPLOAD=true
 ./gradlew lint
 ```
 
@@ -66,7 +66,7 @@ verification, cold-launch on a device and capture the splash before the app load
 - `debug`: uses the production API URL by default and permits explicit debug identity tooling.
 - `release`: uses the production API URL, disables debug identity tooling, enables code shrinking, and contains no debug credentials or endpoints.
 
-The debug package is registered in Firebase as `com.plainstride.outbound.debug` and uses its own Firebase application ID. Override that ID with `PLAINSTRIDE_FIREBASE_DEBUG_APPLICATION_ID` only when targeting a different Firebase project; the Google server client ID remains shared with release. Gradle also emits the Firebase application ID, API key, project ID, and messaging sender ID as Android string resources so Firebase's startup provider can initialize Analytics and Messaging before `Application.onCreate`. Override the default sender ID with `PLAINSTRIDE_FIREBASE_MESSAGING_SENDER_ID` when targeting another project.
+The debug package is registered in Firebase as `com.plainstride.outbound.debug` and uses its own Firebase application ID. Override that ID with `PLAINSTRIDE_FIREBASE_DEBUG_APPLICATION_ID` only when targeting a different Firebase project; the Google server client ID remains shared with release. Gradle supplies the Firebase application ID, API key, project ID, and messaging sender ID as Android string resources so Firebase's startup provider can initialize Crashlytics, Analytics, and Messaging before `Application.onCreate`. Override the default sender ID with `PLAINSTRIDE_FIREBASE_MESSAGING_SENDER_ID` when targeting another project.
 
 Debug builds use the RevenueCat Test Store key by default; override it with `PLAINSTRIDE_REVENUECAT_DEBUG_PUBLIC_SDK_KEY`. Set the production Google RevenueCat SDK key as `PLAINSTRIDE_REVENUECAT_PUBLIC_SDK_KEY`; Play release verification rejects an absent key or a `test_` key. See `docs/subscriptions.md` before enabling it in a store build.
 
@@ -79,6 +79,27 @@ To develop against a backend running on the Android emulator host, override the 
 ```
 
 Network diagnostics log request methods and paths, response status/request IDs, timing, and exception types under `PlainstrideNetwork`. Authentication stages use `PlainstrideAuth`, `PlainstrideGoogleAuth`, and `PlainstrideAuthRepo`. Tokens, transfer codes, account IDs, email addresses, request bodies, headers, and query values are never logged.
+
+## Crashlytics
+
+Configured Debug and Release phone builds collect crash reports at startup, including before sign-in. Navigation fixtures omit the SDK and Firebase startup provider. Crashlytics uses crash and app/device diagnostics, installation identifiers, and Firebase Sessions quality metrics. Product Analytics keeps its existing sign-in gate. Firebase can attach Analytics events, including existing allowlisted product events, as breadcrumbs after sign-in. The app supplies no custom Crashlytics user IDs, keys, or logs.
+
+A minified Release build with Firebase configured uploads its matching R8 mapping through `:app:uploadCrashlyticsMappingFileRelease`. The same `PLAINSTRIDE_FIREBASE_APPLICATION_ID` drives the release APK and the mapping destination. For build-only verification with configured Firebase, use `-PPLAINSTRIDE_SKIP_CRASHLYTICS_MAPPING_UPLOAD=true`. Play artifacts require the upload to be enabled. A build without Firebase configuration needs neither a `google-services.json` file nor a mapping upload.
+
+### Verify a pre-sign-in fatal crash
+
+Use one isolated emulator with a fresh Debug installation and the existing Debug Firebase properties configured. Set `EMULATOR_SERIAL` to that emulator's serial and run from `android/`.
+
+```sh
+./gradlew :app:assembleDebug -PPLAINSTRIDE_CRASHLYTICS_TEST=true
+adb -s "$EMULATOR_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s "$EMULATOR_SERIAL" shell setprop log.tag.FirebaseCrashlytics DEBUG
+adb -s "$EMULATOR_SERIAL" shell am start -W -n com.plainstride.outbound.debug/com.plainstride.outbound.diagnostics.CrashlyticsTestActivity
+adb -s "$EMULATOR_SERIAL" shell am start -W -n com.plainstride.outbound.debug/com.plainstride.outbound.MainActivity
+adb -s "$EMULATOR_SERIAL" logcat -d -s FirebaseCrashlytics
+```
+
+Relaunch uploads the pending report. In Firebase Crashlytics, select `com.plainstride.outbound.debug` and confirm the fatal issue contains `Plainstride Android Crashlytics test crash` and the `CrashlyticsTestActivity.onCreate` frame. Verify the new fatal issue alert in Firebase Alert settings for the intended recipients. The adb test activity is disabled by default and exists only in Debug.
 
 ## Wear Pairing Identity
 
@@ -111,8 +132,9 @@ Connect and authorize an Android phone, then run from the repository root:
 The helper loads the existing upload-key passwords from macOS Keychain, uses the
 keystore at `~/.config/plainstride/android-upload.jks`, and reads production
 Gradle properties from `~/.gradle/gradle.properties`. It validates the Play
-release configuration, builds the minified signed phone APK, verifies its
-certificate, and installs it with `adb install -r`. Set `ANDROID_SERIAL` first
+release configuration, builds the minified signed phone APK locally, verifies
+its certificate, and installs it with `adb install -r`. The local build excludes
+Crashlytics mapping upload. Set `ANDROID_SERIAL` first
 when more than one device is connected. Override `PLAINSTRIDE_VERSION_CODE` and
 `PLAINSTRIDE_VERSION_NAME` when preparing an upload; local installs default to
 version code `1` and version name `1.0`.

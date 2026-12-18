@@ -41,7 +41,9 @@ passwords from `~/.config/plainstride/android-upload.env` or explicit environmen
 variables, builds and verifies the AAB, uploads it, validates the edit, and
 commits the release. `closed` targets the default `alpha` track; `internal` and
 `production` are also supported. Increase the version code for every upload.
-Without `--publish`, the script only builds the signed AAB.
+Publishing uploads the matching Crashlytics mapping to Firebase during the
+build. Without `--publish`, the script builds and verifies the signed AAB
+locally with mapping upload excluded.
 
 For an app that is still in Draft, Play only accepts a track release with
 `draft` status. Upload and save it for owner review with
@@ -75,10 +77,10 @@ Use these as form inputs, then validate against the actual production backend an
 | Fitness/activity, optional health and heart rate | Activity history, progress, Health Connect import/export | User-controlled; health permissions are granular; excluded from product analytics |
 | Photos selected/captured for an activity | Activity record | User initiated; private until explicit sharing |
 | Contacts entered as trusted contacts | Optional safety sharing | User entered; not read from the system address book by default |
-| App interactions and coarse diagnostics | Product analytics, reliability | No exact location, health facts, cue transcript, search text, or assistant prompt in analytics |
+| App interactions and coarse diagnostics | Product analytics, reliability | Product analytics uses allowlisted events after sign-in. Crashlytics collects stack traces, app/device diagnostics and SDK installation identifiers, and uses Firebase Sessions quality metrics, including before sign-in. Crash reports can include Analytics breadcrumbs. Plainstride supplies no custom Crashlytics account IDs, keys, or logs. |
 | Voice input | On-device/platform speech recognition for explicit assistant action | Ephemeral; disclosure must match the selected speech provider |
 
-Data is not sold. Social publishing, live sharing, Health Connect, microphone, notifications, photos/camera, and location are optional and contextual. Account deletion must remove server data; local sign-out clears credentials. Reconcile this table with Play SDK disclosures and the public privacy policy on every release.
+Data is not sold. Social publishing, live sharing, Health Connect, microphone, notifications, photos/camera, and location are optional and contextual. Account deletion must remove server data; local sign-out clears credentials. Reconcile this table with Play SDK disclosures and the public privacy policy on every release. See the [Firebase Play data disclosure guide](https://firebase.google.com/docs/android/play-data-disclosure#crashlytics) for Crashlytics and its Firebase dependencies.
 
 ## Store Listing And Assets
 

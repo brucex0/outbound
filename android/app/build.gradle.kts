@@ -1,9 +1,89 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import com.google.gms.googleservices.GoogleServicesTask
+import groovy.json.JsonOutput
+import java.nio.file.Files
+
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.google.services)
+    alias(libs.plugins.firebase.crashlytics)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
+}
+
+val phoneApplicationId = "com.plainstride.outbound"
+val firebaseApplicationId = providers.gradleProperty("PLAINSTRIDE_FIREBASE_APPLICATION_ID").orElse("").get()
+val debugFirebaseApplicationId = providers.gradleProperty("PLAINSTRIDE_FIREBASE_DEBUG_APPLICATION_ID")
+    .orElse("1:186140050970:android:37ef5d92b7cbcc67a033a3").get()
+val firebaseApiKey = providers.gradleProperty("PLAINSTRIDE_FIREBASE_API_KEY").orElse("").get()
+val firebaseProjectId = providers.gradleProperty("PLAINSTRIDE_FIREBASE_PROJECT_ID").orElse("").get()
+val firebaseMessagingSenderId = providers.gradleProperty("PLAINSTRIDE_FIREBASE_MESSAGING_SENDER_ID")
+    .orElse("186140050970").get()
+val releaseFirebaseReady = listOf(firebaseApplicationId, firebaseApiKey, firebaseProjectId, firebaseMessagingSenderId)
+    .all(String::isNotBlank)
+val debugFirebaseReady = listOf(debugFirebaseApplicationId, firebaseApiKey, firebaseProjectId, firebaseMessagingSenderId)
+    .all(String::isNotBlank)
+val skipCrashlyticsMappingUpload = providers.gradleProperty("PLAINSTRIDE_SKIP_CRASHLYTICS_MAPPING_UPLOAD")
+    .map(String::toBooleanStrict).getOrElse(false)
+val crashlyticsTestEnabled = providers.gradleProperty("PLAINSTRIDE_CRASHLYTICS_TEST")
+    .map(String::toBooleanStrict).getOrElse(false)
+
+check(!crashlyticsTestEnabled || debugFirebaseReady) { "The Crashlytics test needs the Debug Firebase configuration." }
+
+googleServices {
+    missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
+}
+
+// The release upload task uses the app ID emitted by Google Services. Generate its input from
+// the same properties as the existing Firebase setup so the runtime and mapping IDs stay aligned.
+val releaseGoogleServicesFile = layout.buildDirectory.file("generated/firebase/release/google-services.json")
+val generateReleaseGoogleServices = tasks.register("generateReleaseGoogleServices") {
+    val destination = releaseGoogleServicesFile
+    val configuration = JsonOutput.toJson(
+        mapOf(
+            "project_info" to mapOf("project_number" to firebaseMessagingSenderId, "project_id" to firebaseProjectId),
+            "client" to listOf(
+                mapOf(
+                    "client_info" to mapOf(
+                        "mobilesdk_app_id" to firebaseApplicationId,
+                        "android_client_info" to mapOf("package_name" to phoneApplicationId),
+                    ),
+                    "api_key" to listOf(mapOf("current_key" to firebaseApiKey)),
+                ),
+            ),
+        ),
+    )
+    inputs.property("configuration", configuration)
+    outputs.file(destination)
+    doLast {
+        val output = destination.get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(configuration)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val variantName = variant.name.replaceFirstChar(Char::uppercaseChar)
+        tasks.named<GoogleServicesTask>("process${variantName}GoogleServices") {
+            if (variant.buildType == "release" && releaseFirebaseReady) {
+                dependsOn(generateReleaseGoogleServices)
+                googleServicesJsonFiles.set(listOf(releaseGoogleServicesFile.get().asFile))
+            } else {
+                // Google Services leaves old outputs in place when it ignores a missing config.
+                googleServicesJsonFiles.set(emptyList())
+                val generatedResources = outputDirectory
+                val generatedAppId = gmpAppId
+                doLast {
+                    check(generatedResources.get().asFile.deleteRecursively()) { "Could not clear generated Firebase resources." }
+                    Files.deleteIfExists(generatedAppId.get().asFile.toPath())
+                }
+            }
+        }
+    }
 }
 
 android {
@@ -12,7 +92,7 @@ android {
     compileSdkMinor = 1
 
     defaultConfig {
-        applicationId = "com.plainstride.outbound"
+        applicationId = phoneApplicationId
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -22,18 +102,10 @@ android {
         buildConfigField("boolean", "DEBUG_IDENTITY_ENABLED", "false")
         val googleServerClientId = providers.gradleProperty("PLAINSTRIDE_GOOGLE_SERVER_CLIENT_ID").orElse("")
         buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", "\"${googleServerClientId.get()}\"")
-        val firebaseApplicationId = providers.gradleProperty("PLAINSTRIDE_FIREBASE_APPLICATION_ID").orElse("")
-        val firebaseApiKey = providers.gradleProperty("PLAINSTRIDE_FIREBASE_API_KEY").orElse("")
-        val firebaseProjectId = providers.gradleProperty("PLAINSTRIDE_FIREBASE_PROJECT_ID").orElse("")
-        val firebaseMessagingSenderId = providers.gradleProperty("PLAINSTRIDE_FIREBASE_MESSAGING_SENDER_ID")
-            .orElse("186140050970")
-        buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"${firebaseApplicationId.get()}\"")
-        buildConfigField("String", "FIREBASE_API_KEY", "\"${firebaseApiKey.get()}\"")
-        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${firebaseProjectId.get()}\"")
-        resValue("string", "google_app_id", firebaseApplicationId.get())
-        resValue("string", "google_api_key", firebaseApiKey.get())
-        resValue("string", "project_id", firebaseProjectId.get())
-        resValue("string", "gcm_defaultSenderId", firebaseMessagingSenderId.get())
+        buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"$firebaseApplicationId\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"$firebaseApiKey\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"$firebaseProjectId\"")
+        manifestPlaceholders["crashlyticsCollectionEnabled"] = false
         val spotifyClientId = providers.gradleProperty("PLAINSTRIDE_SPOTIFY_CLIENT_ID").orElse("")
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"${spotifyClientId.get()}\"")
         buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"com.plainstride.outbound://spotify-callback\"")
@@ -72,10 +144,13 @@ android {
                 .orElse("https://outbound-api-186140050970.us-central1.run.app")
             buildConfigField("String", "API_BASE_URL", "\"${debugApiBaseUrl.get()}\"")
             buildConfigField("boolean", "DEBUG_IDENTITY_ENABLED", "true")
-            val debugFirebaseApplicationId = providers.gradleProperty("PLAINSTRIDE_FIREBASE_DEBUG_APPLICATION_ID")
-                .orElse("1:186140050970:android:37ef5d92b7cbcc67a033a3")
-            buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"${debugFirebaseApplicationId.get()}\"")
-            resValue("string", "google_app_id", debugFirebaseApplicationId.get())
+            buildConfigField("String", "FIREBASE_APPLICATION_ID", "\"$debugFirebaseApplicationId\"")
+            resValue("string", "google_app_id", debugFirebaseApplicationId)
+            resValue("string", "google_api_key", firebaseApiKey)
+            resValue("string", "project_id", firebaseProjectId)
+            resValue("string", "gcm_defaultSenderId", firebaseMessagingSenderId)
+            manifestPlaceholders["crashlyticsCollectionEnabled"] = debugFirebaseReady
+            manifestPlaceholders["crashlyticsTestEnabled"] = crashlyticsTestEnabled
             val debugRevenueCatPublicSdkKey = providers.gradleProperty("PLAINSTRIDE_REVENUECAT_DEBUG_PUBLIC_SDK_KEY")
                 .orElse("test_MnITpspzmjJgKDrvApGBIsSKlWs")
             buildConfigField("String", "REVENUECAT_PUBLIC_SDK_KEY", "\"${debugRevenueCatPublicSdkKey.get()}\"")
@@ -91,12 +166,17 @@ android {
                 buildConfigField("String", it, "\"\"")
             }
             listOf("google_app_id", "google_api_key", "project_id", "gcm_defaultSenderId").forEach { resValue("string", it, "") }
+            manifestPlaceholders["crashlyticsCollectionEnabled"] = false
             manifestPlaceholders["appLabel"] = "Plainstride Navigation Fixtures"
             manifestPlaceholders["mapsApiKey"] = ""
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            manifestPlaceholders["crashlyticsCollectionEnabled"] = releaseFirebaseReady
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = releaseFirebaseReady && !skipCrashlyticsMappingUpload
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -120,6 +200,8 @@ android {
 
 tasks.register("verifyPlayReleaseConfiguration") {
     group = "verification"
+    val firebaseReady = releaseFirebaseReady
+    val mappingUploadEnabled = !skipCrashlyticsMappingUpload
     doLast {
         val versionCode = providers.environmentVariable("PLAINSTRIDE_VERSION_CODE").orNull?.toIntOrNull()
         check(versionCode != null && versionCode > 0) { "A positive PLAINSTRIDE_VERSION_CODE is required for Play artifacts." }
@@ -128,7 +210,8 @@ tasks.register("verifyPlayReleaseConfiguration") {
         check(file(providers.environmentVariable("PLAINSTRIDE_ANDROID_KEYSTORE_PATH").get()).isFile) { "PLAINSTRIDE_ANDROID_KEYSTORE_PATH must point to a readable keystore." }
         check(!providers.gradleProperty("PLAINSTRIDE_MAPS_API_KEY").orNull.isNullOrBlank()) { "PLAINSTRIDE_MAPS_API_KEY is required for Play artifacts." }
         check(!providers.gradleProperty("PLAINSTRIDE_GOOGLE_SERVER_CLIENT_ID").orNull.isNullOrBlank()) { "PLAINSTRIDE_GOOGLE_SERVER_CLIENT_ID is required for Play artifacts." }
-        check(listOf("PLAINSTRIDE_FIREBASE_APPLICATION_ID", "PLAINSTRIDE_FIREBASE_API_KEY", "PLAINSTRIDE_FIREBASE_PROJECT_ID").all { !providers.gradleProperty(it).orNull.isNullOrBlank() }) { "Firebase application ID, API key, and project ID are required for Play artifacts." }
+        check(firebaseReady) { "Firebase application ID, API key, project ID, and sender ID are required for Play artifacts." }
+        check(mappingUploadEnabled) { "Crashlytics mapping upload is required for Play artifacts." }
         val revenueCatKey = providers.gradleProperty("PLAINSTRIDE_REVENUECAT_PUBLIC_SDK_KEY").orNull
         check(!revenueCatKey.isNullOrBlank() && !revenueCatKey.startsWith("test_")) { "A production Google RevenueCat SDK key is required for Play artifacts." }
     }
@@ -191,6 +274,8 @@ dependencies {
     implementation(libs.play.services.location)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
+    debugImplementation(libs.firebase.crashlytics)
+    releaseImplementation(libs.firebase.crashlytics)
     implementation(libs.firebase.messaging)
     implementation(libs.appauth)
     implementation(libs.revenuecat.purchases)

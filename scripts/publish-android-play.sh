@@ -148,9 +148,13 @@ export PLAINSTRIDE_VERSION_CODE="$VERSION_CODE"
 export PLAINSTRIDE_VERSION_NAME="$VERSION_NAME"
 
 echo "Building signed Android bundle (version ${VERSION_NAME}, code ${VERSION_CODE})..."
+gradle_args=(--no-configuration-cache :app:verifyPlayReleaseConfiguration :app:bundleRelease)
+if ((!PUBLISH)); then
+  gradle_args+=(-x :app:uploadCrashlyticsMappingFileRelease)
+fi
 (
   cd "$ANDROID_DIR"
-  ./gradlew --no-configuration-cache :app:verifyPlayReleaseConfiguration :app:bundleRelease
+  ./gradlew "${gradle_args[@]}"
 )
 
 BUNDLE_PATH="${ANDROID_DIR}/app/build/outputs/bundle/release/app-release.aab"

@@ -75,7 +75,8 @@ fi
 echo "Building signed Plainstride release APK..."
 (
   cd "$ANDROID_DIR"
-  ./gradlew --no-configuration-cache :app:verifyPlayReleaseConfiguration :app:assembleRelease
+  ./gradlew --no-configuration-cache :app:verifyPlayReleaseConfiguration :app:assembleRelease \
+    -x :app:uploadCrashlyticsMappingFileRelease
 )
 
 if [[ ! -f "$APK_PATH" ]]; then
