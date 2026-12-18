@@ -69139,6 +69139,222 @@
         }
       }
     },
+    "progress.charts.empty.title": {
+      "comment": "Progress empty state when saved activities exist but none qualify for charts. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More activity stats will appear here"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里将显示更多活动统计"
+          }
+        }
+      }
+    },
+    "progress.charts.empty.message": {
+      "comment": "Progress empty state when saved activities exist but none qualify for charts. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activities over one minute build weekly totals, best efforts, and trends."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时长超过一分钟的活动会计入周统计、最佳表现和趋势。"
+          }
+        }
+      }
+    },
+    "progress.streak.title": {
+      "comment": "Heading for all-activity weekly consistency in Progress. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly streak"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每周连续达标"
+          }
+        }
+      }
+    },
+    "progress.streak.active_days": {
+      "comment": "This week's progress. First value is distinct active days, second is the weekly target. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld active days this week"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本周已活动 %1$lld 天，目标 %2$lld 天"
+          }
+        }
+      }
+    },
+    "progress.streak.goal_met": {
+      "comment": "This week's target is met. Show the actual number of distinct active days, even above the target. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld active days this week. Goal met."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本周已活动 %lld 天，已达标。"
+          }
+        }
+      }
+    },
+    "progress.streak.current": {
+      "comment": "Label for the current streak, measured in weeks. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current streak"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前连续周数"
+          }
+        }
+      }
+    },
+    "progress.streak.best": {
+      "comment": "Label for the longest streak in activity history, measured in weeks. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best streak"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史最佳"
+          }
+        }
+      }
+    },
+    "progress.streak.last_synced_best": {
+      "comment": "Label for the best streak from the previous statistics sync. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last synced best"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次同步的最佳纪录"
+          }
+        }
+      }
+    },
+    "progress.streak.expired": {
+      "comment": "The cached statistics are from a previous week, so this week's progress is unavailable. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This week’s streak will show after your stats sync."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步统计数据后即可查看本周进度。"
+          }
+        }
+      }
+    },
+    "progress.streak.start": {
+      "comment": "Encouragement when there are no active days this week and no current streak. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save an activity to start your week."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记录一次活动，开启这一周吧。"
+          }
+        }
+      }
+    },
+    "progress.streak.one_more_day": {
+      "comment": "Encouragement when one more active day this week will start a new streak. [platform:ios]",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One more active day starts your streak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再活动一天，就能开启连续达标纪录。"
+          }
+        }
+      }
+    },
+    "progress.streak.weeks": {
+      "comment": "Number of weeks in the current or best streak. [platform:ios]",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld week"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld weeks"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 周"
+          }
+        }
+      }
+    },
     "social.active_now.cheer_hint": {
       "comment": "Live Cheer action hint in Social. [platform:ios]",
       "localizations": {

@@ -6,10 +6,13 @@ import UIKit
 @MainActor
 final class ActivityStore: ObservableObject {
     @Published private(set) var activityRows: [SavedActivity] = []
+    /// Lets scoped projections observe replacements without comparing entire activity histories.
+    private(set) var activityRowsVersion: UInt64 = 0
     private(set) var activities: [SavedActivity] {
         get { activityRows }
         set {
             guard ActivityAccountBoundary.context == ActivityAccountBoundary.current else { return }
+            activityRowsVersion &+= 1
             activityRows = newValue
             activityAccountContext = ActivityAccountBoundary.context
         }
@@ -127,6 +130,10 @@ final class ActivityStore: ObservableObject {
     private var isRestoringPhotos = false
     private var pendingRemotePhotos: [UUID: (photos: [RemoteActivityPhoto], order: [String]?)] = [:]
     @Published private(set) var accountStatistics: AccountStatisticsSnapshot?
+    var currentAccountStatistics: AccountStatisticsSnapshot? {
+        guard let userID = AuthStore.currentUserId, statisticsAccountKey == "statistics.monday-v1.\(userID)" else { return nil }
+        return accountStatistics
+    }
     @Published private(set) var statisticsAreCached = true
     @Published private(set) var statisticsIsLoading = false
     private(set) var statisticsReadGeneration: UInt64 = 0

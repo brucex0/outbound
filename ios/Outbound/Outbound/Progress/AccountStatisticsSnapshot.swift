@@ -13,6 +13,7 @@ struct AccountStatisticsSnapshot: Codable {
     let lifetime: ProgressPeriodTotals
     let currentWeek: ProgressPeriodTotals
     let weeklyRunGoal: WeeklyRunGoal?
+    let weeklyStreak: WeeklyStreak?
     let weekStart: Date
     let weekEnd: Date
     let gear: [String: GearTotals]

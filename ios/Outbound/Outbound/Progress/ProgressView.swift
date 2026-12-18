@@ -23,6 +23,7 @@ struct RunnerProgressView: View {
     @State private var showsManualWorkoutEntry = false
     @State private var saveToast: String?
     @State private var didTrackProgressOpen = false
+    @State private var didTrackWeeklyStreak = false
 
     private var snapshot: ProgressStatsSnapshot {
         activityStore.accountStatistics?.all ?? ProgressStatsEngine.snapshot(from: AuthStore.currentUserId == nil ? activityStore.activities.map(\.progressActivity) : [])
@@ -54,6 +55,7 @@ struct RunnerProgressView: View {
                 if AuthStore.currentUserId != nil && activityStore.accountStatistics == nil {
                     EmptyView()
                 } else if snapshot.eligibleActivityCount == 0 {
+                    weeklyStreakSection
                     emptyState
                 } else {
                     progressTabs
@@ -139,6 +141,7 @@ struct RunnerProgressView: View {
         case .now:
             VStack(alignment: .leading, spacing: 18) {
                 topSummary
+                weeklyStreakSection
                 companionSummary
                 recentStatsSection
             }
@@ -158,17 +161,50 @@ struct RunnerProgressView: View {
         }
     }
 
+    @ViewBuilder
+    private var weeklyStreakSection: some View {
+        if AuthStore.currentUserId == nil {
+            LocalWeeklyStreakSection(activityStore: activityStore, onExposure: trackWeeklyStreakExposure)
+        } else if let snapshot = activityStore.currentAccountStatistics, let streak = snapshot.weeklyStreak {
+            AccountWeeklyStreakSection(
+                streak: streak,
+                weekStart: snapshot.weekStart,
+                weekEnd: snapshot.weekEnd,
+                hasSavedActivityHistory: snapshot.lifetime.activityCount > 0,
+                onExposure: trackWeeklyStreakExposure
+            )
+        }
+    }
+
+    private func trackWeeklyStreakExposure() async {
+        guard !didTrackWeeklyStreak else { return }
+        didTrackWeeklyStreak = true
+        await analyticsManager?.track(.init(.featureExposed, properties: [.feature: .string("weekly_streak")]))
+    }
+
+    private var hasSavedActivityHistory: Bool {
+        if AuthStore.currentUserId != nil {
+            return (activityStore.currentAccountStatistics?.lifetime.activityCount ?? 0) > 0
+        }
+        return !activityStore.activities.isEmpty
+    }
+
     private var emptyState: some View {
-        VStack(spacing: 14) {
+        let hasSavedActivities = hasSavedActivityHistory
+        return VStack(spacing: 14) {
             Image(systemName: "chart.bar.xaxis")
                 .font(.system(size: 48, weight: .semibold))
                 .foregroundStyle(.orange)
-            Text("Save your first activity to start building stats.")
+            Text(hasSavedActivities
+                 ? String(localized: "progress.charts.empty.title", defaultValue: "More activity stats will appear here")
+                 : String(localized: "Save your first activity to start building stats."))
                 .font(.headline)
                 .multilineTextAlignment(.center)
-            Text("Weekly totals, best efforts, and trends will appear here after you record.")
+            Text(hasSavedActivities
+                 ? String(localized: "progress.charts.empty.message", defaultValue: "Activities over one minute build weekly totals, best efforts, and trends.")
+                 : String(localized: "Weekly totals, best efforts, and trends will appear here after you record."))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(hasSavedActivities ? OutboundPalette.primaryText : OutboundPalette.secondaryText)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, minHeight: 320)
