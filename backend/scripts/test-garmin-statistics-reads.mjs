@@ -20,11 +20,13 @@ try {
   assert.equal(schema.status, 0, "isolated schema setup");
   const { Hono } = await import("hono");
   const { getPrismaClient } = await import("../dist/services/prisma.js");
+  const { default: activities } = await import("../dist/routes/activities.js");
   const { default: statistics } = await import("../dist/routes/statistics.js");
   db = getPrismaClient();
   for (const id of ["one", "two"]) await db.user.create({ data: { id, username: id, displayName: "Fixture", calendarTimeZone: "UTC" } });
   const app = new Hono();
   app.use("*", async (c, next) => { c.set("auth", { internalUserId: c.req.header("X-Fixture-User") ?? "one" }); await next(); });
+  app.route("/activities", activities);
   app.route("/statistics", statistics);
   const capability = { "X-Plainstride-Garmin-Capability": "android-summary-import-v1" };
   for (const userId of ["one", "two"]) {
@@ -78,7 +80,55 @@ try {
   assert.equal((await get("one", true)).lifetime.activityCount, 3);
   const unsupported = await app.request("/statistics", { headers: { "X-Plainstride-Garmin-Capability": "android-summary-import-v0" } });
   assert.equal((await unsupported.json()).lifetime.activityCount, 1);
+
+  const streakUser = "weekly-streak";
+  const streakHeaders = { "X-Fixture-User": streakUser, "Content-Type": "application/json" };
+  const anonymous = await new Hono().route("/statistics", statistics).request("/statistics");
+  assert.equal(anonymous.status, 401, "statistics require account authentication");
+  await db.user.create({ data: { id: streakUser, username: streakUser, displayName: "Fixture", calendarTimeZone: "America/Los_Angeles" } });
+  await db.activity.createMany({ data: [
+    { id: "streak-mobility", userId: streakUser, type: "mobility", startedAt: new Date("2020-03-02T20:00:00Z"), durationSecs: 30 },
+    { id: "streak-strength", userId: streakUser, type: "strength", startedAt: new Date("2020-03-09T20:00:00Z"), durationSecs: 10, clientData: { indoor: { kind: "strength" } } },
+    { id: "streak-garmin", userId: streakUser, type: "cycling", startedAt: new Date("2020-03-10T20:00:00Z"), importSourceKey: "garmin:streak-garmin" },
+  ] });
+  const emptyStreak = { currentWeeks: 0, longestWeeks: 0, activeDaysThisWeek: 0, targetDays: 2, lastQualifiedWeekStart: null };
+  const latestWeek = "2020-03-09T07:00:00.000Z";
+  const capableInitial = await get(streakUser, true);
+  assert.deepEqual(capableInitial.weeklyStreak, { ...emptyStreak, longestWeeks: 1, lastQualifiedWeekStart: latestWeek });
+  assert.deepEqual((await get(streakUser, false)).weeklyStreak, emptyStreak);
+
+  const uploadHistoricalWalk = async (startedAt, clientUpdatedAt) => app.request("/activities", {
+    method: "POST",
+    headers: streakHeaders,
+    body: JSON.stringify({
+      clientActivityId: "late-walk", type: "walking", startedAt, clientUpdatedAt, durationSecs: 15,
+      clientData: { source: { kind: "strava", externalID: "fixture-streak-walk" } },
+    }),
+  });
+  const imported = await uploadHistoricalWalk("2020-03-03T20:00:00Z", "2020-05-01T00:00:00Z");
+  assert.equal(imported.status, 201, "late history save accepted");
+  const capableAfterImport = await get(streakUser, true);
+  assert.ok(capableAfterImport.revision > capableInitial.revision, "save invalidates the cached statistics revision");
+  assert.deepEqual(capableAfterImport.weeklyStreak, { ...emptyStreak, longestWeeks: 2, lastQualifiedWeekStart: latestWeek });
+  assert.deepEqual((await get(streakUser, false)).weeklyStreak, {
+    ...emptyStreak, longestWeeks: 1, lastQualifiedWeekStart: "2020-03-02T08:00:00.000Z",
+  });
+
+  const edited = await uploadHistoricalWalk("2020-03-02T21:00:00Z", "2020-05-02T00:00:00Z");
+  assert.equal(edited.status, 200, "date edit accepted");
+  const capableAfterEdit = await get(streakUser, true);
+  assert.ok(capableAfterEdit.revision > capableAfterImport.revision, "edit invalidates the cached statistics revision");
+  assert.deepEqual(capableAfterEdit.weeklyStreak, capableInitial.weeklyStreak);
+  assert.deepEqual((await get(streakUser, false)).weeklyStreak, emptyStreak);
+
+  const deleted = await app.request("/activities/streak-strength", { method: "DELETE", headers: streakHeaders });
+  assert.equal(deleted.status, 200, "delete accepted");
+  const capableAfterDelete = await get(streakUser, true);
+  assert.ok(capableAfterDelete.revision > capableAfterEdit.revision, "delete invalidates the cached statistics revision");
+  assert.deepEqual(capableAfterDelete.weeklyStreak, emptyStreak);
+  assert.equal(capableAfterDelete.includesDirectGarminActivities, true, "streak changes preserve statistics attribution");
   console.info("Garmin statistics reads passed: both cache orders, lifetime/week/gear/goals/pace, canonical provenance, strict legacy canary exclusion");
+  console.info("Weekly streak reads passed: capable/legacy scope and saved import, date edit, and deletion across warm caches");
 } finally {
   if (db) await db.$disconnect();
   await postgres.stop();

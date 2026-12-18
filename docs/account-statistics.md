@@ -7,7 +7,7 @@ Open this when changing account totals, Progress, statistics caches, history syn
 ## Ownership
 
 - The backend owns complete account statistics. Neither complete activities nor complete activity summaries need to exist on a client.
-- `GET /v1/statistics?timeZone=America%2FLos_Angeles&firstWeekday=1` returns an authenticated, account-scoped snapshot. Weekday numbering matches Foundation: Sunday = 1, Monday = 2.
+- `GET /v1/statistics?timeZone=America%2FLos_Angeles&firstWeekday=2` returns an authenticated, account-scoped snapshot. Weekday numbering matches Foundation: Sunday = 1, Monday = 2.
 - `algorithmVersion`, `revision`, `computedAt`, timezone, week start, and `status = complete` describe its coverage. A failed calculation returns an error rather than partial totals.
 - `all` contains Progress comparisons, trend buckets, HR load, semantic insights, running best efforts, PRs, predictions, and momentum. `sports` contains the same contract per sport.
 - `lifetime` and `currentWeek` count all saved, undeleted activities for account/Me totals and weekly focus. Progress retains its separate greater-than-60-second eligibility rule.
@@ -30,6 +30,13 @@ Open this when changing account totals, Progress, statistics caches, history syn
 - Foundation's existing inclusive `DateInterval.contains` endpoints and calendar-day DST arithmetic are retained for Progress. A separate change is required to revise those metric definitions.
 - Standard record/prediction labels and semantic insight/momentum cases are localized by clients. Activity titles remain user-authored text.
 - Analytics contains only feature/source/result enums and coarse counts. Never send snapshot values, evidence, dates, identities, or raw errors to analytics.
+
+## Weekly Streak
+
+- Authenticated `GET /v1/statistics` includes a top-level `weeklyStreak` object. For example, `{"currentWeeks":2,"longestWeeks":4,"activeDaysThisWeek":1,"targetDays":2,"lastQualifiedWeekStart":"2026-12-07T08:00:00.000Z"}`.
+- A week qualifies with at least two distinct account-local dates that have an accepted, undeleted activity. Count every saved activity type, including short, indoor, manual, imported, and private activities. Use its saved `startedAt` through the snapshot time. Multiple activities on one date count once. The account’s Monday–Sunday calendar and existing direct-Garmin statistics capability apply. The streak stays in authenticated account statistics and does not supply Assistant context or change the Four-Week Rhythm award.
+- `currentWeeks` counts consecutive qualifying weeks through the current week if it qualifies, or through the prior week while the current week is still open. If neither qualifies, it is zero. `longestWeeks` is the best consecutive run across complete saved history. `activeDaysThisWeek` is the actual number of active dates in the current week, from zero through seven. `lastQualifiedWeekStart` is the UTC ISO instant of the most recent qualifying Monday’s start in the account zone, or `null` before any week qualifies.
+- Accepted late imports, date edits, and deletions recalculate the streak through the existing statistics revision and cache. The response is additive. Deploy the backend before distributing the iOS client that reads it. No database change, backfill, or reset is required.
 
 ## Client Cache And Offline Behavior
 
