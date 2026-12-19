@@ -5,7 +5,7 @@ Open when changing route imports, loop generation, its provider, or the full-scr
 ## iPhone GPX sharing
 
 - Select **Plainstride** in the iOS share sheet for a GPX file. Tap **Done** when the share is ready, then open Plainstride. Sources that offer **Open in Plainstride** can pass the file directly to the app. The share extension matches a single GPX attachment whose type conforms to `com.topografix.gpx`.
-- Plainstride saves the route privately in **Me → My Routes** and opens **Preview Route** when a workout does not already own the screen. **Use for Route Guidance** opens normal route setup. A share does not publish a route or import a recorded activity. The Route Library's manual GPX and GeoJSON picker is also available.
+- Plainstride saves the route privately in **Me → My Routes** and opens **Preview Route** when a workout does not already own the screen. **Use for Route Guidance** opens normal route setup. A new GPX share updates an already-open shared preview to the newly saved route. A share does not publish a route or import a recorded activity. The Route Library's manual GPX and GeoJSON picker is also available.
 - The extension copies one verified GPX into the protected App Group inbox, capped at 12 MiB and 50,000 route points. Open Plainstride to finish a pending import before sharing another file. Pending files become ineligible after 24 hours; the app resolves its account and startup destination before saving. The transfer ID prevents repeat saves during interrupted cleanup. The account marker is opaque to the extension and excludes files staged under a different signed-in session.
 
 ## iOS shared Find/Create and explicit Save

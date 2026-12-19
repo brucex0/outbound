@@ -19,7 +19,7 @@ nonisolated struct RouteCoordinate: Codable, Hashable {
 
 nonisolated final class GPXRouteParser: NSObject, XMLParserDelegate {
     private var requiresGPXRoot = false
-    private var sawRoot = false
+    private var rootNamespace: String?
     private var points: [RouteCoordinate] = []
     private var pending: (Double, Double)?
     private var text = ""
@@ -32,21 +32,24 @@ nonisolated final class GPXRouteParser: NSObject, XMLParserDelegate {
         delegate.requiresGPXRoot = requiresGPXRoot
         let parser = XMLParser(data: data)
         parser.delegate = delegate
+        parser.shouldProcessNamespaces = true
         let parsed = parser.parse()
         if delegate.exceededPointLimit { throw GPXShareError.tooLarge }
-        guard parsed, !delegate.invalidCoordinate, !requiresGPXRoot || delegate.sawRoot else { throw GPXShareError.invalid }
+        guard parsed, !delegate.invalidCoordinate, !requiresGPXRoot || delegate.rootNamespace != nil else { throw GPXShareError.invalid }
         return delegate.points
     }
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String : String] = [:]) {
-        text = ""
-        if !sawRoot {
-            sawRoot = true
+        let namespace = namespaceURI ?? ""
+        if rootNamespace == nil {
+            rootNamespace = namespace
             if requiresGPXRoot, elementName != "gpx" {
                 invalidCoordinate = true
                 parser.abortParsing()
                 return
             }
         }
+        guard acceptsNamespace(namespace, name: elementName, qualifiedName: qName) else { return }
+        text = ""
         guard ["trkpt", "rtept"].contains(elementName) else { return }
         pending = nil
         elevation = nil
@@ -65,6 +68,7 @@ nonisolated final class GPXRouteParser: NSObject, XMLParserDelegate {
     }
     func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        guard acceptsNamespace(namespaceURI ?? "", name: elementName, qualifiedName: qName) else { return }
         if elementName == "ele" {
             let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines))
             elevation = value?.isFinite == true ? value : nil
@@ -78,5 +82,11 @@ nonisolated final class GPXRouteParser: NSObject, XMLParserDelegate {
             points.append(RouteCoordinate(latitude: pending.0, longitude: pending.1, altitude: elevation))
             self.pending = nil
         }
+    }
+
+    private func acceptsNamespace(_ namespace: String, name: String, qualifiedName: String?) -> Bool {
+        // Accept equivalent prefixes within the GPX namespace. Manual imports also
+        // retain their previous handling of unprefixed route elements.
+        namespace == rootNamespace || (!requiresGPXRoot && qualifiedName == name)
     }
 }

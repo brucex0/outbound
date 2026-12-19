@@ -18,6 +18,7 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
     private var latestAppearanceValues: StableSheetAppearance.Values?
     private var controller: UIViewController?
     private var opening: UUID?
+    var isPresented: Bool { controller != nil }
     private var afterDismiss: (() -> Void)?
     private var selectionCompletion: (() -> Void)?
     private var dismissRequested = false

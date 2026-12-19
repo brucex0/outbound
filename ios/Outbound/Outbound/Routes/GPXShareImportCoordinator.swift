@@ -37,7 +37,7 @@ final class GPXShareImportCoordinator: ObservableObject {
         activeAccount = account
     }
 
-    func openDocument(_ url: URL) {
+    func openDocument(_ url: URL, analytics: AnalyticsManager) {
         guard GPXShareFile.isGPX(filename: url.lastPathComponent) else { return }
         documentTask?.cancel()
         documentTask = Task {
@@ -51,6 +51,7 @@ final class GPXShareImportCoordinator: ObservableObject {
                 guard !Task.isCancelled else { return }
                 GPXShareDiagnostics.record("open_document", error)
                 showFailure(error)
+                await track(analytics, source: .openIn, result: "failure")
             }
         }
     }

@@ -334,7 +334,7 @@ struct OutboundApp: App {
         }
         .onOpenURL { url in
             if url.isFileURL {
-                gpxShareImport.openDocument(url)
+                gpxShareImport.openDocument(url, analytics: analyticsManager)
             } else {
                 handleIncomingURL(url)
             }
@@ -433,14 +433,10 @@ struct OutboundApp: App {
                     .frame(width: 0, height: 0)
             }
             .onChange(of: gpxShareImport.preview) { _, route in
-                if let route { presentSharedRoute(route) }
+                if route != nil { presentSharedRoute() }
             }
             .overlay(alignment: .top) {
-                if let feedback = gpxShareImport.feedback {
-                    RouteToast(message: feedback.message, systemImage: feedback.isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .padding(.horizontal, OutboundSpacing.screen)
-                        .accessibilityIdentifier("route.share.feedback")
-                }
+                GPXShareFeedbackToast(feedback: gpxShareImport.feedback)
             }
             .task(id: gpxShareImport.feedback?.id) {
                 guard let id = gpxShareImport.feedback?.id else { return }
@@ -788,36 +784,36 @@ struct OutboundApp: App {
         }
     }
 
-    private func presentSharedRoute(_ route: PreparedRoute) {
-        // The stable presenter owns the selection after this opening.
-        gpxShareImport.preview = nil
-        // Saving the route is safe during a session. Leave its live setup on screen.
+    private func presentSharedRoute() {
+        // An open sheet observes the newest route and replaces its preview in place.
+        guard !gpxShareImport.previewPresenter.isPresented else { return }
+        // Leave live activity setup on screen when a share arrives during a session.
         guard !activityFlowStore.hasUnfinishedSession else {
+            gpxShareImport.preview = nil
             gpxShareImport.showSavedFeedback()
             return
         }
         let account = invitationAccountKey
-        let shown = gpxShareImport.previewPresenter.present(diagnosticName: "gpx_share_preview") { dismiss in
-            NavigationStack {
-                PreparedRoutePreview(route: route, onLaunch: { directed in
-                    guard !activityFlowStore.hasUnfinishedSession else { return communityRouteStore.launch(directed) }
-                    dismiss {
-                        guard invitationAccountKey == account else { return }
-                        communityRouteStore.launch(directed)
-                    }
-                    return true
-                }, close: { dismiss() }, onUse: nil)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "common.close", defaultValue: "Close")) { dismiss() }
-                    }
+        let shown = gpxShareImport.previewPresenter.present(
+            diagnosticName: "gpx_share_preview",
+            onDismiss: { gpxShareImport.preview = nil }
+        ) { dismiss in
+            SharedGPXRoutePreview(importCoordinator: gpxShareImport, close: { dismiss() }) { directed in
+                guard !activityFlowStore.hasUnfinishedSession else { return communityRouteStore.launch(directed) }
+                dismiss {
+                    guard invitationAccountKey == account else { return }
+                    communityRouteStore.launch(directed)
                 }
+                return true
             }
             .environmentObject(communityRouteStore)
             .environmentObject(measurementPreferences)
             .environment(\.analyticsManager, analyticsManager)
         }
-        if !shown { gpxShareImport.showSavedFeedback() }
+        if !shown {
+            gpxShareImport.preview = nil
+            gpxShareImport.showSavedFeedback()
+        }
     }
 
     private func handleIncomingURL(_ url: URL) {

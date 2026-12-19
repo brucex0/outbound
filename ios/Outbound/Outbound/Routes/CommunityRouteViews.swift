@@ -897,7 +897,50 @@ struct DebugCommunityRouteLibraryHarness: View {
 }
 #endif
 
-struct PreparedRoutePreview: View {
+struct SharedGPXRoutePreview: View {
+    @ObservedObject var importCoordinator: GPXShareImportCoordinator
+    let close: () -> Void
+    let launch: (PreparedRoute) -> Bool
+
+    var body: some View {
+        NavigationStack {
+            if let route = importCoordinator.preview {
+                PreparedRoutePreview(
+                    route: route,
+                    onLaunch: launch,
+                    close: { if importCoordinator.preview?.id == route.id { close() } },
+                    onUse: nil
+                )
+                .id(route.id)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "common.close", defaultValue: "Close"), action: close)
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .top) {
+            GPXShareFeedbackToast(feedback: importCoordinator.feedback)
+        }
+    }
+}
+
+struct GPXShareFeedbackToast: View {
+    let feedback: GPXShareImportCoordinator.Feedback?
+
+    var body: some View {
+        if let feedback {
+            RouteToast(
+                message: feedback.message,
+                systemImage: feedback.isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill"
+            )
+            .padding(.horizontal, OutboundSpacing.screen)
+            .accessibilityIdentifier("route.share.feedback")
+        }
+    }
+}
+
+private struct PreparedRoutePreview: View {
     @Environment(\.routeSelectionContext) private var selectionContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analyticsManager
