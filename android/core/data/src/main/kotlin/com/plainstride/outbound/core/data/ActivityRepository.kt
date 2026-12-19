@@ -11,7 +11,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.encodeToStream
 import com.plainstride.outbound.core.database.ActivityOriginalRouteEntity
 import com.plainstride.outbound.core.model.activity.ActivityElevationMetadata
 import com.plainstride.outbound.core.model.activity.TerrainElevationSampling
@@ -19,7 +21,7 @@ import androidx.room.withTransaction
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.withLock
@@ -42,12 +44,17 @@ import com.plainstride.outbound.core.analytics.AnalyticsProperty
 import com.plainstride.outbound.core.analytics.ProductAnalytics
 import com.plainstride.outbound.core.database.ActivityDao
 import com.plainstride.outbound.core.database.ActivityEntity
+import com.plainstride.outbound.core.database.ActivityHistoryRow
 import com.plainstride.outbound.core.database.ActivityPhotoEntity
 import com.plainstride.outbound.core.database.ActivitySplitEntity
 import com.plainstride.outbound.core.database.ActivityTrackPointEntity
 import com.plainstride.outbound.core.database.ActivityWithDetails
 import com.plainstride.outbound.core.database.PlainstrideDatabase
+import com.plainstride.outbound.core.database.ActivitySyncFactsRow
 import com.plainstride.outbound.core.database.SyncOutboxEntity
+import com.plainstride.outbound.core.database.DueSyncOperation
+import com.plainstride.outbound.core.database.readPayload
+import com.plainstride.outbound.core.model.PerformedWorkoutReference
 import com.plainstride.outbound.core.model.activity.ActivityCompanionType
 import com.plainstride.outbound.core.model.activity.ActivityPage
 import com.plainstride.outbound.core.model.activity.ActivityPhoto
@@ -66,6 +73,8 @@ import com.plainstride.outbound.core.network.ActivityRouteDto
 import com.plainstride.outbound.core.network.ActivityRoutePointDto
 import com.plainstride.outbound.core.network.ActivityUploadRequest
 import com.plainstride.outbound.core.network.ApiResult
+import com.plainstride.outbound.core.network.CachedActivityVersion
+import com.plainstride.outbound.core.network.CachedActivityVersions
 import com.plainstride.outbound.core.network.PlainstrideJson
 import com.plainstride.outbound.core.network.RemoteActivityDto
 import com.plainstride.outbound.core.network.apiCall
@@ -77,6 +86,17 @@ interface ActivityRepository {
     suspend fun loadHistoryPage(accountId: String, targetCount: Int = 30): Boolean
     fun observeCompletedWorkoutIds(accountId: String): Flow<Set<String>> = kotlinx.coroutines.flow.flowOf(emptySet())
     fun observeAll(accountId: String): Flow<List<SavedActivity>>
+    fun observeHistory(accountId: String, limit: Int = Int.MAX_VALUE): Flow<List<ActivityHistorySummary>> =
+        observeAll(accountId).map { activities ->
+            activities.asSequence().filter { it.deletedAt == null }.take(limit).map { activity ->
+                ActivityHistorySummary(
+                    activity.id, activity.serverActivityId, activity.type, Instant.parse(activity.startedAt),
+                    activity.durationSecs, activity.distanceM, activity.averagePaceSecsPerKm, activity.elevationGainM,
+                    activity.energyKilocalories, activity.goalJson, activity.performedWorkoutReference?.plannedWorkoutId,
+                    activity.linkedPlannedWorkoutId,
+                )
+            }.toList()
+        }
     fun observePage(accountId: String, offset: Int = 0, limit: Int = 30): Flow<ActivityPage>
     fun observePendingSyncCount(accountId: String): Flow<Int>
     suspend fun refreshActivity(accountId: String, activityId: String)
@@ -91,6 +111,24 @@ interface ActivityRepository {
     suspend fun refreshCompletionAssociations(accountId: String) {}
     suspend fun completionCandidates(accountId: String, modality: com.plainstride.outbound.core.model.Modality): List<WorkoutLinkCandidate> = emptyList()
     suspend fun synchronize(accountId: String): ActivitySyncResult
+}
+
+/** Active activity history for recommendations and completed workout links. */
+data class ActivityHistorySummary(
+    val id: String,
+    val serverActivityId: String?,
+    val type: ActivityType,
+    val startedAt: Instant,
+    val durationSecs: Int,
+    val distanceM: Double,
+    val averagePaceSecsPerKm: Double?,
+    val elevationGainM: Double?,
+    val energyKilocalories: Int?,
+    val goalJson: String?,
+    val issuedWorkoutId: String?,
+    val linkedPlannedWorkoutId: String?,
+) {
+    fun linksWorkout(workoutId: String): Boolean = issuedWorkoutId == workoutId || linkedPlannedWorkoutId == workoutId
 }
 
 fun interface ActivitySyncScheduler { fun schedule(accountId: String) }
@@ -155,7 +193,7 @@ class OfflineFirstActivityRepository(
     }
     override suspend fun refreshActivity(accountId: String, activityId: String) {
         val owner = context(accountId) ?: return
-        val local = activity(accountId, activityId)
+        val local = dao.summaryByReference(accountId, activityId)
         // An uncached notification carries a server ID; a local unsynced activity needs no fetch.
         val serverId = if (local == null) activityId else local.serverActivityId ?: return
         val token = accessTokens.validAccessToken(owner)
@@ -164,7 +202,7 @@ class OfflineFirstActivityRepository(
             if (response is ApiResult.Success && current(owner)) response.value.activities.forEach { mergeRemote(owner, it) }
             else Log.w("PlainstrideActivity", "detail_refresh_failed category=${(response as? ApiResult.Failure)?.error?.code?.name ?: "account_changed"}")
         }
-        if (current(owner)) cacheActivityPhotos(owner, local?.id ?: activityId)
+        if (current(owner)) cacheActivityPhotos(owner, local?.activityId ?: activityId)
     }
     private suspend fun cacheActivityPhotos(owner: com.plainstride.outbound.core.network.AccountRequestContext, activityId: String) =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -205,9 +243,11 @@ class OfflineFirstActivityRepository(
     private suspend fun refreshCachedMetadata(owner: com.plainstride.outbound.core.network.AccountRequestContext, authorization: String) {
         val accountId = owner.accountId
         if (!current(owner)) return
-        val cached = dao.observeAll(accountId).first().mapNotNull { row -> row.activity.serverActivityId?.let { com.plainstride.outbound.core.network.CachedActivityVersion(it, row.activity.serverUpdatedAtEpochMs?.let { time -> Instant.ofEpochMilli(time).toString() }) } }
+        val cached = dao.cachedVersions(accountId).asSequence().mapNotNull { row ->
+            row.serverActivityId?.let { CachedActivityVersion(it, row.serverUpdatedAtEpochMs?.let(::instant)) }
+        }
         for (batch in cached.chunked(200)) {
-            val response = apiCall { api.cachedChanges(authorization, com.plainstride.outbound.core.network.CachedActivityVersions(batch)) }
+            val response = apiCall { api.cachedChanges(authorization, CachedActivityVersions(batch)) }
             if (response !is ApiResult.Success || !current(owner)) {
                 Log.w("PlainstrideActivity", "cached_metadata_refresh_failed category=${(response as? ApiResult.Failure)?.error?.code?.name ?: "account_changed"}")
                 return
@@ -219,8 +259,12 @@ class OfflineFirstActivityRepository(
     private val elevationCorrector = TerrainElevationCorrector(api)
     private val elevationCorrections = ConcurrentHashMap.newKeySet<Pair<String, String>>()
 
-    override fun observeCompletedWorkoutIds(accountId: String): Flow<Set<String>> = reads.observe(accountId).map { projection ->
-        projection?.completions.orEmpty().filter { it.canonicalCompletionJson != null }.mapTo(mutableSetOf()) { it.plannedWorkoutId }
+    override fun observeCompletedWorkoutIds(accountId: String): Flow<Set<String>> =
+        dao.observeConfirmedWorkoutIds(accountId).map { it.toSet() }.distinctUntilChanged()
+
+    override fun observeHistory(accountId: String, limit: Int): Flow<List<ActivityHistorySummary>> {
+        require(limit > 0)
+        return dao.observeHistory(accountId, limit).distinctUntilChanged().map { rows -> rows.map { it.toSummary() } }
     }
 
     override fun observeAll(accountId: String): Flow<List<SavedActivity>> = combine(dao.observeAll(accountId), reads.observe(accountId)) { rows, projection ->
@@ -233,10 +277,8 @@ class OfflineFirstActivityRepository(
 
     override fun observePage(accountId: String, offset: Int, limit: Int): Flow<ActivityPage> {
         require(offset >= 0 && limit in 1..200)
-        return dao.observePage(accountId, limit, offset).combine(historyHasMore) { summaries, remote ->
-            val details = if (summaries.isEmpty()) emptyList() else dao.getMany(accountId, summaries.map { it.activityId })
-            val byId = details.associateBy { it.activity.activityId }
-            ActivityPage(summaries.mapNotNull { byId[it.activityId]?.toDomain() }, offset, limit, summaries.size == limit || remote[accountId] != false)
+        return dao.observePage(accountId, limit, offset).combine(historyHasMore) { rows, remote ->
+            ActivityPage(rows.map { it.toDomain() }, offset, limit, rows.size == limit || remote[accountId] != false)
         }
     }
 
@@ -333,9 +375,9 @@ class OfflineFirstActivityRepository(
     private suspend fun preserveOriginalElevationRoute(activity: SavedActivity) {
         if (activity.elevationMetadata != null || !activity.needsElevationCorrection()
             || dao.hasOriginalRoute(activity.accountId, activity.id)) return
-        val buffer = ByteArrayOutputStream()
-        GZIPOutputStream(buffer).use { it.write(PlainstrideJson.encodeToString(activity.track).toByteArray(Charsets.UTF_8)) }
-        dao.preserveOriginalRoute(ActivityOriginalRouteEntity(activity.accountId, activity.id, buffer.toByteArray()))
+        dao.preserveOriginalRoute(ActivityOriginalRouteEntity(
+            activity.accountId, activity.id, encodeOriginalElevationRoute(activity.track),
+        ))
     }
 
     private fun trackElevation(result: String, source: String, started: Long, errorCategory: String? = null) {
@@ -556,27 +598,51 @@ class OfflineFirstActivityRepository(
         val owner = context(accountId) ?: return@withLock ActivitySyncResult(0, 0, pendingCount(accountId), "authentication_required")
         val token = accessTokens.validAccessToken(owner) ?: return@withLock ActivitySyncResult(0, 0, pendingCount(accountId), "authentication_required")
         val authorization = "Bearer $token"
-        if (recoveredAccounts.add(accountId)) database.syncOutboxDao().recoverInterrupted(accountId)
+        val outbox = database.syncOutboxDao()
+        if (recoveredAccounts.add(accountId)) outbox.recoverInterrupted(accountId)
         withTimeoutOrNull(15_000) {
-            database.syncOutboxDao().pending(accountId, now().toEpochMilli(), 100)
+            outbox.dueOperations(accountId, now().toEpochMilli(), SYNC_OPERATION_LIMIT)
                 .filter { it.operationType == UPSERT }.map { it.aggregateId }.distinct()
                 .forEach { if (current(owner)) correctElevationIfNeeded(accountId, it) }
         }
         var uploaded = 0
         var photosUploaded = 0
         var failure: String? = null
-        for (operation in database.syncOutboxDao().pending(accountId, now().toEpochMilli(), 100)) {
+        val dueAt = now().toEpochMilli()
+        for (operation in outbox.dueOperations(accountId, dueAt, SYNC_OPERATION_LIMIT)) {
             if (!current(owner)) break
-            if (database.syncOutboxDao().claim(accountId, operation.operationId) == 0) continue
             try {
+                // Claim only the due snapshot we selected. Its body stays immutable until retry or acknowledgement.
+                if (outbox.claim(accountId, operation.operationId, operation.attemptCount,
+                        operation.nextAttemptAtEpochMs, operation.mutationGeneration) == 0) continue
+                if (!current(owner)) {
+                    outbox.retry(accountId, operation.operationId, now().toEpochMilli())
+                    break
+                }
                 val result = when (operation.operationType) {
-                    UPSERT -> apiCall { api.upload(authorization, PlainstrideJson.decodeFromString<ActivityUploadRequest>(operation.payloadJson)) }
+                    UPSERT -> {
+                        val payload = outbox.readPayload(accountId, operation.operationId, SyncOutboxEntity.STATE_IN_FLIGHT)
+                            ?: throw IOException("Missing activity upload payload")
+                        if (!current(owner)) {
+                            outbox.retry(accountId, operation.operationId, now().toEpochMilli())
+                            break
+                        }
+                        apiCall { api.upload(authorization, PlainstrideJson.decodeFromString<ActivityUploadRequest>(payload)) }
+                    }
                     DELETE -> apiCall { api.delete(authorization, operation.aggregateId) }
-                    "delete_photo" -> apiCall { api.deleteActivityPhoto(authorization, operation.payloadJson) }
+                    "delete_photo" -> {
+                        val photoId = outbox.readPayload(accountId, operation.operationId, SyncOutboxEntity.STATE_IN_FLIGHT)
+                            ?: throw IOException("Missing activity photo deletion payload")
+                        if (!current(owner)) {
+                            outbox.retry(accountId, operation.operationId, now().toEpochMilli())
+                            break
+                        }
+                        apiCall { api.deleteActivityPhoto(authorization, photoId) }
+                    }
                     else -> null
                 }
                 if (!current(owner)) {
-                    database.syncOutboxDao().retry(accountId, operation.operationId, now().toEpochMilli())
+                    outbox.retry(accountId, operation.operationId, now().toEpochMilli())
                     break
                 }
                 if (result is ApiResult.Success) {
@@ -594,7 +660,7 @@ class OfflineFirstActivityRepository(
                     val conflict = operation.operationType == UPSERT && error?.httpStatus == 409 && error.wireCode == "performed_workout_conflict"
                     database.withTransaction {
                         if (conflict) {
-                            val latestGeneration = dao.get(accountId, operation.aggregateId)?.activity?.mutationGeneration
+                            val latestGeneration = dao.summary(accountId, operation.aggregateId)?.mutationGeneration
                             if (latestGeneration == operation.mutationGeneration) {
                                 reads.rejected(accountId, operation.aggregateId, operation.mutationGeneration)
                                 database.syncOutboxDao().reject(accountId, operation.operationId)
@@ -605,32 +671,35 @@ class OfflineFirstActivityRepository(
                             }
                         } else {
                             val delayMs = (30_000L * (1L shl minOf(operation.attemptCount + 1, 7))).coerceAtMost(3_600_000L)
-                            database.syncOutboxDao().retry(accountId, operation.operationId, now().toEpochMilli() + delayMs)
+                            outbox.retry(accountId, operation.operationId, now().toEpochMilli() + delayMs)
                         }
                     }
                     failure = if (conflict) "performed_workout_conflict" else error?.code?.name ?: "invalid_outbox_operation"
                     Log.w("PlainstrideActivity", "sync_failed category=$failure http_status=${error?.httpStatus ?: 0}")
-                    dao.get(accountId, operation.aggregateId)?.toDomain()?.let { trackActivitySync("activity_sync_failed", it, failure) }
+                    dao.syncFacts(accountId, operation.aggregateId)?.let { trackActivitySync("activity_sync_failed", it, failure) }
                 }
             } catch (error: CancellationException) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { database.syncOutboxDao().retry(accountId, operation.operationId, now().toEpochMilli()) }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { outbox.retry(accountId, operation.operationId, now().toEpochMilli()) }
                 throw error
             } catch (error: Exception) {
-                database.syncOutboxDao().retry(accountId, operation.operationId, now().toEpochMilli() + 30_000)
+                val retryAt = now().toEpochMilli() + 30_000
+                if (outbox.retry(accountId, operation.operationId, retryAt) == 0 && current(owner)) {
+                    // A failed claim can leave the original pending row unchanged. Do not defer edited or rescheduled work.
+                    outbox.retryFailedClaim(accountId, operation.operationId, operation.attemptCount,
+                        operation.nextAttemptAtEpochMs, operation.mutationGeneration, retryAt)
+                }
                 failure = "local_reconciliation"
                 Log.e("PlainstrideActivity", "sync_reconciliation_failed type=${error.javaClass.simpleName}")
             }
         }
         if (current(owner)) {
-            dao.observeAll(accountId).first().map { it.toDomain() }
-                .filter { it.serverActivityId != null && it.photos.any { photo -> photo.remotePhotoId == null } }
-                .forEach { activity ->
-                    if (current(owner)) {
-                        val result = syncPhotos(owner, activity, authorization)
-                        photosUploaded += result.uploaded
-                        if (result.failed) failure = failure ?: "activity_photo_upload_failed"
-                    }
-                }
+            for (activity in dao.photoUploadActivities(accountId)) {
+                if (!current(owner)) break
+                val serverId = activity.serverActivityId ?: continue
+                val result = syncPhotos(owner, activity.activityId, serverId, authorization)
+                photosUploaded += result.uploaded
+                if (result.failed) failure = failure ?: "activity_photo_upload_failed"
+            }
             refreshCachedMetadata(owner, authorization)
             historyCursors.remove(accountId)
             historyHasMore.value = historyHasMore.value + (accountId to true)
@@ -642,13 +711,16 @@ class OfflineFirstActivityRepository(
         ActivitySyncResult(uploaded, downloaded, pendingCount(accountId), failure, photosUploaded)
     }
 
-    private suspend fun acceptUpload(owner: com.plainstride.outbound.core.network.AccountRequestContext, operation: SyncOutboxEntity,
+    private suspend fun acceptUpload(owner: com.plainstride.outbound.core.network.AccountRequestContext, operation: DueSyncOperation,
         response: com.plainstride.outbound.core.network.ActivityUploadResponse, authorization: String) {
         val reconciliation = response.reconciliation ?: throw IOException("Missing reconciliation receipt")
         val accountId = owner.accountId
-        val source = dao.get(accountId, operation.aggregateId) ?: throw IOException("Missing upload source")
-        val canonicalId = response.clientActivityId ?: source.activity.activityId
-        val adopting = canonicalId != source.activity.activityId && source.activity.mutationGeneration == operation.mutationGeneration
+        val source = dao.summary(accountId, operation.aggregateId) ?: throw IOException("Missing upload source")
+        val syncFacts = dao.syncFacts(accountId, operation.aggregateId)
+        val canonicalId = response.clientActivityId ?: source.activityId
+        val adopting = canonicalId != source.activityId && source.mutationGeneration == operation.mutationGeneration
+        val sourceActivity = if (adopting) dao.get(accountId, operation.aggregateId)?.toDomain()
+            ?: throw IOException("Missing canonical adoption source") else null
         val target = if (adopting) dao.get(accountId, canonicalId) else null
         val remote = if (adopting) {
             val fetched = apiCall { api.activities(authorization, 1, 0, ids = response.id, includeRoute = true) }
@@ -660,44 +732,43 @@ class OfflineFirstActivityRepository(
         var adopted = false
         var switched = false
         try {
-            val copiedPhotos = if (adopting) source.toDomain().photos.map { photo ->
+            val copiedPhotos = sourceActivity?.photos.orEmpty().map { photo ->
                 photo.copy(localRelativePath = photo.localRelativePath?.let { path -> mediaStore.write(accountId, canonicalId, mediaStore.read(path)).also(prepared::add) })
-            } else emptyList()
+            }
             database.withTransaction {
                 if (!current(owner)) throw IOException("Account changed")
-                val latest = dao.get(accountId, operation.aggregateId) ?: throw IOException("Missing upload source")
-                if (adopting && latest.activity.mutationGeneration == operation.mutationGeneration) {
+                val latest = dao.summary(accountId, operation.aggregateId) ?: throw IOException("Missing upload source")
+                if (adopting && latest.mutationGeneration == operation.mutationGeneration) {
                     val latestTarget = dao.get(accountId, canonicalId)
                     if (latestTarget != target || database.syncOutboxDao().hasActivityMutation(accountId, canonicalId)) throw IOException("Canonical generation changed")
                     val decoded = remote!!.clientData.toDomain(accountId, remote) ?: throw IOException("Invalid canonical activity")
-                    val retained = (target?.toDomain()?.photos.orEmpty() + copiedPhotos).distinctBy { it.id }
+                    val targetActivity = target?.toDomain()
+                    val retained = (targetActivity?.photos.orEmpty() + copiedPhotos).distinctBy { it.id }
                     val merged = retained.map { localPhoto ->
                         decoded.photos.firstOrNull { it.id == localPhoto.id }?.copy(localRelativePath = localPhoto.localRelativePath) ?: localPhoto
                     } + decoded.photos.filter { remotePhoto -> retained.none { it.id == remotePhoto.id } }
-                    val targetActivity = target?.toDomain()
-                    val sourceActivity = source.toDomain()
                     val routeOwner = when {
                         decoded.track.isNotEmpty() -> decoded
                         targetActivity?.track?.isNotEmpty() == true -> targetActivity
-                        else -> sourceActivity
+                        else -> checkNotNull(sourceActivity)
                     }
                     persist(decoded.copy(photos = merged, track = routeOwner.track, elevationMetadata = routeOwner.elevationMetadata,
-                        elevationGainM = if (decoded.track.isNotEmpty()) decoded.elevationGainM else routeOwner.elevationGainM), enqueue = false)
+                        elevationGainM = if (decoded.track.isNotEmpty()) decoded.elevationGainM else routeOwner.elevationGainM), target?.activity?.mutationGeneration ?: 0)
                     dao.originalRoute(accountId, operation.aggregateId)?.let { dao.preserveOriginalRoute(it.copy(activityId = canonicalId)) }
                     dao.tombstone(accountId, operation.aggregateId, now().toEpochMilli())
                     dao.deleteOriginalRoute(accountId, operation.aggregateId)
                     switched = true
-                } else if (canonicalId == latest.activity.activityId) {
-                    // Metadata applies to the latest row; never restore a captured payload over an edit.
-                    persist(latest.toDomain().copy(serverActivityId = response.id,
-                        serverUpdatedAt = response.serverUpdatedAt ?: response.uploadedAt), enqueue = false)
+                } else if (canonicalId == latest.activityId) {
+                    // Metadata applies to the latest row without touching its local edits or media.
+                    dao.acknowledgeServerVersion(accountId, latest.activityId, response.id,
+                        (response.serverUpdatedAt ?: response.uploadedAt)?.let(::parseEpoch))
                 }
                 reads.accepted(accountId, operation.aggregateId, operation.mutationGeneration, reconciliation)
                 database.syncOutboxDao().acknowledge(accountId, operation.operationId)
             }
             adopted = switched
             if (adopted && current(owner)) mediaStore.deleteActivity(accountId, operation.aggregateId)
-            trackActivitySync("activity_sync_completed", source.toDomain())
+            syncFacts?.let { trackActivitySync("activity_sync_completed", it) }
         } finally {
             if (!adopted) prepared.forEach { mediaStore.delete(it) }
         }
@@ -705,31 +776,44 @@ class OfflineFirstActivityRepository(
 
     private data class PhotoSyncResult(val uploaded: Int, val failed: Boolean)
 
-    private fun trackActivitySync(name: String, activity: SavedActivity, errorCategory: String? = null) {
-        val boundedSource = when (activity.source.kind) {
-            "outbound", "manual", "health_connect" -> activity.source.kind
+    private fun trackActivitySync(name: String, activity: ActivitySyncFactsRow, errorCategory: String? = null) {
+        val source = PlainstrideJson.decodeFromString<ActivitySource>(activity.sourceJson).kind
+        val boundedSource = when (source) {
+            "outbound", "manual", "health_connect" -> source
             else -> "other"
         }
         val properties = mutableMapOf<AnalyticsProperty, Any>(
             AnalyticsProperty.SourceType to boundedSource,
-            AnalyticsProperty.RouteSelected to (activity.track.size > 1),
+            AnalyticsProperty.RouteSelected to activity.hasRoute,
         )
         errorCategory?.let { properties[AnalyticsProperty.ErrorCategory] = it }
         analytics.record(AnalyticsEvent(name, properties))
     }
 
-    private suspend fun syncPhotos(owner: com.plainstride.outbound.core.network.AccountRequestContext, activity: SavedActivity, authorization: String): PhotoSyncResult {
-        val serverActivityId = activity.serverActivityId ?: return PhotoSyncResult(0, activity.photos.isNotEmpty())
-        val synchronizedPhotos = activity.photos.toMutableList()
-        var uploaded = 0
+    private suspend fun syncPhotos(
+        owner: com.plainstride.outbound.core.network.AccountRequestContext,
+        activityId: String,
+        serverActivityId: String,
+        authorization: String,
+    ): PhotoSyncResult {
+        val accountId = owner.accountId
+        val uploaded = mutableListOf<ActivityPhotoEntity>()
         var failed = false
-        for (index in synchronizedPhotos.indices) {
-            if (!current(owner)) return PhotoSyncResult(uploaded, true)
-            val photo = synchronizedPhotos[index]
-            if (photo.remotePhotoId != null) continue
+        for (photo in dao.photosToUpload(accountId, activityId, serverActivityId)) {
+            if (!current(owner)) return PhotoSyncResult(uploaded.size, true)
             val localPath = photo.localRelativePath
-            val bytes = localPath?.let { path -> runCatching { mediaStore.read(path) }.getOrNull() }
+            val bytes = localPath?.let { path ->
+                try {
+                    mediaStore.read(path)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    Log.w("PlainstrideActivity", "photo_upload_read_failed type=${error.javaClass.simpleName}")
+                    null
+                }
+            }
             if (bytes == null) {
+                if (localPath == null) Log.w("PlainstrideActivity", "photo_upload_read_failed category=missing_local_path")
                 failed = true
                 continue
             }
@@ -738,9 +822,9 @@ class OfflineFirstActivityRepository(
                     authorization,
                     ActivityPhotoUploadRequest(
                         activityId = serverActivityId,
-                        clientPhotoId = photo.id,
+                        clientPhotoId = photo.photoId,
                         base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
-                        takenAt = photo.takenAt,
+                        takenAt = instant(photo.takenAtEpochMs),
                         paceAtShot = photo.paceAtShot,
                         hrAtShot = photo.heartRateAtShot,
                         distAtShot = photo.distanceAtShotM,
@@ -752,78 +836,77 @@ class OfflineFirstActivityRepository(
             }
             val remote = (result as? ApiResult.Success)?.value
             if (remote == null) {
+                val error = (result as? ApiResult.Failure)?.error
+                Log.w("PlainstrideActivity", "photo_upload_failed category=${error?.code?.name ?: "unavailable"} http_status=${error?.httpStatus ?: 0}")
                 failed = true
                 continue
             }
-            synchronizedPhotos[index] = photo.copy(
+            uploaded += photo.copy(
                 remotePhotoId = remote.id,
-                remoteUpdatedAt = remote.updatedAt,
+                remoteUpdatedAtEpochMs = remote.updatedAt?.let(::parseEpoch),
                 byteSize = remote.byteSize ?: photo.byteSize,
                 sha256 = remote.sha256 ?: photo.sha256,
             )
-            uploaded++
         }
-        if (synchronizedPhotos != activity.photos) database.withTransaction {
-            // Photo transfer can overlap detail enrichment; update only photo metadata
-            // on the latest activity instead of restoring its previous elevation/route.
-            val latest = dao.get(activity.accountId, activity.id)?.toDomain()
-            if (current(owner) && latest != null && latest.deletedAt == null) {
-                val transferred = synchronizedPhotos.associateBy { it.id }
-                persist(latest.copy(photos = latest.photos.map { photo ->
-                    val remote = transferred[photo.id]
-                    if (remote?.remotePhotoId != null && photo.remotePhotoId == null
-                        && activity.photos.firstOrNull { it.id == photo.id }?.localRelativePath == photo.localRelativePath) photo.copy(
-                        remotePhotoId = remote.remotePhotoId, remoteUpdatedAt = remote.remoteUpdatedAt,
-                        byteSize = remote.byteSize, sha256 = remote.sha256,
-                    ) else photo
-                }), enqueue = false)
-            }
+        if (uploaded.isNotEmpty()) database.withTransaction {
+            if (!current(owner)) return@withTransaction
+            // Only attach the acknowledgement to the same local file on the current active activity.
+            // The SQL guard preserves a newer edit, photo order and pending deletions.
+            for (photo in uploaded) dao.attachUploadedPhoto(
+                accountId, activityId, photo.photoId, checkNotNull(photo.localRelativePath), serverActivityId,
+                checkNotNull(photo.remotePhotoId), photo.remoteUpdatedAtEpochMs, photo.byteSize, photo.sha256,
+            )
         }
-        return PhotoSyncResult(uploaded, failed)
+        return PhotoSyncResult(uploaded.size, failed)
     }
 
     private suspend fun persistAndEnqueue(activity: SavedActivity) {
         val owner = context(activity.accountId) ?: throw IOException("Activity owner is no longer active")
         database.withTransaction {
             if (!current(owner)) throw IOException("Activity owner changed")
-            val old = dao.get(activity.accountId, activity.id)?.activity
+            val old = dao.summary(activity.accountId, activity.id)
             val generation = (old?.mutationGeneration ?: 0) + 1
             val updated = activity.copy(localUpdatedAt = instant(maxOf(now().toEpochMilli(), (old?.localUpdatedAtEpochMs ?: 0) + 1)))
             preserveOriginalElevationRoute(updated)
-            persist(updated, enqueue = false)
-            dao.upsertActivity(updated.toEntity().copy(mutationGeneration = generation))
+            persist(updated, generation)
             reads.saved(updated, generation)
             database.syncOutboxDao().supersedeUnsent(activity.accountId, activity.id)
             enqueue(activity.accountId, activity.id, UPSERT, generation.toString(), PlainstrideJson.encodeToString(updated.toUploadRequest()), generation)
         }
     }
 
-    private suspend fun persist(activity: SavedActivity, enqueue: Boolean) {
+    // Call within the enclosing mutation/reconciliation transaction.
+    private suspend fun persist(
+        activity: SavedActivity,
+        generation: Long,
+        preserveRoute: Boolean = false,
+        retainedElevationMetadataJson: String? = null,
+    ) {
         require(activity.id.isNotBlank() && activity.accountId.isNotBlank())
-        database.withTransaction {
-            val existingOwner = dao.owner(activity.id)
-            require(existingOwner == null || existingOwner == activity.accountId) { "Activity identity belongs to another account" }
-            val generation = dao.get(activity.accountId, activity.id)?.activity?.mutationGeneration ?: 0
-            dao.upsertActivity(activity.toEntity().copy(mutationGeneration = generation))
+        val existingOwner = dao.owner(activity.id)
+        require(existingOwner == null || existingOwner == activity.accountId) { "Activity identity belongs to another account" }
+        val entity = activity.toEntity().copy(mutationGeneration = generation)
+        dao.upsertActivity(if (preserveRoute) entity.copy(elevationMetadataJson = retainedElevationMetadataJson) else entity)
+        if (!preserveRoute) {
             dao.deleteTrack(activity.accountId, activity.id)
-            dao.deleteSplits(activity.accountId, activity.id)
-            dao.deletePhotos(activity.accountId, activity.id)
-            if (activity.track.isNotEmpty()) dao.upsertTrack(activity.track.mapIndexed { index, point -> point.toEntity(activity, index) })
-            if (activity.splits.isNotEmpty()) dao.upsertSplits(activity.splits.map { it.toEntity(activity) })
-            if (activity.photos.isNotEmpty()) dao.upsertPhotos(activity.photos.mapIndexed { index, photo -> photo.toEntity(activity, index) })
-            if (enqueue) enqueue(activity.accountId, activity.id, UPSERT, activity.localUpdatedAt, PlainstrideJson.encodeToString(activity.toUploadRequest()))
+            activity.track.asSequence().mapIndexed { index, point -> point.toEntity(activity, index) }
+                .chunked(TRACK_WRITE_BATCH_SIZE).forEach { dao.upsertTrack(it) }
         }
+        dao.deleteSplits(activity.accountId, activity.id)
+        dao.deletePhotos(activity.accountId, activity.id)
+        if (activity.splits.isNotEmpty()) dao.upsertSplits(activity.splits.map { it.toEntity(activity) })
+        if (activity.photos.isNotEmpty()) dao.upsertPhotos(activity.photos.mapIndexed { index, photo -> photo.toEntity(activity, index) })
     }
 
     private suspend fun mergeRemote(owner: com.plainstride.outbound.core.network.AccountRequestContext, remote: RemoteActivityDto, preserveRoute: Boolean = false): Boolean = database.withTransaction {
         val accountId = owner.accountId
         if (!current(owner)) return@withTransaction false
         cacheCompletionCandidate(owner, remote)
-        val clientId = remote.clientActivityId ?: dao.getByReference(accountId, remote.id)?.activity?.activityId ?: remote.id
-        val local = dao.get(accountId, clientId)?.toDomain()
+        val clientId = remote.clientActivityId ?: dao.summaryByReference(accountId, remote.id)?.activityId ?: remote.id
         if (database.syncOutboxDao().hasActivityMutation(accountId, clientId)) return@withTransaction false
+        val local = dao.summary(accountId, clientId)
         val remoteUpdated = parseEpoch(remote.clientUpdatedAt ?: remote.updatedAt)
-        if (local != null && parseEpoch(local.localUpdatedAt) > remoteUpdated) return@withTransaction false
+        if (local != null && local.localUpdatedAtEpochMs > remoteUpdated) return@withTransaction false
         val remoteDeletedAt = remote.deletedAt
         if (remoteDeletedAt != null) {
             database.withTransaction {
@@ -832,12 +915,12 @@ class OfflineFirstActivityRepository(
             }
             return@withTransaction true
         }
-        val priorServerUpdate = local?.serverUpdatedAt
-        if (priorServerUpdate != null && parseEpoch(priorServerUpdate) > parseEpoch(remote.updatedAt)) return@withTransaction false
+        val priorServerUpdate = local?.serverUpdatedAtEpochMs
+        if (priorServerUpdate != null && priorServerUpdate > parseEpoch(remote.updatedAt)) return@withTransaction false
         val snapshot = remote.clientData
         val decoded = snapshot.toDomain(accountId, remote.copy(clientActivityId = clientId)) ?: return@withTransaction false
         // Keep private local files attached when a server refresh supplies metadata only.
-        val localPhotos = local?.photos.orEmpty()
+        val localPhotos = dao.photos(accountId, clientId).map { it.toDomain() }
         val remotePhotoIds = decoded.photos.mapTo(mutableSetOf()) { it.id }
         val deletedPhotoIds = database.syncOutboxDao().pendingPhotoDeletions(accountId, clientId).toSet()
         val mergedById = decoded.photos.filterNot { it.remotePhotoId in deletedPhotoIds }.map { remotePhoto ->
@@ -845,7 +928,8 @@ class OfflineFirstActivityRepository(
         } + localPhotos.filterNot { it.id in remotePhotoIds }
         val mergedPhotos = localPhotos.mapNotNull { old -> mergedById.firstOrNull { it.id == old.id } } +
             mergedById.filter { remote -> localPhotos.none { it.id == remote.id } }
-        persist(decoded.copy(photos = mergedPhotos, track = if (preserveRoute) local?.track.orEmpty() else decoded.track, elevationMetadata = if (preserveRoute) local?.elevationMetadata else decoded.elevationMetadata), enqueue = false)
+        persist(decoded.copy(photos = mergedPhotos), local?.mutationGeneration ?: 0,
+            preserveRoute = preserveRoute, retainedElevationMetadataJson = local?.elevationMetadataJson)
         if (remote.completionPolicyVersion == "manual-completion-v1") {
             val projectionDao = database.accountProjectionDao()
             val previous = projectionDao.completion(accountId, clientId)
@@ -870,8 +954,27 @@ class OfflineFirstActivityRepository(
 
     private suspend fun pendingCount(accountId: String): Int = database.syncOutboxDao().retryableCount(accountId)
 
-    private companion object { const val UPSERT = "upsert"; const val DELETE = "delete" }
+    private companion object {
+        const val UPSERT = "upsert"
+        const val DELETE = "delete"
+        const val SYNC_OPERATION_LIMIT = 100
+        const val TRACK_WRITE_BATCH_SIZE = 512
+    }
 }
+
+@OptIn(ExperimentalSerializationApi::class)
+internal fun encodeOriginalElevationRoute(track: List<ActivityTrackPoint>): ByteArray {
+    val buffer = ByteArrayOutputStream()
+    GZIPOutputStream(buffer).use { PlainstrideJson.encodeToStream(ListSerializer(ActivityTrackPoint.serializer()), track, it) }
+    return buffer.toByteArray()
+}
+
+private fun ActivityHistoryRow.toSummary() = ActivityHistorySummary(
+    activityId, serverActivityId, ActivityType.valueOf(type), Instant.ofEpochMilli(startedAtEpochMs),
+    durationSecs, distanceM, averagePaceSecsPerKm, elevationGainM, energyKilocalories, goalJson,
+    performedWorkoutReferenceJson?.let { PlainstrideJson.decodeFromString<PerformedWorkoutReference>(it).plannedWorkoutId },
+    linkedPlannedWorkoutId,
+)
 
 private fun SavedActivity.toUploadRequest(): ActivityUploadRequest {
     val clientData = buildJsonObject {
@@ -930,6 +1033,11 @@ private fun ActivityTrackPoint.toEntity(activity: SavedActivity, index: Int) = A
 private fun ActivitySplit.toEntity(activity: SavedActivity) = ActivitySplitEntity(activity.accountId, activity.id, index, distanceM, durationSecs, paceSecsPerKm, elevationGainM, averageHeartRateBpm)
 private fun ActivityPhoto.toEntity(activity: SavedActivity, index: Int) = ActivityPhotoEntity(activity.accountId, activity.id, id, parseEpoch(takenAt), paceAtShot, heartRateAtShot, distanceAtShotM, latitude, longitude, captureContext, localRelativePath, remotePhotoId, remoteUpdatedAt?.let(::parseEpoch), byteSize, sha256, index)
 
+private fun ActivityPhotoEntity.toDomain() = ActivityPhoto(
+    photoId, instant(takenAtEpochMs), paceAtShot, heartRateAtShot, distanceAtShotM, latitude, longitude, captureContext,
+    localRelativePath, remotePhotoId, remoteUpdatedAtEpochMs?.let(::instant), byteSize, sha256,
+)
+
 private fun ActivityWithDetails.toDomain(): SavedActivity = with(activity) {
     SavedActivity(
         activityId, accountId, serverActivityId, ActivityType.valueOf(type), title, guideNudge,
@@ -939,7 +1047,7 @@ private fun ActivityWithDetails.toDomain(): SavedActivity = with(activity) {
         goalJson, indoorJson, cadenceJson, heartRateZonesJson, activityEventId, followedRouteId, followedRouteCompleted,
         PlainstrideJson.decodeFromString(recognitionBadgeIdsJson), track.sortedBy { it.pointIndex }.map { ActivityTrackPoint(instant(it.timestampEpochMs), it.latitude, it.longitude, it.altitude, it.verticalAccuracy, it.startsNewSegment) },
         splits.sortedBy { it.splitIndex }.map { ActivitySplit(it.splitIndex, it.distanceM, it.durationSecs, it.paceSecsPerKm, it.elevationGainM, it.averageHeartRateBpm) },
-        photos.sortedBy { it.sortIndex }.map { ActivityPhoto(it.photoId, instant(it.takenAtEpochMs), it.paceAtShot, it.heartRateAtShot, it.distanceAtShotM, it.latitude, it.longitude, it.captureContext, it.localRelativePath, it.remotePhotoId, it.remoteUpdatedAtEpochMs?.let(::instant), it.byteSize, it.sha256) },
+        photos.sortedBy { it.sortIndex }.map { it.toDomain() },
         instant(localUpdatedAtEpochMs), serverUpdatedAtEpochMs?.let(::instant), deletedAtEpochMs?.let(::instant),
         companionType?.let { value -> runCatching { ActivityCompanionType.valueOf(value) }.getOrNull() },
         elevationMetadata = elevationMetadataJson?.let { PlainstrideJson.decodeFromString<ActivityElevationMetadata>(it) },

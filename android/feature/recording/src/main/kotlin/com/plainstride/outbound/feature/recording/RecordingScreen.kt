@@ -18,7 +18,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -101,7 +100,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -160,6 +158,7 @@ import com.plainstride.outbound.core.location.LocationPermissionAccess
 import com.plainstride.outbound.core.designsystem.MapRouteSegment
 import com.plainstride.outbound.core.designsystem.PlainstrideLiveRouteMap
 import com.plainstride.outbound.core.designsystem.PlainstrideRouteMap
+import com.plainstride.outbound.core.designsystem.rememberMapTrackCoordinates
 import com.plainstride.outbound.core.model.activity.ActivityType
 import com.plainstride.outbound.core.model.activity.DistanceUnit
 import com.plainstride.outbound.core.model.activity.ElevationUnit
@@ -536,12 +535,12 @@ fun RecordingRoute(
         val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (granted) viewModel.listen(true) else microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
-    var pendingPhoto by remember { mutableStateOf<File?>(null) }
+    var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        val file = pendingPhoto
-        if (saved && file != null) viewModel.addFinishPhoto(file.absolutePath) else file?.delete()
-        pendingPhoto = null
-        viewModel.setPendingMedia(false)
+        val path = pendingPhotoPath
+        pendingPhotoPath = null
+        if (!saved) path?.let { File(it).delete() }
+        viewModel.completePhotoCapture(RecordingPhotoCapture.SYSTEM_CAMERA, path.takeIf { saved })
     }
     val importPhotoLauncher = rememberActivityPhotoImportLauncher(viewModel::trackPhotoLocationPermission) { uris ->
         if (uris.isNotEmpty()) scope.launch {
@@ -555,19 +554,28 @@ fun RecordingRoute(
         }
     }
     fun capturePhoto(sourceType: String = "recording") {
+        if (viewModel.state.value.pendingMedia) return
         viewModel.trackPhotoAttempt(sourceType)
         if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             return
         }
-        val directory = File(context.filesDir, "activity_photos").apply { mkdirs() }
-        val file = File(directory, "${UUID.randomUUID()}.jpg")
-        pendingPhoto = file
-        viewModel.setPendingMedia(true)
-        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.activityphotos", file)
-        photoLauncher.launch(uri)
+        if (!viewModel.beginPhotoCapture(RecordingPhotoCapture.SYSTEM_CAMERA)) return
+        try {
+            val directory = File(context.filesDir, "activity_photos").apply { mkdirs() }
+            val file = File(directory, "${UUID.randomUUID()}.jpg")
+            pendingPhotoPath = file.absolutePath
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.activityphotos", file)
+            photoLauncher.launch(uri)
+        } catch (error: RuntimeException) {
+            Log.w("RecordingCamera", "system camera launch failed type=${error.javaClass.simpleName}")
+            pendingPhotoPath?.let { File(it).delete() }
+            pendingPhotoPath = null
+            viewModel.completePhotoCapture(RecordingPhotoCapture.SYSTEM_CAMERA, null)
+        }
     }
     fun closeReview() {
+        if (viewModel.state.value.pendingMedia) return
         if (snapshot.saveEligibility == ActivitySaveEligibility.ELIGIBLE) {
             viewModel.requestDiscard()
         } else {
@@ -653,7 +661,9 @@ fun RecordingRoute(
         }
     }
 
-    BackHandler(enabled = !ui.showFinishConfirmation && !ui.showDiscardConfirmation) {
+    val showFinishConfirmation = ui.showFinishConfirmation &&
+        (snapshot.status == RecordingStatus.ACTIVE || snapshot.status == RecordingStatus.PAUSED)
+    BackHandler(enabled = !showFinishConfirmation && !ui.showDiscardConfirmation) {
         when (snapshot.status) {
             RecordingStatus.ACTIVE, RecordingStatus.PAUSED -> viewModel.requestFinish()
             RecordingStatus.AWAITING_SAVE -> closeReview()
@@ -671,9 +681,12 @@ fun RecordingRoute(
         }
     }
 
+    // A Watch can finish the session while CameraX still owes us the accepted photo.
+    val reviewing = snapshot.status == RecordingStatus.AWAITING_SAVE &&
+        ui.pendingPhotoCapture != RecordingPhotoCapture.IN_APP
     val content: @Composable () -> Unit = {
         when {
-            snapshot.status == RecordingStatus.AWAITING_SAVE -> ReflectionScreen(
+            reviewing -> ReflectionScreen(
                 snapshot = snapshot,
                 launch = ui.launch,
                 unitSystem = unitSystem,
@@ -695,7 +708,8 @@ fun RecordingRoute(
                 onPhotoPreviewed = viewModel::trackPhotoPreviewed,
                 onRemovePhotos = { paths -> paths.forEach { File(it).delete() }; viewModel.setPhotoPaths(ui.photoPaths - paths.toSet()); viewModel.trackPhotoRemoved() },
                 onReorderPhotos = { paths -> viewModel.setPhotoPaths(paths); viewModel.trackPhotoReordered() },
-                onSave = {
+                onSave = save@{
+                    if (viewModel.state.value.pendingMedia) return@save
                     onGuidanceFeedbackSubmit()
                     val reflection = ui.reflection
                     val review = RecordedActivityReview(snapshot, reflection, ui.continuationCapacity, ui.photoPaths, ui.importedPhotoPaths, ui.sessionEffortRating)
@@ -714,7 +728,7 @@ fun RecordingRoute(
                 saving = ui.saving,
                 onClose = ::closeReview,
             )
-            snapshot.status == RecordingStatus.ACTIVE || snapshot.status == RecordingStatus.PAUSED -> LiveRecordingScreen(
+            snapshot.status != RecordingStatus.IDLE -> LiveRecordingScreen(
                 snapshot = snapshot,
                 startLocation = mapStartLocation,
                 initialMapCamera = initialMapCamera,
@@ -739,23 +753,35 @@ fun RecordingRoute(
                 weightKilograms = weightKilograms,
                 mode = ui.mode,
                 photoPath = ui.photoPaths.lastOrNull(),
+                photoPending = ui.pendingMedia,
                 onMode = { mode ->
-                    if (mode == RecordingSurfaceMode.CAMERA && context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                    } else viewModel.setMode(mode)
+                    if (!viewModel.state.value.pendingMedia) {
+                        if (mode == RecordingSurfaceMode.CAMERA && context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        } else viewModel.setMode(mode)
+                    }
                 },
-                onTakePhoto = { capturePhoto("recording") },
-                onPhotoCaptured = { path -> viewModel.addFinishPhoto(path, "recording") },
-                onPhotoPending = viewModel::setPendingMedia,
-                onPause = viewModel::pause,
+                onTakePhoto = {
+                    viewModel.completePhotoCapture(RecordingPhotoCapture.IN_APP, null)
+                    capturePhoto("recording")
+                },
+                onPhotoCaptured = { path -> viewModel.completePhotoCapture(RecordingPhotoCapture.IN_APP, path, "recording") },
+                onBeginPhotoCapture = { viewModel.beginPhotoCapture(RecordingPhotoCapture.IN_APP) },
+                onPhotoCancelled = { viewModel.completePhotoCapture(RecordingPhotoCapture.IN_APP, null) },
+                onPause = {
+                    if (snapshot.status == RecordingStatus.ACTIVE) viewModel.pause()
+                },
                 onResume = {
-                    val permission = permissionState()
-                    if (permission == LocationPermissionState.PRECISE || permission == LocationPermissionState.APPROXIMATE) viewModel.resume()
-                    else { pendingResume = true; showLocationEducation = true }
+                    if (viewModel.snapshot.value.status == RecordingStatus.PAUSED) {
+                        val permission = permissionState()
+                        if (permission == LocationPermissionState.PRECISE || permission == LocationPermissionState.APPROXIMATE) viewModel.resume()
+                        else { pendingResume = true; showLocationEducation = true }
+                    }
                 },
                 onFinish = viewModel::requestFinish,
-                finishEnabled=!ui.pendingMedia,
-                onOpenAssistant = onOpenAssistant,
+                onOpenAssistant = {
+                    if (!viewModel.state.value.pendingMedia) onOpenAssistant()
+                },
                 onRecenter = viewModel::trackMapRecentered,
                 onParticipantFocused = viewModel::trackGroupParticipantFocused,
                 onParticipantLocationUnavailable = viewModel::trackGroupParticipantLocationUnavailable,
@@ -853,7 +879,7 @@ fun RecordingRoute(
                 completionContent = { Column { postSaveActivity?.let { GroupWorkoutCompletionPrompt(it, viewModel::groupWorkoutCandidate, viewModel::linkGroupWorkout) }; postSaveGroupCoachContent() } },
             )
         } else {
-            content()
+            RecordingPhotoContent(content)
             SnackbarHost(saveSnackbar, Modifier.align(Alignment.BottomCenter))
         }
         if (showPostSaveShare && postSaveActivity != null) {
@@ -913,11 +939,11 @@ fun RecordingRoute(
         onConfirm = { showCameraEducation = false; context.openAppSettings() },
         onDismiss = { showCameraEducation = false },
     )
-    if (ui.showFinishConfirmation) AlertDialog(
+    if (showFinishConfirmation) AlertDialog(
         onDismissRequest = viewModel::cancelFinish,
         title = { Text(stringResource(R.string.recording_finish_title)) },
         text = { Text(stringResource(R.string.recording_finish_body)) },
-        confirmButton = { TextButton(onClick = viewModel::finish) { Text(stringResource(R.string.recording_finish)) } },
+        confirmButton = { TextButton(onClick = viewModel::finish, enabled = !ui.pendingMedia) { Text(stringResource(R.string.recording_finish)) } },
         dismissButton = { TextButton(onClick = viewModel::cancelFinish) { Text(stringResource(R.string.recording_keep_going)) } },
     )
     if (ui.showDiscardConfirmation) AlertDialog(
@@ -1194,14 +1220,15 @@ private fun LiveRecordingScreen(
     weightKilograms: Double?,
     mode: RecordingSurfaceMode,
     photoPath: String?,
+    photoPending: Boolean,
     onMode: (RecordingSurfaceMode) -> Unit,
     onTakePhoto: () -> Unit,
     onPhotoCaptured: (String) -> Unit,
-    onPhotoPending:(Boolean)->Unit,
+    onBeginPhotoCapture: () -> Boolean,
+    onPhotoCancelled: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onFinish: () -> Unit,
-    finishEnabled:Boolean,
     onOpenAssistant: () -> Unit,
     onDashboardChanged: (Boolean) -> Unit,
     workoutOptions: @Composable () -> Unit,
@@ -1274,11 +1301,16 @@ private fun LiveRecordingScreen(
             recenterRequest++
             onParticipantFocused("map_pin")
         }
-        if(mode==RecordingSurfaceMode.CAMERA) CameraSurface(
-            photoPath, onPhotoCaptured, onTakePhoto, onPhotoPending,
-            Modifier.fillMaxSize().pointerInput(mode) {
+        if (mode == RecordingSurfaceMode.CAMERA) CameraSurface(
+            photoPath = photoPath,
+            photoPending = photoPending,
+            onBeginCapture = onBeginPhotoCapture,
+            onCaptured = onPhotoCaptured,
+            onTakePhoto = onTakePhoto,
+            onCancelled = onPhotoCancelled,
+            modifier = Modifier.fillMaxSize().pointerInput(photoPending) {
                 detectHorizontalDragGestures { _, amount ->
-                    if (amount < -18) onMode(RecordingSurfaceMode.MAP)
+                    if (!photoPending && amount < -18) onMode(RecordingSurfaceMode.MAP)
                 }
             },
             captureBottomInset=bottomControlsHeight+recenterBottomInset+recenterSize+8.dp,
@@ -1288,7 +1320,7 @@ private fun LiveRecordingScreen(
             val controlColor = if (mode == RecordingSurfaceMode.CAMERA) Color.Black.copy(alpha = 0.52f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
             val controlContentColor = if (mode == RecordingSurfaceMode.CAMERA) Color.White else MaterialTheme.colorScheme.onSurface
             Surface(shape = CircleShape, color = controlColor, contentColor = controlContentColor, tonalElevation = 6.dp) {
-                IconButton(onClick = onOpenAssistant) {
+                IconButton(onClick = onOpenAssistant, enabled = !photoPending) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = stringResource(R.string.recording_open_assistant))
                 }
             }
@@ -1361,7 +1393,10 @@ private fun LiveRecordingScreen(
         if (!dashboardExpanded) {
             Column(Modifier.align(Alignment.BottomEnd).padding(bottom=bottomControlsHeight+recenterBottomInset,end=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Surface(Modifier.size(recenterSize),shape=CircleShape,color=if(mode==RecordingSurfaceMode.CAMERA)MaterialTheme.colorScheme.scrim.copy(alpha=.6f) else MaterialTheme.colorScheme.surface.copy(alpha=.94f),contentColor=if(mode==RecordingSurfaceMode.CAMERA)Color.White else MaterialTheme.colorScheme.onSurface,tonalElevation=6.dp) {
-                    IconButton(onClick={onMode(if(mode==RecordingSurfaceMode.MAP)RecordingSurfaceMode.CAMERA else RecordingSurfaceMode.MAP)}) {
+                    IconButton(
+                        onClick = { onMode(if (mode == RecordingSurfaceMode.MAP) RecordingSurfaceMode.CAMERA else RecordingSurfaceMode.MAP) },
+                        enabled = !photoPending,
+                    ) {
                         Icon(if(mode==RecordingSurfaceMode.MAP)Icons.Default.CameraAlt else Icons.Default.Map,stringResource(if(mode==RecordingSurfaceMode.MAP)R.string.recording_show_camera else R.string.recording_show_map))
                     }
                 }
@@ -1373,7 +1408,9 @@ private fun LiveRecordingScreen(
         if (configuration.activityEventId == null && groupRun != null && !dashboardExpanded) {
             TextButton(onClick = onStopActivityLiveMap, modifier = Modifier.align(Alignment.TopCenter).padding(top = 62.dp)) { Text(stringResource(R.string.recording_group_stop_sharing)) }
         }
-        Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomControlsHeight = with(density) { it.height.toDp() } }) {
+        if (snapshot.status != RecordingStatus.AWAITING_SAVE) Column(
+            Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomControlsHeight = with(density) { it.height.toDp() } },
+        ) {
             if (mode == RecordingSurfaceMode.MAP && !dashboardExpanded) {
                 Box(Modifier.padding(horizontal = 16.dp)) { routeGuidanceContent() }
             }
@@ -1387,7 +1424,7 @@ private fun LiveRecordingScreen(
                     dashboardExpanded = it
                     onDashboardChanged(it)
                 }
-            }, Modifier, onPause, onResume, onFinish, finishEnabled, workoutOptions)
+            }, Modifier, onPause, onResume, onFinish, !photoPending, workoutOptions)
         }
     }
 }
@@ -1583,13 +1620,17 @@ private fun TrackMap(
     onFocus: (String?) -> Unit = {},
 ) {
     val locationClock = rememberGroupLocationClock(groupRun?.id)
-    val recorded = snapshot.track.map { MapCoordinate(it.latitude, it.longitude) }
-    val planned = configuration.followedRoute?.points.orEmpty().map { MapCoordinate(it.latitude, it.longitude) }
-    val recordedSegments = buildList {
-        val starts = (snapshot.trackSegmentStartIndices + 0).filter { it in recorded.indices }.sorted()
-        starts.forEachIndexed { index, start ->
-            val end = starts.getOrNull(index + 1) ?: recorded.size
-            if (end - start > 1) add(MapRouteSegment(recorded.subList(start, end), MaterialTheme.colorScheme.primary))
+    val recorded = rememberMapTrackCoordinates(snapshot.track) { MapCoordinate(it.latitude, it.longitude) }
+    val plannedPoints = configuration.followedRoute?.points.orEmpty()
+    val planned = remember(plannedPoints) { plannedPoints.map { MapCoordinate(it.latitude, it.longitude) } }
+    val trackColor = MaterialTheme.colorScheme.primary
+    val recordedSegments = remember(recorded, snapshot.trackSegmentStartIndices, trackColor) {
+        buildList {
+            val starts = (snapshot.trackSegmentStartIndices + 0).filter { it in recorded.indices }.sorted()
+            starts.forEachIndexed { index, start ->
+                val end = starts.getOrNull(index + 1) ?: recorded.size
+                if (end - start > 1) add(MapRouteSegment(recorded.subList(start, end), trackColor))
+            }
         }
     }
     PlainstrideLiveRouteMap(
@@ -1631,13 +1672,29 @@ private fun TrackMap(
 
 
 @Composable
-private fun CameraSurface(photoPath: String?, onCaptured: (String) -> Unit, onTakePhoto: () -> Unit,onPending:(Boolean)->Unit, modifier: Modifier = Modifier,captureBottomInset:androidx.compose.ui.unit.Dp?=null) {
+private fun CameraSurface(
+    photoPath: String?,
+    photoPending: Boolean,
+    onBeginCapture: () -> Boolean,
+    onCaptured: (String) -> Unit,
+    onTakePhoto: () -> Unit,
+    onCancelled: () -> Unit,
+    modifier: Modifier = Modifier,
+    captureBottomInset: androidx.compose.ui.unit.Dp?=null,
+) {
     Box(modifier) {
-        val bitmap = remember(photoPath) { photoPath?.let { BitmapFactory.decodeFile(it) } }
-        InAppCamera({onPending(false);onCaptured(it)},{onPending(false);onTakePhoto()},onPending,Modifier.fillMaxSize(),captureBottomInset=captureBottomInset)
-        if (bitmap != null) Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = stringResource(R.string.recording_activity_photo),
+        InAppCamera(
+            capturePending = photoPending,
+            onBeginCapture = onBeginCapture,
+            onCaptured = onCaptured,
+            onUnavailable = onTakePhoto,
+            onCancelled = onCancelled,
+            modifier = Modifier.fillMaxSize(),
+            captureBottomInset = captureBottomInset,
+        )
+        RecordingPhoto(
+            photoPath,
+            description = stringResource(R.string.recording_activity_photo),
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -2078,6 +2135,20 @@ private fun ReflectionScreen(
     var showFeedback by rememberSaveable { mutableStateOf(false) }
     var selectedPhotos by remember(photoPaths) { mutableStateOf(emptySet<String>()) }
     var previewPhoto by remember { mutableStateOf<String?>(null) }
+    val photoTrackDistances = remember(snapshot.track, snapshot.trackSegmentStartIndices) {
+        lazy(LazyThreadSafetyMode.NONE) {
+            val starts = snapshot.trackSegmentStartIndices.toHashSet()
+            var cumulative = 0.0
+            DoubleArray(snapshot.track.size) { pointIndex ->
+                if (pointIndex > 0 && pointIndex !in starts) {
+                    val previous = snapshot.track[pointIndex - 1]
+                    val point = snapshot.track[pointIndex]
+                    cumulative += routeDistanceMeters(previous.latitude, previous.longitude, point.latitude, point.longitude)
+                }
+                cumulative
+            }
+        }
+    }
     val paceSecondsPerKm = snapshot.distanceMeters.takeIf { it > 0 }
         ?.let { snapshot.movingSeconds / (it / 1_000.0) }
     val calories = WorkoutCalorieEstimator.estimate(
@@ -2096,15 +2167,14 @@ private fun ReflectionScreen(
                     HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                         if (snapshot.track.size > 1 && page == 0) {
                             PlainstrideRouteMap(
-                                points = snapshot.track.map { MapCoordinate(it.latitude, it.longitude) },
+                                points = rememberMapTrackCoordinates(snapshot.track) { MapCoordinate(it.latitude, it.longitude) },
                                 modifier = Modifier.fillMaxSize(),
                                 interactive = false,
                             )
                         } else if (photoPaths.isNotEmpty()) {
                             val photoIndex = page - if (snapshot.track.size > 1) 1 else 0
                             val path = photoPaths.getOrNull(photoIndex)
-                            val bitmap = remember(path) { path?.let { BitmapFactory.decodeFile(it) } }
-                            bitmap?.let { Image(it.asImageBitmap(), stringResource(R.string.recording_activity_photo), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                            RecordingPhoto(path, stringResource(R.string.recording_activity_photo), Modifier.fillMaxSize(), ContentScale.Crop)
                         } else {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(Icons.AutoMirrored.Filled.DirectionsRun, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
@@ -2180,7 +2250,6 @@ private fun ReflectionScreen(
                     } else {
                         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(photoPaths, key = { _, path -> path }) { index, path ->
-                                val bitmap = remember(path) { BitmapFactory.decodeFile(path) }
                                 Box(
                                     Modifier.size(width = 116.dp, height = 104.dp)
                                         .clip(RoundedCornerShape(12.dp))
@@ -2193,9 +2262,9 @@ private fun ReflectionScreen(
                                         )
                                         .border(if (path in selectedPhotos) 3.dp else 0.dp, if (path in selectedPhotos) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(12.dp))
                                 ) {
-                                    bitmap?.let { Image(it.asImageBitmap(), stringResource(R.string.recording_activity_photo), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                    RecordingPhoto(path, stringResource(R.string.recording_activity_photo), Modifier.fillMaxSize(), ContentScale.Crop)
                                     Text(
-                                        finishPhotoCaption(path, index, photoPaths.lastIndex, path in importedPhotoPaths, snapshot, unitSystem),
+                                        finishPhotoCaption(path, index, photoPaths.lastIndex, path in importedPhotoPaths, snapshot, photoTrackDistances, unitSystem),
                                         Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = .65f)).padding(8.dp),
                                         color = Color.White,
                                         style = MaterialTheme.typography.labelSmall,
@@ -2265,8 +2334,7 @@ private fun ReflectionScreen(
                 val previewPager = rememberPagerState(initialPage = selectedIndex, pageCount = { photoPaths.size })
                 HorizontalPager(state = previewPager, modifier = Modifier.fillMaxSize()) { page ->
                     val path = photoPaths.getOrNull(page)
-                    val bitmap = remember(path) { path?.let { BitmapFactory.decodeFile(it) } }
-                    bitmap?.let { Image(it.asImageBitmap(), stringResource(R.string.recording_activity_photo), Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    RecordingPhoto(path, stringResource(R.string.recording_activity_photo), Modifier.fillMaxSize(), ContentScale.Fit)
                 }
                 IconButton(onClick = { previewPhoto = null }, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Icons.Default.Close, stringResource(R.string.recording_close), tint = Color.White) }
             }
@@ -2281,6 +2349,7 @@ private fun finishPhotoCaption(
     lastIndex: Int,
     isImported: Boolean,
     snapshot: RecordingSnapshot,
+    photoTrackDistances: Lazy<DoubleArray>,
     unitSystem: MeasurementUnitSystem,
 ): String {
     val takenAt = remember(path) {
@@ -2304,15 +2373,7 @@ private fun finishPhotoCaption(
             if (captureContext == "paused" || index == lastIndex) return stringResource(R.string.recording_review_photo_finish)
         }
         val points = snapshot.track
-        var cumulative = 0.0
-        val distances = mutableListOf<Double>()
-        points.forEachIndexed { pointIndex, point ->
-            if (pointIndex > 0 && pointIndex !in snapshot.trackSegmentStartIndices) {
-                val previous = points[pointIndex - 1]
-                cumulative += routeDistanceMeters(previous.latitude, previous.longitude, point.latitude, point.longitude)
-            }
-            distances += cumulative
-        }
+        val distances = photoTrackDistances.value
         val shotDistance = when {
             points.isEmpty() -> snapshot.distanceMeters
             takenAt <= points.first().capturedAtEpochMilliseconds -> distances.first()

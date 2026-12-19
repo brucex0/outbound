@@ -41,6 +41,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.plainstride.outbound.core.data.ActivityRepository
 import com.plainstride.outbound.core.database.PlainstrideDatabase
+import com.plainstride.outbound.core.database.SyncOutboxEntity
+import com.plainstride.outbound.core.database.readPayload
 import com.plainstride.outbound.core.model.activity.ActivityType
 import com.plainstride.outbound.core.model.activity.SavedActivity
 import com.plainstride.outbound.core.network.PlainstrideJson
@@ -143,12 +145,17 @@ class DebugSessionEffortViewModel @Inject constructor(
             val savingReset = !recording.state.value.saving
             if (!saved.saved) failurePreservedDraft = draftRetained && savingReset
             val persisted = saved.activity?.let { activities.activity(account, it.id) }
-            val queued = database.syncOutboxDao().pending(account, Long.MAX_VALUE, 50).filter { it.aggregateId == saved.activity?.id }
-            val outboxRetained = queued.isNotEmpty() && queued.all {
-                PlainstrideJson.parseToJsonElement(it.payloadJson).jsonObject["clientData"]?.jsonObject?.get("sessionEffortRating")?.jsonPrimitive?.intOrNull == ratingBefore
+            val outbox = database.syncOutboxDao()
+            val queued = outbox.dueOperations(account, Long.MAX_VALUE, 50).filter { it.aggregateId == saved.activity?.id }
+            val clientData = queued.map { operation ->
+                val payload = checkNotNull(outbox.readPayload(account, operation.operationId, SyncOutboxEntity.STATE_PENDING))
+                PlainstrideJson.parseToJsonElement(payload).jsonObject["clientData"]?.jsonObject
             }
-            val receiptRetained = persisted?.performedWorkoutReference == receipt && queued.isNotEmpty() && queued.all {
-                val reference = PlainstrideJson.parseToJsonElement(it.payloadJson).jsonObject["clientData"]?.jsonObject?.get("performedWorkoutReference")
+            val outboxRetained = clientData.isNotEmpty() && clientData.all {
+                it?.get("sessionEffortRating")?.jsonPrimitive?.intOrNull == ratingBefore
+            }
+            val receiptRetained = persisted?.performedWorkoutReference == receipt && clientData.isNotEmpty() && clientData.all {
+                val reference = it?.get("performedWorkoutReference")
                 reference != null && PlainstrideJson.decodeFromJsonElement(com.plainstride.outbound.core.model.PerformedWorkoutReference.serializer(), reference) == receipt
             }
             result = "Launch receipt reloaded: ${restoredLaunch.performedWorkoutReference == receipt}\nLocal/outbox receipt persisted: $receiptRetained\nActual recording save attempt: $attempts\nAccepted: ${saved.saved}\nSaving reset: $savingReset\nRating draft retained: $draftRetained\nFirst failure retained draft: $failurePreservedDraft\nLocal rating persisted: ${persisted != null && persisted.sessionEffortRating == ratingBefore}\nOutbox rating persisted: $outboxRetained"
@@ -186,9 +193,11 @@ class DebugSessionEffortViewModel @Inject constructor(
             val updated = first.copy(elevationGainM = 18.0, localUpdatedAt = now.plusMillis(1).toString())
             activities.save(updated)
             val loaded = requireNotNull(activities.activity(account, saved.id))
-            val operations = database.syncOutboxDao().pending(account, Long.MAX_VALUE, 50).filter { it.aggregateId == saved.id }
+            val outbox = database.syncOutboxDao()
+            val operations = outbox.dueOperations(account, Long.MAX_VALUE, 50).filter { it.aggregateId == saved.id }
             val privateRatings = operations.map { operation ->
-                PlainstrideJson.parseToJsonElement(operation.payloadJson).jsonObject["clientData"]?.jsonObject?.get("sessionEffortRating")?.jsonPrimitive?.intOrNull
+                val payload = checkNotNull(outbox.readPayload(account, operation.operationId, SyncOutboxEntity.STATE_PENDING))
+                PlainstrideJson.parseToJsonElement(payload).jsonObject["clientData"]?.jsonObject?.get("sessionEffortRating")?.jsonPrimitive?.intOrNull
             }
             val json = PlainstrideJson.decodeFromString(SavedActivity.serializer(), PlainstrideJson.encodeToString(SavedActivity.serializer(), loaded))
             result = "Local save: ${first.sessionEffortRating == rating}\nOutbox: ${operations.isNotEmpty() && privateRatings.all { it == rating }}\nMetadata update: ${loaded.sessionEffortRating == rating}\nJSON roundtrip: ${json.sessionEffortRating == rating}"

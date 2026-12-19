@@ -2,6 +2,7 @@ package com.plainstride.outbound.feature.recording
 
 import com.plainstride.outbound.core.model.activity.ActivityCadenceSample
 import com.plainstride.outbound.core.model.activity.ActivityCadenceSummary
+import kotlinx.collections.immutable.toPersistentList
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
@@ -74,7 +75,7 @@ internal class RunningCadenceTracker {
             measuredSeconds = state.measuredSeconds + interval,
             maximum = maxOf(state.maximum, (60.0 / interval).roundToInt()),
             samples = if (last == null || last.segment != state.segment || elapsed - last.elapsedSeconds >= 5)
-                state.samples + sample else state.samples,
+                state.samples.toPersistentList().add(sample) else state.samples,
         )
     }
 }

@@ -215,7 +215,7 @@ class TodayViewModel @Inject constructor(
         AnalyticsProperty.Feature to "manual_workout_completion", AnalyticsProperty.SelectionType to action,
         AnalyticsProperty.Result to "opened", AnalyticsProperty.EntrySource to "plan_workout_details")))
 
-    val raceHistory = accountScope.flatMapLatest { activities.observeAll(it.first) }
+    val raceHistory = accountScope.flatMapLatest { activities.observeHistory(it.first) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val mutableState = MutableStateFlow(TodayUiState())
@@ -813,10 +813,10 @@ class TodayViewModel @Inject constructor(
         if (activity != TodayActivityChoice.RUN) return null
 
         val accountId = accountScope.value.first
-        val saved = activities.observePage(accountId, limit = 30).first().activities.map { item ->
+        val saved = activities.observeHistory(accountId, limit = 30).first().map { item ->
             ActivityFacts(
                 activityType = item.type,
-                startedAt = Instant.parse(item.startedAt),
+                startedAt = item.startedAt,
                 durationSeconds = item.durationSecs,
                 distanceMeters = item.distanceM,
                 averagePaceSecondsPerKilometer = item.averagePaceSecsPerKm,

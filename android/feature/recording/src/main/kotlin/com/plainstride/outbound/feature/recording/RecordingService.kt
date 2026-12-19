@@ -11,6 +11,7 @@ import android.content.Intent
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -21,13 +22,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import com.plainstride.outbound.core.analytics.ProductAnalytics
-import com.plainstride.outbound.core.database.PlainstrideDatabase
 import com.plainstride.outbound.core.model.activity.ActivityCompanionType
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
@@ -37,9 +39,11 @@ class RecordingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val permissionState = MutableStateFlow(LocationPermissionState.NOT_REQUESTED)
     private val binder = LocalBinder()
+    private lateinit var locationSource: FusedRecordingLocationSource
+    private lateinit var autoPauseProbe: AutoPauseProbeSpool
     lateinit var coordinator: RecordingCoordinator
         private set
-    @Inject lateinit var database: PlainstrideDatabase
+    @Inject lateinit var journal: RecordingJournal
     @Inject lateinit var wearRecoveries: com.plainstride.outbound.core.data.WearRecoveryRepository
     @Inject lateinit var analytics: ProductAnalytics
     @Inject lateinit var socialRepository: com.plainstride.outbound.feature.social.SocialRepository
@@ -47,10 +51,14 @@ class RecordingService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        val source = FusedRecordingLocationSource(applicationContext, permissionState, serviceScope)
+        locationSource = FusedRecordingLocationSource(applicationContext, permissionState, serviceScope)
+        autoPauseProbe = AutoPauseProbeSpool(File(noBackupFilesDir, "recording-probes")) { operation, error ->
+            Log.w("RecordingProbe", "probe_${operation}_failed type=${error.javaClass.simpleName}")
+        }
         coordinator = RecordingCoordinator(
-            journal = database.activeSessionJournalDao(),
-            locationSource = source,
+            journal = journal,
+            locationSource = locationSource,
+            autoPauseProbe = autoPauseProbe,
             permissionState = permissionState,
             scope = serviceScope,
             analytics = analytics,
@@ -154,8 +162,10 @@ class RecordingService : Service() {
                 }
                 ACTION_DISCARD -> {
                     coordinator.discard(commandId)
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    if (coordinator.snapshot.value.status == RecordingStatus.IDLE) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                 }
             }
             // A non-start command may be redelivered after process death before the UI
@@ -172,7 +182,13 @@ class RecordingService : Service() {
     }
 
     override fun onDestroy() {
+        locationSource.close()
+        val recordingJob = serviceScope.coroutineContext.job
         serviceScope.cancel()
+        CoroutineScope(Dispatchers.IO).launch {
+            recordingJob.join()
+            autoPauseProbe.clear()
+        }
         super.onDestroy()
     }
 

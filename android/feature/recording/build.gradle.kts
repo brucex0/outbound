@@ -50,6 +50,7 @@ dependencies {
     // android.hardware.input.InputManager.getInstance. 3.8.0-alpha03 is the first
     // release that supports it and is the newest available version.
     androidTestImplementation("androidx.test.espresso:espresso-core:3.8.0-alpha03")
+    implementation(libs.kotlinx.collections.immutable)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.play.services.location)

@@ -51,7 +51,7 @@ object PlainstrideDatabaseFactory {
 }
 
 class RoomTransactionRunner(
-    private val database: PlainstrideDatabase,
+    private val database: RoomDatabase,
 ) : TransactionRunner {
     override suspend fun <T> inTransaction(block: suspend () -> T): T =
         database.withTransaction(block)
@@ -59,8 +59,10 @@ class RoomTransactionRunner(
 
 class AccountDatabaseOperations(
     private val database: PlainstrideDatabase,
+    private val recordingJournalDatabase: RecordingJournalDatabase,
 ) {
     suspend fun clearAccount(accountId: String) {
+        recordingJournalDatabase.clearAccount(accountId)
         database.withTransaction {
             database.accountProjectionDao().deleteCompletions(accountId)
             database.accountProjectionDao().deleteForAccount(accountId)

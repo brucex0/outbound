@@ -47,6 +47,8 @@ import com.plainstride.outbound.core.network.WorkoutFeedbackRequest
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.withTimeoutOrNull
 
+enum class RecordingPhotoCapture { IN_APP, SYSTEM_CAMERA }
+
 data class RecordingUiState(
     val launch: RecordingLaunchConfiguration = RecordingLaunchConfiguration(),
     val mode: RecordingSurfaceMode = RecordingSurfaceMode.MAP,
@@ -63,8 +65,10 @@ data class RecordingUiState(
     val saving: Boolean = false,
     val discarding: Boolean = false,
     val participants: List<com.plainstride.outbound.core.model.activity.GroupActivityParticipant> = emptyList(),
-    val pendingMedia:Boolean=false,
-)
+    val pendingPhotoCapture: RecordingPhotoCapture? = null,
+) {
+    val pendingMedia: Boolean get() = pendingPhotoCapture != null
+}
 
 data class RecordedActivitySaveResult(
     val saved: Boolean,
@@ -389,6 +393,7 @@ class RecordingViewModel @Inject constructor(
     }
     fun cancelFinish() { mutableState.value = mutableState.value.copy(showFinishConfirmation = false) }
     fun finish() {
+        if (mutableState.value.pendingMedia) return
         mutableState.value = mutableState.value.copy(showFinishConfirmation = false)
         mutableState.value = mutableState.value.copy(launch = mutableState.value.launch.copy(simulatedRunEnabled = false))
         client.finish(newCommandId())
@@ -437,7 +442,9 @@ class RecordingViewModel @Inject constructor(
     suspend fun playCountdownBeat(value: Int, minimumBeatMilliseconds: Long) =
         voice.playCountdownBeat(value, minimumBeatMilliseconds)
     fun setMode(mode: RecordingSurfaceMode) {
-        mutableState.value = mutableState.value.copy(mode = mode)
+        val current = mutableState.value
+        if (current.pendingMedia) return
+        mutableState.value = current.copy(mode = mode)
         analytics.record(AnalyticsEvent("activity_surface_changed", mapOf(AnalyticsProperty.Result to mode.name.lowercase())))
     }
     fun setReflection(choice: ReflectionChoice) {
@@ -453,15 +460,25 @@ class RecordingViewModel @Inject constructor(
     }
     fun setContinuationCapacity(capacity: ContinuationCapacity) { mutableState.value = mutableState.value.copy(continuationCapacity = capacity) }
     fun setPhotoPaths(paths: List<String>) {
-        mutableState.value = mutableState.value.copy(photoPaths = paths, importedPhotoPaths = mutableState.value.importedPhotoPaths.intersect(paths.toSet()), pendingMedia = false)
+        mutableState.value = mutableState.value.copy(photoPaths = paths, importedPhotoPaths = mutableState.value.importedPhotoPaths.intersect(paths.toSet()))
     }
-    fun addFinishPhoto(path: String, sourceType: String = "finish_review", isImported: Boolean = false) {
+    internal fun beginPhotoCapture(capture: RecordingPhotoCapture): Boolean {
         val current = mutableState.value
+        if (current.pendingMedia || current.saving || current.discarding) return false
+        mutableState.value = current.copy(pendingPhotoCapture = capture)
+        return true
+    }
+    internal fun completePhotoCapture(capture: RecordingPhotoCapture, path: String?, sourceType: String = "finish_review") {
+        val current = mutableState.value
+        if (current.pendingPhotoCapture != capture) {
+            path?.let { File(it).delete() }
+            return
+        }
         mutableState.value = current.copy(
-            photoPaths = current.photoPaths + path,
-            importedPhotoPaths = if (isImported) current.importedPhotoPaths + path else current.importedPhotoPaths,
-            pendingMedia = false,
+            photoPaths = if (path == null) current.photoPaths else current.photoPaths + path,
+            pendingPhotoCapture = null,
         )
+        if (path == null) return
         analytics.record(AnalyticsEvent("photo_captured", mapOf(
             AnalyticsProperty.SourceType to sourceType,
             AnalyticsProperty.LocationAttached to (snapshot.value.latestLocation != null),
@@ -479,7 +496,6 @@ class RecordingViewModel @Inject constructor(
         mutableState.value = current.copy(
             photoPaths = current.photoPaths + paths,
             importedPhotoPaths = current.importedPhotoPaths + paths,
-            pendingMedia = false,
         )
         val locationAttached = paths.any { path -> finishPhotoMetadata(File(path), snapshot.value, isImported = true).latitude != null }
         analytics.record(AnalyticsEvent("photo_captured", mapOf(
@@ -495,7 +511,6 @@ class RecordingViewModel @Inject constructor(
     fun trackPhotoRemoved() = analytics.record(AnalyticsEvent("photo_removed", mapOf(AnalyticsProperty.SourceType to "finish_review")))
     fun trackPhotoPreviewed() = analytics.record(AnalyticsEvent("photo_previewed", mapOf(AnalyticsProperty.SourceType to "finish_review")))
     fun trackPhotoReordered() = analytics.record(AnalyticsEvent("photo_reordered", mapOf(AnalyticsProperty.SourceType to "finish_review")))
-    fun setPendingMedia(pending:Boolean){mutableState.value=mutableState.value.copy(pendingMedia=pending)}
     fun trackPhotoAttempt(sourceType: String = "finish_review") = analytics.record(AnalyticsEvent("photo_capture_attempted", mapOf(
         AnalyticsProperty.SourceType to sourceType,
     )))

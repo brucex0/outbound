@@ -2,6 +2,7 @@ package com.plainstride.outbound.feature.today
 
 import com.plainstride.outbound.core.model.isCurrent
 import com.plainstride.outbound.core.designsystem.PlainstrideIcons
+import com.plainstride.outbound.core.data.ActivityHistorySummary
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
 import com.plainstride.outbound.core.data.AccountConfigurationStore
@@ -426,7 +427,7 @@ fun TodayRoute(
 @Composable
 fun TodayScreen(
     state: TodayUiState,
-    raceHistory: List<com.plainstride.outbound.core.model.activity.SavedActivity> = emptyList(),
+    raceHistory: List<ActivityHistorySummary> = emptyList(),
     completedWorkoutIds: Set<String> = emptySet(),
     onCompletionChoice: (String) -> Unit = {},
     onCachedCompletionCandidates: suspend (com.plainstride.outbound.core.model.PlannedWorkout) -> List<com.plainstride.outbound.core.model.activity.WorkoutLinkCandidate> = { emptyList() },
@@ -928,7 +929,7 @@ fun TodayScreen(
                         completedUnits = unitSystem,
                         completedAction = {
                             val workout = state.completedPlannedWorkoutToday!!
-                            val hasLinkedActivity = raceHistory.any { it.deletedAt == null && (it.performedWorkoutReference?.plannedWorkoutId == workout.id || it.linkedPlannedWorkoutId == workout.id) }
+                            val hasLinkedActivity = raceHistory.any { it.linksWorkout(workout.id) }
                             if (!hasLinkedActivity && workout.completionMode == "manual_unrecorded" && workout.id !in completedWorkoutIds) {
                                 PlannedWorkoutCompletionControls(workout, true, planning?.calendar?.zone() ?: java.time.ZoneOffset.UTC, unitSystem, onCompletionCandidates, onManualCompletion, todayFooter = true, loadCachedCandidates = onCachedCompletionCandidates)
                             } else CompletedPlanActivity(workout, raceHistory, onOpenCompletedActivity, showsHeading = false, todayFooter = true)

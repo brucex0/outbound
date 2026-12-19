@@ -35,18 +35,44 @@ data class SyncOutboxEntity(
     }
 }
 
+data class DueSyncOperation(
+    val operationId: String,
+    val aggregateId: String,
+    val operationType: String,
+    val attemptCount: Int,
+    val nextAttemptAtEpochMs: Long,
+    val mutationGeneration: Long,
+)
+
+// SQLite counts Unicode code points. A chunk contains at most 512 KiB of UTF-8 text.
+private const val PAYLOAD_CHUNK_CHARACTERS = 128 * 1024
+
 @Dao
 interface SyncOutboxDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun enqueue(entity: SyncOutboxEntity): Long
 
     @Query(
-        """SELECT * FROM sync_outbox
+        """SELECT operationId, aggregateId, operationType, attemptCount, nextAttemptAtEpochMs, mutationGeneration
+           FROM sync_outbox
            WHERE accountId = :accountId AND state = 'pending' AND nextAttemptAtEpochMs <= :nowEpochMs
            ORDER BY createdAtEpochMs ASC LIMIT :limit""",
     )
-    suspend fun pending(accountId: String, nowEpochMs: Long, limit: Int): List<SyncOutboxEntity>
+    suspend fun dueOperations(accountId: String, nowEpochMs: Long, limit: Int): List<DueSyncOperation>
 
+    @Query(
+        """SELECT substr(payloadJson, :startCharacter, $PAYLOAD_CHUNK_CHARACTERS) FROM sync_outbox
+           WHERE accountId = :accountId AND operationId = :operationId AND state = :state""",
+    )
+    suspend fun payloadChunk(accountId: String, operationId: String, state: String, startCharacter: Int): String?
+
+    @Query(
+        """SELECT length(payloadJson) FROM sync_outbox
+           WHERE accountId = :accountId AND operationId = :operationId AND state = :state""",
+    )
+    suspend fun payloadCharacterCount(accountId: String, operationId: String, state: String): Int?
+
+    // A photo deletion stores only the server photo ID.
     @Query("SELECT payloadJson FROM sync_outbox WHERE accountId = :accountId AND aggregateId = :activityId AND operationType = 'delete_photo'")
     suspend fun pendingPhotoDeletions(accountId: String, activityId: String): List<String>
 
@@ -61,14 +87,30 @@ interface SyncOutboxDao {
 
     @Query(
         """UPDATE sync_outbox SET state = 'in_flight'
-           WHERE operationId = :operationId AND accountId = :accountId AND state = 'pending'""",
+           WHERE operationId = :operationId AND accountId = :accountId AND state = 'pending'
+           AND attemptCount = :attemptCount AND nextAttemptAtEpochMs = :dueAtEpochMs
+           AND mutationGeneration = :mutationGeneration""",
     )
-    suspend fun claim(accountId: String, operationId: String): Int
+    suspend fun claim(
+        accountId: String, operationId: String, attemptCount: Int, dueAtEpochMs: Long, mutationGeneration: Long,
+    ): Int
+
+    @Query(
+        """UPDATE sync_outbox
+           SET attemptCount = attemptCount + 1, nextAttemptAtEpochMs = :nextAttemptAtEpochMs
+           WHERE operationId = :operationId AND accountId = :accountId AND state = 'pending'
+           AND attemptCount = :attemptCount AND nextAttemptAtEpochMs = :dueAtEpochMs
+           AND mutationGeneration = :mutationGeneration""",
+    )
+    suspend fun retryFailedClaim(
+        accountId: String, operationId: String, attemptCount: Int, dueAtEpochMs: Long,
+        mutationGeneration: Long, nextAttemptAtEpochMs: Long,
+    ): Int
 
     @Query(
         """UPDATE sync_outbox
            SET state = 'pending', attemptCount = attemptCount + 1, nextAttemptAtEpochMs = :nextAttemptAtEpochMs
-           WHERE operationId = :operationId AND accountId = :accountId""",
+           WHERE operationId = :operationId AND accountId = :accountId AND state = 'in_flight'""",
     )
     suspend fun retry(accountId: String, operationId: String, nextAttemptAtEpochMs: Long): Int
 
@@ -95,4 +137,23 @@ interface SyncOutboxDao {
 
     @Query("DELETE FROM sync_outbox WHERE accountId = :accountId")
     suspend fun deleteForAccount(accountId: String)
+}
+
+/** Read one immutable outbox body without returning a wide row through Android's CursorWindow. */
+suspend fun SyncOutboxDao.readPayload(accountId: String, operationId: String, state: String): String? {
+    val first = payloadChunk(accountId, operationId, state, startCharacter = 1) ?: return null
+    if (first.length < PAYLOAD_CHUNK_CHARACTERS ||
+        first.codePointCount(0, first.length) < PAYLOAD_CHUNK_CHARACTERS
+    ) return first
+
+    val characterCount = payloadCharacterCount(accountId, operationId, state) ?: return null
+    if (characterCount == PAYLOAD_CHUNK_CHARACTERS) return first
+    val payload = StringBuilder(characterCount).append(first)
+    var startCharacter = PAYLOAD_CHUNK_CHARACTERS + 1
+    while (startCharacter <= characterCount) {
+        val chunk = payloadChunk(accountId, operationId, state, startCharacter) ?: return null
+        payload.append(chunk)
+        startCharacter += PAYLOAD_CHUNK_CHARACTERS
+    }
+    return payload.toString()
 }

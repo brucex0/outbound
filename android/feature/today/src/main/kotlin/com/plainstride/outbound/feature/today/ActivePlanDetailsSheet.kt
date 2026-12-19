@@ -2,6 +2,7 @@ package com.plainstride.outbound.feature.today
 
 import com.plainstride.outbound.core.designsystem.PlainstrideButtonDefaults
 
+import com.plainstride.outbound.core.data.ActivityHistorySummary
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -83,7 +84,7 @@ internal fun ActivePlanDetailsSheet(
     onCompletionChoice: (String) -> Unit = {},
     onCompletionCandidates: suspend (PlannedWorkout) -> List<com.plainstride.outbound.core.model.activity.WorkoutLinkCandidate> = { emptyList() },
     onOpenCompletedActivity: (String) -> Unit = {},
-    completedActivities: List<com.plainstride.outbound.core.model.activity.SavedActivity> = emptyList(),
+    completedActivities: List<ActivityHistorySummary> = emptyList(),
     onWorkoutDetailsOpened: () -> Unit = {},
     onPhaseSummaryShown: () -> Unit = {},
     onChangeWorkout: (() -> Unit)? = null,
@@ -187,8 +188,8 @@ internal fun ActivePlanDetailsSheet(
             onChangeWorkout = null,
             busy = busy,
             completionContent = { PlannedWorkoutCompletionControls(workout, planningLogicalDate(workout.scheduledDate)?.let { it <= today } == true, planning.calendar?.zone() ?: java.time.ZoneOffset.UTC, units, onCompletionCandidates, onManualCompletion,
-                hasRecordedAssociation = workout.id in completedWorkoutIds || completedActivities.any { it.deletedAt == null && (it.linkedPlannedWorkoutId == workout.id || it.performedWorkoutReference?.plannedWorkoutId == workout.id) },
-                completedActivityId = completedActivities.firstOrNull { it.deletedAt == null && (it.linkedPlannedWorkoutId == workout.id || it.performedWorkoutReference?.plannedWorkoutId == workout.id) }?.id,
+                hasRecordedAssociation = workout.id in completedWorkoutIds || completedActivities.any { it.linksWorkout(workout.id) },
+                completedActivityId = completedActivities.firstOrNull { it.linksWorkout(workout.id) }?.id,
                 onOpenCompletedActivity = onOpenCompletedActivity, onChoice = onCompletionChoice, loadCachedCandidates = onCachedCompletionCandidates) },
         )
     }

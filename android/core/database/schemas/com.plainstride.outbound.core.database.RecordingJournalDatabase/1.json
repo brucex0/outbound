@@ -1,0 +1,146 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "76c9beb7b443c64fe162941fd6e65818",
+    "entities": [
+      {
+        "tableName": "recording_checkpoint",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `updatedAtEpochMs` INTEGER NOT NULL, `stateJson` TEXT NOT NULL, `trackCount` INTEGER NOT NULL, `cadenceCount` INTEGER NOT NULL, `simulationRouteCount` INTEGER NOT NULL, `hasTrailingSegmentStart` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `sessionId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updatedAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stateJson",
+            "columnName": "stateJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trackCount",
+            "columnName": "trackCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cadenceCount",
+            "columnName": "cadenceCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "simulationRouteCount",
+            "columnName": "simulationRouteCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasTrailingSegmentStart",
+            "columnName": "hasTrailingSegmentStart",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "sessionId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_recording_checkpoint_accountId_updatedAtEpochMs",
+            "unique": false,
+            "columnNames": [
+              "accountId",
+              "updatedAtEpochMs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_checkpoint_accountId_updatedAtEpochMs` ON `${TABLE_NAME}` (`accountId`, `updatedAtEpochMs`)"
+          }
+        ]
+      },
+      {
+        "tableName": "recording_journal_chunk",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `stream` TEXT NOT NULL, `startIndex` INTEGER NOT NULL, `samplesJson` TEXT NOT NULL, PRIMARY KEY(`accountId`, `sessionId`, `stream`, `startIndex`), FOREIGN KEY(`accountId`, `sessionId`) REFERENCES `recording_checkpoint`(`accountId`, `sessionId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stream",
+            "columnName": "stream",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startIndex",
+            "columnName": "startIndex",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "samplesJson",
+            "columnName": "samplesJson",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "sessionId",
+            "stream",
+            "startIndex"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "recording_checkpoint",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "accountId",
+              "sessionId"
+            ],
+            "referencedColumns": [
+              "accountId",
+              "sessionId"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '76c9beb7b443c64fe162941fd6e65818')"
+    ]
+  }
+}

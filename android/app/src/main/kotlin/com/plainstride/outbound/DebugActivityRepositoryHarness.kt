@@ -12,6 +12,8 @@ import com.plainstride.outbound.connectivity.ConnectivityUiState
 import com.plainstride.outbound.core.analytics.*
 import com.plainstride.outbound.core.data.*
 import com.plainstride.outbound.core.database.PlainstrideDatabase
+import com.plainstride.outbound.core.database.SyncOutboxEntity
+import com.plainstride.outbound.core.database.readPayload
 import com.plainstride.outbound.core.model.*
 import com.plainstride.outbound.core.model.activity.*
 import com.plainstride.outbound.core.network.*
@@ -112,8 +114,11 @@ private class RepositoryFixture(private val context: Context) {
         activities.save(saved)
         activities.save(saved) // One exact slot credit and only the latest unsent mutation.
         check("pending_exact_slot", reads.observePlanning(account).first()!!.value.workouts.count { it.status == "pending" } == 1)
-        check("outbox_payload_generation", database.syncOutboxDao().pending(account, Long.MAX_VALUE, 100).single().let {
-            it.mutationGeneration == database.activityDao().get(account, saved.id)!!.activity.mutationGeneration && it.payloadJson.contains("synthetic-issuance") })
+        val outbox = database.syncOutboxDao()
+        val queued = outbox.dueOperations(account, Long.MAX_VALUE, 100).single()
+        check("outbox_payload_generation",
+            queued.mutationGeneration == database.activityDao().get(account, saved.id)!!.activity.mutationGeneration
+                && outbox.readPayload(account, queued.operationId, SyncOutboxEntity.STATE_PENDING)?.contains("synthetic-issuance") == true)
         check("older_planning_rejected", !reads.acceptPlanning(owner, baseline.copy(revision = 19)))
         val ticket = reads.statisticsTicket(owner)!!
         reads.invalidate(owner)
@@ -145,7 +150,7 @@ private class RepositoryFixture(private val context: Context) {
         conflict = true
         activities.synchronize(account)
         check("terminal_conflict_retains_activity_receipt", activities.activity(account, saved.id) != null && database.accountProjectionDao().completion(account, saved.id)?.state == "rejected")
-        check("terminal_conflict_stops_automatic_upload", database.syncOutboxDao().pending(account, Long.MAX_VALUE, 100).isEmpty())
+        check("terminal_conflict_stops_automatic_upload", database.syncOutboxDao().dueOperations(account, Long.MAX_VALUE, 100).isEmpty())
         check("rejected_pending_withdrawn", reads.observePlanning(account).first()!!.value.workouts.none { it.id == "slot-2" && it.status == "pending" })
     }
     suspend fun retry() { activities.retryRejected(account); conflict = false; accept() }
@@ -156,7 +161,7 @@ private class RepositoryFixture(private val context: Context) {
         uploadHook = { runBlocking { activities.edit(racing.copy(title = "Edited during upload")) } }
         activities.synchronize(account)
         check("delayed_ack_preserves_edit", activities.activity(account, racing.id)?.title == "Edited during upload"
-            && database.syncOutboxDao().pending(account, Long.MAX_VALUE, 100).any { it.aggregateId == racing.id })
+            && database.syncOutboxDao().dueOperations(account, Long.MAX_VALUE, 100).any { it.aggregateId == racing.id })
         activities.synchronize(account)
         val conflictEdit = saved.copy(id = "conflict-edit-activity")
         activities.save(conflictEdit)
@@ -164,7 +169,7 @@ private class RepositoryFixture(private val context: Context) {
         uploadHook = { runBlocking { activities.edit(conflictEdit.copy(title = "Edited before rejected acknowledgement")) } }
         activities.synchronize(account)
         check("delayed_conflict_supersedes_old_generation", database.syncOutboxDao().count(account) == 1
-            && database.syncOutboxDao().pending(account, Long.MAX_VALUE, 100).single().aggregateId == conflictEdit.id
+            && database.syncOutboxDao().dueOperations(account, Long.MAX_VALUE, 100).single().aggregateId == conflictEdit.id
             && database.accountProjectionDao().completion(account, conflictEdit.id)?.state == "pending")
         conflict = false
         activities.synchronize(account)

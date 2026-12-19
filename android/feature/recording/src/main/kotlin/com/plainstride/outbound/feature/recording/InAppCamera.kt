@@ -1,6 +1,7 @@
 package com.plainstride.outbound.feature.recording
 
 import android.content.Context
+import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -29,9 +30,11 @@ import java.util.UUID
 
 @Composable
 internal fun InAppCamera(
+    capturePending: Boolean,
+    onBeginCapture: () -> Boolean,
     onCaptured: (String) -> Unit,
     onUnavailable: () -> Unit,
-    onPending:(Boolean)->Unit,
+    onCancelled: () -> Unit,
     modifier: Modifier = Modifier,
     captureBottomInset: androidx.compose.ui.unit.Dp? = null,
 ) {
@@ -39,28 +42,92 @@ internal fun InAppCamera(
     val owner = LocalLifecycleOwner.current
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
-    LaunchedEffect(previewView, owner) {
-        val view = previewView ?: return@LaunchedEffect
-        val provider = runCatching { ProcessCameraProvider.getInstance(context).get() }.getOrElse { onUnavailable(); return@LaunchedEffect }
-        runCatching {
-            provider.unbindAll()
-            val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
-        }.onFailure { onUnavailable() }
+    var bound by remember(previewView, owner) { mutableStateOf(false) }
+    val unavailable by rememberUpdatedState(onUnavailable)
+    DisposableEffect(previewView, owner) {
+        val view = previewView
+        var preview: Preview? = null
+        var provider: ProcessCameraProvider? = null
+        var completeBinding: (() -> Unit)? = null
+        if (view != null) {
+            try {
+                val future = ProcessCameraProvider.getInstance(context.applicationContext)
+                completeBinding = {
+                    try {
+                        val readyProvider = future.get()
+                        val useCase = Preview.Builder().build().apply { surfaceProvider = view.surfaceProvider }
+                        provider = readyProvider
+                        preview = useCase
+                        readyProvider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, useCase, capture)
+                        bound = true
+                    } catch (error: Exception) {
+                        Log.w("RecordingCamera", "bind failed type=${error.javaClass.simpleName}")
+                        unavailable()
+                    }
+                }
+                // The process-wide future can outlive this view. Keep only a clearable callback in its listener.
+                future.addListener({
+                    val bind = completeBinding
+                    completeBinding = null
+                    bind?.invoke()
+                }, ContextCompat.getMainExecutor(context))
+            } catch (error: Exception) {
+                Log.w("RecordingCamera", "provider failed type=${error.javaClass.simpleName}")
+                unavailable()
+            }
+        }
+        onDispose {
+            completeBinding = null
+            bound = false
+            preview?.let { useCase ->
+                try {
+                    provider?.unbind(useCase, capture)
+                } finally {
+                    useCase.setSurfaceProvider(null)
+                }
+            }
+        }
     }
     Box(modifier) {
         AndroidView(factory = { PreviewView(it).also { view -> view.scaleType = PreviewView.ScaleType.FILL_CENTER; previewView = view } }, modifier = Modifier.fillMaxSize())
-        FilledIconButton(onClick = { onPending(true);capture(context, capture, onCaptured, onUnavailable) }, modifier = if(captureBottomInset==null)Modifier.align(Alignment.CenterEnd).padding(24.dp).size(64.dp) else Modifier.align(Alignment.BottomEnd).padding(end=16.dp,bottom=captureBottomInset).size(48.dp)) {
+        FilledIconButton(
+            enabled = bound && !capturePending,
+            onClick = capturePhoto@{
+                if (!bound || !onBeginCapture()) return@capturePhoto
+                try {
+                    capture(context, capture, onCaptured) { error ->
+                        // Lifecycle teardown can close CameraX after losing this composition.
+                        if (bound || error.imageCaptureError != ImageCapture.ERROR_CAMERA_CLOSED) {
+                            Log.w("RecordingCamera", "capture failed code=${error.imageCaptureError}")
+                        }
+                        if (bound) unavailable() else onCancelled()
+                    }
+                } catch (error: RuntimeException) {
+                    Log.w("RecordingCamera", "capture request failed type=${error.javaClass.simpleName}")
+                    unavailable()
+                }
+            },
+            modifier = if (captureBottomInset == null) Modifier.align(Alignment.CenterEnd).padding(24.dp).size(64.dp)
+            else Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = captureBottomInset).size(48.dp),
+        ) {
             Icon(Icons.Default.CameraAlt, stringResource(R.string.recording_capture_photo))
         }
     }
 }
 
-private fun capture(context: Context, capture: ImageCapture, success: (String) -> Unit, failure: () -> Unit) {
+private fun capture(
+    context: Context,
+    capture: ImageCapture,
+    success: (String) -> Unit,
+    failure: (ImageCaptureException) -> Unit,
+) {
     val directory = File(context.filesDir, "activity_photos").apply { mkdirs() }
     val file = File(directory, "${UUID.randomUUID()}.jpg")
     capture.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
         override fun onImageSaved(output: ImageCapture.OutputFileResults) = success(file.absolutePath)
-        override fun onError(exception: ImageCaptureException) { file.delete(); failure() }
+        override fun onError(exception: ImageCaptureException) {
+            file.delete()
+            failure(exception)
+        }
     })
 }

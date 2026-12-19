@@ -18,6 +18,10 @@ Set `ANDROID_HOME` or create an untracked `android/local.properties` with the lo
 
 Android remains unreleased until Bruce explicitly confirms release. Follow `AGENTS.md`: use only current models, with no app-version migration or historical-payload compatibility code. Room opens `plainstride-v<schema-version>.db`; a schema change creates clean local data and does not copy an older database. Only the current schema export is retained. Private effort and issued-workout attribution use schema v9 (`plainstride-v9.db`), with nullable activity fields independent of reflection prose. Upgrading a development install opens clean local data, including a fresh outbox; unsynced older rows are not copied. Only the current v9 schema export is retained. Schema v9 adds atomic activity mutation generations, exact completion receipts and account planning/statistics read cursors. Rebuild with `cd android && ./gradlew :app:assembleDebug`.
 
+The active recording journal uses its own versioned Room file, `plainstride-recording-v1.db`. The first build with this journal starts with a fresh recovery store. Earlier unfinished sessions are not imported. The v9 activity database, saved activity history, and upload outbox keep their existing storage. Each checkpoint commits bounded sample chunks with session metadata in one transaction. Account deletion clears this journal as well as any old journal rows in v9.
+
+Automatic pauses spool buffered route observations to private temporary files once the in-memory tail fills. They are cleared on resume, finish, discard, or recorder teardown. An interrupted service recovers the last committed track and metrics. In-progress automatic-pause probes are temporary and stale files are pruned at the next fresh start. If temporary storage fails, auto-resume can still promote the complete prefix it can read with matching route, distance, and elapsed increments.
+
 For an explicit full development reset (also clears login/preferences/media):
 
 ```sh

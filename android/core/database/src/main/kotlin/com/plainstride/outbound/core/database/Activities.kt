@@ -132,6 +132,27 @@ data class ActivityWithDetails(
     val photos: List<ActivityPhotoEntity>,
 )
 
+data class ActivityHistoryRow(
+    val activityId: String,
+    val serverActivityId: String?,
+    val type: String,
+    val startedAtEpochMs: Long,
+    val durationSecs: Int,
+    val distanceM: Double,
+    val averagePaceSecsPerKm: Double?,
+    val elevationGainM: Double?,
+    val energyKilocalories: Int?,
+    val goalJson: String?,
+    val performedWorkoutReferenceJson: String?,
+    val linkedPlannedWorkoutId: String?,
+)
+
+data class CachedActivityVersionRow(val serverActivityId: String?, val serverUpdatedAtEpochMs: Long?)
+
+data class PhotoUploadActivityRow(val activityId: String, val serverActivityId: String?)
+
+data class ActivitySyncFactsRow(val sourceJson: String, val hasRoute: Boolean)
+
 @Dao
 interface ActivityDao {
     /** Summary-only bounded lookup; retain tombstones to exclude stale remote candidates. */
@@ -142,8 +163,90 @@ interface ActivityDao {
     @Query("SELECT * FROM activities WHERE accountId = :accountId AND deletedAtEpochMs IS NULL ORDER BY startedAtEpochMs DESC")
     fun observeAll(accountId: String): Flow<List<ActivityWithDetails>>
 
+    @Transaction
     @Query("SELECT * FROM activities WHERE accountId = :accountId AND deletedAtEpochMs IS NULL ORDER BY startedAtEpochMs DESC LIMIT :limit OFFSET :offset")
-    fun observePage(accountId: String, limit: Int, offset: Int): Flow<List<ActivityEntity>>
+    fun observePage(accountId: String, limit: Int, offset: Int): Flow<List<ActivityWithDetails>>
+
+    @Query(
+        """SELECT a.activityId, a.serverActivityId, a.type, a.startedAtEpochMs, a.durationSecs,
+                  a.distanceM, a.averagePaceSecsPerKm, a.elevationGainM, a.energyKilocalories,
+                  a.goalJson, a.performedWorkoutReferenceJson, c.plannedWorkoutId AS linkedPlannedWorkoutId
+           FROM activities a
+           LEFT JOIN activity_completions c ON c.accountId = a.accountId AND c.activityId = a.activityId
+               AND c.canonicalCompletionJson IS NOT NULL
+               AND EXISTS (SELECT 1 FROM account_projections WHERE accountId = a.accountId)
+           WHERE a.accountId = :accountId AND a.deletedAtEpochMs IS NULL
+           ORDER BY a.startedAtEpochMs DESC LIMIT :limit""",
+    )
+    fun observeHistory(accountId: String, limit: Int): Flow<List<ActivityHistoryRow>>
+
+    @Query(
+        """SELECT c.plannedWorkoutId FROM activity_completions c
+           INNER JOIN account_projections p ON p.accountId = c.accountId
+           WHERE c.accountId = :accountId AND c.canonicalCompletionJson IS NOT NULL""",
+    )
+    fun observeConfirmedWorkoutIds(accountId: String): Flow<List<String>>
+
+    @Query("SELECT * FROM activities WHERE accountId = :accountId AND activityId = :activityId LIMIT 1")
+    suspend fun summary(accountId: String, activityId: String): ActivityEntity?
+
+    @Query("SELECT * FROM activities WHERE accountId = :accountId AND (activityId = :reference OR serverActivityId = :reference) ORDER BY CASE WHEN activityId = :reference THEN 0 ELSE 1 END LIMIT 1")
+    suspend fun summaryByReference(accountId: String, reference: String): ActivityEntity?
+
+    @Query(
+        """SELECT serverActivityId, serverUpdatedAtEpochMs FROM activities
+           WHERE accountId = :accountId AND deletedAtEpochMs IS NULL AND serverActivityId IS NOT NULL
+           ORDER BY startedAtEpochMs DESC""",
+    )
+    suspend fun cachedVersions(accountId: String): List<CachedActivityVersionRow>
+
+    @Query(
+        """SELECT a.activityId, a.serverActivityId FROM activities a
+           WHERE a.accountId = :accountId AND a.deletedAtEpochMs IS NULL AND a.serverActivityId IS NOT NULL
+           AND EXISTS (SELECT 1 FROM activity_photos p
+                       WHERE p.accountId = a.accountId AND p.activityId = a.activityId AND p.remotePhotoId IS NULL)
+           ORDER BY a.startedAtEpochMs DESC""",
+    )
+    suspend fun photoUploadActivities(accountId: String): List<PhotoUploadActivityRow>
+
+    @Query("SELECT * FROM activity_photos WHERE accountId = :accountId AND activityId = :activityId ORDER BY sortIndex")
+    suspend fun photos(accountId: String, activityId: String): List<ActivityPhotoEntity>
+
+    @Query(
+        """SELECT p.* FROM activity_photos p
+           INNER JOIN activities a ON a.accountId = p.accountId AND a.activityId = p.activityId
+           WHERE p.accountId = :accountId AND p.activityId = :activityId AND p.remotePhotoId IS NULL
+           AND a.serverActivityId = :serverActivityId AND a.deletedAtEpochMs IS NULL
+           ORDER BY p.sortIndex""",
+    )
+    suspend fun photosToUpload(accountId: String, activityId: String, serverActivityId: String): List<ActivityPhotoEntity>
+
+    @Query(
+        """UPDATE activity_photos SET remotePhotoId = :remotePhotoId,
+                  remoteUpdatedAtEpochMs = :remoteUpdatedAtEpochMs, byteSize = :byteSize, sha256 = :sha256
+           WHERE accountId = :accountId AND activityId = :activityId AND photoId = :photoId
+           AND remotePhotoId IS NULL AND localRelativePath = :localRelativePath
+           AND EXISTS (SELECT 1 FROM activities a WHERE a.accountId = :accountId AND a.activityId = :activityId
+                       AND a.serverActivityId = :serverActivityId AND a.deletedAtEpochMs IS NULL)""",
+    )
+    suspend fun attachUploadedPhoto(
+        accountId: String, activityId: String, photoId: String, localRelativePath: String,
+        serverActivityId: String, remotePhotoId: String, remoteUpdatedAtEpochMs: Long?, byteSize: Long?, sha256: String?,
+    ): Int
+
+    @Query(
+        """SELECT a.sourceJson, EXISTS (
+               SELECT 1 FROM activity_track_points p
+               WHERE p.accountId = a.accountId AND p.activityId = a.activityId LIMIT 1 OFFSET 1
+           ) AS hasRoute FROM activities a WHERE a.accountId = :accountId AND a.activityId = :activityId""",
+    )
+    suspend fun syncFacts(accountId: String, activityId: String): ActivitySyncFactsRow?
+
+    @Query(
+        """UPDATE OR REPLACE activities SET serverActivityId = :serverActivityId, serverUpdatedAtEpochMs = :serverUpdatedAtEpochMs
+           WHERE accountId = :accountId AND activityId = :activityId""",
+    )
+    suspend fun acknowledgeServerVersion(accountId: String, activityId: String, serverActivityId: String, serverUpdatedAtEpochMs: Long?)
 
     @Transaction
     @Query("SELECT * FROM activities WHERE accountId = :accountId AND activityId = :activityId LIMIT 1")
@@ -152,10 +255,6 @@ interface ActivityDao {
     @Transaction
     @Query("SELECT * FROM activities WHERE accountId = :accountId AND (activityId = :reference OR serverActivityId = :reference) ORDER BY CASE WHEN activityId = :reference THEN 0 ELSE 1 END LIMIT 1")
     suspend fun getByReference(accountId: String, reference: String): ActivityWithDetails?
-
-    @Transaction
-    @Query("SELECT * FROM activities WHERE accountId = :accountId AND activityId IN (:activityIds)")
-    suspend fun getMany(accountId: String, activityIds: List<String>): List<ActivityWithDetails>
 
     @Query("SELECT COUNT(*) FROM activities WHERE accountId = :accountId AND deletedAtEpochMs IS NULL")
     suspend fun activeCount(accountId: String): Int

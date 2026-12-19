@@ -23,7 +23,7 @@ import com.plainstride.outbound.core.designsystem.LocalPlainstrideThemeColors
 import com.plainstride.outbound.core.model.StandaloneWorkout
 import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import com.plainstride.outbound.core.model.activity.PlannedCalorieEstimate
-import com.plainstride.outbound.core.model.activity.SavedActivity
+import com.plainstride.outbound.core.data.ActivityHistorySummary
 import com.plainstride.outbound.core.model.activity.SessionFormatting
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -124,7 +124,7 @@ internal fun GoalModeSheet(activity: TodayActivityChoice, goal: TodayGoalChoice,
 }
 
 /** iOS recommendation policy: current goal payloads only, thirty recent activities, no network reads. */
-internal fun todayGoalPresets(goal: TodayGoalChoice, history: List<SavedActivity>): List<Double> {
+internal fun todayGoalPresets(goal: TodayGoalChoice, history: List<ActivityHistorySummary>): List<Double> {
     if (goal == TodayGoalChoice.CALORIES) return listOf(150.0, 250.0, 300.0, 400.0, 500.0)
     val defaults = if (goal == TodayGoalChoice.DISTANCE) listOf(5000.0, 10000.0, 21097.5, 42195.0)
         else listOf(1200.0, 1800.0, 2700.0, 3600.0, 5400.0)
@@ -156,7 +156,7 @@ internal fun todayGoalPresets(goal: TodayGoalChoice, history: List<SavedActivity
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GoalValueDialog(goal: TodayGoalChoice, units: MeasurementUnitSystem, distanceMeters: Double, durationSeconds: Long,
-    calories: Int, calorieEstimate: suspend (Int) -> PlannedCalorieEstimate?, history: List<SavedActivity>, onDismiss: () -> Unit,
+    calories: Int, calorieEstimate: suspend (Int) -> PlannedCalorieEstimate?, history: List<ActivityHistorySummary>, onDismiss: () -> Unit,
     onApply: (Double, String) -> Unit,
 ) {
     val theme = LocalPlainstrideThemeColors.current

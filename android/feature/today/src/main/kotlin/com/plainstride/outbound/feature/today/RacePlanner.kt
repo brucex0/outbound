@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.plainstride.outbound.core.model.activity.ActivityType
-import com.plainstride.outbound.core.model.activity.SavedActivity
+import com.plainstride.outbound.core.data.ActivityHistorySummary
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -25,7 +25,7 @@ data class TodayRacePlan(
 
 internal data class RaceRecommendation(val plan: TodayRacePlan, val evidenceCount: Int)
 
-internal fun recommendRace(distance: Double, activities: List<SavedActivity>): RaceRecommendation {
+internal fun recommendRace(distance: Double, activities: List<ActivityHistorySummary>): RaceRecommendation {
     val eligible = activities.filter {
         it.type == ActivityType.running && it.distanceM >= 2_000 && it.durationSecs >= 600 &&
             it.distanceM >= distance * .5 && it.distanceM <= distance * 1.1
@@ -47,7 +47,7 @@ internal fun recommendRace(distance: Double, activities: List<SavedActivity>): R
 internal fun raceDuration(seconds: Int): String = java.lang.String.format(java.util.Locale.getDefault(), "%02d:%02d:%02d", seconds / 3600, seconds % 3600 / 60, seconds % 60)
 
 @Composable
-internal fun RacePlannerDialog(activities: List<SavedActivity>, unitSystem: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem, onDismiss: () -> Unit, onUse: (TodayRacePlan) -> Unit) {
+internal fun RacePlannerDialog(activities: List<ActivityHistorySummary>, unitSystem: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem, onDismiss: () -> Unit, onUse: (TodayRacePlan) -> Unit) {
     var distance by rememberSaveable { mutableStateOf(21_097.5) }
     val recommendation = remember(distance, activities) { recommendRace(distance, activities) }
     var strategy by rememberSaveable { mutableStateOf(recommendation.plan.pacingStrategy) }

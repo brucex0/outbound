@@ -1,5 +1,6 @@
 package com.plainstride.outbound.feature.today
 
+import com.plainstride.outbound.core.data.ActivityHistorySummary
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -108,7 +109,7 @@ internal fun IssuedPlanSchedule(
     todaySuggestion: ActivitySuggestionEnvelope?,
     today: LocalDate,
     units: MeasurementUnitSystem,
-    completedActivities: List<com.plainstride.outbound.core.model.activity.SavedActivity> = emptyList(),
+    completedActivities: List<ActivityHistorySummary> = emptyList(),
     onWeekToggled: (Boolean) -> Unit = {},
     onOpen: (PlannedWorkout) -> Unit,
 ) {
@@ -176,9 +177,9 @@ internal fun IssuedPlanSchedule(
             }
             if (week.monday != null) {
                 val completedIds = week.workouts.filter { it.status == "completed" }.map { it.id }.toSet()
-                val activities = completedActivities.filter { it.deletedAt == null && it.performedWorkoutReference?.plannedWorkoutId in completedIds }
+                val activities = completedActivities.filter { it.issuedWorkoutId in completedIds }
                     .distinctBy { it.serverActivityId ?: it.id }
-                val complete = activities.mapNotNull { it.performedWorkoutReference?.plannedWorkoutId }.toSet() == completedIds &&
+                val complete = activities.mapNotNull { it.issuedWorkoutId }.toSet() == completedIds &&
                     activities.all { it.durationSecs >= 0 && it.distanceM.isFinite() && it.distanceM >= 0 }
                 val summary = if (complete) stringResource(R.string.plan_workout_completed_totals,
                     workoutDuration(activities.sumOf { it.durationSecs }), workoutDistance(activities.sumOf { it.distanceM }, units))
@@ -441,12 +442,12 @@ private fun WorkoutStatusIcon(status: String) {
 @Composable
 internal fun CompletedPlanActivity(
     workout: PlannedWorkout,
-    activities: List<com.plainstride.outbound.core.model.activity.SavedActivity>,
+    activities: List<ActivityHistorySummary>,
     onOpen: (String) -> Unit,
     showsHeading: Boolean = true,
     todayFooter: Boolean = false,
 ) {
-    val activity = activities.firstOrNull { it.deletedAt == null && (it.performedWorkoutReference?.plannedWorkoutId == workout.id || it.linkedPlannedWorkoutId == workout.id) }
+    val activity = activities.firstOrNull { it.linksWorkout(workout.id) }
     if (todayFooter) {
         val viewLabel = stringResource(R.string.plan_view_completed_activity_accessibility)
         val unavailable = stringResource(R.string.plan_completed_activity_unavailable)

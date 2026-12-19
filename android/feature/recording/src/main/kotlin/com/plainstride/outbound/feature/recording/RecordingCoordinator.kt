@@ -1,8 +1,13 @@
 package com.plainstride.outbound.feature.recording
 
 import android.os.SystemClock
+import android.util.Log
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -16,13 +21,9 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import com.plainstride.outbound.core.analytics.AnalyticsEvent
 import com.plainstride.outbound.core.analytics.AnalyticsProperty
 import com.plainstride.outbound.core.analytics.ProductAnalytics
-import com.plainstride.outbound.core.database.ActiveSessionJournalDao
-import com.plainstride.outbound.core.database.ActiveSessionJournalEntity
 import com.plainstride.outbound.core.model.activity.ActivityCompanionType
 import java.util.UUID
 
@@ -38,13 +39,13 @@ internal object AndroidRecordingClock : RecordingClock {
 
 /** Serialized state machine owned by [RecordingService]. */
 class RecordingCoordinator internal constructor(
-    private val journal: ActiveSessionJournalDao,
+    private val journal: RecordingJournal,
     private val locationSource: FusedRecordingLocationSource,
+    private val autoPauseProbe: AutoPauseProbeSpool,
     private val permissionState: StateFlow<LocationPermissionState>,
     private val scope: CoroutineScope,
     private val analytics: ProductAnalytics,
     private val onRunningStartCommitted: (accountId: String, sessionId: String) -> Unit,
-    private val json: Json = Json { ignoreUnknownKeys = true },
     private val clock: RecordingClock = AndroidRecordingClock,
     private val stepSource: StepDetectorSource? = null,
 ) {
@@ -77,12 +78,10 @@ class RecordingCoordinator internal constructor(
     private var latestReliableSpeedMetersPerSecond: Double? = null
     private var latestSpeedObservedAtNanos: Long? = null
     private var autoPauseProbeFilter: LocationTrackFilter? = null
-    private val autoPauseProbeSamples = mutableListOf<RecordedLocationSample>()
-    private var autoPauseProbeDistanceMeters = 0.0
-    private var autoPauseProbePaceSecondsPerKilometer: Double? = null
     private var filter = LocationTrackFilter(ActivityKind.RUNNING)
     private var elevation = ElevationGainAccumulator()
-    private var lastJournalUtcMillis = 0L
+    private var lastJournalAttemptNanos: Long? = null
+    private var journalRetryJob: Job? = null
 
     /** A Watch owner supplies observations; the phone never opens another location recorder. */
     suspend fun mirrorWatch(state: com.plainstride.outbound.core.model.activity.SessionStateEnvelope, accountId: String) = mutex.withLock {
@@ -90,7 +89,7 @@ class RecordingCoordinator internal constructor(
         if (current.status != RecordingStatus.IDLE && (!current.watchOwned || current.sessionId != state.sessionId || current.accountId != accountId)) return@withLock
         if (state.phase == com.plainstride.outbound.core.model.activity.SessionPhase.FINISHED) {
             if (current.watchOwned && current.sessionId == state.sessionId) {
-                journal.delete(accountId, state.sessionId)
+                deleteCheckpoint(accountId, state.sessionId)
                 _snapshot.value = RecordingSnapshot(recordedAtEpochMilliseconds = clock.utcMillis())
             }
             return@withLock
@@ -108,28 +107,48 @@ class RecordingCoordinator internal constructor(
             }, isIndoor = state.isIndoor, autoPauseEnabled = false, revision = state.revision,
             startedAtEpochMilliseconds = state.startedAtEpochMs, recordedAtEpochMilliseconds = state.updatedAtEpochMs,
             elapsedSeconds = state.elapsedSeconds, distanceMeters = state.distanceMeters, recovered = true)
-        persist(force = true)
+        persist(force = true, propagateFailure = false)
     }
 
-    suspend fun recover(accountId: String, commandId: String = UUID.randomUUID().toString()) = serialized(commandId) {
-        val entity = journal.recoverable(accountId)
-        if (entity == null) {
+    suspend fun recover(accountId: String, commandId: String = UUID.randomUUID().toString()) = serialized(commandId, "recover") {
+        val live = _snapshot.value
+        if (live.status != RecordingStatus.IDLE) {
+            if (live.accountId == accountId) {
+                _events.emit(RecordingEvent.CommandApplied(commandId, live.status))
+            } else {
+                ignored(commandId, "session_already_exists")
+            }
+            return@serialized
+        }
+        val recovered = journal.recoverable(accountId)
+        if (recovered == null) {
             ignored(commandId, "no_recoverable_session")
             return@serialized
         }
-        val recovered = runCatching { json.decodeFromString<RecordingSnapshot>(entity.stateJson) }.getOrElse {
-            _events.emit(RecordingEvent.Failure(commandId, "recover", it))
-            return@serialized
-        }
+        restore(recovered)
+        _events.emit(RecordingEvent.CommandApplied(commandId, _snapshot.value.status))
+    }
+
+    private fun restore(recovered: RecordingSnapshot) {
         accumulatedElapsedNanos = recovered.elapsedSeconds * NANOS_PER_SECOND
         activeSegmentStartedElapsedNanos = null
-        rebuildProcessors(recovered)
+        cadenceTracker.restore(recovered.cadenceState)
+        // Phone recordings resume with a new segment. Seed the committed gain
+        // instead of re-filtering historical coordinates to derive it again.
+        elevation = ElevationGainAccumulator(recovered.elevationGainMeters)
         _snapshot.value = recovered.copy(
-            status = if (recovered.watchOwned) recovered.status else if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
+            status = when {
+                recovered.watchOwned || recovered.status == RecordingStatus.AWAITING_SAVE -> recovered.status
+                else -> RecordingStatus.PAUSED
+            },
             autoPaused = false,
-            autoPauseEnabled = !recovered.isIndoor && AutoPauseDefaults.enabled(recovered.activityKind),
-            revision = entity.revision,
-            recordedAtEpochMilliseconds = if (recovered.status == RecordingStatus.AWAITING_SAVE) recovered.recordedAtEpochMilliseconds else clock.utcMillis(),
+            autoPauseEnabled = !recovered.watchOwned && !recovered.isIndoor &&
+                AutoPauseDefaults.enabled(recovered.activityKind),
+            recordedAtEpochMilliseconds = if (recovered.status == RecordingStatus.AWAITING_SAVE) {
+                recovered.recordedAtEpochMilliseconds
+            } else {
+                clock.utcMillis()
+            },
             recovered = true,
             movingTimeTracker = if (recovered.isIndoor) MovingTimeTracker(enabled = false) else recovered.movingTimeTracker.suspend(),
             currentCadenceStepsPerMinute = null,
@@ -138,7 +157,6 @@ class RecordingCoordinator internal constructor(
         simulationStartElapsedRealtimeNanos = simulationSampler?.let {
             clock.elapsedRealtimeNanos() - _snapshot.value.runSimulation!!.elapsedSeconds * NANOS_PER_SECOND
         }
-        _events.emit(RecordingEvent.CommandApplied(commandId, _snapshot.value.status))
     }
 
     suspend fun start(
@@ -150,37 +168,19 @@ class RecordingCoordinator internal constructor(
         companionType: ActivityCompanionType? = null,
         simulatedRun: Boolean = false,
         simulatedRoute: FollowedRouteConfiguration? = null,
-    ) = serialized(commandId) {
+    ) = serialized(commandId, "start") {
         if (_snapshot.value.status != RecordingStatus.IDLE) {
             ignored(commandId, "session_already_exists")
             return@serialized
         }
         // START_REDELIVER_INTENT can replay after process death. Treat the journal as
         // the authority so the same command cannot silently replace an active workout.
-        journal.recoverable(accountId)?.let { existing ->
-            val recovered = runCatching { json.decodeFromString<RecordingSnapshot>(existing.stateJson) }.getOrNull()
-            if (recovered != null) {
-                accumulatedElapsedNanos = recovered.elapsedSeconds * NANOS_PER_SECOND
-                activeSegmentStartedElapsedNanos = null
-                rebuildProcessors(recovered)
-                _snapshot.value = recovered.copy(
-                    status = if (recovered.watchOwned) recovered.status else if (recovered.status == RecordingStatus.AWAITING_SAVE) RecordingStatus.AWAITING_SAVE else RecordingStatus.PAUSED,
-                    autoPaused = false,
-                    autoPauseEnabled = !recovered.isIndoor && AutoPauseDefaults.enabled(recovered.activityKind),
-                    revision = existing.revision,
-                    recordedAtEpochMilliseconds = clock.utcMillis(),
-                    recovered = true,
-                    movingTimeTracker = if (recovered.isIndoor) MovingTimeTracker(enabled = false) else recovered.movingTimeTracker.suspend(),
-                    currentCadenceStepsPerMinute = null,
-                )
-                simulationSampler = restoredSimulationSampler(_snapshot.value)
-                simulationStartElapsedRealtimeNanos = simulationSampler?.let {
-                    clock.elapsedRealtimeNanos() - _snapshot.value.runSimulation!!.elapsedSeconds * NANOS_PER_SECOND
-                }
-                ignored(commandId, if (existing.sessionId == sessionId) "duplicate_start" else "recoverable_session_exists")
-                return@serialized
-            }
+        journal.recoverable(accountId)?.let { recovered ->
+            restore(recovered)
+            ignored(commandId, if (recovered.sessionId == sessionId) "duplicate_start" else "recoverable_session_exists")
+            return@serialized
         }
+        autoPauseProbe.pruneStaleFiles()
         val nowUtc = clock.utcMillis()
         val sampler = if (BuildConfig.DEBUG && simulatedRun && !isIndoor) {
             RunSimulationRouteSampler((simulatedRoute ?: HarvestRunSimulation.route).let { if (it.reverse) it.points.reversed() else it.points })
@@ -294,7 +294,7 @@ class RecordingCoordinator internal constructor(
         _snapshot.value = nextSnapshot(
             status = RecordingStatus.ACTIVE,
             autoPaused = false,
-            trackSegmentStartIndices = _snapshot.value.trackSegmentStartIndices + _snapshot.value.track.size,
+            trackSegmentStartIndices = _snapshot.value.trackSegmentStartIndices.toPersistentSet().add(_snapshot.value.track.size),
         )
         beginCollection()
         persist(force = true)
@@ -316,6 +316,7 @@ class RecordingCoordinator internal constructor(
         simulationSampler = null
         simulationStartElapsedRealtimeNanos = null
         _snapshot.value = finished
+        resetAutoPauseProbe()
         persist(force = true)
         analytics.record(
             AnalyticsEvent(
@@ -334,17 +335,17 @@ class RecordingCoordinator internal constructor(
         _events.emit(RecordingEvent.SessionFinished(commandId, finished))
     }
 
-    suspend fun discard(commandId: String) = serialized(commandId) {
+    suspend fun discard(commandId: String) = serialized(commandId, "discard") {
         val current = _snapshot.value
         if (current.status == RecordingStatus.IDLE) {
             ignored(commandId, "no_session")
             return@serialized
         }
+        current.accountId?.let { account -> current.sessionId?.let { deleteCheckpoint(account, it) } }
         stopCollection()
         stopSimulationClock()
         simulationSampler = null
         simulationStartElapsedRealtimeNanos = null
-        current.accountId?.let { account -> current.sessionId?.let { journal.delete(account, it) } }
         _snapshot.value = RecordingSnapshot(recordedAtEpochMilliseconds = clock.utcMillis())
         accumulatedElapsedNanos = 0
         activeSegmentStartedElapsedNanos = null
@@ -358,13 +359,13 @@ class RecordingCoordinator internal constructor(
     }
 
     /** Call after the awaiting-save snapshot has been durably written to the activity store. */
-    suspend fun markSaved(commandId: String) = serialized(commandId) {
+    suspend fun markSaved(commandId: String) = serialized(commandId, "mark_saved") {
         val current = _snapshot.value
         if (current.status != RecordingStatus.AWAITING_SAVE) {
             ignored(commandId, "session_not_awaiting_save")
             return@serialized
         }
-        current.accountId?.let { account -> current.sessionId?.let { journal.delete(account, it) } }
+        current.accountId?.let { account -> current.sessionId?.let { deleteCheckpoint(account, it) } }
         stopSimulationClock()
         simulationSampler = null
         simulationStartElapsedRealtimeNanos = null
@@ -379,13 +380,24 @@ class RecordingCoordinator internal constructor(
         _events.emit(RecordingEvent.CommandApplied(commandId, RecordingStatus.IDLE))
     }
 
-    private suspend fun serialized(commandId: String, block: suspend () -> Unit) = mutex.withLock {
+    private suspend fun serialized(
+        commandId: String,
+        operation: String = "command",
+        block: suspend () -> Unit,
+    ) = mutex.withLock {
         if (!handledCommandIds.add(commandId)) {
             ignored(commandId, "duplicate_command")
             return@withLock
         }
         while (handledCommandIds.size > MAX_COMMAND_HISTORY) handledCommandIds.remove(handledCommandIds.first())
-        runCatching { block() }.onFailure { _events.emit(RecordingEvent.Failure(commandId, "command", it)) }
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("RecordingJournal", "recording_${operation}_failed type=${error.javaClass.simpleName}")
+            _events.emit(RecordingEvent.Failure(commandId, operation, error))
+        }
     }
 
     private fun beginCadenceCollection() {
@@ -430,7 +442,7 @@ class RecordingCoordinator internal constructor(
                                 _snapshot.value = nextSnapshot().copy(indoorWorkoutLocation =
                                     com.plainstride.outbound.core.model.activity.IndoorWorkoutLocation(raw.latitude, raw.longitude,
                                         raw.horizontalAccuracyMeters, java.time.Instant.ofEpochMilli(raw.capturedAtEpochMilliseconds).toString()))
-                                persist(force = true)
+                                persist(force = true, propagateFailure = false)
                             }
                         } finally {
                             if (locationGeneration == locationCollectionGeneration) locationSource.stop()
@@ -519,7 +531,7 @@ class RecordingCoordinator internal constructor(
                 ?.takeIf { it > 0.1 }
                 ?.let { 1_000.0 / it },
             latestLocation = accepted,
-            track = _snapshot.value.track + accepted,
+            track = _snapshot.value.track.toPersistentList().add(accepted),
         )
         persist(force = false)
     }
@@ -611,7 +623,7 @@ class RecordingCoordinator internal constructor(
         resetAutoPauseProbe()
         if (autoTriggered) autoPauseProbeFilter = LocationTrackFilter(_snapshot.value.activityKind)
         if (!autoTriggered) stopCollection()
-        persist(force = true)
+        persist(force = true, propagateFailure = !autoTriggered)
         analytics.record(AnalyticsEvent("activity_recording_paused", mapOf(
             AnalyticsProperty.Trigger to if (autoTriggered) "automatic" else "manual",
         )))
@@ -626,62 +638,69 @@ class RecordingCoordinator internal constructor(
         autoResumeCandidateStartedAtNanos = null
         _snapshot.value = nextSnapshot(status = RecordingStatus.ACTIVE, autoPaused = false)
         beginCadenceCollection()
-        persist(force = true)
+        persist(force = true, propagateFailure = false)
         analytics.record(AnalyticsEvent("activity_recording_resumed", mapOf(AnalyticsProperty.Trigger to "automatic")))
     }
 
-    private fun captureAutoPauseProbe(raw: RecordedLocationSample) {
+    private suspend fun captureAutoPauseProbe(raw: RecordedLocationSample) {
         val probeFilter = autoPauseProbeFilter ?: LocationTrackFilter(_snapshot.value.activityKind).also {
             autoPauseProbeFilter = it
         }
         val output = probeFilter.ingest(raw)
         val accepted = output.sample ?: return
-        autoPauseProbeSamples += accepted
-        autoPauseProbeDistanceMeters += output.distanceIncrementMeters
-        autoPauseProbePaceSecondsPerKilometer = output.estimatedSpeedMetersPerSecond
-            ?.takeIf { it > 0.1 }
-            ?.let { 1_000.0 / it }
+        autoPauseProbe.append(AutoPauseProbePoint(
+            sample = accepted,
+            distanceIncrementMeters = output.distanceIncrementMeters,
+            paceSecondsPerKilometer = output.estimatedSpeedMetersPerSecond
+                ?.takeIf { it > 0.1 }
+                ?.let { 1_000.0 / it },
+        ))
     }
 
-    private fun promoteAutoPauseProbe(): PromotedAutoPauseProbe {
-        val samples = autoPauseProbeSamples.toList()
-        var promotedDurationNanos = 0L
-        for ((previous, current) in samples.zipWithNext()) {
-            val intervalNanos = current.capturedAtElapsedRealtimeNanos - previous.capturedAtElapsedRealtimeNanos
-            if (intervalNanos <= 0 || intervalNanos > MAX_PROBE_INTERVAL_NANOS) continue
-            val speed = distanceMeters(previous, current) / (intervalNanos / NANOS_PER_SECOND.toDouble())
-            if (speed >= autoPauseThreshold(_snapshot.value.activityKind)) promotedDurationNanos += intervalNanos
-        }
+    private suspend fun promoteAutoPauseProbe(): PromotedAutoPauseProbe {
         val snapshot = _snapshot.value
-        val startIndex = snapshot.track.size
+        val segmentStarts = snapshot.trackSegmentStartIndices.toPersistentSet().add(snapshot.track.size)
+        val track = snapshot.track.toPersistentList().builder()
+        val speedThreshold = autoPauseThreshold(snapshot.activityKind)
+        var previous: RecordedLocationSample? = null
+        var promotedDurationNanos = 0L
+        var promotedDistance = 0.0
+        var promotedPace: Double? = null
         elevation.startNewSegment()
-        if (samples.isNotEmpty()) {
-            val track = snapshot.track + samples
-            val distance = snapshot.distanceMeters + autoPauseProbeDistanceMeters
-            for (sample in samples) {
-                elevation.ingest(sample)
+        autoPauseProbe.replay { point ->
+            val sample = point.sample
+            previous?.let { last ->
+                val interval = sample.capturedAtElapsedRealtimeNanos - last.capturedAtElapsedRealtimeNanos
+                if (interval in 1..MAX_PROBE_INTERVAL_NANOS &&
+                    distanceMeters(last, sample) / (interval / NANOS_PER_SECOND.toDouble()) >= speedThreshold
+                ) {
+                    promotedDurationNanos += interval
+                }
             }
-            _snapshot.value = nextSnapshot(
-                distanceMeters = distance,
-                elevationGainMeters = elevation.gainMeters,
-                currentPaceSecondsPerKilometer = autoPauseProbePaceSecondsPerKilometer ?: snapshot.currentPaceSecondsPerKilometer,
-                latestLocation = samples.last(),
-                track = track,
-                trackSegmentStartIndices = snapshot.trackSegmentStartIndices + startIndex,
-            )
-        } else {
-            _snapshot.value = nextSnapshot(trackSegmentStartIndices = snapshot.trackSegmentStartIndices + startIndex)
+            track.add(sample)
+            elevation.ingest(sample)
+            previous = sample
+            promotedDistance += point.distanceIncrementMeters
+            promotedPace = point.paceSecondsPerKilometer
         }
+        _snapshot.value = previous?.let { last ->
+            nextSnapshot(
+                distanceMeters = snapshot.distanceMeters + promotedDistance,
+                elevationGainMeters = elevation.gainMeters,
+                currentPaceSecondsPerKilometer = promotedPace ?: snapshot.currentPaceSecondsPerKilometer,
+                latestLocation = last,
+                track = track.build(),
+                trackSegmentStartIndices = segmentStarts,
+            )
+        } ?: nextSnapshot(trackSegmentStartIndices = segmentStarts)
         filter = LocationTrackFilter(snapshot.activityKind)
         resetAutoPauseProbe()
         return PromotedAutoPauseProbe(promotedDurationNanos)
     }
 
-    private fun resetAutoPauseProbe() {
+    private suspend fun resetAutoPauseProbe() {
         autoPauseProbeFilter = null
-        autoPauseProbeSamples.clear()
-        autoPauseProbeDistanceMeters = 0.0
-        autoPauseProbePaceSecondsPerKilometer = null
+        autoPauseProbe.clear()
     }
 
     private fun autoPauseThreshold(activityKind: ActivityKind): Double = when (activityKind) {
@@ -696,19 +715,6 @@ class RecordingCoordinator internal constructor(
         ActivityKind.WALKING, ActivityKind.HIKING -> 0.75
         ActivityKind.RUNNING -> 1.5
         ActivityKind.SWIMMING -> 0.5
-    }
-
-    private fun rebuildProcessors(snapshot: RecordingSnapshot) {
-        cadenceTracker.restore(snapshot.cadenceState)
-        filter = LocationTrackFilter(snapshot.activityKind)
-        elevation = ElevationGainAccumulator()
-        snapshot.track.forEachIndexed { index, point ->
-            if (index > 0 && index in snapshot.trackSegmentStartIndices) {
-                filter = LocationTrackFilter(snapshot.activityKind)
-                elevation.startNewSegment()
-            }
-            filter.ingest(point).sample?.let(elevation::ingest)
-        }
     }
 
     private fun freezeElapsed() {
@@ -822,8 +828,8 @@ class RecordingCoordinator internal constructor(
         }
     }
 
-    private fun stopSimulationClock() {
-        simulationClockJob?.cancel()
+    private suspend fun stopSimulationClock() {
+        simulationClockJob?.takeIf { it != currentCoroutineContext()[Job] }?.cancel()
         simulationClockJob = null
         _snapshot.value.runSimulation?.let { simulation ->
             if (simulation.isClockRunning) _snapshot.value = nextSnapshot(runSimulation = simulation.copy(isClockRunning = false))
@@ -835,29 +841,41 @@ class RecordingCoordinator internal constructor(
         return runCatching { RunSimulationRouteSampler(snapshot.runSimulation.route.let { if (it.reverse) it.points.reversed() else it.points }) }.getOrNull()
     }
 
-    private suspend fun persist(force: Boolean) {
+    private suspend fun persist(force: Boolean, propagateFailure: Boolean = force) {
         val value = _snapshot.value
-        val accountId = value.accountId ?: return
-        val sessionId = value.sessionId ?: return
-        val now = clock.utcMillis()
-        if (!force && now - lastJournalUtcMillis < JOURNAL_INTERVAL_MILLIS) return
-        lastJournalUtcMillis = now
-        journal.upsert(
-            ActiveSessionJournalEntity(
-                accountId = accountId,
-                sessionId = sessionId,
-                activityType = value.activityKind.name.lowercase(),
-                status = when (value.status) {
-                    RecordingStatus.AWAITING_SAVE -> "awaiting_save"
-                    RecordingStatus.IDLE -> "completed"
-                    else -> value.status.name.lowercase()
-                },
-                revision = value.revision,
-                startedAtEpochMs = value.startedAtEpochMilliseconds ?: now,
-                updatedAtEpochMs = now,
-                stateJson = json.encodeToString(value),
-            ),
-        )
+        if (value.sessionId == null || value.accountId == null) return
+        val now = clock.elapsedRealtimeNanos()
+        val sinceAttemptNanos = lastJournalAttemptNanos?.let { now - it }
+        if (!force && sinceAttemptNanos != null && sinceAttemptNanos < JOURNAL_INTERVAL_MILLIS * 1_000_000L) return
+        lastJournalAttemptNanos = now
+        try {
+            journal.checkpoint(value, clock.utcMillis())
+            journalRetryJob?.cancel()
+            journalRetryJob = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("RecordingJournal", "checkpoint_write_failed type=${error.javaClass.simpleName}")
+            // Keep collecting and retry the complete pending suffix. A separate
+            // retry also covers paused and awaiting-save sessions with no ticks.
+            if (journalRetryJob == null) {
+                journalRetryJob = scope.launch {
+                    delay(JOURNAL_INTERVAL_MILLIS)
+                    mutex.withLock {
+                        journalRetryJob = null
+                        persist(force = true, propagateFailure = false)
+                    }
+                }
+            }
+            if (propagateFailure) throw error
+        }
+    }
+
+    private suspend fun deleteCheckpoint(accountId: String, sessionId: String) {
+        journal.delete(accountId, sessionId)
+        journalRetryJob?.cancel()
+        journalRetryJob = null
+        lastJournalAttemptNanos = null
     }
 
     private suspend fun ignored(commandId: String, reason: String) {

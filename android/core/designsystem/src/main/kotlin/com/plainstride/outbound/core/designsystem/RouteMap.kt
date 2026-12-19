@@ -60,8 +60,85 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.maps.android.compose.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import java.util.RandomAccess
 
 data class MapCoordinate(val latitude: Double, val longitude: Double)
+
+/** Project newly observed points while keeping earlier route and SDK coordinates reusable. */
+@Composable
+fun <T> rememberMapTrackCoordinates(points: List<T>, toCoordinate: (T) -> MapCoordinate): List<MapCoordinate> {
+    val projection = remember(toCoordinate) { MapTrackProjection(toCoordinate) }
+    return projection.update(points)
+}
+
+internal class MapTrackProjection<T>(private val toCoordinate: (T) -> MapCoordinate) {
+    private var source: List<T> = emptyList()
+    private var coordinates = ArrayList<MapCoordinate>()
+    private var latLngs = ArrayList<LatLng>()
+    private var projection: List<MapCoordinate> = emptyList()
+
+    fun update(points: List<T>): List<MapCoordinate> {
+        if (source === points) return projection
+        val samePrefix = source.size <= points.size && source.indices.all { source[it] == points[it] }
+        source = points
+        if (samePrefix && coordinates.size == points.size) return projection
+        if (!samePrefix) {
+            // Older views may still be in use by Compose and the Maps SDK.
+            coordinates = ArrayList()
+            latLngs = ArrayList()
+        }
+        for (index in coordinates.size until points.size) {
+            val coordinate = toCoordinate(points[index])
+            coordinates.add(coordinate)
+            latLngs.add(LatLng(coordinate.latitude, coordinate.longitude))
+        }
+        projection = ProjectedMapCoordinates(
+            ImmutablePointRange(coordinates, 0, coordinates.size),
+            ImmutablePointRange(latLngs, 0, latLngs.size),
+        )
+        return projection
+    }
+}
+
+private class ProjectedMapCoordinates(
+    private val coordinates: ImmutablePointRange<MapCoordinate>,
+    val latLngs: ImmutablePointRange<LatLng>,
+) : List<MapCoordinate> by coordinates, RandomAccess {
+    override fun subList(fromIndex: Int, toIndex: Int): List<MapCoordinate> = ProjectedMapCoordinates(
+        coordinates.subList(fromIndex, toIndex), latLngs.subList(fromIndex, toIndex),
+    )
+
+    override fun equals(other: Any?): Boolean = coordinates == if (other is ProjectedMapCoordinates) other.coordinates else other
+    override fun hashCode(): Int = coordinates.hashCode()
+}
+
+/** A fixed-size view of storage that is only ever appended to. */
+private class ImmutablePointRange<T>(
+    private val points: List<T>,
+    private val start: Int,
+    override val size: Int,
+) : AbstractList<T>(), RandomAccess {
+    override fun get(index: Int): T {
+        if (index !in indices) throw IndexOutOfBoundsException("Index $index outside size $size")
+        return points[start + index]
+    }
+
+    override fun subList(fromIndex: Int, toIndex: Int): ImmutablePointRange<T> {
+        if (fromIndex < 0 || toIndex > size) throw IndexOutOfBoundsException("Range $fromIndex..<$toIndex outside size $size")
+        require(fromIndex <= toIndex)
+        return ImmutablePointRange(points, start + fromIndex, toIndex - fromIndex)
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (other is ImmutablePointRange<*> && points === other.points) {
+            if (start == other.start && size == other.size) return true
+        }
+        return super.equals(other)
+    }
+
+    override fun hashCode(): Int = super.hashCode()
+}
+
 data class MapCameraSnapshot(
     val target: MapCoordinate,
     val zoom: Float,
@@ -415,8 +492,10 @@ fun PlainstrideRouteMap(
         ),
     ) {
         if (points.size > 1) {
-            val latLngs = points.map { LatLng(it.latitude, it.longitude) }
             if (routeSegments.isEmpty()) {
+                val latLngs = remember(points) {
+                    (points as? ProjectedMapCoordinates)?.latLngs ?: points.map { LatLng(it.latitude, it.longitude) }
+                }
                 Polyline(points = latLngs, color = if (launchRouteStyle) Color.White.copy(alpha = .9f) else Color.Black.copy(alpha = 0.18f),
                     width = if (launchRouteStyle) 8f * routeDensity else 20f, zIndex = 1f,
                     startCap = if (launchRouteStyle) com.google.android.gms.maps.model.RoundCap() else com.google.android.gms.maps.model.ButtCap(),
@@ -427,7 +506,9 @@ fun PlainstrideRouteMap(
                     endCap = if (launchRouteStyle) com.google.android.gms.maps.model.RoundCap() else com.google.android.gms.maps.model.ButtCap())
             } else {
                 routeSegments.filter { it.points.size > 1 }.forEach { segment ->
-                    val segmentPoints = segment.points.map { LatLng(it.latitude, it.longitude) }
+                    val segmentPoints = remember(segment.points) {
+                        (segment.points as? ProjectedMapCoordinates)?.latLngs ?: segment.points.map { LatLng(it.latitude, it.longitude) }
+                    }
                     Polyline(points = segmentPoints, color = segment.casingColor ?: Color.Black.copy(alpha = 0.18f), width = segment.casingWidth, zIndex = segment.zIndex - .1f)
                     Polyline(
                         points = segmentPoints,
@@ -916,7 +997,8 @@ private const val RUNNER_FRAME_INTERVAL_MS = 66L
 
 private fun routeBearing(route: List<MapCoordinate>): Float? {
     val end = route.lastOrNull() ?: return null
-    val start = route.asReversed().drop(1).firstOrNull { distanceMeters(it, end) >= 3.0 } ?: return null
+    val startIndex = (route.lastIndex - 1 downTo 0).firstOrNull { distanceMeters(route[it], end) >= 3.0 } ?: return null
+    val start = route[startIndex]
     val startLatitude = Math.toRadians(start.latitude)
     val endLatitude = Math.toRadians(end.latitude)
     val longitudeDelta = Math.toRadians(end.longitude - start.longitude)

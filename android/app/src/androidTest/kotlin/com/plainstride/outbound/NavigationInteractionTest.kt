@@ -1763,7 +1763,7 @@ class NavigationInteractionTest {
         val snapshot=com.plainstride.outbound.feature.recording.RecordingSnapshot(sessionId="fixture-live-session",accountId="fixture-self",status=com.plainstride.outbound.feature.recording.RecordingStatus.PAUSED,startedAtEpochMilliseconds=now.toEpochMilli(),recordedAtEpochMilliseconds=now.toEpochMilli(),latestLocation=sample,track=listOf(sample))
         val launch=com.plainstride.outbound.feature.recording.RecordingLaunchConfiguration(activityEventId=eventId.takeIf{withGroup},activityEventTitle=event.name.takeIf{withGroup},voiceGuideEnabled=true,aiCoachEnabled=false)
         context.getSharedPreferences("recording_launch_fixture-self",0).edit().putString("session",snapshot.sessionId).putString("active",PlainstrideJson.encodeToString(launch)).commit()
-        runBlocking { dependencies.database().activeSessionJournalDao().upsert(ActiveSessionJournalEntity("fixture-self",requireNotNull(snapshot.sessionId),"running","paused",1,now.toEpochMilli(),now.toEpochMilli(),PlainstrideJson.encodeToString(snapshot))) }
+        runBlocking { dependencies.recordingJournal().checkpoint(snapshot.copy(revision = 1), now.toEpochMilli()) }
         dependencies.liveShare().activateAccount(null);dependencies.liveShare().activateAccount("fixture-self")
         if(withGroup)runBlocking { dependencies.liveShare().joinActivityGroupRun(eventId).getOrThrow() }
         launch()

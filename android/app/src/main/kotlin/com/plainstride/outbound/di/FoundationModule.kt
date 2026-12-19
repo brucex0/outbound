@@ -20,6 +20,8 @@ import com.plainstride.outbound.core.database.AccountCacheDao
 import com.plainstride.outbound.core.database.AccountDatabaseOperations
 import com.plainstride.outbound.core.database.PlainstrideDatabase
 import com.plainstride.outbound.core.database.PlainstrideDatabaseFactory
+import com.plainstride.outbound.core.database.RecordingJournalDatabase
+import com.plainstride.outbound.feature.recording.RecordingJournal
 import com.plainstride.outbound.core.data.ActivityPhotoRepository
 import com.plainstride.outbound.core.data.ActivityMediaStore
 import com.plainstride.outbound.core.data.ActivityRepository
@@ -115,7 +117,15 @@ object FoundationModule {
     @Provides @Singleton fun database(@ApplicationContext context: Context): PlainstrideDatabase =
         PlainstrideDatabaseFactory.create(context)
 
-    @Provides @Singleton fun accountDatabaseOperations(database: PlainstrideDatabase) = AccountDatabaseOperations(database)
+    @Provides @Singleton fun recordingJournalDatabase(@ApplicationContext context: Context): RecordingJournalDatabase =
+        RecordingJournalDatabase.create(context)
+
+    @Provides @Singleton fun recordingJournal(database: RecordingJournalDatabase): RecordingJournal =
+        RecordingJournal(database)
+
+    @Provides @Singleton
+    fun accountDatabaseOperations(database: PlainstrideDatabase, recordingJournal: RecordingJournalDatabase) =
+        AccountDatabaseOperations(database, recordingJournal)
 
     @Provides fun accountCacheDao(database: PlainstrideDatabase): AccountCacheDao =
         database.accountCacheDao()

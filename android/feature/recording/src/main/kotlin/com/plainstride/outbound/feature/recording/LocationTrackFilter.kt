@@ -92,9 +92,9 @@ internal class LocationTrackFilter(private val activityKind: ActivityKind) {
     }
 }
 
-internal class ElevationGainAccumulator {
+internal class ElevationGainAccumulator(private val initialGainMeters: Double = 0.0) {
     private val accumulator = ElevationGainCalculator.StreamingRangeAccumulator()
-    val gainMeters: Double get() = accumulator.gainMeters
+    val gainMeters: Double get() = initialGainMeters + accumulator.gainMeters
 
     fun startNewSegment() = accumulator.startNewSegment()
 

@@ -13,6 +13,7 @@ import com.plainstride.outbound.core.data.ActivityRepository
     interface NavigationFixtureDependencies {
         fun session(): SessionCoordinator
         fun database(): PlainstrideDatabase
+        fun recordingJournal(): com.plainstride.outbound.feature.recording.RecordingJournal
         fun social(): SocialRepository
         fun details(): SocialDestinationCache
         fun routesApi(): com.plainstride.outbound.feature.community.CommunityRoutesApi
