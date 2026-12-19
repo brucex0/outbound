@@ -221,22 +221,46 @@ final class DirectWorkoutEditUITests: XCTestCase {
                 if rail.value as? String == "Expanded" { tapStableElement(rail, in: app) }
             }
             XCTAssertTrue(row.waitForExistence(timeout: 8), app.debugDescription)
-            XCTAssertTrue(close.isHittable, app.debugDescription)
-            // Allow floating-point rounding when accessibility frames share an edge.
+            XCTAssertTrue(row.isHittable && close.isHittable, app.debugDescription)
+            XCTAssertEqual(app.buttons.matching(identifier: "today.weekly_streak").count, 1)
             let frameTolerance: CGFloat = 0.000_001
             XCTAssertGreaterThanOrEqual(min(close.frame.width, close.frame.height), 44 - frameTolerance)
-            XCTAssertFalse(close.frame.insetBy(dx: frameTolerance, dy: frameTolerance).intersects(row.frame))
+            XCTAssertGreaterThanOrEqual(min(row.frame.width - close.frame.width, row.frame.height), 44 - frameTolerance)
+            XCTAssertEqual(close.frame.minY, row.frame.minY, accuracy: 1)
+            XCTAssertEqual(close.frame.maxX, row.frame.maxX, accuracy: 1)
+            let chevronPoint = CGPoint(x: close.frame.midX, y: row.frame.maxY - 12)
+            XCTAssertTrue(row.frame.contains(chevronPoint))
+            XCTAssertGreaterThan(chevronPoint.y, close.frame.maxY)
+
+            for identifier in ["today.overflow", "today.conditions", "today.inbox", "today.stretch",
+                               "today.action_rail.photo", "today.action_rail.group"] {
+                let control = app.buttons[identifier]
+                if control.exists && control.isHittable {
+                    XCTAssertLessThanOrEqual(control.frame.maxY, row.frame.minY + frameTolerance,
+                                             "\(control) overlaps or follows the streak at \(size)")
+                }
+            }
             for control in [planned, change, group, start, goal, route] {
                 XCTAssertTrue(control.exists && control.isHittable, "\(control) is unavailable at \(size)")
-                XCTAssertFalse(control.frame.intersects(row.frame), "\(control) overlaps the row at \(size)")
-                XCTAssertFalse(control.frame.intersects(close.frame), "\(control) overlaps the close button at \(size)")
+                XCTAssertLessThanOrEqual(row.frame.maxY, control.frame.minY + frameTolerance,
+                                         "Streak overlaps or follows \(control) at \(size)")
             }
-            capture("streak-dismiss-01-\(size)-alongside-planned")
+            let plannedBottom = planned.frame.maxY
+            capture("streak-trailing-01-\(size)-above-planned")
 
-            tapStableElement(row, in: app)
             let progress = app.navigationBars["Progress"]
+            tapStableElement(row, in: app)
             XCTAssertTrue(progress.waitForExistence(timeout: 8), app.debugDescription)
             XCTAssertTrue(app.staticTexts["Weekly streak"].exists)
+            progress.buttons["Back"].tap()
+            XCTAssertTrue(close.waitForExistence(timeout: 8))
+
+            // The chevron shares the Progress button, underneath the close square.
+            let chevron = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                dx: close.frame.midX - app.frame.minX, dy: row.frame.maxY - 12 - app.frame.minY
+            ))
+            chevron.tap()
+            XCTAssertTrue(progress.waitForExistence(timeout: 8), app.debugDescription)
             progress.buttons["Back"].tap()
             XCTAssertTrue(close.waitForExistence(timeout: 8))
 
@@ -249,7 +273,8 @@ final class DirectWorkoutEditUITests: XCTestCase {
             XCTAssertTrue(planned.exists && change.isHittable && group.isHittable && start.isHittable)
             XCTAssertEqual(goal.label, goalLabel)
             XCTAssertEqual(route.value as? String, routeValue)
-            capture("streak-dismiss-02-\(size)-planned-after-close")
+            XCTAssertEqual(planned.frame.maxY, plannedBottom, accuracy: 1)
+            capture("streak-trailing-02-\(size)-planned-after-close")
 
             app.terminate()
             app.launch()

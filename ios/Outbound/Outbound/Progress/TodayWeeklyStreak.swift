@@ -3,6 +3,7 @@ import SwiftUI
 struct TodayWeeklyStreak: View {
     @EnvironmentObject private var activityStore: ActivityStore
     @Environment(\.analyticsManager) private var analytics
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var displayedIntro: IntroDisplay?
     @State private var exposedAccount: ActivityAccountContext?
     @State private var dismissedAccount: ActivityAccountContext?
@@ -10,6 +11,8 @@ struct TodayWeeklyStreak: View {
     let openProgress: () -> Void
 
     private let preferences = WeeklyStreakPresentationPreferences()
+    private let closeTargetSize: CGFloat = 44
+    private let chevronHeight: CGFloat = 24
 
     private struct IntroDisplay: Equatable {
         let account: ActivityAccountContext
@@ -62,7 +65,7 @@ struct TodayWeeklyStreak: View {
         _ streak: WeeklyStreak, intro: WeeklyStreak.TodayIntro?, includesGarmin: Bool, account: ActivityAccountContext
     ) -> some View {
         OutboundCard(contentPadding: 0) {
-            HStack(spacing: 0) {
+            ZStack(alignment: .topTrailing) {
                 Button {
                     guard account == ActivityAccountBoundary.current, !preferences.isHiddenOnToday(owner: account.owner) else { return }
                     track("opened")
@@ -86,17 +89,20 @@ struct TodayWeeklyStreak: View {
                             }
                             GarminStatisticsAttribution(includesGarminActivities: includesGarmin)
                         }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .outboundTextStyle(.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
                     }
                     .padding(.leading, OutboundSpacing.standard)
-                    .padding(.trailing, OutboundSpacing.compact)
+                    .padding(.trailing, closeTargetSize)
                     .padding(.vertical, OutboundSpacing.compact)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .outboundTapTarget()
+                    .frame(maxWidth: .infinity, minHeight: closeTargetSize + chevronHeight, alignment: .leading)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "chevron.forward")
+                            .outboundTextStyle(.caption)
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .foregroundStyle(.secondary)
+                            .frame(width: closeTargetSize, height: chevronHeight)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(ProgressHitShape(closeTargetSize: closeTargetSize, layoutDirection: layoutDirection))
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(Text(String(localized: "streak.today.hint", defaultValue: "Opens Progress")))
@@ -110,6 +116,8 @@ struct TodayWeeklyStreak: View {
                 } label: {
                     Image(systemName: "xmark")
                         .outboundTextStyle(.caption)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(width: closeTargetSize, height: closeTargetSize)
                         .outboundTapTarget()
                 }
                 .buttonStyle(.plain)
@@ -123,6 +131,24 @@ struct TodayWeeklyStreak: View {
         }
         .onChange(of: intro) { _, intro in
             if canExpose { recordVisibleRow(account: account, intro: intro) }
+        }
+    }
+
+    /// The content and chevron open Progress. The close button has its own
+    /// square in the trailing column, so the two actions never share a hit point.
+    private struct ProgressHitShape: Shape {
+        let closeTargetSize: CGFloat
+        let layoutDirection: LayoutDirection
+
+        func path(in rect: CGRect) -> Path {
+            let width = min(closeTargetSize, rect.width)
+            let height = min(closeTargetSize, rect.height)
+            let isLeftToRight = layoutDirection == .leftToRight
+            var path = Path()
+            path.addRect(CGRect(x: rect.minX + (isLeftToRight ? 0 : width), y: rect.minY,
+                                width: rect.width - width, height: height))
+            path.addRect(CGRect(x: rect.minX, y: rect.minY + height, width: rect.width, height: rect.height - height))
+            return path
         }
     }
 
@@ -173,32 +199,33 @@ struct TodayWeeklyStreak: View {
     }
 }
 
-/// Give the workout and group lane its normal proposal. The optional streak
-/// can choose a compact fit or yield using the space left above the dock.
+/// Keep the workout and group cards anchored above the dock while the streak
+/// uses only the remaining map space directly below the top controls.
 struct TodayPeerLane: Layout {
-    let availableHeight: CGFloat
+    let streakTopInset: CGFloat?
+    let bottomControlInset: CGFloat
+    let minimumRouteViewportHeight: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let (primary, streak, gap) = sizes(proposal: proposal, subviews: subviews)
-        return CGSize(width: max(primary.width, streak.width), height: primary.height + gap + streak.height)
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let height = proposal.height.flatMap { $0.isFinite ? $0 : nil }
+        if let width, let height { return CGSize(width: width, height: height) }
+        let primary = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: height))
+        return CGSize(width: width ?? primary.width, height: height ?? primary.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (primary, _, gap) = sizes(proposal: proposal, subviews: subviews)
-        subviews[0].place(at: bounds.origin, proposal: proposal)
-        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + primary.height + gap),
-                          proposal: streakProposal(width: proposal.width, primaryHeight: primary.height))
-    }
+        let lane = ProposedViewSize(bounds.size)
+        let primary = subviews[0].sizeThatFits(lane)
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.maxY - primary.height),
+                          anchor: .top, proposal: lane)
 
-    private func sizes(proposal: ProposedViewSize, subviews: Subviews) -> (CGSize, CGSize, CGFloat) {
-        let primary = subviews[0].sizeThatFits(proposal)
-        let streak = subviews[1].sizeThatFits(streakProposal(width: proposal.width, primaryHeight: primary.height))
-        let gap = primary.height > 0 && streak.height > 0 ? OutboundSpacing.compact : 0
-        return (primary, streak, gap)
-    }
-
-    private func streakProposal(width: CGFloat?, primaryHeight: CGFloat) -> ProposedViewSize {
-        let gap = primaryHeight > 0 ? OutboundSpacing.compact : 0
-        return ProposedViewSize(width: width, height: max(0, availableHeight - primaryHeight - gap))
+        let top = streakTopInset ?? 0
+        let bottom = max(primary.height, bottomControlInset)
+        let framingGaps = OutboundSpacing.compact + ActivityLaunchLayout.mapUtilityAttributionGap
+        let remaining = streakTopInset == nil ? 0
+            : max(0, bounds.height - top - bottom - framingGaps - minimumRouteViewportHeight)
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + top),
+                          anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: remaining))
     }
 }

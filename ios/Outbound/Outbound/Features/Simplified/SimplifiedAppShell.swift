@@ -1077,7 +1077,7 @@ private struct SimplifiedTodayView: View {
     @State private var companionRequestID: UUID?
     @State private var currentDay = Calendar.current.startOfDay(for: Date())
     @State private var mapAttributionBottomInset: CGFloat = 0
-    @State private var todayPeerContentHeight: CGFloat = 0
+    @State private var todayStreakHeight: CGFloat = 0
     @State private var activityLaunchFloatingContentHeight: CGFloat = 0
     @State private var activityLaunchMapControlsHeight: CGFloat = 0
     @State private var showsSocialInbox = false
@@ -1099,11 +1099,11 @@ private struct SimplifiedTodayView: View {
                                     locationManager: launchLocationManager,
                                     route: preActivityRoute,
                                     safeZone: ActivityMapSafeZone(
-                                        topInset: launchMapTopInset,
+                                        topInset: todayRouteFramingTopInset,
                                         bottomInset: max(
                                             mapAttributionBottomInset,
                                             activityLaunchMapControlsHeight + activityLaunchFloatingContentHeight
-                                        ) + 8
+                                        ) + ActivityLaunchLayout.mapUtilityAttributionGap
                                     ),
                                     routeViewportSize: geometry.size,
                                     // The map ends above the dock. Leave native
@@ -1121,10 +1121,16 @@ private struct SimplifiedTodayView: View {
                             .clipped()
                         }
 
-                        TodayPeerLane(availableHeight: todayPeerLaneHeight) {
+                        TodayPeerLane(
+                            streakTopInset: todayStreakTopInset,
+                            bottomControlInset: todayPeerCardsBottomPadding,
+                            minimumRouteViewportHeight: preActivityRoute == nil ? 0 : ActivityLaunchLayout.mapUtilityTarget
+                        ) {
                             VStack(spacing: 0) {
                                 if hasExistingTodayPeerCards {
                                     todayPeerCards
+                                        .padding(.bottom, todayPeerCardsBottomPadding)
+                                        .reportsMapAttributionOcclusionHeight()
                                 }
                             }
                             VStack(spacing: 0) {
@@ -1134,11 +1140,9 @@ private struct SimplifiedTodayView: View {
                                     }
                                 }
                             }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { todayStreakHeight = $0 }
                         }
                         .padding(.horizontal, OutboundSpacing.screen)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { todayPeerContentHeight = $0 }
-                        .padding(.bottom, hasExistingTodayPeerCards || todayPeerContentHeight > 0 ? todayPeerCardsBottomPadding : 0)
-                        .reportsMapAttributionOcclusionHeight()
                         .animation(.snappy, value: launchGoalMode)
                         .animation(.snappy, value: activityLaunchFloatingContentHeight)
                     }
@@ -1573,14 +1577,16 @@ private struct SimplifiedTodayView: View {
         .task(id: scheduledActivityEventToday?.id) { activityFlowStore.reconcileGroupRouteEligibility() }
     }
 
-    private var todayPeerLaneHeight: CGFloat {
-        guard !launchMapFrame.isEmpty, !conditionsToolbarFrame.isEmpty else { return 0 }
-        var top = launchMapFrame.minY + launchMapTopInset
-        if isActionRailEligible {
-            guard !actionRailFrame.isEmpty else { return 0 }
-            top = max(top, actionRailFrame.maxY + OutboundSpacing.compact)
-        }
-        return max(0, launchMapFrame.maxY - todayPeerCardsBottomPadding - top)
+    private var todayStreakTopInset: CGFloat? {
+        guard !launchMapFrame.isEmpty, !conditionsToolbarFrame.isEmpty else { return nil }
+        guard isActionRailEligible else { return launchMapTopInset }
+        guard !actionRailFrame.isEmpty else { return nil }
+        return max(launchMapTopInset, actionRailFrame.maxY - launchMapFrame.minY + OutboundSpacing.compact)
+    }
+
+    private var todayRouteFramingTopInset: CGFloat {
+        guard let todayStreakTopInset, todayStreakHeight > 0 else { return launchMapTopInset }
+        return todayStreakTopInset + todayStreakHeight + OutboundSpacing.compact
     }
 
     private var todayPeerCardsBottomPadding: CGFloat {
