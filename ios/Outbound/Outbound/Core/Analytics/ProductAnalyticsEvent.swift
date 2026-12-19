@@ -684,7 +684,20 @@ enum ProductAnalyticsSchema {
 
     nonisolated static func validatedProperties(for event: ProductAnalyticsEvent) -> [ProductPropertyKey: AnalyticsValue]? {
         guard event.schemaVersion > 0, let specificKeys = eventKeys[event.name] else { return nil }
-        let allowedKeys = sharedKeys.union(specificKeys)
+        var allowedKeys = sharedKeys.union(specificKeys)
+        if event.name == .featureExposed, event.properties[.feature] == .string("weekly_streak"),
+           let entrySource = event.properties[.entrySource] {
+            switch (entrySource, event.properties[.result]) {
+            case (.string("today"), .string("shown")),
+                 (.string("today"), .string("intro_shown")),
+                 (.string("today"), .string("opened")),
+                 (.string("today"), .string("dismissed")),
+                 (.string("post_save"), .string("celebrated")):
+                allowedKeys.insert(.entrySource)
+            default:
+                return nil
+            }
+        }
         guard Set(event.properties.keys).isSubset(of: allowedKeys) else { return nil }
         guard event.properties.values.allSatisfy(isSafeValue) else { return nil }
         return event.properties

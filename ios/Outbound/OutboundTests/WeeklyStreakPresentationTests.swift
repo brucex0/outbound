@@ -30,6 +30,46 @@ struct WeeklyStreakPresentationTests {
         #expect(reloaded.markCelebrationShown(weekEnd, owner: "account:a"))
     }
 
+    @Test func todayDismissalPersistsPerOwnerIndependentlyOfIntroAndRecap() throws {
+        let suite = "weekly-streak-dismissal-tests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = WeeklyStreakPresentationPreferences(defaults: defaults)
+
+        #expect(!preferences.isHiddenOnToday(owner: "account:a"))
+        #expect(preferences.hideOnToday(owner: "account:a"))
+        #expect(!preferences.hideOnToday(owner: "account:a"))
+        #expect(!preferences.hasSeenIntro(owner: "account:a"))
+        #expect(preferences.lastCelebratedWeek(owner: "account:a") == nil)
+
+        let reloaded = WeeklyStreakPresentationPreferences(defaults: defaults)
+        #expect(reloaded.isHiddenOnToday(owner: "account:a"))
+        #expect(!reloaded.isHiddenOnToday(owner: "account:b"))
+        #expect(!reloaded.isHiddenOnToday(owner: "guest"))
+        #expect(reloaded.hideOnToday(owner: "guest"))
+        #expect(!preferences.isHiddenOnToday(owner: "account:b"))
+    }
+
+    @Test func analyticsAcceptsOnlyDocumentedWeeklyStreakEntrySourcesAndResults() {
+        func validated(feature: String = "weekly_streak", source: String, result: String) -> Bool {
+            ProductAnalyticsSchema.validatedProperties(for: .init(.featureExposed, properties: [
+                .feature: .string(feature), .entrySource: .string(source), .result: .string(result)
+            ])) != nil
+        }
+
+        for result in ["shown", "intro_shown", "opened", "dismissed"] {
+            #expect(validated(source: "today", result: result))
+        }
+        #expect(validated(source: "post_save", result: "celebrated"))
+        #expect(!validated(source: "today", result: "celebrated"))
+        #expect(!validated(source: "post_save", result: "dismissed"))
+        #expect(!validated(source: "another_source", result: "dismissed"))
+        #expect(!validated(feature: "different_feature", source: "today", result: "dismissed"))
+        #expect(ProductAnalyticsSchema.validatedProperties(for: .init(.featureExposed, properties: [
+            .feature: .string("weekly_streak")
+        ])) != nil)
+    }
+
     @Test func localRecapRequiresOnlyTheNewRecordingOnTheSecondDistinctDay() throws {
         let first = activity(daysAfterMonday: 0, isFromGarmin: true)
         let second = activity(daysAfterMonday: 2)

@@ -172,6 +172,17 @@ final class WeeklyStreakPresentationPreferences {
         return true
     }
 
+    func isHiddenOnToday(owner: String) -> Bool {
+        defaults.bool(forKey: "weekly_streak.today_hidden.v1.\(owner)")
+    }
+
+    @discardableResult
+    func hideOnToday(owner: String) -> Bool {
+        guard !isHiddenOnToday(owner: owner) else { return false }
+        defaults.set(true, forKey: "weekly_streak.today_hidden.v1.\(owner)")
+        return true
+    }
+
     func lastCelebratedWeek(owner: String) -> Date? {
         defaults.object(forKey: "weekly_streak.last_celebrated_week.v1.\(owner)") as? Date
     }

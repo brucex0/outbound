@@ -1061,6 +1061,7 @@ private struct SimplifiedTodayView: View {
     @State private var actionRailToggleFrame = CGRect.zero
     @State private var areActionRailLabelsVisible = false
     @State private var actionRailOverlayFrame = CGRect.zero
+    @State private var actionRailFrame = CGRect.zero
     @State private var conditionsToolbarFrame = CGRect.zero
     @State private var conditionsGroupHeight: CGFloat = 44
     @State private var launchMapFrame = CGRect.zero
@@ -1120,16 +1121,17 @@ private struct SimplifiedTodayView: View {
                             .clipped()
                         }
 
-                        VStack(spacing: 0) {
-                            if hasExistingTodayPeerCards {
-                                todayPeerCards
+                        TodayPeerLane(availableHeight: todayPeerLaneHeight) {
+                            VStack(spacing: 0) {
+                                if hasExistingTodayPeerCards {
+                                    todayPeerCards
+                                }
                             }
-                            if isSelected, activitySessionState == .idle, !isActivityFullscreenVisible {
-                                TodayWeeklyStreak(
-                                    canExpose: canExposeTodayPeerContent && isTodayContentVisible,
-                                    hasPeerCards: hasExistingTodayPeerCards
-                                ) {
-                                    appNavigationStore.openSharedDestination(.weeklyStreakProgress)
+                            VStack(spacing: 0) {
+                                if isSelected, activitySessionState == .idle, !isActivityFullscreenVisible {
+                                    TodayWeeklyStreak(canExpose: canExposeTodayPeerContent && isTodayContentVisible) {
+                                        appNavigationStore.openSharedDestination(.weeklyStreakProgress)
+                                    }
                                 }
                             }
                         }
@@ -1261,6 +1263,7 @@ private struct SimplifiedTodayView: View {
                     onStretch: openStretchFromRail,
                     onToggle: toggleActionRail,
                     onAction: performActivityOverflowAction)
+                    .background(TodayWindowFrameReader { actionRailFrame = $0 })
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.trailing, max(0, actionRailOverlayFrame.maxX - actionRailToggleFrame.maxX))
                     .padding(.top, actionRailToggleFrame.minY - actionRailOverlayFrame.minY)
@@ -1568,6 +1571,16 @@ private struct SimplifiedTodayView: View {
             }
         }
         .task(id: scheduledActivityEventToday?.id) { activityFlowStore.reconcileGroupRouteEligibility() }
+    }
+
+    private var todayPeerLaneHeight: CGFloat {
+        guard !launchMapFrame.isEmpty, !conditionsToolbarFrame.isEmpty else { return 0 }
+        var top = launchMapFrame.minY + launchMapTopInset
+        if isActionRailEligible {
+            guard !actionRailFrame.isEmpty else { return 0 }
+            top = max(top, actionRailFrame.maxY + OutboundSpacing.compact)
+        }
+        return max(0, launchMapFrame.maxY - todayPeerCardsBottomPadding - top)
     }
 
     private var todayPeerCardsBottomPadding: CGFloat {

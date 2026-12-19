@@ -186,6 +186,89 @@ final class DirectWorkoutEditUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodayWeeklyStreakDismissalKeepsPlannedControlsAtStandardAndLargeText() async throws {
+        try await control("reset")
+        try await control("seed-linkable-activity")
+        try await control("seed-group-event")
+
+        for (size, account) in [("standard", fixtureAccount), ("accessibility-medium", fixtureAccount + "-large")] {
+            let tips = ["theme_discovery", "activity_overflow", "music_discovery", "cheer_me_on", "voice_guide", "shoes"]
+            var arguments = ["-OutboundAPIBaseURL", base + "/v1", "-OutboundUITestDirectWorkoutAccount", account,
+                "-OutboundTodayGroupJoinUITest", "-today_planned_workout_card_minimized_v1", "NO",
+                "-tooltip.today_sport_selector.presentations.v3", "3"]
+                + tips.flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
+            if size == "accessibility-medium" {
+                arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+            }
+
+            let app = launchFixtureApp(extraArguments: arguments)
+            let planned = app.buttons["todayPlannedWorkoutDetails"]
+            let change = app.buttons["todayDirectEdit"]
+            let group = app.buttons["today.group.restore"]
+            let start = app.buttons["tab.start"]
+            let goal = app.buttons["activity.goal.edit"]
+            let route = app.buttons["activity.launch.route"]
+            XCTAssertTrue(planned.waitForExistence(timeout: 25), app.debugDescription)
+            XCTAssertTrue(group.waitForExistence(timeout: 8), app.debugDescription)
+
+            let row = app.buttons["today.weekly_streak"]
+            let close = app.buttons["today.weekly_streak.dismiss"]
+            if !row.waitForExistence(timeout: 4) {
+                // The streak may yield to the expanded map tools on a short
+                // screen. Collapse them through the normal Today affordance.
+                let rail = app.buttons["today.overflow"]
+                XCTAssertTrue(rail.isHittable)
+                if rail.value as? String == "Expanded" { tapStableElement(rail, in: app) }
+            }
+            XCTAssertTrue(row.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(close.isHittable, app.debugDescription)
+            // Allow floating-point rounding when accessibility frames share an edge.
+            let frameTolerance: CGFloat = 0.000_001
+            XCTAssertGreaterThanOrEqual(min(close.frame.width, close.frame.height), 44 - frameTolerance)
+            XCTAssertFalse(close.frame.insetBy(dx: frameTolerance, dy: frameTolerance).intersects(row.frame))
+            for control in [planned, change, group, start, goal, route] {
+                XCTAssertTrue(control.exists && control.isHittable, "\(control) is unavailable at \(size)")
+                XCTAssertFalse(control.frame.intersects(row.frame), "\(control) overlaps the row at \(size)")
+                XCTAssertFalse(control.frame.intersects(close.frame), "\(control) overlaps the close button at \(size)")
+            }
+            capture("streak-dismiss-01-\(size)-alongside-planned")
+
+            tapStableElement(row, in: app)
+            let progress = app.navigationBars["Progress"]
+            XCTAssertTrue(progress.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(app.staticTexts["Weekly streak"].exists)
+            progress.buttons["Back"].tap()
+            XCTAssertTrue(close.waitForExistence(timeout: 8))
+
+            let goalLabel = goal.label
+            let routeValue = route.value as? String
+            tapStableElement(close, in: app)
+            XCTAssertTrue(row.waitForNonExistence(timeout: 8), app.debugDescription)
+            XCTAssertFalse(close.exists)
+            XCTAssertFalse(progress.exists)
+            XCTAssertTrue(planned.exists && change.isHittable && group.isHittable && start.isHittable)
+            XCTAssertEqual(goal.label, goalLabel)
+            XCTAssertEqual(route.value as? String, routeValue)
+            capture("streak-dismiss-02-\(size)-planned-after-close")
+
+            app.terminate()
+            app.launch()
+            dismissFixturePermissionAlerts(app)
+            XCTAssertTrue(planned.waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(change.isHittable && start.isHittable)
+            XCTAssertFalse(row.exists || close.exists, "Today dismissal must persist after relaunch")
+            let me = app.buttons["tab.me"]
+            tapStableElement(me, in: app)
+            let progressEntry = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "View insights")).firstMatch
+            XCTAssertTrue(progressEntry.waitForExistence(timeout: 8), app.debugDescription)
+            tapStableElement(progressEntry, in: app)
+            XCTAssertTrue(app.navigationBars["Progress"].waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(app.staticTexts["Weekly streak"].exists, "Progress should still show the streak after hiding it on Today")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testDirectEditActualTodayFlow() async throws {
         try await control("reset")
         let app = launchDirectEditApp(extraArguments: ["-OutboundAPIBaseURL", base + "/v1", "-measurement_unit_system_v1", "metric", "-outbound_theme_v1", "victoryGold", "-appearance_mode_v1", "light"])
