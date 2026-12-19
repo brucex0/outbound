@@ -69,6 +69,29 @@ import Testing
         #expect(fetches == 1, "Removal invalidates cached saved coverage")
     }
 
+    @Test func savedLocalMutationsSurviveInFlightSearchAndCacheReads() async throws {
+        let store = RouteFinderStore()
+        let race = try summary()
+        store.search = { _ in
+            try await Task.sleep(for: .milliseconds(30))
+            return .init(routes: [race], nextCursor: nil)
+        }
+        let points = try #require(race.points)
+        let original = PreparedRoute(id: "private", name: "Original", points: points, source: .imported)
+        let renamed = PreparedRoute(id: "private", name: "Renamed", points: points, source: .imported)
+        let request = RouteFindRequest(savedOnly: true)
+        store.load(request, local: [original])
+        #expect(store.items.map(\.summary.name) == ["Original"])
+        store.updateLocal([renamed])
+        #expect(store.items.map(\.summary.name) == ["Renamed"])
+        for _ in 0..<30 where store.loading { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(store.items.map(\.summary.name) == ["Tokyo Marathon", "Renamed"])
+        store.updateLocal([])
+        #expect(store.items.map(\.summary.name) == ["Tokyo Marathon"])
+        store.load(request, local: [])
+        #expect(store.items.map(\.summary.name) == ["Tokyo Marathon"])
+    }
+
     @Test func staleSearchCannotOverwriteNewerResultsAndUnsaveUpdatesSavedCoverage() async throws {
         let old = try summary("old"), new = try summary("new")
         let store = RouteFinderStore()

@@ -227,6 +227,11 @@ private struct LoopPlannerScreen: View {
                         .preferredColorScheme(colorScheme)
                         .tint(editorTint(for: sheet))
                 }
+                .onChange(of: selectionContext.socialActions?.savedRouteRequest) { _, request in
+                    guard let request, request > 0, session.current else { return }
+                    if !session.showingNearby { session.showNearby() }
+                    openRouteSearch(.saved)
+                }
                 .sheet(item: $routeSearchFilter, onDismiss: {
                     if opensLibraryAfterSearch { opensLibraryAfterSearch = false; presentation.openSavedRoutes() }
                 }) { filter in
@@ -235,9 +240,9 @@ private struct LoopPlannerScreen: View {
                     }, finder: presentation.routeFinder, onSelectPlace: selectionContext.sharedFinderModes ? { place in
                         session.showNearby(); session.setStart(place.coordinate, label: place.name)
                         searchAreaCenter = nil
-                    } : nil, onManageSaved: selectionContext.sharedFinderModes ? {
+                    } : nil, onManageSaved: selectionContext.sharedFinderModes && selectionContext.socialActions == nil ? {
                         opensLibraryAfterSearch = true; routeSearchFilter = nil
-                    } : nil, onUse: { route in
+                    } : nil, usesSocialSaved: selectionContext.socialActions != nil, onUse: { route in
                         guard session.current else { return }
                         onSavedSelection(route.preservingWorkoutContext())
                     }, onCustomize: session.supported ? { route in
@@ -546,7 +551,7 @@ private struct LoopPlannerScreen: View {
                     mapFirstTitleLabel.fixedSize(horizontal: true, vertical: true)
                     Spacer(minLength: 0)
                     if currentMode == .generate { distanceButton.fixedSize() }
-                    finderSettingsMenu
+                    if currentMode == .generate || selectionContext.socialActions == nil { finderSettingsMenu }
                 }
                 stackedSharedFinderHeader
             }
@@ -558,7 +563,7 @@ private struct LoopPlannerScreen: View {
                 if !selectionContext.isEmbeddedBrowser { mapFirstCloseButton.fixedSize() }
                 Spacer(minLength: 0)
                 if currentMode == .generate { distanceButton }
-                finderSettingsMenu
+                if currentMode == .generate || selectionContext.socialActions == nil { finderSettingsMenu }
             }
             if dynamicTypeSize.isAccessibilitySize {
                 ScrollView(.horizontal) {
@@ -596,10 +601,26 @@ private struct LoopPlannerScreen: View {
             if currentMode == .generate {
                 sharedCreateSearch
             } else {
-                routeSearchButton
+                if let actions = selectionContext.socialActions {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: OutboundSpacing.compact) {
+                            routeSearchButton.fixedSize()
+                            socialImportButton(actions.onImport).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                            routeSearchButton
+                            socialImportButton(actions.onImport)
+                        }
+                    }
                     .buttonStyle(OutboundButtonStyle(.secondary))
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    routeSearchButton
+                        .buttonStyle(OutboundButtonStyle(.secondary))
+                        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         } else {
         ViewThatFits(in: .horizontal) {
@@ -635,6 +656,11 @@ private struct LoopPlannerScreen: View {
         Button { openRouteSearch(.all) } label: {
             Label(String(localized: "route.find.search_routes_places", defaultValue: "Search routes or places"), systemImage: "magnifyingglass").outboundTapTarget()
         }.accessibilityIdentifier("route.find.open")
+    }
+    private func socialImportButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(SocialRouteStrings.importLabel, systemImage: "square.and.arrow.down").outboundTapTarget()
+        }.accessibilityIdentifier("route.import.open")
     }
     private var compactFind: Bool { session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode != .generate }
     private var findMapControls: some View {

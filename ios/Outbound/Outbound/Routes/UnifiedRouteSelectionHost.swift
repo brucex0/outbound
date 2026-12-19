@@ -8,6 +8,7 @@ struct RouteSelectionContext {
     var sharedFinderModes = false
     var defaultStart: LoopPlanningPlace? = nil
     var selectsForGarminExport = false
+    var socialActions: SocialRouteFinderActions? = nil
 
     var garminActionTitle: String? {
         selectsForGarminExport ? String(localized: "connections.flow.garmin_route_select", defaultValue: "Send to Garmin…") : nil
@@ -75,23 +76,29 @@ struct UnifiedRouteSelectionHost: View {
     }
 }
 
+struct SocialRouteFinderActions {
+    let onImport: () -> Void
+    let savedRouteRequest: Int
+}
+
 /// Social owns a private browsing draft; saving never changes the launch dock.
 struct SocialRouteFinderView: View {
     @EnvironmentObject private var store: CommunityRouteStore
     @StateObject private var draft = CommunityRouteSelectionDraft(initialSelection: nil, usesLaunchPreferences: false)
     let importRequestID: Int
     let isActive: Bool
-    @State private var showsLibrary = false
+    @State private var fileRequest = 0
+    @State private var savedRouteRequest = 0
     @State private var handledImportRequestID = 0
+
     var body: some View {
         UnifiedRouteSelectionHost(draft: draft, activity: .running, distanceM: nil,
             onSelect: { route in if let route { _ = store.launch(route) } }, onCancel: {}, isActive: isActive)
-            .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: false, isEmbeddedBrowser: true, sharedFinderModes: true))
-            .sheet(isPresented: $showsLibrary) {
-                NavigationStack { CommunityRouteLibraryView(importRequestID: importRequestID) }
-                    .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: false, isEmbeddedBrowser: true, sharedFinderModes: true))
-                    .onChange(of: store.pendingLaunch) { _, route in if route != nil { showsLibrary = false } }
-            }
+            .environment(\.routeSelectionContext, RouteSelectionContext(
+                updatesToday: false, isEmbeddedBrowser: true, sharedFinderModes: true,
+                socialActions: .init(onImport: openFiles, savedRouteRequest: savedRouteRequest)
+            ))
+            .modifier(SocialRouteFileImport(requestID: fileRequest, isActive: isActive) { savedRouteRequest += 1 })
             .onAppear { presentImportIfNeeded() }
             .onChange(of: importRequestID) { _, _ in presentImportIfNeeded() }
             .onChange(of: isActive) { _, active in
@@ -99,9 +106,15 @@ struct SocialRouteFinderView: View {
                 else { draft.planner?.suspendRequests() }
             }
     }
+
     private func presentImportIfNeeded() {
         guard isActive, importRequestID > handledImportRequestID else { return }
-        handledImportRequestID = importRequestID; showsLibrary = true
+        handledImportRequestID = importRequestID
+        openFiles()
     }
 
+    private func openFiles() {
+        guard isActive else { return }
+        fileRequest += 1
+    }
 }

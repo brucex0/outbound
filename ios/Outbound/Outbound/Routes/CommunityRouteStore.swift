@@ -202,7 +202,19 @@ struct CommunityRouteMutationResponse: Decodable { let ok: Bool }
 final class CommunityRouteStore: ObservableObject {
     @Published private(set) var imported: [PreparedRoute] = []
     @Published private(set) var discovered: [CommunityRoute] = []
-    @Published private(set) var mine: [CommunityRoute] = []
+    private struct SavedMembership {
+        let account: ActivityAccountContext
+        let routes: [CommunityRoute]
+    }
+
+    @Published private var savedMembership: SavedMembership?
+    private(set) var mine: [CommunityRoute] {
+        get {
+            guard let savedMembership, savedMembership.account == ActivityAccountBoundary.current else { return [] }
+            return savedMembership.routes
+        }
+        set { savedMembership = SavedMembership(account: ActivityAccountBoundary.current, routes: newValue) }
+    }
     @Published private(set) var isLoading = false
     @Published var errorMessage: String?
     @Published private(set) var pendingLaunch: PreparedRoute?
@@ -217,7 +229,7 @@ final class CommunityRouteStore: ObservableObject {
     private let maximumImportedRoutes = 100
     private let maximumImportedPointCount = 250_000
     private var hasBegunAutomaticDiscoveryLoad = false
-    private var hasBegunAutomaticMineLoad = false
+    private var automaticMineLoadAccount: ActivityAccountContext?
     private var loadingOperationCount = 0
 
     init(fileManager: FileManager = .default, initialDiscovered: [CommunityRoute] = []) {
@@ -305,8 +317,9 @@ final class CommunityRouteStore: ObservableObject {
 
     @discardableResult
     func beginAutomaticMineLoadIfNeeded() -> Bool {
-        guard !hasBegunAutomaticMineLoad else { return false }
-        hasBegunAutomaticMineLoad = true
+        let account = ActivityAccountBoundary.current
+        guard automaticMineLoadAccount != account else { return false }
+        automaticMineLoadAccount = account
         return true
     }
 
@@ -360,14 +373,17 @@ final class CommunityRouteStore: ObservableObject {
 
     @discardableResult
     func refreshMine() async -> Bool {
+        let account = ActivityAccountBoundary.current
         beginLoading()
         defer { endLoading() }
         do {
-            mine = try await APIClient.shared.fetchMyRoutes().routes
+            let routes = try await APIClient.shared.fetchMyRoutes().routes
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return false }
+            mine = routes
             clearError()
             return true
         } catch {
-            guard !Task.isCancelled else { return false }
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return false }
             errorMessage = String(localized: "Your routes could not be loaded.")
             return false
         }
@@ -391,13 +407,16 @@ final class CommunityRouteStore: ObservableObject {
     }
 
     func publish(activityID: String, name: String) async -> CommunityRoute? {
+        let account = ActivityAccountBoundary.current
         do {
             let route = try await APIClient.shared.publishRoute(activityID: activityID, name: name)
+            guard account == ActivityAccountBoundary.current else { return nil }
             if let prepared = route.prepared { cacheCommunityRoute(prepared) }
             mine.removeAll { $0.id == route.id }
             mine.insert(route, at: 0)
             return route
         } catch {
+            guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return nil }
             errorMessage = String(localized: "Route could not be published. Try again.")
             return nil
         }
@@ -440,14 +459,23 @@ final class CommunityRouteStore: ObservableObject {
 
     func removePublishedRoute(_ route: CommunityRoute) async -> Bool {
         guard route.isOwnedByCurrentUser else { return false }
+        let account = ActivityAccountBoundary.current
         do {
-            let response = try await APIClient.shared.removePublishedRoute(id: route.id)
-            guard response.ok else { return false }
+            let response = try await ActivityAccountBoundary.$operation.withValue(account) {
+                try await APIClient.shared.removePublishedRoute(id: route.id)
+            }
+            guard account == ActivityAccountBoundary.current else { return false }
+            guard response.ok else {
+                ActivityDiagnosticLog.error(.sync, "route_remove_publication_failed category=unconfirmed")
+                return false
+            }
             mine.removeAll { $0.id == route.id }
             discovered.removeAll { $0.id == route.id }
             removeCachedCommunityRoute(id: route.id)
             return true
         } catch {
+            guard !Task.isCancelled, !(error is CancellationError), account == ActivityAccountBoundary.current else { return false }
+            ActivityDiagnosticLog.error(.sync, "route_remove_publication_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
             errorMessage = String(
                 localized: "route.library.remove_published.error",
                 defaultValue: "Published route could not be removed. Try again."
@@ -473,6 +501,17 @@ final class CommunityRouteStore: ObservableObject {
         guard persistImportedRoutes(updated) else { return false }
         imported = updated
         return true
+    }
+
+    func renameImported(_ route: PreparedRoute, name: String) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let current = imported.first(where: { $0.id == route.id }) else { return false }
+        let renamed = PreparedRoute(id: current.id, name: name, points: current.points, source: current.source,
+            activityType: current.activityType, routeShape: current.routeShape, direction: current.direction,
+            attribution: current.attribution, preservesWorkoutContext: current.preservesWorkoutContext,
+            quality: current.quality, provenance: current.provenance, elevationGainM: current.elevationGainM,
+            elevationLossM: current.elevationLossM, plannerTargetDistanceM: current.plannerTargetDistanceM)
+        return saveImported(renamed)
     }
 
     @discardableResult

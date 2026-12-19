@@ -117,19 +117,28 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
     private var revision = UUID()
     private var account = ActivityAccountBoundary.current
     private var request: RouteFindRequest?
+    private var serverSummaries: [RouteFindSummary] = []
+    private var localRoutes: [PreparedRoute] = []
     var search: (RouteFindRequest) async throws -> RouteFindResponse = { try await APIClient.shared.findRoutes($0) }
 
     func load(_ request: RouteFindRequest, local: [PreparedRoute], force: Bool = false, append: Bool = false) {
-        if account != ActivityAccountBoundary.current { cancel(); cache = [:]; items = []; account = ActivityAccountBoundary.current }
-        if self.request == request, loading, !force, !append { return }
+        if account != ActivityAccountBoundary.current {
+            cancel(); cache = [:]; items = []; serverSummaries = []; self.request = nil
+            account = ActivityAccountBoundary.current
+        }
+        if self.request == request, loading, !force, !append {
+            updateLocal(local)
+            return
+        }
+        localRoutes = local
         let sameRequest = self.request == request
         task?.cancel(); revision = UUID(); let token = revision, owner = account
         self.request = request; failed = false
         let cached = cache[request]
         nextCursor = cached?.cursor
         if !append {
-            let summaries = cached?.routes ?? (sameRequest ? items.map(\.summary) : [])
-            items = RouteFindItem.merge(summaries, local: local, request: request)
+            serverSummaries = cached?.routes ?? (sameRequest ? serverSummaries : [])
+            refreshItems()
         }
         if !force, let cached, Date().timeIntervalSince(cached.date) < 60 {
             nextCursor = cached.cursor; loading = false; return
@@ -142,8 +151,8 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
                 guard !Task.isCancelled, token == revision, owner == ActivityAccountBoundary.current else { return }
                 cache[request] = .init(routes: response.routes, cursor: response.nextCursor, date: Date())
                 if cache.count > 20, let oldest = cache.min(by: { $0.value.date < $1.value.date })?.key { cache[oldest] = nil }
-                let summaries = append ? items.map(\.summary) + response.routes : response.routes
-                items = RouteFindItem.merge(summaries, local: local, request: request)
+                serverSummaries = append ? serverSummaries + response.routes : response.routes
+                refreshItems()
                 nextCursor = response.nextCursor; loading = false
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError), token == revision, owner == ActivityAccountBoundary.current else { return }
@@ -171,13 +180,44 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
     }
     func cancel() { task?.cancel(); task = nil; revision = UUID(); loading = false }
     func invalidateBookmarks() { cache = [:] }
+    func updateLocal(_ routes: [PreparedRoute]) {
+        guard account == ActivityAccountBoundary.current, localRoutes != routes else { return }
+        localRoutes = routes
+        refreshItems()
+    }
+
+    func removeSavedCommunity(_ identity: String, removedPublication: Bool, local: [PreparedRoute]) {
+        guard account == ActivityAccountBoundary.current else { return }
+        cancel() // Ignore overlapping reads begun before the membership change.
+        localRoutes = local
+        if removedPublication {
+            cache = [:]
+            serverSummaries.removeAll { $0.identity == identity }
+            refreshItems()
+        } else {
+            updateSaved(identity, saved: false)
+        }
+    }
+
     func updateSaved(_ identity: String, saved: Bool) {
         cache = [:]
-        if !saved, request?.savedOnly == true { items.removeAll { $0.id == identity }; return }
-        items = items.map { item in
-            guard item.id == identity else { return item }
-            var summary = item.summary; summary.isSaved = saved
-            return .init(summary: summary, local: item.local)
+        if !saved {
+            localRoutes.removeAll { "\($0.source.rawValue):\($0.id)" == identity }
         }
+        if !saved, request?.savedOnly == true {
+            serverSummaries.removeAll { $0.identity == identity }
+        } else {
+            serverSummaries = serverSummaries.map { item in
+                guard item.identity == identity else { return item }
+                var summary = item; summary.isSaved = saved
+                return summary
+            }
+        }
+        refreshItems()
+    }
+
+    private func refreshItems() {
+        guard let request else { return }
+        items = RouteFindItem.merge(serverSummaries, local: localRoutes, request: request)
     }
 }
