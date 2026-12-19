@@ -4,6 +4,8 @@ This is a personal project.
 
 Focused regression tests for changed business/state logic and named, bounded UI checks are permitted by default. Run the full test suite only when the user explicitly asks. Do not add tests that mirror trivial styling or copy changes; build-only compile checks remain acceptable when appropriate.
 
+Repository workflows that create temporary iOS simulators must use `scripts/create-qa-simulator.py`. The helper enforces a three-device limit in the default CoreSimulator inventory across local worktrees and leaves existing devices in place. See [focused verification and test commands](docs/build-test-device.md#focused-verification-and-test-commands).
+
 When user ask questions or brain storm, always answer in concise bullet points
 
 ## Software Engineering Practices

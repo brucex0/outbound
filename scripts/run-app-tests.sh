@@ -97,7 +97,7 @@ done
 [[ "$fixture_ready" == 1 ]] || { print -u2 "Synthetic fixture did not become ready; see $result_dir/fixture.log"; exit 1; }
 
 if [[ -z "$destination" ]]; then
-  owned_simulator=$(xcrun simctl create "Plainstride App Tests" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+  owned_simulator=$(python3 "$script_dir/create-qa-simulator.py" "Plainstride App Tests" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
   simulator_id="$owned_simulator"
 else
   [[ "$destination" != id=* ]] || destination="platform=iOS Simulator,$destination"

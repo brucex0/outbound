@@ -50,7 +50,7 @@ if [[ -z "$destination" ]]; then
   if [[ -n "${OUTBOUND_UI_SIMULATOR_RUNTIME:-}" ]]; then
     simulator_options+=("$OUTBOUND_UI_SIMULATOR_RUNTIME")
   fi
-  simulator_id=$(xcrun simctl create "${simulator_options[@]}")
+  simulator_id=$(python3 "$repo_dir/scripts/create-qa-simulator.py" "${simulator_options[@]}")
   destination="platform=iOS Simulator,id=$simulator_id"
 fi
 build_options=()

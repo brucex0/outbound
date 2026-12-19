@@ -87,7 +87,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 runtime_id="${OUTBOUND_UI_SIMULATOR_RUNTIME:-$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin)["runtimes"] if x.get("isAvailable") and x["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-") and any(d["identifier"] == "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro" for d in x.get("supportedDeviceTypes", []))]; print(sorted(r,key=lambda x: tuple(map(int,x["version"].split("."))))[-1]["identifier"])')}"
-simulator_id="$(xcrun simctl create "Outbound Route Planner UI" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime_id")"
+simulator_id="$(python3 "$repo_root/scripts/create-qa-simulator.py" "Outbound Route Planner UI" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime_id")"
 printf '%s\n' "$simulator_id" > "$output_dir/simulator-id.txt"
 xcrun simctl boot "$simulator_id"
 xcrun simctl bootstatus "$simulator_id" -b > "$output_dir/boot.log" 2>&1

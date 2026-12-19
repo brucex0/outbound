@@ -16,7 +16,7 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ -z "$destination" ]]; then
-  owned_simulator=$(xcrun simctl create "Plainstride Watch Flow Tests" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+  owned_simulator=$(python3 "$script_dir/create-qa-simulator.py" "Plainstride Watch Flow Tests" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
   destination="platform=iOS Simulator,id=$owned_simulator"
 fi
 
