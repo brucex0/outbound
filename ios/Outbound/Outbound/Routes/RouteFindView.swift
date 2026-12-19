@@ -403,14 +403,14 @@ private struct RouteFindPreview: View {
     private var managementItems: [StableLaunchMenuItem] {
         if privateRoute != nil {
             return [.init(id: "rename", title: SocialRouteStrings.rename, symbol: "pencil"),
-                    .init(id: "delete_private", title: removalAction, symbol: "trash")]
+                    .init(id: "delete_private", title: removalAction, symbol: "trash", destructive: true)]
         }
         guard usesSocialSaved, let community else { return [] }
         if community.isOwnedByCurrentUser {
-            return [.init(id: "remove_publication", title: removalAction, symbol: "trash")]
+            return [.init(id: "remove_publication", title: removalAction, symbol: "trash", destructive: true)]
         }
         if community.isBookmarked {
-            return [.init(id: "remove_bookmark", title: removalAction, symbol: "bookmark.slash")]
+            return [.init(id: "remove_bookmark", title: removalAction, symbol: "bookmark.slash", destructive: true)]
         }
         return []
     }

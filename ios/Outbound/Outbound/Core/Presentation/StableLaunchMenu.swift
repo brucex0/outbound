@@ -15,6 +15,7 @@ struct StableLaunchMenuItem: Equatable {
     var singleSelection = false
     var subtitle: String? = nil
     var showsSubtitle = false
+    var destructive = false
 }
 
 /// Keep the same UIKit button/menu alive across the observable Today refreshes.
@@ -144,8 +145,10 @@ struct StableLaunchMenu: UIViewRepresentable {
                 return UIMenu(title: item.title, image: image, identifier: UIMenu.Identifier(item.id),
                               options: item.inlineSection ? .displayInline : (item.singleSelection ? .singleSelection : []), children: item.children.map(element))
             }
+            var attributes: UIMenuElement.Attributes = item.disabled ? .disabled : []
+            if item.destructive { attributes.insert(.destructive) }
             let action = UIAction(title: item.title, image: image, identifier: UIAction.Identifier(item.id),
-                            attributes: item.disabled ? .disabled : [], state: item.selected == true ? .on : .off) { [weak self] _ in
+                            attributes: attributes, state: item.selected == true ? .on : .off) { [weak self] _ in
                 // Leave the UIKit menu action turn before presenting a SwiftUI
                 // sheet. Resolve through the latest dispatcher, never old state.
                 DispatchQueue.main.async { [weak self] in
