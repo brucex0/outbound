@@ -904,7 +904,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.7.24;
-				PRODUCT_BUNDLE_IDENTIFIER = plainstride.outbound.gpxshare;
+				PRODUCT_BUNDLE_IDENTIFIER = plainstride.outbound.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -966,7 +966,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.7.24;
-				PRODUCT_BUNDLE_IDENTIFIER = plainstride.outbound.gpxshare;
+				PRODUCT_BUNDLE_IDENTIFIER = plainstride.outbound.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;

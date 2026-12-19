@@ -17,7 +17,7 @@ Current authorization follows `AGENTS.md`: narrow isolated simulator/emulator in
 - The app and `OutboundLiveActivityExtension` share the `group.ai.plainstride.shared` App Group so the Home Screen widget can read the app-published workout suggestion. `OutboundGPXShareExtension` uses the same App Group for the pending GPX transfer. Keep the capability enabled in the app and both extension provisioning profiles.
 - Use a paid Apple Developer team before validating Apple provider sign-in on device or shipping.
 - Do not add `aps-environment`, HealthKit clinical-record access, or HealthKit background delivery unless the matching capability and implementation are required.
-- Device installs still require an Apple Development identity and development provisioning profiles for `plainstride.outbound`, `plainstride.outbound.liveactivity`, `plainstride.outbound.gpxshare`, and `plainstride.outbound.watchkitapp`.
+- Device installs still require an Apple Development identity and development provisioning profiles for `plainstride.outbound`, `plainstride.outbound.liveactivity`, `plainstride.outbound.share`, and `plainstride.outbound.watchkitapp`.
 - To refresh signing in Xcode: open `ios/Outbound/Outbound.xcodeproj`, go to Xcode Settings > Accounts, select the Apple ID for Plainstride Labs Inc. (`WT54K7D7VH`), use Manage Certificates to create an Apple Development certificate if needed, then select `Outbound`, `OutboundLiveActivityExtension`, `OutboundGPXShareExtension`, and `Plainstride Watch` and keep Automatically manage signing enabled with team `WT54K7D7VH`.
 - If Xcode offers to register `Bruce main` or create/download provisioning profiles during the next build, allow it.
 

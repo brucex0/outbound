@@ -7,7 +7,7 @@ Open this when preparing a TestFlight or App Store build.
 - Customer-facing app name: **Plainstride**. The existing internal target, scheme, bundle IDs, backend identifiers, and migration-safe storage names remain `Outbound` where changing them would break integrations or continuity.
 - Prepared version/build are recorded in `docs/testflight-1.0.md`; App Store Connect is the authority for the published version.
 - App bundle ID: `plainstride.outbound`.
-- iPhone extension bundle IDs: `plainstride.outbound.liveactivity` and `plainstride.outbound.gpxshare`.
+- iPhone extension bundle IDs: `plainstride.outbound.liveactivity` and `plainstride.outbound.share`.
 - Version 1 supports iPhone only. `TARGETED_DEVICE_FAMILY` is `1` for every target and the plist has no iPad orientation declaration.
 - Version and build number come from `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in the Xcode project. Increment the build number for changed app content; retry an unchanged signed IPA with the same build number.
 - Release uses the Plainstride Labs Inc. team (`WT54K7D7VH`) and automatic signing.
