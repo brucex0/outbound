@@ -21,6 +21,7 @@ final class GPXShareImportCoordinator: ObservableObject {
     @Published var preview: PreparedRoute?
     @Published var feedback: Feedback?
     let previewPresenter = StableSheetPresenter()
+    var visiblePreviewID: String?
 
     private let io = GPXShareIO()
     private var documentTask: Task<Void, Never>?
@@ -126,6 +127,13 @@ final class GPXShareImportCoordinator: ObservableObject {
             message: String(localized: "gpx.share.saved", defaultValue: "GPX route saved in My Routes."),
             isSuccess: true
         )
+    }
+
+    func dismissPreview() {
+        let hasUnseenRoute = preview.map { $0.id != visiblePreviewID } ?? false
+        visiblePreviewID = nil
+        preview = nil
+        if hasUnseenRoute { showSavedFeedback() }
     }
 
     private func showFailure(_ error: Error) {

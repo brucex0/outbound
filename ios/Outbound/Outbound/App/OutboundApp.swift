@@ -796,7 +796,7 @@ struct OutboundApp: App {
         let account = invitationAccountKey
         let shown = gpxShareImport.previewPresenter.present(
             diagnosticName: "gpx_share_preview",
-            onDismiss: { gpxShareImport.preview = nil }
+            onDismiss: { gpxShareImport.dismissPreview() }
         ) { dismiss in
             SharedGPXRoutePreview(importCoordinator: gpxShareImport, close: { dismiss() }) { directed in
                 guard !activityFlowStore.hasUnfinishedSession else { return communityRouteStore.launch(directed) }

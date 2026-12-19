@@ -912,6 +912,7 @@ struct SharedGPXRoutePreview: View {
                     onUse: nil
                 )
                 .id(route.id)
+                .onAppear { importCoordinator.visiblePreviewID = route.id }
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(String(localized: "common.close", defaultValue: "Close"), action: close)
