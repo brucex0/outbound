@@ -12,13 +12,19 @@ Give each saved activity a brief, personal moment of recognition. The celebratio
 - Present a rounded activity postcard. iOS uses a scrollable saved summary on the system background; Android retains the softly tinted celebration background.
 - Draw the saved route as a bright, rounded line when at least two route points exist. Normalize the coordinates into the postcard bounds; do not show map tiles or start/end labels. For activities without a route, use the same simple looping path on both platforms.
 - Animate the route drawing from start to finish over 1.4 seconds. A small, friendly runner mascot follows the line. As it reaches the finish, a playful ice-cream sundae pops in with a short sprinkle burst, holds briefly, then fades away to uncover the route. Keep both illustrations simple vector geometry so both platforms can reproduce the same shapes without platform-specific emoji or system artwork.
-- Show one short, warm message. V1 default: “You made time for this today.” Use the same copy for every activity; do not imply a personal record or make claims from activity data.
+- Show one short, warm message. V1 default: “You made time for this today.” Keep this message for every activity alongside any confirmed streak milestone.
 - Keep the post-save page open until the runner acts; do not auto-dismiss the celebration or automatically return to the main page. On iOS, Today recommendation refreshes must retain the existing recording-view identity while its fullscreen flow is visible, including recorder-idle review and post-save phases. Done rebuilds setup with the current recommendation.
 - For eligible Run, Bike, Hike, and Swim activities, place the postcard and celebration message at the top of the optional stretch page. Offer a standing reset, a longer standing stretch, and an upper-body stretch. See `stretch-routines.md` for the reusable catalog/editor contract. Keep the existing floor-based lower-body and hips/hamstrings routines under `More routines · Mat options`. The runner can start the selected routine or choose `Done` to close the page.
 - For ineligible activities, show the postcard, message, and localized `Done` action without stretch choices.
 - The celebration card's route trace runs once over 1.4 seconds, then remains visible while the runner chooses what to do.
 - Respect Reduce Motion / system animator duration scale: show the completed route, mascot pose, and fully formed sundae without tracing, movement, or flying sprinkles; fade the sundae after a short pause. Do not play sound or haptics in V1.
 - Keep user-authored content and route coordinates out of analytics. Record a bounded `activity_post_save_celebration` feature exposure and stretch funnel events with only activity type, stable routine ID, and bounded dismissal result.
+
+## iOS Weekly Streak Recap
+
+- The existing saved summary highlights a newly qualified week when the just-recorded activity adds the second distinct active day and extends the current streak. Give the first-ever qualifying week and first four-week streak slightly more emphasis in the same header. The current recap is the only opportunity. Done, Share, the postcard, and optional stretch remain available as soon as the activity saves locally.
+- Signed-in recap attribution requires the exact creation acknowledgement of the recording and authoritative current-week statistics for the adjacent revisions around that creation. The adjacent snapshots and recording start must share the account day to avoid attributing previously future-dated activities. Local-only mode compares the complete saved rows immediately before and after the exact new recording.
+- Persist a shown week per account or local-only mode to deduplicate repeat renders, edits, or requalification. The separate Four-Week Rhythm award retains its existing rules. Recognition appears in the saved summary with the existing route and stretch presentation and carries the existing Garmin attribution when applicable.
 
 ## Quick Sharing
 
@@ -54,7 +60,7 @@ Give each saved activity a brief, personal moment of recognition. The celebratio
 - Route: rounded stroke, about 5 pt at the reference 360 pt card width.
 - Mascot: compact, solid-color cartoon runner with circular head, rounded torso, and simple limbs; no facial detail required. Use the same orange, navy, and cream palette on iOS and Android.
 - Sundae: three cheerful pastel scoops in a golden waffle cone, a small cherry, and a handful of colorful vector sprinkles. Keep the burst close to the route finish and inside the postcard.
-- Avoid screen-filling confetti, loud gradients, score counters, streaks, or achievement language in this first version.
+- Avoid screen-filling confetti, loud gradients, and score counters.
 
 ## Acceptance Checks
 

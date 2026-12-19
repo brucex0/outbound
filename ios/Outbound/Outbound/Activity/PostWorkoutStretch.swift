@@ -126,11 +126,13 @@ struct PostSavedStretchContext {
 struct PostWorkoutStretchView: View {
     let context: PostSavedStretchContext
     let activity: SavedActivity
+    let weeklyStreak: WeeklyStreak.Celebration?
+    let onWeeklyStreakShown: () -> Void
     let voiceProfileID: String
     let onExit: () -> Void
     var body: some View {
         StretchSessionView(launch: StretchLaunchContext(entryPoint: .postSave, activityType: context.activityType, isIndoor: activity.indoor?.isIndoor == true), voiceProfileID: voiceProfileID, onExit: onExit) { finish in
-            PostSaveActivitySummary(activity: activity)
+            PostSaveActivitySummary(activity: activity, weeklyStreak: weeklyStreak, onWeeklyStreakShown: onWeeklyStreakShown)
             PostSaveActivityActions(activity: activity)
         }
     }

@@ -29,6 +29,7 @@ final class ActivityStore: ObservableObject {
     private var invalidatedWorkoutLinkIDs: Set<String> = []
     @Published private(set) var repositoryProjection = ActivityRepositoryProjection()
     @Published private(set) var repositorySnapshot = ActivityRepositorySnapshot()
+    @Published private(set) var latestRecordedActivityAcceptance: RecordedActivityAcceptance?
     private var uploadingActivityIDs: Set<UUID> = []
     var synchronizationRequested: (() -> Void)?
     func retrySynchronization() {
@@ -59,6 +60,7 @@ final class ActivityStore: ObservableObject {
             invalidatedWorkoutLinkIDs.removeAll()
             repositoryProjection = .init()
             repositorySnapshot = .init()
+            latestRecordedActivityAcceptance = nil
             accountStatistics = nil
             statisticsAccountKey = nil
             remoteHistoryTask?.cancel()
@@ -1106,6 +1108,7 @@ final class ActivityStore: ObservableObject {
 
 #if DEBUG && targetEnvironment(simulator)
     private var didSeedPhotoEditingFixtures = false
+    private var didSeedWeeklyStreakFixture = false
 #endif
 
     /// Load the account-owned local cache without forcing a remote history read.
@@ -1117,6 +1120,19 @@ final class ActivityStore: ObservableObject {
         return await ActivityAccountBoundary.withAccount {
             defer { hasLoadedActivities = true }
 #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-OutboundUITestWeeklyStreak"),
+               ProcessInfo.processInfo.arguments.contains("-OutboundUITestSeedData") {
+                do {
+                    if !didSeedWeeklyStreakFixture {
+                        didSeedWeeklyStreakFixture = true
+                        try await persistence.seedWeeklyStreakFixture(Self.weeklyStreakUIFixtures)
+                    }
+                    activities = try await persistence.load().sortedByStartTimeDescending()
+                } catch {
+                    ActivityDiagnosticLog.error(.persistence, "Weekly streak fixture load failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                }
+                return
+            }
             if ProcessInfo.processInfo.arguments.contains("-OutboundUITestPhotoEditing") {
                 do {
                     if !didSeedPhotoEditingFixtures, !ProcessInfo.processInfo.arguments.contains("-OutboundUITestRestorePhotoEditing") {
@@ -1308,7 +1324,15 @@ final class ActivityStore: ObservableObject {
                 )
                 let accepted = copy(activity, photos: activity.photos, sync: syncedState)
                 let acknowledged = try await persistence.acknowledge(accepted, generation: generation, receipt: response.reconciliation)
-            try ActivityAccountBoundary.validate()
+                try ActivityAccountBoundary.validate()
+                if acknowledged != nil, response.status == "created", activity.source.kind == .outbound,
+                   let sessionID = activity.recordingSession?.sessionUUID {
+                    latestRecordedActivityAcceptance = RecordedActivityAcceptance(
+                        account: ActivityAccountBoundary.context, activityID: activity.id,
+                        sessionID: sessionID, startedAt: activity.startedAt,
+                        statisticsRevision: response.reconciliation.statisticsRevision
+                    )
+                }
                 await refreshRepositoryProjection()
             try ActivityAccountBoundary.validate()
                 if acknowledged != nil { activityRevision += 1 }
@@ -1993,6 +2017,28 @@ final class ActivityStore: ObservableObject {
             ]))
         }
     }
+
+#if DEBUG && targetEnvironment(simulator)
+    private static var weeklyStreakUIFixtures: [SavedActivity] {
+        let calendar = PlanningCalendarContext.accountCalendar(timeZone: TimeZone.current.identifier)
+        let now = Date()
+        guard let week = calendar.dateInterval(of: .weekOfYear, for: now) else { return [] }
+        let priorWeeks = (1...6).flatMap { weekOffset in
+            [0, 2].compactMap { day in calendar.date(byAdding: .day, value: day - 7 * weekOffset, to: week.start) }
+        }
+        return (priorWeeks + [week.start]).enumerated().map { index, date in
+            uiTestActivityFixture(
+                id: String(format: "B1B10000-1234-1234-1234-%012d", index + 1),
+                title: "Weekly streak fixture",
+                startedAt: date,
+                durationSecs: 1_200,
+                distanceM: 3_500,
+                avgPace: 340,
+                elevationGainM: 0
+            )
+        }
+    }
+#endif
 
     private static var uiTestActivityFixtures: [SavedActivity] {
         let calendar = Calendar.current

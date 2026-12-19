@@ -556,6 +556,7 @@ struct SharedAppDestinationContent: View {
     let destination: SharedAppDestination
     var body: some View {
         switch destination {
+        case .weeklyStreakProgress: RunnerProgressView(entrySource: "today")
         case .savedActivity(let activity): ActivityDetailView(activity: activity)
         case .socialActivity(let post): SocialActivityDetailView(post: post)
         case .plannedActivity(let event, let source): ActivityEventDetailView(run: event, entrySource: source).id(event.id)

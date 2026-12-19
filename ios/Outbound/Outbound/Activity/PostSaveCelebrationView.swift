@@ -4,12 +4,14 @@ import OSLog
 
 struct PostSaveCelebrationView: View {
     let activity: SavedActivity
+    let weeklyStreak: WeeklyStreak.Celebration?
+    let onWeeklyStreakShown: () -> Void
     let onContinue: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
-                PostSaveActivitySummary(activity: activity)
+                PostSaveActivitySummary(activity: activity, weeklyStreak: weeklyStreak, onWeeklyStreakShown: onWeeklyStreakShown)
                 PostSaveActivityActions(activity: activity)
             }
             .frame(maxWidth: 540)
@@ -28,6 +30,8 @@ struct PostSaveCelebrationView: View {
 /// Shared saved-state hierarchy for both post-save destinations.
 struct PostSaveActivitySummary: View {
     let activity: SavedActivity
+    let weeklyStreak: WeeklyStreak.Celebration?
+    let onWeeklyStreakShown: () -> Void
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var trainingPlanStore: TrainingPlanStore
@@ -73,6 +77,9 @@ struct PostSaveActivitySummary: View {
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
+            if let weeklyStreak {
+                PostSaveWeeklyStreakHighlight(celebration: weeklyStreak, onShown: onWeeklyStreakShown)
+            }
             if let dogOutingRecap {
                 Text(dogOutingRecap)
                     .font(.subheadline.weight(.semibold))
@@ -98,6 +105,37 @@ struct PostSaveActivitySummary: View {
         guard !didTrackDogOutingRecap else { return }
         didTrackDogOutingRecap = true
         await analytics?.track(.init(.featureExposed, properties: [.feature: .string("dog_outing_weekly_recap")]))
+    }
+}
+
+private struct PostSaveWeeklyStreakHighlight: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isVisible = false
+    let celebration: WeeklyStreak.Celebration
+    let onShown: () -> Void
+
+    var body: some View {
+        VStack(spacing: OutboundSpacing.compact) {
+            Label(title, systemImage: "flame")
+                .outboundTextStyle(celebration.isMilestone ? .title : .sectionHeading)
+                .accessibilityIdentifier("activity.weekly_streak.celebration")
+                .onScrollVisibilityChange { isVisible = $0 }
+                .onChange(of: scenePhase == .active && isVisible, initial: true) { _, visible in
+                    if visible { onShown() }
+                }
+            GarminStatisticsAttribution(includesGarminActivities: celebration.includesGarmin)
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    private var title: String {
+        if celebration.isFirstStreakWeek {
+            return String(localized: "streak.recap.first", defaultValue: "Your first streak week!")
+        }
+        if celebration.weeks == 1 {
+            return String(localized: "streak.recap.restart", defaultValue: "You started a new streak!")
+        }
+        return String(localized: "streak.recap.weeks", defaultValue: "\(celebration.weeks) weeks in a row!")
     }
 }
 

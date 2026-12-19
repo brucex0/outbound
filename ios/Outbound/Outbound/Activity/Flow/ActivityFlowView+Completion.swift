@@ -15,14 +15,24 @@ extension ActivityFlowView {
                         PostWorkoutStretchView(
                             context: postSaveStretchContext,
                             activity: postSaveCelebrationActivity,
+                            weeklyStreak: model.review.weeklyStreakCelebration,
+                            onWeeklyStreakShown: trackWeeklyStreakCelebration,
                             voiceProfileID: model.dependencies.guideCatalog.selectedVoice.id,
                             onExit: model.finishPostSaveStretch
                         )
                     } else {
-                        PostSaveCelebrationView(activity: postSaveCelebrationActivity, onContinue: model.finishPostSaveCelebration)
+                        PostSaveCelebrationView(
+                            activity: postSaveCelebrationActivity,
+                            weeklyStreak: model.review.weeklyStreakCelebration,
+                            onWeeklyStreakShown: trackWeeklyStreakCelebration,
+                            onContinue: model.finishPostSaveCelebration
+                        )
                     }
                 }
                 .zIndex(3)
+                .onChange(of: confirmedAccountStreak, initial: true) { _, celebration in
+                    model.review.confirmWeeklyStreakCelebration(celebration)
+                }
                 .onAppear {
                     guard model.review.lastPostSaveCelebrationExposureID != postSaveCelebrationActivity.id else { return }
                     model.review.lastPostSaveCelebrationExposureID = postSaveCelebrationActivity.id
@@ -52,6 +62,23 @@ extension ActivityFlowView {
         .animation(model.activityCompletionAnimation, value: model.review.pendingActivity?.id)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
+    }
+
+    private var confirmedAccountStreak: WeeklyStreak.Celebration? {
+        let store = model.dependencies.activityStore
+        return model.review.accountStreakCandidate?.celebration(
+            acceptance: store.latestRecordedActivityAcceptance,
+            after: store.currentAccountStatistics,
+            account: ActivityAccountBoundary.current,
+            now: Date()
+        )
+    }
+
+    private func trackWeeklyStreakCelebration() {
+        guard model.review.markWeeklyStreakCelebrationShown() else { return }
+        model.track(.init(.featureExposed, properties: [
+            .feature: .string("weekly_streak"), .entrySource: .string("post_save"), .result: .string("celebrated")
+        ]))
     }
 
     func postRunSummarySurface(_ activity: PendingFinishedActivity) -> some View {

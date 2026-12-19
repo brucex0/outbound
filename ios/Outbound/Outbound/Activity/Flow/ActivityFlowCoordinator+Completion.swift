@@ -46,6 +46,11 @@ extension ActivityFlowCoordinator {
         }
 
         let priorActivities = self.dependencies.activityStore.activities
+        let activityStore = self.dependencies.activityStore
+        let streakAccount = ActivityAccountBoundary.current
+        let streakBaseline = activityStore.currentAccountStatistics
+        let hasCompleteLocalStreakHistory = AuthStore.currentUserId == nil
+            && activityStore.hasLoadedActivities && activityStore.activityAccountContext == streakAccount
         let previewProgress = self.dependencies.goalStore.previewProgress(with: resolvedActivity.summary, activities: priorActivities)
         let savedActivityType = self.activeIntent?.resolvedActivityType ?? .running
         let savedSport = SportType(activityType: savedActivityType)
@@ -190,6 +195,13 @@ extension ActivityFlowCoordinator {
         }
         let completedEvent = (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent
         self.postSaveCoachEvent = nil
+        self.review.prepareWeeklyStreakRecap(
+            account: streakAccount,
+            saved: savedActivity,
+            baseline: streakBaseline,
+            priorLocalActivities: hasCompleteLocalStreakHistory ? priorActivities : nil,
+            savedLocalActivities: activityStore.repositorySnapshot.activities
+        )
         self.review.postSaveCelebrationActivity = savedActivity
         if let completedEvent, ["owner", "organizer"].contains(completedEvent.role) {
             let savedAccountID = AuthStore.currentUserId
@@ -213,6 +225,7 @@ extension ActivityFlowCoordinator {
         self.postSaveCoachEvent = nil
         self.showsPostSaveCoach = false
         self.review.postSaveCelebrationActivity = nil
+        self.review.clearWeeklyStreakRecap()
         self.review.postSaveStretchContext = nil
         self.sessionController.completeSave(withPostSaveFlow: false)
         self.host.onPostSaveCompleted?()
@@ -224,6 +237,7 @@ extension ActivityFlowCoordinator {
         self.showsPostSaveCoach = false
         self.review.postSaveStretchContext = nil
         self.review.postSaveCelebrationActivity = nil
+        self.review.clearWeeklyStreakRecap()
         self.sessionController.completeSave(withPostSaveFlow: false)
         self.host.onPostSaveCompleted?()
         self.host.onCloseRequest?(false)

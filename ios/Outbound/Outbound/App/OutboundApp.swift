@@ -2718,6 +2718,7 @@ final class AppNavigationStore: ObservableObject {
 }
 
 enum SharedAppDestination: Identifiable {
+    case weeklyStreakProgress
     case savedActivity(SavedActivity)
     case socialActivity(TogetherPostDTO)
     case plannedActivity(ActivityEventDTO, entrySource: String)
@@ -2725,6 +2726,7 @@ enum SharedAppDestination: Identifiable {
 
     var id: String {
         switch self {
+        case .weeklyStreakProgress: "weekly_streak_progress"
         case .savedActivity(let activity): "saved_activity_\(activity.id)"
         case .socialActivity(let post): "social_activity_\(post.id)"
         case .plannedActivity(let event, _): "planned_activity_\(event.id)"

@@ -87,15 +87,14 @@ struct WeeklyStreakCard: View {
     }
 }
 
-struct AccountWeeklyStreakSection: View {
+struct AccountWeeklyStreakSection<Content: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var referenceDate = Date()
 
     let streak: WeeklyStreak
     let weekStart: Date
     let weekEnd: Date
-    let hasSavedActivityHistory: Bool
-    let onExposure: () async -> Void
+    @ViewBuilder let content: (WeeklyStreak, Bool) -> Content
 
     private struct Deadline: Equatable {
         let weekEnd: Date
@@ -104,12 +103,7 @@ struct AccountWeeklyStreakSection: View {
 
     var body: some View {
         let deadline = Deadline(weekEnd: weekEnd, scenePhase: scenePhase)
-        WeeklyStreakCard(
-            streak: streak,
-            showsCurrentWeek: WeeklyStreak.isCurrentWeek(at: referenceDate, weekStart: weekStart, weekEnd: weekEnd),
-            hasSavedActivityHistory: hasSavedActivityHistory,
-            onExposure: onExposure
-        )
+        content(streak, WeeklyStreak.isCurrentWeek(at: referenceDate, weekStart: weekStart, weekEnd: weekEnd))
         .task(id: deadline) {
             referenceDate = Date()
             guard deadline.scenePhase == .active else { return }
@@ -127,12 +121,14 @@ struct AccountWeeklyStreakSection: View {
     }
 }
 
-struct LocalWeeklyStreakSection: View {
+struct LocalWeeklyStreakSection<Content: View>: View {
     @ObservedObject var activityStore: ActivityStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var projection: WeeklyStreak.LocalProjection?
+    @State private var projectionContext: ActivityAccountContext?
+    @State private var includesGarmin = false
     @State private var timeZone = TimeZone.current
-    let onExposure: () async -> Void
+    @ViewBuilder let content: (WeeklyStreak, Bool) -> Content
 
     private struct CalculationKey: Equatable {
         let activityRowsVersion: UInt64
@@ -155,24 +151,22 @@ struct LocalWeeklyStreakSection: View {
     var body: some View {
         let key = calculationKey
         VStack(spacing: 0) {
-            if activityStore.activityAccountContext == ActivityAccountBoundary.current,
+            if projectionContext == ActivityAccountBoundary.current,
                let projection, Date() < projection.nextUpdate {
-                WeeklyStreakCard(
-                    streak: projection.streak,
-                    hasSavedActivityHistory: !activityStore.activities.isEmpty,
-                    onExposure: onExposure
-                )
+                content(projection.streak, includesGarmin)
             }
         }
         .task(id: key) {
             guard key.shouldCalculate else { return }
-            let starts = activityStore.activities.map(\.startedAt)
+            let activities = activityStore.activities.map(WeeklyStreak.LocalActivity.init)
             let calendar = PlanningCalendarContext.accountCalendar(timeZone: key.timeZone.identifier)
             while !Task.isCancelled {
                 let calculation = Task.detached(priority: .utility) {
-                    WeeklyStreak.localProjection(startDates: starts, now: Date(), calendar: calendar)
+                    let now = Date()
+                    let projection = WeeklyStreak.localProjection(startDates: activities.map(\.startedAt), now: now, calendar: calendar)
+                    return (projection, WeeklyStreak.LocalActivity.includesGarmin(in: activities, through: now))
                 }
-                let result = await withTaskCancellationHandler {
+                let (result, hasGarmin) = await withTaskCancellationHandler {
                     await calculation.value
                 } onCancel: {
                     calculation.cancel()
@@ -180,6 +174,8 @@ struct LocalWeeklyStreakSection: View {
                 guard !Task.isCancelled, key == calculationKey,
                       AuthStore.currentUserId == nil, let result else { return }
                 projection = result
+                includesGarmin = hasGarmin
+                projectionContext = key.accountContext
                 do {
                     try await Task.sleep(for: .seconds(max(0, result.nextUpdate.timeIntervalSinceNow)))
                 } catch {

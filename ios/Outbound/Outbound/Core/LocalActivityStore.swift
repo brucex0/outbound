@@ -149,6 +149,13 @@ actor ActivityPersistence {
         try LocalActivityStore.replace(activity, mutation: mutation)
     }
 
+#if DEBUG && targetEnvironment(simulator)
+    func seedWeeklyStreakFixture(_ activities: [SavedActivity]) throws {
+        guard try LocalActivityStore.load().isEmpty else { return }
+        for activity in activities { try LocalActivityStore.replaceOrInsert(activity) }
+    }
+#endif
+
     func replaceOrInsert(_ activity: SavedActivity) throws {
         try LocalActivityStore.replaceOrInsert(activity)
     }

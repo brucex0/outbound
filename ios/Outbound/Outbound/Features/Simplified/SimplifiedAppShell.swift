@@ -254,6 +254,7 @@ struct SimplifiedAppShell: View {
             tabRoot {
                 SimplifiedTodayView(
                     isSelected: selection == .today,
+                    canExposeTodayPeerContent: companionPresenceIsActive,
                     customizedRunIntent: $customizedTodayIntent,
                     activityLaunchSurface: activityLaunchSurface,
                     showsActivityOverflowMenu: showsActivityOverflowMenu,
@@ -1047,6 +1048,7 @@ private struct SimplifiedTodayView: View {
     @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
     @AppStorage("today_planned_workout_card_minimized_v1") private var isPlannedWorkoutCardMinimized = false
     let isSelected: Bool
+    let canExposeTodayPeerContent: Bool
     @Binding var customizedRunIntent: SessionIntent?
     let activityLaunchSurface: AnyView
     let showsActivityOverflowMenu: Bool
@@ -1074,6 +1076,7 @@ private struct SimplifiedTodayView: View {
     @State private var companionRequestID: UUID?
     @State private var currentDay = Calendar.current.startOfDay(for: Date())
     @State private var mapAttributionBottomInset: CGFloat = 0
+    @State private var todayPeerContentHeight: CGFloat = 0
     @State private var activityLaunchFloatingContentHeight: CGFloat = 0
     @State private var activityLaunchMapControlsHeight: CGFloat = 0
     @State private var showsSocialInbox = false
@@ -1117,15 +1120,25 @@ private struct SimplifiedTodayView: View {
                             .clipped()
                         }
 
-                        if showsTodayScheduleCard
-                            || activitySessionState != .idle || activityEventToday != nil {
-                            todayPeerCards
-                                .padding(.horizontal, OutboundSpacing.screen)
-                                .padding(.bottom, todayPeerCardsBottomPadding)
-                                .reportsMapAttributionOcclusionHeight()
-                                .animation(.snappy, value: launchGoalMode)
-                                .animation(.snappy, value: activityLaunchFloatingContentHeight)
+                        VStack(spacing: 0) {
+                            if hasExistingTodayPeerCards {
+                                todayPeerCards
+                            }
+                            if isSelected, activitySessionState == .idle, !isActivityFullscreenVisible {
+                                TodayWeeklyStreak(
+                                    canExpose: canExposeTodayPeerContent && isTodayContentVisible,
+                                    hasPeerCards: hasExistingTodayPeerCards
+                                ) {
+                                    appNavigationStore.openSharedDestination(.weeklyStreakProgress)
+                                }
+                            }
                         }
+                        .padding(.horizontal, OutboundSpacing.screen)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { todayPeerContentHeight = $0 }
+                        .padding(.bottom, hasExistingTodayPeerCards || todayPeerContentHeight > 0 ? todayPeerCardsBottomPadding : 0)
+                        .reportsMapAttributionOcclusionHeight()
+                        .animation(.snappy, value: launchGoalMode)
+                        .animation(.snappy, value: activityLaunchFloatingContentHeight)
                     }
 
                     Color.clear
@@ -1517,6 +1530,10 @@ private struct SimplifiedTodayView: View {
                   $0.currentUserGoing == true || $0.canParticipate == true else { return false }
             return Calendar.current.isDateInToday($0.startsAt) || $0.status == "active"
         }
+    }
+
+    private var hasExistingTodayPeerCards: Bool {
+        showsTodayScheduleCard || activitySessionState != .idle || activityEventToday != nil
     }
 
     @ViewBuilder

@@ -443,6 +443,7 @@ The Watch app toggle, automatic Plainstride Watch imports, and allowlisted lap/g
 - iOS and Android Me weekly summaries emit `feature_exposed` with only `feature=me_weekly_run_goal`. Goal frequency, activity counts, schedule differences, dates, source IDs, and health measurements are excluded. Existing server-statistics refresh and Progress-entry events remain unchanged.
 
 - The iOS Progress Weekly Streak card emits `feature_exposed` with only `feature=weekly_streak` once per Progress view visit when the card appears. The event excludes streak lengths, activity counts, dates, and identifiers.
+- iOS Today reuses `feature_exposed` with `feature=weekly_streak`, `entry_source=today`, and bounded `result=shown|intro_shown|opened`. The Progress open event uses `entry_source=today` for the direct Today entry. A shown post-save streak highlight uses `feature_exposed(feature=weekly_streak, entry_source=post_save, result=celebrated)`. These streak events exclude streak lengths, metrics, active dates, and identifiers.
 
 - Successful server snapshot refresh emits existing `feature_exposed` with `feature = server_statistics`. Existing Progress controls and insight exposure events retain their coarse/semantic properties. Snapshot metrics, evidence, account/activity/source IDs, routes, timestamps, and raw errors never enter analytics.
 

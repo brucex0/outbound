@@ -2,6 +2,7 @@ import CoreLocation
 import SwiftUI
 
 struct RunnerProgressView: View {
+    var entrySource = "me"
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @EnvironmentObject private var gearStore: GearStore
@@ -101,7 +102,7 @@ struct RunnerProgressView: View {
             guard !didTrackProgressOpen else { return }
             didTrackProgressOpen = true
             await analyticsManager?.track(.init(.progressSurfaceOpened, properties: [
-                .entrySource: .string("me"),
+                .entrySource: .string(entrySource),
                 .countBucket: .string(ProductAnalyticsBucket.count(snapshot.eligibleActivityCount))
             ]))
             if let firstInsight = snapshot.insights.first {
@@ -164,15 +165,19 @@ struct RunnerProgressView: View {
     @ViewBuilder
     private var weeklyStreakSection: some View {
         if AuthStore.currentUserId == nil {
-            LocalWeeklyStreakSection(activityStore: activityStore, onExposure: trackWeeklyStreakExposure)
+            LocalWeeklyStreakSection(activityStore: activityStore) { streak, _ in
+                WeeklyStreakCard(streak: streak, hasSavedActivityHistory: !activityStore.activities.isEmpty,
+                                 onExposure: trackWeeklyStreakExposure)
+            }
         } else if let snapshot = activityStore.currentAccountStatistics, let streak = snapshot.weeklyStreak {
             AccountWeeklyStreakSection(
                 streak: streak,
                 weekStart: snapshot.weekStart,
-                weekEnd: snapshot.weekEnd,
-                hasSavedActivityHistory: snapshot.lifetime.activityCount > 0,
-                onExposure: trackWeeklyStreakExposure
-            )
+                weekEnd: snapshot.weekEnd
+            ) { streak, showsCurrentWeek in
+                WeeklyStreakCard(streak: streak, showsCurrentWeek: showsCurrentWeek,
+                                 hasSavedActivityHistory: snapshot.lifetime.activityCount > 0, onExposure: trackWeeklyStreakExposure)
+            }
         }
     }
 
