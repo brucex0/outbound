@@ -17,6 +17,7 @@ product_name=Outbound
 CACHED_BUILD_ROOT="/tmp/outbound-latest-build"
 INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-120}"
 EXTENSION_BUNDLE_ID="${BUNDLE_ID}.liveactivity"
+GPX_SHARE_BUNDLE_ID="${BUNDLE_ID}.gpxshare"
 WATCH_BUNDLE_ID="${BUNDLE_ID}.watchkitapp"
 DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-WT54K7D7VH}"
 PROFILE_DIRS=(
@@ -482,6 +483,11 @@ report_signing_inputs() {
     missing=true
   fi
 
+  if ! has_profile_for_bundle "$GPX_SHARE_BUNDLE_ID"; then
+    echo "Missing iOS Development provisioning profile for ${DEVELOPMENT_TEAM}.${GPX_SHARE_BUNDLE_ID}." >&2
+    missing=true
+  fi
+
   if ! has_profile_for_bundle "$WATCH_BUNDLE_ID"; then
     echo "Missing watchOS Development provisioning profile for ${DEVELOPMENT_TEAM}.${WATCH_BUNDLE_ID}." >&2
     missing=true
@@ -489,7 +495,7 @@ report_signing_inputs() {
 
   if [[ "$missing" == true ]]; then
     echo "Continuing so xcodebuild -allowProvisioningUpdates can refresh signing from your Xcode account." >&2
-    echo "If xcodebuild still reports No Accounts, refresh signing once in Xcode for the Outbound app, Live Activity extension, and Plainstride Watch targets." >&2
+    echo "If xcodebuild still reports No Accounts, refresh signing once in Xcode for the Outbound app, Live Activity and GPX share extensions, and Plainstride Watch targets." >&2
   else
     log "Local signing inputs found"
   fi

@@ -205,6 +205,7 @@ enum ProductEventName: String, Sendable, CaseIterable {
     case routePublishFailed = "route_publish_failed"
     case routeBookmarkChanged = "route_bookmark_changed"
     case routePublicationRemoved = "route_publication_removed"
+    case routeImportCompleted = "route_import_completed"
     case routeImportDeleted = "route_import_deleted"
     case routeNavigationStarted = "route_navigation_started"
     case routeStartDirectionsOpened = "route_start_directions_opened"
@@ -599,6 +600,7 @@ enum ProductAnalyticsSchema {
         .routePublishFailed: [.entrySource, .errorCategory],
         .routeBookmarkChanged: [.result],
         .routePublicationRemoved: [.result],
+        .routeImportCompleted: [.sourceType, .result],
         .routeImportDeleted: [.result],
         .routeNavigationStarted: [.sourceType, .distanceBucket, .direction],
         .routeStartDirectionsOpened: [.result],

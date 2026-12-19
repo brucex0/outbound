@@ -7,7 +7,7 @@ Open this when preparing a TestFlight or App Store build.
 - Customer-facing app name: **Plainstride**. The existing internal target, scheme, bundle IDs, backend identifiers, and migration-safe storage names remain `Outbound` where changing them would break integrations or continuity.
 - Prepared version/build are recorded in `docs/testflight-1.0.md`; App Store Connect is the authority for the published version.
 - App bundle ID: `plainstride.outbound`.
-- Live Activity extension bundle ID: `plainstride.outbound.liveactivity`.
+- iPhone extension bundle IDs: `plainstride.outbound.liveactivity` and `plainstride.outbound.gpxshare`.
 - Version 1 supports iPhone only. `TARGETED_DEVICE_FAMILY` is `1` for every target and the plist has no iPad orientation declaration.
 - Version and build number come from `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in the Xcode project. Increment the build number for changed app content; retry an unchanged signed IPA with the same build number.
 - Release uses the Plainstride Labs Inc. team (`WT54K7D7VH`) and automatic signing.
@@ -22,11 +22,11 @@ Open this when preparing a TestFlight or App Store build.
 
 ## Before Archiving
 
-1. Confirm the Apple Developer identifiers have Sign in with Apple, HealthKit, WeatherKit, and the Live Activity extension configured for distribution.
-2. Confirm the distribution profiles cover both bundle IDs and that agreements in App Store Connect are current.
+1. Confirm the Apple Developer identifiers have Sign in with Apple, HealthKit, WeatherKit, and the extensions configured for distribution. The app and its Live Activity and GPX share extensions use `group.ai.plainstride.shared`.
+2. Confirm the distribution profiles cover the app, watch and extension bundle IDs and that agreements in App Store Connect are current.
 3. Confirm the production backend is deployed, monitored, and compatible with this client build.
 4. Exercise authentication, Terms and Privacy links, forced Terms reacceptance, onboarding, activity recording in foreground/background, saving, HealthKit read/write, voice permissions, Apple Music, Live Activities, and account deletion on a physical iPhone.
-5. Increment `CURRENT_PROJECT_VERSION` for the app and extension together.
+5. Increment `CURRENT_PROJECT_VERSION` for the app, watch and extensions together.
 6. Run an unsigned Release compile check:
 
    ```sh

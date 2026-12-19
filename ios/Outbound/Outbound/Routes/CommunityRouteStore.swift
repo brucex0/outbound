@@ -2,22 +2,6 @@ import CoreLocation
 import Combine
 import Foundation
 
-nonisolated struct RouteCoordinate: Codable, Hashable {
-    let latitude: Double
-    let longitude: Double
-    let altitude: Double?
-
-    init(latitude: Double, longitude: Double, altitude: Double? = nil) {
-        self.latitude = latitude
-        self.longitude = longitude
-        self.altitude = altitude
-    }
-
-    var locationCoordinate: CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-    }
-}
-
 nonisolated enum RouteDirection: String, Codable, CaseIterable, Hashable {
     case forward
     case reverse
@@ -763,7 +747,7 @@ final class CommunityRouteStore: ObservableObject {
     }
 }
 
-enum RouteImportError: LocalizedError {
+nonisolated enum RouteImportError: LocalizedError {
     case unsupported
     case invalid
     case tooLarge
@@ -782,19 +766,23 @@ enum RouteImportError: LocalizedError {
     }
 }
 
-enum RouteFileImporter {
-    static let maximumFileBytes = 12 * 1_024 * 1_024
-    static let maximumPointCount = 50_000
+nonisolated enum RouteFileImporter {
+    static let maximumFileBytes = GPXShareFile.maximumFileBytes
+    static let maximumPointCount = GPXShareFile.maximumPointCount
 
-    static func parse(data: Data, filename: String) throws -> PreparedRoute {
+    static func parse(data: Data, filename: String, id: String = UUID().uuidString) throws -> PreparedRoute {
         guard data.count <= maximumFileBytes else { throw RouteImportError.tooLarge }
         let ext = (filename as NSString).pathExtension.lowercased()
         let points: [RouteCoordinate]
-        if ext == "gpx" { points = try GPXRouteParser.parse(data, maximumPointCount: maximumPointCount) }
+        if ext == "gpx" {
+            do { points = try GPXRouteParser.parse(data) }
+            catch GPXShareError.tooLarge { throw RouteImportError.tooLarge }
+            catch { throw RouteImportError.invalid }
+        }
         else if ext == "geojson" || ext == "json" { points = try geoJSONPoints(data) }
         else { throw RouteImportError.unsupported }
         guard points.count >= 2, points.count <= maximumPointCount else { throw RouteImportError.invalid }
-        let route = PreparedRoute(id: UUID().uuidString, name: (filename as NSString).deletingPathExtension, points: points, source: .imported)
+        let route = PreparedRoute(id: id, name: (filename as NSString).deletingPathExtension, points: points, source: .imported)
         guard route.isUsableForGuidance else { throw RouteImportError.invalid }
         return route
     }
@@ -838,60 +826,5 @@ enum RouteFileImporter {
         else if let value = value as? NSNumber { number = value.doubleValue }
         else { number = nil }
         return number?.isFinite == true ? number : nil
-    }
-}
-
-private final class GPXRouteParser: NSObject, XMLParserDelegate {
-    private var points: [RouteCoordinate] = []
-    private var pending: (Double, Double)?
-    private var text = ""
-    private var elevation: Double?
-    private var maximumPointCount = 0
-    private var exceededPointLimit = false
-    private var invalidCoordinate = false
-
-    static func parse(_ data: Data, maximumPointCount: Int) throws -> [RouteCoordinate] {
-        let delegate = GPXRouteParser()
-        delegate.maximumPointCount = maximumPointCount
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-        let parsed = parser.parse()
-        if delegate.exceededPointLimit { throw RouteImportError.tooLarge }
-        guard parsed, !delegate.invalidCoordinate else { throw RouteImportError.invalid }
-        return delegate.points
-    }
-    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String : String] = [:]) {
-        text = ""
-        guard ["trkpt", "rtept"].contains(elementName) else { return }
-        pending = nil
-        elevation = nil
-        guard let lat = attributeDict["lat"].flatMap(Double.init),
-              let lon = attributeDict["lon"].flatMap(Double.init),
-              lat.isFinite,
-              lon.isFinite,
-              abs(lat) <= 90,
-              abs(lon) <= 180
-        else {
-            invalidCoordinate = true
-            parser.abortParsing()
-            return
-        }
-        pending = (lat, lon)
-    }
-    func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
-    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        if elementName == "ele" {
-            let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines))
-            elevation = value?.isFinite == true ? value : nil
-        }
-        if ["trkpt", "rtept"].contains(elementName), let pending {
-            guard points.count < maximumPointCount else {
-                exceededPointLimit = true
-                parser.abortParsing()
-                return
-            }
-            points.append(RouteCoordinate(latitude: pending.0, longitude: pending.1, altitude: elevation))
-            self.pending = nil
-        }
     }
 }

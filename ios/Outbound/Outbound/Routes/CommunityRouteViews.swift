@@ -897,13 +897,15 @@ struct DebugCommunityRouteLibraryHarness: View {
 }
 #endif
 
-private struct PreparedRoutePreview: View {
+struct PreparedRoutePreview: View {
     @Environment(\.routeSelectionContext) private var selectionContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var store: CommunityRouteStore
     let route: PreparedRoute
     let onUse: ((PreparedRoute) -> Void)?
+    private let onLaunch: ((PreparedRoute) -> Bool)?
+    private let close: (() -> Void)?
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
     @State private var reversed = false
     @State private var distanceM: Double?
@@ -911,9 +913,16 @@ private struct PreparedRoutePreview: View {
     @State private var isDeleting = false
     @State private var feedbackMessage: String?
 
-    init(route: PreparedRoute, onUse: ((PreparedRoute) -> Void)?) {
+    init(
+        route: PreparedRoute,
+        onLaunch: ((PreparedRoute) -> Bool)? = nil,
+        close: (() -> Void)? = nil,
+        onUse: ((PreparedRoute) -> Void)?
+    ) {
         self.route = route
         self.onUse = onUse
+        self.onLaunch = onLaunch
+        self.close = close
         _reversed = State(initialValue: route.direction == .reverse)
     }
 
@@ -943,7 +952,7 @@ private struct PreparedRoutePreview: View {
             Button(action: {
                 let directed = route.withDirection(reversed ? .reverse : .forward)
                 if let onUse { onUse(directed) }
-                else if !store.launch(directed) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
+                else if !(onLaunch?(directed) ?? store.launch(directed)) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
             }) {
                 Label(
                     onUse == nil && !selectionContext.sharedFinderModes
@@ -1032,7 +1041,7 @@ private struct PreparedRoutePreview: View {
             return
         }
         trackDeletion(result: "deleted")
-        dismiss()
+        if let close { close() } else { dismiss() }
     }
 
     private func trackDeletion(result: String) {

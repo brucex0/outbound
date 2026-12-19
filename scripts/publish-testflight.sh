@@ -17,6 +17,7 @@ SCHEME="Outbound"
 APP_BUNDLE_ID="plainstride.outbound"
 APP_APPLE_ID="6800191455"
 EXTENSION_BUNDLE_ID="${APP_BUNDLE_ID}.liveactivity"
+GPX_SHARE_BUNDLE_ID="${APP_BUNDLE_ID}.gpxshare"
 WATCH_BUNDLE_ID="${APP_BUNDLE_ID}.watchkitapp"
 DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-WT54K7D7VH}"
 RELEASE_DOC="docs/testflight-1.0.md"
@@ -284,9 +285,9 @@ elif [[ "$dry_run" == true && "$beta_setup_only" == false && -z "$upload_only_ip
   log "Warning: tracked files are modified; a real publish would stop"
 fi
 
-version_info="$({ PROJECT_FILE="$PROJECT_FILE" APP_BUNDLE_ID="$APP_BUNDLE_ID" EXTENSION_BUNDLE_ID="$EXTENSION_BUNDLE_ID" WATCH_BUNDLE_ID="$WATCH_BUNDLE_ID" ruby <<'RUBY'
+version_info="$({ PROJECT_FILE="$PROJECT_FILE" APP_BUNDLE_ID="$APP_BUNDLE_ID" EXTENSION_BUNDLE_ID="$EXTENSION_BUNDLE_ID" GPX_SHARE_BUNDLE_ID="$GPX_SHARE_BUNDLE_ID" WATCH_BUNDLE_ID="$WATCH_BUNDLE_ID" ruby <<'RUBY'
 path = ENV.fetch("PROJECT_FILE")
-bundle_ids = [ENV.fetch("APP_BUNDLE_ID"), ENV.fetch("EXTENSION_BUNDLE_ID"), ENV.fetch("WATCH_BUNDLE_ID")]
+bundle_ids = [ENV.fetch("APP_BUNDLE_ID"), ENV.fetch("EXTENSION_BUNDLE_ID"), ENV.fetch("GPX_SHARE_BUNDLE_ID"), ENV.fetch("WATCH_BUNDLE_ID")]
 lines = File.readlines(path, encoding: "UTF-8")
 builds = []
 versions = []
@@ -305,7 +306,7 @@ lines.each_index do |start|
   versions << version
 end
 
-abort "expected 6 distributable build-setting blocks, found #{builds.length}" unless builds.length == 6
+abort "expected two build settings per distributable bundle, found #{builds.length}" unless builds.length == 2 * bundle_ids.length
 abort "distributable target build numbers differ: #{builds.uniq.join(', ')}" unless builds.uniq.length == 1
 abort "distributable target marketing versions differ: #{versions.uniq.join(', ')}" unless versions.uniq.length == 1
 puts "#{versions.first}\t#{builds.first}"
@@ -613,9 +614,9 @@ text = File.read(ENV.fetch("RELEASE_DOC"), encoding: "UTF-8")
 end
 RUBY
 
-PROJECT_FILE="$PROJECT_FILE" APP_BUNDLE_ID="$APP_BUNDLE_ID" EXTENSION_BUNDLE_ID="$EXTENSION_BUNDLE_ID" WATCH_BUNDLE_ID="$WATCH_BUNDLE_ID" OLD_VERSION="$current_marketing_version" NEW_VERSION="$marketing_version" OLD_BUILD="$current_build" NEW_BUILD="$next_build" ruby <<'RUBY'
+PROJECT_FILE="$PROJECT_FILE" APP_BUNDLE_ID="$APP_BUNDLE_ID" EXTENSION_BUNDLE_ID="$EXTENSION_BUNDLE_ID" GPX_SHARE_BUNDLE_ID="$GPX_SHARE_BUNDLE_ID" WATCH_BUNDLE_ID="$WATCH_BUNDLE_ID" OLD_VERSION="$current_marketing_version" NEW_VERSION="$marketing_version" OLD_BUILD="$current_build" NEW_BUILD="$next_build" ruby <<'RUBY'
 path = ENV.fetch("PROJECT_FILE")
-bundle_ids = [ENV.fetch("APP_BUNDLE_ID"), ENV.fetch("EXTENSION_BUNDLE_ID"), ENV.fetch("WATCH_BUNDLE_ID")]
+bundle_ids = [ENV.fetch("APP_BUNDLE_ID"), ENV.fetch("EXTENSION_BUNDLE_ID"), ENV.fetch("GPX_SHARE_BUNDLE_ID"), ENV.fetch("WATCH_BUNDLE_ID")]
 old_version = ENV.fetch("OLD_VERSION")
 new_version = ENV.fetch("NEW_VERSION")
 old_build = ENV.fetch("OLD_BUILD")
@@ -642,8 +643,8 @@ lines.each_index do |start|
   updated_versions += 1
 end
 
-abort "expected to update 6 distributable build numbers, updated #{updated_builds}" unless updated_builds == 6
-abort "expected to update 6 distributable marketing versions, updated #{updated_versions}" unless updated_versions == 6
+abort "expected two build numbers per distributable bundle, updated #{updated_builds}" unless updated_builds == 2 * bundle_ids.length
+abort "expected two marketing versions per distributable bundle, updated #{updated_versions}" unless updated_versions == 2 * bundle_ids.length
 temporary_path = "#{path}.publish-tmp"
 File.write(temporary_path, lines.join)
 File.rename(temporary_path, path)

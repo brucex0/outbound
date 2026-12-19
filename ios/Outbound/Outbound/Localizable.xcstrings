@@ -22109,6 +22109,54 @@
         }
       }
     },
+    "gpx.share.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t import this GPX route. Share the file again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法导入此 GPX 路线。请重新分享该文件。"
+          }
+        }
+      }
+    },
+    "gpx.share.pending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the previous route, then share this file again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请打开上一条路线，然后重新分享此文件。"
+          }
+        }
+      }
+    },
+    "gpx.share.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPX route saved in My Routes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPX 路线已保存到“我的路线”。"
+          }
+        }
+      }
+    },
     "route.import.preview.title": {
       "comment": "[android:community] Generated Android name: route_import_preview_title.",
       "localizations": {
