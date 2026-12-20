@@ -1936,7 +1936,8 @@ struct ActivityEventDetailView: View {
     @State private var isGuestLinkUpdating = false
     @State private var cancellationToast: String?
     @State private var isUpdatingAttendance = false
-    @State private var isUpdatingArrival = false
+    @State private var pendingAttendanceAction: ActivityEventAttendanceAction?
+    @State private var isAwaitingAttendanceRefresh = false
     @StateObject private var startLocationManager = LocationManager()
     @State private var showAllParticipants = false
     private var results: ActivityEventResultDTO? { socialStore.resultsByActivityEventID[run.id] }
@@ -1945,7 +1946,8 @@ struct ActivityEventDetailView: View {
     private var invitedUserIDs: Set<String> { Set(detail?.invitedUserIds ?? []) }
     private var visiblePendingInvitations: [ActivityEventPendingInvitationDTO] {
         let goingIDs = participantIDs
-        let goingNames = Set((detail?.participants ?? []).map { $0.person.displayName.lowercased() })
+        let goingNames = Set((detail?.participants ?? []).filter { $0.person.isGuest != true }
+            .map { $0.person.displayName.lowercased() })
         return (detail?.pendingInvitations ?? []).filter {
             !goingIDs.contains($0.recipient.id)
                 && !goingNames.contains($0.recipient.displayName.lowercased())
@@ -1960,10 +1962,14 @@ struct ActivityEventDetailView: View {
             && displayedEvent.status == "scheduled"
             && displayedEvent.startsAt > Date()
     }
-    private var canShowInvitationQRCode: Bool { canShareOccurrence || detail?.weeklyGuests != nil }
+    private var canShareWeeklySeries: Bool {
+        guard let weeklyGuests = detail?.weeklyGuests else { return false }
+        return weeklyGuests.seriesEligible ?? true
+    }
+    private var canShowInvitationQRCode: Bool { canShareOccurrence || canShareWeeklySeries }
     private var invitationQRCodeLink: some View {
         NavigationLink {
-            ActivityShareView(event: displayedEvent, weeklyEligible: detail?.weeklyGuests != nil, weeklyEnabled: detail?.weeklyGuests?.invitationURL != nil, occurrenceEligible: canShareOccurrence, socialStore: socialStore)
+            ActivityShareView(event: displayedEvent, weeklyEligible: canShareWeeklySeries, weeklyEnabled: detail?.weeklyGuests?.invitationURL != nil, occurrenceEligible: canShareOccurrence, socialStore: socialStore)
         } label: {
             Label(String(localized: "activity.share.title", table: "WeeklyRunGuests"), systemImage: "square.and.arrow.up")
         }
@@ -2017,7 +2023,8 @@ struct ActivityEventDetailView: View {
                 }.listRowSeparator(.hidden)
             } else {
 
-            if invitation != nil { liveMapSection }
+            if let detail, detail.kind != "adhoc" { personalAttendance(for: detail) }
+            if invitation != nil { liveMapRows }
             if isCancelled {
                 Section {
                     Label(String(localized: "social.event.cancelled", table: "ActivityCancellation"), systemImage: "calendar.badge.minus")
@@ -2099,35 +2106,30 @@ struct ActivityEventDetailView: View {
                     }
                 }
             }
-            if let detail, detail.currentUserGoing, detail.currentUserAttendanceMode == "in_person", !isCancelled {
-                TimelineView(.periodic(from: .now, by: 15)) { context in
-                    let available = context.date >= detail.startsAt.addingTimeInterval(-1800)
-                        && context.date < (detail.endsAt ?? detail.startsAt.addingTimeInterval(3600))
-                        && ["scheduled", "active"].contains(detail.status ?? "scheduled")
-                    Section {
-                        if detail.currentUserArrivedAt != nil {
-                            Label(String(localized: "Arrived", table: "GroupArrival"), systemImage: "checkmark.circle.fill")
-                        }
-                        Button(String(localized: detail.currentUserArrivedAt == nil ? "Check in" : "Undo check-in", table: "GroupArrival")) {
-                            updateArrival(arrived: detail.currentUserArrivedAt == nil)
-                        }
-                        .disabled(!available || isUpdatingArrival || isUpdatingAttendance)
-                        .accessibilityIdentifier("activity.arrival.checkin")
-                    }
-                }
-            }
-            if invitation == nil { liveMapSection }
-            if detail?.participants?.isEmpty == false || detail?.weeklyGuests != nil {
+            if let detail, detail.kind == "adhoc" { personalAttendance(for: detail) }
+            if invitation == nil { liveMapRows }
+            if let going = displayedEvent.attendeeCount,
+               displayedEvent.kind != "adhoc" || detail?.participants?.isEmpty == false {
                 let participants = detail?.participants ?? []
+                let isAdhoc = displayedEvent.kind == "adhoc"
+                let weeklyGuests = detail?.weeklyGuests?.guests ?? []
+                let roster = ActivityEventRoster(participants: participants, weeklyGuests: isAdhoc ? [] : weeklyGuests)
+                let visibleRoster = showAllParticipants ? roster : roster.preview(including: isAdhoc ? nil : AuthStore.currentUserId)
                 Section {
-                    ForEach(showAllParticipants ? participants : Array(participants.prefix(3))) { participant in
+                    if !isAdhoc {
+                        HStack(spacing: OutboundSpacing.compact) {
+                            attendanceTotals(going: going, arrived: displayedEvent.arrivedCount, finished: displayedEvent.finishedCount)
+                            if roster.canExpand {
+                                Spacer(minLength: 0)
+                                rosterExpansionButton
+                            }
+                        }
+                    }
+                    ForEach(visibleRoster.participants) { participant in
                         participantRow(participant)
                     }
-                    if let guests = detail?.weeklyGuests {
-                        Text(String(format: String(localized: "weekly_guests.count", table: "WeeklyRunGuests"), guests.guestCount)).font(.headline)
-                        ForEach(guests.guests) { guest in
-                            LabeledContent(guest.name, value: String(localized: "activity.share.guest", table: "WeeklyRunGuests"))
-                        }
+                    ForEach(isAdhoc ? weeklyGuests : visibleRoster.weeklyGuests) { guest in
+                        LabeledContent(guest.name, value: String(localized: "activity.share.guest", table: "WeeklyRunGuests"))
                     }
                     if !isCancelled, let results, results.status != "scheduled",
                        detail?.participants?.contains(where: { $0.startedAt != nil && $0.person.id == AuthStore.currentUserId }) == true, detail?.currentUserOutcome == nil {
@@ -2136,17 +2138,20 @@ struct ActivityEventDetailView: View {
                         }
                     }
                 } header: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(String(format: String(localized: "%lld of %lld arrived", table: "GroupArrival"), participants.filter { $0.arrivedAt != nil && $0.status == "going" }.count, detail?.attendeeCount ?? 0))
-                            Text(String(format: String(localized: "group.activity.counts", table: "GroupActivity"), detail?.attendeeCount ?? 0, detail?.startedCount ?? 0, participants.filter { $0.outcome == "completed" || $0.outcome == "no_recording" }.count))
-                        }
-                        Spacer()
-                        if participants.count > 3 {
-                            Button(showAllParticipants ? "Less" : "More") {
-                                showAllParticipants.toggle()
+                    if isAdhoc {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(String(format: String(localized: "%lld of %lld arrived", table: "GroupArrival"),
+                                            displayedEvent.arrivedCount ?? participants.filter { $0.arrivedAt != nil && $0.status == "going" }.count, going))
+                                Text(String(format: String(localized: "group.activity.counts", table: "GroupActivity"),
+                                            going, detail?.startedCount ?? 0,
+                                            participants.filter { $0.outcome == "completed" || $0.outcome == "no_recording" }.count))
                             }
-                            .font(.caption.weight(.semibold))
+                            Spacer()
+                            if roster.canExpand {
+                                Button(showAllParticipants ? "Less" : "More") { showAllParticipants.toggle() }
+                                    .font(.caption.weight(.semibold))
+                            }
                         }
                     }
                 }
@@ -2189,7 +2194,7 @@ struct ActivityEventDetailView: View {
                             dismiss()
                         }
                     }
-                } else if !isCreator && ["scheduled", "active"].contains(displayedEvent.status ?? "scheduled") {
+                } else if !isCreator && !isAwaitingAttendanceRefresh && ["scheduled", "active"].contains(displayedEvent.status ?? "scheduled") {
                     Button {
                         guard let detail else { return }
                         if detail.currentUserGoing {
@@ -2201,7 +2206,7 @@ struct ActivityEventDetailView: View {
                         Label(detail?.currentUserGoing == true ? String(localized: "Leave run") : String(localized: "group.activity.join", table: "GroupActivity"),
                               systemImage: detail?.currentUserGoing == true ? "calendar.badge.minus" : "calendar.badge.checkmark")
                     }
-                    .disabled(detail == nil || isUpdatingAttendance)
+                    .disabled(detail == nil || isUpdatingAttendance || pendingAttendanceAction != nil)
                 }
 
                 if canCancelActivity {
@@ -2239,9 +2244,12 @@ struct ActivityEventDetailView: View {
             if let cancellationToast {
                 Text(cancellationToast)
                     .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
                     .padding(12)
                     .background(.regularMaterial, in: Capsule())
                     .padding(.top, 8)
+                    .padding(.horizontal, 16)
+                    .allowsHitTesting(false)
             }
         }
         .task(id: cancellationToast) {
@@ -2359,6 +2367,9 @@ struct ActivityEventDetailView: View {
                 .entrySource: .string(entrySource),
             ]))
         }
+        .task(id: pendingAttendanceAction) { [pendingAttendanceAction] in
+            if let action = pendingAttendanceAction { await updatePersonalAttendance(action) }
+        }
         .task(id: isReviewingInvitation) {
             // A forwardable invitation must never fetch private event detail before Join.
             guard !isReviewingInvitation else { return }
@@ -2433,39 +2444,38 @@ struct ActivityEventDetailView: View {
         }
     }
 
-    @ViewBuilder private var liveMapSection: some View {
+    @ViewBuilder private var liveMapRows: some View {
         if canManageActivityLiveMap {
-            Section(String(localized: "record.setup.run_options", defaultValue: "Run options")) {
-                Toggle(String(localized: "group.activity.share_location", table: "GroupActivity"),
-                       isOn: Binding(get: { isSharingLiveMapForThisActivity }, set: { enabled in
-                    if enabled != isSharingLiveMapForThisActivity { toggleActivityLiveMapSharing() }
-                }))
-                .accessibilityIdentifier("activity.event.share_location")
-                .liveLocationSharingNotice(locationNotice, contextID: displayedEvent.id)
-                .disabled(liveGroupStore.isJoining || hasDifferentActiveLiveMap)
+            Toggle(String(localized: "group.activity.share_location", table: "GroupActivity"),
+                   isOn: Binding(get: { isSharingLiveMapForThisActivity }, set: { enabled in
+                if enabled != isSharingLiveMapForThisActivity { toggleActivityLiveMapSharing() }
+            }))
+            .accessibilityIdentifier("activity.event.share_location")
+            .liveLocationSharingNotice(locationNotice, contextID: displayedEvent.id)
+            .disabled(liveGroupStore.isJoining || hasDifferentActiveLiveMap)
 
-                if isSharingLiveMapForThisActivity {
-                    Text(liveGroupStore.statusSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let message = liveGroupStore.lastErrorMessage {
-                    Text(message)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
-                }
+            if isSharingLiveMapForThisActivity {
+                Text(liveGroupStore.statusSummary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let message = liveGroupStore.lastErrorMessage {
+                Text(message)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
             }
         }
     }
 
 
     private func refreshDetail() async {
-        guard !isReviewingInvitation, !isGuestLinkUpdating else { return }
+        guard !isReviewingInvitation, !isGuestLinkUpdating, !isUpdatingAttendance, pendingAttendanceAction == nil else { return }
         let account = ActivityAccountBoundary.current
         let revision = detailRevision
         guard let updated = await socialStore.activityEventDetail(id: run.id),
               revision == detailRevision, !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
         detail = updated
+        isAwaitingAttendanceRefresh = false
     }
 
     private var canParticipateInActivity: Bool {
@@ -2561,21 +2571,134 @@ struct ActivityEventDetailView: View {
         }
     }
 
+    @ViewBuilder private func personalAttendance(for detail: ActivityEventDetailDTO) -> some View {
+        if detail.kind != "adhoc", isAwaitingAttendanceRefresh {
+            EmptyView()
+        } else if detail.showsPersonalFinishedStatus {
+            Section {
+                Label(String(localized: "Finished"), systemImage: "checkmark.circle.fill")
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("activity.attendance.finished")
+            }
+        } else if detail.currentUserGoing, detail.currentUserAttendanceMode == "in_person" {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                let action = detail.attendanceAction(at: context.date)
+                let isAdhoc = detail.kind == "adhoc"
+                let shownAction = action ?? (isAdhoc && detail.status != "cancelled" ? .arrival(detail.currentUserArrivedAt == nil) : nil)
+                if let shownAction {
+                    Section {
+                        if isAdhoc, detail.currentUserArrivedAt != nil {
+                            Label(String(localized: "Arrived", table: "GroupArrival"), systemImage: "checkmark.circle.fill")
+                        }
+                        Button {
+                            guard pendingAttendanceAction == nil, !isUpdatingAttendance, !isAwaitingAttendanceRefresh,
+                                  self.detail?.attendanceAction(at: .now) == shownAction else { return }
+                            detailRevision += 1
+                            pendingAttendanceAction = shownAction
+                        } label: {
+                            Text(attendanceActionTitle(shownAction, isAdhoc: isAdhoc))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .outboundTapTarget()
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(action == nil || pendingAttendanceAction != nil || isUpdatingAttendance || isAwaitingAttendanceRefresh)
+                        .accessibilityIdentifier(attendanceActionIdentifier(shownAction))
+                    }
+                }
+            }
+        }
+    }
+
+    private func attendanceActionIdentifier(_ action: ActivityEventAttendanceAction) -> String {
+        switch action {
+        case .arrival: "activity.arrival.checkin"
+        case .finish: "activity.attendance.finish"
+        }
+    }
+
+    private func attendanceActionTitle(_ action: ActivityEventAttendanceAction, isAdhoc: Bool) -> String {
+        switch action {
+        case .arrival(true) where isAdhoc: String(localized: "Check in", table: "GroupArrival")
+        case .arrival(true): String(localized: "I’m here", table: "GroupArrival")
+        case .arrival(false): String(localized: "Undo check-in", table: "GroupArrival")
+        case .finish: String(localized: "I’m done", table: "GroupArrival")
+        }
+    }
+
+    private func attendanceTotals(going: Int, arrived: Int?, finished: Int?) -> some View {
+        let summary = if let arrived, let finished {
+            String(localized: "event.attendance.totals", defaultValue: "Going \(going) · Arrived \(arrived) · Finished \(finished)", table: "GroupArrival")
+        } else {
+            String(localized: "event.attendance.going", defaultValue: "Going \(going)", table: "GroupArrival")
+        }
+        return Text(summary)
+            .font(.subheadline.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("activity.attendance.totals")
+    }
+
+    private var rosterExpansionButton: some View {
+        Button {
+            showAllParticipants.toggle()
+            if showAllParticipants {
+                Task {
+                    await analyticsManager?.track(.init(.featureExposed, properties: [
+                        .feature: .string("activity_event_roster"), .result: .string("opened")
+                    ]))
+                }
+            }
+        } label: {
+            Text(showAllParticipants
+                 ? String(localized: "event.attendance.roster.less", defaultValue: "Less", table: "GroupArrival")
+                 : String(localized: "See all"))
+        }
+        .buttonStyle(OutboundButtonStyle(.quiet))
+        .accessibilityIdentifier("activity.attendance.roster.expansion")
+    }
+
     private func participantRow(_ participant: ActivityEventParticipantDTO) -> some View {
-        HStack(spacing: 10) {
+        let isAdhoc = displayedEvent.kind == "adhoc"
+        let result = results?.participants.first { $0.person.id == participant.person.id }
+        return HStack(spacing: 10) {
             SocialProfileAvatar(person: participant.person, entrySource: "group_activity_participants")
+                .accessibilityHidden(participant.person.isGuest == true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(participant.person.displayName)
-                if participant.arrivedAt != nil {
+                if participant.person.isGuest == true {
+                    Text(String(localized: "activity.share.guest", table: "WeeklyRunGuests"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if participant.finishedAt != nil {
+                    Label(String(localized: "Finished"), systemImage: "checkmark.circle.fill")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if participant.arrivedAt != nil {
                     Label(String(localized: "Arrived", table: "GroupArrival"), systemImage: "checkmark.circle")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Text(participant.outcome == "completed" || participant.outcome == "no_recording"
-                     ? String(localized: "group.activity.finished", table: "GroupActivity")
-                     : participant.isRecording == true ? String(localized: "group.activity.recording", table: "GroupActivity") : participant.startedAt != nil ? String(localized: "group.activity.started", table: "GroupActivity") : String(localized: "group.activity.not_started", table: "GroupActivity"))
-                    .font(.caption).foregroundStyle(.secondary)
-                if let result = results?.participants.first(where: { $0.person.id == participant.person.id }) {
-                    Text(resultLabel(result))
+                if participant.person.isGuest != true {
+                    let hasRecordingOutcome = participant.outcome == "completed" || participant.outcome == "no_recording"
+                    if hasRecordingOutcome {
+                        if isAdhoc, participant.finishedAt == nil {
+                            Text(String(localized: "group.activity.finished", table: "GroupActivity"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else if !isAdhoc, result?.result == nil, result?.outcome != "no_recording" {
+                            Text(participant.outcome == "completed"
+                                 ? String(localized: "group.activity.recorded", table: "GroupActivity")
+                                 : String(localized: "group.activity.no_activity_saved", table: "GroupActivity"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else if participant.isRecording == true {
+                        Text(String(localized: "group.activity.recording", table: "GroupActivity"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if participant.finishedAt == nil {
+                        Text(participant.startedAt == nil ? String(localized: "group.activity.not_started", table: "GroupActivity")
+                             : String(localized: "group.activity.started", table: "GroupActivity"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if let result {
+                    Text(resultLabel(result, isAdhoc: isAdhoc))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -2588,12 +2711,16 @@ struct ActivityEventDetailView: View {
         }
     }
 
-    private func resultLabel(_ participant: ActivityEventResultParticipantDTO) -> String {
+    private func resultLabel(_ participant: ActivityEventResultParticipantDTO, isAdhoc: Bool) -> String {
         if let result = participant.result {
-            return String(localized: "Completed · \(MeasurementUnitSystem.metric.distanceString(meters: result.distanceM ?? 0, fractionDigits: 1))")
+            let distance = MeasurementUnitSystem.metric.distanceString(meters: result.distanceM ?? 0, fractionDigits: 1)
+            if isAdhoc { return String(localized: "Completed · \(distance)") }
+            return String(localized: "group.activity.recorded_distance", defaultValue: "Recorded · \(distance)", table: "GroupActivity")
         }
         switch participant.outcome {
-        case "no_recording": return String(localized: "Finished · No activity saved")
+        case "no_recording":
+            return isAdhoc ? String(localized: "Finished · No activity saved")
+                : String(localized: "group.activity.no_activity_saved", table: "GroupActivity")
         case "did_not_participate": return String(localized: "Couldn't participate")
         default: return String(localized: "Waiting for result")
         }
@@ -2612,41 +2739,80 @@ struct ActivityEventDetailView: View {
         updateAttendance(attendanceMode: attendanceMode)
     }
 
-    private func updateArrival(arrived: Bool) {
-        guard !isUpdatingArrival else { return }
-        isUpdatingArrival = true
-        Task {
-            defer { isUpdatingArrival = false }
-            let updated = await socialStore.setActivityEventArrival(id: run.id, arrived: arrived)
-            if let updated { detail = updated }
-            cancellationToast = updated == nil
-                ? String(localized: "Could not update check-in. Try again.", table: "GroupArrival")
-                : String(localized: arrived ? "You’re checked in." : "Check-in undone.", table: "GroupArrival")
+    private func updatePersonalAttendance(_ action: ActivityEventAttendanceAction) async {
+        defer { pendingAttendanceAction = nil }
+        let account = ActivityAccountBoundary.current
+        let revision = detailRevision
+        guard !Task.isCancelled, detail?.attendanceAction(at: .now) == action else { return }
+        guard let result = await socialStore.changeActivityEventAttendance(id: run.id, action: action),
+              !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
+
+        let saved: Bool
+        switch result {
+        case .failed:
+            guard revision == detailRevision else { return }
+            saved = false
+        case let .saved(updated):
+            saved = true
+            if let updated, revision == detailRevision {
+                detail = updated
+            } else {
+                // The owner’s next fresh read will restore the correct action.
+                isAwaitingAttendanceRefresh = true
+            }
+        }
+
+        let refreshFeedback = isAwaitingAttendanceRefresh ? String(localized: "group.event.attendance.refresh_failed") : nil
+        switch action {
+        case let .arrival(arrived):
+            cancellationToast = refreshFeedback ?? (saved
+                ? String(localized: arrived ? "You’re checked in." : "Check-in undone.", table: "GroupArrival")
+                : String(localized: "Could not update check-in. Try again.", table: "GroupArrival"))
             await analyticsManager?.track(.init(.activityEventArrivalChanged, properties: [
-                .selectionType: .string(arrived ? "arrive" : "undo"), .result: .string(updated == nil ? "failure" : "success")
+                .selectionType: .string(arrived ? "arrive" : "undo"), .result: .string(saved ? "success" : "failure")
+            ]))
+        case .finish:
+            cancellationToast = refreshFeedback ?? (saved
+                ? String(localized: "You’re marked finished.", table: "GroupArrival")
+                : String(localized: "Could not update finish. Try again.", table: "GroupArrival"))
+            await analyticsManager?.track(.init(.activityEventFinishChanged, properties: [
+                .selectionType: .string("finish"), .result: .string(saved ? "success" : "failure")
             ]))
         }
     }
 
     private func updateAttendance(attendanceMode: String?) {
-        guard let detail, !isUpdatingAttendance else { return }
+        guard let detail, !isUpdatingAttendance, !isAwaitingAttendanceRefresh, pendingAttendanceAction == nil else { return }
+        detailRevision += 1
         let isJoining = !detail.currentUserGoing
+        let account = ActivityAccountBoundary.current
         isUpdatingAttendance = true
         Task {
             defer { isUpdatingAttendance = false }
-            let updated = await socialStore.toggleRSVP(for: detail, attendanceMode: attendanceMode)
-            if let updated {
-                self.detail = updated
-                groupStore.reconcileActivityEvent(updated)
+            guard let result = await socialStore.toggleRSVP(for: detail, attendanceMode: attendanceMode),
+                  !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
+
+            let saved: Bool
+            switch result {
+            case .failed:
+                saved = false
+                cancellationToast = String(localized: "group.activity.rsvp_error", table: "GroupActivity")
+            case let .saved(updated):
+                saved = true
+                if let updated {
+                    self.detail = updated
+                    groupStore.reconcileActivityEvent(updated)
+                    cancellationToast = String(localized: isJoining ? "group.activity.joined" : "group.activity.left", table: "GroupActivity")
+                } else {
+                    isAwaitingAttendanceRefresh = true
+                    cancellationToast = String(localized: "group.event.attendance.refresh_failed")
+                }
                 if isJoining { _ = socialRecognitionStore.registerGroupJoin(groupID: "run:\(run.id)") }
             }
-            cancellationToast = updated != nil
-                ? String(localized: isJoining ? "group.activity.joined" : "group.activity.left", table: "GroupActivity")
-                : String(localized: "group.activity.rsvp_error", table: "GroupActivity")
             await analyticsManager?.track(.init(.activityEventRSVPResult, properties: [
                 .entrySource: .string(entrySource),
                 .selectionType: .string(isJoining ? "join" : "leave"),
-                .result: .string(updated != nil ? "success" : "failure")
+                .result: .string(saved ? "success" : "failure")
             ]))
         }
     }

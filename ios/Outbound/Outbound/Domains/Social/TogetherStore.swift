@@ -1609,18 +1609,24 @@ final class TogetherStore: ObservableObject {
         }
     }
 
-    func setActivityEventArrival(id: String, arrived: Bool) async -> ActivityEventDetailDTO? {
+    func changeActivityEventAttendance(id: String, action: ActivityEventAttendanceAction) async -> ActivityEventAttendanceResult? {
         guard activeUserID != nil else { return nil }
         let generation = authGeneration
-        do {
-            _ = try await api.setActivityEventArrival(id: id, arrived: arrived)
-            let detail = try await api.fetchActivityEvent(id: id)
-            guard generation == authGeneration, activeUserID != nil else { return nil }
-            return detail
-        } catch {
-            if error is CancellationError { return nil }
-            Self.logger.error("Activity arrival update failed (\(Self.networkErrorCode(error), privacy: .public))")
-            return nil
+        return await ActivityAccountBoundary.withAccount {
+            do {
+                switch action {
+                case let .arrival(arrived): _ = try await api.setActivityEventArrival(id: id, arrived: arrived)
+                case .finish: _ = try await api.setActivityEventFinish(id: id, finished: true)
+                }
+            } catch {
+                guard !Self.isCancellation(error), !Task.isCancelled, generation == authGeneration else { return nil }
+                Self.logger.error("Activity attendance update \(String(describing: action), privacy: .public) failed (\(Self.networkErrorCode(error), privacy: .public))")
+                return .failed
+            }
+            guard !Task.isCancelled, generation == authGeneration else { return nil }
+            let detail = await activityEventDetail(id: id)
+            guard !Task.isCancelled, generation == authGeneration else { return nil }
+            return .saved(detail)
         }
     }
 
@@ -1659,24 +1665,31 @@ final class TogetherStore: ObservableObject {
         }
     }
 
-    func toggleRSVP(for run: ActivityEventDetailDTO, attendanceMode: String? = nil) async -> ActivityEventDetailDTO? {
+    func toggleRSVP(for run: ActivityEventDetailDTO, attendanceMode: String? = nil) async -> ActivityEventAttendanceResult? {
         if isUITestSeedData {
             guard let fixture = state.upcomingRuns.first(where: { $0.id == run.id }) else { return nil }
-            return Self.uiTestRunDetail(run: fixture, isGoing: !run.currentUserGoing)
+            return .saved(Self.uiTestRunDetail(run: fixture, isGoing: !run.currentUserGoing))
         }
-        do {
-            if run.currentUserGoing {
-                _ = try await api.leaveActivityEvent(id: run.id)
-            } else {
-                guard let attendanceMode else { return nil }
-                _ = try await api.joinActivityEvent(id: run.id, attendanceMode: attendanceMode)
+        guard activeUserID != nil else { return nil }
+        let generation = authGeneration
+        return await ActivityAccountBoundary.withAccount {
+            do {
+                if run.currentUserGoing {
+                    _ = try await api.leaveActivityEvent(id: run.id)
+                } else {
+                    guard let attendanceMode else { return nil }
+                    _ = try await api.joinActivityEvent(id: run.id, attendanceMode: attendanceMode)
+                }
+            } catch {
+                guard !Self.isCancellation(error), !Task.isCancelled, generation == authGeneration else { return nil }
+                Self.logger.error("Activity event RSVP failed operation=\(run.currentUserGoing ? "leave" : "join", privacy: .public) error=\(Self.networkErrorCode(error), privacy: .public)")
+                errorMessage = error.localizedDescription
+                return .failed
             }
-            return await activityEventDetail(id: run.id)
-        } catch {
-            if Task.isCancelled || (error as NSError).code == NSURLErrorCancelled { return nil }
-            Self.logger.error("Activity event RSVP failed operation=\(run.currentUserGoing ? "leave" : "join", privacy: .public) error=\(Self.networkErrorCode(error), privacy: .public)")
-            errorMessage = error.localizedDescription
-            return nil
+            guard !Task.isCancelled, generation == authGeneration else { return nil }
+            let detail = await activityEventDetail(id: run.id)
+            guard !Task.isCancelled, generation == authGeneration else { return nil }
+            return .saved(detail)
         }
     }
 

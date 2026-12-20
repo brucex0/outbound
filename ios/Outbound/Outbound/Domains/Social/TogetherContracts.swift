@@ -23,6 +23,7 @@ struct TogetherPersonDTO: Codable, Identifiable, Sendable, Equatable {
     let id: String
     let displayName: String
     let avatarUrl: String?
+    var isGuest: Bool? = nil
 }
 
 struct SocialPersonDTO: Codable, Identifiable, Sendable, Equatable {
@@ -200,6 +201,8 @@ struct ActivityEventDTO: Codable, Identifiable, Sendable {
     let compatibility: TogetherCompatibilityDTO?
     var source: ActivityEventSourceDTO? = nil
     var attendeeCount: Int? = nil
+    var arrivedCount: Int? = nil
+    var finishedCount: Int? = nil
     var attendeePreview: [TogetherPersonDTO]? = nil
     var canParticipate: Bool? = nil
     var startedCount: Int? = nil
@@ -210,6 +213,8 @@ struct ActivityEventDTO: Codable, Identifiable, Sendable {
     var currentUserCanCancel: Bool? = nil
     var currentUserOutcome: String? = nil
     var currentUserAttendanceMode: String? = nil
+    var currentUserArrivedAt: Date? = nil
+    var currentUserFinishedAt: Date? = nil
 }
 
 struct ActivityEventCapabilitiesDTO: Codable, Sendable, Hashable {
@@ -291,6 +296,7 @@ struct WeeklyRunGuestsDTO: Codable, Sendable {
     let invitationURL: URL?
     let guestCount: Int
     let guests: [WeeklyRunGuestDTO]
+    var seriesEligible: Bool? = nil
 }
 
 struct ActivityEventDetailDTO: Codable, Identifiable, Sendable {
@@ -322,6 +328,8 @@ struct ActivityEventDetailDTO: Codable, Identifiable, Sendable {
     let creator: TogetherPersonDTO
     let groups: [TogetherRunGroupDTO]
     let attendeeCount: Int
+    var arrivedCount: Int? = nil
+    var finishedCount: Int? = nil
     var canParticipate: Bool? = nil
     var startedCount: Int? = nil
     let currentUserGoing: Bool
@@ -333,6 +341,7 @@ struct ActivityEventDetailDTO: Codable, Identifiable, Sendable {
     var currentUserOutcome: String? = nil
     var currentUserAttendanceMode: String? = nil
     var currentUserArrivedAt: Date? = nil
+    var currentUserFinishedAt: Date? = nil
     var participationMode: String? = nil
     var invitedUserIds: [String]? = nil
     var pendingInvitations: [ActivityEventPendingInvitationDTO]? = nil
@@ -350,12 +359,41 @@ extension ActivityEventDetailDTO {
             id: id, title: title, activityType: activityType, startsAt: startsAt, endsAt: endsAt,
             locationName: locationName, latitude: latitude, longitude: longitude, paceNote: paceNote,
             group: group, creator: creator, groups: groups, compatibility: compatibility, source: source,
-            attendeeCount: attendeeCount, attendeePreview: attendeePreview, canParticipate: canParticipate,
+            attendeeCount: attendeeCount, arrivedCount: arrivedCount, finishedCount: finishedCount,
+            attendeePreview: attendeePreview, canParticipate: canParticipate,
             startedCount: startedCount, currentUserGoing: currentUserGoing, status: status,
             participationMode: participationMode, currentUserRole: currentUserRole,
             currentUserCanCancel: currentUserCanCancel, currentUserOutcome: currentUserOutcome,
-            currentUserAttendanceMode: currentUserAttendanceMode)
+            currentUserAttendanceMode: currentUserAttendanceMode, currentUserArrivedAt: currentUserArrivedAt,
+            currentUserFinishedAt: currentUserFinishedAt)
     }
+
+    var showsPersonalFinishedStatus: Bool {
+        kind != "adhoc" && currentUserGoing && currentUserAttendanceMode == "in_person"
+            && status != "cancelled" && currentUserFinishedAt != nil
+    }
+
+    func attendanceAction(at date: Date) -> ActivityEventAttendanceAction? {
+        guard currentUserGoing, currentUserAttendanceMode == "in_person", closedAt == nil,
+              ["scheduled", "active"].contains(status ?? "scheduled"),
+              date >= startsAt.addingTimeInterval(-30 * 60),
+              date < (endsAt ?? startsAt.addingTimeInterval(Double(ActivityEventTiming.defaultDurationMinutes) * 60))
+        else { return nil }
+
+        if kind == "adhoc" { return .arrival(currentUserArrivedAt == nil) }
+        guard currentUserFinishedAt == nil else { return nil }
+        return currentUserArrivedAt == nil ? .arrival(true) : .finish
+    }
+}
+
+enum ActivityEventAttendanceAction: Hashable, Sendable {
+    case arrival(Bool)
+    case finish
+}
+
+enum ActivityEventAttendanceResult: Sendable {
+    case failed
+    case saved(ActivityEventDetailDTO?)
 }
 
 struct ActivityEventPendingInvitationDTO: Codable, Identifiable, Sendable {
@@ -378,6 +416,27 @@ struct ActivityEventParticipantDTO: Codable, Identifiable, Sendable {
     var startedAt: Date? = nil
     var isRecording: Bool? = nil
     var arrivedAt: Date? = nil
+    var finishedAt: Date? = nil
+}
+
+struct ActivityEventRoster {
+    private static let previewLimit = 3
+
+    let participants: [ActivityEventParticipantDTO]
+    let weeklyGuests: [WeeklyRunGuestDTO]
+
+    var canExpand: Bool { participants.count + weeklyGuests.count > Self.previewLimit }
+
+    func preview(including viewerID: String? = nil) -> Self {
+        var previewParticipants = Array(participants.prefix(Self.previewLimit))
+        if let viewerID,
+           let viewerIndex = participants.firstIndex(where: { $0.id == viewerID && $0.person.isGuest != true }),
+           viewerIndex >= Self.previewLimit {
+            previewParticipants[Self.previewLimit - 1] = participants[viewerIndex]
+        }
+        let remainingRows = Self.previewLimit - previewParticipants.count
+        return Self(participants: previewParticipants, weeklyGuests: Array(weeklyGuests.prefix(remainingRows)))
+    }
 }
 
 struct ActivityEventAttendanceRequestDTO: Codable, Sendable {

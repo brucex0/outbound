@@ -11587,6 +11587,176 @@
         }
       }
     },
+    "group.event.attendance.counts": {
+      "comment": "[android:social] Going, arrived, and finished totals in a scheduled activity's unified roster.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d going · %2$d arrived · %3$d finished"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$d 人参加 · %2$d 人已到场 · %3$d 人已完成"
+          }
+        }
+      }
+    },
+    "group.event.attendance.check_in": {
+      "comment": "[android:social] Check in to a scheduled activity.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I’m here"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我到了"
+          }
+        }
+      }
+    },
+    "group.event.attendance.finish": {
+      "comment": "[android:social] Mark your own attendance finished.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I’m done"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我完成了"
+          }
+        }
+      }
+    },
+    "group.event.attendance.guest": {
+      "comment": "[android:social] Guest badge in the scheduled activity attendance roster.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guest"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访客"
+          }
+        }
+      }
+    },
+    "group.event.attendance.arrived": {
+      "comment": "[android:social] Arrived status in the scheduled activity attendance roster.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrived"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已到场"
+          }
+        }
+      }
+    },
+    "group.event.attendance.finished": {
+      "comment": "[android:social] Finished status in the scheduled activity attendance roster.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finished"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成"
+          }
+        }
+      }
+    },
+    "group.event.attendance.recorded": {
+      "comment": "[android:social] Saved recording status in a scheduled activity roster.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已记录"
+          }
+        }
+      }
+    },
+    "group.event.attendance.no_activity_saved": {
+      "comment": "[android:social] Recording outcome for someone who participated without saving an activity.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No activity saved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未保存运动"
+          }
+        }
+      }
+    },
+    "group.event.attendance.update_failed": {
+      "comment": "[android:social] Scheduled activity snackbar shown when a personal attendance change fails.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t update attendance. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法更新出席状态。请重试。"
+          }
+        }
+      }
+    },
+    "group.event.attendance.refresh_failed": {
+      "comment": "[android:social] Scheduled activity snackbar shown when an attendance change was saved but the refresh failed.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendance saved. Couldn’t refresh the list."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存出席状态，但无法刷新名单。"
+          }
+        }
+      }
+    },
     "group.event.attendance_title": {
       "comment": "[android:social] Attendance mode selection dialog title.",
       "localizations": {

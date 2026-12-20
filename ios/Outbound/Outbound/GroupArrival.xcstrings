@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "event.attendance.roster.less": {
+      "comment": "Button that collapses a scheduled run’s participant list to a three-name preview.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Less"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起"
+          }
+        }
+      }
+    },
     "Leave this group?": {
       "localizations": {
         "en": {
@@ -131,6 +148,42 @@
             "value": "已到达"
           }
         }
+      }
+    },
+    "I’m here": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "I’m here" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "我到了" } }
+      }
+    },
+    "I’m done": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "I’m done" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "我完成了" } }
+      }
+    },
+    "You’re marked finished.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "You’re marked finished." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已标记为完成。" } }
+      }
+    },
+    "Could not update finish. Try again.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not update finish. Try again." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法更新完成状态，请重试。" } }
+      }
+    },
+    "event.attendance.totals": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Going %lld · Arrived %lld · Finished %lld" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "参加 %lld 人 · 已到 %lld 人 · 完成 %lld 人" } }
+      }
+    },
+    "event.attendance.going": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Going %lld" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "参加 %lld 人" } }
       }
     },
     "Check in": {

@@ -508,7 +508,8 @@ extension EnvironmentValues {
 
 extension TogetherPersonDTO {
     var hasProfileIdentity: Bool {
-        !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !["system", "current-user"].contains(id)
+        isGuest != true && !id.hasPrefix("guest:")
+            && !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !["system", "current-user"].contains(id)
     }
 }
 

@@ -378,6 +378,57 @@
         }
       }
     },
+    "group.activity.recorded": {
+      "comment": "Saved recording status in a scheduled activity roster.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已记录"
+          }
+        }
+      }
+    },
+    "group.activity.recorded_distance": {
+      "comment": "Saved recording status with the recorded distance in a scheduled activity roster.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已记录 · %@"
+          }
+        }
+      }
+    },
+    "group.activity.no_activity_saved": {
+      "comment": "Recording outcome for someone who participated without saving an activity.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No activity saved"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未保存运动"
+          }
+        }
+      }
+    },
     "group.activity.finished": {
       "localizations": {
         "en": {

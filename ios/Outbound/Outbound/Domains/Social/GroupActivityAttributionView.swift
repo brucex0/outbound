@@ -203,7 +203,7 @@ struct GroupActivityPresenceView: View {
             while !Task.isCancelled {
                 do {
                     let detail = try await APIClient.shared.fetchActivityEvent(id: eventID)
-                    participants = detail.participants ?? []
+                    participants = (detail.participants ?? []).filter { $0.person.isGuest != true }
                     onEventLoaded?(detail)
                     onParticipantsLoaded?(participants)
                     if !hasTrackedPresence {

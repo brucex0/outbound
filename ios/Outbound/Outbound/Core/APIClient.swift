@@ -1103,7 +1103,7 @@ final class APIClient {
     }
 
     func fetchActivityEvent(id: String) async throws -> ActivityEventDetailDTO {
-        try await get("/social/activity-events/\(id)")
+        try await get("/social/activity-events/\(id)", headers: ["Cache-Control": "no-cache"])
     }
 
     func joinActivityEvent(id: String, attendanceMode: String) async throws -> SocialConnectionMutationDTO {
@@ -1112,6 +1112,10 @@ final class APIClient {
 
     func setActivityEventArrival(id: String, arrived: Bool) async throws -> SocialConnectionMutationDTO {
         try await post("/social/activity-events/\(id)/arrival", body: ["arrived": arrived])
+    }
+
+    func setActivityEventFinish(id: String, finished: Bool) async throws -> SocialConnectionMutationDTO {
+        try await post("/social/activity-events/\(id)/finish", body: ["finished": finished])
     }
 
     func leaveActivityEvent(id: String) async throws -> SocialConnectionMutationDTO {
