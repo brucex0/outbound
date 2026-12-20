@@ -15,6 +15,11 @@ import javax.inject.Singleton
 @Singleton
 class SocialDestinationCache @Inject constructor(private val cache: AccountCacheDao) {
     private val cancelledEvents = mutableMapOf<String, MutableSet<String>>()
+    private val eventFreshness = mutableMapOf<Pair<String, String>, EventDetailFreshness>()
+
+    internal fun eventFreshness(account: String, id: String) =
+        eventFreshness.getOrPut(account to id) { EventDetailFreshness() }
+
     suspend fun event(account: String, id: String) = read<SocialEvent>(account, "event", id)
     suspend fun group(account: String, id: String, invitation: String?) = read<GroupSummary>(account, "group", groupKey(id, invitation))
     fun observeGroup(account: String, id: String) = cache.observe(account, namespace("group"), groupKey(id, null), "und").distinctUntilChanged().map { row ->
@@ -26,7 +31,14 @@ class SocialDestinationCache @Inject constructor(private val cache: AccountCache
     }
     suspend fun post(account: String, id: String) = read<SocialPost>(account, "post", id)
     suspend fun invitation(account: String, id: String) = read<SocialInvitation>(account, "invitation", id)
-    suspend fun saveEvent(account: String, value: SocialEvent) = write(account, "event", value.id, PlainstrideJson.encodeToString(value.copy(weeklyGuests = null)))
+    suspend fun saveEvent(account: String, value: SocialEvent) {
+        val snapshot = value.copy(
+            weeklyGuests = null,
+            participants = value.participants.filterNot { it.person.isGuest },
+            attendeePreview = value.attendeePreview.filterNot(SocialPerson::isGuest),
+        )
+        write(account, "event", value.id, PlainstrideJson.encodeToString(snapshot))
+    }
     suspend fun saveGroup(account: String, value: GroupSummary, invitation: String?): GroupSummary {
         val visible = value.copy(upcomingActivities = value.upcomingActivities.filterNot { it.id in cancelledEvents[account].orEmpty() || it.status == "cancelled" })
         write(account, "group", groupKey(value.id, invitation), PlainstrideJson.encodeToString(visible))
@@ -86,5 +98,39 @@ class SocialDestinationCache @Inject constructor(private val cache: AccountCache
             if (error is CancellationException) throw error
             Log.w("PlainstrideSocial", "${kind}_cache_write failed type=${error.javaClass.simpleName}")
         }
+    }
+}
+
+/** Shared by event destinations on the main thread, including after a route is popped. */
+internal class EventDetailFreshness {
+    var revision = 0L
+        private set
+    var rsvpNeedsRefresh = false
+        private set
+    var rsvpUpdating = false
+        private set
+    var accessDenied = false
+        private set
+
+    fun beginRsvp() {
+        revision++
+        rsvpUpdating = true
+        rsvpNeedsRefresh = true
+    }
+
+    fun finishRsvp() {
+        revision++
+        rsvpUpdating = false
+    }
+
+    fun acceptDetail() {
+        if (accessDenied || (rsvpNeedsRefresh && !rsvpUpdating)) revision++
+        accessDenied = false
+        if (!rsvpUpdating) rsvpNeedsRefresh = false
+    }
+
+    fun denyAccess() {
+        revision++
+        accessDenied = true
     }
 }

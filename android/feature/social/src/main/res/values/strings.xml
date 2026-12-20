@@ -7,6 +7,16 @@
     <string name="group_event_attend_virtual">Join virtually</string>
     <string name="group_event_attendance_prompt">How would you like to join?</string>
     <string name="group_event_attendance_title">Choose attendance</string>
+    <string name="group_event_attendance_arrived">Arrived</string>
+    <string name="group_event_attendance_check_in">I’m here</string>
+    <string name="group_event_attendance_counts">%1$d going · %2$d arrived · %3$d finished</string>
+    <string name="group_event_attendance_finish">I’m done</string>
+    <string name="group_event_attendance_finished">Finished</string>
+    <string name="group_event_attendance_guest">Guest</string>
+    <string name="group_event_attendance_no_activity_saved">No activity saved</string>
+    <string name="group_event_attendance_recorded">Recorded</string>
+    <string name="group_event_attendance_refresh_failed">Attendance saved. Couldn’t refresh the list.</string>
+    <string name="group_event_attendance_update_failed">Couldn’t update attendance. Try again.</string>
     <string name="group_event_created_by">Created by</string>
     <string name="group_event_duration">Duration</string>
     <string name="group_event_duration_hours">%1$d hr</string>

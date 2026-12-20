@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonElement
     @SerialName("relationship") val relationshipDetails: SocialRelationship? = null,
     @kotlinx.serialization.Transient val relationship: String = relationshipDetails?.status ?: "none",
     val isActive: Boolean = false,
+    val isGuest: Boolean = false,
     val recognitions: List<RecognitionAward> = emptyList(),
     @kotlinx.serialization.Transient val connectionId: String? = relationshipDetails?.id,
     @kotlinx.serialization.Transient val connectionDirection: String? = relationshipDetails?.direction,
@@ -99,7 +100,12 @@ import kotlinx.serialization.json.JsonElement
 )
 @Serializable data class EventCapabilities(val canInvite:Boolean=false,val canClose:Boolean=false,val mapJoin:Boolean=false,val directInvite:Boolean=false)
 @Serializable data class WeeklyRunGuest(val id: String, val name: String)
-@Serializable data class WeeklyRunGuests(val invitationURL: String? = null, val guestCount: Int = 0, val guests: List<WeeklyRunGuest> = emptyList())
+@Serializable data class WeeklyRunGuests(
+    val invitationURL: String? = null,
+    val guestCount: Int = 0,
+    val guests: List<WeeklyRunGuest> = emptyList(),
+    val seriesEligible: Boolean = true,
+)
 
 @Serializable data class SocialEvent(
     val weeklyGuests: WeeklyRunGuests? = null,
@@ -121,10 +127,14 @@ import kotlinx.serialization.json.JsonElement
     val canParticipate: Boolean? = null,
     val startedCount: Int = 0,
     val attendeeCount: Int = 0,
+    val arrivedCount: Int = 0,
+    val finishedCount: Int = 0,
     val currentUserRole: String = "viewer",
     val currentUserCanCancel: Boolean = false,
     val currentUserOutcome: String? = null,
     val currentUserAttendanceMode: String? = null,
+    val currentUserArrivedAt: String? = null,
+    val currentUserFinishedAt: String? = null,
     val source: SocialEventSource? = null,
     val paceNote: String? = null,
     val latitude: Double? = null,
@@ -152,7 +162,16 @@ val SocialEvent.isRoomOpen: Boolean
     }
 
 @Serializable data class SocialEventSource(val kind: String)
-@Serializable data class SocialEventParticipant(val person: SocialPerson, val attendanceMode: String? = null, val status: String = "going", val outcome: String? = null, val startedAt: String? = null, val isRecording: Boolean = false)
+@Serializable data class SocialEventParticipant(
+    val person: SocialPerson,
+    val attendanceMode: String? = null,
+    val status: String = "going",
+    val outcome: String? = null,
+    val startedAt: String? = null,
+    val isRecording: Boolean = false,
+    val arrivedAt: String? = null,
+    val finishedAt: String? = null,
+)
 @Serializable data class SocialEventOption(val id: String, val label: String, val distanceMeters: Double? = null)
 @Serializable data class SocialEventCompatibility(val groupId: String, val explanation: String)
 @Serializable data class SocialInvitation(val id: String, val kind: String, val title: String, val sender: SocialPerson, val objectId: String? = null, val status: String = "pending")

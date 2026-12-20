@@ -64,12 +64,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
 import com.plainstride.outbound.core.designsystem.*
 import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import com.plainstride.outbound.core.model.activity.SharedLiveRun
 import com.plainstride.outbound.core.model.activity.ActivityTrackPoint
 import com.plainstride.outbound.core.model.activity.ActivityType
+import com.plainstride.outbound.core.model.activity.GroupActivityParticipant
+import com.plainstride.outbound.core.model.activity.GroupActivityPerson
 import com.plainstride.outbound.core.model.activity.SavedActivity
 import com.plainstride.outbound.feature.activity.ActivityRoutePublishDialog
 import com.plainstride.outbound.feature.activity.ActivitySplitChart
@@ -443,11 +448,35 @@ fun SocialActivityEventDestination(
     }
     var inviting by remember(event.id) { mutableStateOf(false) }
     var editing by rememberSaveable(event.id) { mutableStateOf(false) }
-    SocialEventDetailScreen(event, unitSystem, { viewModel.closeEvent(); onBack() },
-        { going, mode -> viewModel.setEventRsvp(event, going, mode) }, { inviting = true },
+    val attendanceSnackbar = remember(accountId, event.id) { SnackbarHostState() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val resources = LocalResources.current
+    LaunchedEffect(viewModel, attendanceSnackbar, lifecycleOwner, resources) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.eventAttendanceFeedback.collectLatest { feedback ->
+                val message = when (feedback) {
+                    EventAttendanceFeedback.UPDATE_FAILED -> R.string.group_event_attendance_update_failed
+                    EventAttendanceFeedback.REFRESH_FAILED -> R.string.group_event_attendance_refresh_failed
+                    null -> return@collectLatest
+                }
+                attendanceSnackbar.showSnackbar(resources.getString(message))
+            }
+        }
+    }
+    SocialEventDetailScreen(event, accountId, unitSystem, { viewModel.closeEvent(); onBack() },
+        { going, mode -> viewModel.setEventRsvp(event.id, going, mode) }, { inviting = true },
         { viewModel.refreshEvent(event.id) }, groupRun, groupRunJoining, onToggleActivityLiveMap, { onStartActivity(event) }, { editing = true }, state.eventCancelling,
         { person -> viewModel.prepareProfile(person) { onOpenProfile(person) } },
-        { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } }, onGuestLink = { enabled, completed -> viewModel.setGuestLink(event.id, enabled, completed) }, onShareActivity = { weekly, completed -> viewModel.shareActivity(event, weekly, completed) }, coachContent={coachContent?.invoke(event)})
+        { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } },
+        participationUpdating = state.destinationLoading || state.eventParticipationUpdating ||
+            state.eventAttendanceNeedsRefresh || state.destinationFailed,
+        rsvpNeedsRefresh = state.eventRsvpNeedsRefresh,
+        attendanceSnackbar = attendanceSnackbar,
+        onAttendanceAction = { viewModel.changeEventAttendance(event.id, it) },
+        onGuestLink = { enabled, completed -> viewModel.setGuestLink(event.id, enabled, completed) },
+        onShareActivity = { weekly, completed -> viewModel.shareActivity(event, weekly, completed) },
+        coachContent = { coachContent?.invoke(event) },
+    )
     if (editing) GroupActivityComposer(close = { editing = false }, routeSaved={ viewModel.trackGroupEventRouteSaved(it, event.group != null) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
     if (inviting) PersonPickerDialog(stringResource(R.string.social_invite), state.home.connections, { inviting = false }) { person ->
         viewModel.inviteToEvent(event, person); inviting = false
@@ -2112,6 +2141,7 @@ internal fun ProfileScreen(
 @Composable
 private fun SocialEventDetailScreen(
     event: SocialEvent,
+    viewerId: String,
     unitSystem: MeasurementUnitSystem,
     close: () -> Unit,
     rsvp: (Boolean, String) -> Unit,
@@ -2125,6 +2155,10 @@ private fun SocialEventDetailScreen(
     cancelling: Boolean,
     openProfile: (SocialPerson) -> Unit,
     onCancel: (String) -> Unit,
+    participationUpdating: Boolean,
+    rsvpNeedsRefresh: Boolean,
+    attendanceSnackbar: SnackbarHostState,
+    onAttendanceAction: (EventAttendanceAction) -> Unit,
     onGuestLink: (Boolean, () -> Unit) -> Unit = { _, completed -> completed() },
     onShareActivity: (Boolean, () -> Unit) -> Unit = { _, completed -> completed() },
     coachContent: @Composable () -> Unit = {},
@@ -2132,14 +2166,16 @@ private fun SocialEventDetailScreen(
     var shareActivityDialog by rememberSaveable(event.id) { mutableStateOf(false) }
     var guestLinkUpdating by remember(event.id) { mutableStateOf(false) }
     var cancelConfirmation by rememberSaveable(event.id) { mutableStateOf(false) }
-    var attendanceChoice by rememberSaveable(event.id) { mutableStateOf(false) }
-    var showAllParticipants by rememberSaveable(event.id) { mutableStateOf(false) }
+    var attendanceChoice by rememberSaveable(viewerId, event.id) { mutableStateOf(false) }
     val context = LocalContext.current
-    LaunchedEffect(event.id, event.status) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(event.id, event.status, lifecycleOwner) {
         if (event.status in setOf("scheduled", "active")) {
-            while (true) {
-                refreshEvent()
-                delay(15_000)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    refreshEvent()
+                    delay(15_000)
+                }
             }
         }
     }
@@ -2153,12 +2189,13 @@ private fun SocialEventDetailScreen(
             ?: event.startsAt
     }
     val canShareOccurrence = event.currentUserRole == "owner" && event.status == "scheduled"
+    val weeklyShare = event.weeklyGuests?.takeIf(WeeklyRunGuests::seriesEligible)
     if (shareActivityDialog) AlertDialog(
         onDismissRequest = { if (!guestLinkUpdating) shareActivityDialog = false },
         title = { Text(stringResource(R.string.activity_share_title)) },
         text = { Column {
             if (canShareOccurrence) TextButton({ guestLinkUpdating = true; onShareActivity(false) { guestLinkUpdating = false; shareActivityDialog = false } }, enabled = !guestLinkUpdating) { Text(stringResource(R.string.activity_share_this)) }
-            event.weeklyGuests?.let { guests ->
+            weeklyShare?.let { guests ->
                 Text(stringResource(R.string.weekly_guests_explanation))
                 TextButton({ guestLinkUpdating = true; onShareActivity(true) { guestLinkUpdating = false; shareActivityDialog = false } }, enabled = !guestLinkUpdating) {
                     Text(stringResource(if (guests.invitationURL == null) R.string.activity_share_enable else R.string.activity_share_weekly))
@@ -2188,6 +2225,7 @@ private fun SocialEventDetailScreen(
     Box(Modifier.fillMaxSize()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Scaffold(
+                snackbarHost = { SnackbarHost(attendanceSnackbar) },
                 topBar = {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.social_back)) }
@@ -2202,7 +2240,7 @@ private fun SocialEventDetailScreen(
                         Surface(tonalElevation = 3.dp) {
                             Button(
                                 onClick = onStartActivity,
-                                enabled = !cancelling && !groupRunJoining,
+                                enabled = !cancelling && !groupRunJoining && !rsvpNeedsRefresh,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                             ) {
                                 Icon(Icons.AutoMirrored.Outlined.DirectionsRun, null)
@@ -2291,16 +2329,6 @@ private fun SocialEventDetailScreen(
                         } == true
                         ElevatedCard {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    stringResource(R.string.group_event_run_options),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_share_location_detail),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                                 groupRun?.takeIf { it.activityEventId == event.id }?.let { run ->
                                     Text(stringResource(R.string.group_event_live_map_runners, run.participants.count { it.status in setOf("active", "stale") }))
                                 }
@@ -2310,41 +2338,22 @@ private fun SocialEventDetailScreen(
                                     Switch(checked = sharing,
                                         onCheckedChange = { if (it != sharing) onToggleActivityLiveMap() },
                                         modifier = Modifier.semantics { contentDescription = sharingLabel },
-                                        enabled = !cancelling && !groupRunJoining && !sharingAnotherEvent)
+                                        enabled = !cancelling && !groupRunJoining && !sharingAnotherEvent && (sharing || !rsvpNeedsRefresh))
                                 }
                                 if (groupRunJoining) LinearProgressIndicator(Modifier.fillMaxWidth())
                             }
                         }
                     }
-                    ElevatedCard {
-                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val participants = event.participants.map(SocialEventParticipant::person).ifEmpty { event.attendeePreview }
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(com.plainstride.outbound.core.designsystem.R.string.group_activity_counts, event.attendeeCount, event.startedCount, event.participants.count { it.outcome in setOf("completed", "no_recording") }), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                if (participants.size > 3) TextButton({ showAllParticipants = !showAllParticipants }) {
-                                    Text(stringResource(if (showAllParticipants) R.string.group_event_less else R.string.group_event_more))
-                                }
-                            }
-                            (if (showAllParticipants) participants else participants.take(3)).forEach { person ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SocialProfileAvatar(person, openProfile)
-                                    Column {
-                                        Text(person.displayName, style = MaterialTheme.typography.bodyMedium)
-                                        event.participants.firstOrNull { it.person.id == person.id }?.let { participant ->
-                                            Text(com.plainstride.outbound.core.designsystem.groupParticipantStatus(com.plainstride.outbound.core.model.activity.GroupActivityParticipant(
-                                                com.plainstride.outbound.core.model.activity.GroupActivityPerson(person.id, person.displayName, person.avatarUrl), participant.status, participant.outcome, participant.attendanceMode, participant.startedAt, participant.isRecording)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                }
-                            }
-                            event.weeklyGuests?.let { guests ->
-                                Text(stringResource(R.string.weekly_guests_count, guests.guestCount), style = MaterialTheme.typography.titleSmall)
-                                guests.guests.forEach { guest -> Text(stringResource(R.string.activity_share_guest, guest.name)) }
-                            }
-                            if (event.participants.isEmpty() && event.attendeePreview.isEmpty()) Text(stringResource(R.string.group_event_no_participants), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    if (canShareOccurrence || event.weeklyGuests != null) ElevatedCard {
+                    EventAttendanceCard(
+                        event = event,
+                        viewerId = viewerId,
+                        start = start,
+                        end = end,
+                        updating = cancelling || participationUpdating || rsvpNeedsRefresh,
+                        onAttendanceAction = onAttendanceAction,
+                        openProfile = openProfile,
+                    )
+                    if (canShareOccurrence || weeklyShare != null) ElevatedCard {
                         TextButton({ shareActivityDialog = true }, Modifier.fillMaxWidth().padding(8.dp), enabled = !guestLinkUpdating) {
                             Icon(Icons.Outlined.Share, null)
                             Spacer(Modifier.width(8.dp))
@@ -2355,7 +2364,7 @@ private fun SocialEventDetailScreen(
                         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
                             if (event.currentUserRole != "owner") TextButton(
                                 onClick = { if (event.joined) rsvp(false, "in_person") else attendanceChoice = true },
-                                enabled = !cancelling,
+                                enabled = !cancelling && !participationUpdating && !rsvpNeedsRefresh,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(if (event.joined) Icons.Outlined.EventBusy else Icons.Outlined.EventAvailable, null)
@@ -2396,6 +2405,124 @@ private fun SocialEventDetailScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun EventAttendanceCard(
+    event: SocialEvent,
+    viewerId: String,
+    start: Instant?,
+    end: Instant?,
+    updating: Boolean,
+    onAttendanceAction: (EventAttendanceAction) -> Unit,
+    openProfile: (SocialPerson) -> Unit,
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val now by produceState(Instant.now(), start, end, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            value = Instant.now()
+            for (boundary in listOfNotNull(start?.minusSeconds(EVENT_CHECK_IN_LEAD_SECONDS), end)) {
+                val remaining = Duration.between(Instant.now(), boundary).toMillis()
+                if (remaining >= 0) {
+                    delay(remaining + 1)
+                    value = Instant.now()
+                }
+            }
+        }
+    }
+    val action = event.attendanceAction(now)
+    var expanded by rememberSaveable(viewerId, event.id) { mutableStateOf(false) }
+    val roster = event.rosterEntries()
+    val visibleRoster = if (expanded) roster else roster.rosterPreview(viewerId)
+    ElevatedCard {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                if (event.kind == "scheduled") {
+                    stringResource(R.string.group_event_attendance_counts, event.attendeeCount, event.arrivedCount, event.finishedCount)
+                } else {
+                    stringResource(
+                        com.plainstride.outbound.core.designsystem.R.string.group_activity_counts,
+                        event.attendeeCount, event.startedCount,
+                        event.participants.count { it.outcome in setOf("completed", "no_recording") },
+                    )
+                },
+                style = if (event.kind == "scheduled") MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (action != null) {
+                EventAttendanceButton(action, updating) { onAttendanceAction(action) }
+            } else if (event.kind == "scheduled" && event.joined && event.currentUserFinishedAt != null) {
+                Text(
+                    stringResource(R.string.group_event_attendance_finished),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            visibleRoster.forEach { entry ->
+                when (entry) {
+                    is EventRosterEntry.Participant -> EventRosterRow(entry.person, entry.attendance, event.kind == "scheduled", openProfile)
+                    is EventRosterEntry.WeeklyGuest -> Text(
+                        stringResource(R.string.activity_share_guest, entry.guest.name),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            if (roster.size > EVENT_ROSTER_PREVIEW_LIMIT) TextButton({ expanded = !expanded }) {
+                Text(stringResource(if (expanded) R.string.group_event_less else R.string.group_event_more))
+            }
+            if (roster.isEmpty() && event.attendeeCount == 0) {
+                Text(stringResource(R.string.group_event_no_participants), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventAttendanceButton(action: EventAttendanceAction, updating: Boolean, onClick: () -> Unit) {
+    val label = stringResource(when (action) {
+        EventAttendanceAction.CHECK_IN -> R.string.group_event_attendance_check_in
+        EventAttendanceAction.FINISH -> R.string.group_event_attendance_finish
+    })
+    FilledTonalButton(
+        onClick = onClick, enabled = !updating,
+        modifier = PlainstrideButtonDefaults.CompactModifier,
+        contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
+    ) { Text(label) }
+}
+
+@Composable
+private fun EventRosterRow(person: SocialPerson, participant: SocialEventParticipant?, scheduled: Boolean, openProfile: (SocialPerson) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (person.isGuest) SocialAvatar(person, modifier = Modifier.clearAndSetSemantics {})
+        else SocialProfileAvatar(person, openProfile)
+        Column(Modifier.weight(1f)) {
+            Text(person.displayName, style = MaterialTheme.typography.bodyMedium)
+            val attendance = when {
+                participant?.finishedAt != null -> stringResource(R.string.group_event_attendance_finished)
+                participant?.arrivedAt != null -> stringResource(R.string.group_event_attendance_arrived)
+                else -> null
+            }
+            val recording = if (!person.isGuest && participant != null &&
+                (attendance == null || participant.startedAt != null || participant.outcome != null)
+            ) {
+                when {
+                    scheduled && participant.outcome == "completed" -> stringResource(R.string.group_event_attendance_recorded)
+                    scheduled && participant.outcome == "no_recording" -> stringResource(R.string.group_event_attendance_no_activity_saved)
+                    else -> groupParticipantStatus(GroupActivityParticipant(
+                        GroupActivityPerson(person.id, person.displayName, person.avatarUrl),
+                        participant.status, participant.outcome, participant.attendanceMode, participant.startedAt, participant.isRecording,
+                    ))
+                }
+            } else null
+            val guest = if (person.isGuest) stringResource(R.string.group_event_attendance_guest) else null
+            val status = listOfNotNull(guest, attendance, recording).distinct()
+            if (status.isNotEmpty()) Text(
+                status.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

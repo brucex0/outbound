@@ -18,7 +18,10 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import com.plainstride.outbound.core.auth.*
 import com.plainstride.outbound.core.database.*
 import com.plainstride.outbound.core.network.PlainstrideJson
+import com.plainstride.outbound.core.network.AccessTokenProvider
+import com.plainstride.outbound.core.network.AccountRequestContext
 import com.plainstride.outbound.feature.social.*
+import com.plainstride.outbound.feature.social.R as SocialR
 import com.plainstride.outbound.feature.community.*
 import com.plainstride.outbound.feature.safety.*
 import com.plainstride.outbound.core.data.ActivityRepository
@@ -175,6 +178,23 @@ class NavigationInteractionTest {
         ui.onNodeWithContentDescription("Me").performClick(); shown("Me")
     }
     private fun back() { InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); ui.mainClock.advanceTimeBy(1000); ui.waitForIdle() }
+    private fun reopenEvent(eventId: String) {
+        back()
+        context.startActivity(Intent(context, MainActivity::class.java)
+            .setData(Uri.parse("plainstride://notification/event?id=$eventId"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    }
+
+    private fun captureEventAttendance(name: String, anchor: String? = null) {
+        anchor?.let { ui.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        ui.mainClock.advanceTimeBy(350)
+        ui.waitForIdle()
+        val screenshot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        java.io.File(context.getExternalFilesDir(null), "event-attendance-$name.png").outputStream().use {
+            screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        screenshot.recycle()
+    }
 
     private val companionInboxFixture get() = """{"notifications":[""" +
         """{"id":"fixture-companion-request","type":"connectionRequest","objectId":"fixture-connection","message":"Fixture Contact wants to connect.","readAt":null,"createdAt":"${Instant.now().minusSeconds(300)}","actor":null},""" +
@@ -1542,6 +1562,291 @@ class NavigationInteractionTest {
         scenario!!.recreate(); shown("Fixture Contact")
         back(); ui.onNodeWithContentDescription("Me").assertExists()
     }
+    @Test fun scheduledAttendanceFinishesWithLeaveAvailable() {
+        val base = "/v1/social/activity-events/fixture-attendance"
+        val now = Instant.now()
+        val arrivedAt = now.toString()
+        val organizer = SocialPerson("fixture-organizer", "Fixture Organizer")
+        val member = SocialPerson("fixture-member", "Fixture Member")
+        val guest = SocialPerson("guest:fixture-guest", "Taylor Morgan", isGuest = true)
+        val viewer = SocialPerson("fixture-self", "Fixture Self")
+        val weeklyGuest = WeeklyRunGuest("fixture-weekly-guest", "Jordan Rivera")
+        val weeklyGuestLabel = "${weeklyGuest.name} · Guest"
+        val event = SocialEvent(
+            id = "fixture-attendance", name = "Fixture attendance run", startsAt = now.minusSeconds(60).toString(),
+            endsAt = now.plusSeconds(3600).toString(), joined = true, currentUserRole = "member",
+            currentUserAttendanceMode = "in_person", attendeeCount = 9, arrivedCount = 6, finishedCount = 4,
+            participants = listOf(
+                SocialEventParticipant(person = organizer, startedAt = arrivedAt, outcome = "completed"),
+                SocialEventParticipant(person = member, startedAt = arrivedAt, outcome = "no_recording"),
+                SocialEventParticipant(person = guest, arrivedAt = arrivedAt, finishedAt = arrivedAt),
+                SocialEventParticipant(person = viewer),
+            ),
+            weeklyGuests = WeeklyRunGuests(guestCount = 1, guests = listOf(weeklyGuest), seriesEligible = false),
+        )
+        var current = event
+        responses[base] = PlainstrideJson.encodeToString(current)
+        responses["$base/arrival"] = """{"ok":true}"""
+        responses["$base/finish"] = """{"ok":true}"""
+        responses["$base/rsvp"] = """{"ok":true}"""
+        onFixtureRequest = { path, body ->
+            when {
+                path == "$base/arrival" && body == """{"arrived":true}""" -> {
+                    current = current.copy(arrivedCount = 7, currentUserArrivedAt = arrivedAt,
+                        participants = current.participants.map { if (it.person.id == viewer.id) it.copy(arrivedAt = arrivedAt) else it })
+                    responses[base] = PlainstrideJson.encodeToString(current)
+                }
+                path == "$base/finish" && body == """{"finished":true}""" && statuses[path] == null -> {
+                    current = current.copy(finishedCount = 5, currentUserFinishedAt = arrivedAt,
+                        participants = current.participants.map { if (it.person.id == viewer.id) it.copy(finishedAt = arrivedAt) else it })
+                    responses[base] = PlainstrideJson.encodeToString(current)
+                    statuses[base] = 503
+                }
+                path == "$base/rsvp" -> {
+                    current = current.copy(joined = false, attendeeCount = 8, currentUserAttendanceMode = null,
+                        currentUserArrivedAt = null, currentUserFinishedAt = null, arrivedCount = 6, finishedCount = 4,
+                        participants = current.participants.filterNot { it.person.id == viewer.id })
+                    responses[base] = PlainstrideJson.encodeToString(current)
+                    statuses[base] = 503
+                }
+            }
+        }
+        fun verifyTotals(arrived: Int, finished: Int) = shown(context.getString(SocialR.string.group_event_attendance_counts, 9, arrived, finished))
+        fun waitForControl(label: String): SemanticsNodeInteraction {
+            val control = hasText(label) and isEnabled() and hasClickAction()
+            ui.waitUntil(20_000) { ui.onAllNodes(control).fetchSemanticsNodes().isNotEmpty() }
+            return ui.onNode(control).performScrollTo()
+        }
+
+        launch("plainstride://notification/event?id=fixture-attendance")
+        ui.mainClock.autoAdvance = true
+        verifyTotals(arrived = 6, finished = 4)
+        shown("Recorded")
+        shown("No activity saved")
+        ui.onNodeWithText("Finished").assertDoesNotExist()
+        val sharingSwitch = ui.onNode(hasContentDescription("Share live location") and isToggleable())
+        sharingSwitch.assertIsOff().assertIsEnabled()
+        ui.onNodeWithText("Run options").assertDoesNotExist()
+        ui.onNodeWithText("Attendees can see your location while you record.").assertDoesNotExist()
+        waitForControl("I’m here").performClick()
+        waitForControl("I’m done")
+        verifyTotals(arrived = 7, finished = 4)
+        ui.onNodeWithText("Undo check-in").assertDoesNotExist()
+        shown(viewer.displayName)
+        ui.onNodeWithText(guest.displayName).assertDoesNotExist()
+        ui.onNodeWithText(weeklyGuestLabel).assertDoesNotExist()
+        captureEventAttendance("collapsed", "More")
+
+        waitForControl("More").performClick()
+        shown("Guest · Finished")
+        verifyTotals(arrived = 7, finished = 4)
+        ui.onAllNodesWithText(guest.displayName).assertCountEquals(1)
+        ui.onNodeWithText(guest.displayName).assertHasNoClickAction()
+        ui.onNodeWithContentDescription("View ${guest.displayName}’s profile").assertDoesNotExist()
+        ui.onNodeWithText(weeklyGuestLabel).assertHasNoClickAction()
+        captureEventAttendance("expanded", "Less")
+        waitForControl("Less").performClick()
+        shown("More")
+        ui.onNodeWithText(guest.displayName).assertDoesNotExist()
+        ui.onNodeWithText(weeklyGuestLabel).assertDoesNotExist()
+
+        statuses["$base/finish"] = 409
+        waitForControl("I’m done").performClick()
+        ui.waitUntil(20_000) { requestCounts["$base/finish"] == 1 }
+        waitForControl("I’m done")
+        verifyTotals(arrived = 7, finished = 4)
+        val errorLabel = context.getString(SocialR.string.group_event_attendance_update_failed)
+        shown(errorLabel)
+        val startButton = ui.onNode(hasText("Start activity") and hasClickAction()).assertIsDisplayed()
+        Assert.assertTrue(ui.onNodeWithText(errorLabel).assertIsDisplayed().getUnclippedBoundsInRoot().bottom <= startButton.getUnclippedBoundsInRoot().top)
+        captureEventAttendance("finish-retry", "More")
+        ui.onNodeWithText(errorLabel).assertIsDisplayed()
+        statuses.remove("$base/finish")
+        gatedPath = "$base/finish"
+        gate = CountDownLatch(1)
+        waitForControl("I’m done").performClick()
+        ui.waitUntil(1_500) { ui.onAllNodesWithText(errorLabel).fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("I’m done").assertIsNotEnabled()
+        gate!!.countDown()
+        gatedPath = null
+        shown(context.getString(SocialR.string.group_event_attendance_refresh_failed))
+        ui.onNodeWithText("I’m done").assertIsNotEnabled()
+        verifyTotals(arrived = 7, finished = 4)
+        captureEventAttendance("refresh-pending", "More")
+        statuses.remove(base)
+        shown("Finished")
+        verifyTotals(arrived = 7, finished = 5)
+        ui.onAllNodesWithText("Finished").assertCountEquals(2)
+        ui.onAllNodesWithText("Finished")[0].assertHasNoClickAction()
+        ui.onAllNodesWithText("Finished")[1].assertHasNoClickAction()
+        ui.onNodeWithText("I’m here").assertDoesNotExist()
+        ui.onNodeWithText("I’m done").assertDoesNotExist()
+        ui.onNodeWithText("Undo check-in").assertDoesNotExist()
+        ui.onNodeWithText("Undo finish").assertDoesNotExist()
+        ui.onNodeWithText(errorLabel).assertDoesNotExist()
+        captureEventAttendance("finished", "More")
+        val homeReads = requestCounts["/v1/social/home"] ?: 0
+        waitForControl("Leave").performClick()
+        // The home refresh starts after RSVP has attempted to read canonical detail.
+        ui.waitUntil(20_000) { (requestCounts["/v1/social/home"] ?: 0) > homeReads }
+        ui.onNodeWithText("Leave").assertIsNotEnabled()
+        ui.onNodeWithText("Join").assertDoesNotExist()
+        startButton.assertIsNotEnabled()
+        sharingSwitch.assertIsOff().assertIsNotEnabled()
+        captureEventAttendance("rsvp-refresh-pending", "Leave")
+        val detailReads = requestCounts[base] ?: 0
+        reopenEvent(event.id)
+        shown(event.name)
+        ui.waitUntil(5_000) { (requestCounts[base] ?: 0) > detailReads }
+        ui.onNodeWithText("Leave").assertIsNotEnabled()
+        startButton.assertIsNotEnabled()
+        sharingSwitch.assertIsOff().assertIsNotEnabled()
+        captureEventAttendance("rsvp-reopened-pending", "Leave")
+        statuses.remove(base)
+        waitForControl("Join")
+        ui.onNodeWithText("Finished").assertDoesNotExist()
+        // The three remaining participants and the weekly guest still need More.
+        shown("More")
+        ui.onNodeWithText(weeklyGuestLabel).assertDoesNotExist()
+        Assert.assertEquals(1, requestCounts["$base/rsvp"])
+        Assert.assertEquals(1, authorizedRequestCounts["Bearer fixture-access" to "$base/rsvp"])
+        Assert.assertNull(requestBodies["$base/rsvp"])
+        Assert.assertEquals("""{"arrived":true}""", requestBodies["$base/arrival"])
+        Assert.assertEquals("""{"finished":true}""", requestBodies["$base/finish"])
+        Assert.assertEquals(2, requestCounts["$base/finish"])
+        Assert.assertFalse(requests.any { it.endsWith("/close") || it.endsWith("/no-recording") })
+        ui.waitUntil(5_000) { runBlocking { dependencies.details().event("fixture-self", event.id)?.joined == false } }
+        val cached = requireNotNull(runBlocking { dependencies.details().event("fixture-self", event.id) })
+        Assert.assertNull(cached.weeklyGuests)
+        Assert.assertEquals(listOf(organizer.id, member.id), cached.participants.map { it.person.id })
+    }
+
+    @Test fun uncertainEventRsvpReconcilesJoinAndLeave() {
+        val eventId = "fixture-uncertain-rsvp"
+        val base = "/v1/social/activity-events/$eventId"
+        val rsvp = "$base/rsvp"
+        val event = SocialEvent(id = eventId, name = "Uncertain RSVP run", startsAt = Instant.now().minusSeconds(60).toString(),
+            status = "active", currentUserRole = "member", canParticipate = true)
+        val joined = event.copy(joined = true, attendeeCount = 1, currentUserAttendanceMode = "in_person")
+        responses[base] = PlainstrideJson.encodeToString(event)
+        responses[rsvp] = """{"ok":true}"""
+        statuses[rsvp] = 503
+        onFixtureRequest = { path, _ ->
+            if (path == rsvp) responses[base] = PlainstrideJson.encodeToString(if (requestCounts[rsvp] == null) joined else event)
+        }
+        launch("plainstride://notification/event?id=$eventId")
+        ui.mainClock.autoAdvance = true
+        val start = ui.onNode(hasText("Start activity") and hasClickAction())
+        val share = ui.onNode(hasContentDescription("Share live location") and isToggleable())
+        fun rsvpControl(label: String) = ui.onNode(hasText(label) and hasClickAction())
+        fun awaitRsvp(label: String) {
+            ui.waitUntil(20_000) { ui.onAllNodes(hasText(label) and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        }
+        fun checkPending(label: String, action: () -> Unit) {
+            val detailReads = requestCounts[base] ?: 0
+            statuses[base] = 503
+            action()
+            ui.waitUntil(4_000) { (requestCounts[base] ?: 0) > detailReads }
+            rsvpControl(label).assertIsNotEnabled()
+            start.assertIsNotEnabled()
+            share.assertIsOff().assertIsNotEnabled()
+        }
+
+        awaitRsvp("Join")
+        rsvpControl("Join").performScrollTo().performClick()
+        checkPending("Join") { click("Meet in person") }
+        captureEventAttendance("uncertain-join-pending", "Join")
+        statuses.remove(base)
+        awaitRsvp("Leave")
+        start.assertIsEnabled()
+        share.assertIsOff().assertIsEnabled()
+
+        checkPending("Leave") { rsvpControl("Leave").performScrollTo().performClick() }
+        captureEventAttendance("uncertain-leave-pending", "Leave")
+        statuses.remove(base)
+        awaitRsvp("Join")
+        start.assertIsEnabled()
+        share.assertIsOff().assertIsEnabled()
+        Assert.assertEquals(2, requestCounts[rsvp])
+    }
+
+    @Test fun eventPollClearsDeniedRosterButKeepsTransientContent() {
+        val eventId = "fixture-private-roster"
+        val base = "/v1/social/activity-events/$eventId"
+        val guest = SocialPerson("guest:private-browser", "Fixture Browser Guest", isGuest = true)
+        val weeklyGuest = WeeklyRunGuest("private-weekly", "Fixture Weekly Guest")
+        val event = SocialEvent(id = eventId, name = "Private roster run", startsAt = Instant.now().minusSeconds(60).toString(),
+            status = "active", joined = true, currentUserRole = "owner", attendeeCount = 7,
+            participants = listOf(SocialEventParticipant(person = guest)),
+            weeklyGuests = WeeklyRunGuests(guestCount = 1, guests = listOf(weeklyGuest), seriesEligible = false))
+        val weeklyLabel = "${weeklyGuest.name} · Guest"
+        val unavailable = context.getString(SocialR.string.social_destination_unavailable)
+        responses[base] = PlainstrideJson.encodeToString(event)
+        launch("plainstride://notification/event?id=$eventId")
+        ui.mainClock.autoAdvance = true
+        shown(weeklyLabel)
+        shown(guest.displayName)
+        statuses[base] = 503
+        val detailReads = requestCounts[base] ?: 0
+        ui.waitUntil(20_000) { (requestCounts[base] ?: 0) > detailReads }
+        captureEventAttendance("private-roster-transient", weeklyLabel)
+        shown(guest.displayName)
+
+        statuses[base] = 404
+        shown(unavailable)
+        ui.onNodeWithText(weeklyLabel).assertDoesNotExist()
+        ui.onNodeWithText(guest.displayName).assertDoesNotExist()
+        ui.onNodeWithText(event.name).assertDoesNotExist()
+        ui.onNodeWithText(unavailable).assertIsDisplayed()
+        captureEventAttendance("private-roster-unavailable")
+        ui.waitUntil(5_000) { runBlocking { dependencies.details().event("fixture-self", eventId) == null } }
+
+        statuses[base] = 503
+        reopenEvent(eventId)
+        shown(unavailable)
+        ui.onNodeWithText(event.name).assertDoesNotExist()
+        responses[base] = PlainstrideJson.encodeToString(event.copy(participants = emptyList(), weeklyGuests = null))
+        statuses.remove(base)
+        click(context.getString(SocialR.string.social_destination_retry))
+        shown(event.name)
+        ui.onNodeWithText(weeklyLabel).assertDoesNotExist()
+        ui.onNodeWithText(guest.displayName).assertDoesNotExist()
+    }
+
+    @Test fun eventAttendanceRequestsKeepTheExpectedAccountDuringTokenLookup() = runBlocking {
+        val original = AccountRequestContext("fixture-self", 1)
+        var current = original
+        val tokens = object : AccessTokenProvider {
+            override fun captureAccount(accountId: String) = current.takeIf { it.accountId == accountId }
+            override fun isCurrent(context: AccountRequestContext) = context == current
+            override suspend fun validAccessToken(): String {
+                current = AccountRequestContext("fixture-other", 2)
+                return "fixture-other-access"
+            }
+        }
+        val client = okhttp3.OkHttpClient()
+        val repository = OfflineFirstSocialRepository(createSocialApi(server.url("/").toString(), client),
+            tokens, dependencies.database().accountCacheDao(), dependencies.activityPhotos())
+        val event = "account-bound-attendance"
+        try {
+            val requests = listOf<suspend () -> Unit>(
+                { repository.event(original.accountId, event) },
+                { repository.setEventArrival(original.accountId, event, arrived = true) },
+                { repository.setEventFinish(original.accountId, event, finished = true) },
+                { repository.setEventRsvp(original.accountId, event, going = true) },
+                { repository.setEventRsvp(original.accountId, event, going = false) },
+            )
+            for (call in requests) {
+                current = original
+                Assert.assertTrue(runCatching { call() }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+            }
+            Assert.assertFalse(this@NavigationInteractionTest.requests.any { it.contains(event) })
+        } finally {
+            client.connectionPool.evictAll()
+            client.dispatcher.executorService.shutdown()
+        }
+    }
+
     @Test fun eventShowsCacheBeforeHttpThenFreshDataAndBack() {
         val cached = SocialEvent(id = "fixture-event", name = "Cached Event", startsAt = "2026-11-10T08:00:00Z")
         runBlocking { dependencies.details().saveEvent("fixture-self", cached) }

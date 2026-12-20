@@ -81,7 +81,9 @@ interface SocialRepository {
     suspend fun comments(postId:String):Result<List<SocialComment>>
     suspend fun addComment(postId:String,body:String):Result<SocialComment>
     suspend fun deleteComment(commentId:String):Result<Unit>
-    suspend fun setEventRsvp(eventId:String,going:Boolean,attendanceMode:String="in_person"):Result<Unit>
+    suspend fun setEventRsvp(accountId: String, eventId: String, going: Boolean, attendanceMode: String = "in_person"): Result<Unit>
+    suspend fun setEventArrival(accountId: String, eventId: String, arrived: Boolean): Result<Unit>
+    suspend fun setEventFinish(accountId: String, eventId: String, finished: Boolean): Result<Unit>
     suspend fun inviteToEvent(eventId:String,personId:String?):Result<EventInvitation>
     suspend fun uploadGroupImage(id:String,base64:String):Result<GroupSummary>
     suspend fun setupGroup(body:SetupGroupBody):Result<GroupSummary>
@@ -94,7 +96,7 @@ interface SocialRepository {
     suspend fun setGroupFocus(groupId: String, body: GroupFocusBody): Result<GroupSummary>
     suspend fun setGroupArchived(groupId:String,archived:Boolean):Result<GroupSummary>
     suspend fun setGuestLink(id:String, enabled:Boolean):Result<WeeklyRunGuests> = Result.failure(UnsupportedOperationException())
-    suspend fun event(id:String):Result<SocialEvent>
+    suspend fun event(accountId: String, id: String): Result<SocialEvent>
     suspend fun createEvent(body:CreateEventBody):Result<SocialEvent>
     suspend fun eventResults(id:String):Result<ActivityEventResult>
     suspend fun linkActivity(eventId:String,activityId:String):Result<Unit>
@@ -385,9 +387,18 @@ class OfflineFirstSocialRepository @Inject constructor(
     override suspend fun comments(postId:String)=authenticated{apiCall{api.comments(it,postId)}}.map{it.comments}
     override suspend fun addComment(postId:String,body:String):Result<SocialComment>{val clean=body.trim();if(clean.isEmpty()||clean.length>500)return Result.failure(SocialException(SocialError.INVALID_RESPONSE));return authenticated{apiCall{api.comment(it,postId,CommentBody(clean))}}}
     override suspend fun deleteComment(commentId:String)=authenticated{apiCall{api.deleteComment(it,commentId)}}
-    override suspend fun setEventRsvp(eventId:String,going:Boolean,attendanceMode:String)=authenticated{auth->apiCall{if(going)api.rsvp(auth,eventId,AttendanceBody(attendanceMode))else api.leaveEvent(auth,eventId)}}
+    override suspend fun setEventRsvp(accountId: String, eventId: String, going: Boolean, attendanceMode: String) =
+        authenticated(accountId) { auth ->
+            apiCall {
+                if (going) api.rsvp(auth, eventId, AttendanceBody(attendanceMode)) else api.leaveEvent(auth, eventId)
+            }
+        }
+    override suspend fun setEventArrival(accountId: String, eventId: String, arrived: Boolean) =
+        authenticated(accountId) { auth -> apiCall { api.setEventArrival(auth, eventId, EventArrivalBody(arrived)) } }
+    override suspend fun setEventFinish(accountId: String, eventId: String, finished: Boolean) =
+        authenticated(accountId) { auth -> apiCall { api.setEventFinish(auth, eventId, EventFinishBody(finished)) } }
     override suspend fun setGuestLink(id:String,enabled:Boolean)=authenticated{auth->apiCall{if(enabled)api.enableGuestLink(auth,id)else api.revokeGuestLink(auth,id)}}
-    override suspend fun event(id:String)=authenticated{apiCall{api.event(it,id)}}
+    override suspend fun event(accountId: String, id: String) = authenticated(accountId) { apiCall { api.event(it, id) } }
     override suspend fun inviteToEvent(eventId:String,personId:String?)=authenticated{apiCall{api.inviteEvent(it,eventId,EventInviteBody(personId))}}
     override suspend fun uploadGroupImage(id:String,base64:String)=authenticated{apiCall{api.uploadGroupImage(it,id,GroupImageBody(base64))}}
     override suspend fun setupGroup(body:SetupGroupBody)=authenticated{apiCall{api.setupGroup(it,body)}}
@@ -412,9 +423,17 @@ class OfflineFirstSocialRepository @Inject constructor(
         else->apiCall{api.declineEventInvitation(auth,invitation.id)}
     }}
 
-    private suspend fun <T : Any> authenticated(call: suspend (String) -> ApiResult<T>): Result<T> {
-        val token = tokens.validAccessToken() ?: return Result.failure(SocialException(SocialError.SIGNED_OUT))
-        return when (val response = call("Bearer $token")) {
+    private suspend fun <T : Any> authenticated(
+        accountId: String? = null,
+        call: suspend (String) -> ApiResult<T>,
+    ): Result<T> {
+        val context = accountId?.let { tokens.captureAccount(it) ?: throw CancellationException("social_account_changed") }
+        val token = if (context == null) tokens.validAccessToken() else tokens.validAccessToken(context)
+        if (context != null && !tokens.isCurrent(context)) throw CancellationException("social_account_changed")
+        if (token == null) return Result.failure(SocialException(SocialError.SIGNED_OUT))
+        val response = call("Bearer $token")
+        if (context != null && !tokens.isCurrent(context)) throw CancellationException("social_account_changed")
+        return when (response) {
             is ApiResult.Success -> Result.success(response.value)
             is ApiResult.Failure -> Result.failure(SocialException(if (response.error.httpStatus == 410) SocialError.NOT_FOUND else response.error.toSocialError(), response.error.httpStatus))
         }

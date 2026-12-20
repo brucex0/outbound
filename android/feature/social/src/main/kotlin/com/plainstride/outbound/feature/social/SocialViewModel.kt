@@ -41,6 +41,9 @@ data class SocialUiState(
     val activityDetailPhotoBytes: Map<String, ByteArray> = emptyMap(),
     val selectedEvent:SocialEvent?=null,val selectedInvitation:SocialInvitation?=null,
     val eventCancelling: Boolean = false,
+    val eventParticipationUpdating: Boolean = false,
+    val eventAttendanceNeedsRefresh: Boolean = false,
+    val eventRsvpNeedsRefresh: Boolean = false,
     val feedCursor: String? = null, val feedLoading: Boolean = false,
     val feedLoadFailed: Boolean = false,
     val connectionRequestLoading: Boolean = false,
@@ -65,6 +68,8 @@ sealed interface ConnectionEffect {
     private val mutableState = MutableStateFlow(SocialUiState())
     val state = mutableState.asStateFlow()
     val messages = MutableSharedFlow<SocialMessage>(extraBufferCapacity = 4)
+    private val mutableEventAttendanceFeedback = MutableSharedFlow<EventAttendanceFeedback?>(extraBufferCapacity = 1)
+    internal val eventAttendanceFeedback = mutableEventAttendanceFeedback.asSharedFlow()
     val connectionEffects = MutableSharedFlow<ConnectionEffect>(extraBufferCapacity = 4)
     private var homeJob: Job? = null
     private var profileJob: Job? = null
@@ -101,6 +106,7 @@ sealed interface ConnectionEffect {
         profileRefreshJob?.cancel()
         profileObservationJob?.cancel()
         profileRevision++
+        eventParticipationRevision++
         if(this.accountId!=accountId) pendingGroupPhotos.clear()
         mutableState.value = SocialUiState(pendingGroupPhotoIds=pendingGroupPhotos.keys.toSet())
         this.accountId = accountId; this.localeTag = localeTag
@@ -510,6 +516,7 @@ sealed interface ConnectionEffect {
         ) }
     }
     fun prepareProfile(person: SocialPerson, onReady: () -> Unit) = viewModelScope.launch {
+        if (person.isGuest) return@launch
         val account = accountId ?: return@launch
         try {
             repository.cacheProfilePreview(account, person)
@@ -571,20 +578,67 @@ sealed interface ConnectionEffect {
     }
 
     fun loadEvent(id: String, entrySource: String) = viewModelScope.launch {
-        if (mutableState.value.selectedEvent?.id == id) return@launch
+        val account = accountId ?: return@launch
+        val freshness = destinations.eventFreshness(account, id)
+        if (mutableState.value.selectedEvent?.id == id && !freshness.accessDenied) return@launch
         eventEntrySource = entrySource
-        mutableState.update { it.copy(destinationLoading = true, destinationFailed = false) }
-        val account = accountId
-        val cached = account?.let { destinations.event(it, id) }
-            ?: cachedHome()?.let { home -> (home.upcomingRuns + home.pastEvents).firstOrNull { it.id == id } }
-        if (cached != null) mutableState.update { it.copy(selectedEvent = cached) }
-        repository.event(id).onSuccess { event ->
-            if (account != null) destinations.saveEvent(account, event)
-            mutableState.update { it.copy(selectedEvent = event, destinationLoading = false) }
+        mutableState.update {
+            it.copy(destinationLoading = true, destinationFailed = false, selectedEvent = null,
+                eventAttendanceNeedsRefresh = false, eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh)
+        }
+        val revision = eventParticipationRevision
+        val cached = if (freshness.accessDenied) null else {
+            destinations.event(account, id)
+                ?: cachedHome()?.let { home -> (home.upcomingRuns + home.pastEvents).firstOrNull { it.id == id } }
+        }
+        if (accountId != account || eventParticipationRevision != revision) return@launch
+        if (cached != null && !freshness.accessDenied) mutableState.update {
+            it.copy(selectedEvent = cached, eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh)
+        }
+        val detailRevision = freshness.revision
+        val result = repository.event(account, id)
+        if (accountId != account || eventParticipationRevision != revision) return@launch
+        if (freshness.revision != detailRevision) {
+            mutableState.update {
+                it.copy(selectedEvent = it.selectedEvent.takeUnless { freshness.accessDenied },
+                    destinationLoading = false, destinationFailed = freshness.accessDenied || it.selectedEvent == null,
+                    eventRsvpNeedsRefresh = it.eventRsvpNeedsRefresh || freshness.rsvpNeedsRefresh)
+            }
+            return@launch
+        }
+        result.onSuccess { event ->
+            freshness.acceptDetail()
+            mutableState.update {
+                it.copy(selectedEvent = event, destinationLoading = false, eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh)
+            }
             analytics.record(AnalyticsEvent("activity_event_detail_opened", mapOf(AnalyticsProperty.EntrySource to entrySource)))
-        }.onFailure {
-            if ((it as? SocialException)?.reason in setOf(SocialError.FORBIDDEN, SocialError.NOT_FOUND)) mutableState.update { state -> state.copy(selectedEvent = null) }
-            destinationFailure("event_load", it)
+            destinations.saveEvent(account, event)
+        }.onFailure { error ->
+            handleEventDetailFailure(account, id, "event_load", error, opening = true)
+        }
+    }
+
+    private suspend fun handleEventDetailFailure(
+        account: String, eventId: String, operation: String, error: Throwable, opening: Boolean = false,
+    ) {
+        if (error is CancellationException) throw error
+        val accessDenied = (error as? SocialException)?.reason.let { it == SocialError.FORBIDDEN || it == SocialError.NOT_FOUND }
+        if (accessDenied) {
+            destinations.eventFreshness(account, eventId).denyAccess()
+            mutableState.update { state ->
+                if (opening || state.selectedEvent?.id == eventId) {
+                    state.copy(selectedEvent = null, destinationLoading = false, destinationFailed = true)
+                } else state
+            }
+        }
+        if (opening) destinationFailure(operation, error) else logGroupFailure(operation, error)
+        if (accessDenied) {
+            try {
+                destinations.remove(account, "event", eventId)
+            } catch (cacheError: Exception) {
+                if (cacheError is CancellationException) throw cacheError
+                logGroupFailure("event_cache_remove", cacheError)
+            }
         }
     }
 
@@ -860,7 +914,129 @@ sealed interface ConnectionEffect {
         }
     }
 
-    fun setEventRsvp(event:SocialEvent,going:Boolean,mode:String="in_person")=mutate("social_event_rsvp_changed", success = if(going) SocialMessage.EVENT_JOINED else SocialMessage.EVENT_LEFT, failure = SocialMessage.EVENT_RSVP_FAILED){val result = repository.setEventRsvp(event.id,going,mode); analytics.record(AnalyticsEvent("activity_event_rsvp_result", mapOf(AnalyticsProperty.EntrySource to eventEntrySource, AnalyticsProperty.SelectionType to if(going) "join" else "leave", AnalyticsProperty.Result to if(result.isSuccess) "success" else "failure"))); result.getOrThrow();repository.event(event.id).onSuccess{updated->mutableState.update{it.copy(selectedEvent=updated)}};refresh()}
+    private var eventParticipationRevision = 0L
+
+    private fun beginEventParticipationChange(eventId: String): String? {
+        val account = accountId ?: return null
+        val state = mutableState.value
+        val freshness = destinations.eventFreshness(account, eventId)
+        if (state.selectedEvent?.id != eventId || state.eventParticipationUpdating || state.eventAttendanceNeedsRefresh ||
+            state.eventRsvpNeedsRefresh || freshness.rsvpNeedsRefresh || freshness.accessDenied ||
+            state.eventCancelling || state.destinationLoading || state.destinationFailed
+        ) return null
+        eventParticipationRevision++
+        mutableState.update { it.copy(eventParticipationUpdating = true) }
+        return account
+    }
+
+    private fun finishEventParticipationChange(account: String, revision: Long) {
+        if (accountId == account && eventParticipationRevision == revision) {
+            mutableState.update { it.copy(eventParticipationUpdating = false) }
+        }
+    }
+
+    fun setEventRsvp(eventId: String, going: Boolean, mode: String = "in_person") {
+        val event = mutableState.value.selectedEvent?.takeIf { it.id == eventId } ?: return
+        if (event.joined == going) return
+        val account = beginEventParticipationChange(eventId) ?: return
+        val revision = eventParticipationRevision
+        val entrySource = eventEntrySource
+        val freshness = destinations.eventFreshness(account, eventId)
+        freshness.beginRsvp()
+        mutableState.update { it.copy(eventRsvpNeedsRefresh = true) }
+        viewModelScope.launch {
+            try {
+                val result = try {
+                    repository.setEventRsvp(account, eventId, going, mode)
+                } finally {
+                    freshness.finishRsvp()
+                }
+                if (accountId != account || eventParticipationRevision != revision) return@launch
+                val outcome = if (result.isSuccess) "success" else "failure"
+                analytics.record(AnalyticsEvent("activity_event_rsvp_result", mapOf(
+                    AnalyticsProperty.EntrySource to entrySource,
+                    AnalyticsProperty.SelectionType to if (going) "join" else "leave",
+                    AnalyticsProperty.Result to outcome,
+                )))
+                analytics.record(AnalyticsEvent("social_event_rsvp_changed", mapOf(AnalyticsProperty.Result to outcome)))
+                result.onFailure { logGroupFailure("event_rsvp", it) }
+                if (mutableState.value.selectedEvent?.id == eventId) {
+                    messages.emit(when {
+                        result.isFailure -> SocialMessage.EVENT_RSVP_FAILED
+                        going -> SocialMessage.EVENT_JOINED
+                        else -> SocialMessage.EVENT_LEFT
+                    })
+                }
+                // A failed response can follow a committed write. The same canonical read resolves both paths.
+                refreshParticipationDetail(account, eventId, revision, "event_rsvp_refresh")
+                if (result.isSuccess && accountId == account) refresh()
+            } finally {
+                finishEventParticipationChange(account, revision)
+            }
+        }
+    }
+
+    internal fun changeEventAttendance(eventId: String, action: EventAttendanceAction) {
+        val state = mutableState.value
+        val event = state.selectedEvent?.takeIf { it.id == eventId } ?: return
+        if (action != event.attendanceAction(java.time.Instant.now())) return
+        val account = beginEventParticipationChange(eventId) ?: return
+        val revision = eventParticipationRevision
+        // A write may reach the server even when its response is lost. Only a fresh snapshot can enable more commands.
+        mutableState.update { it.copy(eventAttendanceNeedsRefresh = true) }
+        viewModelScope.launch {
+            try {
+                mutableEventAttendanceFeedback.emit(null)
+                val arrivalAction = action == EventAttendanceAction.CHECK_IN
+                val result = if (arrivalAction) repository.setEventArrival(account, eventId, arrived = true)
+                    else repository.setEventFinish(account, eventId, finished = true)
+                val operation = if (arrivalAction) "activity_event_arrival_changed" else "activity_event_finish_changed"
+                result.onFailure { error ->
+                    if (error is CancellationException) throw error
+                    logGroupFailure(operation, error)
+                }
+                if (accountId != account || eventParticipationRevision != revision) return@launch
+                analytics.record(AnalyticsEvent(operation, mapOf(
+                    AnalyticsProperty.SelectionType to when (action) {
+                        EventAttendanceAction.CHECK_IN -> "arrive"
+                        EventAttendanceAction.FINISH -> "finish"
+                    },
+                    AnalyticsProperty.Result to if (result.isSuccess) "success" else "failure",
+                )))
+                if (mutableState.value.selectedEvent?.id != eventId) return@launch
+                if (result.isFailure) mutableEventAttendanceFeedback.emit(EventAttendanceFeedback.UPDATE_FAILED)
+                // A competing update or a lost POST response can also leave the displayed snapshot stale.
+                val refreshed = refreshParticipationDetail(account, eventId, revision, "event_attendance_refresh")
+                if (refreshed == false && result.isSuccess && mutableState.value.selectedEvent?.id == eventId) {
+                    mutableEventAttendanceFeedback.emit(EventAttendanceFeedback.REFRESH_FAILED)
+                }
+            } finally {
+                finishEventParticipationChange(account, revision)
+            }
+        }
+    }
+
+    private suspend fun refreshParticipationDetail(account: String, eventId: String, revision: Long, operation: String): Boolean? {
+        val freshness = destinations.eventFreshness(account, eventId)
+        val detailRevision = freshness.revision
+        val result = repository.event(account, eventId)
+        if (accountId != account || eventParticipationRevision != revision || freshness.revision != detailRevision) return null
+        result.onSuccess { publishParticipationChange(account, freshness, it) }
+            .onFailure { handleEventDetailFailure(account, eventId, operation, it) }
+        return result.isSuccess
+    }
+
+    private suspend fun publishParticipationChange(account: String, freshness: EventDetailFreshness, updated: SocialEvent) {
+        freshness.acceptDetail()
+        mutableState.update { state ->
+            if (state.selectedEvent?.id == updated.id) {
+                state.copy(selectedEvent = updated, eventAttendanceNeedsRefresh = false,
+                    eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh, destinationFailed = false)
+            } else state
+        }
+        destinations.saveEvent(account, updated)
+    }
+
     private var guestLinkRevision = 0
     private var guestLinkMutationInFlight = false
 
@@ -884,14 +1060,27 @@ sealed interface ConnectionEffect {
     }
 
     fun refreshEvent(eventId: String) = viewModelScope.launch {
-        if (guestLinkMutationInFlight) return@launch
-        val revision = guestLinkRevision
-        val account = accountId
-        repository.event(eventId).onSuccess { updated ->
-            if (accountId == account && guestLinkRevision == revision && !guestLinkMutationInFlight) mutableState.update { state ->
-                if (state.selectedEvent?.id == eventId) state.copy(selectedEvent = updated) else state
+        val state = mutableState.value
+        if (state.destinationLoading || state.eventParticipationUpdating || guestLinkMutationInFlight) return@launch
+        val linkRevision = guestLinkRevision
+        val participationRevision = eventParticipationRevision
+        val account = accountId ?: return@launch
+        val freshness = destinations.eventFreshness(account, eventId)
+        val detailRevision = freshness.revision
+        val result = repository.event(account, eventId)
+        val current = mutableState.value
+        if (accountId != account || guestLinkRevision != linkRevision || guestLinkMutationInFlight ||
+            eventParticipationRevision != participationRevision || freshness.revision != detailRevision ||
+            current.selectedEvent?.id != eventId
+        ) return@launch
+        result.onSuccess { updated ->
+            if (current.eventAttendanceNeedsRefresh || current.eventRsvpNeedsRefresh || freshness.rsvpNeedsRefresh) {
+                publishParticipationChange(account, freshness, updated)
+                if (current.eventAttendanceNeedsRefresh) mutableEventAttendanceFeedback.emit(null)
+            } else {
+                mutableState.update { it.copy(selectedEvent = updated, destinationFailed = false) }
             }
-        }
+        }.onFailure { handleEventDetailFailure(account, eventId, "event_poll", it) }
     }
     fun shareActivity(event: SocialEvent, weekly: Boolean, completed: () -> Unit) = mutate("social_activity_link_shared", feedback = { completed() }, properties = mapOf(AnalyticsProperty.SelectionType to if (weekly) "series" else "occurrence")) {
         val account = accountId

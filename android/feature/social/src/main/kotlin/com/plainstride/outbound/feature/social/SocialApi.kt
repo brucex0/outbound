@@ -29,6 +29,8 @@ import com.plainstride.outbound.core.network.PlainstrideJson
 @Serializable data class CommentsResponse(val comments:List<SocialComment> = emptyList())
 @Serializable data class CommentBody(val body:String)
 @Serializable data class AttendanceBody(val attendanceMode:String="in_person")
+@Serializable data class EventArrivalBody(val arrived: Boolean)
+@Serializable data class EventFinishBody(val finished: Boolean)
 // The API accepts an omitted recipient for share links, but rejects explicit null.
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class EventInviteBody(@EncodeDefault(EncodeDefault.Mode.NEVER) val recipientUserId:String?=null)
@@ -118,6 +120,10 @@ interface SocialApiService {
     @POST("v1/social/posts/{id}/comments") suspend fun comment(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:CommentBody):Response<SocialComment>
     @DELETE("v1/social/comments/{id}") suspend fun deleteComment(@Header("Authorization") auth:String,@Path("id") id:String):Response<Unit>
     @POST("v1/social/activity-events/{id}/rsvp") suspend fun rsvp(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:AttendanceBody):Response<Unit>
+    @POST("v1/social/activity-events/{id}/arrival")
+    suspend fun setEventArrival(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: EventArrivalBody): Response<Unit>
+    @POST("v1/social/activity-events/{id}/finish")
+    suspend fun setEventFinish(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: EventFinishBody): Response<Unit>
     @DELETE("v1/social/activity-events/{id}/rsvp") suspend fun leaveEvent(@Header("Authorization") auth:String,@Path("id") id:String):Response<Unit>
     @POST("v1/social/activity-events/{id}/invitations") suspend fun inviteEvent(@Header("Authorization") auth:String,@Path("id") id:String,@Body body:EventInviteBody):Response<EventInvitation>
     @POST("v1/social/activity-events/{id}/guest-link") suspend fun enableGuestLink(@Header("Authorization") auth:String,@Path("id") id:String):Response<WeeklyRunGuests>
