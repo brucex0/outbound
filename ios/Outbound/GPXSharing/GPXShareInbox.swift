@@ -143,16 +143,19 @@ nonisolated struct GPXShareInbox {
         try coordinatePendingWrite { url in
             let activeScope = try activeScope()
             guard share.scope == activeScope else { throw GPXShareError.accountChanged }
-            let occupied: Bool
             do {
-                occupied = try readPending(at: url).map { pending in
-                    Self.isCurrent(pending) && (pending.scope == nil || pending.scope == activeScope)
-                } ?? false
+                if let pending = try readPending(at: url), Self.isCurrent(pending),
+                   pending.scope == nil || pending.scope == activeScope {
+                    if case .googleMaps(let existing) = pending,
+                       case .googleMaps(let incoming) = share,
+                       existing.scope == incoming.scope, existing.url == incoming.url {
+                        return
+                    }
+                    throw GPXShareError.inboxFull
+                }
             } catch GPXShareError.invalid {
                 GPXShareDiagnostics.record("replace_invalid_pending", GPXShareError.invalid)
-                occupied = false
             }
-            guard !occupied else { throw GPXShareError.inboxFull }
             let encoder = PropertyListEncoder()
             encoder.outputFormat = .binary
             // Keep the on-disk GPX envelope readable across upgrades.

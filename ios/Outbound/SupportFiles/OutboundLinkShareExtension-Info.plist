@@ -25,17 +25,15 @@
         <key>NSExtensionAttributes</key>
         <dict>
             <key>NSExtensionActivationRule</key>
-            <string>
-            SUBQUERY(extensionItems, $item,
-                SUBQUERY($item.attachments, $attachment,
-                    SUBQUERY($attachment.registeredTypeIdentifiers, $type,
-                        ($type UTI-CONFORMS-TO "public.url" AND NOT ($type UTI-CONFORMS-TO "public.file-url"))
-                        OR $type == "public.text"
-                        OR $type UTI-CONFORMS-TO "public.plain-text"
-                    ).@count > 0
-                ).@count > 0
-            ).@count > 0
-            </string>
+            <string>SUBQUERY(extensionItems, $item,
+    $item.attributedContentText != NIL
+    OR SUBQUERY($item.attachments, $attachment,
+        ANY $attachment.registeredTypeIdentifiers == "public.url"
+        OR ANY $attachment.registeredTypeIdentifiers == "public.text"
+        OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
+    ).@count > 0
+).@count > 0
+</string>
         </dict>
         <key>NSExtensionPointIdentifier</key>
         <string>com.apple.share-services</string>

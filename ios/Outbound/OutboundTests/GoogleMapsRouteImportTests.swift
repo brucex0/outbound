@@ -7,6 +7,49 @@ import Testing
         try GoogleMapsDirectionsParser.parse(GoogleMapsRouteLinkParser.extractURL(from: text))
     }
 
+    @Test func identicalPendingGoogleMapsLinkKeepsOriginalTransfer() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = GPXShareInbox(directory: directory)
+        let scope = UUID()
+        try inbox.setActiveScope(scope)
+        let url = try GoogleMapsRouteLinkParser.extractURL(from: "https://maps.app.goo.gl/FirstRoute")
+        let original = GoogleMapsRouteShare(url, scope: scope)
+        try inbox.stage(.googleMaps(original))
+        try inbox.stage(.googleMaps(GoogleMapsRouteShare(url, scope: scope)))
+
+        let otherURL = try GoogleMapsRouteLinkParser.extractURL(from: "https://maps.app.goo.gl/OtherRoute")
+        #expect(throws: GPXShareError.inboxFull) {
+            try inbox.stage(.googleMaps(GoogleMapsRouteShare(otherURL, scope: scope)))
+        }
+        let stored = try inbox.pending()
+        let pending = try #require(stored)
+        #expect(pending.id == original.id)
+        #expect(pending.createdAt == original.createdAt)
+    }
+
+    @Test func identicalPendingGoogleMapsLinkRequiresCurrentAccountScope() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = GPXShareInbox(directory: directory)
+        let url = try GoogleMapsRouteLinkParser.extractURL(from: "https://maps.app.goo.gl/FirstRoute")
+        let originalScope = UUID()
+        try inbox.setActiveScope(originalScope)
+        let original = GoogleMapsRouteShare(url, scope: originalScope)
+        try inbox.stage(.googleMaps(original))
+
+        let currentScope = UUID()
+        try inbox.setActiveScope(currentScope)
+        #expect(throws: GPXShareError.accountChanged) {
+            try inbox.stage(.googleMaps(GoogleMapsRouteShare(url, scope: originalScope)))
+        }
+        #expect(try inbox.pending()?.id == original.id)
+
+        let current = GoogleMapsRouteShare(url, scope: currentScope)
+        try inbox.stage(.googleMaps(current))
+        #expect(try inbox.pending()?.id == current.id)
+    }
+
     @Test func extractsLinkFromTextAndPreservesBalancedPlacePunctuation() throws {
         let link = "https://www.google.com/maps/dir/Caf%C3%A9+Path/Art+Park+(North)/"
         let result = try plan("Meet here (\(link)). See you there!")
