@@ -443,6 +443,17 @@ final class MapFirstRoutesUITests: XCTestCase {
 
         route.tap()
         assertImportSaveShowsPrivateRoute(in: app, surface: "Today")
+        let globalRequestCount = fixture.bodies("POST /routes/find").count
+        app.buttons["route.find.filter.all"].tap()
+        let loadedAll = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fixture.bodies("POST /routes/find").dropFirst(globalRequestCount).contains {
+                $0["q"] == nil && $0["near"] == nil && $0["savedOnly"] == nil && $0["raceOnly"] == nil
+            }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [loadedAll], timeout: 10), .completed)
+        XCTAssertTrue(race.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Synthetic Lakeside"].exists, "All retains private Saved routes alongside race courses")
+        capture(app, "Today All includes the race catalog and private Saved routes")
         app.navigationBars["Find"].buttons["Close"].tap()
         app.buttons["loop.close"].tap()
         XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))

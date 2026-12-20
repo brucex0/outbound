@@ -118,8 +118,11 @@ final class ConnectionsToolbarUITests: XCTestCase {
         @MainActor func chooseReverseCourse() {
             routes.tap()
             XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 8))
-            app.buttons["loop.settings"].tap()
-            app.buttons["route.find.saved"].tap()
+            XCTAssertFalse(app.buttons["route.import.open"].exists)
+            app.buttons["route.find.open"].tap()
+            let saved = app.buttons["route.find.filter.saved"]
+            XCTAssertTrue(saved.waitForExistence(timeout: 5))
+            saved.tap()
             let course = app.staticTexts["Synthetic riverside course"].firstMatch
             XCTAssertTrue(course.waitForExistence(timeout: 8), app.debugDescription)
             course.tap()
@@ -127,6 +130,7 @@ final class ConnectionsToolbarUITests: XCTestCase {
             XCTAssertTrue(reverse.waitForExistence(timeout: 5), app.debugDescription)
             reverse.tap()
             XCTAssertFalse(app.buttons["route.find.save"].exists)
+            XCTAssertFalse(app.buttons["route.find.manage_saved"].exists)
             app.buttons["route.find.use"].tap()
             XCTAssertTrue(app.alerts["Send Synthetic riverside course to Garmin Connect?"].waitForExistence(timeout: 5))
         }
@@ -181,8 +185,11 @@ final class ConnectionsToolbarUITests: XCTestCase {
             routes.tap()
             XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 8), app.debugDescription)
             XCTAssertFalse(app.buttons["loop.generate"].exists)
-            app.buttons["loop.settings"].tap()
-            app.buttons["route.find.saved"].tap()
+            XCTAssertFalse(app.buttons["route.import.open"].exists)
+            app.buttons["route.find.open"].tap()
+            let saved = app.buttons["route.find.filter.saved"]
+            XCTAssertTrue(saved.waitForExistence(timeout: 5))
+            saved.tap()
             let privateRoute = app.staticTexts["Synthetic private route"].firstMatch
             XCTAssertTrue(privateRoute.waitForExistence(timeout: 8), app.debugDescription)
             privateRoute.tap()
@@ -196,6 +203,7 @@ final class ConnectionsToolbarUITests: XCTestCase {
             for _ in 0..<3 where !send.isHittable { app.swipeUp() }
             XCTAssertTrue(send.waitForExistence(timeout: 5), app.debugDescription)
             XCTAssertFalse(app.buttons["route.find.save"].exists)
+            XCTAssertFalse(app.buttons["route.find.manage_saved"].exists)
             send.tap()
         }
         openSaved()

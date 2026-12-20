@@ -563,12 +563,9 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
         waitFor { !fixture.bodies("POST /routes/find").isEmpty }
         let search = try XCTUnwrap(fixture.bodies("POST /routes/find").last)
-        let near = try XCTUnwrap(search["near"] as? [String: Any])
-        XCTAssertEqual(near["latitude"] as? Double, 47.61, "Find uses the meetup, not attached route geometry or GPS")
-        XCTAssertEqual(near["longitude"] as? Double, -122.31)
-        XCTAssertEqual(near["radiusKm"] as? Double, 10, "Shared Find keeps its committed radius contract")
+        XCTAssertNil(search["near"], "All lists routes across locations even when the map starts at the meetup")
         XCTAssertNil(search["targetDistanceM"], "Find never applies the workout generation target")
-        attach(app, name: "Shared event Find searches around distinct meetup")
+        attach(app, name: "Shared event Find opens the global route list")
         let findNavigation = app.navigationBars["Find"]
         findNavigation.buttons["Close"].tap()
         waitFor { !findNavigation.exists }

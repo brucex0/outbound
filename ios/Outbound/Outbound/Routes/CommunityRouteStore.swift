@@ -209,7 +209,7 @@ final class CommunityRouteStore: ObservableObject {
 
     @Published private var savedMembership: SavedMembership?
     // A read started before a confirmed mutation cannot replace its membership.
-    private var savedMembershipMutation = 0
+    @Published private(set) var savedMembershipRevision = 0
     private(set) var mine: [CommunityRoute] {
         get {
             guard let savedMembership, savedMembership.account == ActivityAccountBoundary.current else { return [] }
@@ -375,11 +375,11 @@ final class CommunityRouteStore: ObservableObject {
 
     private func refreshSavedMembership(for account: ActivityAccountContext) async throws {
         while !Task.isCancelled, account == ActivityAccountBoundary.current {
-            let mutation = savedMembershipMutation
+            let mutation = savedMembershipRevision
             let routes = try await APIClient.shared.fetchMyRoutes().routes
             guard !Task.isCancelled, account == ActivityAccountBoundary.current else { break }
             // A concurrent edit invalidated the response. Re-read to preserve full coverage.
-            guard mutation == savedMembershipMutation else { continue }
+            guard mutation == savedMembershipRevision else { continue }
             mine = routes
             return
         }
@@ -425,7 +425,7 @@ final class CommunityRouteStore: ObservableObject {
             let route = try await APIClient.shared.publishRoute(activityID: activityID, name: name)
             guard account == ActivityAccountBoundary.current else { return nil }
             if let prepared = route.prepared { cacheCommunityRoute(prepared) }
-            savedMembershipMutation += 1
+            savedMembershipRevision += 1
             mine.removeAll { $0.id == route.id }
             mine.insert(route, at: 0)
             return route
@@ -436,12 +436,14 @@ final class CommunityRouteStore: ObservableObject {
         }
     }
 
+    func recordSavedRaceChange() { savedMembershipRevision += 1 }
+
     func setBookmarked(_ route: CommunityRoute, bookmarked: Bool) async -> Bool? {
         let account = ActivityAccountBoundary.current
         do {
             let response = try await APIClient.shared.setRouteBookmark(id: route.id, bookmarked: bookmarked)
             guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return nil }
-            savedMembershipMutation += 1
+            savedMembershipRevision += 1
             discovered = discovered.map { item in
                 guard item.id == route.id else { return item }
                 var updated = item
@@ -484,7 +486,7 @@ final class CommunityRouteStore: ObservableObject {
                 ActivityDiagnosticLog.error(.sync, "route_remove_publication_failed category=unconfirmed")
                 return false
             }
-            savedMembershipMutation += 1
+            savedMembershipRevision += 1
             mine.removeAll { $0.id == route.id }
             discovered.removeAll { $0.id == route.id }
             removeCachedCommunityRoute(id: route.id)

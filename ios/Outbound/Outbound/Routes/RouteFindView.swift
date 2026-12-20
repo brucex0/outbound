@@ -32,6 +32,7 @@ struct RouteFindView: View {
     @State private var places: [LoopPlanningPlace] = []
     @State private var placesFailed = false
     @State private var importRequest = 0
+    @State private var loadedSavedMembershipRevision: Int?
 #if DEBUG
     @ObservedObject private var activityFlow = ActivityFlowStore.shared
 #endif
@@ -58,7 +59,7 @@ struct RouteFindView: View {
     private var request: RouteFindRequest {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return .init(q: text.isEmpty ? nil : text, savedOnly: filter == .saved ? true : nil,
-            raceOnly: filter == .races ? true : nil, near: text.isEmpty && filter == .all ? near : nil)
+            raceOnly: filter == .races ? true : nil)
     }
 
     private var orderedItems: [RouteFindItem] {
@@ -189,6 +190,7 @@ struct RouteFindView: View {
         .onChange(of: filter) { _, scope in track(scope.analyticsResult) }
         .onChange(of: authStore.user?.id) { _, _ in load() }
         .onChange(of: routes.imported) { _, _ in finder.updateLocal(routes.locallyAvailableFinderSavedRoutes) }
+        .onChange(of: routes.savedMembershipRevision) { _, _ in load() }
         .onDisappear { finder.cancel() }
         .modifier(RouteFileImport(entry: entry, requestID: importRequest) { query = ""; filter = .saved })
     }
@@ -226,7 +228,11 @@ struct RouteFindView: View {
     }
 
     private func load(force: Bool = false) {
-        finder.load(request, local: routes.locallyAvailableFinderSavedRoutes, force: force)
+        let revision = routes.savedMembershipRevision
+        let membershipChanged = loadedSavedMembershipRevision.map { $0 != revision } ?? false
+        loadedSavedMembershipRevision = revision
+        if membershipChanged { finder.invalidateBookmarks() }
+        finder.load(request, local: routes.locallyAvailableFinderSavedRoutes, force: force || membershipChanged)
     }
 
     private func track(_ result: String) {
@@ -432,7 +438,7 @@ private struct RouteFindPreview: View {
                 .buttonStyle(OutboundButtonStyle(.secondary))
                 .disabled(busy)
         }
-        if summary.source == "race_course", summary.isSaved {
+        if !context.selectsForGarminExport, summary.source == "race_course", summary.isSaved {
             Button(String(localized: "route.find.remove_saved", defaultValue: "Remove from Saved")) {
                 guard account == ActivityAccountBoundary.current, !removingSavedRace else { return }
                 removingSavedRace = true
@@ -455,6 +461,7 @@ private struct RouteFindPreview: View {
     }
 
     private var managementItems: [StableLaunchMenuItem] {
+        guard !context.selectsForGarminExport else { return [] }
         if privateRoute != nil {
             return [.init(id: "rename", title: RouteFinderStrings.rename, symbol: "pencil"),
                     .init(id: "delete_private", title: removalAction, symbol: "trash", destructive: true)]
@@ -557,7 +564,9 @@ private struct RouteFindPreview: View {
         defer { removingSavedRace = false }
         guard account == ActivityAccountBoundary.current else { return }
         do {
-            guard try await finder.removeSavedRace(summary), account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
+            guard try await finder.removeSavedRace(summary), account == ActivityAccountBoundary.current else { return }
+            routes.recordSavedRaceChange()
+            guard !Task.isCancelled else { return }
             var updated = summary; updated.isSaved = false; detail = updated
             track("unsaved")
             toast = String(localized: "route.find.unsave_success", defaultValue: "Route removed from Saved")
