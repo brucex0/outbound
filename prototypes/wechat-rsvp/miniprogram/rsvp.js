@@ -31,11 +31,43 @@
     return { id, name, distance: "", pace: "", unit: "mi" };
   }
 
-  function createSession({ event = EVENT, now = () => DEMO_TIME } = {}) {
-    let signup = [];
-    let draft = [person("self", event.defaultName)];
-    let nextCompanion = 1;
-    let arrived = false;
+  function validateRunner({ name, distance, pace, unit }) {
+    name = name.trim();
+    if (!name || name.length > 24 || /[\r\n\u2028\u2029]/.test(name)) {
+      return { field: "name", message: "请填写 1–24 个字符的昵称。" };
+    }
+    distance = distance.trim();
+    const decimal = Number(distance.replace(",", "."));
+    // A leading decimal entered without zero can acquire one when committed.
+    const validLength = distance.length <= 7 || /^0\.\d{6}$/.test(distance);
+    if (distance && (!validLength || !/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(distance) || decimal <= 0)) {
+      return { field: "distance", message: "距离须为正数，也可以留空。" };
+    }
+    pace = pace.trim().replace("：", ":");
+    if (pace && (!/^\d{1,2}:[0-5]\d$/.test(pace) || /^0{1,2}:00$/.test(pace))) {
+      return { field: "pace", message: "配速请用分:秒，如 9:30，也可以留空。" };
+    }
+    return { runner: { name, pace, distance: distance ? String(decimal) : "", unit } };
+  }
+
+  function readRunner(entry) {
+    if (!entry || ![entry.name, entry.distance, entry.pace].every((value) => typeof value === "string") ||
+      !UNITS.includes(entry.unit)) return null;
+    return validateRunner(entry).runner || null;
+  }
+
+  function createSession({
+    event = EVENT, now = () => DEMO_TIME, preferredRunner, rememberRunner = false,
+    savedRunners = [], savedArrival = false,
+  } = {}) {
+    const newDraft = () => [{ ...person("self", event.defaultName), ...preferredRunner }];
+    let signup = savedRunners.map((runner, index) => ({
+      ...runner,
+      id: index === 0 ? "self" : "companion-" + index,
+    }));
+    let draft = signup.length ? null : newDraft();
+    let nextCompanion = Math.max(1, signup.length);
+    let arrived = signup.length > 0 && savedArrival;
     let latest = null;
     let error = null;
 
@@ -49,7 +81,7 @@
 
     function open() {
       if (draft) return;
-      draft = signup.length ? signup.map((entry) => ({ ...entry })) : [person("self", event.defaultName)];
+      draft = signup.length ? signup.map((entry) => ({ ...entry })) : newDraft();
       error = null;
     }
 
@@ -77,38 +109,27 @@
 
       for (const entry of draft) {
         const label = entry.id === "self" ? "我的报名" : "同行跑友 " + entries.length;
-        const name = entry.name.trim();
-        if (!name || name.length > 24 || /[\r\n\u2028\u2029]/.test(name)) {
-          error = { id: entry.id, field: "name", message: label + "：请填写 1–24 个字符的昵称。" };
+        const { runner, field, message } = validateRunner(entry);
+        if (!runner) {
+          error = { id: entry.id, field, message: label + "：" + message };
           return false;
         }
-        const distance = entry.distance.trim();
-        const decimal = Number(distance.replace(",", "."));
-        if (distance && (
-          distance.length > 7 || !/^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(distance) || decimal <= 0
-        )) {
-          error = { id: entry.id, field: "distance", message: label + "：距离须为正数，也可以留空。" };
-          return false;
-        }
-        const pace = entry.pace.trim().replace("：", ":");
-        if (pace && (!/^\d{1,2}:[0-5]\d$/.test(pace) || /^0{1,2}:00$/.test(pace))) {
-          error = { id: entry.id, field: "pace", message: label + "：配速请用分:秒，如 9:30，也可以留空。" };
-          return false;
-        }
-        entries.push({ ...entry, name, pace, distance: distance ? String(decimal) : "" });
+        entries.push({ id: entry.id, ...runner });
       }
 
       latest = signup.length ? "updated" : "joined";
       signup = entries;
+      if (rememberRunner) preferredRunner = entries[0];
       cancel();
       return true;
     }
 
-    function withdraw() {
+    function withdraw(nextPreferredRunner = preferredRunner) {
       if (!draft || !signup.length) return false;
       signup = [];
       arrived = false;
       latest = "withdrawn";
+      preferredRunner = nextPreferredRunner;
       cancel();
       return true;
     }
@@ -147,7 +168,7 @@
 
       return {
         event,
-        mode: draft ? "editor" : latest ? "chat" : "roster",
+        mode: draft ? "editor" : (signup.length || latest ? "chat" : "roster"),
         draft: draft && draft.map((entry, index) => ({
           ...entry,
           label: index === 0 ? "我的报名" : "同行跑友 " + index,
@@ -165,8 +186,12 @@
       };
     }
 
-    return { snapshot, setField, open, cancel, addCompanion, removeCompanion, send, withdraw, toggleArrival };
+    function committedRunners() {
+      return signup.map(({ name, distance, pace, unit }) => ({ name, distance, pace, unit }));
+    }
+
+    return { snapshot, setField, open, cancel, addCompanion, removeCompanion, send, withdraw, toggleArrival, committedRunners };
   }
 
-  return { createSession, UNITS, EVENT, DEMO_TIME };
+  return { createSession, readRunner, UNITS, EVENT, DEMO_TIME };
 });

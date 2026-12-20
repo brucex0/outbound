@@ -1,6 +1,10 @@
 "use strict";
 
-const session = PlainstrideRsvp.createSession();
+const demo = PlainstrideBrowserRsvp.createBrowserDemo({
+  getStorage: () => window.localStorage,
+  diagnose: (operation) => console.warn("RSVP demo: " + operation + " failed."),
+});
+let session = demo.open(window.location.hash.slice(1));
 const root = document.querySelector("#rsvp");
 
 function escapeText(text) {
@@ -57,6 +61,7 @@ function render() {
   const { event, draft, mode, error } = state;
   const editing = mode === "editor";
   const chat = mode === "chat";
+  const storageIssue = demo.storageIssue();
 
   root.innerHTML = `
     <header class="toolbar">
@@ -65,6 +70,13 @@ function render() {
       ${editing ? '<button class="send" type="button" data-action="send">发送</button>' : "<span></span>"}
     </header>
     <p class="local-note">本地模拟 · 不会发送到微信</p>
+    <div class="demo-event">
+      <label for="event-picker">演示场次</label>
+      <select id="event-picker">
+        ${PlainstrideBrowserRsvp.OCCURRENCES.map(({ id, label }) =>
+          `<option value="${id}"${id === session.occurrenceId ? " selected" : ""}>${label}</option>`).join("")}
+      </select>
+    </div>
     <div class="screen">
       ${chat ? `
         <div class="chat">
@@ -103,11 +115,11 @@ function render() {
           </div>
           <ol>
             ${state.roster.map((entry) => `<li><span class="runner-name">${escapeText(entry.name)}</span>
-              ${entry.detail ? `<span class="runner-distance">${entry.detail}</span>` : ""}</li>`).join("")}
+              ${entry.detail ? `<span class="runner-distance">${escapeText(entry.detail)}</span>` : ""}</li>`).join("")}
           </ol>
         </section>
         ${editing ? `
-          <form aria-label="编辑报名" novalidate>
+          <form aria-label="编辑报名" autocomplete="off" novalidate>
             ${draft.map((entry) => runnerFields(entry, error)).join("")}
             <div class="form-actions">
               <button id="add-runner" class="secondary" type="button" data-action="add">＋ 添加同行跑友</button>
@@ -116,6 +128,11 @@ function render() {
           </form>
         ` : '<button class="send rejoin" type="button" data-action="open">继续报名</button>'}
       `}
+    </div>
+    <div class="demo-storage">
+      <p>本浏览器会记住昵称、跑步偏好、报名和到场状态。</p>
+      ${storageIssue ? `<p role="status">${escapeText(storageIssue)}</p>` : ""}
+      <button type="button" data-action="clear">清除本地演示数据</button>
     </div>`;
 
   if (error) {
@@ -140,7 +157,21 @@ function refreshAndFocus(id = "screen-title") {
 }
 
 root.addEventListener("input", updateField);
-root.addEventListener("change", updateField);
+root.addEventListener("change", (event) => {
+  if (event.target.id === "event-picker") {
+    window.location.hash = event.target.value;
+  } else {
+    updateField(event);
+  }
+});
+
+window.addEventListener("hashchange", () => {
+  const next = demo.open(window.location.hash.slice(1));
+  if (next.occurrenceId === session.occurrenceId) return;
+  session = next;
+  hideStatus();
+  refreshAndFocus("event-picker");
+});
 
 // Enter in a text field must never commit a roster update.
 root.addEventListener("submit", (event) => event.preventDefault());
@@ -187,6 +218,14 @@ root.addEventListener("click", (event) => {
         notify(session.snapshot().arrived ? "已到场" : "已撤销到场");
       }
       break;
+    case "clear": {
+      const cleared = demo.clear();
+      session = demo.open(session.occurrenceId);
+      refreshAndFocus();
+      if (cleared) notify("已清除本地演示数据");
+      else hideStatus();
+      break;
+    }
   }
 });
 
@@ -201,10 +240,13 @@ function notify(message) {
   clearTimeout(statusTimeout);
   status.hidden = false;
   status.textContent = message;
-  statusTimeout = setTimeout(() => {
-    status.textContent = "";
-    status.hidden = true;
-  }, 2000);
+  statusTimeout = setTimeout(hideStatus, 2000);
+}
+
+function hideStatus() {
+  clearTimeout(statusTimeout);
+  status.textContent = "";
+  status.hidden = true;
 }
 
 render();

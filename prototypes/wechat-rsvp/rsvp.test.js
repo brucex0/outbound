@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createSession, EVENT, DEMO_TIME } = require("./miniprogram/rsvp.js");
 const { canReturnToApp } = require("./miniprogram/appLink.js");
+const { createBrowserDemo, OCCURRENCES, STORAGE_PREFIX } = require("./preview/browser-session.js");
 
 test("only an entry launched by the configured mobile app offers launchApp", () => {
   const launch = { scene: 1069, referrerInfo: { appId: "mobile-test" } };
@@ -152,4 +153,180 @@ test("self check-in leaves the chat preview and companion unchanged; withdrawal 
   rsvp.open();
   assert.equal(rsvp.send(), true);
   assert.equal(rsvp.snapshot().arrived, false);
+});
+
+const [first, next] = OCCURRENCES.map(({ id }) => id);
+
+function browserFixture() {
+  const disk = new Map();
+  const diagnostics = [];
+  const storage = {
+    getItem: (key) => disk.get(key) ?? null,
+    setItem: (key, value) => disk.set(key, value),
+    removeItem: (key) => disk.delete(key),
+  };
+  const openBrowser = (getStorage = () => storage) =>
+    createBrowserDemo({ getStorage, diagnose: (operation) => diagnostics.push(operation) });
+  return { disk, diagnostics, storage, openBrowser };
+}
+
+test("only an explicit send remembers the self runner for another occurrence", () => {
+  const { disk, openBrowser } = browserFixture();
+  const browser = openBrowser();
+  const signup = browser.open(first);
+  assert.equal(signup.snapshot().draft[0].name, "");
+  assert.equal(signup.send(), false);
+  signup.setField("self", "name", "未发送");
+  signup.cancel();
+  assert.equal(disk.size, 0);
+  assert.equal(openBrowser().open(next).snapshot().draft[0].name, "");
+
+  signup.open();
+  signup.setField("self", "name", " 小松 ");
+  signup.setField("self", "distance", ".123456");
+  signup.setField("self", "pace", "6：10");
+  signup.setField("self", "unit", "km");
+  signup.setField(signup.addCompanion(), "name", "火花");
+  assert.equal(signup.send(), true);
+  assert.equal(signup.send(), false);
+  assert.equal(signup.toggleArrival(), true);
+  signup.open();
+  signup.setField("self", "name", "未发送");
+
+  const other = openBrowser().open(next);
+  const { draft, roster, signedUp, arrived, canCheckIn } = other.snapshot();
+  assert.equal(draft.length, 1);
+  assert.deepEqual(draft[0], {
+    id: "self", name: "小松", distance: "0.123456", pace: "6:10", unit: "km", label: "我的报名", unitIndex: 1,
+  });
+  assert.equal(roster.length, 3);
+  assert.equal(signedUp, false);
+  assert.equal(canCheckIn, false);
+  assert.equal(arrived, false);
+  other.setField("self", "name", "冬松");
+  assert.equal(other.send(), true);
+  assert.equal(other.snapshot().canCheckIn, true);
+  assert.equal(other.toggleArrival(), true);
+  assert.equal(openBrowser().open(next).snapshot().arrived, true);
+
+  const firstSaved = browser.open(first).snapshot();
+  assert.equal(firstSaved.mode, "chat");
+  assert.equal(firstSaved.canCheckIn, true);
+  assert.equal(firstSaved.arrived, true);
+  assert.deepEqual(firstSaved.roster.slice(3).map((runner) => runner.name), ["小松", "火花"]);
+});
+
+test("a saved signup loads only its record and withdrawal prefills the latest sent runner", () => {
+  const { openBrowser, storage } = browserFixture();
+  const browser = openBrowser();
+  const firstSignup = browser.open(first);
+  firstSignup.setField("self", "name", "小松");
+  firstSignup.setField(firstSignup.addCompanion(), "name", "火花");
+  assert.equal(firstSignup.send(), true);
+  assert.equal(firstSignup.toggleArrival(), true);
+
+  const nextSignup = browser.open(next);
+  nextSignup.setField("self", "name", "冬松");
+  nextSignup.setField("self", "distance", "5");
+  nextSignup.setField("self", "pace", "6:10");
+  nextSignup.setField("self", "unit", "km");
+  assert.equal(nextSignup.send(), true);
+
+  const reads = [];
+  const returning = openBrowser(() => ({
+    ...storage,
+    getItem(key) {
+      reads.push(key);
+      return storage.getItem(key);
+    },
+  }));
+  const saved = returning.open(first);
+  assert.deepEqual(reads, [STORAGE_PREFIX + first]);
+  assert.equal(saved.snapshot().arrived, true);
+  saved.open();
+  assert.deepEqual(saved.snapshot().draft.map(({ name }) => name), ["小松", "火花"]);
+
+  assert.equal(saved.withdraw(), true);
+  saved.open();
+  const { arrived, draft, signedUp } = saved.snapshot();
+  assert.equal(arrived, false);
+  assert.equal(signedUp, false);
+  assert.deepEqual(draft, [{
+    id: "self", name: "冬松", distance: "5", pace: "6:10", unit: "km", label: "我的报名", unitIndex: 1,
+  }]);
+  assert.equal(returning.open(next).snapshot().signedUp, true);
+});
+
+test("reopening restores arrival, undo and withdrawal without restoring a canceled draft", () => {
+  const { openBrowser } = browserFixture();
+  let signup = openBrowser().open(first);
+  signup.setField("self", "name", "阿洛");
+  signup.setField(signup.addCompanion(), "name", "同伴");
+  assert.equal(signup.send(), true);
+  assert.equal(signup.toggleArrival(), true);
+  signup = openBrowser().open(first);
+  assert.equal(signup.snapshot().arrived, true);
+  signup.open();
+  signup.setField(signup.addCompanion(), "name", "未保存");
+  signup.cancel();
+  assert.equal(signup.toggleArrival(), true);
+  signup = openBrowser().open(first);
+  assert.equal(signup.snapshot().arrived, false);
+  assert.equal(signup.snapshot().roster.filter((runner) => runner.name === "阿洛").length, 2);
+  assert.equal(signup.snapshot().roster[4].name, "同伴");
+  signup.open();
+  assert.equal(signup.withdraw(), true);
+
+  const withdrawn = openBrowser().open(first).snapshot();
+  assert.equal(withdrawn.signedUp, false);
+  assert.equal(withdrawn.arrived, false);
+  assert.equal(withdrawn.roster.length, 3);
+  assert.equal(withdrawn.draft.length, 1);
+  assert.equal(withdrawn.draft[0].name, "阿洛");
+});
+
+test("clear is scoped to this demo and corrupt data never becomes a signup", () => {
+  const { disk, diagnostics, openBrowser } = browserFixture();
+  const browser = openBrowser();
+  disk.set("other-preview", "keep");
+  disk.set(STORAGE_PREFIX + first, "{ private malformed input");
+  disk.set(STORAGE_PREFIX + next, JSON.stringify({
+    runners: [{ name: "别人的报名", distance: "", pace: "", unit: "unsupported" }],
+    signedUp: true, arrived: true, revision: 1,
+  }));
+  assert.equal(browser.open(first).snapshot().draft[0].name, "");
+  assert.equal(browser.open(next).snapshot().signedUp, false);
+  assert.ok(diagnostics.every((operation) => operation === "decode saved occurrence"));
+
+  const signup = browser.open(first);
+  signup.setField("self", "name", "松叶");
+  assert.equal(signup.send(), true);
+  assert.equal(browser.open(first).snapshot().signedUp, true);
+  assert.equal(browser.clear(), true);
+  assert.equal(openBrowser().open(first).snapshot().draft[0].name, "");
+  assert.deepEqual([...disk], [["other-preview", "keep"]]);
+});
+
+test("denied and full storage keep signup usable for the current page", () => {
+  const { storage, diagnostics, openBrowser } = browserFixture();
+  const denied = openBrowser(() => { throw new Error("private exception"); });
+  const deniedSignup = denied.open(first);
+  deniedSignup.setField("self", "name", "松露");
+  assert.equal(deniedSignup.send(), true);
+  assert.equal(denied.open(first).snapshot().signedUp, true);
+  assert.equal(denied.open(next).snapshot().draft[0].name, "松露");
+  assert.match(denied.storageIssue(), /存储不可用/);
+  assert.equal(denied.clear(), false);
+  assert.match(denied.storageIssue(), /无法清除/);
+  assert.equal(denied.open(first).snapshot().draft[0].name, "");
+  assert.deepEqual(new Set(diagnostics), new Set(["read storage", "save occurrence", "clear occurrence"]));
+
+  const full = openBrowser(() => ({ ...storage, setItem: () => { throw new Error("full"); } }));
+  const fullSignup = full.open(next);
+  fullSignup.setField("self", "name", "小草");
+  assert.equal(fullSignup.send(), true);
+  assert.equal(fullSignup.toggleArrival(), true);
+  assert.equal(full.open(next).snapshot().arrived, true);
+  assert.equal(openBrowser().open(next).snapshot().signedUp, false);
+  assert.match(full.storageIssue(), /存储不可用/);
 });
