@@ -1938,6 +1938,7 @@ struct ActivityEventDetailView: View {
     @State private var isUpdatingAttendance = false
     @State private var pendingAttendanceAction: ActivityEventAttendanceAction?
     @State private var isAwaitingAttendanceRefresh = false
+    @State private var rsvpRecoveryAccount: ActivityAccountContext?
     @StateObject private var startLocationManager = LocationManager()
     @State private var showAllParticipants = false
     private var results: ActivityEventResultDTO? { socialStore.resultsByActivityEventID[run.id] }
@@ -2476,6 +2477,12 @@ struct ActivityEventDetailView: View {
               revision == detailRevision, !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
         detail = updated
         isAwaitingAttendanceRefresh = false
+        if let rsvpRecoveryAccount {
+            self.rsvpRecoveryAccount = nil
+            if rsvpRecoveryAccount == account {
+                groupStore.reconcileActivityEvent(updated)
+            }
+        }
     }
 
     private var canParticipateInActivity: Bool {
@@ -2804,6 +2811,7 @@ struct ActivityEventDetailView: View {
                     groupStore.reconcileActivityEvent(updated)
                     cancellationToast = String(localized: isJoining ? "group.activity.joined" : "group.activity.left", table: "GroupActivity")
                 } else {
+                    if detail.kind != "adhoc" { rsvpRecoveryAccount = account }
                     isAwaitingAttendanceRefresh = true
                     cancellationToast = String(localized: "group.event.attendance.refresh_failed")
                 }
