@@ -27560,6 +27560,86 @@
         }
       }
     },
+    "activity.share.artwork_full_route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full route schematic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整路线示意图"
+          }
+        }
+      }
+    },
+    "activity.share.route_visibility": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route Visibility"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路线显示"
+          }
+        }
+      }
+    },
+    "activity.share.show_full_route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Full Route"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示完整路线"
+          }
+        }
+      }
+    },
+    "activity.share.hide_route_endpoints": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Start and Finish"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏起点和终点"
+          }
+        }
+      }
+    },
+    "activity.share.no_trimmed_route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No route remains after hiding the start and finish."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏起点和终点后，没有可显示的路线。"
+          }
+        }
+      }
+    },
     "activity.share.hide_route": {
       "localizations": {
         "en": {

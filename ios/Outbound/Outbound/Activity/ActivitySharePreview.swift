@@ -17,10 +17,10 @@ struct ActivitySharePreview: View {
     @Environment(\.analyticsManager) private var analyticsManager
     @AppStorage("activityShareCardStyle") private var preferredStyle: Style = .photo
     @State private var photo: UIImage?
-    @State private var route: ActivityShareRoute?
+    @State private var routes: ActivityShareRoute.Variants?
     @State private var indoorMap: UIImage?
     @State private var selectedStyle: Style?
-    @State private var hidesRoute = false
+    @State private var routeVisibility: ActivityShareRoute.Visibility = .full
     @State private var showsApproximateArea = false
     @State private var invitation = Invitation(url: PlainstrideLinks.appInvitation, qrCode: ActivityShareCardRenderer.invitationQRCode)
     @State private var avatarImage: UIImage?
@@ -50,7 +50,19 @@ struct ActivitySharePreview: View {
         let qrCode: UIImage?
     }
 
-    private var fallbackStyle: Style { route == nil ? .stats : .route }
+    private var fallbackStyle: Style { routes == nil ? .stats : .route }
+
+    private var routeVisibilityTitle: String {
+        String(localized: "activity.share.route_visibility", defaultValue: "Route Visibility")
+    }
+
+    private var hasNoTrimmedRoute: Bool {
+        routeVisibility == .hideEndpoints && routes?.route(for: .hideEndpoints) == nil
+    }
+
+    private var noTrimmedRouteMessage: String {
+        String(localized: "activity.share.no_trimmed_route", defaultValue: "No route remains after hiding the start and finish.")
+    }
 
     private var artworkDescription: String {
         switch selectedStyle {
@@ -58,10 +70,14 @@ struct ActivitySharePreview: View {
             String(localized: "activity.share.preparing", defaultValue: "Preparing activity to share")
         case .photo:
             String(localized: "activity.share.artwork_photo", defaultValue: "Activity photo")
-        case .route where hidesRoute:
+        case .route where hasNoTrimmedRoute:
+            noTrimmedRouteMessage
+        case .route where routeVisibility == .hidden:
             String(localized: "activity.share.artwork_route_hidden", defaultValue: "Route hidden")
-        case .route:
+        case .route where routeVisibility == .hideEndpoints:
             String(localized: "activity.share.artwork_route", defaultValue: "Trimmed route schematic")
+        case .route:
+            String(localized: "activity.share.artwork_full_route", defaultValue: "Full route schematic")
         case .stats where showsApproximateArea:
             String(localized: "activity.share.artwork_area", defaultValue: "Approximate area map")
         case .stats:
@@ -74,7 +90,7 @@ struct ActivitySharePreview: View {
             activity: activity,
             unitSystem: unitSystem,
             photo: selectedStyle == .photo ? photo : nil,
-            route: selectedStyle == .route && !hidesRoute ? route : nil,
+            route: selectedStyle == .route ? routes?.route(for: routeVisibility) : nil,
             mapImage: selectedStyle == .stats && showsApproximateArea ? indoorMap : nil,
             avatarImage: avatarImage,
             qrCodeImage: invitation.qrCode,
@@ -98,15 +114,7 @@ struct ActivitySharePreview: View {
                     VStack(spacing: OutboundSpacing.compact) {
                         if photo != nil { styleChoices }
                         preview(displayedCard, availableSize: geometry.size)
-                        if selectedStyle == .route {
-                            Toggle(isOn: $hidesRoute) {
-                                Text(String(localized: "activity.share.hide_route", defaultValue: "Hide Route"))
-                            }
-                            .frame(minHeight: 44)
-                            .onChange(of: hidesRoute) { _, hidden in
-                                trackAction(hidden ? "route_hidden" : "route_shown")
-                            }
-                        }
+                        if selectedStyle == .route { routeVisibilityControl }
                         if selectedStyle == .stats, indoorMap != nil {
                             Toggle(isOn: $showsApproximateArea) {
                                 Text(String(localized: "activity.share.show_area", defaultValue: "Show Approximate Area"))
@@ -181,7 +189,7 @@ struct ActivitySharePreview: View {
         guard selectedStyle == nil else { return }
         let savedActivity = activity
         let computation = Task.detached(priority: .userInitiated) {
-            ActivityShareRoute(coordinateSegments: savedActivity.routeCoordinateSegments)
+            ActivityShareRoute.Variants(coordinateSegments: savedActivity.routeCoordinateSegments)
         }
         async let localPhoto = ActivityShareCardRenderer.prepareLocalPhoto(for: savedActivity)
         let projection = await withTaskCancellationHandler {
@@ -191,7 +199,7 @@ struct ActivitySharePreview: View {
         }
         let prepared = await localPhoto
         guard !Task.isCancelled else { return }
-        route = projection
+        routes = projection
         photo = prepared.image
         selectedStyle = if prepared.image == nil {
             fallbackStyle
@@ -220,7 +228,7 @@ struct ActivitySharePreview: View {
     @ViewBuilder
     private var styleButtons: some View {
         styleButton(.photo, title: String(localized: "activity.share.style_photo", defaultValue: "Photo"))
-        if route != nil {
+        if routes != nil {
             styleButton(.route, title: String(localized: "activity.share.style_route", defaultValue: "Route"))
         } else {
             styleButton(.stats, title: String(localized: "activity.share.style_stats", defaultValue: "Stats"))
@@ -239,6 +247,62 @@ struct ActivitySharePreview: View {
         }
         .buttonStyle(OutboundButtonStyle(.choice(isSelected: selectedStyle == choice)))
         .accessibilityAddTraits(selectedStyle == choice ? .isSelected : [])
+    }
+
+    private var routeVisibilityControl: some View {
+        VStack(spacing: OutboundSpacing.compact) {
+            StableActionMenu(
+                accessibilityLabel: routeVisibilityTitle,
+                accessibilityValue: title(for: routeVisibility),
+                accessibilityIdentifier: "ActivityShareRouteVisibility",
+                preservesItemOrder: true,
+                items: ActivityShareRoute.Visibility.allCases.map { visibility in
+                    StableLaunchMenuItem(
+                        id: visibility.rawValue,
+                        title: title(for: visibility),
+                        selected: routeVisibility == visibility
+                    )
+                },
+                onAction: selectRouteVisibility
+            ) {
+                HStack(spacing: OutboundSpacing.compact) {
+                    Text(title(for: routeVisibility))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .imageScale(.small)
+                        .accessibilityHidden(true)
+                }
+                .outboundTapTarget()
+            }
+            .buttonStyle(OutboundButtonStyle(.secondary))
+
+            if hasNoTrimmedRoute {
+                Text(noTrimmedRouteMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+    }
+
+    private func selectRouteVisibility(_ id: String) {
+        guard let visibility = ActivityShareRoute.Visibility(rawValue: id), routeVisibility != visibility else { return }
+        routeVisibility = visibility
+        switch visibility {
+        case .full: trackAction("route_shown")
+        case .hideEndpoints: trackAction("route_endpoints_hidden")
+        case .hidden: trackAction("route_hidden")
+        }
+    }
+
+    private func title(for visibility: ActivityShareRoute.Visibility) -> String {
+        switch visibility {
+        case .full:
+            String(localized: "activity.share.show_full_route", defaultValue: "Show Full Route")
+        case .hideEndpoints:
+            String(localized: "activity.share.hide_route_endpoints", defaultValue: "Hide Start and Finish")
+        case .hidden:
+            String(localized: "activity.share.hide_route", defaultValue: "Hide Route")
+        }
     }
 
     private func preview(_ card: ActivityShareCardView, availableSize: CGSize) -> some View {

@@ -1,14 +1,39 @@
 import CoreLocation
 import MapKit
 
-/// Only the anonymous, trimmed shape used by the image card. The recorded route is untouched.
+/// Projected geometry for the image card. The recorded route is untouched.
 nonisolated struct ActivityShareRoute {
     private static let endpointBufferMeters: Double = 200
+
+    enum Visibility: String, CaseIterable {
+        case full
+        case hideEndpoints
+        case hidden
+    }
+
+    struct Variants {
+        private let full: ActivityShareRoute
+        private let trimmed: ActivityShareRoute?
+
+        init?(coordinateSegments: [[CLLocationCoordinate2D]]) {
+            guard let full = ActivityShareRoute(coordinateSegments: coordinateSegments, trimsEndpoints: false) else { return nil }
+            self.full = full
+            trimmed = ActivityShareRoute(coordinateSegments: coordinateSegments, trimsEndpoints: true)
+        }
+
+        func route(for visibility: Visibility) -> ActivityShareRoute? {
+            switch visibility {
+            case .full: full
+            case .hideEndpoints: trimmed
+            case .hidden: nil
+            }
+        }
+    }
 
     let segments: [[CGPoint]]
     let bounds: CGRect
 
-    init?(coordinateSegments: [[CLLocationCoordinate2D]]) {
+    private init?(coordinateSegments: [[CLLocationCoordinate2D]], trimsEndpoints: Bool) {
         guard let first = coordinateSegments.lazy.flatMap({ $0 }).first(where: Self.isProjectable),
               let last = coordinateSegments.reversed().lazy.flatMap({ $0.reversed() }).first(where: Self.isProjectable)
         else { return nil }
@@ -19,7 +44,7 @@ nonisolated struct ActivityShareRoute {
             let x = (point.x - origin.x).remainder(dividingBy: worldWidth)
             return CGPoint(x: x, y: point.y - origin.y)
         }
-        let buffers = [first, last].map { coordinate in
+        let buffers = (trimsEndpoints ? [first, last] : []).map { coordinate in
             EndpointBuffer(center: project(coordinate),
                            radius: Self.endpointBufferMeters / MKMetersPerMapPointAtLatitude(coordinate.latitude))
         }
