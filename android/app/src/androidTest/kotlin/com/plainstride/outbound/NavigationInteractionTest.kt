@@ -497,11 +497,12 @@ class NavigationInteractionTest {
         ui.onAllNodesWithText("Undo completion").assertCountEquals(0)
     }
 
-    @Test fun findNamedRacePreviewSaveAndUseKeepsWorkoutTarget() {
+    @Test fun findNamedRacePreviewUseKeepsWorkoutTarget() {
         publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true}""")
         val summary=FindRouteSummary("fixture-half","race_course","Seattle Half Marathon","running",21097.5,
             race=RaceCourseMetadata(2025,"half_marathon","Seattle","fixture-revision","https://example.org/course","Fixture organizer","verified_public",true))
-        responses["/v1/routes/find"]=PlainstrideJson.encodeToString(FindRoutesResponse.serializer(),FindRoutesResponse(listOf(summary)))
+        val saved = FindRouteSummary("fixture-saved", "community", "Saved fixture path", "running", 5100.0, isSaved = true)
+        responses["/v1/routes/find"] = PlainstrideJson.encodeToString(FindRoutesResponse.serializer(), FindRoutesResponse(listOf(summary, saved)))
         responses["/v1/routes/race-courses/fixture-half"]=PlainstrideJson.encodeToString(FindRouteSummary.serializer(),summary.copy(points=listOf(GeneratedRouteCoordinate(47.6,-122.3),GeneratedRouteCoordinate(47.7,-122.2)),routeShape="point_to_point"))
         responses["/v1/routes/race-courses/fixture-half/bookmark"]="""{"ok":true}"""
         responses["/v1/routes/nearby"]="""{"routes":[]}""";responses["/v1/routes/mine"]="""{"routes":[]}"""
@@ -512,7 +513,7 @@ class NavigationInteractionTest {
                 val point=com.plainstride.outbound.feature.community.planning.PlannerCoordinate(47.67,-122.1)
                 val initial=com.plainstride.outbound.feature.community.planning.PlannerCandidate("fixture-initial",com.plainstride.outbound.feature.community.planning.PlannerSource.COMMUNITY,"Initial route",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,listOf(point,point.copy(latitude=47.68)),5000.0,null,null,point)
                 com.plainstride.outbound.feature.community.planning.RoutePlannerScreen("fixture-self",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,5000.0,com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
-                    onAccepted={accepted=it},onCancel={},mapFirst=true,embedded=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",initial))
+                    onAccepted={accepted=it; true},onCancel={},mapFirst=true,embedded=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",initial))
             }
         } }
         shown("Find")
@@ -525,65 +526,185 @@ class NavigationInteractionTest {
             publicScreenshot("find-search-sheet-not-visible")
             throw error
         }
-        ui.onNodeWithTag("find.routes.search").performTextInput("Seattle half 2025")
-        ui.waitUntil(20_000){ui.mainClock.advanceTimeBy(500);requestBodies["/v1/routes/find"]?.contains("Seattle half 2025")==true}
+        shown("All")
         shown("Seattle Half Marathon")
-        val body=requestBodies.getValue("/v1/routes/find")
-        Assert.assertFalse(body.contains("near"));Assert.assertFalse(body.contains("targetDistance"))
+        shown("Saved fixture path")
+        val emptyBody = requestBodies.getValue("/v1/routes/find")
+        Assert.assertFalse(emptyBody.contains("near"))
+        Assert.assertFalse(emptyBody.contains("targetDistance"))
+        ui.onNodeWithTag("find.routes.search").performTextInput("Seattle half 2025")
+        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); requestBodies["/v1/routes/find"]?.contains("Seattle half 2025") == true }
+        shown("Seattle Half Marathon")
         publicScreenshot("find-named-race-results")
-        click("Seattle Half Marathon");shown("Verified public route");shown("Fixture organizer")
-        shown("Preview on map")
+        click("Seattle Half Marathon"); shown("Verified public route"); shown("Fixture organizer")
+        ui.onNodeWithText("Customize").assertDoesNotExist()
+        ui.onNodeWithText("Save route").assertDoesNotExist()
+        val routePreviewUse = hasText("Use") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and isEnabled()
+        ui.waitUntil(20_000) { ui.onAllNodes(routePreviewUse).fetchSemanticsNodes().isNotEmpty() }
         publicScreenshot("find-named-race-preview")
-        click("Save route")
-        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(500);requests.contains("/v1/routes/race-courses/fixture-half/bookmark")}
-        shown("Unsave")
-        Assert.assertTrue(requestBodies.getValue("/v1/routes/race-courses/fixture-half/bookmark").contains("fixture-revision"))
-        // System Back returns within the still-open sheet, retaining the named query.
-        back();ui.onNodeWithTag("find.routes.search").assertIsDisplayed().assertTextContains("Seattle half 2025")
-        responses["/v1/routes/find"]=PlainstrideJson.encodeToString(FindRoutesResponse.serializer(),FindRoutesResponse(listOf(summary.copy(isSaved=true))))
-        val savedFilter = hasText("Saved") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
-        ui.onNode(savedFilter).performClick()
-        shown("Seattle Half Marathon");click("Seattle Half Marathon");shown("Unsave")
-        gate=CountDownLatch(1);gatedPath="/v1/routes/race-courses/fixture-half/bookmark"
-        click("Unsave")
-        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(250);requestCounts.getValue("/v1/routes/race-courses/fixture-half/bookmark")>=2}
-        back();ui.onNodeWithTag("find.routes.search").assertIsDisplayed()
-        ui.onAllNodesWithText("Seattle Half Marathon").assertCountEquals(0)
-        publicScreenshot("find-unsave-back-pending")
-        gate!!.countDown()
-        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(250);runBlocking{dependencies.database().accountCacheDao().get("fixture-self","routes.race.saved.v1","fixture-half","und")==null}}
-        ui.mainClock.advanceTimeBy(1000);ui.waitForIdle()
-        ui.onNodeWithTag("find.routes.search").assertIsDisplayed()
-        ui.onAllNodesWithText("Seattle Half Marathon").assertCountEquals(0)
-        responses["/v1/routes/find"]=PlainstrideJson.encodeToString(FindRoutesResponse.serializer(),FindRoutesResponse(listOf(summary)))
-        ui.onNode(savedFilter).performClick()
-        shown("Seattle Half Marathon");click("Seattle Half Marathon");shown("Preview on map")
-        val saves=requestCounts.getValue("/v1/routes/race-courses/fixture-half/bookmark")
-        click("Preview on map");shown("Seattle Half Marathon")
-        ui.onNodeWithContentDescription("Use route").performClick()
-        ui.waitUntil(10_000){ui.mainClock.advanceTimeBy(500);accepted!=null}
-        Assert.assertEquals(com.plainstride.outbound.feature.community.planning.PlannerSource.RACE_COURSE,accepted!!.candidate.source)
-        Assert.assertEquals(5000.0,accepted!!.plannerTargetDistanceM!!,.01)
-        Assert.assertEquals(21097.5,accepted!!.candidate.distanceM,.01)
-        Assert.assertEquals(saves,requestCounts.getValue("/v1/routes/race-courses/fixture-half/bookmark"))
+        back()
+        ui.onNodeWithTag("find.routes.search").assertIsDisplayed().assertTextContains("Seattle half 2025")
+        click("Seattle Half Marathon")
+        ui.waitUntil(20_000) { ui.onAllNodes(routePreviewUse).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(routePreviewUse).performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); accepted != null }
+        Assert.assertEquals(com.plainstride.outbound.feature.community.planning.PlannerSource.RACE_COURSE, accepted!!.candidate.source)
+        Assert.assertEquals(5000.0, accepted!!.plannerTargetDistanceM!!, .01)
+        Assert.assertEquals(21097.5, accepted!!.candidate.distanceM, .01)
+        Assert.assertFalse(requests.contains("/v1/routes/race-courses/fixture-half/bookmark"))
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
-        publicScreenshot("find-named-race-used")
+    }
+
+    @Test fun plannedActivityRouteImportPreviewsBeforeSaveAndAttachesOnlyOnUse() {
+        publicRouteFixture(capabilityBody = """{"mapFirstRouteFinderEnabled":false,"publicRoutesEnabled":false}""")
+        responses["/v1/routes/find"] = """{"routes":[]}"""
+        responses["/v1/routes/mine"] = """{"routes":[]}"""
+        responses["/v1/routes/nearby"] = """{"routes":[]}"""
+        val file = java.io.File(context.cacheDir, "activity_exports/Fixture imported trail.gpx").apply {
+            parentFile!!.mkdirs()
+            writeText("""<gpx><trk><trkseg><trkpt lat="47.67" lon="-122.10"><ele>20</ele></trkpt><trkpt lon="-122.11" lat="47.68"><ele>30</ele></trkpt></trkseg></trk></gpx>""")
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.activityphotos", file)
+        val registry = object : androidx.activity.result.ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>,
+                input: I, options: androidx.core.app.ActivityOptionsCompat?) {
+                Assert.assertEquals(Intent.ACTION_OPEN_DOCUMENT, contract.createIntent(context, input).action)
+                dispatchResult(requestCode, android.app.Activity.RESULT_OK, Intent().setData(uri))
+            }
+        }
+        val registryOwner = object : androidx.activity.result.ActivityResultRegistryOwner {
+            override val activityResultRegistry = registry
+        }
+        var selected: ActivityEventRoute? = null
+        val event = SocialEvent(id = "fixture-event", name = "Sunday run",
+            startsAt = Instant.now().plusSeconds(86400).toString(), activityType = "running",
+            group = SocialGroup("fixture-group", "Fixture Group"))
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("debug_session_effort", true)
+        launchIntent = Intent(intent)
+        scenario = ActivityScenario.launch(intent)
+        ui.mainClock.autoAdvance = true
+        scenario!!.onActivity { activity -> activity.setContent {
+            com.plainstride.outbound.core.designsystem.PlainstrideTheme {
+                GroupActivityComposer(close = {}, locationSelected = {}, mapOpened = {}, editingEvent = event,
+                    routePicker = { request, complete, close ->
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            androidx.activity.compose.LocalActivityResultRegistryOwner provides registryOwner,
+                        ) {
+                            GroupEventRoutePicker("fixture-self", request.copy(latitude = 47.67, longitude = -122.10),
+                                com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
+                                onSelect = { route -> selected = route; complete(route) }, onCancel = close,
+                            )
+                        }
+                    }) { _, complete -> complete(false) }
+            }
+        } }
+        fun importCache() = runBlocking {
+            dependencies.database().accountCacheDao().get("fixture-self", "routes.imported.v2", "library", "und")
+        }
+        ui.onNodeWithTag("group.activity.route.choose").performScrollTo().performClick()
+        ui.waitUntil(20_000) { requests.contains("/v1/routes/capabilities") }
+        ui.onNodeWithTag("route.planner.map").assertDoesNotExist()
+        shown("Search routes")
+        click("Import")
+        shown("Fixture imported trail"); shown("Save route")
+        Assert.assertNull(importCache())
+        Assert.assertNull(selected)
+        publicScreenshot("planned-route-import-preview")
+        ui.onNode(hasText("Back") and hasAnyAncestor(hasTestTag("find.routes.sheet"))).performClick()
+        Assert.assertNull(importCache())
+        ui.onNode(hasText("Import") and hasAnyAncestor(hasTestTag("find.routes.sheet"))).performClick()
+        shown("Save route"); click("Save route")
+        ui.waitUntil(10_000) { importCache() != null }
+        shown("Fixture imported trail")
+        Assert.assertNull(selected)
+        publicScreenshot("planned-route-import-saved")
+        click("Fixture imported trail"); shown("Route preview"); click("Use")
+        ui.waitUntil(10_000) { selected != null }
+        Assert.assertEquals("Fixture imported trail", selected?.name)
+        Assert.assertEquals(listOf(EventRoutePoint(47.67, -122.10, 20.0), EventRoutePoint(47.68, -122.11, 30.0)), selected?.points)
+        shown("Fixture imported trail")
     }
 
     @Test fun sharedFinderSocialEntryKeepsModesAndDraftActionsAboveDock() {
         publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
         responses["/v1/routes/mine"] = """{"routes":[]}"""
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+            context.packageName, android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
         launch()
         ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodesWithContentDescription("Social").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Social").performClick();click("Routes")
-        shown("Create");click("Create");shown("Add waypoint")
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(500)
+            runCatching { ui.onAllNodesWithTag("route.planner.toolbar").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
+        click("Create");shown("Add waypoint")
         ui.onNodeWithText("Add waypoint").assertIsDisplayed()
         publicScreenshot("shared-finder-social-entry-create")
-        click("Find");click("Saved");shown("No routes found. Try another name or filter.")
-        ui.onNodeWithContentDescription("Route options").assertDoesNotExist()
+        click("Find");click("Search routes");click("Saved");shown("No saved routes yet. Create a route or import one.")
+        ui.onNode(hasText("Saved") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and
+            SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertExists()
         publicScreenshot("shared-finder-social-entry-saved")
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
+    }
+
+    @Test fun findSavedFallbackSurvivesOfflineReopenAndConfirmedRemoval() = runBlocking {
+        val account = "fixture-self"
+        val tokens = object : com.plainstride.outbound.core.network.AccessTokenProvider {
+            override suspend fun validAccessToken() = "saved-fixture"
+        }
+        val dao = dependencies.database().accountCacheDao()
+        val legacy = CommunityRouteRepository(dependencies.routesApi(), tokens, dao, dependencies.analytics(), context)
+        fun finder() = FindRouteRepository(dependencies.routesApi(), tokens, dao, legacy)
+        val first = FindRouteSummary("fixture-bridge", "community", "Bridge return", "running", isSaved = true)
+        val second = first.copy(id = "fixture-green", name = "Bridge to the green")
+        val expired = CommunityRoute("fixture-bridge", "Bridge return", activityType = "running", distanceM = 5000.0,
+            routeShape = "loop", isBookmarked = true, owner = RouteOwner("fixture-other", "Fixture route owner"))
+        dao.upsert(AccountCacheEntity(account, "routes", RouteScope.MINE.name, "en",
+            PlainstrideJson.encodeToString(RoutesResponse(listOf(expired))), null, 1L, 2L))
+        val filter = FindRoutesRequest(q = "bridge", savedOnly = true)
+        responses["/v1/routes/find"] = PlainstrideJson.encodeToString(FindRoutesResponse(listOf(first, second)))
+        Assert.assertEquals(listOf(first, second), finder().find(account, filter).routes)
+        statuses["/v1/routes/find"] = 503
+        val cold = finder().find(account, filter)
+        Assert.assertTrue(cold.refreshFailed)
+        Assert.assertEquals(setOf(first, second), cold.routes.toSet())
+        responses["/v1/routes/fixture-bridge/bookmark"] = """{"ok":true}"""
+        finder().removeBookmark(account, first)
+        val afterRemoval = finder().find(account, filter)
+        Assert.assertTrue(afterRemoval.refreshFailed)
+        Assert.assertEquals(listOf(second), afterRemoval.routes)
+    }
+
+    @Test fun savedRaceKeepsPinnedRevisionAcrossAllAndLegacyFallback() = runBlocking {
+        val account = "fixture-self"
+        val tokens = object : com.plainstride.outbound.core.network.AccessTokenProvider {
+            override suspend fun validAccessToken() = "saved-fixture"
+        }
+        val dao = dependencies.database().accountCacheDao()
+        val api = dependencies.routesApi()
+        val community = CommunityRouteRepository(api, tokens, dao, dependencies.analytics(), context)
+        fun finder() = FindRouteRepository(api, tokens, dao, community)
+        val pinned = FindRouteSummary("fixture-race", "race_course", "Fixture race", "running", isSaved = true,
+            race = RaceCourseMetadata(2026, "marathon", "Seattle", "pinned-edition", "https://example.org/course",
+                access = "verified_public", hasGeometry = true))
+        val published = pinned.copy(race = pinned.race!!.copy(revisionId = "published-edition"))
+        val saved = FindRoutesRequest(savedOnly = true)
+        responses["/v1/routes/find"] = PlainstrideJson.encodeToString(FindRoutesResponse(listOf(pinned)))
+        Assert.assertEquals(listOf(pinned), finder().find(account, saved).routes)
+
+        responses["/v1/routes/find"] = PlainstrideJson.encodeToString(FindRoutesResponse(listOf(published)))
+        Assert.assertEquals(listOf(published), finder().find(account, FindRoutesRequest()).routes)
+        Assert.assertEquals(listOf(published), finder().find(account, FindRoutesRequest(raceOnly = true)).routes)
+        Assert.assertEquals(listOf(pinned), finder().cachedSaved(account, saved))
+
+        statuses["/v1/routes/find"] = 404
+        responses["/v1/routes/mine"] = PlainstrideJson.encodeToString(RoutesResponse(emptyList()))
+        Assert.assertEquals(listOf(pinned), finder().find(account, saved).routes)
+        statuses["/v1/routes/find"] = 503
+        Assert.assertEquals(listOf(pinned), finder().find(account, saved).routes)
     }
 
     @Test fun savedRouteReadsBindCredentialsAndRejectDepartedAccountBeforeWrites() = runBlocking {
@@ -614,32 +735,6 @@ class NavigationInteractionTest {
         Assert.assertFalse(requests.contains("/v1/routes/stale/bookmark"))
     }
 
-    @Test fun sharedFinderSocialSaveDoesNotAttachAndSavedUsesCanonicalSnapshot() {
-        publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true}""")
-        responses["/v1/routes/nearby"] = """{"routes":[]}"""
-        responses["/v1/routes/mine"] = """{"routes":[]}"""
-        var attached = false
-        val intent = Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("debug_session_effort",true)
-        launchIntent=Intent(intent);scenario=ActivityScenario.launch(intent)
-        scenario!!.onActivity { activity -> activity.setContent {
-            com.plainstride.outbound.core.designsystem.PlainstrideTheme {
-                val start=com.plainstride.outbound.feature.community.planning.PlannerCoordinate(47.67,-122.10)
-                val route=com.plainstride.outbound.feature.community.planning.PlannerCandidate("generated:fixture-private",com.plainstride.outbound.feature.community.planning.PlannerSource.GENERATED,"Private fixture loop",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,listOf(start,start.copy(latitude=47.68),start),5000.0,null,"Fixture attribution",start)
-                com.plainstride.outbound.feature.community.planning.RoutePlannerScreen("fixture-self",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,5000.0,com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
-                    onAccepted={attached=true},onCancel={},mapFirst=true,saveOnly=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",route))
-            }
-        } }
-        shown("Private fixture loop")
-        ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("Save route") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Save route").performClick()
-        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("Save route") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        Assert.assertFalse(attached)
-        click("Saved");shown("Private fixture loop")
-        publicScreenshot("shared-finder-social-saved")
-        Assert.assertFalse(requests.contains("/v1/routes/generate"))
-        Assert.assertFalse(attached)
-    }
-
     @Test fun mapFirstNearbyGenerateReturnAndExplicitUse() {
         publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
         responses["/v1/routes/public-routes"] = responses.getValue("/v1/routes/public-routes").replace("\"section\":true","\"section\":false").replace("\"distanceM\":2700", "\"distanceM\":4700").replace("\"latitude\":47.69", "\"latitude\":47.71")
@@ -654,10 +749,14 @@ class NavigationInteractionTest {
                 val point=com.plainstride.outbound.feature.community.planning.PlannerCoordinate(47.67,-122.10)
                 val initial=com.plainstride.outbound.feature.community.planning.PlannerCandidate("fixture-initial",com.plainstride.outbound.feature.community.planning.PlannerSource.COMMUNITY,"Initial route",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,listOf(point,point.copy(latitude=47.68)),5000.0,null,null,point)
                 com.plainstride.outbound.feature.community.planning.RoutePlannerScreen("fixture-self",com.plainstride.outbound.feature.community.planning.PlannerActivity.RUNNING,5000.0,com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
-                    onAccepted={accepted=it},onCancel={},mapFirst=true,embedded=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",initial))
+                    onAccepted={accepted=it; true},onCancel={},mapFirst=true,embedded=true,initialAccepted=com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute("fixture-self",initial))
             }
         } }
         shown("Initial route")
+        click("Details"); shown("Route preview")
+        ui.onNodeWithText("Customize").assertDoesNotExist()
+        publicScreenshot("nearby-details-preview")
+        click("Close"); shown("Initial route")
         ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("1 of 2")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Previous route").assertDoesNotExist()
         ui.onNodeWithContentDescription("Next route").assertDoesNotExist()
@@ -666,7 +765,7 @@ class NavigationInteractionTest {
             down(center)
             moveTo(center.copy(x = center.x - width * .15f), delayMillis = 400)
         }
-        ui.onNodeWithContentDescription("Use route").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Use").assertDoesNotExist()
         ui.onNodeWithTag("route.planner.candidates").performTouchInput { cancel() }
         shown("Initial route")
         ui.onNodeWithContentDescription("1 of 2").assertExists()
@@ -684,27 +783,36 @@ class NavigationInteractionTest {
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
         ui.onNodeWithText("More routes").assertDoesNotExist()
         publicScreenshot("map-first-nearby")
-        ui.onNodeWithContentDescription("Route options").performClick();click("Route options");shown("Nearby radius")
+        ui.onNodeWithContentDescription("Choose a start point").performClick()
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(100)
+            ui.onNode(hasSetTextAction()).isDisplayed()
+        }
+        publicScreenshot("map-first-start-search")
+        click("Close")
+        ui.onNodeWithContentDescription("Route options").performClick();shown("Nearby radius")
         ui.onNodeWithText("10 km").assertIsSelected()
         click("15 km"); publicScreenshot("map-first-radius-draft"); click("Cancel")
-        ui.onNodeWithContentDescription("Route options").performClick();click("Route options");shown("Nearby radius")
+        ui.onNodeWithContentDescription("Route options").performClick();shown("Nearby radius")
         ui.onNodeWithText("10 km").assertIsSelected()
         click("15 km");click("Done")
-        ui.onNodeWithContentDescription("Route options").performClick();click("Route options");shown("Nearby radius")
+        ui.onNodeWithContentDescription("Route options").performClick();shown("Nearby radius")
         ui.onNodeWithText("15 km").assertIsSelected();click("Cancel")
+        click("Create"); shown("Add waypoint")
         ui.onNode(hasSetTextAction()).performClick().performTextInput("Fixture start draft")
         publicScreenshot("map-first-keyboard")
         back();ui.onNodeWithText("Fixture start draft").assertExists()
         publicScreenshot("map-first-keyboard-dismissed")
-        click("Find");click("Saved");shown("No routes found. Try another name or filter.")
-        ui.onNodeWithContentDescription("Route options").assertDoesNotExist()
+        click("Find");click("Search routes");click("Saved");shown("No saved routes yet. Create a route or import one.")
+        ui.onNode(hasText("Saved") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and
+            SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertExists()
         publicScreenshot("shared-finder-saved-empty")
         back()
-        click("Find");shown("Fixture Public Trail")
-        click("Customize");shown("Add waypoint")
-        ui.onNodeWithText("Fixture start draft").assertDoesNotExist()
+        shown("Fixture Public Trail")
+        ui.onNodeWithText("Customize").assertDoesNotExist()
+        click("Create");shown("Add waypoint")
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
-        publicScreenshot("shared-finder-customize-draft")
+        publicScreenshot("shared-finder-create-draft")
         val createMap = ui.onNodeWithTag("route.planner.map").fetchSemanticsNode().boundsInRoot
         Assert.assertTrue("Empty Create must devote most of the viewport to the map", createMap.height > ui.onRoot().fetchSemanticsNode().boundsInRoot.height * .5f)
         click("Add waypoint");shown("Choose on map")
@@ -732,13 +840,13 @@ class NavigationInteractionTest {
         gate=CountDownLatch(1);gatedPath="/v1/routes/generate"
         click("Generate")
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains("/v1/routes/generate") }
-        ui.onNodeWithContentDescription("Use route").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Use").assertDoesNotExist()
         publicScreenshot("map-first-generated-pending")
         gate!!.countDown()
         shown("No matching loops found. Try another start or distance.")
         publicScreenshot("map-first-generated-empty")
         click("Find");shown("Fixture Public Trail")
-        ui.onNodeWithContentDescription("Use route").performClick()
+        ui.onNodeWithContentDescription("Use").performClick()
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); accepted!=null }
         Assert.assertEquals("Fixture Public Trail",accepted!!.candidate.name)
         Assert.assertEquals(3,accepted!!.candidate.points.size)

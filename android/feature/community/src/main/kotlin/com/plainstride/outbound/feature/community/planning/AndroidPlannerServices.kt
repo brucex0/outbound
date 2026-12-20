@@ -22,7 +22,7 @@ import java.util.Locale
 /** Provider DTOs, Android location, geocoding and durable snapshots stop at this adapter. */
 class AndroidPlannerServices @Inject constructor(
     private val api: CommunityRoutesApi, private val tokens: AccessTokenProvider,
-    private val cache: AccountCacheDao, private val routeRepository: CommunityRouteRepository, private val analytics: ProductAnalytics, private val finder: FindRouteRepository,
+    private val cache: AccountCacheDao, private val routeRepository: CommunityRouteRepository, private val analytics: ProductAnalytics,
     @ApplicationContext private val context: Context,
 ) : PlannerServices {
     override suspend fun cachedSuggestions(accountId: String, request: PlannerRequest): List<PlannerCandidate> {
@@ -360,29 +360,25 @@ class AndroidPlannerServices @Inject constructor(
     }
     } catch(e:CancellationException){throw e} catch(e:Exception){Log.w("PlainstridePlanner","plan_routes failed type=${e.javaClass.simpleName}");throw e}
     override suspend fun saveRoute(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute {
+        require(candidate.source == PlannerSource.GENERATED)
         val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
-        if (candidate.source == PlannerSource.RACE_COURSE) {
-            finder.bookmark(accountId,candidate.findSummary(),true)
+        val accepted = accept(accountId, candidate.copy(isSaved = true))
+        val canonical = accepted.candidate
+        if (cache.get(accountId, "route_planner.accepted.v2", canonical.id, "und") == null) {
+            ownedUpsert(owner, AccountCacheEntity(accountId, "route_planner.accepted.v2", canonical.id, "und",
+                PlainstrideJson.encodeToString(accepted), null, System.currentTimeMillis(), null))
         }
-        if (candidate.source == PlannerSource.COMMUNITY) {
-            routeRepository.bookmark(owner, candidate.id).getOrThrow()
-            routeRepository.invalidateSaved(owner)
-            if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
-        }
-        return accept(accountId, candidate)
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        return accepted
     }
     override suspend fun accept(accountId: String, candidate: PlannerCandidate): AcceptedPlannerRoute {
-        val owner=tokens.captureAccount(accountId) ?: error("account_changed")
-        check(tokens.isCurrent(owner))
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
         val canonical = candidate.copy(
             id = if (candidate.source == PlannerSource.GENERATED && !candidate.id.startsWith("generated:")) "generated:${candidate.id}" else candidate.id,
             name = candidate.name ?: context.getString(R.string.planner_generated),
         )
-        val accepted=AcceptedPlannerRoute(accountId, canonical)
-        try { ownedUpsert(owner, AccountCacheEntity(accountId,"route_planner.accepted.v2",canonical.id,"und",PlainstrideJson.encodeToString(accepted),null,System.currentTimeMillis(),null)) }
-        catch(e: CancellationException){throw e} catch(e: Exception){Log.w("PlainstridePlanner","accept_route_save failed type=${e.javaClass.simpleName}");throw e}
-        check(tokens.isCurrent(owner))
-        return accepted
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
+        return AcceptedPlannerRoute(accountId, canonical)
     }
     override fun event(result: String, activity: PlannerActivity, source: PlannerSource?) {
         val mode = when (result) { "finder_opened", "mode_nearby" -> "nearby"; "mode_saved" -> "saved"; "mode_create" -> "generate"; else -> null }

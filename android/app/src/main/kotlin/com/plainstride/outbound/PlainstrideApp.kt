@@ -206,7 +206,9 @@ import com.plainstride.outbound.core.designsystem.MapCoordinate
 import com.plainstride.outbound.core.model.Modality
 import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import com.plainstride.outbound.feature.community.CommunityRouteDetailDestination
-import com.plainstride.outbound.feature.community.CommunityRouteScreen
+import com.plainstride.outbound.feature.community.FindRoutesContent
+import com.plainstride.outbound.feature.community.RouteFindFilter
+import com.plainstride.outbound.feature.community.RouteFinderEntry
 import com.plainstride.outbound.feature.community.RouteScope
 import com.plainstride.outbound.feature.community.guidancePoints
 import com.plainstride.outbound.feature.health.*
@@ -467,7 +469,6 @@ private fun SignedInApp(
     val healthViewModel:HealthIntegrationViewModel=hiltViewModel()
     val healthPermissions by healthViewModel.permissions.collectAsStateWithLifecycle()
     val integrationViewModel: P0IntegrationViewModel = hiltViewModel()
-    var routeSelectionMode by rememberSaveable(accountId) { mutableStateOf(integrationViewModel.routeSelectionMode()) }
     remember(accountId) { integrationViewModel.prepareLaunchGear(startupGear); true }
     fun selectTab(route: String) {
         if (route != TopLevelDestination.Me.route) appReviewOpportunity = null
@@ -578,6 +579,25 @@ private fun SignedInApp(
         ?: activeShoes.firstOrNull { it.id.toString() == integration.defaultGearId }
         ?: activeShoes.firstOrNull()
     val selectedTodayShoeIdForLaunch = selectedTodayShoe?.id?.toString()
+    fun openRouteSetup(route: AcceptedPlannerRoute): Boolean {
+        if (route.accountId != accountId || !allowRecordingAccount()) return false
+        if (hasActiveSession) {
+            android.widget.Toast.makeText(context, com.plainstride.outbound.feature.community.R.string.finder_finish_active, android.widget.Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val sport = when (route.candidate.activity) {
+            PlannerActivity.RUNNING -> ActivityKind.RUNNING
+            PlannerActivity.WALKING -> ActivityKind.WALKING
+            PlannerActivity.HIKING -> ActivityKind.HIKING
+            PlannerActivity.CYCLING -> ActivityKind.CYCLING
+        }
+        recordingLaunchCamera = null
+        recordingLaunch = RecordingLaunchConfiguration(
+            activityKind = sport, entrySource = "community_route", gearId = selectedTodayShoeIdForLaunch,
+        ).withTodayRoute(null, route.reverse, route).copy(startImmediately = false)
+        openPreparedRecording()
+        return true
+    }
     val sharedSocialViewModel: SocialViewModel = hiltViewModel(key = "shared_social_$accountId")
     val groupSocialState by sharedSocialViewModel.state.collectAsStateWithLifecycle()
     val groupLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -618,10 +638,10 @@ private fun SignedInApp(
     var pendingActivityInvite by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
     var presentedActivityInvite by rememberSaveable(accountId) { mutableStateOf<String?>(null) }
     var activityInviteSubmitting by remember { mutableStateOf(false) }
-    var groupRoutePickerRequest by remember(accountId) { mutableStateOf<com.plainstride.outbound.feature.social.GroupEventRoutePickerRequest?>(null) }
-    var groupRoutePickerCompletion by remember(accountId) { mutableStateOf<((com.plainstride.outbound.feature.social.ActivityEventRoute?) -> Unit)?>(null) }
-    val chooseGroupEventRoute: com.plainstride.outbound.feature.social.GroupEventRouteChooser = { request, completion -> groupRoutePickerRequest=request;groupRoutePickerCompletion=completion }
-    var planningGroupRun by rememberSaveable { mutableStateOf(false) }
+    val chooseGroupEventRoute: com.plainstride.outbound.feature.social.GroupEventRouteChooser = { request, select, cancel ->
+        accountId?.let { GroupEventRoutePicker(it, request, measurementUnitSystem, select, cancel) }
+    }
+    var planningGroupRun by rememberSaveable(accountId) { mutableStateOf(false) }
     val sharedEventRoom by recordingSafetyViewModel.coordinator.eventRoom.collectAsStateWithLifecycle()
     val todayGroupEvent = sharedEventRoom?.takeIf { it.kind == "adhoc" && it.isRoomOpen && it.joined && it.currentUserOutcome == null && !groupRecordingPreferences.getStringSet("completed_events", emptySet()).orEmpty().contains(it.id) } ?: scheduledTodayGroupEvent
     LaunchedEffect(sharedEventRoom?.id, sharedEventRoom?.isRoomOpen, sharedEventRoom?.joined, hasActiveSession) {
@@ -1171,9 +1191,7 @@ private fun SignedInApp(
                                     TodayActivityChoice.BIKE -> PlannerActivity.CYCLING
                                     else -> PlannerActivity.RUNNING
                                 }
-                                routeSelectionMode=integrationViewModel.routeSelectionMode()
                                 integrationViewModel.trackTodayRouteLibraryOpened()
-                                if(routeSelectionMode!="generate") integrationViewModel.scope(if(routeSelectionMode=="saved")RouteScope.MINE else RouteScope.NEARBY)
                                 navController.navigate(AppDetailRoutes.routeLibrary(true, plannerActivity.name, explicitDistance))
                             },
                             groupRouteOption = currentSelection.groupEventId?.let { eventId ->
@@ -1419,42 +1437,19 @@ private fun SignedInApp(
                             onOpenConnections = { source, adding -> navController.navigate(AppDetailRoutes.connections(source, adding)) },
                             onOpenGroup = { id, source, invitation -> navController.navigate(AppDetailRoutes.group(id, source, invitation)) },
                             onOpenInvitation = { navController.navigate(AppDetailRoutes.invitation(it)) },
-                            onRoutesTabSelected = { if (integration.routeScope != RouteScope.DISCOVERY) integrationViewModel.scope(RouteScope.DISCOVERY) },
+                            onRoutesTabSelected = {},
                             onOpenSharedActivity = { navController.navigate(AppDetailRoutes.post(it)) },
                             onOpenSharedEvent = { id, source -> navController.navigate(AppDetailRoutes.event(id, source)) },
                             onOpenSharedProfile = { navController.navigate(AppDetailRoutes.profile(it.id)) },
                             onOpenLiveCheer = { navController.navigate(AppDetailRoutes.safety("live", it, "social_active_now")) },
                             communityRoutesContent = { routeImportRequest ->
-                                val socialMapGate by com.plainstride.outbound.feature.community.planning.mapFirstRouteFinderEnabled(accountId,
-                                    viewModel = hiltViewModel(key = "social_route_planner"))
-                                val libraryContent: @Composable () -> Unit = {
-                                    CommunityRouteScreen(
-                                        enableUnifiedFind = true,
-                                    accountId = accountId, onOpenRoute = { navController.navigate(AppDetailRoutes.route(it.id)) },
-                                    library = integration.routes, scope = integration.routeScope, onScope = integrationViewModel::scope,
-                                    onRefresh = integrationViewModel::refreshRoutes, onSearch = integrationViewModel::search,
-                                    onImport = integrationViewModel::trackRouteImport,
+                                RouteFinderHost(
+                                    accountId, PlannerActivity.RUNNING, null, measurementUnitSystem, RouteFinderEntry.SOCIAL,
+                                    onAccepted = ::openRouteSetup,
+                                    onCancel = {}, embedded = true,
                                     bottomContentPadding = PrimaryBottomToolbarClearance,
-                                    routeDetail = integration.selectedCommunityRoute, routeDetailLoading = integration.communityRouteLoading,
-                                    onLoadDetail = integrationViewModel::loadCommunityRoute,
-                                    unitSystem = measurementUnitSystem, onImportedDelete = integrationViewModel::trackImportedRouteDeleted,
-                                    importRequest = routeImportRequest, searchQuery = integration.routeQuery,
-                                    loading = integration.routeLibraryLoading, loadFailed = integration.routeLibraryLoadFailed,
-                                    onFindLoop = if (socialMapGate == true) null else ({
-                                        integrationViewModel.clearCommunityRoute()
-                                        navController.navigate("route_loop_planner/${PlannerActivity.RUNNING.name}?distance=0")
-                                    }),
+                                    viewModel = hiltViewModel(key = "social_route_planner"), importRequest = routeImportRequest,
                                 )
-                                }
-                                if (socialMapGate == true) {
-                                    RoutePlannerScreen(accountId, PlannerActivity.RUNNING, null, measurementUnitSystem,
-                                        onAccepted = {}, onCancel = {}, embedded = true, mapFirst = true, saveOnly = true,
-                                        bottomContentPadding = PrimaryBottomToolbarClearance,
-                                        viewModel = hiltViewModel(key = "social_route_planner"), importRequest = routeImportRequest,
-                                        savedLibraryContent = { libraryContent() })
-                                } else if (socialMapGate == null) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                                } else libraryContent()
                             },
                             notificationAccessAvailable = pushPermissionGranted,
                             onEnableNotifications = { integrationViewModel.trackPushPermissionPromptAction("social", "enable"); requestNotificationPermission(forPush = true, forReminder = reminderEnabled) },
@@ -1826,30 +1821,6 @@ private fun SignedInApp(
                 )
                 ProgressRoute(progress, onAnalyticsEvent = integrationViewModel::trackProgressEvent, onRefresh = integrationViewModel::refreshStatistics)
             }
-            composable("route_loop_planner/{activity}?distance={distance}",arguments=listOf(
-                navArgument("activity"){type=NavType.StringType},navArgument("distance"){type=NavType.StringType;defaultValue="0"},
-            )) { entry ->
-                val activity=entry.arguments?.getString("activity")?.let { value->PlannerActivity.entries.firstOrNull{it.name==value} } ?: PlannerActivity.RUNNING
-                val distance=entry.arguments?.getString("distance")?.toDoubleOrNull()?.takeIf{it.isFinite() && it>0}
-                RoutePlannerScreen(requireNotNull(accountId),activity,distance,measurementUnitSystem,
-                    onSavedSelection = { route, reverse ->
-                        if (navController.currentBackStackEntry !== entry || !commitRouteSelection(route, null, reverse)) return@RoutePlannerScreen
-                        integrationViewModel.clearCommunityRoute()
-                        if (!navController.popAppDetail(entry)) return@RoutePlannerScreen
-                        selectTab(TopLevelDestination.Today.route)
-                    },
-                    onAccepted = { accepted ->
-                        if(navController.currentBackStackEntry === entry && accepted.accountId == accountId) {
-                            if (!commitRouteSelection(null, accepted, accepted.reverse)) return@RoutePlannerScreen
-                            integrationViewModel.clearCommunityRoute()
-                            if (!navController.popAppDetail(entry)) return@RoutePlannerScreen
-                            selectTab(TopLevelDestination.Today.route)
-                        }
-                    }, onCancel=cancel@{
-                        if (!navController.popAppDetail(entry)) return@cancel
-                        integrationViewModel.clearCommunityRoute()
-                    })
-            }
             composable(AppDetailRoutes.RouteLibrary, arguments = listOf(
                 navArgument("selection") { type = NavType.BoolType; defaultValue = false },
                 navArgument("activity") { type = NavType.StringType; defaultValue = PlannerActivity.RUNNING.name },
@@ -1858,76 +1829,42 @@ private fun SignedInApp(
                 val selectingRouteForToday = entry.arguments?.getBoolean("selection") == true
                 val plannerActivityContext = entry.arguments?.getString("activity") ?: PlannerActivity.RUNNING.name
                 val plannerDistanceContext = entry.arguments?.getString("distance")?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
-                val mapFirstRemoteGate by com.plainstride.outbound.feature.community.planning.mapFirstRouteFinderEnabled(requireNotNull(accountId))
-                val mapFirstGate = mapFirstRemoteGate?.let { it && plannerActivityContext != PlannerActivity.CYCLING.name }
-                LaunchedEffect(selectingRouteForToday, mapFirstGate) {
-                    if (selectingRouteForToday && mapFirstGate == false) integrationViewModel.trackRouteMode("route_entry", routeSelectionMode)
+                val owner = requireNotNull(accountId)
+                val sport = PlannerActivity.entries.firstOrNull { it.name == plannerActivityContext } ?: PlannerActivity.RUNNING
+                val closeRouteSelection = {
+                    if (navController.popAppDetail(entry)) integrationViewModel.clearCommunityRoute()
                 }
-                val routeStateHolder = rememberSaveableStateHolder()
-                val closeRouteSelection: () -> Unit = close@{
-                    if (!navController.popAppDetail(entry)) return@close
-                    integrationViewModel.clearCommunityRoute()
-                    integrationViewModel.suspendRouteLibrary()
-                }
-                // The host handles Back even while the remote map gate is unresolved.
-                androidx.activity.compose.BackHandler { closeRouteSelection() }
-                val routeContent: @Composable () -> Unit = {
-                    if(selectingRouteForToday && (mapFirstGate == true || routeSelectionMode=="generate")) {
-                        routeStateHolder.SaveableStateProvider("generator") {
-                            val activity=PlannerActivity.entries.firstOrNull{it.name==plannerActivityContext} ?: PlannerActivity.RUNNING
-                            RoutePlannerScreen(requireNotNull(accountId),activity,plannerDistanceContext,measurementUnitSystem,
-                                embedded=mapFirstGate != true, mapFirst=mapFirstGate == true,
-                                initialAccepted=todayPlannedRoute?.copy(reverse=todayRouteReversed) ?: todaySelectedRoute?.let { route ->
-                                    com.plainstride.outbound.feature.community.planning.asPlannerCandidateForHost(route)?.let { AcceptedPlannerRoute(requireNotNull(accountId),it,todayRouteReversed) }
-                                },
-                                onAccepted={ accepted ->
-                                    if(navController.currentBackStackEntry === entry && accepted.accountId==accountId && commitRouteSelection(null,accepted,accepted.reverse)) closeRouteSelection()
-                                },onCancel=closeRouteSelection,
-                                savedLibraryContent = {
-                                    LaunchedEffect(Unit) { integrationViewModel.scope(RouteScope.MINE) }
-                                    CommunityRouteScreen(requireNotNull(accountId), { navController.navigate(AppDetailRoutes.route(it.id, selectingRouteForToday)) },
-                                        integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes,
-                                        integrationViewModel::search, integrationViewModel::trackRouteImport,
-                                        routeDetail = integration.selectedCommunityRoute, routeDetailLoading = integration.communityRouteLoading,
-                                        onLoadDetail = integrationViewModel::loadCommunityRoute, unitSystem = measurementUnitSystem,
-                                        onImportedDelete = integrationViewModel::trackImportedRouteDeleted,
-                                        searchQuery = integration.routeQuery, loading = integration.routeLibraryLoading, loadFailed = integration.routeLibraryLoadFailed)
-                                })
-                        }
-                    } else {
-                        routeStateHolder.SaveableStateProvider("library") {
-                            CommunityRouteScreen(requireNotNull(accountId),{if (navController.currentBackStackEntry === entry) navController.navigate(AppDetailRoutes.route(it.id, selectingRouteForToday))},integration.routes, integration.routeScope, integrationViewModel::scope, integrationViewModel::refreshRoutes, integrationViewModel::search,integrationViewModel::trackRouteImport,routeDetail=integration.selectedCommunityRoute,routeDetailLoading=integration.communityRouteLoading,onLoadDetail=integrationViewModel::loadCommunityRoute,unitSystem=measurementUnitSystem,searchQuery=integration.routeQuery,loading=integration.routeLibraryLoading,loadFailed=integration.routeLibraryLoadFailed,selectionMode=selectingRouteForToday,initialSelection=todaySelectedRoute,initialSelectionReverse=todayRouteReversed,onSelectRoute={route,reverse->if(navController.currentBackStackEntry !== entry)return@CommunityRouteScreen;val removedRoute=todaySelectedRoute.takeIf{route==null};if (!commitRouteSelection(route, null, reverse)) return@CommunityRouteScreen;closeRouteSelection();if(removedRoute!=null)integrationViewModel.trackTodayRouteRemoved(removedRoute) else route?.let{integrationViewModel.trackTodayRouteSelected(it)}},onDismissSelection=closeRouteSelection,onFindLoop={
-                                    if(selectingRouteForToday) {
-                                        integrationViewModel.suspendRouteLibrary()
-                                        routeSelectionMode="generate"
-                                        integrationViewModel.rememberRouteSelectionMode("generate")
-                                    } else navController.navigate("route_loop_planner/${PlannerActivity.RUNNING.name}?distance=0.0")
-                                },embeddedSelection=selectingRouteForToday,publicRoutesStart=integration.routeNearbyStart,publicRoutesActivity=PlannerActivity.entries.firstOrNull{it.name==plannerActivityContext} ?: PlannerActivity.RUNNING,enableUnifiedFind=true)
-                        }
+                val initial = todayPlannedRoute?.copy(reverse = todayRouteReversed) ?: todaySelectedRoute?.let { route ->
+                    com.plainstride.outbound.feature.community.planning.asPlannerCandidateForHost(route)?.let {
+                        AcceptedPlannerRoute(owner, it, todayRouteReversed)
                     }
                 }
-                Surface(Modifier.fillMaxSize().then(
-                    if (selectingRouteForToday && mapFirstGate == true) Modifier
-                    else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                ),color=MaterialTheme.colorScheme.background) {
-                    if (selectingRouteForToday && mapFirstGate == null) {
-                        Box(Modifier.fillMaxSize(), contentAlignment=Alignment.Center) { CircularProgressIndicator() }
-                    } else if (selectingRouteForToday && mapFirstGate == true) { routeContent() }
-                    else if(selectingRouteForToday) {
-                        com.plainstride.outbound.feature.community.UnifiedRouteScreen(routeSelectionMode,onMode={ mode ->
-                            if(mode!=routeSelectionMode) {
-                                integrationViewModel.suspendRouteLibrary()
-                                routeSelectionMode=mode
-                                integrationViewModel.rememberRouteSelectionMode(mode)
-                                if(mode!="generate") integrationViewModel.scope(if(mode=="saved")RouteScope.MINE else RouteScope.NEARBY)
-                            }
-                        },onBack=closeRouteSelection,content=routeContent)
-                    } else Column(Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                            androidx.compose.material3.IconButton(onClick=closeRouteSelection) { Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(com.plainstride.outbound.feature.community.R.string.routes_close)) }
-                            Text(stringResource(com.plainstride.outbound.feature.community.R.string.routes_title),style=MaterialTheme.typography.titleLarge)
+                var exploring by rememberSaveable { mutableStateOf(false) }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    if (selectingRouteForToday || exploring) {
+                        RouteFinderHost(
+                            owner, sport, plannerDistanceContext, measurementUnitSystem,
+                            entry = if (selectingRouteForToday) RouteFinderEntry.TODAY else RouteFinderEntry.SAVED_LIBRARY,
+                            initialAccepted = initial.takeIf { selectingRouteForToday },
+                            onAccepted = { accepted ->
+                                if (navController.currentBackStackEntry !== entry || accepted.accountId != owner) false
+                                else if (!selectingRouteForToday) openRouteSetup(accepted)
+                                else commitRouteSelection(null, accepted, accepted.reverse).also {
+                                    if (it) closeRouteSelection()
+                                }
+                            },
+                            onCancel = { if (exploring) exploring = false else closeRouteSelection() },
+                        )
+                    } else {
+                        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                            FindRoutesContent(
+                                owner, null, measurementUnitSystem, RouteFinderEntry.SAVED_LIBRARY,
+                                onClose = closeRouteSelection, initialFilter = RouteFindFilter.SAVED, onExplore = { exploring = true },
+                                onUse = { accepted ->
+                                    navController.currentBackStackEntry === entry && openRouteSetup(accepted)
+                                },
+                            )
                         }
-                        Box(Modifier.weight(1f)) { routeContent() }
                     }
                 }
             }
@@ -2088,14 +2025,12 @@ private fun SignedInApp(
         }
         }
     }
-    groupRoutePickerRequest?.let { request ->
-        GroupEventRoutePicker(requireNotNull(accountId),request,measurementUnitSystem,
-            onSelect={ route -> val completion=groupRoutePickerCompletion;groupRoutePickerRequest=null;groupRoutePickerCompletion=null;completion?.invoke(route) },
-            onCancel={groupRoutePickerRequest=null;groupRoutePickerCompletion=null})
-    }
     if (planningGroupRun) {
         com.plainstride.outbound.feature.social.GroupActivityComposer(
             close = { planningGroupRun = false },
+            routePicker = chooseGroupEventRoute,
+            unitSystem = measurementUnitSystem,
+            routeSaved = { sharedSocialViewModel.trackGroupEventRouteSaved(it, linkedGroup = false) },
             locationSelected = sharedSocialViewModel::trackGroupActivityLocation,
             mapOpened = sharedSocialViewModel::trackGroupActivityMapOpened,
             create = { body, completed -> sharedSocialViewModel.createPlannedActivity(body, completed) { event ->
@@ -2220,7 +2155,7 @@ private fun SignedInApp(
             todayStartJob?.isActive != true && !cheerPickerVisible && !addShoeSheetVisible &&
             !showNotificationPermissionPrimer && !authState.confirmDeletion &&
             pendingActivityInvite == null && presentedActivityInvite == null &&
-            groupRoutePickerRequest == null && recordingSafetyViewModel.coordinator.mapConsent.value == null },
+            !planningGroupRun && recordingSafetyViewModel.coordinator.mapConsent.value == null },
         onFinished = { token -> if (appReviewOpportunity == token) appReviewOpportunity = null },
     )
     if (authState.confirmDeletion) AlertDialog(

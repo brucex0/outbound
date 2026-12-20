@@ -69,10 +69,14 @@ class CommunityRouteRepository @Inject constructor(
    throw kotlinx.coroutines.CancellationException("account_changed")
   }
  }
- suspend fun invalidateSaved(owner: AccountRequestContext) {
+ suspend fun invalidateSaved(owner: AccountRequestContext, removed: Set<String> = emptySet()) {
   requireCurrent(owner)
   cache.entries(owner.accountId, "routes").filter { it.cacheKey == RouteScope.MINE.name }.forEach { row ->
-   ownedUpsert(owner, row.copy(expiresAtEpochMs = 0))
+   val previous = decodeSnapshot<RoutesResponse>(row.payloadJson) ?: return@forEach
+   val remaining = previous.routes.filterNot { it.id in removed }
+   if (removed.isEmpty() || remaining != previous.routes) {
+    ownedUpsert(owner, row.copy(payloadJson = PlainstrideJson.encodeToString(RoutesResponse(remaining)), expiresAtEpochMs = 0))
+   }
   }
  }
  /** Saved browsing binds refresh credentials and writes to the same captured account. */
@@ -118,16 +122,42 @@ class CommunityRouteRepository @Inject constructor(
   val generated = accepted.mapNotNull { row -> decodeSnapshot<AcceptedPlannerRoute>(row.payloadJson)?.takeIf { it.accountId == accountId && it.candidate.source == PlannerSource.GENERATED }?.candidate?.asCommunityRoute() }
   (generated + imported?.let { decodeSnapshot<RoutesResponse>(it.payloadJson)?.routes }.orEmpty()).distinctBy { it.id }
  }
+ suspend fun saveImport(owner: AccountRequestContext, route: CommunityRoute) = updateImports(owner.accountId, owner) { routes ->
+  listOf(route) + routes.filterNot { it.id == route.id }
+ }
+ suspend fun renameImport(owner: AccountRequestContext, id: String, name: String) {
+  if (id.startsWith("generated:")) {
+   importLock.lock()
+   try {
+    requireCurrent(owner)
+    val row = cache.get(owner.accountId, "route_planner.accepted.v2", id, "und") ?: error("generated_route_missing")
+    val saved = decodeSnapshot<AcceptedPlannerRoute>(row.payloadJson) ?: error("generated_route_invalid")
+    check(saved.accountId == owner.accountId && saved.candidate.source == PlannerSource.GENERATED)
+    ownedUpsert(owner, row.copy(payloadJson = PlainstrideJson.encodeToString(saved.copy(candidate = saved.candidate.copy(name = name)))))
+   } finally { importLock.unlock() }
+  } else updateImports(owner.accountId, owner) { routes ->
+   check(routes.any { it.id == id })
+   routes.map { if (it.id == id) it.copy(name = name, plannerSnapshot = it.plannerSnapshot?.copy(name = name)) else it }
+  }
+ }
+ suspend fun deleteImport(owner: AccountRequestContext, id: String) {
+  requireCurrent(owner)
+  if (id.startsWith("generated:")) {
+   cache.delete(owner.accountId, "route_planner.accepted.v2", id, "und")
+   requireCurrent(owner)
+  } else updateImports(owner.accountId, owner) { routes -> routes.filterNot { it.id == id } }
+ }
  suspend fun saveImport(accountId: String, route: CommunityRoute) = updateImports(accountId) { routes -> listOf(route) + routes.filterNot { it.id == route.id } }
  suspend fun deleteImport(accountId: String, id: String) {
   if (id.startsWith("generated:")) cache.delete(accountId, "route_planner.accepted.v2", id, "und")
   else updateImports(accountId) { routes -> routes.filterNot { it.id == id } }
  }
- private suspend fun updateImports(accountId: String, update: (List<CommunityRoute>) -> List<CommunityRoute>) {
+ private suspend fun updateImports(accountId: String, owner: AccountRequestContext? = null, update: (List<CommunityRoute>) -> List<CommunityRoute>) {
   importLock.lock()
   try {
    val routes = observeImports(accountId).first().filter { it.source == CommunityRouteSource.IMPORTED }
-   cache.upsert(AccountCacheEntity(accountId, "routes.imported.v2", "library", "und", PlainstrideJson.encodeToString(RoutesResponse(update(routes))), null, System.currentTimeMillis(), null))
+   val row = AccountCacheEntity(accountId, "routes.imported.v2", "library", "und", PlainstrideJson.encodeToString(RoutesResponse(update(routes))), null, System.currentTimeMillis(), null)
+   if (owner == null) cache.upsert(row) else ownedUpsert(owner, row)
   } finally { importLock.unlock() }
  }
  suspend fun cacheDetail(accountId: String, route: CommunityRoute) {

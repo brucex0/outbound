@@ -30,7 +30,7 @@ class GroupEventRouteComposerTest {
         compose.setContent {
             PlainstrideTheme {
                 GroupActivityComposer(close = {}, locationSelected = {}, mapOpened = {}, editingEvent = event,
-                    chooseRoute = { request, _ -> opened = request }) { body, complete ->
+                    routePicker = { request, _, cancel -> androidx.compose.runtime.SideEffect { opened = request; cancel() } }) { body, complete ->
                     submissions.add(body); complete(false)
                 }
             }

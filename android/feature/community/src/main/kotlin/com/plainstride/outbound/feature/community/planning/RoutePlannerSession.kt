@@ -114,7 +114,7 @@ class RoutePlannerSession(
     private fun invalidate(): Long { job?.cancel(); retainedCandidatesUsable = false; return ++revision }
     private fun valid(value: Long) = current && visible && value == revision
     private fun diagnostic(operation: String, error: Exception) { Log.w("PlainstridePlanner", "$operation failed type=${error.javaClass.simpleName}") }
-    fun event(result: String) { services.event(result, state.value.activity) }
+    fun event(result: String, source: PlannerSource? = null) { services.event(result, state.value.activity, source) }
     fun edit(
         distance: Double? = state.value.targetDistanceM, start: PlannerPlace? = state.value.start,
         waypoints: List<PlannerPlace> = state.value.waypoints, lessClimbing: Boolean = state.value.lessClimbing, shape: String = state.value.shape,
@@ -340,7 +340,7 @@ class RoutePlannerSession(
                 check(accountCurrent())
                 val canonical = restoredCanonical?.takeIf { (state.value.explicitPreview || mapFirst && state.value.nearbyMode) && it.id == candidate.id } ?: candidate
                 val accepted = if (saveOnly) services.saveRoute(accountId, canonical) else services.accept(accountId, canonical)
-                if (valid(token)) { mutable.value = state.value.copy(accepting = false); services.event("accepted", candidate.activity, candidate.source); callback(accepted.copy(reverse = reverse, plannerTargetDistanceM = state.value.targetDistanceM?.takeIf { it.isFinite() && it in 1000.0..50000.0 })) }
+                if (valid(token)) { mutable.value = state.value.copy(accepting = false); callback(accepted.copy(reverse = reverse, plannerTargetDistanceM = state.value.targetDistanceM?.takeIf { it.isFinite() && it in 1000.0..50000.0 })) }
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { diagnostic("accept", error); if (valid(token)) mutable.value = state.value.copy(accepting = false, message = PlannerMessage.SAVE_FAILED) }
         }

@@ -23,5 +23,5 @@ fun eventRouteMutation(isScheduledRun: Boolean, changed: Boolean, selected: Acti
 }
 
 /** The app supplies the route-library/planner host without a feature dependency cycle. */
-typealias GroupEventRouteChooser = (GroupEventRoutePickerRequest, (ActivityEventRoute?) -> Unit) -> Unit
+typealias GroupEventRouteChooser = @androidx.compose.runtime.Composable (GroupEventRoutePickerRequest, (ActivityEventRoute?) -> Unit, () -> Unit) -> Unit
 val LocalGroupEventRoutePicker = androidx.compose.runtime.staticCompositionLocalOf<GroupEventRouteChooser?> { null }

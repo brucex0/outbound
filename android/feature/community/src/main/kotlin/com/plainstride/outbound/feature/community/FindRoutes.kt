@@ -22,6 +22,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val elevationGainM: Double? = null, val start: RoutePlanningRequestCoordinate? = null, val isSaved: Boolean = false,
     val distanceFromSearchM: Double? = null, val race: RaceCourseMetadata? = null,
     val points: List<GeneratedRouteCoordinate>? = null, val routeShape: String? = null,
+    val isOwner: Boolean = false,
 ) {
     val identity get() = "$source:$id"
     val usableRace get() = source == "race_course" && race?.access == "verified_public" && race.hasGeometry
@@ -37,7 +38,7 @@ fun mergeFindRoutes(server: List<FindRouteSummary>, local: List<FindRouteSummary
     }
     return rows.values.filter { (!savedOnly || it.isSaved) && (!raceOnly || it.source == "race_course") }
 }
-fun CommunityRoute.findSummary() = FindRouteSummary(id, when(source){CommunityRouteSource.RACE_COURSE->"race_course";CommunityRouteSource.IMPORTED->"imported";CommunityRouteSource.GENERATED->"generated";else->"community"}, name, activityType, distanceM, elevationGainM, isSaved = isBookmarked || source != CommunityRouteSource.COMMUNITY, race = plannerSnapshot?.race)
+fun CommunityRoute.findSummary() = FindRouteSummary(id, when(source){CommunityRouteSource.RACE_COURSE->"race_course";CommunityRouteSource.IMPORTED->"imported";CommunityRouteSource.GENERATED->"generated";else->"community"}, name, activityType, distanceM, elevationGainM, isSaved = isOwner || isBookmarked || source != CommunityRouteSource.COMMUNITY, race = plannerSnapshot?.race, isOwner = isOwner)
 fun PlannerCandidate.findSummary() = asCommunityRoute().findSummary().copy(isSaved = isSaved)
 fun FindRouteSummary.previewCoordinates(): List<PlannerCoordinate> {
     val coordinates=points?.map { PlannerCoordinate(it.latitude,it.longitude,it.altitude) }.orEmpty()

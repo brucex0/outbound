@@ -10,6 +10,27 @@ class FindRoutesTest {
     private fun race(access: String = "verified_public", geometry: Boolean = true) = FindRouteSummary("seattle-half", "race_course", "Seattle Half Marathon", "running", 21097.5,
         race=RaceCourseMetadata(2025,"half_marathon","Seattle","revision-2025","https://example.org/course","Organizer",access,geometry),
         points=listOf(GeneratedRouteCoordinate(47.6,-122.3),GeneratedRouteCoordinate(47.7,-122.2)))
+    @Test fun allIncludesPrivateSavedAndRaceWithoutProximity() {
+        val race = race()
+        val saved = FindRouteSummary("saved", "community", "Saved path", "running", 5000.0, isSaved = true)
+        val imported = FindRouteSummary("import:fixture", "imported", "River GPX", "running", 5000.0, isSaved = true)
+        val state = FindRoutesState(routes = listOf(race, saved), privateRoutes = listOf(imported))
+        assertEquals(listOf(race, saved, imported), state.visibleRoutes)
+        assertEquals(listOf(imported, saved), state.copy(saved = true).visibleRoutes)
+        assertEquals(listOf(race), state.copy(races = true).visibleRoutes)
+        assertEquals(listOf(imported), state.copy(routes = emptyList(), query = "gpx").visibleRoutes)
+    }
+
+    @Test fun geoJsonImportRetainsAltitudeAndRejectsInvalidTrack() {
+        assertEquals(
+            listOf(PlannerCoordinate(47.6, -122.3, 17.0), PlannerCoordinate(47.61, -122.32, 23.0)),
+            geoJsonRoutePoints("""{"type":"Feature","geometry":{"type":"LineString","coordinates":[[-122.3,47.6,17],[-122.32,47.61,23]]}}"""),
+        )
+        assertTrue(runCatching {
+            geoJsonRoutePoints("""{"type":"LineString","coordinates":[[-122.3,47.6],[-122.32,94]]}""")
+        }.isFailure)
+    }
+
     @Test fun serverAliasYearMatchSurvivesAndLocalResultsDoNotOverrideAuthoritativeSavedState() {
         val server=race().copy(isSaved=false)
         val rows=mergeFindRoutes(listOf(server),listOf(server.copy(isSaved=true),server.copy(id="unrelated",name="Local route")),"Seattle half 2025",false,false)

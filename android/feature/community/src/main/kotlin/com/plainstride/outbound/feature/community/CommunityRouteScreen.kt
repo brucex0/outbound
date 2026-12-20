@@ -50,22 +50,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** One route page with substantive content supplied by its existing features. */
-@Composable fun UnifiedRouteScreen(mode:String,onMode:(String)->Unit,onBack:()->Unit,content:@Composable ()->Unit) {
- Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-  Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
-   IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Outlined.ArrowBack,stringResource(R.string.planner_back))}
-   Text(stringResource(R.string.route_mode_title),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
-  }
-  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-   listOf("generate" to R.string.route_mode_generate,"nearby" to R.string.routes_nearby,"saved" to R.string.route_discovery_saved).forEach { (value,label) ->
-    FilterChip(selected=mode==value,onClick={onMode(value)},label={Text(stringResource(label))})
-   }
-  }
-  Box(Modifier.weight(1f)) { content() }
- }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun CommunityRouteScreen(
  accountId:String, onOpenRoute:(CommunityRoute)->Unit,
@@ -78,29 +62,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  onSelectRoute:(CommunityRoute?,Boolean)->Unit={_,_->}, onDismissSelection:()->Unit={}, onFindLoop:(()->Unit)?=null,
  loading:Boolean=false, loadFailed:Boolean=false, embeddedSelection:Boolean=false,
  publicRoutesStart:PlannerCoordinate?=null, publicRoutesActivity:PlannerActivity=PlannerActivity.RUNNING,
- enableUnifiedFind:Boolean=false,
 ) {
- var findSheet by rememberSaveable(accountId) { mutableStateOf(false) }
- var customize by remember(accountId) { mutableStateOf<PlannerCandidate?>(null) }
- Column(Modifier.fillMaxSize()) {
-  if(enableUnifiedFind)OutlinedButton(onClick={findSheet=true},modifier=Modifier.padding(horizontal=16.dp)) { Icon(Icons.Outlined.Search,null);Spacer(Modifier.width(8.dp));Text(stringResource(R.string.finder_search_routes)) }
-  SharedCommunityRouteLibrary(accountId,onOpenRoute,library,scope,onScope,onRefresh,onSearch,onImport,routeDetail,routeDetailLoading,onLoadDetail,unitSystem,onImportedDelete,bottomContentPadding,importRequest,searchQuery,selectionMode,initialSelection,initialSelectionReverse,onSelectRoute,onDismissSelection,onFindLoop,loading,loadFailed,embeddedSelection,publicRoutesStart,publicRoutesActivity)
- }
- if(findSheet)FindRoutesSheet(accountId,publicRoutesActivity,publicRoutesStart,unitSystem,onClose={findSheet=false},onUse=if(selectionMode)({candidate->findSheet=false;onSelectRoute(candidate.asCommunityRoute(),false)})else null,
-  onCustomize={candidate->customize=candidate;findSheet=false})
- customize?.let { candidate ->
-  Dialog(onDismissRequest={customize=null},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
-   val planner:RoutePlannerViewModel=androidx.hilt.navigation.compose.hiltViewModel(key="find_customize_${candidate.source}_${candidate.id}")
-   val start=PlannerPlace(candidate.points.first())
-   val session=remember(accountId,candidate,planner){planner.session(accountId,candidate.activity,candidate.distanceM.coerceIn(1000.0,50000.0),null,mapFirst=true,initialStart=start)}
-   LaunchedEffect(session){session.customize(candidate)}
-   Surface(Modifier.fillMaxSize()) {
-    RoutePlannerScreen(accountId,candidate.activity,candidate.distanceM.coerceIn(1000.0,50000.0),unitSystem,
-     onAccepted={accepted->customize=null;if(selectionMode)onSelectRoute(accepted.candidate.asCommunityRoute(),accepted.reverse)},
-     onCancel={customize=null},mapFirst=true,viewModel=planner,initialStart=start,saveOnly=!selectionMode)
-   }
-  }
- }
+ SharedCommunityRouteLibrary(accountId,onOpenRoute,library,scope,onScope,onRefresh,onSearch,onImport,routeDetail,routeDetailLoading,onLoadDetail,unitSystem,onImportedDelete,bottomContentPadding,importRequest,searchQuery,selectionMode,initialSelection,initialSelectionReverse,onSelectRoute,onDismissSelection,onFindLoop,loading,loadFailed,embeddedSelection,publicRoutesStart,publicRoutesActivity)
 }
 
 @Composable

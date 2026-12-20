@@ -258,7 +258,7 @@ fun SocialGroupDestination(
     var showSetupNext by rememberSaveable(groupId) { mutableStateOf(entrySource in setOf("creation_run_club","creation_community")) }
     var shareGroup by remember { mutableStateOf<GroupSummary?>(null) }
     var inviteGroup by remember { mutableStateOf<GroupSummary?>(null) }
-    var groupActivity by remember { mutableStateOf<GroupSummary?>(null) }
+    var planningGroupActivity by rememberSaveable(groupId) { mutableStateOf(false) }
     var opened by remember { mutableStateOf(false) }
     LaunchedEffect(accountId, localeTag, groupId, invitationId) {
         viewModel.start(accountId, localeTag, trackOpen = false)
@@ -313,7 +313,7 @@ fun SocialGroupDestination(
             trackMomentOpened = viewModel::trackGroupMomentOpened,
             loadMomentResults = viewModel::loadGroupMomentResults,
             loadMomentPhoto = viewModel::loadGroupMomentPhoto,
-            planActivity = { groupActivity = group },
+            planActivity = { planningGroupActivity = true },
             requestJoin = { viewModel.joinGroup(group) },
             openActivity = { eventId -> onOpenEvent(eventId, "group_up_next") },
             publishNotice = { title, body, pinned -> viewModel.createGroupNotice(group, title, body, pinned) },
@@ -340,7 +340,7 @@ fun SocialGroupDestination(
             title = { Text(stringResource(R.string.community_created)) },
             text = { Text(stringResource(if (runClub) R.string.community_next_step else R.string.community_next_activity_step)) },
             confirmButton = {
-                TextButton({ showSetupNext = false; groupActivity = state.selectedGroupDetail }) {
+                TextButton({ showSetupNext = false; planningGroupActivity = true }) {
                     Text(stringResource(if (runClub) R.string.community_plan_first else R.string.group_plan_activity))
                 }
             },
@@ -352,7 +352,7 @@ fun SocialGroupDestination(
         )
     }
     shareGroup?.let{CommunityShareSheet(it,viewModel){shareGroup=null}}
-    groupActivity?.let { group -> GroupActivityComposer(close = { groupActivity = null }, runClubPreset=entrySource=="creation_run_club", sourceGroupId=group.id, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved={ viewModel.trackGroupEventRouteSaved(it) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened) { body, completed -> viewModel.createGroupActivity(group, body, completed) } }
+    state.selectedGroupDetail?.takeIf { planningGroupActivity && it.id == groupId }?.let { group -> GroupActivityComposer(close = { planningGroupActivity = false }, runClubPreset=entrySource=="creation_run_club", sourceGroupId=group.id, routeSaved={ viewModel.trackGroupEventRouteSaved(it) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened) { body, completed -> viewModel.createGroupActivity(group, body, completed) } }
 
 }
 
@@ -448,7 +448,7 @@ fun SocialActivityEventDestination(
         { viewModel.refreshEvent(event.id) }, groupRun, groupRunJoining, onToggleActivityLiveMap, { onStartActivity(event) }, { editing = true }, state.eventCancelling,
         { person -> viewModel.prepareProfile(person) { onOpenProfile(person) } },
         { scope -> viewModel.cancelPlannedEvent(event, scope) { success -> if (success) { viewModel.closeEvent(); onBack() } } }, onGuestLink = { enabled, completed -> viewModel.setGuestLink(event.id, enabled, completed) }, onShareActivity = { weekly, completed -> viewModel.shareActivity(event, weekly, completed) }, coachContent={coachContent?.invoke(event)})
-    if (editing) GroupActivityComposer(close = { editing = false }, chooseRoute=LocalGroupEventRoutePicker.current, routeSaved={ viewModel.trackGroupEventRouteSaved(it, event.group != null) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
+    if (editing) GroupActivityComposer(close = { editing = false }, routeSaved={ viewModel.trackGroupEventRouteSaved(it, event.group != null) }, unitSystem=unitSystem, locationSelected = viewModel::trackGroupActivityLocation, mapOpened = viewModel::trackGroupActivityMapOpened, editingEvent = event) { body, completed -> viewModel.updatePlannedEvent(event, body, completed) }
     if (inviting) PersonPickerDialog(stringResource(R.string.social_invite), state.home.connections, { inviting = false }) { person ->
         viewModel.inviteToEvent(event, person); inviting = false
     }

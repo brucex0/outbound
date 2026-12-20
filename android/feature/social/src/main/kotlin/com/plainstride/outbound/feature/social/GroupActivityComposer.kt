@@ -37,7 +37,7 @@ fun GroupActivityComposer(
     editingEvent: SocialEvent? = null,
     runClubPreset: Boolean = false,
     sourceGroupId: String? = null,
-    chooseRoute: ((GroupEventRoutePickerRequest, (ActivityEventRoute?) -> Unit) -> Unit)? = null,
+    routePicker: GroupEventRouteChooser? = LocalGroupEventRoutePicker.current,
     routeSaved: (ActivityEventRoute?) -> Unit = {},
     unitSystem: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem = com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
     create: (CreateEventBody, (Boolean) -> Unit) -> Unit,
@@ -64,6 +64,7 @@ fun GroupActivityComposer(
     var routeJson by rememberSaveable(editingEvent?.id) { mutableStateOf(editingEvent?.route?.let { com.plainstride.outbound.core.network.PlainstrideJson.encodeToString(ActivityEventRoute.serializer(), it) }) }
     val selectedRoute = remember(routeJson) { routeJson?.let { com.plainstride.outbound.core.network.PlainstrideJson.decodeFromString(ActivityEventRoute.serializer(), it) } }
     var routeChanged by rememberSaveable(editingEvent?.id) { mutableStateOf(false) }
+    var choosingRoute by rememberSaveable(editingEvent?.id) { mutableStateOf(false) }
     val isScheduledRun = supportsEventRoute(activity, editingEvent?.kind ?: "scheduled")
     fun selectRoute(route: ActivityEventRoute?) {
         routeJson = route?.let { com.plainstride.outbound.core.network.PlainstrideJson.encodeToString(ActivityEventRoute.serializer(), it) }
@@ -147,7 +148,7 @@ fun GroupActivityComposer(
                         TextButton({ selectLocation(name, address.latitude, address.longitude, "autocomplete") }) { Text(name) }
                     }
                     TextButton({ mapOpened(); mapOpen = true }) { Text(stringResource(R.string.group_plan_map)) }
-                    if (isScheduledRun && chooseRoute != null) {
+                    if (isScheduledRun && routePicker != null) {
                         Text(stringResource(R.string.group_event_route_title), style = MaterialTheme.typography.titleMedium)
                         selectedRoute?.let { route ->
                             GroupEventRoutePreview(route, unitSystem)
@@ -161,7 +162,7 @@ fun GroupActivityComposer(
                             }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton({ chooseRoute(GroupEventRoutePickerRequest(selectedRoute, latitude, longitude, location), ::selectRoute) },
+                            OutlinedButton({ choosingRoute = true },
                                 enabled = !submitting, modifier = Modifier.testTag("group.activity.route.choose")) {
                                 Text(stringResource(if (selectedRoute == null) R.string.group_event_route_choose else R.string.group_event_route_change))
                             }
@@ -183,6 +184,13 @@ fun GroupActivityComposer(
                 }
             }
         }
+    }
+    if (choosingRoute && isScheduledRun) {
+        routePicker?.invoke(
+            GroupEventRoutePickerRequest(selectedRoute, latitude, longitude, location),
+            { selectRoute(it); choosingRoute = false },
+            { choosingRoute = false },
+        )
     }
     if (mapOpen) {
         GroupActivityMapPicker(latitude?.let { LatLng(it, longitude!!) }, location, { mapOpen = false }) { selected, selectedName, source ->

@@ -13,4 +13,19 @@
     <string name="finder_marathon">Marathon</string>
     <string name="finder_half_marathon">Half marathon</string>
     <string name="finder_geometry_unavailable">Course geometry is unavailable. View the organizer map.</string>
+    <string name="finder_all">All</string>
+    <string name="finder_import">Import</string>
+    <string name="finder_imported_route">Imported route</string>
+    <string name="finder_route_preview">Route preview</string>
+    <string name="finder_use">Use</string>
+    <string name="finder_details">Details</string>
+    <string name="finder_reverse">Reverse direction</string>
+    <string name="finder_rename">Rename</string>
+    <string name="finder_save_name">Save</string>
+    <string name="finder_delete">Delete</string>
+    <string name="finder_delete_title">Delete route?</string>
+    <string name="finder_remove_saved">Remove from Saved</string>
+    <string name="finder_explore_routes">Explore routes</string>
+    <string name="finder_import_invalid">Couldn’t read this route. Choose a valid GPX or GeoJSON file.</string>
+    <string name="finder_finish_active">Finish your current activity before using another route.</string>
 </resources>

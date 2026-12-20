@@ -56,6 +56,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plainstride.outbound.core.designsystem.*
 import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
+import com.plainstride.outbound.feature.community.FindRoutesContent
+import com.plainstride.outbound.feature.community.FindRoutesSheet
+import com.plainstride.outbound.feature.community.RouteFinderEntry
 import com.plainstride.outbound.feature.community.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -65,30 +68,100 @@ import javax.inject.Inject
     private var owner: String? = null
     suspend fun mapFirstEnabled(accountId: String) = services.mapFirstEnabled(accountId)
     fun session(accountId: String, activity: PlannerActivity, distanceM: Double?, initialAccepted: AcceptedPlannerRoute?, mapFirst: Boolean = false, initialStart: PlannerPlace? = null): RoutePlannerSession {
-        if (owner != accountId || session?.current != true) {
+        if (owner != accountId || session?.current != true || session?.state?.value?.mapFirst != mapFirst) {
             session?.close(); owner = accountId
             session = RoutePlannerSession(accountId, activity, distanceM, services, viewModelScope, initialAccepted, mapFirst, initialStart)
         }
         return requireNotNull(session)
     }
-    override fun onCleared() { session?.close() }
-}
-
-/** Resolve the fail-closed server rollout once per account before choosing a Today flow. */
-@Composable fun mapFirstRouteFinderEnabled(accountId: String, viewModel: RoutePlannerViewModel = hiltViewModel()): State<Boolean?> = produceState<Boolean?>(null, accountId) {
-    value = try { viewModel.mapFirstEnabled(accountId) } catch (error: kotlinx.coroutines.CancellationException) { throw error } catch (error: Exception) { android.util.Log.w("PlainstridePlanner", "map_first_gate failed type=${error.javaClass.simpleName}"); false }
+    fun clearSession() {
+        session?.close()
+        session = null
+    }
+    override fun onCleared() { clearSession() }
 }
 
 // Saved drafts survive configuration recreation, but cannot revive a previous process’s start/search intent.
 private val routePlannerProcess = java.util.UUID.randomUUID().toString()
 
+/** Keep the shared list usable while the authenticated map rollout is unresolved or unavailable. */
+@Composable
+fun RouteFinderHost(
+    accountId: String,
+    activity: PlannerActivity,
+    distanceM: Double?,
+    units: MeasurementUnitSystem,
+    entry: RouteFinderEntry,
+    onAccepted: (AcceptedPlannerRoute) -> Boolean,
+    onCancel: () -> Unit,
+    initialAccepted: AcceptedPlannerRoute? = null,
+    initialStart: PlannerPlace? = null,
+    embedded: Boolean = false,
+    importRequest: Int = 0,
+    bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    viewModel: RoutePlannerViewModel = hiltViewModel(),
+) {
+    key(routePlannerProcess, accountId, entry, activity) {
+        var mapFirstEnabled by rememberSaveable { mutableStateOf<Boolean?>(null) }
+        var legacyCreate by rememberSaveable { mutableStateOf(false) }
+        var retainFinder by rememberSaveable { mutableStateOf(false) }
+        var legacyImportBaseline by rememberSaveable { mutableIntStateOf(0) }
+        val finderStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        LaunchedEffect(accountId, viewModel) {
+            if (mapFirstEnabled == null) {
+                mapFirstEnabled = activity != PlannerActivity.CYCLING && try {
+                    viewModel.mapFirstEnabled(accountId)
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    android.util.Log.w("PlainstridePlanner", "map_first_gate failed type=${error.javaClass.simpleName}")
+                    false
+                }
+            }
+        }
+        LaunchedEffect(importRequest, legacyCreate) {
+            if (legacyCreate && importRequest > legacyImportBaseline) {
+                viewModel.clearSession()
+                legacyCreate = false
+            }
+        }
+        val showMap = mapFirstEnabled == true && !retainFinder
+        if (showMap || legacyCreate) {
+            RoutePlannerScreen(
+                accountId, activity, distanceM, units, onAccepted,
+                onCancel = { if (legacyCreate) legacyCreate = false else onCancel() },
+                initialAccepted = initialAccepted, embedded = embedded && !legacyCreate, mapFirst = showMap,
+                viewModel = viewModel, initialStart = initialStart, entry = entry, importRequest = if (showMap) importRequest else 0,
+                bottomContentPadding = bottomContentPadding,
+            )
+        } else {
+            finderStateHolder.SaveableStateProvider("fallback") {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = bottomContentPadding)) {
+                    FindRoutesContent(
+                        accountId, activity.takeUnless { entry == RouteFinderEntry.SOCIAL || entry == RouteFinderEntry.SAVED_LIBRARY },
+                        units, entry, onClose = onCancel,
+                        onUse = { onAccepted(it.copy(plannerTargetDistanceM = initialAccepted?.plannerTargetDistanceM ?: distanceM)) },
+                        initialSelection = initialAccepted, importRequest = importRequest, showClose = !embedded,
+                        onCreate = if (activity != PlannerActivity.CYCLING) ({
+                            retainFinder = true
+                            legacyImportBaseline = importRequest
+                            legacyCreate = true
+                        }) else null,
+                        onInteraction = { retainFinder = true },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Map-first contextual planner. Draft sheets never mutate the launch goal or saved routes. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable fun RoutePlannerScreen(
     accountId: String, initialActivity: PlannerActivity, initialDistanceM: Double?, unitSystem: MeasurementUnitSystem,
-    onAccepted: (AcceptedPlannerRoute) -> Unit, onCancel: () -> Unit, initialAccepted: AcceptedPlannerRoute? = null,
-    onSavedSelection: ((com.plainstride.outbound.feature.community.CommunityRoute?, Boolean) -> Unit)? = null, embedded: Boolean = false, mapFirst: Boolean = false, viewModel: RoutePlannerViewModel = hiltViewModel(), initialStart: PlannerPlace? = null,
-    saveOnly: Boolean = false, savedLibraryContent: (@Composable () -> Unit)? = null, importRequest: Int = 0,
+    onAccepted: (AcceptedPlannerRoute) -> Boolean, onCancel: () -> Unit, initialAccepted: AcceptedPlannerRoute? = null,
+    embedded: Boolean = false, mapFirst: Boolean = false, viewModel: RoutePlannerViewModel = hiltViewModel(), initialStart: PlannerPlace? = null,
+    entry: RouteFinderEntry = RouteFinderEntry.TODAY, importRequest: Int = 0,
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     androidx.compose.runtime.key(routePlannerProcess, accountId) {
@@ -114,12 +187,21 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
     var searchingVia by remember { mutableStateOf<Boolean?>(null) }
     var pickingVia by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var waypointNameVisible by remember { mutableStateOf<Int?>(null) }
-    var savedLibrarySheet by rememberSaveable { mutableStateOf(false) }
     var findSheet by rememberSaveable { mutableStateOf(false) }
-    var findSaved by rememberSaveable { mutableStateOf(false) }
-    var findRaces by rememberSaveable { mutableStateOf(false) }
+    var fileRequest by rememberSaveable { mutableIntStateOf(0) }
     var handledImport by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(importRequest) { if (importRequest > handledImport) { handledImport = importRequest; savedLibrarySheet = true } }
+    var detailsCandidate by remember { mutableStateOf<Pair<PlannerCandidate, Int>?>(null) }
+    var savedCandidates by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    fun openFiles() {
+        fileRequest += 1
+        findSheet = true
+    }
+    LaunchedEffect(importRequest) {
+        if (importRequest > handledImport) {
+            handledImport = importRequest
+            openFiles()
+        }
+    }
     var showingTrails by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) { if (session.state.value.finderMode != FinderMode.SAVED) session.locate() }
@@ -164,13 +246,18 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         val point=points.removeAt(index);points.add(index+offset,point);waypointDraft=points
         session.event(if(offset<0)"waypoint_moved_up" else "waypoint_moved_down")
     }
+    val acceptRoute by rememberUpdatedState(onAccepted)
     fun acceptCandidate(candidate: PlannerCandidate) {
-        session.accept({ accepted ->
-            if (saveOnly) {
-                session.event("saved_private")
-                Toast.makeText(context, R.string.finder_route_saved, Toast.LENGTH_SHORT).show()
-            } else onAccepted(accepted)
-        }, candidate, saveOnly = saveOnly)
+        session.accept({ route ->
+            if (acceptRoute(route)) session.event("accepted", route.candidate.source)
+        }, candidate)
+    }
+    fun saveGenerated(candidate: PlannerCandidate) {
+        session.accept({
+            savedCandidates = ArrayList(savedCandidates + candidate.id)
+            session.event("saved_private")
+            Toast.makeText(context, R.string.finder_route_saved, Toast.LENGTH_SHORT).show()
+        }, candidate, saveOnly = true)
     }
     fun beginWaypointDraft() {
         radiusDraft = state.nearbyRadiusM; climbingDraft = state.lessClimbing; shapeDraft = state.shape
@@ -180,7 +267,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
     val placingOnMap = pickingVia != null
     fun cancelMapPlacement() { pickingVia = null; session.cancelChoosingStart(); session.event("map_cancelled") }
     fun cancel() { if (!state.accepting) { session.cancel(); onCancel() } }
-    BackHandler(enabled = !embedded || !saveOnly || state.finderMode != FinderMode.NEARBY || placingOnMap) { if (placingOnMap) cancelMapPlacement() else if (state.mapFirst && state.finderMode != FinderMode.NEARBY && pickingVia == null) session.showNearby() else cancel() }
+    BackHandler(enabled = !embedded || entry != RouteFinderEntry.SOCIAL || state.finderMode != FinderMode.NEARBY || placingOnMap) { if (placingOnMap) cancelMapPlacement() else if (state.mapFirst && state.finderMode != FinderMode.NEARBY && pickingVia == null) session.showNearby() else cancel() }
     fun choose(place: PlannerPlace, via: Boolean) {
         if (via) {
             session.cancelChoosingStart()
@@ -267,7 +354,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         val inputBounds = (listOfNotNull(state.start?.coordinate) + state.waypoints.map { it.coordinate }).map { MapCoordinate(it.latitude, it.longitude) }
         val cameraBounds = if (state.mapFirst && highlighted != null) mapPoints else mapPoints + inputBounds
         // A one-point LatLngBounds fits at street-detail zoom and races the start's
-        // neighborhood follow camera when Customize clears the selected geometry.
+        // neighborhood follow camera when Create has no route geometry.
         val canFitCameraBounds = !state.mapFirst || cameraBounds.distinct().size > 1
         val finderToolbar: @Composable () -> Unit = {
             if (state.mapFirst && !placingOnMap) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -295,7 +382,22 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                 } else FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     modes.forEach { (mode, title) -> FilterChip(selected = state.finderMode == mode, enabled = !state.accepting && (mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING), onClick = { switchMode(mode) }, label = { Text(stringResource(title)) }, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) }
                 }
-                if (state.finderMode != FinderMode.SAVED) Box {
+                if (state.finderMode == FinderMode.NEARBY) {
+                    PlannerIconButton(filled = true, onClick = {
+                        query = ""
+                        searchingVia = false
+                        session.clearSearch()
+                    }, enabled = !state.accepting) {
+                        Icon(Icons.Outlined.Place, stringResource(R.string.planner_choose_start))
+                    }
+                    PlannerIconButton(filled = true, onClick = {
+                        radiusDraft = state.nearbyRadiusM; climbingDraft = state.lessClimbing
+                        shapeDraft = state.shape; waypointDraft = state.waypoints; optionsSheet = true
+                    }, enabled = !state.accepting) {
+                        Icon(Icons.Outlined.Tune, stringResource(R.string.planner_options))
+                    }
+                }
+                if (state.finderMode == FinderMode.CREATE) Box {
                     var settingsMenu by remember { mutableStateOf(false) }
                     OutlinedButton(
                         onClick = { settingsMenu = true }, enabled = !state.accepting,
@@ -321,11 +423,16 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         }
         val startControls: @Composable () -> Unit = {
             if (state.mapFirst && state.finderMode != FinderMode.CREATE && !placingOnMap) FlowRow(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick={findSaved=false;findRaces=false;findSheet=true},enabled=!state.accepting) { Icon(Icons.Outlined.Search,null);Spacer(Modifier.width(6.dp));Text(stringResource(R.string.finder_search_routes)) }
-                FilterChip(selected=false,onClick={findSaved=true;findRaces=false;findSheet=true},label={Text(stringResource(R.string.route_discovery_saved))})
-                FilterChip(selected=false,onClick={findSaved=false;findRaces=true;findSheet=true},label={Text(stringResource(R.string.finder_race_courses))})
+                OutlinedButton(onClick = { fileRequest = 0; findSheet = true }, enabled = !state.accepting) {
+                    Icon(Icons.Outlined.Search, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.finder_search_routes))
+                }
+                OutlinedButton(onClick = ::openFiles, enabled = !state.accepting) {
+                    Text(stringResource(R.string.finder_import))
+                }
             }
-            if (!(state.mapFirst && placingOnMap) && (!state.mapFirst || state.finderMode != FinderMode.SAVED)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(if (state.mapFirst) Modifier.padding(bottom = 8.dp) else Modifier), verticalAlignment = Alignment.CenterVertically) {
+            if (!(state.mapFirst && placingOnMap) && (!state.mapFirst || state.finderMode == FinderMode.CREATE)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(if (state.mapFirst) Modifier.padding(bottom = 8.dp) else Modifier), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
             if (state.mapFirst) {
                 // Compact only the visible fill; native field/text and icon targets keep their size.
@@ -353,7 +460,7 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
             )
             }
             }
-            if (!(state.mapFirst && placingOnMap) && searchFocused && query.isNotBlank() && searchingVia == null) Column(Modifier.fillMaxWidth().heightIn(max = if (!state.mapFirst) 200.dp else if (WindowInsets.isImeVisible) minOf(72.dp, with(density) { overlayBounds.height.toDp() } * .2f) else 144.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            if (!(state.mapFirst && placingOnMap) && (!state.mapFirst || state.finderMode == FinderMode.CREATE) && searchFocused && query.isNotBlank() && searchingVia == null) Column(Modifier.fillMaxWidth().heightIn(max = if (!state.mapFirst) 200.dp else if (WindowInsets.isImeVisible) minOf(72.dp, with(density) { overlayBounds.height.toDp() } * .2f) else 144.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if (state.searchEmpty) Text(stringResource(R.string.planner_no_places))
                 else if (state.searchFailed) Text(stringResource(R.string.planner_search_failed))
@@ -414,7 +521,6 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                         OutlinedButton(onClick = ::beginWaypointDraft, enabled = !state.accepting && state.waypoints.size < 5, modifier = PlainstrideButtonDefaults.CompactModifier, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.planner_add_waypoint)) }
                         Button(onClick = ::generateExplicitly, enabled = !state.busy && !state.accepting && !state.locating && !state.choosingStart && state.capabilitiesReady && state.start != null, modifier = PlainstrideButtonDefaults.CompactModifier, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.route_mode_generate)) }
                     }
-                    if (state.mapFirst && state.finderMode == FinderMode.SAVED && savedLibraryContent != null) OutlinedButton(onClick = { savedLibrarySheet = true; session.event("saved_library_opened") }, modifier = PlainstrideButtonDefaults.CompactModifier, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(R.string.finder_manage_saved)) }
                     if (state.mapFirst && state.finderMode == FinderMode.SAVED && highlighted == null && !state.busy) {
                         Text(stringResource(if (state.savedFailed) R.string.finder_saved_failed else R.string.finder_saved_empty))
                         if (state.savedFailed) OutlinedButton(onClick = { session.showSaved() }) { Text(stringResource(R.string.planner_retry)) }
@@ -422,11 +528,11 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                     if (state.mapFirst && state.nearbyMode && highlighted == null && !state.busy && state.nearbyLoaded) Text(stringResource(if (state.nearbyFailed) R.string.finder_nearby_failed else R.string.finder_nearby_empty), style = MaterialTheme.typography.bodyMedium)
                     if (state.activity == PlannerActivity.CYCLING) Text(stringResource(R.string.planner_bike_unavailable))
                     else if ((!state.mapFirst || state.finderMode != FinderMode.SAVED && !state.nearbyMode) && state.completed && highlighted == null) Text(stringResource(R.string.planner_no_routes), style = MaterialTheme.typography.bodySmall)
-                    if ((!state.mapFirst || state.finderMode != FinderMode.SAVED) && (state.locationUnavailable || (state.completed && highlighted == null))) OutlinedButton(onClick = { searchingVia = false; query = "" }) { Text(stringResource(R.string.planner_choose_start)) }
+                    if ((!state.mapFirst || state.finderMode != FinderMode.SAVED) && (state.locationUnavailable || (state.completed && highlighted == null))) OutlinedButton(onClick = { searchingVia = false; query = ""; session.loadPlaces() }) { Text(stringResource(R.string.planner_choose_start)) }
                     if (state.locationUnavailable && (!state.mapFirst || state.finderMode != FinderMode.SAVED)) Text(stringResource(R.string.planner_location_unavailable), style = MaterialTheme.typography.bodySmall)
                     if (state.generationUnavailable && highlighted == null && (!state.mapFirst || state.finderMode != FinderMode.SAVED)) Text(stringResource(if (state.rateLimited) R.string.planner_rate_limited else R.string.planner_generation_unavailable), style = MaterialTheme.typography.bodySmall)
                     val useAction: @Composable () -> Unit = {
-                        if (highlighted != null) Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(if (saveOnly) R.string.finder_save else R.string.planner_use_route) }, onClick = { acceptCandidate(highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(if (saveOnly) R.string.finder_save else if (state.mapFirst) R.string.planner_use_route else R.string.planner_use)) }
+                        if (highlighted != null) Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(R.string.finder_use) }, onClick = { acceptCandidate(highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) }, enabled = session.canUse(highlighted) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(if (state.mapFirst) R.string.finder_use else R.string.planner_use)) }
                     }
                     val moreAction: @Composable () -> Unit = {
                         val hidden = state.mapFirst && state.nearbyMode && !state.nearbyFailed
@@ -448,6 +554,13 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                             useAction()
                         },
                     )
+                    if (!state.mapFirst && highlighted != null && highlighted.source == PlannerSource.GENERATED &&
+                        !highlighted.isSaved && !state.explicitPreview && highlighted.id !in savedCandidates
+                    ) OutlinedButton(
+                        onClick = { saveGenerated(highlighted.copy(name = session.candidateTitle(highlighted, index + 1, context))) },
+                        enabled = session.canUse(highlighted), modifier = PlainstrideButtonDefaults.CompactModifier,
+                        contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
+                    ) { Text(stringResource(R.string.finder_save)) }
                     if (highlighted != null) HorizontalPager(pagerState, verticalAlignment = if (state.mapFirst) Alignment.Top else Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().then(if (state.mapFirst) Modifier.height(summaryMaxHeight - 16.dp).testTag("route.planner.candidates") else Modifier.heightIn(max = summaryMaxHeight)), userScrollEnabled = !state.accepting && !state.busy && !state.locating) { page ->
                         cardDeck.getOrNull(page)?.let { candidate ->
                             if (state.mapFirst) {
@@ -456,17 +569,29 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(session.candidateTitle(candidate, page + 1, context), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text(stringResource(R.string.planner_position_compact, page + 1, cardDeck.size), Modifier.clearAndSetSemantics { contentDescription = context.getString(R.string.planner_position, page + 1, cardDeck.size) }, style = MaterialTheme.typography.labelLarge)
-                                        Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(if (saveOnly) R.string.finder_save else R.string.planner_use_route) }, onClick = {
+                                        Button(modifier = PlainstrideButtonDefaults.CompactModifier.semantics { contentDescription = context.getString(R.string.finder_use) }, onClick = {
                                             val current = session.state.value
                                             if (settledPlannerCard(page, pagerState.settledPage, pagerState.isScrollInProgress, candidate, cardDeck, current.candidates, current.selected?.id) && session.canUse(candidate) && pickingVia == null) {
                                                 acceptCandidate(candidate.copy(name = session.candidateTitle(candidate, page + 1, context)))
                                             }
-                                        }, enabled = settled && session.canUse(candidate) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(if (saveOnly) R.string.finder_save else if (state.mapFirst) R.string.planner_use_route else R.string.planner_use)) }
+                                        }, enabled = settled && session.canUse(candidate) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(if (state.mapFirst) R.string.finder_use else R.string.planner_use)) }
                                     }
-                                    if (candidate.activity != PlannerActivity.CYCLING && candidate.distanceM.isFinite() && candidate.distanceM > 0) OutlinedButton(
-                                        onClick = { rememberCamera(); query = ""; searchFocused = false; focusManager.clearFocus(); session.customize(candidate); restoreNearbyCamera = null }, enabled = settled && !state.busy && !state.accepting,
-                                        modifier = PlainstrideButtonDefaults.CompactModifier, contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
-                                    ) { Text(stringResource(R.string.finder_customize)) }
+                                    if (state.nearbyMode) TextButton(
+                                        onClick = { detailsCandidate = candidate to (page + 1) },
+                                        enabled = settled && !state.accepting,
+                                    ) { Text(stringResource(R.string.finder_details)) }
+                                    if (state.finderMode == FinderMode.CREATE && candidate.source == PlannerSource.GENERATED &&
+                                        !candidate.isSaved && !state.explicitPreview && candidate.id !in savedCandidates
+                                    ) OutlinedButton(
+                                        onClick = {
+                                            if (settledPlannerCard(page, pagerState.settledPage, pagerState.isScrollInProgress,
+                                                    candidate, cardDeck, session.state.value.candidates, session.state.value.selected?.id)) {
+                                                saveGenerated(candidate.copy(name = session.candidateTitle(candidate, page + 1, context)))
+                                            }
+                                        },
+                                        enabled = settled && session.canUse(candidate), modifier = PlainstrideButtonDefaults.CompactModifier,
+                                        contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
+                                    ) { Text(stringResource(R.string.finder_save)) }
                                     if (state.nearbyMode && state.nearbyFailed) moreAction()
                                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, true, showTitle = false)
@@ -540,11 +665,28 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
         }
         }
     }
-    if (findSheet) com.plainstride.outbound.feature.community.FindRoutesSheet(accountId,state.activity,state.start?.coordinate,unitSystem,
-        onClose={findSheet=false},onPreview={candidate->rememberCamera();session.previewFound(candidate);findSheet=false;restoreNearbyCamera=null},
-        onCustomize={candidate->rememberCamera();session.customize(candidate);findSheet=false;restoreNearbyCamera=null},initialSaved=findSaved,initialRaces=findRaces)
-    if (savedLibrarySheet && savedLibraryContent != null) ModalBottomSheet(onDismissRequest = { savedLibrarySheet = false; if (state.finderMode == FinderMode.SAVED) session.showSaved() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(.9f)) { savedLibraryContent() }
+    if (findSheet) FindRoutesSheet(
+        accountId, state.activity.takeUnless { entry == RouteFinderEntry.SOCIAL }, unitSystem, entry,
+        onClose = { fileRequest = 0; findSheet = false },
+        onUse = { accepted ->
+            acceptRoute(accepted.copy(plannerTargetDistanceM = state.targetDistanceM)).also { didAccept ->
+                if (didAccept) {
+                    fileRequest = 0
+                    findSheet = false
+                }
+            }
+        },
+        initialSelection = initialAccepted, importRequest = fileRequest,
+    )
+    detailsCandidate?.let { (candidate, number) ->
+        ModalBottomSheet(onDismissRequest = { detailsCandidate = null }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.finder_route_preview), style = MaterialTheme.typography.titleLarge)
+                CandidateSummary(candidate, session.candidateTitle(candidate, number, context), metric, state.enrichmentEnabled, true)
+                TextButton(onClick = { detailsCandidate = null }) { Text(stringResource(R.string.routes_close)) }
+            }
+        }
     }
     if (distanceSheet) ModalBottomSheet(onDismissRequest = { distanceSheet = false }) {
         val meters = if (distanceDraft == distanceOriginalText) state.targetDistanceM else distanceDraft.replace(',', '.').toDoubleOrNull()?.times(divisor)
@@ -567,27 +709,27 @@ private val routePlannerProcess = java.util.UUID.randomUUID().toString()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(5000.0,10000.0,15000.0,25000.0).forEach { radius ->
                     FilterChip(selected = radiusDraft == radius, onClick = { radiusDraft = radius }, label = { Text(routeDistance(radius, metric, if (metric) 0 else 1)) })
                 } }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = climbingDraft, onClick = { climbingDraft = !climbingDraft }, label = { Text(stringResource(R.string.planner_less_climbing)) })
-                if (state.hybridEnabled) {
-                    FilterChip(selected = shapeDraft == "loop", onClick = { shapeDraft = "loop" }, label = { Text(stringResource(R.string.planner_shape_loop)) })
-                    FilterChip(selected = shapeDraft == "outback_allowed", onClick = { shapeDraft = "outback_allowed" }, label = { Text(stringResource(R.string.planner_shape_outback)) })
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = climbingDraft, onClick = { climbingDraft = !climbingDraft }, label = { Text(stringResource(R.string.planner_less_climbing)) })
+                    if (state.hybridEnabled) {
+                        FilterChip(selected = shapeDraft == "loop", onClick = { shapeDraft = "loop" }, label = { Text(stringResource(R.string.planner_shape_loop)) })
+                        FilterChip(selected = shapeDraft == "outback_allowed", onClick = { shapeDraft = "outback_allowed" }, label = { Text(stringResource(R.string.planner_shape_outback)) })
+                    }
+                }
+                IncludedPlaces(waypointDraft, ::removeDraftWaypoint, ::moveDraftWaypoint)
+                if(waypointDraft.size>=5) Text(stringResource(R.string.planner_waypoint_limit),style=MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled=waypointDraft.size<5, onClick = { query = ""; optionsSheet = false; searchingVia = true; session.clearSearch(); session.loadPlaces() }) { Text(stringResource(R.string.planner_add_waypoint)) }
+                    if (state.enrichmentEnabled) OutlinedButton(onClick = { optionsSheet = false; session.loadNearbyTrails(); showingTrails = true }) { Text(stringResource(R.string.planner_nearby_trails)) }
                 }
             }
-            IncludedPlaces(waypointDraft, ::removeDraftWaypoint, ::moveDraftWaypoint)
-            if(waypointDraft.size>=5) Text(stringResource(R.string.planner_waypoint_limit),style=MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled=waypointDraft.size<5, onClick = { query = ""; optionsSheet = false; searchingVia = true; session.clearSearch(); session.loadPlaces() }) { Text(stringResource(R.string.planner_add_waypoint)) }
-                if (state.enrichmentEnabled) OutlinedButton(onClick = { optionsSheet = false; session.loadNearbyTrails(); showingTrails = true }) { Text(stringResource(R.string.planner_nearby_trails)) }
-            }
-
         }
     }
     if (searchingVia != null) ModalBottomSheet(onDismissRequest = ::closePlacePicker) {
         PlannerInputHeader(stringResource(if (searchingVia == true) R.string.planner_via else R.string.planner_start)) { closePlacePicker() }
         PlannerSheetBody {
-            if (searchingVia == true) OutlinedTextField(query, { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) }, label = { Text(stringResource(R.string.planner_search)) }, singleLine = true,
+            OutlinedTextField(query, { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) }, label = { Text(stringResource(R.string.planner_search)) }, singleLine = true,
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; session.clearSearch() }) { Icon(Icons.Outlined.Close, stringResource(R.string.planner_clear_search)) } })
             if (searchingVia == true) {

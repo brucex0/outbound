@@ -1,6 +1,6 @@
 <resources>
     <string name="group_event_route_title">路线</string>
-    <string name="group_event_route_choose">选择路线</string>
+    <string name="group_event_route_choose">添加路线</string>
     <string name="group_event_route_change">更换路线</string>
     <string name="group_event_route_remove">移除路线</string>
     <string name="group_event_route_reverse">反向沿路线出发</string>

@@ -2,93 +2,39 @@ package com.plainstride.outbound
 
 import com.plainstride.outbound.feature.social.*
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.*
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import com.plainstride.outbound.feature.community.*
 import com.plainstride.outbound.feature.community.planning.*
 
-/** Independent VM store prevents sharing planner state with Today or another composer opening. */
+/** Use the composer’s retained owner, with a planner distinct from the other route entries. */
 @Composable
 fun GroupEventRoutePicker(
-    accountId: String, request: GroupEventRoutePickerRequest, unitSystem: MeasurementUnitSystem,
-    onSelect: (ActivityEventRoute?) -> Unit, onCancel: () -> Unit,
-) {
-    val parent = requireNotNull(LocalViewModelStoreOwner.current) as HasDefaultViewModelProviderFactory
-    val owner = remember(accountId, parent) {
-        object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
-            override val viewModelStore = ViewModelStore()
-            override val defaultViewModelProviderFactory = parent.defaultViewModelProviderFactory
-            override val defaultViewModelCreationExtras = parent.defaultViewModelCreationExtras
-        }
-    }
-    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
-    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-        GroupEventRoutePickerContent(accountId, request, unitSystem, onSelect, onCancel)
-    }
-}
-
-@Composable
-private fun GroupEventRoutePickerContent(
     accountId: String, request: GroupEventRoutePickerRequest, units: MeasurementUnitSystem,
     onSelect: (ActivityEventRoute?) -> Unit, onCancel: () -> Unit,
 ) {
-    var mode by rememberSaveable { mutableStateOf("generate") }
-    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    val planner: RoutePlannerViewModel = hiltViewModel()
-    val libraryModel: PlannerSavedRoutesViewModel = hiltViewModel()
-    val detailModel: RouteDestinationViewModel = hiltViewModel()
-    val library by libraryModel.library.collectAsStateWithLifecycle()
-    val routeScope by libraryModel.routeScope.collectAsStateWithLifecycle()
-    val detail by detailModel.detail.collectAsStateWithLifecycle()
-    val detailLoading by detailModel.loading.collectAsStateWithLifecycle()
-    val fallbackRouteName=androidx.compose.ui.res.stringResource(com.plainstride.outbound.feature.community.R.string.route_mode_title)
+    val planner: RoutePlannerViewModel = hiltViewModel(key = "group_route_planner")
+    val dismiss = { planner.clearSession(); onCancel() }
+    val fallbackRouteName = androidx.compose.ui.res.stringResource(com.plainstride.outbound.feature.community.R.string.route_mode_title)
     val initial = remember(accountId, request.selectedRoute) { request.selectedRoute?.asAcceptedPlannerRoute(accountId) }
-    val initialCommunity = remember(initial) { initial?.candidate?.asCommunityRoute() }
-    LaunchedEffect(accountId, request.startPlace) { libraryModel.configure(accountId, java.util.Locale.getDefault().toLanguageTag(), request.startPlace?.coordinate) }
-    fun select(route: CommunityRoute?, reverse: Boolean) {
-        if (route == null) onSelect(null)
-        else route.asPlannerCandidate()?.let { onSelect(AcceptedPlannerRoute(accountId, it, reverse).asActivityEventRoute(request.selectedRoute,fallbackRouteName)) }
-    }
-    Dialog(onDismissRequest = { if (detailId != null) detailId = null else onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize()) {
-            val opened = detailId
-            if (opened != null) {
-                BackHandler { detailId = null }
-                CommunityRouteDetailDestination(accountId, opened, units, onFollow = { route, reverse -> select(route, reverse) },
-                    onBack = { detailId = null }, onChanged = { libraryModel.refresh() }, onImportedDelete = { libraryModel.refresh() },
-                    selectionMode = true, initialReverse = initial?.reverse == true && initialCommunity?.id == opened, viewModel = detailModel)
-            } else {
-                BackHandler(onBack = onCancel)
-                UnifiedRouteScreen(mode, onMode = { value ->
-                    mode = value
-                    if (value != "generate") libraryModel.scope(if (value == "nearby") RouteScope.NEARBY else RouteScope.MINE)
-                }, onBack = onCancel) {
-                    if (mode == "generate") {
-                        RoutePlannerScreen(accountId, PlannerActivity.RUNNING, initial?.plannerTargetDistanceM, units,
-                            onAccepted = { onSelect(it.asActivityEventRoute(request.selectedRoute,fallbackRouteName)) }, onCancel = onCancel, initialAccepted = initial,
-                            embedded = true, viewModel = planner, initialStart = request.startPlace)
-                    } else {
-                        CommunityRouteScreen(accountId, { route -> detailModel.open(accountId, route) { detailId = it.id } },
-                            library, routeScope, libraryModel::scope, libraryModel::refresh, libraryModel::search,
-                            routeDetail = detail, routeDetailLoading = detailLoading, onLoadDetail = { detailModel.load(accountId, it) },
-                            unitSystem = units, searchQuery = libraryModel.query, selectionMode = true,
-                            initialSelection = initialCommunity, initialSelectionReverse = initial?.reverse == true,
-                            onSelectRoute = ::select, onDismissSelection = onCancel, embeddedSelection = true,
-                            publicRoutesStart = request.startPlace?.coordinate, publicRoutesActivity = PlannerActivity.RUNNING)
-                    }
-                }
-            }
+            RouteFinderHost(
+                accountId, initial?.candidate?.activity ?: PlannerActivity.RUNNING, initial?.plannerTargetDistanceM, units,
+                onAccepted = {
+                    planner.clearSession()
+                    onSelect(it.asActivityEventRoute(request.selectedRoute, fallbackRouteName))
+                    true
+                },
+                onCancel = dismiss, initialAccepted = initial,
+                viewModel = planner, initialStart = request.startPlace, entry = RouteFinderEntry.PLANNED_ACTIVITY,
+            )
         }
     }
 }
