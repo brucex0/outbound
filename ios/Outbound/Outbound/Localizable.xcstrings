@@ -22109,36 +22109,6 @@
         }
       }
     },
-    "Open GPX in Plainstride": {
-      "localizations": {
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在 Plainstride 中打开 GPX"}}
-      }
-    },
-    "Open a shared GPX file in Plainstride to preview the route.": {
-      "localizations": {
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在 Plainstride 中打开分享的 GPX 文件并预览路线。"}}
-      }
-    },
-    "GPX File": {
-      "localizations": {
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "GPX 文件"}}
-      }
-    },
-    "Open ${file} in Plainstride": {
-      "localizations": {
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在 Plainstride 中打开 ${file}"}}
-      }
-    },
-    "Choose a GPX route file.": {
-      "localizations": {
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "请选择 GPX 路线文件。"}}
-      }
-    },
-    "Choose a GPX file no larger than 12 MiB with at most 50,000 route points.": {
-      "localizations": {
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "请选择不超过 12 MiB 且最多包含 50,000 个路线点的 GPX 文件。"}}
-      }
-    },
     "gpx.share.failed": {
       "localizations": {
         "en": {

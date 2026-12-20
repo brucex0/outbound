@@ -49,6 +49,22 @@
         }
       }
     },
+    "gpx.share.opening": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening Plainstride…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在打开 Plainstride…"
+          }
+        }
+      }
+    },
     "gpx.share.ready_title": {
       "localizations": {
         "en": {

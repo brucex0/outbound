@@ -1,9 +1,12 @@
 import Combine
+import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
 final class GPXShareViewController: UIViewController {
+    private static let logger = Logger(subsystem: "plainstride.outbound", category: "GPXShare")
+
     private let status = GPXShareStatus()
     private var progress: Progress?
     private var work: Task<Void, Never>?
@@ -75,13 +78,34 @@ final class GPXShareViewController: UIViewController {
             work = Task { [weak self] in
                 do {
                     try await Task.detached { try GPXShareInbox().stage(share) }.value
-                    self?.status.state = .queued
+                    self?.openApp()
                 } catch {
                     self?.showFailure(error, operation: "stage")
                 }
             }
         case .failure(let error):
             showFailure(error, operation: "load_attachment")
+        }
+    }
+
+    private func openApp() {
+        guard !hasClosed else { return }
+        guard let extensionContext else {
+            Self.logger.error("operation=open_app issue=missing_extension_context")
+            status.state = .queued
+            return
+        }
+        status.state = .opening
+        extensionContext.open(GPXShareHandoff.openInboxURL) { accepted in
+            Task { @MainActor in
+                Self.logger.notice("operation=open_app accepted=\(accepted, privacy: .public)")
+                guard !self.hasClosed else { return }
+                if accepted {
+                    self.close()
+                } else {
+                    self.status.state = .queued
+                }
+            }
         }
     }
 
@@ -125,6 +149,7 @@ private final class GPXShareStatus: ObservableObject {
     enum State: Equatable {
         case loading
         case sending
+        case opening
         case queued
         case failed(GPXShareError)
     }
@@ -141,9 +166,13 @@ private struct GPXShareView: View {
             ScrollView {
                 Group {
                     switch status.state {
-                    case .loading, .sending:
+                    case .loading, .sending, .opening:
                         ProgressView {
-                            Text("gpx.share.loading", tableName: "Localizable")
+                            if status.state == .opening {
+                                Text("gpx.share.opening", tableName: "Localizable")
+                            } else {
+                                Text("gpx.share.loading", tableName: "Localizable")
+                            }
                         }
                         .padding()
                     case .queued:

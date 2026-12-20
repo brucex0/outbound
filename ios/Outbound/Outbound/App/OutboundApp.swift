@@ -52,7 +52,7 @@ struct OutboundApp: App {
     @StateObject private var workoutReminderPreferences = WorkoutReminderPreferences()
     @StateObject private var workoutNotificationScheduler = WorkoutNotificationScheduler.shared
     @StateObject private var communityRouteStore = CommunityRouteStore()
-    @StateObject private var gpxShareImport = GPXShareImportCoordinator.shared
+    @StateObject private var gpxShareImport = GPXShareImportCoordinator()
     @StateObject private var userPreferencesSyncStore = UserPreferencesSyncStore()
     @StateObject private var phoneWorkoutCoordinator = PhoneWorkoutSessionCoordinator.shared
     @StateObject private var tooltipCoordinator: TooltipCoordinator
@@ -96,7 +96,6 @@ struct OutboundApp: App {
         ])
         analyticsManager = manager
         PhoneWorkoutSessionCoordinator.shared.configureAnalytics(manager)
-        GPXShareImportCoordinator.shared.configureAnalytics(manager)
         _authStore = StateObject(wrappedValue: AuthStore(analyticsManager: manager))
         _activityStore = StateObject(wrappedValue: ActivityStore(analyticsManager: manager))
         _recognitionStore = StateObject(wrappedValue: RecognitionStore(analyticsManager: manager))
@@ -335,7 +334,9 @@ struct OutboundApp: App {
         }
         .onOpenURL { url in
             if url.isFileURL {
-                gpxShareImport.openDocument(url)
+                gpxShareImport.openDocument(url, analytics: analyticsManager)
+            } else if GPXShareHandoff.matches(url) {
+                gpxShareImport.inboxDidReceiveShare()
             } else {
                 handleIncomingURL(url)
             }
@@ -344,7 +345,7 @@ struct OutboundApp: App {
             gpxShareImport.accountChanged(to: account)
         }
         .task(id: gpxShareActivation) {
-            await gpxShareImport.importIfReady(gpxShareActivation, store: communityRouteStore)
+            await gpxShareImport.importIfReady(gpxShareActivation, store: communityRouteStore, analytics: analyticsManager)
         }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL else { return }
@@ -433,8 +434,9 @@ struct OutboundApp: App {
                 StableSheetPresentationHost(presenter: gpxShareImport.previewPresenter, onReady: presentSharedRoute)
                     .frame(width: 0, height: 0)
             }
-            .onChange(of: gpxShareImport.preview) { _, route in
-                if route != nil { presentSharedRoute() }
+            .onChange(of: gpxShareImport.preview) { _, _ in presentSharedRoute() }
+            .onChange(of: gpxShareActivation.canImport) { _, canImport in
+                if canImport { presentSharedRoute() }
             }
             .overlay(alignment: .top) {
                 GPXShareFeedbackToast(feedback: gpxShareImport.feedback)
@@ -786,7 +788,8 @@ struct OutboundApp: App {
     }
 
     private func presentSharedRoute() {
-        guard gpxShareImport.preview != nil, gpxShareImport.previewPresenter.hasVisibleAnchor else { return }
+        guard gpxShareImport.preview != nil, gpxShareActivation.canImport,
+              gpxShareImport.previewPresenter.hasVisibleAnchor else { return }
         // An open sheet observes the newest route and replaces its preview in place.
         guard !gpxShareImport.previewPresenter.isPresented else { return }
         // Leave live activity setup on screen when a share arrives during a session.
@@ -796,8 +799,14 @@ struct OutboundApp: App {
             return
         }
         let account = invitationAccountKey
+        var deferred = false
         let shown = gpxShareImport.previewPresenter.present(
             diagnosticName: "gpx_share_preview",
+            whenReady: {
+                guard invitationAccountKey == account else { return }
+                presentSharedRoute()
+            },
+            onDeferred: { deferred = true },
             onDismiss: { gpxShareImport.dismissPreview() }
         ) { dismiss in
             SharedGPXRoutePreview(importCoordinator: gpxShareImport, close: { dismiss() }) { directed in
@@ -812,8 +821,8 @@ struct OutboundApp: App {
             .environmentObject(measurementPreferences)
             .environment(\.analyticsManager, analyticsManager)
         }
-        if !shown {
-            gpxShareImport.preview = nil
+        if !shown && !deferred {
+            // Keep the saved route available when the presentation host next becomes ready.
             gpxShareImport.showSavedFeedback()
         }
     }
