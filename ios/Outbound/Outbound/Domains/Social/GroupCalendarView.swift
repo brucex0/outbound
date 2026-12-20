@@ -5,11 +5,12 @@ struct GroupCalendarView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
     @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var selectedOccurrence: Occurrence?
+    @State private var now = Date()
 
     let groupID: String
-    @Binding var now: Date
 
     static var title: String {
         String(localized: "Calendar", table: "GroupRecurrence", comment: "Group's chronological list of scheduled activities")
@@ -17,6 +18,7 @@ struct GroupCalendarView: View {
 
     var body: some View {
         let days = days
+        let clockSchedule = ClockSchedule(ends: GroupUpcomingActivities.agendaExpiryDates(activities), phase: scenePhase)
         NavigationStack {
             Group {
                 if days.isEmpty {
@@ -55,12 +57,26 @@ struct GroupCalendarView: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .task(id: clockSchedule) {
+            guard clockSchedule.phase == .active else { return }
+            // Expire the displayed rows at their known deadlines even while GroupStore refreshes.
+            now = Date()
+            for end in clockSchedule.ends where end > now {
+                do { try await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow))) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                now = Date()
+            }
+        }
+    }
+
+    private var activities: [GroupActivityEventDTO] {
+        groupStore.groups.first { $0.id == groupID }?.upcomingActivities ?? []
     }
 
     private var days: [GroupUpcomingActivities.Day] {
         var calendar = calendar
         calendar.timeZone = timeZone
-        let activities = groupStore.groups.first { $0.id == groupID }?.upcomingActivities ?? []
         return GroupUpcomingActivities.agenda(activities, now: now, calendar: calendar)
     }
 
@@ -97,6 +113,11 @@ struct GroupCalendarView: View {
         let time = activity.startsAt.formatted(dateFormat.hour().minute())
         guard let location = activity.locationName, !location.isEmpty else { return time }
         return [time, location].joined(separator: " · ")
+    }
+
+    private struct ClockSchedule: Equatable {
+        let ends: [Date]
+        let phase: ScenePhase
     }
 
     // Keep the selected occurrence mounted when RSVP, editing or cancellation updates the agenda.

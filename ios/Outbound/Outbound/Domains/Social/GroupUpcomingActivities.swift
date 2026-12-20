@@ -41,8 +41,12 @@ enum GroupUpcomingActivities {
         return rows
     }
 
+    static func agendaExpiryDates(_ activities: [GroupActivityEventDTO]) -> [Date] {
+        Set(activities.filter(isScheduled).compactMap(\.endsAt)).sorted()
+    }
+
     static func nextExpiry(_ activities: [GroupActivityEventDTO], now: Date) -> Date? {
-        activities.filter(isScheduled)
+        activities.filter { isScheduled($0) && ($0.seriesFamilyId ?? $0.seriesId) != nil }
             .compactMap(\.endsAt).filter { $0 > now }.min()
     }
 

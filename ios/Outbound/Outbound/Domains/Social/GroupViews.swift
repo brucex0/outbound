@@ -1033,7 +1033,7 @@ struct GroupDetailView: View {
             futureDatesSheet(selection)
         }
         .sheet(isPresented: $showsCalendar) {
-            GroupCalendarView(groupID: group.id, now: $upcomingNow)
+            GroupCalendarView(groupID: group.id)
         }
         .onChange(of: canBrowseCalendar) { _, canBrowse in
             if !canBrowse { showsCalendar = false }
@@ -1046,14 +1046,12 @@ struct GroupDetailView: View {
         }
         .task(id: current.upcomingActivities.map { "\($0.id):\($0.status):\($0.endsAt?.timeIntervalSince1970 ?? 0)" }) {
             // Clock updates must not change this task's identity and cancel its refresh.
-            upcomingNow = Date()
-            while let expiry = GroupUpcomingActivities.nextExpiry(current.upcomingActivities, now: upcomingNow) {
+            while let expiry = GroupUpcomingActivities.nextExpiry(current.upcomingActivities, now: Date()) {
                 do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) }
                 catch { return } // Navigation cancels this screen's one expiry task.
                 upcomingNow = Date()
                 await groupStore.refreshGroup(id: current.id)
                 guard !Task.isCancelled else { return }
-                upcomingNow = Date()
             }
         }
         .task {

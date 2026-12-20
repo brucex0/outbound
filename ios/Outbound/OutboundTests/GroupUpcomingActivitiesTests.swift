@@ -58,7 +58,8 @@ struct GroupUpcomingActivitiesTests {
 
         let afterExpiry = GroupUpcomingActivities.agenda(events, now: anchor.addingTimeInterval(60), calendar: calendar)
         #expect(afterExpiry.map(\.date) == [anchor])
-        #expect(GroupUpcomingActivities.nextExpiry([events[3]], now: anchor) == anchor.addingTimeInterval(3600))
+        #expect(GroupUpcomingActivities.agendaExpiryDates(events) == [anchor, anchor.addingTimeInterval(60), anchor.addingTimeInterval(3600)])
+        #expect(GroupUpcomingActivities.nextExpiry([events[3]], now: anchor) == nil)
     }
 
     @Test func oldCachedPayloadMissingIdentityStaysUngrouped() throws {
