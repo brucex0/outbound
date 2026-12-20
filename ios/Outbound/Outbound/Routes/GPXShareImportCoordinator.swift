@@ -8,6 +8,8 @@ final class GPXShareImportCoordinator: ObservableObject {
         let authResolved: Bool
         let account: String?
         let canImport: Bool
+        let canApplySaves: Bool
+        let routeRemovalRevision: Int
         let inboxRevision: Int
     }
 
@@ -27,6 +29,7 @@ final class GPXShareImportCoordinator: ObservableObject {
     private var documentTask: Task<Void, Never>?
     private var activeAccount: String?
     private var finishedID: UUID?
+    private var reportedSaveFailureID: UUID?
 
     func accountChanged(to account: String?) {
         guard activeAccount != account else { return }
@@ -34,6 +37,7 @@ final class GPXShareImportCoordinator: ObservableObject {
             documentTask?.cancel()
             preview = nil
             feedback = nil
+            reportedSaveFailureID = nil
             previewPresenter.dismiss()
         }
         activeAccount = account
@@ -71,7 +75,13 @@ final class GPXShareImportCoordinator: ObservableObject {
         }
     }
 
-    func importIfReady(_ activation: Activation) async {
+    func importIfReady(
+        _ activation: Activation,
+        routes: CommunityRouteStore,
+        analytics: AnalyticsManager,
+        isCurrentAccount: () -> Bool,
+        canApplySaves: () -> Bool
+    ) async {
         guard activation.authResolved else { return }
         let scope: UUID?
         do {
@@ -83,7 +93,13 @@ final class GPXShareImportCoordinator: ObservableObject {
             return
         }
 
-        guard activation.canImport, let scope, !Task.isCancelled else { return }
+        guard activation.canImport, let scope, !Task.isCancelled, isCurrentAccount() else { return }
+        if activation.canApplySaves {
+            await applyPendingSaves(scope: scope, routes: routes, analytics: analytics) {
+                isCurrentAccount() && canApplySaves()
+            }
+        }
+        guard !Task.isCancelled, isCurrentAccount() else { return }
         let share: RouteShareInboxItem
         do {
             guard let pending = try await io.pending() else { return }
@@ -125,6 +141,47 @@ final class GPXShareImportCoordinator: ObservableObject {
         }
         guard !Task.isCancelled, activation.account == activeAccount else { return }
         preview = RouteImportDraft(id: share.id, input: input, source: share.source)
+    }
+
+    private func applyPendingSaves(
+        scope: UUID,
+        routes: CommunityRouteStore,
+        analytics: AnalyticsManager,
+        canApply: () -> Bool
+    ) async {
+        do {
+            for save in try await io.pendingSaves(scope: scope) {
+                guard !Task.isCancelled, canApply() else { return }
+                guard routes.applyGoogleMapsShareSave(save) else {
+                    let message = routes.errorMessage ?? Self.saveFailureMessage
+                    routes.errorMessage = nil
+                    feedback = Feedback(message: message, isSuccess: false)
+                    if reportedSaveFailureID != save.id {
+                        reportedSaveFailureID = save.id
+                        trackShareSave("failure", analytics: analytics)
+                    }
+                    return
+                }
+                try await io.acknowledgeSave(save)
+                if reportedSaveFailureID == save.id { reportedSaveFailureID = nil }
+                trackShareSave("success", analytics: analytics)
+            }
+        } catch {
+            guard !Task.isCancelled, canApply() else { return }
+            GPXShareDiagnostics.record("drain_google_maps_share_saves", error)
+            feedback = Feedback(message: Self.saveFailureMessage, isSuccess: false)
+        }
+    }
+
+    private static var saveFailureMessage: String {
+        String(localized: "share_apply_retry",
+               defaultValue: "A shared route is waiting to be added. Open Plainstride again to retry.", table: "RouteImport")
+    }
+
+    private func trackShareSave(_ result: String, analytics: AnalyticsManager) {
+        Task { await analytics.track(.init(.routeImportCompleted, properties: [
+            .sourceType: .string(GPXShareSource.googleMapsShare.rawValue), .result: .string(result)
+        ])) }
     }
 
     func finishPreview(id: UUID) {
@@ -208,6 +265,15 @@ private actor GPXShareIO {
     func pending() throws -> RouteShareInboxItem? {
         try Task.checkCancellation()
         return try GPXShareInbox().pending()
+    }
+
+    func pendingSaves(scope: UUID) throws -> [GoogleMapsRouteSave] {
+        try Task.checkCancellation()
+        return try GPXShareInbox().pendingSaves(scope: scope)
+    }
+
+    func acknowledgeSave(_ save: GoogleMapsRouteSave) throws {
+        try GPXShareInbox().acknowledgeSave(save)
     }
 
     func prepareRoutes(_ share: GPXShareFile) throws -> [PreparedRoute] {

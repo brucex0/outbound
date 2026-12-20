@@ -8,6 +8,7 @@ nonisolated enum GPXShareError: String, Error {
     case tooLarge
     case inboxUnavailable
     case inboxFull
+    case saveQueueFull
     case accountChanged
 }
 
@@ -96,9 +97,11 @@ nonisolated enum RouteShareInboxItem {
     }
 }
 
-/// One pending share, written atomically in the App Group. Only the containing app consumes it.
+/// A preview inbox and a separate explicit-save queue. Only the containing app consumes them.
 nonisolated struct GPXShareInbox {
     static let appGroup = "group.ai.plainstride.shared"
+    static let maximumQueuedSaves = 4
+    private static let maximumSaveQueueBytes = 16 * 1_024 * 1_024
     private static let retention: TimeInterval = 24 * 60 * 60
     private let directory: URL
 
@@ -114,6 +117,7 @@ nonisolated struct GPXShareInbox {
     }
 
     private var pendingURL: URL { directory.appendingPathComponent("pending.plist") }
+    private var savesURL: URL { directory.appendingPathComponent("google-maps-saves.plist") }
     private var scopeURL: URL { directory.appendingPathComponent("account-scope") }
 
     func activeScope() throws -> UUID? {
@@ -132,8 +136,68 @@ nonisolated struct GPXShareInbox {
 
     func setActiveScope(_ scope: UUID?) throws {
         try prepareDirectory()
-        let contents = Data((scope?.uuidString ?? "").utf8)
-        try contents.write(to: scopeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try coordinatePendingWrite { _ in
+            let contents = Data((scope?.uuidString ?? "").utf8)
+            try contents.write(to: scopeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            do {
+                let saves = try readSaves()
+                let matching = saves.filter { $0.scope == scope }
+                if matching.count != saves.count { try writeSaves(matching) }
+            } catch {
+                // The new scope still fences old requests. Keep GPX intake available.
+                GPXShareDiagnostics.record("purge_outdated_google_maps_saves", error)
+            }
+        }
+    }
+
+    func stageSave(_ save: GoogleMapsRouteSave) throws {
+        guard save.route.hasValidGeometry else { throw GPXShareError.invalid }
+        try prepareDirectory()
+        // Serialize with account marker changes and app acknowledgements.
+        try coordinatePendingWrite { _ in
+            guard try activeScope() == save.scope else { throw GPXShareError.accountChanged }
+            var saves = try readSaves().filter { $0.scope == save.scope }
+            if let existing = saves.first(where: { $0.id == save.id }) {
+                guard existing == save else { throw GPXShareError.invalid }
+                return
+            }
+            guard saves.count < Self.maximumQueuedSaves else { throw GPXShareError.saveQueueFull }
+            saves.append(save)
+            try writeSaves(saves)
+        }
+    }
+
+    func pendingSaves(scope: UUID) throws -> [GoogleMapsRouteSave] {
+        try coordinatePendingWrite { _ in
+            guard try activeScope() == scope else { throw GPXShareError.accountChanged }
+            return try readSaves().filter { $0.scope == scope }
+        }
+    }
+
+    func acknowledgeSave(_ save: GoogleMapsRouteSave) throws {
+        try coordinatePendingWrite { _ in
+            let saves = try readSaves()
+            let remaining = saves.filter { $0.id != save.id || $0.scope != save.scope }
+            if remaining.count != saves.count { try writeSaves(remaining) }
+        }
+    }
+
+    private func readSaves() throws -> [GoogleMapsRouteSave] {
+        do {
+            let data = try GPXShareFile.read(savesURL, limit: Self.maximumSaveQueueBytes)
+            return try PropertyListDecoder().decode([GoogleMapsRouteSave].self, from: data)
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain
+            && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(error.code) {
+            return []
+        }
+    }
+
+    private func writeSaves(_ saves: [GoogleMapsRouteSave]) throws {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let data = try encoder.encode(saves)
+        guard data.count <= Self.maximumSaveQueueBytes else { throw GPXShareError.saveQueueFull }
+        try data.write(to: savesURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     func stage(_ share: GPXShareFile) throws { try stage(.gpx(share)) }
@@ -243,6 +307,8 @@ nonisolated enum GPXShareDiagnostics {
     static func record(_ operation: String, _ error: Error) {
         let logger = Logger(subsystem: "plainstride.outbound", category: "GPXShare")
         if let issue = error as? GPXShareError {
+            logger.error("operation=\(operation, privacy: .public) issue=\(issue.rawValue, privacy: .public)")
+        } else if let issue = error as? GoogleMapsRouteError {
             logger.error("operation=\(operation, privacy: .public) issue=\(issue.rawValue, privacy: .public)")
         } else {
             let code = (error as NSError).code

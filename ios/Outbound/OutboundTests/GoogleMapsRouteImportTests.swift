@@ -50,6 +50,102 @@ import Testing
         #expect(try inbox.pending()?.id == current.id)
     }
 
+    @Test func stagedSavesRoundTripExactlyWithoutReplacingPendingGPX() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = GPXShareInbox(directory: directory)
+        let scope = UUID()
+        try inbox.setActiveScope(scope)
+        let input = directory.appending(path: "Legacy.gpx")
+        try Data("<gpx/>".utf8).write(to: input)
+        let gpx = try GPXShareFile(reading: input, filename: "Legacy.gpx", source: .shareSheet, scope: scope)
+        try inbox.stage(gpx)
+        let route = shareFixture()
+        let first = GoogleMapsRouteSave(id: UUID(), scope: scope, route: route)
+        let second = GoogleMapsRouteSave(id: UUID(), scope: scope, route: route)
+        try inbox.stageSave(first)
+        try inbox.stageSave(first)
+        try inbox.stageSave(second)
+
+        let reopened = GPXShareInbox(directory: directory)
+        #expect(try reopened.pendingSaves(scope: scope) == [first, second])
+        #expect(try reopened.pending()?.id == gpx.id)
+        try reopened.acknowledgeSave(first)
+        try reopened.acknowledgeSave(first)
+        #expect(try reopened.pendingSaves(scope: scope) == [second])
+        #expect(try reopened.pending()?.id == gpx.id)
+
+        let newScope = UUID()
+        try reopened.setActiveScope(newScope)
+        #expect(throws: GPXShareError.accountChanged) { try inbox.stageSave(second) }
+        #expect(throws: GPXShareError.accountChanged) { try inbox.pendingSaves(scope: scope) }
+        #expect(try inbox.pendingSaves(scope: newScope).isEmpty)
+    }
+
+    @Test func fullSaveQueueKeepsPreviouslyConfirmedRoutes() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inbox = GPXShareInbox(directory: directory)
+        let scope = UUID()
+        try inbox.setActiveScope(scope)
+        let route = shareFixture()
+        let saves = (0..<GPXShareInbox.maximumQueuedSaves).map { _ in
+            GoogleMapsRouteSave(id: UUID(), scope: scope, route: route)
+        }
+        for save in saves { try inbox.stageSave(save) }
+        let extra = GoogleMapsRouteSave(id: UUID(), scope: scope, route: route)
+        #expect(throws: GPXShareError.saveQueueFull) { try inbox.stageSave(extra) }
+        #expect(try inbox.pendingSaves(scope: scope) == saves)
+        try inbox.acknowledgeSave(saves[0])
+        try inbox.stageSave(extra)
+        #expect(try inbox.pendingSaves(scope: scope) == Array(saves.dropFirst()) + [extra])
+    }
+
+    @Test func buildsHostedPreviewFromOrderedStopsAndExplicitStart() async throws {
+        let start = RouteCoordinate(latitude: 47.61, longitude: -122.20)
+        let middle = RouteCoordinate(latitude: 47.62, longitude: -122.21)
+        let end = RouteCoordinate(latitude: 47.63, longitude: -122.22)
+        let service = GoogleMapsRouteRebuilder(search: { name, _ in
+            #expect(name == "Example Park")
+            return middle
+        }, routeLeg: { from, to, mode in
+            #expect(mode == .walking)
+            return [from, to]
+        })
+        let parsed = try plan("https://www.google.com/maps/dir/?api=1&destination=47.63,-122.22&waypoints=Example%20Park&travelmode=driving")
+        await #expect(throws: GoogleMapsRouteError.invalidLink) {
+            try await service.rebuild(parsed, start: nil)
+        }
+        let enteredStart = try GoogleMapsDirectionsParser.stop(named: "47.61,-122.20")
+        let route = try await service.rebuild(parsed, start: enteredStart)
+        #expect(route.points == [start, middle, end])
+        #expect(route.waypoints.map(\.coordinate) == route.points)
+        #expect(route.mode == .driving)
+        #expect(route.distanceMeters > 0)
+    }
+
+    @Test func validatesManualStartBeforeRebuilding() throws {
+        let limit = GoogleMapsDirectionsParser.maximumStopNameLength
+        let maximumLength = String(repeating: "x", count: limit)
+        #expect(try GoogleMapsDirectionsParser.stop(named: " \(maximumLength) ").name == maximumLength)
+        #expect(throws: GoogleMapsRouteError.invalidLink) {
+            try GoogleMapsDirectionsParser.stop(named: maximumLength + "x")
+        }
+        #expect(throws: GoogleMapsRouteError.invalidLink) {
+            try GoogleMapsDirectionsParser.stop(named: "91, 0")
+        }
+    }
+
+    private func shareFixture() -> RebuiltGoogleMapsRoute {
+        let start = RouteCoordinate(latitude: 47.61, longitude: -122.20)
+        let end = RouteCoordinate(latitude: 47.62, longitude: -122.21)
+        return RebuiltGoogleMapsRoute(
+            name: "Example destination", points: [start, end],
+            waypoints: [.init(name: "Example start", coordinate: start), .init(name: "Example destination", coordinate: end)],
+            mode: .cycling
+        )
+    }
+
     @Test func extractsLinkFromTextAndPreservesBalancedPlacePunctuation() throws {
         let link = "https://www.google.com/maps/dir/Caf%C3%A9+Path/Art+Park+(North)/"
         let result = try plan("Meet here (\(link)). See you there!")

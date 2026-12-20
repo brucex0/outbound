@@ -265,6 +265,7 @@ struct CommunityRouteMutationResponse: Decodable { let ok: Bool }
 @MainActor
 final class CommunityRouteStore: ObservableObject {
     @Published private(set) var imported: [PreparedRoute] = []
+    @Published private(set) var importedRouteRemovalRevision = 0
     @Published private(set) var discovered: [CommunityRoute] = []
     private struct SavedMembership {
         let account: ActivityAccountContext
@@ -285,6 +286,12 @@ final class CommunityRouteStore: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var pendingLaunch: PreparedRoute?
 
+    private struct ImportedRouteLibrary: Codable {
+        let routes: [PreparedRoute]
+        let appliedShareIDs: [UUID]
+    }
+
+    private var appliedShareIDs: [UUID] = []
     private let importedRoutesURL: URL
     private let communityRouteCacheURL: URL
     private let communityRouteCacheOrderURL: URL
@@ -322,10 +329,15 @@ final class CommunityRouteStore: ObservableObject {
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             if fileManager.fileExists(atPath: importedRoutesURL.path) {
-                let decoded = try JSONDecoder().decode(
-                    [PreparedRoute].self,
-                    from: Data(contentsOf: importedRoutesURL)
-                )
+                let data = try Data(contentsOf: importedRoutesURL)
+                let decoder = JSONDecoder()
+                let decoded: [PreparedRoute]
+                if let library = try? decoder.decode(ImportedRouteLibrary.self, from: data) {
+                    decoded = library.routes
+                    appliedShareIDs = library.appliedShareIDs
+                } else {
+                    decoded = try decoder.decode([PreparedRoute].self, from: data)
+                }
                 var retained: [PreparedRoute] = []
                 var retainedIDs: Set<String> = []
                 var pointCount = 0
@@ -340,7 +352,7 @@ final class CommunityRouteStore: ObservableObject {
                 }
                 imported = retained
                 if retained != decoded {
-                    try JSONEncoder().encode(retained).write(to: importedRoutesURL, options: .atomic)
+                    _ = persistImportedRoutes(retained, appliedShareIDs: appliedShareIDs)
                 }
             }
             if fileManager.fileExists(atPath: communityRouteCacheURL.path) {
@@ -578,9 +590,32 @@ final class CommunityRouteStore: ObservableObject {
         }
     }
 
+    /// The receipt and route commit together. A replay cannot replace a rename or undo a deletion.
+    func applyGoogleMapsShareSave(_ save: GoogleMapsRouteSave) -> Bool {
+        if appliedShareIDs.contains(save.id) { return true }
+        guard save.route.hasValidGeometry else {
+            ActivityDiagnosticLog.error(.persistence, "google_maps_share_save_failed reason=invalid_geometry")
+            errorMessage = RouteImportError.invalid.localizedDescription
+            return false
+        }
+        let route = PreparedRoute(
+            id: save.id.uuidString, name: save.route.name, points: save.route.points, source: .imported,
+            activityType: save.route.mode == .cycling ? .cycling : nil,
+            routeShape: save.route.isLoop ? "loop" : nil, waypoints: save.route.waypoints
+        )
+        // Keep a bounded receipt window. The queue drains FIFO and stops when acknowledgement fails.
+        let receipts = Array((appliedShareIDs + [save.id]).suffix(GPXShareInbox.maximumQueuedSaves * 2))
+        return saveImported(route, appliedShareIDs: receipts)
+    }
+
     @discardableResult
     func saveImported(_ route: PreparedRoute) -> Bool {
+        saveImported(route, appliedShareIDs: appliedShareIDs)
+    }
+
+    private func saveImported(_ route: PreparedRoute, appliedShareIDs: [UUID]) -> Bool {
         guard route.isValidForLocalStorage else {
+            ActivityDiagnosticLog.error(.persistence, "route_local_save_failed reason=invalid_geometry")
             errorMessage = RouteImportError.invalid.localizedDescription
             return false
         }
@@ -589,10 +624,12 @@ final class CommunityRouteStore: ObservableObject {
         guard updated.count <= maximumImportedRoutes,
               updated.reduce(0, { $0 + $1.storedPointCount }) <= maximumImportedPointCount
         else {
+            ActivityDiagnosticLog.error(.persistence, "route_local_save_failed reason=capacity")
             errorMessage = RouteImportError.storageLimit.localizedDescription
             return false
         }
-        guard persistImportedRoutes(updated) else { return false }
+        guard persistImportedRoutes(updated, appliedShareIDs: appliedShareIDs) else { return false }
+        self.appliedShareIDs = appliedShareIDs
         imported = updated
         return true
     }
@@ -606,8 +643,9 @@ final class CommunityRouteStore: ObservableObject {
     @discardableResult
     func deleteImported(_ route: PreparedRoute) -> Bool {
         let updated = imported.filter { $0.id != route.id }
-        guard persistImportedRoutes(updated) else { return false }
+        guard persistImportedRoutes(updated, appliedShareIDs: appliedShareIDs) else { return false }
         imported = updated
+        importedRouteRemovalRevision += 1
         return true
     }
 
@@ -797,9 +835,12 @@ final class CommunityRouteStore: ObservableObject {
         }
     }
 
-    private func persistImportedRoutes(_ routes: [PreparedRoute]) -> Bool {
+    private func persistImportedRoutes(_ routes: [PreparedRoute], appliedShareIDs: [UUID]) -> Bool {
         do {
-            let data = try JSONEncoder().encode(routes)
+            let encoder = JSONEncoder()
+            let data = try appliedShareIDs.isEmpty
+                ? encoder.encode(routes)
+                : encoder.encode(ImportedRouteLibrary(routes: routes, appliedShareIDs: appliedShareIDs))
             try data.write(to: importedRoutesURL, options: .atomic)
             return true
         } catch {

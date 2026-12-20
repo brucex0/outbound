@@ -1,11 +1,5 @@
 import Foundation
 
-nonisolated enum GoogleMapsRouteMode: Equatable {
-    case walking
-    case cycling
-    case driving
-}
-
 nonisolated struct GoogleMapsRouteStop: Equatable {
     enum Input: Equatable {
         case coordinate(RouteCoordinate)
@@ -36,6 +30,7 @@ nonisolated struct GoogleMapsRoutePlan: Equatable {
 
 nonisolated enum GoogleMapsDirectionsParser {
     static let maximumStops = 12
+    static let maximumStopNameLength = 280
 
     static func parse(_ url: URL) throws -> GoogleMapsRoutePlan {
         guard GoogleMapsRouteLinkParser.kind(of: url) == .full,
@@ -155,7 +150,7 @@ nonisolated enum GoogleMapsDirectionsParser {
 
     private static func validStopName(_ name: String) throws -> String {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, value.count <= 280,
+        guard !value.isEmpty, value.count <= maximumStopNameLength,
               value.rangeOfCharacter(from: .controlCharacters) == nil else { throw GoogleMapsRouteError.invalidLink }
         // Reject coordinate-shaped strings outside the Earth's valid latitude/longitude range.
         let coordinatePattern = #/[+-]?\d+(?:\.\d+)?\s*,\s*[+-]?\d+(?:\.\d+)?/#

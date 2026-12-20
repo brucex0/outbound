@@ -99,7 +99,7 @@ final class RouteImportPreviewModel: ObservableObject {
                 if let error = error as? GoogleMapsRouteError {
                     canRetryLoad = [.redirectFailed, .offline, .rateLimited].contains(error)
                 }
-                loadError = Self.message(for: error)
+                loadError = RouteImportText.googleError(for: error)
                 return
             }
         }
@@ -181,7 +181,7 @@ final class RouteImportPreviewModel: ObservableObject {
                     resolved[index].issue = String(localized: "location_unavailable", defaultValue: "Current location is unavailable. Enter a start point.", table: "RouteImport")
                 } else if let issue = error as? GoogleMapsRouteError, issue == .offline || issue == .rateLimited {
                     stops = resolved
-                    routeError = Self.message(for: error)
+                    routeError = RouteImportText.googleError(for: error)
                     return
                 } else {
                     resolved[index].issue = String(localized: "stop_not_found", defaultValue: "Couldn’t find this stop. Tap to fix it.", table: "RouteImport")
@@ -214,7 +214,7 @@ final class RouteImportPreviewModel: ObservableObject {
         } catch {
             guard !Task.isCancelled, revision == self.revision else { return }
             ActivityDiagnosticLog.error(.sync, "google_route_rebuild_failed category=\(Self.errorCategory(error))")
-            routeError = Self.message(for: error)
+            routeError = RouteImportText.googleError(for: error)
         }
     }
 
@@ -225,26 +225,5 @@ final class RouteImportPreviewModel: ObservableObject {
 
     private static func errorCategory(_ error: Error) -> String {
         (error as? GoogleMapsRouteError)?.rawValue ?? ActivityDiagnosticLog.errorCategory(error)
-    }
-
-    private static func message(for error: Error) -> String {
-        switch error as? GoogleMapsRouteError {
-        case .invalidLink, .unsupportedLink:
-            RouteImportText.badLink
-        case .redirectFailed:
-            String(localized: "redirect_failed", defaultValue: "This short link couldn’t be opened. Try sharing the route again from Google Maps.", table: "RouteImport")
-        case .unsupportedTransit:
-            String(localized: "transit", defaultValue: "Public transit routes can’t be imported. Switch to walking or cycling in Google Maps.", table: "RouteImport")
-        case .unsupportedTravelMode:
-            String(localized: "unsupported_mode", defaultValue: "This travel mode isn’t supported. Share a walking, cycling, or driving route.", table: "RouteImport")
-        case .tooManyStops:
-            String(localized: "too_many_stops", defaultValue: "This link has too many stops. Remove some stops in Google Maps and share it again.", table: "RouteImport")
-        case .offline:
-            String(localized: "offline", defaultValue: "Connect to the internet to rebuild this route, then try again.", table: "RouteImport")
-        case .rateLimited:
-            String(localized: "rate_limited", defaultValue: "Directions are temporarily limited. Wait a minute, then try again.", table: "RouteImport")
-        default:
-            String(localized: "route_unavailable", defaultValue: "A route could not be built between these stops. Check the stops and try again.", table: "RouteImport")
-        }
     }
 }

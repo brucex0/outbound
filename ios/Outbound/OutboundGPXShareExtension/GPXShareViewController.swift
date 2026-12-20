@@ -4,15 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-final class GPXShareViewController: RouteShareViewController {}
-
-final class GoogleMapsShareViewController: RouteShareViewController {
-    override fileprivate var sharesGoogleMapsLink: Bool { true }
-}
-
-class RouteShareViewController: UIViewController {
-    fileprivate var sharesGoogleMapsLink: Bool { false }
-
+final class GPXShareViewController: UIViewController {
     private static let logger = Logger(subsystem: "plainstride.outbound", category: "GPXShare")
 
     private let status = GPXShareStatus()
@@ -24,7 +16,6 @@ class RouteShareViewController: UIViewController {
         super.viewDidLoad()
         let hosted = UIHostingController(rootView: GPXShareView(
             status: status,
-            sharesGoogleMapsLink: sharesGoogleMapsLink,
             close: { [weak self] in self?.close() }
         ))
         addChild(hosted)
@@ -55,13 +46,7 @@ class RouteShareViewController: UIViewController {
             do {
                 let scope = try await Task.detached { try GPXShareInbox().activeScope() }.value
                 guard !Task.isCancelled, let self, !hasClosed else { return }
-                if sharesGoogleMapsLink {
-                    let link = try await GoogleMapsShareReader.link(from: items)
-                    try Task.checkCancellation()
-                    finishLoading(.success(.googleMaps(GoogleMapsRouteShare(link, scope: scope))))
-                } else {
-                    try loadGPX(from: items, scope: scope)
-                }
+                try loadGPX(from: items, scope: scope)
             } catch {
                 if !(error is CancellationError) { self?.showFailure(error, operation: "load_share") }
             }
@@ -77,19 +62,19 @@ class RouteShareViewController: UIViewController {
         let suggestedName = provider.suggestedName
         progress = provider.loadInPlaceFileRepresentation(forTypeIdentifier: identifier) { [weak self] url, _, error in
             // The provider's URL is only valid inside this callback.
-            let result = Result<RouteShareInboxItem, Error> {
+            let result = Result<GPXShareFile, Error> {
                 if let error { throw error }
                 guard let url else { throw GPXShareError.unsupported }
                 let accessed = url.startAccessingSecurityScopedResource()
                 defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                 let filename = Self.filename(suggestedName: suggestedName, url: url)
-                return .gpx(try GPXShareFile(reading: url, filename: filename, source: .shareSheet, scope: scope))
+                return try GPXShareFile(reading: url, filename: filename, source: .shareSheet, scope: scope)
             }
             Task { @MainActor [weak self] in self?.finishLoading(result) }
         }
     }
 
-    private func finishLoading(_ result: Result<RouteShareInboxItem, Error>) {
+    private func finishLoading(_ result: Result<GPXShareFile, Error>) {
         guard !hasClosed else { return }
         switch result {
         case .success(let share):
@@ -98,11 +83,7 @@ class RouteShareViewController: UIViewController {
                 do {
                     try await Task.detached { try GPXShareInbox().stage(share) }.value
                     guard let self, !hasClosed else { return }
-                    if sharesGoogleMapsLink {
-                        status.state = .queued
-                    } else {
-                        openApp()
-                    }
+                    openApp()
                 } catch {
                     self?.showFailure(error, operation: "stage")
                 }
@@ -183,7 +164,6 @@ private final class GPXShareStatus: ObservableObject {
 
 private struct GPXShareView: View {
     @ObservedObject var status: GPXShareStatus
-    let sharesGoogleMapsLink: Bool
     let close: () -> Void
 
     var body: some View {
@@ -195,8 +175,6 @@ private struct GPXShareView: View {
                         ProgressView {
                             if status.state == .opening {
                                 Text("gpx.share.opening", tableName: "Localizable")
-                            } else if sharesGoogleMapsLink {
-                                Text("gpx.share.google_loading", tableName: "Localizable")
                             } else {
                                 Text("gpx.share.loading", tableName: "Localizable")
                             }
@@ -205,11 +183,7 @@ private struct GPXShareView: View {
                     case .queued:
                         ContentUnavailableView {
                             Label {
-                                if sharesGoogleMapsLink {
-                                    Text("gpx.share.google_ready_title", tableName: "Localizable")
-                                } else {
-                                    Text("gpx.share.ready_title", tableName: "Localizable")
-                                }
+                                Text("gpx.share.ready_title", tableName: "Localizable")
                             } icon: {
                                 Image(systemName: "checkmark.circle")
                             }
@@ -251,7 +225,7 @@ private struct GPXShareView: View {
         case .unsupportedLink: "gpx.share.failure_google_link"
         case .unsupported, .invalid: "gpx.share.failure_invalid"
         case .tooLarge: "gpx.share.failure_too_large"
-        case .inboxFull: "gpx.share.failure_pending"
+        case .inboxFull, .saveQueueFull: "gpx.share.failure_pending"
         case .inboxUnavailable, .accountChanged: "gpx.share.failure_retry"
         }
     }

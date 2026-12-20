@@ -335,34 +335,3 @@ struct RouteGPXExportButton: View {
         return file
     }
 }
-
-enum RouteImportText {
-    static var google: String { String(localized: "google", defaultValue: "Import from Google Maps", table: "RouteImport") }
-    static var link: String { String(localized: "link", defaultValue: "Google Maps link", table: "RouteImport") }
-    static var editLink: String { String(localized: "edit_link", defaultValue: "Edit link", table: "RouteImport") }
-    static var preview: String { String(localized: "preview", defaultValue: "Preview", table: "RouteImport") }
-    static var badLink: String { String(localized: "bad_link", defaultValue: "Choose a Google Maps directions or place link.", table: "RouteImport") }
-    static var loadingLink: String { String(localized: "loading_link", defaultValue: "Reading Google Maps link…", table: "RouteImport") }
-    static var loadingFile: String { String(localized: "loading_file", defaultValue: "Reading route file…", table: "RouteImport") }
-    static var unavailable: String { String(localized: "unavailable", defaultValue: "Route preview unavailable", table: "RouteImport") }
-    static var rebuilt: String { String(localized: "rebuilt", defaultValue: "Rebuilt from your Google Maps stops. The path may differ from Google’s route.", table: "RouteImport") }
-    static var driving: String { String(localized: "driving", defaultValue: "This driving route was rebuilt for walking.", table: "RouteImport") }
-    static var rebuilding: String { String(localized: "rebuilding", defaultValue: "Rebuilding route…", table: "RouteImport") }
-    static var retry: String { String(localized: "Retry") }
-    static var close: String { String(localized: "Close") }
-    static var done: String { String(localized: "Done") }
-    static var track: String { String(localized: "track", defaultValue: "Track", table: "RouteImport") }
-    static var stops: String { String(localized: "stops", defaultValue: "Stops", table: "RouteImport") }
-    static var editStop: String { String(localized: "edit_stop", defaultValue: "Edit stop", table: "RouteImport") }
-    static var stopOptions: String { String(localized: "stop_options", defaultValue: "Stop options", table: "RouteImport") }
-    static var moveUp: String { String(localized: "move_up", defaultValue: "Move up", table: "RouteImport") }
-    static var moveDown: String { String(localized: "move_down", defaultValue: "Move down", table: "RouteImport") }
-    static var remove: String { String(localized: "Remove") }
-    static var saved: String { String(localized: "saved", defaultValue: "Saved to My Routes", table: "RouteImport") }
-    static var export: String { String(localized: "export", defaultValue: "Export GPX", table: "RouteImport") }
-    static var guidanceGap: String { String(localized: "guidance_gap", defaultValue: "This route has gaps between segments, so route guidance is unavailable.", table: "RouteImport") }
-    static var exportFailed: String { String(localized: "export_failed", defaultValue: "This route couldn’t be exported. Try again.", table: "RouteImport") }
-    static func stop(_ number: Int) -> String {
-        String(format: String(localized: "numbered_stop", defaultValue: "Stop %d", table: "RouteImport"), number)
-    }
-}

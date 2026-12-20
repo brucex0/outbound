@@ -135,6 +135,36 @@ import libxml2
         expectImportError(Data(count: RouteFileImporter.maximumFileBytes + 1), .fileTooLarge)
     }
 
+    @Test func googleMapsShareSaveSurvivesReopenAndReplayAfterRenameAndDeletion() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileManager = IsolatedRouteFileManager(directory: directory)
+        let store = CommunityRouteStore(fileManager: fileManager)
+        let start = RouteCoordinate(latitude: 47.61, longitude: -122.20)
+        let end = RouteCoordinate(latitude: 47.62, longitude: -122.21)
+        let route = RebuiltGoogleMapsRoute(
+            name: "Example destination", points: [start, end],
+            waypoints: [.init(name: "Example start", coordinate: start), .init(name: "Example destination", coordinate: end)],
+            mode: .cycling
+        )
+        let save = GoogleMapsRouteSave(id: UUID(), scope: UUID(), route: route)
+        #expect(store.applyGoogleMapsShareSave(save))
+        let imported = try #require(store.imported.first)
+        #expect(imported.id == save.id.uuidString)
+        #expect(imported.points == route.points && imported.waypoints == route.waypoints)
+        #expect(imported.activityType == .cycling)
+        #expect(store.renameImported(imported, name: "Riverside"))
+
+        let reloaded = CommunityRouteStore(fileManager: fileManager)
+        #expect(reloaded.applyGoogleMapsShareSave(save))
+        #expect(reloaded.imported.map(\.name) == ["Riverside"])
+        #expect(reloaded.deleteImported(imported))
+
+        let afterDeletion = CommunityRouteStore(fileManager: fileManager)
+        #expect(afterDeletion.applyGoogleMapsShareSave(save))
+        #expect(afterDeletion.imported.isEmpty)
+    }
+
     @Test func persistsRenamesAndRoundTripsAnExactRoute() throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

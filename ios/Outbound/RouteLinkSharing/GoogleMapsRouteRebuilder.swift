@@ -60,6 +60,29 @@ import OSLog
         return result
     }
 
+    func rebuild(_ plan: GoogleMapsRoutePlan, start: GoogleMapsRouteStop?) async throws -> RebuiltGoogleMapsRoute {
+        var stops = plan.stops
+        if plan.requiresCurrentLocation {
+            guard let start else { throw GoogleMapsRouteError.invalidLink }
+            stops.insert(start, at: 0)
+        }
+        var waypoints: [GPXRouteWaypoint] = []
+        for stop in stops {
+            let coordinate = try await resolve(stop)
+            waypoints.append(GPXRouteWaypoint(name: stop.name, coordinate: coordinate))
+        }
+        let points = try await rebuild(stops: waypoints.map(\.coordinate), mode: plan.mode)
+        let route = RebuiltGoogleMapsRoute(
+            name: plan.stops.last?.name ?? RouteImportText.untitled,
+            points: points, waypoints: waypoints, mode: plan.mode
+        )
+        guard route.hasValidGeometry, RouteWorkingGeometry.isRepresentableForNavigation(points) else {
+            logger.notice("google_maps_preview_failed reason=invalid_geometry")
+            throw GoogleMapsRouteError.routeUnavailable
+        }
+        return route
+    }
+
     func rebuild(stops: [RouteCoordinate], mode: GoogleMapsRouteMode) async throws -> [RouteCoordinate] {
         try Task.checkCancellation()
         guard stops.count >= 2, stops.allSatisfy({ CLLocationCoordinate2DIsValid($0.locationCoordinate) }) else {

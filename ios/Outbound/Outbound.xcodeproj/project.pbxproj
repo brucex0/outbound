@@ -18,6 +18,7 @@
 		E20000000000000000000004 /* OutboundGPXShareExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E20000000000000000000001 /* OutboundGPXShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		E30000000000000000000004 /* OutboundLinkShareExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E30000000000000000000001 /* OutboundLinkShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		E30000000000000000000016 /* OutboundLinkShareExtension/InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E30000000000000000000015 /* OutboundLinkShareExtension/InfoPlist.xcstrings */; };
+		E30000000000000000000020 /* OutsideInputKeyboardDismissal.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30000000000000000000021 /* OutsideInputKeyboardDismissal.swift */; };
 		W20000000000000000000004 /* Plainstride Watch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = W20000000000000000000001 /* Plainstride Watch.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -102,6 +103,7 @@
 		E20000000000000000000001 /* OutboundGPXShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OutboundGPXShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E30000000000000000000001 /* OutboundLinkShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OutboundLinkShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E30000000000000000000015 /* OutboundLinkShareExtension/InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = OutboundLinkShareExtension/InfoPlist.xcstrings; sourceTree = SOURCE_ROOT; };
+		E30000000000000000000021 /* OutsideInputKeyboardDismissal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Outbound/Core/Presentation/OutsideInputKeyboardDismissal.swift; sourceTree = SOURCE_ROOT; };
 		W20000000000000000000001 /* Plainstride Watch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Plainstride Watch.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -109,9 +111,18 @@
 		E30000000000000000000017 /* Exceptions for OutboundGPXShareExtension folder in OutboundLinkShareExtension */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				GPXShareViewController.swift,
 				InfoPlist.xcstrings,
 			);
 			target = E30000000000000000000006 /* OutboundLinkShareExtension */;
+		};
+		E30000000000000000000019 /* Exceptions for OutboundGPXShareExtension folder in OutboundGPXShareExtension */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				GoogleMapsShareReader.swift,
+				GoogleMapsShareViewController.swift,
+			);
+			target = E20000000000000000000006 /* OutboundGPXShareExtension */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -137,6 +148,11 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		E30000000000000000000018 /* RouteLinkSharing */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = RouteLinkSharing;
+			sourceTree = "<group>";
+		};
 		E20000000000000000000002 /* GPXSharing */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = GPXSharing;
@@ -151,6 +167,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				E30000000000000000000017 /* Exceptions for OutboundGPXShareExtension folder in OutboundLinkShareExtension */,
+				E30000000000000000000019 /* Exceptions for OutboundGPXShareExtension folder in OutboundGPXShareExtension */,
 			);
 			path = OutboundGPXShareExtension;
 			sourceTree = "<group>";
@@ -233,10 +250,12 @@
 				W20000000000000000000002 /* AppleWatchShared */,
 				W20000000000000000000003 /* PlainstrideWatch */,
 				E10000000000000000000002 /* Shared */,
+				E30000000000000000000018 /* RouteLinkSharing */,
 				E20000000000000000000002 /* GPXSharing */,
 				E10000000000000000000003 /* OutboundLiveActivityExtension */,
 				E20000000000000000000003 /* OutboundGPXShareExtension */,
 				E30000000000000000000015 /* OutboundLinkShareExtension/InfoPlist.xcstrings */,
+				E30000000000000000000021 /* OutsideInputKeyboardDismissal.swift */,
 				DB3A915B2F9EE18F00F9B729 /* OutboundTests */,
 				DB3A91652F9EE18F00F9B729 /* OutboundUITests */,
 				DB3A914A2F9EE18E00F9B729 /* Products */,
@@ -281,6 +300,7 @@
 			fileSystemSynchronizedGroups = (
 				DB3A914B2F9EE18E00F9B729 /* Outbound */,
 				E10000000000000000000002 /* Shared */,
+				E30000000000000000000018 /* RouteLinkSharing */,
 				E20000000000000000000002 /* GPXSharing */,
 				W20000000000000000000002 /* AppleWatchShared */,
 			);
@@ -402,6 +422,7 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				E30000000000000000000018 /* RouteLinkSharing */,
 				E20000000000000000000002 /* GPXSharing */,
 				E20000000000000000000003 /* OutboundGPXShareExtension */,
 			);
@@ -605,6 +626,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E30000000000000000000020 /* OutsideInputKeyboardDismissal.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

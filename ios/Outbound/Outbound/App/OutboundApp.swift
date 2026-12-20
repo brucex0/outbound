@@ -346,7 +346,12 @@ struct OutboundApp: App {
             gpxShareImport.accountChanged(to: account)
         }
         .task(id: gpxShareActivation) {
-            await gpxShareImport.importIfReady(gpxShareActivation)
+            let activation = gpxShareActivation
+            await gpxShareImport.importIfReady(
+                activation, routes: communityRouteStore, analytics: analyticsManager,
+                isCurrentAccount: { invitationAccountKey == activation.account },
+                canApplySaves: { gpxShareActivation.canImport && gpxShareActivation.canApplySaves }
+            )
         }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL else { return }
@@ -360,6 +365,8 @@ struct OutboundApp: App {
             account: invitationAccountKey,
             canImport: scenePhase == .active && startupDestination == .main
                 && resolvedStartupKey == authStore.startupResolutionKey,
+            canApplySaves: !activityFlowStore.hasUnfinishedSession,
+            routeRemovalRevision: communityRouteStore.importedRouteRemovalRevision,
             inboxRevision: gpxShareImport.inboxRevision
         )
     }
