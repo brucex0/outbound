@@ -130,8 +130,7 @@ function render() {
       `}
     </div>
     <div class="demo-storage">
-      <p>本浏览器会记住昵称、跑步偏好、报名和到场状态。</p>
-      ${storageIssue ? `<p role="status">${escapeText(storageIssue)}</p>` : ""}
+      <p${storageIssue ? ' role="status"' : ""}>${escapeText(storageIssue || "本浏览器会记住昵称、跑步偏好、报名和到场状态。")}</p>
       <button type="button" data-action="clear">清除本地演示数据</button>
     </div>`;
 
@@ -156,8 +155,12 @@ function refreshAndFocus(id = "screen-title") {
   document.getElementById(id).focus();
 }
 
-root.addEventListener("input", updateField);
+// Replacing a focused text input can fire a blur-time change after the draft resets.
+root.addEventListener("input", (event) => {
+  if (event.target.matches("input")) updateField(event);
+});
 root.addEventListener("change", (event) => {
+  if (!event.target.matches("select")) return;
   if (event.target.id === "event-picker") {
     window.location.hash = event.target.value;
   } else {
@@ -173,6 +176,19 @@ window.addEventListener("hashchange", () => {
   refreshAndFocus("event-picker");
 });
 
+function renderWithoutToast() {
+  hideStatus();
+  render();
+}
+
+window.addEventListener("storage", (event) => {
+  if (demo.handleStorageRemoval(event, session)) renderWithoutToast();
+});
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && session.refreshIfCleared()) renderWithoutToast();
+});
+
 // Enter in a text field must never commit a roster update.
 root.addEventListener("submit", (event) => event.preventDefault());
 
@@ -185,7 +201,7 @@ root.addEventListener("click", (event) => {
         refreshAndFocus();
         notify(session.snapshot().announcement);
       } else {
-        render();
+        renderWithoutToast();
       }
       break;
     case "open":
@@ -209,6 +225,8 @@ root.addEventListener("click", (event) => {
       if (session.withdraw()) {
         refreshAndFocus();
         notify(session.snapshot().announcement);
+      } else {
+        renderWithoutToast();
       }
       break;
     case "arrival":
@@ -216,6 +234,8 @@ root.addEventListener("click", (event) => {
         render();
         root.querySelector('[data-action="arrival"]').focus();
         notify(session.snapshot().arrived ? "已到场" : "已撤销到场");
+      } else {
+        renderWithoutToast();
       }
       break;
     case "clear": {

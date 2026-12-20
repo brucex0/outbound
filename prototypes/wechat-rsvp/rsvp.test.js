@@ -307,6 +307,86 @@ test("clear is scoped to this demo and corrupt data never becomes a signup", () 
   assert.deepEqual([...disk], [["other-preview", "keep"]]);
 });
 
+test("another tab's clear forgets the saved signup and all drafts derived from it", () => {
+  const { disk, storage, openBrowser } = browserFixture();
+  const clearingTab = openBrowser();
+  const signup = clearingTab.open(first);
+  signup.setField("self", "name", "小松");
+  signup.setField(signup.addCompanion(), "name", "火花");
+  assert.equal(signup.send(), true);
+  assert.equal(signup.toggleArrival(), true);
+
+  const otherTab = openBrowser();
+  const saved = otherTab.open(first);
+  const prefilledTab = openBrowser();
+  const prefilled = prefilledTab.open(next);
+  assert.equal(saved.snapshot().arrived, true);
+  saved.open();
+  saved.setField("self", "name", "已修改");
+  assert.equal(prefilled.snapshot().draft[0].name, "小松");
+  prefilled.setField(prefilled.addCompanion(), "name", "新同伴");
+
+  const removal = { key: STORAGE_PREFIX + first, newValue: null, storageArea: storage };
+  assert.equal(clearingTab.clear(), true);
+  assert.equal(otherTab.handleStorageRemoval(removal, saved), true);
+  assert.equal(prefilledTab.handleStorageRemoval(removal, prefilled), true);
+  for (const session of [saved, prefilled]) {
+    const { draft, signedUp, arrived, roster } = session.snapshot();
+    assert.deepEqual(draft.map(({ name }) => name), [""]);
+    assert.equal(signedUp, false);
+    assert.equal(arrived, false);
+    assert.equal(roster.length, 3);
+    assert.equal(session.send(), false);
+  }
+  assert.equal(disk.size, 0);
+});
+
+test("storage removal leaves unrelated edits and independent drafts alone", () => {
+  const { disk, storage, openBrowser } = browserFixture();
+  const tab = openBrowser();
+  const draft = tab.open(first);
+  draft.setField("self", "name", "未发送");
+  const clearAll = { key: null, newValue: null, storageArea: storage };
+  assert.equal(tab.handleStorageRemoval(clearAll, draft), false);
+  assert.equal(draft.snapshot().draft[0].name, "未发送");
+  assert.equal(draft.send(), true);
+  draft.open();
+  draft.setField("self", "name", "本页修改");
+
+  assert.equal(tab.handleStorageRemoval({ ...clearAll, key: "other-preview" }, draft), false);
+  assert.equal(tab.handleStorageRemoval({ ...clearAll, key: STORAGE_PREFIX + next }, draft), false);
+  assert.equal(tab.handleStorageRemoval({ ...clearAll, key: STORAGE_PREFIX + first, newValue: "updated" }, draft), false);
+  assert.equal(tab.handleStorageRemoval({ ...clearAll, storageArea: {} }, draft), false);
+  assert.equal(draft.snapshot().draft[0].name, "本页修改");
+
+  disk.clear();
+  assert.equal(tab.handleStorageRemoval(clearAll, draft), true);
+  assert.equal(draft.snapshot().draft[0].name, "");
+});
+
+test("a restored page and an early send catch a clear before the storage event arrives", () => {
+  const { disk, openBrowser } = browserFixture();
+  const clearingTab = openBrowser();
+  const signup = clearingTab.open(first);
+  signup.setField("self", "name", "松叶");
+  assert.equal(signup.send(), true);
+  assert.equal(signup.toggleArrival(), true);
+
+  const restored = openBrowser().open(first);
+  const editing = openBrowser().open(first);
+  editing.open();
+  editing.setField("self", "name", "改过的昵称");
+  const prefilled = openBrowser().open(next);
+  assert.equal(clearingTab.clear(), true);
+  assert.equal(restored.refreshIfCleared(), true);
+  assert.equal(restored.snapshot().arrived, false);
+  assert.equal(editing.send(), false);
+  assert.equal(editing.snapshot().signedUp, false);
+  assert.equal(prefilled.send(), false);
+  assert.equal(prefilled.snapshot().draft[0].name, "");
+  assert.equal(disk.size, 0);
+});
+
 test("denied and full storage keep signup usable for the current page", () => {
   const { storage, diagnostics, openBrowser } = browserFixture();
   const denied = openBrowser(() => { throw new Error("private exception"); });

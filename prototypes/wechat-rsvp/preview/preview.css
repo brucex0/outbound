@@ -175,7 +175,6 @@ fieldset input[aria-invalid="true"] { border-color: var(--danger); }
   color: var(--ink);
 }
 .demo-storage { margin-top: .875rem; }
-.demo-storage p + p { margin-top: .25rem; }
 .demo-storage button {
   min-height: 2.75rem;
   padding: 0;

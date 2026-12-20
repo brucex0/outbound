@@ -30,9 +30,9 @@
     if (!record || !Array.isArray(record.runners) || !record.runners.length ||
       typeof record.signedUp !== "boolean" || typeof record.arrived !== "boolean" ||
       !Number.isSafeInteger(record.revision) || record.revision < 1 ||
-      (!record.signedUp && (record.runners.length !== 1 || record.arrived))) return null;
+      (!record.signedUp && (record.runners.length !== 1 || record.arrived))) return;
     const runners = record.runners.map(readRunner);
-    if (runners.some((runner) => !runner)) return null;
+    if (runners.some((runner) => !runner)) return;
     return { runners, signedUp: record.signedUp, arrived: record.arrived, revision: record.revision };
   }
 
@@ -64,8 +64,8 @@
         // A malformed storage value may result from a local edit or a corrupted write.
       }
       if (!record) diagnose("decode saved occurrence");
-      inMemory.set(id, record || null);
-      return record || null;
+      inMemory.set(id, record);
+      return record;
     }
 
     function write(id, record) {
@@ -88,43 +88,76 @@
       let latest;
       for (const { id } of OCCURRENCES) {
         const record = id === knownId ? knownRecord : read(id);
-        if (record && (!latest || record.revision > latest.revision)) latest = record;
+        if (record && (!latest || record.revision > latest.record.revision)) latest = { id, record };
       }
       return latest;
     }
 
     function open(id) {
       const fixture = OCCURRENCES.find((occurrence) => occurrence.id === id) || OCCURRENCES[0];
-      const saved = read(fixture.id);
-      const model = createSession({
-        event: fixture.event,
-        now: () => fixture.time,
-        preferredRunner: saved?.signedUp ? undefined : latestRecord(fixture.id, saved)?.runners[0],
-        rememberRunner: true,
-        savedRunners: saved?.signedUp ? saved.runners : [],
-        savedArrival: saved?.arrived,
-      });
+      let model;
+      // The occurrence that supplied either the signup or the editable self prefill.
+      let sourceId;
+
+      function load() {
+        const saved = read(fixture.id);
+        const preference = saved?.signedUp ? undefined : latestRecord(fixture.id, saved);
+        sourceId = saved?.signedUp ? fixture.id : preference?.id;
+        model = createSession({
+          event: fixture.event,
+          now: () => fixture.time,
+          preferredRunner: preference?.record.runners[0],
+          rememberRunner: true,
+          savedRunners: saved?.signedUp ? saved.runners : [],
+          savedArrival: saved?.arrived,
+        });
+      }
+
+      // A storage event may be delayed while the page is frozen or before the next click.
+      function refreshIfCleared() {
+        if (!sourceId || read(sourceId) !== null) return false;
+        load();
+        return true;
+      }
+
+      load();
 
       return {
-        ...model,
         occurrenceId: fixture.id,
+        snapshot: () => model.snapshot(),
+        open: () => model.open(),
+        cancel: () => model.cancel(),
+        setField: (...args) => model.setField(...args),
+        addCompanion: () => model.addCompanion(),
+        removeCompanion: (id) => model.removeCompanion(id),
+        committedRunners: () => model.committedRunners(),
+        refreshIfCleared,
+        refreshAfterRemoval(ids) {
+          if (!ids.includes(sourceId)) return false;
+          load();
+          return true;
+        },
         send() {
-          if (!model.send()) return false;
+          if (refreshIfCleared() || !model.send()) return false;
           const latest = latestRecord();
-          const revision = Math.max(Date.now(), Math.min((latest?.revision || 0) + 1, Number.MAX_SAFE_INTEGER));
+          const revision = Math.max(Date.now(), Math.min((latest?.record.revision || 0) + 1, Number.MAX_SAFE_INTEGER));
           write(fixture.id, { runners: model.committedRunners(), signedUp: true, arrived: model.snapshot().arrived, revision });
+          sourceId = fixture.id;
           return true;
         },
         withdraw() {
+          if (refreshIfCleared()) return false;
           const current = read(fixture.id);
-          const preferredRunner = latestRecord(fixture.id, current)?.runners[0];
-          if (!model.withdraw(preferredRunner)) return false;
+          const preference = latestRecord(fixture.id, current);
+          if (!model.withdraw(preference?.record.runners[0])) return false;
+          sourceId = preference?.id;
           if (current?.signedUp) {
             write(fixture.id, { ...current, runners: current.runners.slice(0, 1), signedUp: false, arrived: false });
           }
           return true;
         },
         toggleArrival() {
+          if (refreshIfCleared()) return false;
           const current = read(fixture.id);
           if (!current?.signedUp || !model.toggleArrival()) return false;
           write(fixture.id, { ...current, arrived: model.snapshot().arrived });
@@ -133,18 +166,38 @@
       };
     }
 
+    function handleStorageRemoval({ key, newValue, storageArea }, session) {
+      if (newValue !== null) return false;
+      const ids = OCCURRENCES.map(({ id }) => id).filter((id) => key === null || key === STORAGE_PREFIX + id);
+      if (!ids.length) return false;
+      try {
+        if (storageArea !== getStorage()) return false;
+      } catch {
+        diagnose("identify storage event");
+        return false;
+      }
+      for (const id of ids) {
+        inMemory.delete(id);
+        pending.delete(id);
+        readUnavailable.delete(id);
+      }
+      return session.refreshAfterRemoval(ids);
+    }
+
     function clear() {
       clearFailed = OCCURRENCES.map(({ id }) => write(id, null)).includes(false);
       return !clearFailed;
     }
 
     function storageIssue() {
-      if (clearFailed) return "无法清除浏览器中保存的数据。";
-      if (readUnavailable.size || pending.size) return "浏览器存储不可用，刷新后可能丢失更改。";
-      return "";
+      const pageOnly = readUnavailable.size > 0 || pending.size > 0;
+      if (clearFailed) {
+        return (pageOnly ? "更改只保留在当前页面。" : "") + "无法清除浏览器中的演示数据，请重试或在浏览器设置中清除本站数据。";
+      }
+      return pageOnly ? "浏览器存储不可用，更改只保留在当前页面。" : "";
     }
 
-    return { open, clear, storageIssue };
+    return { open, clear, storageIssue, handleStorageRemoval };
   }
 
   return { createBrowserDemo, OCCURRENCES, STORAGE_PREFIX };
