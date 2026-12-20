@@ -6,53 +6,74 @@ import SwiftUI
 import UIKit
 
 enum ActivityShareCardRenderer {
-    private static let cardSize = CGSize(width: 1080, height: 1920)
+    static let cardSize = CGSize(width: 1080, height: 1920)
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Plainstride", category: "ActivityShare")
+    private static let qrContext = CIContext(options: [.useSoftwareRenderer: false])
+    static let invitationQRCode = makeQRCode(for: PlainstrideLinks.appInvitation)
 
-    @MainActor
-    static func renderCard(
-        activity: SavedActivity,
-        unitSystem: MeasurementUnitSystem,
-        referralURL: URL,
-        indoorArea: SocialIndoorAreaDTO? = nil
-    ) async throws -> UIImage {
-        let area = indoorArea ?? activity.indoor?.workoutLocation.flatMap { SocialIndoorAreaDTO.coarsened($0) }
-        async let mapImageTask = shareMap(for: activity, indoorArea: area)
-        async let avatarImageTask = loadCurrentUserAvatar()
-        let (mapImage, avatarImage) = await (mapImageTask, avatarImageTask)
-        let qrCodeImage = makeQRCode(for: referralURL)
-        let appLogoImage = loadAppIcon()
-        let card = ActivityShareCardView(
-            activity: activity,
-            unitSystem: unitSystem,
-            mapImage: mapImage,
-            avatarImage: avatarImage,
-            qrCodeImage: qrCodeImage,
-            appLogoImage: appLogoImage
-        )
-            .frame(width: cardSize.width, height: cardSize.height)
-
-        let renderer = ImageRenderer(content: card)
+    static func renderImage(_ card: ActivityShareCardView) throws -> UIImage {
+        let renderer = ImageRenderer(content: card.frame(width: cardSize.width, height: cardSize.height))
         renderer.scale = 1
-        guard let image = renderer.uiImage else {
-            throw ActivityShareCardError.renderFailed
-        }
+        renderer.isOpaque = true
+        guard let image = renderer.uiImage else { throw ActivityShareCardError.renderFailed }
         return image
     }
 
-    @MainActor
-    private static func shareMap(for activity: SavedActivity, indoorArea: SocialIndoorAreaDTO?) async -> UIImage? {
-        if activity.indoor?.isIndoor == true && indoorArea == nil { return nil }
-        if activity.indoor?.isIndoor != true && activity.routeCoordinateSegments.flatMap({ $0 }).count < 2 { return nil }
-        do { return try await ActivityShareMapSnapshotRenderer.snapshot(for: activity, size: cardSize, indoorArea: indoorArea) }
-        catch is CancellationError { return nil }
-        catch {
-            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Plainstride", category: "ActivityShare")
-                .error("Share map unavailable code=\((error as NSError).code); using stats fallback")
+    static func prepareLocalPhoto(for activity: SavedActivity) async -> (image: UIImage?, remaining: [URL]) {
+        let cache = ActivityPhotoCache.shared
+        let urls = activity.photos.map { cache.renderedURL(for: $0) }
+        for (index, url) in urls.enumerated() {
+            guard !Task.isCancelled else { return (nil, []) }
+            if let image = cache.cachedImage(for: url, maxPixelSize: cardSize.height) { return (image, []) }
+            // An uncached remote candidate keeps its place in the saved order.
+            // Offer the route/stats while the remaining candidates load.
+            guard url.isFileURL else { return (nil, Array(urls.dropFirst(index))) }
+            if let image = await cache.image(for: url, maxPixelSize: cardSize.height) { return (image, []) }
+        }
+        if !urls.isEmpty && !Task.isCancelled {
+            logger.error("No local activity photo available for share card")
+        }
+        return (nil, [])
+    }
+
+    static func loadPhoto(from urls: [URL]) async -> UIImage? {
+        for url in urls {
+            guard !Task.isCancelled else { return nil }
+            if let image = await ActivityPhotoCache.shared.image(for: url, maxPixelSize: cardSize.height) {
+                return image
+            }
+        }
+        if !Task.isCancelled {
+            logger.error("No remaining activity photo available for share card")
+        }
+        return nil
+    }
+
+    static func loadReferralURL() async -> URL? {
+        do {
+            return try await APIClient.shared.createReferralLink().url
+        } catch {
+            logFailure("Load share referral", error: error)
             return nil
         }
     }
 
-    private static func makeQRCode(for url: URL) -> UIImage? {
+    static func loadIndoorArea(_ area: SocialIndoorAreaDTO) async -> UIImage? {
+        do {
+            return try await ActivityShareMapSnapshotRenderer.snapshot(area: area, size: cardSize)
+        } catch {
+            logFailure("Load approximate indoor area", error: error)
+            return nil
+        }
+    }
+
+    static func logFailure(_ operation: String, error: Error) {
+        guard !Task.isCancelled, !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
+        let failure = error as NSError
+        logger.error("\(operation, privacy: .public) failed domain=\(failure.domain, privacy: .public) code=\(failure.code)")
+    }
+
+    static func makeQRCode(for url: URL) -> UIImage? {
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
         filter.setValue(Data(url.absoluteString.utf8), forKey: "inputMessage")
         // The centered avatar intentionally covers a small part of the code, so use
@@ -60,8 +81,7 @@ enum ActivityShareCardRenderer {
         filter.setValue("H", forKey: "inputCorrectionLevel")
         guard let outputImage = filter.outputImage else { return nil }
 
-        let context = CIContext(options: [.useSoftwareRenderer: false])
-        guard let cgImage = context.createCGImage(outputImage, from: outputImage.extent) else { return nil }
+        guard let cgImage = qrContext.createCGImage(outputImage, from: outputImage.extent) else { return nil }
 
         let quietZoneModules: CGFloat = 1
         let codeSize = outputImage.extent.size
@@ -81,15 +101,18 @@ enum ActivityShareCardRenderer {
         }
     }
 
-    private static func loadCurrentUserAvatar() async -> UIImage? {
-        guard let profile = try? await APIClient.shared.fetchMyProfile(),
-              let avatarURLString = profile.avatarUrl,
-              let avatarURL = URL(string: avatarURLString) else { return nil }
-
-        return await AvatarImageCache.shared.image(for: avatarURL.absoluteString)
+    static func loadCurrentUserAvatar() async -> UIImage? {
+        do {
+            let profile = try await APIClient.shared.fetchMyProfile()
+            guard !Task.isCancelled, let avatarURL = profile.avatarUrl else { return nil }
+            return await AvatarImageCache.shared.image(for: avatarURL)
+        } catch {
+            logFailure("Load share profile", error: error)
+            return nil
+        }
     }
 
-    private static func loadAppIcon() -> UIImage? {
+    static let appLogoImage: UIImage? = {
         // App-icon asset catalogs are emitted as standalone bundle PNGs and are not
         // reliably available through UIImage(named: "AppIcon") at runtime.
         let candidates = ["AppIcon60x60@3x", "AppIcon60x60@2x", "AppIcon60x60"]
@@ -100,24 +123,19 @@ enum ActivityShareCardRenderer {
             }
         }
         return nil
-    }
+    }()
 }
 
-enum ActivityShareCardError: LocalizedError {
+private enum ActivityShareCardError: Error {
     case renderFailed
-
-    var errorDescription: String? {
-        switch self {
-        case .renderFailed:
-            return "The activity share card could not be rendered."
-        }
-    }
 }
 
 struct ActivityShareCardView: View {
     let activity: SavedActivity
     let unitSystem: MeasurementUnitSystem
-    let mapImage: UIImage?
+    var photo: UIImage? = nil
+    var route: ActivityShareRoute? = nil
+    var mapImage: UIImage? = nil
     let avatarImage: UIImage?
     let qrCodeImage: UIImage?
     let appLogoImage: UIImage?
@@ -140,11 +158,11 @@ struct ActivityShareCardView: View {
 
     var body: some View {
         ZStack {
-            if let mapImage {
-                Image(uiImage: mapImage)
+            if let backdrop = photo ?? mapImage {
+                Image(uiImage: backdrop)
                     .resizable()
                     .scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: ActivityShareCardRenderer.cardSize.width, height: ActivityShareCardRenderer.cardSize.height)
                     .clipped()
             } else {
                 LinearGradient(
@@ -160,15 +178,24 @@ struct ActivityShareCardView: View {
             LinearGradient(
                 stops: [
                     .init(color: .black.opacity(0.00), location: 0.18),
-                    .init(color: .black.opacity(0.12), location: 0.48),
-                    .init(color: .black.opacity(0.66), location: 0.78),
-                    .init(color: .black.opacity(0.82), location: 1.00)
+                    .init(color: .black.opacity(0.30), location: 0.48),
+                    .init(color: .black.opacity(0.76), location: 0.78),
+                    .init(color: .black.opacity(0.90), location: 1.00)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
 
-            if activity.indoor?.isIndoor == true, mapImage != nil {
+            if let route {
+                VStack {
+                    RouteSchematic(route: route)
+                        .frame(width: 790, height: 770)
+                        .padding(.top, 118)
+                    Spacer()
+                }
+            }
+
+            if mapImage != nil {
                 VStack {
                     HStack {
                         Spacer()
@@ -354,171 +381,61 @@ private struct ShareStat: View {
     }
 }
 
-private enum ActivityShareMapSnapshotRenderer {
-    @MainActor
-    static func snapshot(for activity: SavedActivity, size: CGSize, indoorArea: SocialIndoorAreaDTO?) async throws -> UIImage {
-        if activity.indoor?.isIndoor == true {
-            guard let area = indoorArea else { throw ActivityShareCardError.renderFailed }
-            let options = MKMapSnapshotter.Options()
-            options.size = size
-            options.scale = 2
-            options.pointOfInterestFilter = .excludingAll
-            options.region = MKCoordinateRegion(
-                center: .init(latitude: (area.south + area.north) / 2, longitude: (area.west + area.east) / 2),
-                span: .init(latitudeDelta: min(180, (area.north - area.south) * 2.5), longitudeDelta: min(360, (area.east - area.west) * 2.5)))
-            // Area only: no exact point, route, endpoints or geotagged photo annotations.
-            let snapshot = try await MKMapSnapshotter(options: options).start()
-            return UIGraphicsImageRenderer(size: snapshot.image.size).image { _ in
-                snapshot.image.draw(at: .zero)
-                let corners = [CLLocationCoordinate2D(latitude: area.south, longitude: area.west),
-                    .init(latitude: area.north, longitude: area.west),
-                    .init(latitude: area.north, longitude: area.east),
-                    .init(latitude: area.south, longitude: area.east)]
-                let path = UIBezierPath()
-                path.move(to: snapshot.point(for: corners[0]))
-                for corner in corners.dropFirst() { path.addLine(to: snapshot.point(for: corner)) }
-                path.close()
-                let tint = UIColor(OutboundPalette.companion)
-                tint.withAlphaComponent(0.20).setFill()
-                path.fill()
-                tint.withAlphaComponent(0.6).setStroke()
-                path.lineWidth = 3
-                path.stroke()
-            }
-        }
-        let coordinateSegments = activity.routeCoordinateSegments
-        let coordinates = coordinateSegments.flatMap { $0 }
-        guard coordinates.count > 1 else { throw ActivityShareCardError.renderFailed }
+private struct RouteSchematic: View {
+    let route: ActivityShareRoute
 
+    var body: some View {
+        Canvas { context, size in
+            let scale = min(size.width / route.bounds.width, size.height / route.bounds.height)
+            let origin = CGPoint(
+                x: (size.width - route.bounds.width * scale) / 2,
+                y: (size.height - route.bounds.height * scale) / 2
+            )
+            var path = Path()
+            for segment in route.segments {
+                path.addLines(segment.map { point in
+                    CGPoint(x: origin.x + (point.x - route.bounds.minX) * scale,
+                            y: origin.y + (point.y - route.bounds.minY) * scale)
+                })
+            }
+            context.stroke(path, with: .color(.black.opacity(0.28)),
+                           style: StrokeStyle(lineWidth: 31, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(.white),
+                           style: StrokeStyle(lineWidth: 20, lineCap: .round, lineJoin: .round))
+        }
+    }
+}
+
+private enum ActivityShareMapSnapshotRenderer {
+    static func snapshot(area: SocialIndoorAreaDTO, size: CGSize) async throws -> UIImage {
         let options = MKMapSnapshotter.Options()
         options.size = size
-        // Render above the final card resolution and downsample through SwiftUI.
-        // This preserves small roads and labels while keeping the exported card at 1080p.
-        options.scale = 2
-        options.mapType = .standard
-        options.pointOfInterestFilter = .includingAll
-        options.showsBuildings = true
-        options.mapRect = mapRect(for: coordinates, size: size)
-
+        options.scale = 1
+        options.pointOfInterestFilter = .excludingAll
+        options.region = MKCoordinateRegion(
+            center: .init(latitude: (area.south + area.north) / 2, longitude: (area.west + area.east) / 2),
+            span: .init(latitudeDelta: min(180, (area.north - area.south) * 2.5),
+                        longitudeDelta: min(360, (area.east - area.west) * 2.5)))
+        // Area only: no exact point, route, endpoints or geotagged photo annotations.
         let snapshot = try await MKMapSnapshotter(options: options).start()
-        var photos: [(point: CGPoint, image: UIImage)] = []
-        for photo in activity.photos {
-            guard let location = photo.coordinate else { continue }
-            let coordinate = CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
-            guard CLLocationCoordinate2DIsValid(coordinate) else { continue }
-            let point = snapshot.point(for: coordinate)
-            // Keep off-map photos from obscuring the card edges.
-            guard CGRect(origin: .zero, size: size).insetBy(dx: 60, dy: 120).contains(point) else { continue }
-            let url = ActivityPhotoCache.shared.renderedURL(for: photo, thumbnailPixelHeight: 288)
-            guard let image = await ActivityPhotoCache.shared.image(for: url, maxPixelSize: 288) else {
-                Logger(subsystem: Bundle.main.bundleIdentifier ?? "Plainstride", category: "ActivityShare")
-                    .error("Share route photo thumbnail unavailable; skipping annotation")
-                continue
-            }
-            photos.append((point, image))
-        }
-        return drawRoute(coordinateSegments, photos: photos, on: snapshot)
-    }
-
-    private static func mapRect(for coordinates: [CLLocationCoordinate2D], size: CGSize) -> MKMapRect {
-        var rect = MKMapRect.null
-        for coordinate in coordinates {
-            let point = MKMapPoint(coordinate)
-            rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 1, height: 1))
-        }
-
-        if rect.width < 300 {
-            rect = rect.insetBy(dx: -300, dy: 0)
-        }
-        if rect.height < 300 {
-            rect = rect.insetBy(dx: 0, dy: -300)
-        }
-
-        let targetAspect = size.width / size.height
-        let currentAspect = rect.width / rect.height
-        if currentAspect > targetAspect {
-            let targetHeight = rect.width / targetAspect
-            rect = rect.insetBy(dx: 0, dy: -(targetHeight - rect.height) / 2)
-        } else {
-            let targetWidth = rect.height * targetAspect
-            rect = rect.insetBy(dx: -(targetWidth - rect.width) / 2, dy: 0)
-        }
-
-        return rect.insetBy(dx: -rect.width * 0.18, dy: -rect.height * 0.22)
-    }
-
-    private static func drawRoute(
-        _ segments: [[CLLocationCoordinate2D]],
-        photos: [(point: CGPoint, image: UIImage)],
-        on snapshot: MKMapSnapshotter.Snapshot
-    ) -> UIImage {
-        let coordinates = segments.flatMap { $0 }
-        let renderer = UIGraphicsImageRenderer(size: snapshot.image.size)
-        return renderer.image { context in
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: snapshot.image.size, format: format).image { _ in
             snapshot.image.draw(at: .zero)
-
+            let corners = [CLLocationCoordinate2D(latitude: area.south, longitude: area.west),
+                .init(latitude: area.north, longitude: area.west),
+                .init(latitude: area.north, longitude: area.east),
+                .init(latitude: area.south, longitude: area.east)]
             let path = UIBezierPath()
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
-            for segment in segments where !segment.isEmpty {
-                path.move(to: snapshot.point(for: segment[0]))
-                for coordinate in segment.dropFirst() {
-                    path.addLine(to: snapshot.point(for: coordinate))
-                }
-            }
-
-            UIColor.black.withAlphaComponent(0.28).setStroke()
-            path.lineWidth = 15
+            path.move(to: snapshot.point(for: corners[0]))
+            for corner in corners.dropFirst() { path.addLine(to: snapshot.point(for: corner)) }
+            path.close()
+            let tint = UIColor(OutboundPalette.companion)
+            tint.withAlphaComponent(0.20).setFill()
+            path.fill()
+            tint.withAlphaComponent(0.6).setStroke()
+            path.lineWidth = 3
             path.stroke()
-
-            UIColor.systemOrange.setStroke()
-            path.lineWidth = 10
-            path.stroke()
-
-            drawEndpoint(at: snapshot.point(for: coordinates[0]), fill: .systemGreen, in: context.cgContext)
-            drawEndpoint(at: snapshot.point(for: coordinates[coordinates.count - 1]), fill: .systemPink, in: context.cgContext)
-            for photo in photos {
-                drawPhoto(photo.image, at: photo.point, in: context.cgContext)
-            }
         }
-    }
-
-    private static func drawPhoto(_ image: UIImage, at point: CGPoint, in context: CGContext) {
-        // Keep the larger border inside the card near map edges.
-        let bounds = context.boundingBoxOfClipPath
-        let frame = CGRect(
-            x: min(max(point.x - 72, 6), bounds.width - 150),
-            y: min(max(point.y - 144, 6), bounds.height - 150),
-            width: 144, height: 144
-        )
-        let border = UIBezierPath(ovalIn: frame)
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: 4), blur: 10, color: UIColor.black.withAlphaComponent(0.35).cgColor)
-        UIColor.white.setFill()
-        border.fill()
-        context.restoreGState()
-
-        context.saveGState()
-        UIBezierPath(ovalIn: frame.insetBy(dx: 4, dy: 4)).addClip()
-        // UIImage.draw preserves orientation/mirroring; aspect-fill matches the detail map pins.
-        let scale = max(frame.width / image.size.width, frame.height / image.size.height)
-        let imageSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        image.draw(in: CGRect(
-            x: frame.midX - imageSize.width / 2,
-            y: frame.midY - imageSize.height / 2,
-            width: imageSize.width,
-            height: imageSize.height
-        ))
-        context.restoreGState()
-    }
-
-    private static func drawEndpoint(at point: CGPoint, fill: UIColor, in context: CGContext) {
-        let outer = CGRect(x: point.x - 14, y: point.y - 14, width: 28, height: 28)
-        context.setFillColor(UIColor.white.cgColor)
-        context.fillEllipse(in: outer)
-
-        let inner = outer.insetBy(dx: 5, dy: 5)
-        context.setFillColor(fill.cgColor)
-        context.fillEllipse(in: inner)
     }
 }

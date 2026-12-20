@@ -1,6 +1,5 @@
 import SwiftUI
 import CoreLocation
-import OSLog
 
 struct PostSaveCelebrationView: View {
     let activity: SavedActivity
@@ -423,106 +422,29 @@ private struct PostcardRunner: View {
 struct PostSaveActivityActions: View {
     let activity: SavedActivity
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
-    @Environment(\.analyticsManager) private var analyticsManager
-    @State private var shareImage: UIImage?
-    @State private var isPreparing = false
-    @State private var toastMessage: String?
+    @State private var isSharePresented = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button(action: prepareShare) {
-                Text(String(localized: "activity.share", defaultValue: "Share"))
-                    .opacity(isPreparing ? 0 : 1)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color(.secondarySystemFill), in: Capsule())
-                    .foregroundStyle(.primary)
-                    .overlay {
-                        if isPreparing { ProgressView().tint(.primary) }
-                    }
-            }
-            .disabled(isPreparing)
-            .accessibilityLabel(isPreparing
-                ? String(localized: "activity.share.preparing", defaultValue: "Preparing activity to share")
-                : String(localized: "activity.share", defaultValue: "Share"))
-            .accessibilityIdentifier("PostSaveCelebrationShareButton")
-
-
+        Button {
+            isSharePresented = true
+        } label: {
+            Text(String(localized: "activity.share", defaultValue: "Share"))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color(.secondarySystemFill), in: Capsule())
+                .foregroundStyle(.primary)
+                .outboundTapTarget()
         }
+        .accessibilityIdentifier("PostSaveCelebrationShareButton")
         .font(.subheadline.weight(.semibold))
         .buttonStyle(.plain)
         .frame(maxWidth: 220)
-        .transaction { $0.animation = nil }
-        .sheet(isPresented: Binding(
-            get: { shareImage != nil },
-            set: { if !$0 { shareImage = nil } }
-        )) {
-            if let shareImage {
-                ActivitySharePreview(image: shareImage) { result in
-                    track(.init(.activityShareAction, properties: [
-                        .sourceType: .string("post_save"), .result: .string(result)
-                    ]))
-                }
-            }
+        .sheet(isPresented: $isSharePresented) {
+            ActivitySharePreview(
+                activity: activity,
+                unitSystem: measurementPreferences.unitSystem,
+                source: .postSave,
+                indoorArea: activity.indoor?.workoutLocation.flatMap { SocialIndoorAreaDTO.coarsened($0) }
+            )
         }
-        .overlay(alignment: .top) {
-            if let toastMessage {
-                Text(toastMessage)
-                    .font(.subheadline.weight(.semibold))
-                    .padding(12)
-                    .background(.regularMaterial, in: Capsule())
-                    .offset(y: -60)
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
-        }
-        .task(id: toastMessage) {
-            guard toastMessage != nil else { return }
-            try? await Task.sleep(for: .seconds(3))
-            toastMessage = nil
-        }
-    }
-
-    private func prepareShare() {
-        guard !isPreparing else { return }
-        isPreparing = true
-        Task { @MainActor in
-            defer { isPreparing = false }
-            let referralURL: URL
-            do {
-                referralURL = try await APIClient.shared.createReferralLink().url
-            } catch {
-                // Referral generation is optional; sharing works with the public invitation URL offline.
-                guard !isCancellation(error) else { return }
-                let failure = error as NSError
-                Logger(subsystem: Bundle.main.bundleIdentifier ?? "Plainstride", category: "ActivityShare")
-                    .error("Post-save referral link failed; using public link domain=\(failure.domain, privacy: .public) code=\(failure.code)")
-                referralURL = PlainstrideLinks.appInvitation
-            }
-            do {
-                shareImage = try await ActivityShareCardRenderer.renderCard(
-                    activity: activity,
-                    unitSystem: measurementPreferences.unitSystem,
-                    referralURL: referralURL
-                )
-                track(.init(.activitySharePreviewed, properties: [.sourceType: .string("post_save")]))
-            } catch {
-                guard !isCancellation(error) else { return }
-                let failure = error as NSError
-                Logger(subsystem: Bundle.main.bundleIdentifier ?? "Plainstride", category: "ActivityShare")
-                    .error("Post-save share card failed domain=\(failure.domain, privacy: .public) code=\(failure.code)")
-                toastMessage = String(localized: "activity.post_save.share_failed", defaultValue: "Couldn’t prepare activity to share. Try again.")
-                track(.init(.activityShareAction, properties: [
-                    .sourceType: .string("post_save"), .result: .string("prepare_failed")
-                ]))
-            }
-        }
-    }
-
-    private func isCancellation(_ error: Error) -> Bool {
-        error is CancellationError || (error as? URLError)?.code == .cancelled
-    }
-
-    private func track(_ event: ProductAnalyticsEvent) {
-        guard let analyticsManager else { return }
-        Task { await analyticsManager.track(event) }
     }
 }

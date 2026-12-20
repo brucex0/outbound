@@ -1,6 +1,5 @@
 import Charts
 import MapKit
-import Photos
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -30,10 +29,8 @@ struct ActivityDetailView: View {
     @EnvironmentObject private var recognitionStore: RecognitionStore
     @EnvironmentObject private var communityRouteStore: CommunityRouteStore
     @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
-    @State private var shareURL: URL?
-    @State private var shareImage: UIImage?
+    @State private var shareDestination: ActivityDetailShareDestination?
     @State private var shareError: ShareRouteError?
-    @State private var isPreparingShareCard = false
     @State private var showSplits = false
     @State private var showElevationProfile = false
     @State private var isEditPresented = false
@@ -244,18 +241,11 @@ struct ActivityDetailView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if showsShareControl {
                     Button {
-                        shareActivityCard()
+                        shareDestination = .card(currentActivity)
                     } label: {
-                        if isPreparingShareCard {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "square.and.arrow.up")
-                        }
+                        Image(systemName: "square.and.arrow.up")
                     }
-                    .disabled(isPreparingShareCard)
-                    .accessibilityLabel(isPreparingShareCard
-                                        ? String(localized: "activity.share.preparing", defaultValue: "Preparing activity to share")
-                                        : String(localized: "activity.share", defaultValue: "Share activity"))
+                    .accessibilityLabel(String(localized: "activity.share", defaultValue: "Share activity"))
                 }
 
                 if canPublishRoute {
@@ -369,19 +359,19 @@ struct ActivityDetailView: View {
         }
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.visible, for: .navigationBar)
-        .sheet(isPresented: isShareSheetPresented) {
-            if let shareImage {
+        .sheet(item: $shareDestination) { destination in
+            switch destination {
+            case .card(let activity):
                 ActivitySharePreview(
-                    image: shareImage,
-                    onAction: { result in
-                        track(.init(.activityShareAction, properties: [
-                            .result: .string(result),
-                            .sourceType: .string("activity_detail"),
-                        ]))
-                    }
+                    activity: activity,
+                    unitSystem: unitSystem,
+                    source: .activityDetail,
+                    indoorArea: showsPrivateDetails
+                        ? activity.indoor?.workoutLocation.flatMap { SocialIndoorAreaDTO.coarsened($0) }
+                        : socialIndoorArea
                 )
-            } else if let shareURL {
-                ShareSheet(activityItems: [shareURL])
+            case .routeFile(let url):
+                SystemShareSheet(activityItems: [url])
             }
         }
         .alert(item: $shareError) { error in
@@ -1093,44 +1083,6 @@ struct ActivityDetailView: View {
         .padding(.top, 16)
     }
 
-    // MARK: - Share Sheet
-
-    private var isShareSheetPresented: Binding<Bool> {
-        Binding(
-            get: { shareImage != nil || shareURL != nil },
-            set: { isPresented in
-                if !isPresented {
-                    shareImage = nil
-                    shareURL = nil
-                }
-            }
-        )
-    }
-
-    private func shareActivityCard() {
-        isPreparingShareCard = true
-        Task { @MainActor in
-            defer { isPreparingShareCard = false }
-            do {
-                let referralURL = (try? await APIClient.shared.createReferralLink())?.url
-                    ?? PlainstrideLinks.appInvitation
-                let cardImage = try await ActivityShareCardRenderer.renderCard(
-                    activity: currentActivity,
-                    unitSystem: unitSystem,
-                    referralURL: referralURL,
-                    indoorArea: showsPrivateDetails ? currentActivity.indoor?.workoutLocation.flatMap { SocialIndoorAreaDTO.coarsened($0) } : socialIndoorArea
-                )
-                shareImage = cardImage
-                track(.init(.activitySharePreviewed, properties: [
-                    .sourceType: .string("activity_detail"),
-                    .countBucket: .string(ProductAnalyticsBucket.count(currentActivity.photos.filter { $0.coordinate != nil }.count)),
-                ]))
-            } catch {
-                shareError = ShareRouteError(message: error.localizedDescription)
-            }
-        }
-    }
-
     private func track(_ event: ProductAnalyticsEvent) {
         guard let analyticsManager else { return }
         Task { await analyticsManager.track(event) }
@@ -1171,7 +1123,8 @@ struct ActivityDetailView: View {
     private func shareRoute(_ format: RouteExportFormat) {
         Task {
             do {
-                shareURL = try await activityStore.exportRoute(for: currentActivity, format: format)
+                let url = try await activityStore.exportRoute(for: currentActivity, format: format)
+                shareDestination = .routeFile(url)
             } catch {
                 shareError = ShareRouteError(message: error.localizedDescription)
             }
@@ -2045,110 +1998,16 @@ private struct ShareRouteError: Identifiable {
     let message: String
 }
 
-struct ActivitySharePreview: View {
-    @Environment(\.dismiss) private var dismiss
-    let image: UIImage
-    let onAction: (String) -> Void
-    @State private var isSystemSharePresented = false
-    @State private var isSaving = false
-    @State private var toastMessage: String?
+private enum ActivityDetailShareDestination: Identifiable {
+    case card(SavedActivity)
+    case routeFile(URL)
 
-    var body: some View {
-        NavigationStack {
-            ZStack(alignment: .top) {
-                Color(.secondarySystemBackground).ignoresSafeArea()
-                ScrollView {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
-                        .padding(20)
-                }
-
-                if let toastMessage {
-                    Text(toastMessage)
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(.regularMaterial, in: Capsule())
-                        .shadow(radius: 8)
-                        .padding(.top, 8)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 12) {
-                    Button(action: saveImage) {
-                        Label(
-                            isSaving
-                                ? String(localized: "activity.share.saving", defaultValue: "Saving…")
-                                : String(localized: "activity.share.save_image", defaultValue: "Save Image"),
-                            systemImage: "square.and.arrow.down"
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(OutboundButtonStyle(.secondary))
-                    .controlSize(.large)
-                    .disabled(isSaving)
-
-                    Button {
-                        onAction("share_sheet_opened")
-                        isSystemSharePresented = true
-                    } label: {
-                        Label(String(localized: "activity.share.more", defaultValue: "Share…"), systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(OutboundButtonStyle(.primary))
-                    .controlSize(.large)
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(.bar)
-            }
-            .navigationTitle(String(localized: "activity.share.preview", defaultValue: "Share Preview"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(String(localized: "common.close", defaultValue: "Close")) { dismiss() }
-                }
-            }
-            .sheet(isPresented: $isSystemSharePresented) {
-                ShareSheet(activityItems: [image])
-            }
-            .task(id: toastMessage) {
-                guard toastMessage != nil else { return }
-                try? await Task.sleep(for: .seconds(2.5))
-                toastMessage = nil
-            }
+    var id: String {
+        switch self {
+        case .card(let activity): "card-\(activity.id)"
+        case .routeFile(let url): "route-\(url)"
         }
     }
-
-    private func saveImage() {
-        isSaving = true
-        Task { @MainActor in
-            do {
-                try await PHPhotoLibrary.shared().performChanges {
-                    PHAssetChangeRequest.creationRequestForAsset(from: image)
-                }
-                toastMessage = String(localized: "activity.share.saved", defaultValue: "Saved to Photos")
-                onAction("saved_to_photos")
-            } catch {
-                toastMessage = String(localized: "activity.share.save_failed", defaultValue: "Couldn’t save image")
-                onAction("save_failed")
-            }
-            isSaving = false
-        }
-    }
-}
-
-private struct ShareSheet: UIViewControllerRepresentable {
-    let activityItems: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 private struct DetailActivityStat: Identifiable {

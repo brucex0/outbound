@@ -431,8 +431,8 @@ The Watch app toggle, automatic Plainstride Watch imports, and allowlisted lap/g
 
 - Phone finish/save events use `moving_time_method=gps_observations_v2` for outdoor timestamped stop accounting; iOS explicit Indoor recording uses `indoor_active_duration`. Existing `indoor` and effective `auto_pause_enabled` booleans describe configuration. These bounded implementation values never contain locations, sensor readings or raw observations.
 
-- iOS and Android `activity_share_previewed` include `count_bucket` for the coarse number of geotagged photos eligible for route annotations; it excludes photo content, identifiers, and coordinates. Off-map or unavailable thumbnails may be omitted from the rendered card.
-- iOS and Android post-save sharing reuse `activity_share_previewed` and `activity_share_action` with `source_type=post_save`; preparation failure uses `result=prepare_failed`; Android share-sheet launch failure uses `result=share_failed`. No activity identifiers, exact metrics, or content are included.
+- Android `activity_share_previewed` includes `count_bucket` for the coarse number of geotagged photos eligible for route annotations. Off-map or unavailable thumbnails may be omitted from the rendered card. iOS records only `source_type=activity_detail|post_save`; schematic cards omit geotagged photo pins.
+- iOS and Android post-save sharing reuse `activity_share_previewed` and `activity_share_action` with `source_type=post_save`; preparation failure uses `result=prepare_failed`; Android share-sheet launch failure uses `result=share_failed`. iOS style and privacy choices and caption copying use the bounded results `photo_selected|route_selected|stats_selected|route_hidden|route_shown|approximate_area_shown|approximate_area_hidden|caption_copied`. No activity identifiers, exact metrics, coordinates, links, or captions are included.
 
 ## Control hit targets
 
