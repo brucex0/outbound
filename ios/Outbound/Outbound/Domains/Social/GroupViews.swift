@@ -934,12 +934,20 @@ struct GroupDetailView: View {
     @State private var memberPendingRemoval: GroupMemberDTO?
     @State private var upcomingNow = Date()
     @State private var futureDatesSelection: GroupUpcomingActivity?
+    @State private var showsCalendar = false
 
     private var upcomingRows: [GroupUpcomingActivity] {
         GroupUpcomingActivities.rows(current.upcomingActivities, now: upcomingNow)
     }
 
     private var current: GroupDTO { groupStore.groups.first(where: { $0.id == group.id }) ?? group }
+
+    private var canBrowseCalendar: Bool {
+        guard let observedGroup = groupStore.groups.first(where: { $0.id == group.id }),
+              observedGroup.isDetailedPayload else { return false }
+        return observedGroup.capabilities.scheduledActivities || !observedGroup.upcomingActivities.isEmpty
+    }
+
     private var orderedMembers: [GroupMemberDTO] {
         current.members.enumerated().sorted {
             let leftPriority = groupMemberPriority($0.element.role)
@@ -960,7 +968,7 @@ struct GroupDetailView: View {
                     }
                     communityOverview
                 } else {
-                    if !upcomingRows.isEmpty { upcomingActivitiesSection }
+                    if canBrowseCalendar || !upcomingRows.isEmpty { upcomingActivitiesSection }
                     focusCard
                     membersSection
                     if !current.invitations.isEmpty { pendingInvitationsSection }
@@ -1024,6 +1032,12 @@ struct GroupDetailView: View {
         .sheet(item: $futureDatesSelection) { selection in
             futureDatesSheet(selection)
         }
+        .sheet(isPresented: $showsCalendar) {
+            GroupCalendarView(groupID: group.id, now: $upcomingNow)
+        }
+        .onChange(of: canBrowseCalendar) { _, canBrowse in
+            if !canBrowse { showsCalendar = false }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 upcomingNow = Date()
@@ -1032,12 +1046,14 @@ struct GroupDetailView: View {
         }
         .task(id: current.upcomingActivities.map { "\($0.id):\($0.status):\($0.endsAt?.timeIntervalSince1970 ?? 0)" }) {
             // Clock updates must not change this task's identity and cancel its refresh.
-            while let expiry = GroupUpcomingActivities.nextExpiry(current.upcomingActivities, now: Date()) {
+            upcomingNow = Date()
+            while let expiry = GroupUpcomingActivities.nextExpiry(current.upcomingActivities, now: upcomingNow) {
                 do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) }
                 catch { return } // Navigation cancels this screen's one expiry task.
                 upcomingNow = Date()
                 await groupStore.refreshGroup(id: current.id)
                 guard !Task.isCancelled else { return }
+                upcomingNow = Date()
             }
         }
         .task {
@@ -1052,8 +1068,26 @@ struct GroupDetailView: View {
 
     private var upcomingActivitiesSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "group.up_next", defaultValue: "UP NEXT"))
-                .socialSectionLabel()
+            HStack(spacing: OutboundSpacing.standard) {
+                Text(String(localized: "group.up_next", defaultValue: "UP NEXT"))
+                    .socialSectionLabel()
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if canBrowseCalendar {
+                    Button {
+                        showsCalendar = true
+                        track(.featureExposed, [.feature: .string("group_calendar"), .result: .string("opened")])
+                    } label: {
+                        Text(GroupCalendarView.title)
+                            .font(.subheadline.weight(.semibold))
+                            .outboundTapTarget()
+                    }
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+                    .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                    .controlSize(.small)
+                    .accessibilityIdentifier("group.calendar.open")
+                }
+            }
             ForEach(upcomingRows) { row in
                 OutboundCard {
                     VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
@@ -1123,7 +1157,7 @@ struct GroupDetailView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(activity.startsAt.formatted(date: .abbreviated, time: .shortened))
                                         .font(.body).foregroundStyle(.primary)
-                                    Text(occurrenceAttendanceSummary(activity))
+                                    Text(groupOccurrenceAttendanceSummary(activity))
                                         .font(.subheadline).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8)
@@ -1149,13 +1183,6 @@ struct GroupDetailView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private func occurrenceAttendanceSummary(_ activity: GroupActivityEventDTO) -> String {
-        let count = String(localized: "group.activity.going_count", defaultValue: "\(activity.attendeeCount) going")
-        return activity.currentUserGoing
-            ? String(localized: "You’re going", table: "GroupRecurrence") + " · " + count
-            : count
     }
 
     private var planActivityButton: some View {
@@ -1254,7 +1281,7 @@ struct GroupDetailView: View {
                     }
                 }
             }
-            if !upcomingRows.isEmpty { upcomingActivitiesSection }
+            if canBrowseCalendar || !upcomingRows.isEmpty { upcomingActivitiesSection }
             if current.role != nil || current.members.contains(where: \.isCurrentUser) {
                 communityMembersSection
             }
@@ -1685,7 +1712,7 @@ struct GroupDetailView: View {
         if let locationName = activity.locationName, !locationName.isEmpty {
             parts.append(locationName)
         }
-        parts.append(occurrenceAttendanceSummary(activity))
+        parts.append(groupOccurrenceAttendanceSummary(activity))
         return parts.joined(separator: " · ")
     }
 

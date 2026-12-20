@@ -46,6 +46,53 @@ final class GroupImprovementsUITests: XCTestCase {
     }
 
     @MainActor
+    func testGroupCalendarShowsAllDatesAndOpensTheSelectedOccurrence() throws {
+        let fixture = try GroupImprovementsFixture(recurringDates: true)
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        openGroup(app)
+        XCTAssertTrue(app.descendants(matching: .any)["group.upcoming.fixture-date-next"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["group.upcoming.fixture-date-later"].firstMatch.exists)
+        attach(app, name: "Calendar entry alongside compact Up Next")
+
+        app.buttons["group.calendar.open"].tap()
+        let rows = ["next", "oneoff", "later", "last"].map {
+            app.buttons["group.calendar.occurrence.fixture-date-\($0)"].firstMatch
+        }
+        XCTAssertTrue(rows[0].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(identifier: "group.calendar.day").count > 1)
+        for index in 1..<rows.count {
+            XCTAssertTrue(rows[index].exists)
+            XCTAssertGreaterThan(rows[index].frame.minY, rows[index - 1].frame.minY)
+        }
+        XCTAssertTrue(rows[2].label.contains("You’re going"))
+        attach(app, name: "Chronological Group Calendar with occurrence RSVP")
+
+        rows[2].tap()
+        waitFor { !fixture.bodies("GET /social/activity-events/fixture-date-later").isEmpty }
+        XCTAssertTrue(app.staticTexts["Weekly fixture run"].firstMatch.waitForExistence(timeout: 5))
+        attach(app, name: "Calendar selected occurrence detail")
+        XCTAssertTrue(fixture.bodies("GET /social/activity-events/fixture-date-next").isEmpty)
+        XCTAssertTrue(fixture.bodies("GET /social/activity-events/fixture-date-last").isEmpty)
+    }
+
+    @MainActor
+    func testGroupCalendarCanOpenWithNoActivities() throws {
+        let fixture = try GroupImprovementsFixture()
+        defer { fixture.stop() }
+        let app = try launch(fixture)
+        openGroup(app)
+
+        let calendar = app.buttons["group.calendar.open"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5), app.debugDescription)
+        calendar.tap()
+        XCTAssertTrue(app.staticTexts["No upcoming activities"].waitForExistence(timeout: 5))
+        attach(app, name: "Empty Group Calendar")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testPostMapVisibilityCancelsRetriesAndUpdates() throws {
         let fixture = try GroupImprovementsFixture(hasEditablePost: true)
         defer { fixture.stop() }

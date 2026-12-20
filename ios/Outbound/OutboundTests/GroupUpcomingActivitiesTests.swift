@@ -32,6 +32,35 @@ struct GroupUpcomingActivitiesTests {
         let rows = GroupUpcomingActivities.rows([event("cancelled", start: 10, status: "cancelled", series: "series"), event("ended", start: -100, end: -1, series: "series"), event("completed", start: -60, status: "completed", series: "series"), event("next", start: 100, series: "series"), event("old-one-off", start: -200, end: -100)], now: now)
         #expect(rows.map(\.id) == ["old-one-off", "next"])
     }
+    @Test func agendaKeepsEveryEligibleOccurrenceOnItsLocalStartDay() throws {
+        let calendarZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = calendarZone
+        let anchor = try #require(calendar.date(from: DateComponents(year: 2027, month: 3, day: 14, hour: 0)))
+        let midnight = anchor.timeIntervalSince(now)
+        let dayBefore = calendar.startOfDay(for: anchor.addingTimeInterval(-60))
+        let events = [
+            event("edited-date", start: midnight + 120, end: midnight + 3600, series: "edited", family: "shared", going: true, count: 7),
+            event("cancelled", start: midnight + 1, end: midnight + 3600, status: "cancelled"),
+            event("active", start: midnight - 60, end: midnight + 60, status: "active", series: "original", family: "shared"),
+            event("one-off", start: midnight + 60, end: midnight + 3600),
+            event("ended-one-off", start: midnight - 3600, end: midnight),
+            event("completed", start: midnight, end: midnight + 3600, status: "completed"),
+            event("separate-series", start: midnight + 120, series: "different"),
+        ]
+
+        let agenda = GroupUpcomingActivities.agenda(events, now: anchor, calendar: calendar)
+        #expect(agenda.map(\.date) == [dayBefore, anchor])
+        #expect(agenda.map { $0.activities.map(\.id) } == [["active"], ["one-off", "edited-date", "separate-series"]])
+        let selected = try #require(agenda.last?.activities.first { $0.id == "edited-date" })
+        #expect(selected.currentUserGoing)
+        #expect(selected.attendeeCount == 7)
+
+        let afterExpiry = GroupUpcomingActivities.agenda(events, now: anchor.addingTimeInterval(60), calendar: calendar)
+        #expect(afterExpiry.map(\.date) == [anchor])
+        #expect(GroupUpcomingActivities.nextExpiry([events[3]], now: anchor) == anchor.addingTimeInterval(3600))
+    }
+
     @Test func oldCachedPayloadMissingIdentityStaysUngrouped() throws {
         let original = event("legacy", start: 100)
         let encoded = try JSONEncoder().encode(original)

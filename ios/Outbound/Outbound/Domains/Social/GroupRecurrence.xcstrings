@@ -485,6 +485,39 @@
         }
       }
     },
+    "Calendar": {
+      "comment": "Group's chronological list of scheduled activities",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日历"
+          }
+        }
+      }
+    },
+    "No upcoming activities": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No upcoming activities"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无即将举行的活动"
+          }
+        }
+      }
+    },
     "Future dates": {
       "localizations": {
         "en": {
