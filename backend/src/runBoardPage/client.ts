@@ -217,22 +217,31 @@ export function startRunBoard(
     roster?.forEach((runner, index) => {
       if (!rosterExpanded && !runner.self && index >= (ownIndex >= 3 ? 2 : 3)) return;
       const item = document.createElement("li");
-      const description = document.createElement("div");
       const name = document.createElement("bdi");
-      const detail = document.createElement("p");
-      const status = document.createElement("span");
       name.className = "runner-name";
       name.textContent = runner.name + (runner.self ? ` · ${copy[language].you}` : "");
-      detail.className = "runner-detail";
-      detail.textContent = [
+      item.append(name);
+      const details = [
         runner.distance && `${runner.distance} ${runner.unit}`, runner.pace && `${runner.pace} /${runner.unit}`,
       ].filter(Boolean).join(" · ");
-      status.className = "runner-status";
-      status.dataset.status = runner.status;
-      status.textContent = copy[language][runner.status];
-      description.append(name);
-      if (detail.textContent) description.append(detail);
-      item.append(description, status);
+      if (details || runner.status !== "going") {
+        const meta = document.createElement("div");
+        meta.className = "runner-meta";
+        if (details) {
+          const detail = document.createElement("p");
+          detail.className = "runner-detail";
+          detail.textContent = details;
+          meta.append(detail);
+        }
+        if (runner.status !== "going") {
+          const status = document.createElement("span");
+          status.className = "runner-status";
+          status.dataset.status = runner.status;
+          status.textContent = copy[language][runner.status];
+          meta.append(status);
+        }
+        item.append(meta);
+      }
       rows.append(item);
     });
     list.replaceChildren(rows);

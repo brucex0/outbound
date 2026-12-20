@@ -143,7 +143,8 @@ async function socialHome(c: Context<AppEnv>) {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
   const prisma = getPrismaClient();
-  const connections = await acceptedConnectionIDs(user.id);
+  const audience = await socialAudience(user.id);
+  const { connections } = audience;
   await ensureGroupActivityOccurrences(user.id);
   await refreshActivityEventStatuses();
   const unsharedActivities = await prisma.activity.findMany({
@@ -211,8 +212,8 @@ async function socialHome(c: Context<AppEnv>) {
   ]);
 
   return c.json({
-    upcomingRuns: upcomingRuns.map((activity) => activityEventPayload(activity, user.id, connections)),
-    pastEvents: pastEvents.map((activity) => activityEventPayload(activity, user.id, connections)),
+    upcomingRuns: upcomingRuns.map((activity) => activityEventPayload(activity, user.id, audience)),
+    pastEvents: pastEvents.map((activity) => activityEventPayload(activity, user.id, audience)),
     groups: memberships.map((membership) => ({ ...membership.group, role: membership.role })),
     posts: posts.posts,
     invitations: invitations.map((invitation) => ({ id: invitation.id, kind: "activityEvent", title: invitation.activityEvent?.title ?? "Activity invitation", sender: compactPerson(invitation.sender), objectId: invitation.activityEventId })),
@@ -775,7 +776,7 @@ router.post("/activity-events", zValidator("json", createActivityEventSchema), a
     try {
       const id = await createActivitySeries(user.id, groupId, groupTrustPolicy === "community" ? "public" : "connections", input, input.recurrence, input.idempotencyKey ?? crypto.randomUUID());
       const created = await getPrismaClient().activityEvent.findUniqueOrThrow({ where: { id }, include: activityEventInclude(user.id) });
-      return c.json(activityEventPayload(created, user.id, [], true), 201);
+      return c.json(activityEventPayload(created, user.id, await socialAudience(user.id), true), 201);
     } catch (error) { return seriesError(c, error, "create activity series"); }
   }
   const created = await createActivityEvent({
@@ -795,7 +796,7 @@ router.post("/activity-events", zValidator("json", createActivityEventSchema), a
         visibility: groupTrustPolicy === "community" ? "public" : "connections",
   });
   const activity = await getPrismaClient().activityEvent.findUniqueOrThrow({ where: { id: created.id }, include: activityEventInclude(user.id) });
-  return c.json(activityEventPayload(activity, user.id, [], true), 201);
+  return c.json(activityEventPayload(activity, user.id, await socialAudience(user.id), true), 201);
 });
 
 // Starts-now creation is idempotent across concurrent devices and never opts into GPS.
@@ -809,7 +810,7 @@ router.post("/activity-events/adhoc", zValidator("json", z.object({
   const ensured = await ensureAdhocActivityEvent(user.id, input.title, input.activityType);
   const activity = await getPrismaClient().activityEvent.findUniqueOrThrow({ where: { id: ensured.event.id }, include: activityEventInclude(user.id) });
   console.info("activity_event_adhoc_ensured", { result: "ready" });
-  return c.json({ ...activityEventPayload(activity, user.id, [], true), createdForAdhocRequest: ensured.created });
+  return c.json({ ...activityEventPayload(activity, user.id, await socialAudience(user.id), true), createdForAdhocRequest: ensured.created });
 });
 
 router.post("/activity-events/:id/close", async (c) => {
@@ -846,7 +847,7 @@ router.patch("/activity-events/:id", zValidator("json", updateActivityEventSchem
         note: input.note === undefined ? activity.note : input.note, participationMode: input.participationMode ?? activity.participationMode,
       }, input.stopRepeating ? null : input.recurrence === undefined ? { timeZone: old.timeZone, intervalWeeks: old.intervalWeeks, weekdays: old.weekdays, untilDate: old.untilDate } : input.recurrence);
       const updated = await prisma.activityEvent.findUniqueOrThrow({ where: { id: activity.id }, include: activityEventInclude(user.id) });
-      return c.json(activityEventPayload(updated, user.id, await acceptedConnectionIDs(user.id), true));
+      return c.json(activityEventPayload(updated, user.id, await socialAudience(user.id), true));
     } catch (error) { return seriesError(c, error, "update activity series"); }
   }
   if (input.recurrence && !activity.seriesId) return seriesError(c, new SeriesError(422, "Create a new activity to start a repeating series."), "edit activity recurrence");
@@ -867,8 +868,7 @@ router.patch("/activity-events/:id", zValidator("json", updateActivityEventSchem
     },
     include: activityEventInclude(user.id),
   });
-  const connections = await acceptedConnectionIDs(user.id);
-  return c.json(activityEventPayload(updated, user.id, connections, true));
+  return c.json(activityEventPayload(updated, user.id, await socialAudience(user.id), true));
 });
 
 // Standalone and Group activities share organizer ownership and cancellation rules.
@@ -884,7 +884,7 @@ router.post("/activity-events/:id/cancel", async (c) => {
     try {
       await cancelActivitySeries(id, user.id, parsedScope.data);
       const activity = await prisma.activityEvent.findUniqueOrThrow({ where: { id }, include: activityEventInclude(user.id) });
-      return c.json(activityEventPayload(activity, user.id, await acceptedConnectionIDs(user.id), true));
+      return c.json(activityEventPayload(activity, user.id, await socialAudience(user.id), true));
     } catch (error) { return seriesError(c, error, "cancel activity series"); }
   }
   const outcome = await prisma.$transaction(async (tx) => {
@@ -922,7 +922,7 @@ router.post("/activity-events/:id/cancel", async (c) => {
   if (outcome === "not_found") return c.json({ error: "Activity event not found." }, 404);
   if (outcome === "too_late") return c.json({ error: "Only activities that have not started can be cancelled." }, 409);
   const activity = await prisma.activityEvent.findUniqueOrThrow({ where: { id }, include: activityEventInclude(user.id) });
-  return c.json(activityEventPayload(activity, user.id, await acceptedConnectionIDs(user.id), true));
+  return c.json(activityEventPayload(activity, user.id, await socialAudience(user.id), true));
 });
 
 // Sensitive organizer-only link lookup. Reads never renew/create rooms or invitations.
@@ -944,13 +944,12 @@ router.get("/activity-events/open-room", async (c) => {
 router.get("/activity-events/:id", async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
-  const connections = await acceptedConnectionIDs(user.id);
-  const activity = await visibleActivityEvent(user.id, connections, c.req.param("id"));
+  const audience = await socialAudience(user.id);
+  const activity = await visibleActivityEvent(user.id, audience.connections, c.req.param("id"));
   if (!activity) return c.json({ error: "Activity event not found." }, 404);
   await refreshActivityEventStatus(activity);
-  const blocked = await blockedUserIDs(user.id);
   const guestProjection = await guestCaptainProjection(activity.id, user.id);
-  return c.json({ ...activityEventPayload(activity, user.id, connections, true, !!guestProjection, new Set(blocked)), weeklyGuests: guestProjection?.weeklyGuests ?? null });
+  return c.json({ ...activityEventPayload(activity, user.id, audience, true, !!guestProjection), weeklyGuests: guestProjection?.weeklyGuests ?? null });
 });
 
 router.post("/activity-events/:id/arrival", zValidator("json", z.object({ arrived: z.boolean() })), c => updatePersonalAttendance(c, c.req.param("id"), c.req.valid("json")));
@@ -1210,8 +1209,8 @@ router.post("/activity-events/:id/no-recording", async (c) => {
 router.get("/activity-events/:id/results", async (c) => {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
-  const connections = await acceptedConnectionIDs(user.id);
-  const activity = await visibleActivityEvent(user.id, connections, c.req.param("id"));
+  const audience = await socialAudience(user.id);
+  const activity = await visibleActivityEvent(user.id, audience.connections, c.req.param("id"));
   if (!activity) return c.json({ error: "Activity event not found." }, 404);
   const status = await refreshActivityEventStatus(activity);
   const currentParticipant = activity.participants.find((participant: any) => participant.userId === user.id && participant.status === "going");
@@ -1219,7 +1218,7 @@ router.get("/activity-events/:id/results", async (c) => {
   if (activity.group?.trustPolicy === "community" && !currentParticipant && !invited && activity.creatorId !== user.id) {
     return c.json({ activityEventId: activity.id, status, goingCount: activity.participants.filter((participant: any) => participant.status === "going").length, resolvedCount: activity.participants.filter((participant: any) => participant.outcome).length, participants: [] });
   }
-  return c.json(activityEventResultsPayload(activity, user.id, connections, status));
+  return c.json(activityEventResultsPayload(activity, user.id, audience, status));
 });
 
 router.post("/referrals", async (c) => {
@@ -1450,14 +1449,25 @@ function recognitionCalendarContext(c: Context<AppEnv>) {
   };
 }
 
+type SocialAudience = { connections: string[]; blocked: ReadonlySet<string> };
+
 async function acceptedConnectionIDs(userId: string) {
-  const [connections, blocked] = await Promise.all([
+  return (await socialAudience(userId)).connections;
+}
+
+// Keep both sides of a block with the same connection snapshot for every roster projection.
+async function socialAudience(userId: string): Promise<SocialAudience> {
+  const [connections, blockedIDs] = await Promise.all([
     getPrismaClient().connection.findMany({ where: { status: "accepted", OR: [{ requesterId: userId }, { addresseeId: userId }] } }),
     blockedUserIDs(userId),
   ]);
-  return connections
-    .map((connection) => connection.requesterId === userId ? connection.addresseeId : connection.requesterId)
-    .filter((id) => !blocked.includes(id));
+  const blocked = new Set(blockedIDs);
+  return {
+    blocked,
+    connections: connections
+      .map((connection) => connection.requesterId === userId ? connection.addresseeId : connection.requesterId)
+      .filter((id) => !blocked.has(id)),
+  };
 }
 
 async function blockedUserIDs(userId: string) {
@@ -1884,11 +1894,11 @@ async function visibleActivityEvent(userId: string, connectionIds: string[], id:
   });
 }
 
-function activityEventPayload(activity: any, currentUserId: string, connectionIds: string[], includeParticipants = false, showBrowserGuests = false, blocked?: ReadonlySet<string>) {
+function activityEventPayload(activity: any, currentUserId: string, { connections: connectionIds, blocked }: SocialAudience, includeParticipants = false, showBrowserGuests = false) {
   // Name visibility applies to the roster and preview. Scheduled attendance totals
   // cover the same occurrence as the anonymous browser counts.
-  const visible = (participant: { userId: string | null }) => !participant.userId || !blocked?.has(participant.userId);
-  const participants = blocked?.size ? activity.participants.filter(visible) : activity.participants;
+  const visible = (participant: { userId: string | null }) => !participant.userId || !blocked.has(participant.userId);
+  const participants = blocked.size ? activity.participants.filter(visible) : activity.participants;
   const counted = activity.kind === "scheduled" ? activity.participants : participants;
   const going = counted.filter((participant: any) => attendingStatuses.includes(participant.status));
   const actual = participants.filter((participant: any) => participant.user && participant.startedAt);
@@ -1973,20 +1983,21 @@ function activityEventPayload(activity: any, currentUserId: string, connectionId
     }));
     if (activity.creatorId === currentUserId) {
       payload.invitedUserIds = activity.invitations
-        .filter((invitation: any) => invitation.recipientId && !blocked?.has(invitation.recipientId) && ["pending", "accepted"].includes(invitation.status))
+        .filter((invitation: any) => invitation.recipientId && !blocked.has(invitation.recipientId) && ["pending", "accepted"].includes(invitation.status))
         .map((invitation: any) => invitation.recipientId);
       payload.pendingInvitations = activity.invitations
-        .filter((invitation: any) => invitation.status === "pending" && invitation.recipient && !blocked?.has(invitation.recipientId) && !goingUserIds.has(invitation.recipientId))
+        .filter((invitation: any) => invitation.status === "pending" && invitation.recipient && !blocked.has(invitation.recipientId) && !goingUserIds.has(invitation.recipientId))
         .map((invitation: any) => ({ id: invitation.id, recipient: compactPerson(invitation.recipient), createdAt: invitation.createdAt }));
     }
   }
   return payload;
 }
 
-function activityEventResultsPayload(activity: any, currentUserId: string, connectionIds: string[], status = activity.status) {
+function activityEventResultsPayload(activity: any, currentUserId: string, { connections, blocked }: SocialAudience, status = activity.status) {
   const participants = activity.participants.filter((participant: any) => participant.user && participant.startedAt);
-  const canSeeDetails = (participant: any) => participant.userId === currentUserId || connectionIds.includes(participant.userId);
-  const visibleRecorded = participants.filter((participant: any) => participant.recordedActivity && canSeeDetails(participant));
+  const visible = participants.filter((participant: any) => !blocked.has(participant.userId));
+  const canSeeDetails = (participant: any) => participant.userId === currentUserId || connections.includes(participant.userId);
+  const visibleRecorded = visible.filter((participant: any) => participant.recordedActivity && canSeeDetails(participant));
   const resolvedCount = participants.filter((participant: any) => participant.outcome).length;
   return {
     activityEventId: activity.id,
@@ -1995,7 +2006,7 @@ function activityEventResultsPayload(activity: any, currentUserId: string, conne
     resolvedCount,
     combinedDistanceMeters: visibleRecorded.reduce((sum: number, participant: any) => sum + (participant.recordedActivity.distanceM ?? 0), 0),
     combinedDurationSeconds: visibleRecorded.reduce((sum: number, participant: any) => sum + (participant.recordedActivity.durationSecs ?? 0), 0),
-    participants: participants.map((participant: any) => ({
+    participants: visible.map((participant: any) => ({
       person: compactPerson(participant.user),
       outcome: participant.outcome,
       result: participant.recordedActivity && canSeeDetails(participant) ? {

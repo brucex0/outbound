@@ -215,7 +215,36 @@ try {
   const limitedRoster = await (await status(native(event.id, 'admin'), 200)).json();
   assert.deepEqual([limitedRoster.attendeeCount, limitedRoster.arrivedCount, limitedRoster.finishedCount], [4, 2, 2]);
   assert.doesNotMatch(JSON.stringify(limitedRoster), /NATIVE-member/);
+  assert.deepEqual([limitedRoster.latitude, limitedRoster.longitude], [event.latitude, event.longitude]);
+  const socialHome = async user => (await status(app.request(origin + '/v1/social/home', {
+    headers: { 'x-fixture-user': user },
+  }), 200)).json();
+  const homeEvent = (await socialHome('admin')).upcomingRuns.find(run => run.id === event.id);
+  assert.deepEqual([homeEvent.attendeeCount, homeEvent.arrivedCount, homeEvent.finishedCount], [4, 2, 2]);
+  assert.deepEqual(homeEvent.attendeePreview, []);
   await db.socialBlock.delete({ where: { id: block.id } });
+  const unblocked = (await socialHome('admin')).upcomingRuns.find(run => run.id === event.id);
+  assert.deepEqual(unblocked.attendeePreview.map(person => person.id), ['member']);
+
+  // The other direction also applies when mutation responses replace a cached detail.
+  const reverse = await db.socialBlock.create({ data: { blockerId: 'member', blockedId: 'captain' } });
+  const limitedResults = await (await status(native(event.id, 'captain', '/results'), 200)).json();
+  assert.equal(limitedResults.goingCount, 1);
+  assert.deepEqual(limitedResults.participants, []);
+  const futureRun = await makeEvent('blocked-roster', {
+    groupId: null, // A blocked pair cannot edit a Group run. Standalone organizers can still edit.
+    startsAt: new Date(Date.now() + 120 * 60_000), endsAt: new Date(Date.now() + 180 * 60_000),
+    participants: { create: ['member', 'admin'].map(userId => ({ userId, status: 'going' })) },
+  });
+  const edited = await (await status(native(futureRun.id, 'captain', '', 'PATCH', { title: 'Updated fixture' }), 200)).json();
+  const cancelledDetail = await (await status(native(futureRun.id, 'captain', '/cancel', 'POST'), 200)).json();
+  const past = (await socialHome('captain')).pastEvents.find(run => run.id === futureRun.id);
+  for (const response of [edited, cancelledDetail, past]) {
+    assert.equal(response.attendeeCount, 2);
+    assert.deepEqual(response.attendeePreview.map(person => person.id), ['admin']);
+    assert.doesNotMatch(JSON.stringify(response), /NATIVE-member/);
+  }
+  await db.socialBlock.delete({ where: { id: reverse.id } });
   const memberRoster = await (await status(native(event.id, 'member'), 200)).json();
   assert.equal(memberRoster.attendeeCount, bobState.counts.going);
   assert.doesNotMatch(JSON.stringify(memberRoster), /Alice|Companion|Bob/);

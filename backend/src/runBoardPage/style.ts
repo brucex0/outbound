@@ -104,16 +104,15 @@ summary { min-height: 2.75rem; padding-block: .65rem; font-size: .9375rem; font-
 #meetup-text { margin: 0; font-weight: 600; }
 #roster-title { font-size: 1rem; }
 .roster-header { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 0 .375rem; }
-.roster-header button { color: var(--green); font-size: .875rem; padding-inline: 0; margin-block: -.375rem; }
-#roster-list li > div { display: flex; flex-wrap: wrap; gap: 0 .5rem; align-items: baseline; min-width: 0; }
+.roster-header button { color: var(--green); font-size: .875rem; min-width: 2.75rem; padding-inline: 0; margin-block: -.375rem; text-align: end; }
 #roster-list { padding: 0; margin: .125rem 0 0; list-style: none; }
 #roster-count { color: var(--muted); font-weight: 550; }
-#roster-list li { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .125rem .5rem; padding: .25rem 0; border-bottom: 1px solid var(--line); }
+#roster-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: .5rem; padding: .25rem 0; border-bottom: 1px solid var(--line); }
 #roster-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .runner-name { font-weight: 650; overflow-wrap: anywhere; }
-.runner-detail { color: var(--muted); font-size: .8125rem; }
-.runner-status { color: var(--muted); font-size: .8125rem; padding-top: .1rem; }
-.runner-status[data-status="arrived"], .runner-status[data-status="finished"] { color: var(--green); }
+.runner-meta { display: flex; flex-wrap: wrap; justify-content: end; align-items: baseline; gap: 0 .5rem; font-size: .8125rem; text-align: end; overflow-wrap: anywhere; }
+.runner-detail { color: var(--muted); }
+.runner-status { color: var(--green); }
 
 .footer { margin-top: .625rem; padding: .125rem 0; border-top: 1px solid var(--line); }
 .footer-links { gap: 0 .875rem; }

@@ -239,7 +239,7 @@ A notice is an owner/admin broadcast for schedule changes, meetup information, c
 - Android's Group `Plan an activity` opens a full-page form matching the iOS creation fields: activity name/type, future local date/time, optional duration (one-hour default), searchable meetup with map selection, plan/note, and virtual attendance enabled by default. Place selections carry coordinates; editing the location clears them. Creation closes only after success and refreshes the Group; failures retain the form and use transient feedback. Location analytics record selection source only.
 - Both map pickers include place/address search and a center pin: pan or zoom beneath the pin to refine the meetup, then confirm the selected location. Search selections zoom to the resolved place. Android opens near an existing meetup or an available device location; location denial leaves search and manual map selection usable. In-flight location lookups must never overwrite a newer search or map selection. Search queries, place labels, and coordinates stay out of analytics and diagnostics.
 - Each event uses a canonical activity type such as running, walking, hiking, cycling, swimming, or strength, or an explicit open/mixed policy. Group activity interests provide defaults but do not gate event types.
-- Exact meetup coordinates are visible only to joined or explicitly invited participants.
+- Active Group members may see the scheduled meetup location before they RSVP. The browser signup keeps the meetup label private until signup and does not expose coordinates.
 - Non-members may see a public activity summary as a reason to join but never participant identities or coordinates.
 - RSVP, attendance intent, recording, and reconciliation remain governed by the existing activity-event contract.
 - Never infer physical attendance from GPS.
@@ -369,7 +369,7 @@ Primary success measures are invitation/request conversion, second- and fourth-w
 - Group names, descriptions, custom theme text, notices, profiles, and public activity summaries are user-generated content and inherit the filtering, reporting, blocking, deletion, contact, and response-ownership requirements in `docs/social.md`.
 - A public profile shows no Group memberships by default.
 - Unlisted Groups are absent from discovery and accessible only by valid invitation or share link.
-- Meeting coordinates are never visible to the general Group membership without RSVP or invitation.
+- A block in either direction hides the participant from run previews, rosters and individual results, including responses after editing or cancelling a run. Scheduled attendance totals still count every active RSVP.
 - Verification evidence, reports, and moderation notes are operator-only and never enter normal Group responses.
 - Individual workout visibility remains governed by trust policy and connection/activity-post rules, not Group membership alone.
 

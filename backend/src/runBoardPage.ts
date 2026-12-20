@@ -131,7 +131,7 @@ export function runBoardPage(state: RunBoardState, nonce: string): string {
         <p class="note" id="attendance-note" hidden></p>
         <div class="actions manage">
           <button type="button" class="quiet" data-action="edit" data-copy="edit">Edit signup</button>
-          <button type="button" class="quiet danger" data-action="withdraw" data-copy="withdraw">Withdraw RSVP</button>
+          <button type="button" class="quiet danger" data-action="withdraw" data-copy="withdraw">${runBoardCopy.en.withdraw}</button>
           <button type="button" class="quiet" data-action="claim" data-copy="claim">Link account</button>
         </div>
         <div id="account-transfer">
@@ -169,10 +169,10 @@ export function runBoardPage(state: RunBoardState, nonce: string): string {
       </section>
       <section id="roster" class="panel" aria-labelledby="roster-title" hidden>
         <div class="roster-header">
-          <h2 id="roster-title"><span data-copy="roster">Web roster</span> <span id="roster-count"></span></h2>
-          <button type="button" class="quiet" data-action="toggleRoster" aria-controls="roster-list" aria-expanded="false" hidden>Show all</button>
+          <h2 id="roster-title"><span data-copy="roster">${runBoardCopy.en.roster}</span> <span id="roster-count"></span></h2>
+          <button type="button" class="quiet" data-action="toggleRoster" aria-controls="roster-list" aria-expanded="false" hidden>${runBoardCopy.en.showAll}</button>
         </div>
-        <p id="empty-roster" class="note" data-copy="noRunners" hidden>No web signups yet.</p>
+        <p id="empty-roster" class="note" data-copy="noRunners" hidden>${runBoardCopy.en.noRunners}</p>
         <ul id="roster-list"></ul>
       </section>
     </div>
