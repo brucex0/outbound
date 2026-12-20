@@ -11,6 +11,9 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
     let id: String
     let name: String
     let points: [RouteCoordinate]
+    /// Start indices in canonical point order. Nil denotes the legacy single line.
+    let segmentStarts: [Int]?
+    let waypoints: [GPXRouteWaypoint]?
     let source: Source
     let activityType: ActivityType?
     let routeShape: String?
@@ -37,11 +40,14 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         attribution: String? = nil,
         preservesWorkoutContext: Bool = false,
         quality: RoutePlanningQuality? = nil, provenance: RoutePlanningProvenance? = nil,
-        elevationGainM: Double? = nil, elevationLossM: Double? = nil, plannerTargetDistanceM: Double? = nil
+        elevationGainM: Double? = nil, elevationLossM: Double? = nil, plannerTargetDistanceM: Double? = nil,
+        segmentStarts: [Int]? = nil, waypoints: [GPXRouteWaypoint]? = nil
     ) {
         self.id = id
         self.name = name
         self.points = points
+        self.segmentStarts = segmentStarts
+        self.waypoints = waypoints
         self.source = source
         self.activityType = activityType
         self.routeShape = routeShape
@@ -57,18 +63,51 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         direction == .forward ? points : Array(points.reversed())
     }
 
-    var directedElevationGainM: Double? {
-        let directed = directedPoints
-        if directed.allSatisfy({ $0.altitude != nil }) {
-            return zip(directed,directed.dropFirst()).reduce(0.0) { $0 + max(0,$1.1.altitude! - $1.0.altitude!) }
+    private var hasValidSegmentStarts: Bool {
+        guard let segmentStarts else { return true }
+        return segmentStarts.first == 0 && (segmentStarts.last ?? 0) < points.count
+            && zip(segmentStarts, segmentStarts.dropFirst()).allSatisfy(<)
+    }
+
+    private var canonicalSegments: [[RouteCoordinate]] {
+        guard !points.isEmpty, hasValidSegmentStarts else { return [] }
+        guard let segmentStarts else { return [points] }
+        return zip(segmentStarts, segmentStarts.dropFirst() + [points.count]).map { start, end in
+            Array(points[start..<end])
         }
-        return direction == .forward ? elevationGainM : elevationLossM
+    }
+
+    var directedSegments: [[RouteCoordinate]] {
+        let segments = canonicalSegments
+        return direction == .forward ? segments : segments.reversed().map { Array($0.reversed()) }
+    }
+
+    var canonicalDistanceM: Double {
+        canonicalSegments.reduce(0) { total, segment in
+            zip(segment, segment.dropFirst()).reduce(total) { distance, pair in
+                distance + CLLocation(latitude: pair.0.latitude, longitude: pair.0.longitude)
+                    .distance(from: CLLocation(latitude: pair.1.latitude, longitude: pair.1.longitude))
+            }
+        }
+    }
+
+    var directedElevationGainM: Double? {
+        let fallback = direction == .forward ? elevationGainM : elevationLossM
+        if segmentStarts == nil, points.contains(where: { $0.altitude == nil }) { return fallback }
+        var total: Double?
+        for segment in directedSegments {
+            for (start, end) in zip(segment, segment.dropFirst()) {
+                guard let from = start.altitude, let to = end.altitude else { continue }
+                total = (total ?? 0) + max(0, to - from)
+            }
+        }
+        return total ?? (segmentStarts == nil ? 0 : fallback)
     }
     var isLoop: Bool { routeShape == "loop" }
 
     var hasValidCanonicalGeometry: Bool {
         let maximumCount = source == .imported ? RouteFileImporter.maximumPointCount : 100_000
-        guard (2...maximumCount).contains(points.count) else { return false }
+        guard (2...maximumCount).contains(points.count), hasValidSegmentStarts else { return false }
         return points.allSatisfy { point in
             point.latitude.isFinite
                 && point.longitude.isFinite
@@ -78,39 +117,62 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         }
     }
 
+    var hasSegmentGaps: Bool {
+        guard hasValidSegmentStarts, let segmentStarts else { return false }
+        return segmentStarts.dropFirst().contains { index in
+            let before = points[index - 1], after = points[index]
+            return before.latitude != after.latitude || before.longitude != after.longitude
+        }
+    }
+
     var isUsableForGuidance: Bool {
-        guard hasValidCanonicalGeometry else { return false }
+        guard hasValidCanonicalGeometry, !hasSegmentGaps else { return false }
         return RouteWorkingGeometry.isRepresentableForNavigation(points)
     }
 
+    fileprivate var isValidForLocalStorage: Bool {
+        guard source != .community else { return false }
+        // A GPX can be saved and exported even when navigation can't simplify it safely.
+        if source == .imported, segmentStarts != nil {
+            return hasValidCanonicalGeometry && canonicalDistanceM > 0
+        }
+        return isUsableForGuidance
+    }
+
+    fileprivate var storedPointCount: Int { points.count + (waypoints?.count ?? 0) }
+
     func withDirection(_ direction: RouteDirection) -> PreparedRoute {
-        PreparedRoute(
-            id: id,
-            name: name,
-            points: points,
-            source: source,
-            activityType: activityType,
-            routeShape: routeShape,
-            direction: direction,
-            attribution: attribution,
-            preservesWorkoutContext: preservesWorkoutContext, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM, plannerTargetDistanceM: plannerTargetDistanceM
-        )
+        copy(direction: direction)
+    }
+
+    func withName(_ name: String) -> PreparedRoute {
+        copy(name: name)
     }
 
     func preservingWorkoutContext() -> PreparedRoute {
-        PreparedRoute(id: id, name: name, points: points, source: source, activityType: activityType,
-                      routeShape: routeShape, direction: direction, attribution: attribution, preservesWorkoutContext: true, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM, plannerTargetDistanceM: plannerTargetDistanceM)
+        copy(preservesWorkoutContext: true)
     }
 
     /// Canonical route caches own geometry/provenance, never attachment policy or search target.
     func withoutWorkoutAttachmentPolicy(preservingPlannerTarget: Bool = false) -> PreparedRoute {
-        PreparedRoute(id: id, name: name, points: points, source: source,
-                      activityType: activityType, routeShape: routeShape, direction: direction,
-                      attribution: attribution, preservesWorkoutContext: false, quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM, plannerTargetDistanceM: preservingPlannerTarget ? plannerTargetDistanceM : nil)
+        copy(preservesWorkoutContext: false, preservingPlannerTarget: preservingPlannerTarget)
+    }
+
+    fileprivate func copy(
+        id: String? = nil, name: String? = nil, direction: RouteDirection? = nil,
+        preservesWorkoutContext: Bool? = nil, preservingPlannerTarget: Bool = true
+    ) -> PreparedRoute {
+        PreparedRoute(id: id ?? self.id, name: name ?? self.name, points: points, source: source,
+                      activityType: activityType, routeShape: routeShape, direction: direction ?? self.direction,
+                      attribution: attribution, preservesWorkoutContext: preservesWorkoutContext ?? self.preservesWorkoutContext,
+                      quality: quality, provenance: provenance, elevationGainM: elevationGainM, elevationLossM: elevationLossM,
+                      plannerTargetDistanceM: preservingPlannerTarget ? plannerTargetDistanceM : nil,
+                      segmentStarts: segmentStarts, waypoints: waypoints)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, points, source, activityType, routeShape, direction, attribution, preservesWorkoutContext, quality, provenance, elevationGainM, elevationLossM, plannerTargetDistanceM
+        case segmentStarts, waypoints
     }
 
     init(from decoder: Decoder) throws {
@@ -118,6 +180,8 @@ nonisolated struct PreparedRoute: Codable, Identifiable, Hashable {
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         points = try container.decode([RouteCoordinate].self, forKey: .points)
+        segmentStarts = try container.decodeIfPresent([Int].self, forKey: .segmentStarts)
+        waypoints = try container.decodeIfPresent([GPXRouteWaypoint].self, forKey: .waypoints)
         source = try container.decode(Source.self, forKey: .source)
         activityType = try container.decodeIfPresent(ActivityType.self, forKey: .activityType)
         routeShape = try container.decodeIfPresent(String.self, forKey: .routeShape)
@@ -240,7 +304,19 @@ final class CommunityRouteStore: ObservableObject {
         let applicationSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
         let directory = applicationSupport.appendingPathComponent("Plainstride", isDirectory: true)
-        importedRoutesURL = directory.appendingPathComponent("imported-routes.json")
+        let importedFilename: String
+        #if DEBUG && targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-OutboundUITestRouteImportFixture"),
+           let value = arguments.dropFirst(index + 1).first, let fixtureID = UUID(uuidString: value) {
+            importedFilename = "imported-routes-fixture-\(fixtureID.uuidString).json"
+        } else {
+            importedFilename = "imported-routes.json"
+        }
+        #else
+        importedFilename = "imported-routes.json"
+        #endif
+        importedRoutesURL = directory.appendingPathComponent(importedFilename)
         communityRouteCacheURL = directory.appendingPathComponent("community-route-cache.json")
         communityRouteCacheOrderURL = directory.appendingPathComponent("community-route-cache-order.json")
         do {
@@ -253,14 +329,14 @@ final class CommunityRouteStore: ObservableObject {
                 var retained: [PreparedRoute] = []
                 var retainedIDs: Set<String> = []
                 var pointCount = 0
-                for route in decoded where route.source != .community && route.isUsableForGuidance {
+                for route in decoded where route.isValidForLocalStorage {
                     guard retained.count < maximumImportedRoutes,
                           !retainedIDs.contains(route.id),
-                          pointCount <= maximumImportedPointCount - route.points.count
+                          pointCount <= maximumImportedPointCount - route.storedPointCount
                     else { continue }
                     retained.append(route)
                     retainedIDs.insert(route.id)
-                    pointCount += route.points.count
+                    pointCount += route.storedPointCount
                 }
                 imported = retained
                 if retained != decoded {
@@ -504,14 +580,14 @@ final class CommunityRouteStore: ObservableObject {
 
     @discardableResult
     func saveImported(_ route: PreparedRoute) -> Bool {
-        guard route.source != .community, route.isUsableForGuidance else {
+        guard route.isValidForLocalStorage else {
             errorMessage = RouteImportError.invalid.localizedDescription
             return false
         }
         var updated = imported.filter { $0.id != route.id }
         updated.insert(route, at: 0)
         guard updated.count <= maximumImportedRoutes,
-              updated.reduce(0, { $0 + $1.points.count }) <= maximumImportedPointCount
+              updated.reduce(0, { $0 + $1.storedPointCount }) <= maximumImportedPointCount
         else {
             errorMessage = RouteImportError.storageLimit.localizedDescription
             return false
@@ -524,12 +600,7 @@ final class CommunityRouteStore: ObservableObject {
     func renameImported(_ route: PreparedRoute, name: String) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let current = imported.first(where: { $0.id == route.id }) else { return false }
-        let renamed = PreparedRoute(id: current.id, name: name, points: current.points, source: current.source,
-            activityType: current.activityType, routeShape: current.routeShape, direction: current.direction,
-            attribution: current.attribution, preservesWorkoutContext: current.preservesWorkoutContext,
-            quality: current.quality, provenance: current.provenance, elevationGainM: current.elevationGainM,
-            elevationLossM: current.elevationLossM, plannerTargetDistanceM: current.plannerTargetDistanceM)
-        return saveImported(renamed)
+        return saveImported(current.withName(name))
     }
 
     @discardableResult
@@ -680,7 +751,9 @@ final class CommunityRouteStore: ObservableObject {
     private func plannerSnapshot(_ route: PreparedRoute, summary: CommunityRoute) -> LoopPlanningSavedRoute {
         let canonical = PreparedRoute(id: route.id, name: route.name, points: route.points, source: route.source,
             activityType: route.activityType, routeShape: route.routeShape, direction: route.direction,
-            attribution: route.attribution ?? summary.owner.displayName, quality: route.quality, provenance: route.provenance, elevationGainM: route.elevationGainM ?? summary.elevationGainM, elevationLossM: route.elevationLossM)
+            attribution: route.attribution ?? summary.owner.displayName, quality: route.quality, provenance: route.provenance,
+            elevationGainM: route.elevationGainM ?? summary.elevationGainM, elevationLossM: route.elevationLossM,
+            segmentStarts: route.segmentStarts, waypoints: route.waypoints)
         return .init(route: canonical, elevationGainM: summary.elevationGainM)
     }
 
@@ -808,12 +881,14 @@ nonisolated enum RouteImportError: LocalizedError {
     case unsupported
     case invalid
     case tooLarge
+    case gpx(GPXRouteParseError)
     case storageLimit
     var errorDescription: String? {
         switch self {
         case .unsupported: String(localized: "Choose a GPX or GeoJSON route file.")
         case .invalid: String(localized: "This file does not contain a valid route.")
         case .tooLarge: String(localized: "This route file is too large. Choose a file with no more than 50,000 points.")
+        case .gpx(let error): error.errorDescription
         case .storageLimit:
             String(
                 localized: "route.import.error.storage_limit",
@@ -828,20 +903,70 @@ nonisolated enum RouteFileImporter {
     static let maximumPointCount = GPXShareFile.maximumPointCount
 
     static func parse(data: Data, filename: String, id: String = UUID().uuidString) throws -> PreparedRoute {
-        guard data.count <= maximumFileBytes else { throw RouteImportError.tooLarge }
-        let ext = (filename as NSString).pathExtension.lowercased()
-        let points: [RouteCoordinate]
-        if ext == "gpx" {
-            do { points = try GPXRouteParser.parse(data) }
-            catch GPXShareError.tooLarge { throw RouteImportError.tooLarge }
-            catch { throw RouteImportError.invalid }
+        guard let route = try candidateRoutes(data: data, filename: filename, id: id).first else {
+            throw RouteImportError.invalid
         }
-        else if ext == "geojson" || ext == "json" { points = try geoJSONPoints(data) }
-        else { throw RouteImportError.unsupported }
-        guard points.count >= 2, points.count <= maximumPointCount else { throw RouteImportError.invalid }
-        let route = PreparedRoute(id: id, name: (filename as NSString).deletingPathExtension, points: points, source: .imported)
-        guard route.isUsableForGuidance else { throw RouteImportError.invalid }
         return route
+    }
+
+    static func candidateRoutes(data: Data, filename: String, id: String = UUID().uuidString) throws -> [PreparedRoute] {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        let filenameTitle = (filename as NSString).deletingPathExtension
+        if ext == "gpx" {
+            do { return try gpxCandidates(data: data, filenameTitle: filenameTitle, id: id) }
+            catch { throw RouteImportError.gpx(error) }
+        }
+        guard data.count <= maximumFileBytes else { throw RouteImportError.tooLarge }
+        guard ext == "geojson" || ext == "json" else { throw RouteImportError.unsupported }
+        let points = try geoJSONPoints(data)
+        guard points.count >= 2, points.count <= maximumPointCount else { throw RouteImportError.invalid }
+        let route = PreparedRoute(id: id, name: filenameTitle, points: points, source: .imported)
+        guard route.isUsableForGuidance else { throw RouteImportError.invalid }
+        return [route]
+    }
+
+    private static func gpxCandidates(data: Data, filenameTitle: String, id: String) throws(GPXRouteParseError) -> [PreparedRoute] {
+        let document = try GPXRouteParser.parseDocument(data)
+        let waypoints = document.waypoints.isEmpty ? nil : document.waypoints
+        var candidates: [(route: PreparedRoute, distanceM: Double)] = []
+        for (index, group) in document.routes.enumerated() {
+            var points: [RouteCoordinate] = []
+            var segmentStarts: [Int] = []
+            for segment in group.segments {
+                segmentStarts.append(points.count)
+                points.append(contentsOf: segment)
+            }
+            let route = PreparedRoute(
+                id: "\(id)#gpx-\(index + 1)", name: group.name ?? document.title ?? filenameTitle,
+                points: points, source: .imported, segmentStarts: segmentStarts, waypoints: waypoints
+            )
+            let distance = route.canonicalDistanceM
+            if distance > 0 { candidates.append((route, distance)) }
+        }
+        guard !candidates.isEmpty else {
+            let error: GPXRouteParseError = document.routes.isEmpty && waypoints != nil ? .waypointsOnly : .noRoute
+            throw GPXRouteParser.report(error)
+        }
+
+        let originalNames = Set(candidates.map { $0.route.name })
+        var usedNames: Set<String> = []
+        var nextSuffix: [String: Int] = [:]
+        for index in candidates.indices {
+            let route = candidates[index].route
+            guard !usedNames.insert(route.name).inserted else { continue }
+            var suffix = nextSuffix[route.name, default: 2]
+            var name = "\(route.name) (\(suffix))"
+            while originalNames.contains(name) {
+                suffix += 1
+                name = "\(route.name) (\(suffix))"
+            }
+            nextSuffix[route.name] = suffix + 1
+            candidates[index].route = route.withName(name)
+        }
+
+        candidates.sort { $0.distanceM > $1.distanceM } // Ties stay in document order.
+        candidates[0].route = candidates[0].route.copy(id: id)
+        return candidates.map(\.route)
     }
 
     private static func geoJSONPoints(_ data: Data) throws -> [RouteCoordinate] {

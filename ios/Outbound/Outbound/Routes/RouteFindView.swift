@@ -295,7 +295,8 @@ private struct RouteFindPreview: View {
         ScrollView {
             VStack(alignment: .leading, spacing: OutboundSpacing.section) {
                 if let route {
-                    RoutePreviewMap(points: route.directedPoints, showsEndpoints: true)
+                    RoutePreviewMap(route: route, showsEndpoints: true)
+                        .id(route.direction)
                         .frame(minHeight: 240).clipShape(RoundedRectangle(cornerRadius: OutboundRadius.control))
                 } else if loading { ProgressView().frame(maxWidth: .infinity, minHeight: 160) }
                 VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
@@ -306,6 +307,9 @@ private struct RouteFindPreview: View {
                         if let attribution = route?.attribution {
                             Text(attribution).outboundTextStyle(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                    if route?.hasSegmentGaps == true {
+                        Text(RouteImportText.guidanceGap).outboundTextStyle(.supporting).foregroundStyle(.secondary)
                     }
                     if onUse == nil, let community {
                         communityDetails(community)
@@ -346,6 +350,13 @@ private struct RouteFindPreview: View {
                     HStack(spacing: OutboundSpacing.compact) { actions }
                     VStack(alignment: .leading, spacing: OutboundSpacing.compact) { actions }
                 }.buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                if onUse == nil, privateRoute?.source == .imported {
+                    RouteGPXExportButton(route: route?.withName(name), isCurrentAccount: {
+                        previewIsVisible && account == ActivityAccountBoundary.current
+                    }) {
+                        toast = RouteImportText.exportFailed
+                    }
+                }
                 if onUse == nil, let community {
                     GarminExportButton(kind: "course", sourceID: community.id, reverse: route?.direction == .reverse) { toast = $0 }
                 }

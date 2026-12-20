@@ -345,7 +345,7 @@ struct OutboundApp: App {
             gpxShareImport.accountChanged(to: account)
         }
         .task(id: gpxShareActivation) {
-            await gpxShareImport.importIfReady(gpxShareActivation, store: communityRouteStore, analytics: analyticsManager)
+            await gpxShareImport.importIfReady(gpxShareActivation)
         }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             guard let url = activity.webpageURL else { return }
@@ -437,6 +437,9 @@ struct OutboundApp: App {
             .onChange(of: gpxShareImport.preview) { _, _ in presentSharedRoute() }
             .onChange(of: gpxShareActivation.canImport) { _, canImport in
                 if canImport { presentSharedRoute() }
+            }
+            .onChange(of: activityFlowStore.hasUnfinishedSession) { _, hasSession in
+                if !hasSession { presentSharedRoute() }
             }
             .overlay(alignment: .top) {
                 GPXShareFeedbackToast(feedback: gpxShareImport.feedback)
@@ -788,14 +791,15 @@ struct OutboundApp: App {
     }
 
     private func presentSharedRoute() {
-        guard gpxShareImport.preview != nil, gpxShareActivation.canImport,
+        guard let draft = gpxShareImport.preview, gpxShareActivation.canImport,
               gpxShareImport.previewPresenter.hasVisibleAnchor else { return }
-        // An open sheet observes the newest route and replaces its preview in place.
-        guard !gpxShareImport.previewPresenter.isPresented else { return }
-        // Leave live activity setup on screen when a share arrives during a session.
+        if gpxShareImport.previewPresenter.isPresented {
+            if gpxShareImport.presentedPreviewID != draft.id { gpxShareImport.showPendingFeedback() }
+            return
+        }
+        // Keep the share pending until the current workout releases the screen.
         guard !activityFlowStore.hasUnfinishedSession else {
-            gpxShareImport.preview = nil
-            gpxShareImport.showSavedFeedback()
+            gpxShareImport.showPendingFeedback()
             return
         }
         let account = invitationAccountKey
@@ -807,23 +811,34 @@ struct OutboundApp: App {
                 presentSharedRoute()
             },
             onDeferred: { deferred = true },
-            onDismiss: { gpxShareImport.dismissPreview() }
-        ) { dismiss in
-            SharedGPXRoutePreview(importCoordinator: gpxShareImport, close: { dismiss() }) { directed in
-                guard !activityFlowStore.hasUnfinishedSession else { return communityRouteStore.launch(directed) }
-                dismiss {
-                    guard invitationAccountKey == account else { return }
-                    communityRouteStore.launch(directed)
-                }
-                return true
+            onDismiss: {
+                gpxShareImport.dismissPreview(id: draft.id)
+                // A new import may have arrived while the previous sheet was closing.
+                Task { @MainActor in presentSharedRoute() }
             }
+        ) { dismiss in
+            SharedRouteImportPreview(
+                importCoordinator: gpxShareImport,
+                draft: draft,
+                isCurrentAccount: { invitationAccountKey == account },
+                close: { dismiss() },
+                use: { route in
+                    guard !activityFlowStore.hasUnfinishedSession else { return communityRouteStore.launch(route) }
+                    dismiss {
+                        guard invitationAccountKey == account else { return }
+                        communityRouteStore.launch(route)
+                    }
+                    return true
+                }
+            )
             .environmentObject(communityRouteStore)
             .environmentObject(measurementPreferences)
             .environment(\.analyticsManager, analyticsManager)
         }
-        if !shown && !deferred {
-            // Keep the saved route available when the presentation host next becomes ready.
-            gpxShareImport.showSavedFeedback()
+        if shown {
+            gpxShareImport.presentedPreviewID = draft.id
+        } else if !deferred {
+            gpxShareImport.showPendingFeedback()
         }
     }
 

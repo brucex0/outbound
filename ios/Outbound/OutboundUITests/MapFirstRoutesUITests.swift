@@ -411,12 +411,47 @@ final class MapFirstRoutesUITests: XCTestCase {
         capture(app, "Browse and Close preserve route attachment and workout goal")
     }
 
+    @MainActor func testGoogleMapsPasteShowsTransitErrorInRoutePreview() throws {
+        let fixture = try LoopPlannerFixture(mapFirstEnabled: true, routeFindFixture: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundUITestPlannerCacheAccount", "google-import-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start()
+        ] + dismissedTips)
+        XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
+        if !app.buttons["Route"].isHittable { app.buttons["today.overflow"].tap() }
+        app.buttons["Route"].tap()
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 10))
+        chooseFinderMode("Create", in: app)
+
+        let entry = app.buttons["route.import.google"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        capture(app, "Create offers Google Maps import")
+        entry.tap()
+        let link = app.textFields["route.import.google.link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        link.typeText("https://maps.google.com/?saddr=47.61,-122.20&daddr=47.62,-122.20&dirflg=r")
+        app.navigationBars["Import from Google Maps"].buttons["Preview"].tap()
+
+        let error = app.staticTexts["Public transit routes can’t be imported. Switch to walking or cycling in Google Maps."]
+        XCTAssertTrue(error.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["route.import.save"].exists)
+        capture(app, "Google Maps transit link error in the shared route preview")
+        app.buttons["Edit link"].tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertTrue((link.value as? String)?.contains("dirflg=r") == true)
+        app.navigationBars["Import from Google Maps"].buttons["Cancel"].tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+    }
+
     @MainActor func testTodayImportPreviewPreservesWorkoutAndAttachment() throws {
         let fixture = try LoopPlannerFixture(mapFirstEnabled: true, routeFindFixture: true)
         defer { fixture.stop() }
         let app = launchFixtureApp(extraArguments: [
             "-OutboundUITestPlannerCacheAccount", "today-import-" + UUID().uuidString,
-            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundUITestRouteImportFixture"
+            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundUITestRouteImportFixture", UUID().uuidString
         ] + dismissedTips)
         XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
         selectLaunchMode("time", in: app)
@@ -478,7 +513,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         defer { fixture.stop() }
         let app = launchFixtureApp(extraArguments: [
             "-OutboundUITestPlannerCacheAccount", "social-import-" + UUID().uuidString,
-            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundUITestRouteImportFixture"
+            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundUITestRouteImportFixture", UUID().uuidString
         ] + dismissedTips)
         XCTAssertTrue(app.buttons["tab.social"].waitForExistence(timeout: 20))
         app.buttons["tab.social"].tap()

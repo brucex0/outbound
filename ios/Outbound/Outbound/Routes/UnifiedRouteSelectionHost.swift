@@ -64,6 +64,7 @@ enum RouteFinderEntry {
 struct RouteFinderActions {
     let entry: RouteFinderEntry
     let onImport: () -> Void
+    let onImportGoogle: () -> Void
     let savedRouteRequest: Int
 }
 
@@ -82,13 +83,15 @@ struct UnifiedRouteSelectionHost: View {
     let finderEntry: RouteFinderEntry
     var externalImportRequest = 0
     @State private var fileRequest = 0
+    @State private var googleRequest = 0
     @State private var savedRouteRequest = 0
     @State private var handledExternalImportRequest = 0
 
     var body: some View {
-        let actions = RouteFinderActions(entry: finderEntry, onImport: openFiles, savedRouteRequest: savedRouteRequest)
+        let actions = RouteFinderActions(entry: finderEntry, onImport: openFiles, onImportGoogle: openGoogle,
+                                        savedRouteRequest: savedRouteRequest)
         planner(actions: actions)
-            .modifier(RouteFileImport(entry: finderEntry, requestID: fileRequest, isActive: isActive) {
+            .modifier(RouteFileImport(entry: finderEntry, requestID: fileRequest, googleRequestID: googleRequest, isActive: isActive) {
                 savedRouteRequest += 1
             })
             .onAppear(perform: handleExternalImport)
@@ -107,6 +110,11 @@ struct UnifiedRouteSelectionHost: View {
     private func openFiles() {
         guard isActive, draft.belongsToCurrentPresentation else { return }
         fileRequest += 1
+    }
+
+    private func openGoogle() {
+        guard isActive, draft.belongsToCurrentPresentation else { return }
+        googleRequest += 1
     }
 
     private func planner(actions: RouteFinderActions) -> some View {

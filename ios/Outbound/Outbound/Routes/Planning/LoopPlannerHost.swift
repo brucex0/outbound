@@ -47,11 +47,7 @@ struct LoopPlannerHost: View {
                 session.showToast(String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again.")); return
             }
             // Selection policy belongs to this opening; canonical caches remain unchanged.
-            onSavedSelection(route.map {
-                PreparedRoute(id: $0.id, name: $0.name, points: $0.points, source: $0.source,
-                              activityType: $0.activityType, routeShape: $0.routeShape, direction: $0.direction,
-                              attribution: $0.attribution, preservesWorkoutContext: true, quality: $0.quality, provenance: $0.provenance, elevationGainM: $0.elevationGainM, elevationLossM: $0.elevationLossM, plannerTargetDistanceM: $0.plannerTargetDistanceM)
-            })
+            onSavedSelection(route?.preservingWorkoutContext())
         }, onCancel: onCancel, embedded: embedded)
     }
 }
@@ -566,6 +562,14 @@ private struct LoopPlannerScreen: View {
             sharedFinderHeader
             if currentMode == .generate {
                 sharedCreateSearch
+                if finderActions.entry.importAnalyticsFeature != nil {
+                    Button(action: finderActions.onImportGoogle) {
+                        Label(RouteImportText.google, systemImage: "link").outboundTapTarget()
+                    }
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("route.import.google")
+                }
             } else {
                 if finderActions.entry.importAnalyticsFeature != nil {
                     ViewThatFits(in: .horizontal) {

@@ -3,6 +3,7 @@ import OSLog
 
 nonisolated enum GPXShareError: String, Error {
     case unsupported
+    case unsupportedLink
     case invalid
     case tooLarge
     case inboxUnavailable
@@ -13,6 +14,9 @@ nonisolated enum GPXShareError: String, Error {
 nonisolated enum GPXShareSource: String, Codable {
     case shareSheet = "share_sheet"
     case openIn = "open_in"
+    case googleMapsShare = "google_maps_share"
+    case googleMapsPaste = "google_maps_paste"
+    case files
 }
 
 nonisolated struct GPXShareFile: Codable {
@@ -30,9 +34,6 @@ nonisolated struct GPXShareFile: Codable {
     init(reading url: URL, filename: String, source: GPXShareSource, scope: UUID?) throws {
         guard url.isFileURL, Self.isGPX(filename: filename) else { throw GPXShareError.unsupported }
         let data = try Self.read(url, limit: Self.maximumFileBytes)
-        guard try GPXRouteParser.parse(data, requiresGPXRoot: true).count >= 2 else {
-            throw GPXShareError.invalid
-        }
         self.id = UUID()
         self.filename = filename
         self.data = data
@@ -57,6 +58,41 @@ nonisolated struct GPXShareFile: Codable {
         let data = try handle.read(upToCount: limit + 1) ?? Data()
         guard data.count <= limit else { throw GPXShareError.tooLarge }
         return data
+    }
+}
+
+nonisolated struct GoogleMapsRouteShare: Codable {
+    let id: UUID
+    let url: URL
+    let scope: UUID?
+    let createdAt: Date
+
+    init(_ url: URL, scope: UUID?) {
+        id = UUID()
+        self.url = url
+        self.scope = scope
+        createdAt = .now
+    }
+}
+
+nonisolated enum RouteShareInboxItem {
+    case gpx(GPXShareFile)
+    case googleMaps(GoogleMapsRouteShare)
+
+    var id: UUID {
+        switch self { case .gpx(let file): file.id; case .googleMaps(let link): link.id }
+    }
+
+    var scope: UUID? {
+        switch self { case .gpx(let file): file.scope; case .googleMaps(let link): link.scope }
+    }
+
+    var createdAt: Date {
+        switch self { case .gpx(let file): file.createdAt; case .googleMaps(let link): link.createdAt }
+    }
+
+    var source: GPXShareSource {
+        switch self { case .gpx(let file): file.source; case .googleMaps: .googleMapsShare }
     }
 }
 
@@ -100,7 +136,9 @@ nonisolated struct GPXShareInbox {
         try contents.write(to: scopeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    func stage(_ share: GPXShareFile) throws {
+    func stage(_ share: GPXShareFile) throws { try stage(.gpx(share)) }
+
+    func stage(_ share: RouteShareInboxItem) throws {
         try prepareDirectory()
         try coordinatePendingWrite { url in
             let activeScope = try activeScope()
@@ -117,13 +155,19 @@ nonisolated struct GPXShareInbox {
             guard !occupied else { throw GPXShareError.inboxFull }
             let encoder = PropertyListEncoder()
             encoder.outputFormat = .binary
-            try encoder.encode(share).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            // Keep the on-disk GPX envelope readable across upgrades.
+            let data: Data
+            switch share {
+            case .gpx(let file): data = try encoder.encode(file)
+            case .googleMaps(let link): data = try encoder.encode(link)
+            }
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
-    func pending() throws -> GPXShareFile? {
+    func pending() throws -> RouteShareInboxItem? {
         try coordinatePendingWrite { url in
-            let pending: GPXShareFile?
+            let pending: RouteShareInboxItem?
             do { pending = try readPending(at: url) }
             catch GPXShareError.invalid {
                 try FileManager.default.removeItem(at: url)
@@ -138,9 +182,9 @@ nonisolated struct GPXShareInbox {
         }
     }
 
-    func remove(_ share: GPXShareFile) throws {
+    func remove(id: UUID) throws {
         try coordinatePendingWrite { url in
-            guard try readPending(at: url)?.id == share.id else { return }
+            guard try readPending(at: url)?.id == id else { return }
             try FileManager.default.removeItem(at: url)
         }
     }
@@ -153,18 +197,25 @@ nonisolated struct GPXShareInbox {
         try privateDirectory.setResourceValues(values)
     }
 
-    private static func isCurrent(_ share: GPXShareFile) -> Bool {
+    private static func isCurrent(_ share: RouteShareInboxItem) -> Bool {
         share.createdAt.timeIntervalSinceNow > -retention
     }
 
-    private func readPending(at url: URL) throws -> GPXShareFile? {
+    private func readPending(at url: URL) throws -> RouteShareInboxItem? {
         do {
             let data = try GPXShareFile.read(url, limit: GPXShareFile.maximumFileBytes + 4_096)
-            guard let share = try? PropertyListDecoder().decode(GPXShareFile.self, from: data),
-                  share.data.count <= GPXShareFile.maximumFileBytes,
-                  GPXShareFile.isGPX(filename: share.filename)
-            else { throw GPXShareError.invalid }
-            return share
+            let decoder = PropertyListDecoder()
+            if let share = try? decoder.decode(GPXShareFile.self, from: data),
+               (share.source == .shareSheet || share.source == .openIn),
+               share.data.count <= GPXShareFile.maximumFileBytes,
+               GPXShareFile.isGPX(filename: share.filename) {
+                return .gpx(share)
+            }
+            if let link = try? decoder.decode(GoogleMapsRouteShare.self, from: data),
+               GoogleMapsRouteLinkParser.kind(of: link.url) != nil {
+                return .googleMaps(link)
+            }
+            throw GPXShareError.invalid
         } catch let error as NSError where error.domain == NSCocoaErrorDomain
             && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(error.code) {
             return nil

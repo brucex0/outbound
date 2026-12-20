@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// Owns the app side of the handoff, including private route persistence and feedback.
+/// Owns the app side of the handoff until the route is explicitly saved or dismissed.
 @MainActor
 final class GPXShareImportCoordinator: ObservableObject {
     struct Activation: Equatable {
@@ -18,14 +18,15 @@ final class GPXShareImportCoordinator: ObservableObject {
     }
 
     @Published private(set) var inboxRevision = 0
-    @Published var preview: PreparedRoute?
+    @Published private(set) var preview: RouteImportDraft?
     @Published var feedback: Feedback?
     let previewPresenter = StableSheetPresenter()
-    var visiblePreviewID: String?
+    var presentedPreviewID: UUID?
 
     private let io = GPXShareIO()
     private var documentTask: Task<Void, Never>?
     private var activeAccount: String?
+    private var finishedID: UUID?
 
     func accountChanged(to account: String?) {
         guard activeAccount != account else { return }
@@ -42,7 +43,7 @@ final class GPXShareImportCoordinator: ObservableObject {
         inboxRevision += 1
     }
 
-    func openDocument(_ url: URL, analytics: AnalyticsManager) {
+    func openDocument(_ url: URL, analytics: AnalyticsManager?) {
         guard GPXShareFile.isGPX(filename: url.lastPathComponent) else { return }
         documentTask?.cancel()
         documentTask = Task {
@@ -55,13 +56,22 @@ final class GPXShareImportCoordinator: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 GPXShareDiagnostics.record("open_document", error)
-                showFailure(error)
-                await track(analytics, source: .openIn, result: "failure")
+                let message = Self.message(for: error)
+                let inboxWasFull = error as? GPXShareError == .inboxFull
+                if inboxWasFull || preview != nil {
+                    feedback = Feedback(message: message, isSuccess: false)
+                    if inboxWasFull { inboxDidReceiveShare() }
+                    Task { await analytics?.track(.init(.routeImportCompleted, properties: [
+                        .sourceType: .string(GPXShareSource.openIn.rawValue), .result: .string("failure")
+                    ])) }
+                } else {
+                    preview = RouteImportDraft(input: .failure(message), source: .openIn)
+                }
             }
         }
     }
 
-    func importIfReady(_ activation: Activation, store: CommunityRouteStore, analytics: AnalyticsManager) async {
+    func importIfReady(_ activation: Activation) async {
         guard activation.authResolved else { return }
         let scope: UUID?
         do {
@@ -74,7 +84,7 @@ final class GPXShareImportCoordinator: ObservableObject {
         }
 
         guard activation.canImport, let scope, !Task.isCancelled else { return }
-        let share: GPXShareFile
+        let share: RouteShareInboxItem
         do {
             guard let pending = try await io.pending() else { return }
             share = pending
@@ -83,92 +93,75 @@ final class GPXShareImportCoordinator: ObservableObject {
         } catch {
             guard !Task.isCancelled else { return }
             GPXShareDiagnostics.record("read_pending", error)
-            showFailure(error)
+            let message = Self.message(for: error)
+            if preview != nil {
+                feedback = Feedback(message: message, isSuccess: false)
+            } else {
+                preview = RouteImportDraft(input: .failure(message), source: .shareSheet)
+            }
             return
         }
 
         guard !Task.isCancelled, activation.account == activeAccount else { return }
-        guard share.scope == nil || share.scope == scope else {
-            await discard(share)
+        guard share.id != preview?.id else { return }
+        guard share.id != finishedID, share.scope == nil || share.scope == scope else {
+            await discard(id: share.id)
             return
         }
 
-        let route: PreparedRoute
+        let input: RouteImportDraft.Input
         do {
-            route = try await io.prepareRoute(share)
+            switch share {
+            case .gpx(let file): input = .files(try await io.prepareRoutes(file))
+            case .googleMaps(let link): input = .googleMaps(link.url)
+            }
         } catch is CancellationError {
             return
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, activation.account == activeAccount else { return }
             GPXShareDiagnostics.record("parse_shared_route", error)
-            showFailure(error)
-            await finishImport(share, account: activation.account, analytics: analytics, result: "failure")
+            preview = RouteImportDraft(id: share.id, input: .failure(Self.message(for: error)), source: share.source)
             return
         }
-
         guard !Task.isCancelled, activation.account == activeAccount else { return }
-        if let saved = store.imported.first(where: { $0.id == route.id }) {
-            preview = saved
-            await discard(share)
-            return
-        }
-
-        let saved = store.saveImported(route)
-        if saved {
-            preview = route
-        } else {
-            GPXShareDiagnostics.record("save_shared_route", GPXShareError.inboxUnavailable)
-            feedback = Feedback(message: store.errorMessage ?? RouteImportError.invalid.localizedDescription, isSuccess: false)
-            store.errorMessage = nil
-        }
-        await finishImport(share, account: activation.account, analytics: analytics, result: saved ? "success" : "failure")
+        preview = RouteImportDraft(id: share.id, input: input, source: share.source)
     }
 
-    func showSavedFeedback() {
-        feedback = Feedback(
-            message: String(localized: "gpx.share.saved", defaultValue: "GPX route saved in My Routes."),
-            isSuccess: true
-        )
+    func finishPreview(id: UUID) {
+        guard preview?.id == id else { return }
+        finishedID = id
+        Task { await discard(id: id) }
     }
 
-    func dismissPreview() {
-        let hasUnseenRoute = preview.map { $0.id != visiblePreviewID } ?? false
-        visiblePreviewID = nil
+    func dismissPreview(id: UUID) {
+        if presentedPreviewID == id { presentedPreviewID = nil }
+        guard preview?.id == id else { return }
+        finishPreview(id: id)
         preview = nil
-        if hasUnseenRoute { showSavedFeedback() }
     }
 
-    private func showFailure(_ error: Error) {
-        let message: String
-        switch error as? GPXShareError {
-        case .invalid, .unsupported: message = RouteImportError.invalid.localizedDescription
-        case .tooLarge: message = RouteImportError.tooLarge.localizedDescription
-        case .inboxFull:
-            message = String(localized: "gpx.share.pending", defaultValue: "Open the previous route, then share this file again.")
-        default:
-            message = (error as? RouteImportError)?.localizedDescription
-                ?? String(localized: "gpx.share.failed", defaultValue: "Couldn’t import this GPX route. Share the file again.")
+    func showPendingFeedback() {
+        if feedback == nil {
+            feedback = Feedback(message: String(localized: "route.share.waiting_for_preview",
+                defaultValue: "The shared route is ready to preview when this screen closes."), isSuccess: true)
         }
-        feedback = Feedback(message: message, isSuccess: false)
     }
 
-    private func discard(_ share: GPXShareFile) async {
-        do { try await io.remove(share) }
+    private static func message(for error: Error) -> String {
+        if let importError = error as? RouteImportError { return importError.localizedDescription }
+        switch error as? GPXShareError {
+        case .invalid, .unsupported: return RouteImportError.invalid.localizedDescription
+        case .tooLarge: return RouteImportError.tooLarge.localizedDescription
+        case .inboxFull:
+            return String(localized: "gpx.share.pending", defaultValue: "Open the previous route, then share this file again.")
+        default:
+            return String(localized: "gpx.share.failed", defaultValue: "Couldn’t import this GPX route. Share the file again.")
+        }
+    }
+
+    private func discard(id: UUID) async {
+        do { try await io.remove(id: id) }
         catch { GPXShareDiagnostics.record("remove_pending", error) }
-    }
-
-    private func finishImport(_ share: GPXShareFile, account: String?, analytics: AnalyticsManager, result: String) async {
-        await discard(share)
-        // Another inbox read can cancel this task after the result was committed.
-        guard account == activeAccount else { return }
-        await track(analytics, source: share.source, result: result)
-    }
-
-    private func track(_ analytics: AnalyticsManager, source: GPXShareSource, result: String) async {
-        await analytics.track(.init(.routeImportCompleted, properties: [
-            .sourceType: .string(source.rawValue),
-            .result: .string(result)
-        ]))
     }
 }
 
@@ -212,16 +205,16 @@ private actor GPXShareIO {
         try inbox.stage(share)
     }
 
-    func pending() throws -> GPXShareFile? {
+    func pending() throws -> RouteShareInboxItem? {
         try Task.checkCancellation()
         return try GPXShareInbox().pending()
     }
 
-    func prepareRoute(_ share: GPXShareFile) throws -> PreparedRoute {
+    func prepareRoutes(_ share: GPXShareFile) throws -> [PreparedRoute] {
         try Task.checkCancellation()
         // The transfer ID makes recovery after a save and before inbox cleanup idempotent.
-        return try RouteFileImporter.parse(data: share.data, filename: share.filename, id: share.id.uuidString)
+        return try RouteFileImporter.candidateRoutes(data: share.data, filename: share.filename, id: share.id.uuidString)
     }
 
-    func remove(_ share: GPXShareFile) throws { try GPXShareInbox().remove(share) }
+    func remove(id: UUID) throws { try GPXShareInbox().remove(id: id) }
 }

@@ -93,11 +93,8 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
                 guard let point = route.points.first,
                       CLLocation(latitude: near.latitude, longitude: near.longitude).distance(from: CLLocation(latitude: point.latitude, longitude: point.longitude)) <= near.radiusKm * 1000 else { continue }
             }
-            let length = zip(route.points, route.points.dropFirst()).reduce(0.0) {
-                $0 + CLLocation(latitude: $1.0.latitude, longitude: $1.0.longitude).distance(from: CLLocation(latitude: $1.1.latitude, longitude: $1.1.longitude))
-            }
             let summary = RouteFindSummary(id: route.id, source: source, name: route.name,
-                activityType: route.activityType?.rawValue ?? "", distanceM: length, elevationGainM: route.elevationGainM,
+                activityType: route.activityType?.rawValue ?? "", distanceM: route.canonicalDistanceM, elevationGainM: route.directedElevationGainM,
                 start: route.points.first, isSaved: true, distanceFromSearchM: nil, race: nil, points: nil, routeShape: route.routeShape)
             seen.insert(identity); result.append(.init(summary: summary, local: route))
         }

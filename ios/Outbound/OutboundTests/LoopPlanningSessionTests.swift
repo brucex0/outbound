@@ -650,15 +650,13 @@ import Testing
         let points = [RouteCoordinate(latitude: 47.61, longitude: -122.20), RouteCoordinate(latitude: 47.62, longitude: -122.20), RouteCoordinate(latitude: 47.61, longitude: -122.20)]
         let committed = PreparedRoute(id: "attached", name: "Attached", points: points, source: .imported)
         let unapplied = PreparedRoute(id: "draft", name: "Draft", points: points, source: .imported)
-        let opening = LoopPlanningPresentation(activity: .running, distanceM: nil, units: .metric, initialSelection: committed)
-        opening.openSavedRoutes()
-        let discarded = opening.savedDraft
-        discarded.chooseImportedRoute(unapplied)
-        opening.sheet = nil // The same binding departure used by interactive dismissal.
-        #expect(!discarded.belongsToCurrentPresentation)
-        opening.openSavedRoutes()
-        #expect(opening.savedDraft.selectedRoute?.id == committed.id)
+        let opening = CommunityRouteSelectionDraft(initialSelection: committed, usesLaunchPreferences: false)
+        opening.chooseImportedRoute(unapplied)
+        #expect(opening.selectedRoute?.id == unapplied.id)
         opening.cancel()
+        #expect(!opening.canConfirm)
+        let reopened = CommunityRouteSelectionDraft(initialSelection: committed, usesLaunchPreferences: false)
+        #expect(reopened.selectedRoute?.id == committed.id)
     }
 
     @Test func identicalSubmittedTextDoesNotCancelItsPlaceSearch() async throws {

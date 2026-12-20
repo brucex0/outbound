@@ -1,4 +1,3 @@
-import CoreLocation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,36 +7,37 @@ struct RouteFileImport: ViewModifier {
         let url: URL
         let account: ActivityAccountContext
     }
-    private struct Preview: Identifiable {
-        let route: PreparedRoute
-        let distanceM: Double
+    private struct Presentation: Identifiable {
+        let id = UUID()
         let account: ActivityAccountContext
-        var id: String { route.id }
+        var draft: RouteImportDraft?
     }
 
-    @EnvironmentObject private var routes: CommunityRouteStore
-    @EnvironmentObject private var preferences: MeasurementPreferences
     @Environment(\.analyticsManager) private var analytics
     @State private var showsFiles = false
     @State private var pickerAccount: ActivityAccountContext?
     @State private var file: File?
-    @State private var preview: Preview?
+    @State private var presentation: Presentation?
+    @State private var pasteText = ""
+    @FocusState private var pasteFocused: Bool
     @State private var fileError: String?
-    @State private var saveError: String?
     @State private var savedAccount: ActivityAccountContext?
+    @State private var isFilePresentation = false
     let entry: RouteFinderEntry
     let requestID: Int
+    var googleRequestID = 0
     var isActive = true
     let onSaved: () -> Void
 
     func body(content: Content) -> some View {
         content
             .onChange(of: requestID) { _, _ in openFiles() }
+            .onChange(of: googleRequestID) { _, _ in openGooglePaste() }
             .onChange(of: isActive) { _, active in
                 guard !active else { return }
-                pickerAccount = nil; showsFiles = false; file = nil; preview = nil; fileError = nil
+                pickerAccount = nil; showsFiles = false; file = nil; presentation = nil; pasteText = ""; fileError = nil
             }
-            .outboundInputBoundary(isActive: !showsFiles && preview == nil)
+            .outboundInputBoundary(isActive: !showsFiles && presentation == nil)
             .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.xml, .json, .data],
                           allowsMultipleSelection: false, onCompletion: selectedFile, onCancellation: {
                 pickerAccount = nil
@@ -47,14 +47,26 @@ struct RouteFileImport: ViewModifier {
                 guard let file else { return }
                 await read(file)
             }
-            .sheet(item: $preview, onDismiss: {
-                saveError = nil
-                if let account = savedAccount {
-                    savedAccount = nil
-                    if isActive, account == ActivityAccountBoundary.current { onSaved() }
-                } else { track("preview_cancelled") }
-            }) { item in
-                importPreview(item)
+            .sheet(item: $presentation, onDismiss: finishPresentation) { _ in
+                if let item = presentation {
+                    if let draft = item.draft {
+                        RouteImportPreview(draft: draft, isCurrentAccount: {
+                            isActive && item.account == ActivityAccountBoundary.current
+                        }, onClose: {
+                            presentation = nil
+                        }, onSaved: { _ in
+                            savedAccount = item.account
+                            if draft.source == .files { presentation = nil }
+                        }, onEditLink: draft.source == .googleMapsPaste ? {
+                            presentation?.draft = nil
+                        } : nil, onOutcome: { outcome in
+                            if draft.source == .files, outcome != "preview_cancelled" { track(outcome) }
+                        })
+                        .id(draft.id)
+                    } else {
+                        googlePaste(item)
+                    }
+                }
             }
             .overlay(alignment: .top) {
                 if let fileError { RouteToast(message: fileError).allowsHitTesting(false) }
@@ -73,7 +85,7 @@ struct RouteFileImport: ViewModifier {
     }
 
     private func openFiles() {
-        guard entry.importAnalyticsFeature != nil, isActive, !showsFiles, file == nil, preview == nil, savedAccount == nil else { return }
+        guard canPresent else { return }
         let account = ActivityAccountBoundary.current
         fileError = nil
         track("picker_opened")
@@ -101,22 +113,94 @@ struct RouteFileImport: ViewModifier {
         }
     }
 
-    private func read(_ selected: File) async {
-        defer { if file == selected { file = nil } }
-        guard selected.account == ActivityAccountBoundary.current else { return }
-        do {
-            let (route, distanceM) = try await Self.readRoute(selected.url)
-            guard !Task.isCancelled, file == selected, selected.account == ActivityAccountBoundary.current else { return }
-            preview = Preview(route: route, distanceM: distanceM, account: selected.account)
-            track("previewed")
-        } catch {
-            guard !Task.isCancelled, file == selected, selected.account == ActivityAccountBoundary.current else { return }
-            reportReadFailure(error, operation: "read")
+    private var canPresent: Bool {
+        entry.importAnalyticsFeature != nil && isActive && !showsFiles
+            && file == nil && presentation == nil && savedAccount == nil
+    }
+
+    private func openGooglePaste() {
+        guard canPresent else { return }
+        pasteText = ""
+        presentation = Presentation(account: ActivityAccountBoundary.current)
+    }
+
+    private func googlePaste(_ item: Presentation) -> some View {
+        NavigationStack {
+            Form {
+                TextField(RouteImportText.link, text: $pasteText)
+                    .textContentType(.URL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .focused($pasteFocused)
+                    .onSubmit { submitGoogleLink(item, text: pasteText) }
+                    .accessibilityIdentifier("route.import.google.link")
+                PasteButton(payloadType: String.self) { values in
+                    if let text = values.first { submitGoogleLink(item, text: text) }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .outboundDismissKeyboardOnOutsideTap { pasteFocused = false }
+            .navigationTitle(RouteImportText.google)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "Cancel")) { presentation = nil }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(RouteImportText.preview) { submitGoogleLink(item, text: pasteText) }
+                        .disabled(pasteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
         }
     }
 
-    @concurrent private static func readRoute(_ url: URL) async throws -> (PreparedRoute, Double) {
-        let route: PreparedRoute
+    private func submitGoogleLink(_ item: Presentation, text: String) {
+        guard isActive, presentation?.id == item.id, presentation?.draft == nil,
+              item.account == ActivityAccountBoundary.current,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let input: RouteImportDraft.Input
+        do {
+            input = .googleMaps(try GoogleMapsRouteLinkParser.extractURL(from: text))
+        } catch {
+            ActivityDiagnosticLog.error(.sync, "google_route_paste_failed category=invalid_link")
+            input = .failure(RouteImportText.badLink)
+        }
+        pasteFocused = false
+        pasteText = String(text.prefix(32_768))
+        presentation?.draft = RouteImportDraft(input: input, source: .googleMapsPaste)
+    }
+
+    private func finishPresentation() {
+        pasteText = ""
+        defer { savedAccount = nil; isFilePresentation = false }
+        guard isFilePresentation else { return }
+        if let account = savedAccount {
+            if isActive, account == ActivityAccountBoundary.current { onSaved() }
+        } else {
+            track("preview_cancelled")
+        }
+    }
+
+    private func read(_ selected: File) async {
+        defer { if file == selected { file = nil } }
+        guard selected.account == ActivityAccountBoundary.current else { return }
+        let input: RouteImportDraft.Input
+        do {
+            input = .files(try await Self.readRoutes(selected.url))
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError) else { return }
+            ActivityDiagnosticLog.error(.sync, "route_file_import_read_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+            input = .failure((error as? RouteImportError)?.localizedDescription ?? RouteFinderStrings.readFailed)
+        }
+        guard !Task.isCancelled, file == selected, isActive, selected.account == ActivityAccountBoundary.current else { return }
+        isFilePresentation = true
+        presentation = Presentation(account: selected.account, draft: RouteImportDraft(input: input, source: .files))
+        if case .failure = input { track("file_failed") } else { track("previewed") }
+    }
+
+    @concurrent private static func readRoutes(_ url: URL) async throws -> [PreparedRoute] {
         #if DEBUG && targetEnvironment(simulator)
         if url.path == "/Synthetic Lakeside.gpx",
            ProcessInfo.processInfo.arguments.contains("-OutboundUITestRouteImportFixture") {
@@ -127,8 +211,7 @@ struct RouteFileImport: ViewModifier {
                 <trkpt lat="47.6200" lon="-122.2040"/>
                 </trkseg></trk></gpx>
                 """
-            route = try RouteFileImporter.parse(data: Data(gpx.utf8), filename: url.lastPathComponent)
-            return (route, distance(of: route))
+            return try RouteFileImporter.candidateRoutes(data: Data(gpx.utf8), filename: url.lastPathComponent)
         }
         #endif
         let hasScope = url.startAccessingSecurityScopedResource()
@@ -140,68 +223,7 @@ struct RouteFileImport: ViewModifier {
         defer { try? handle.close() } // The read-only handle is released when this scope exits.
         let data = try handle.read(upToCount: RouteFileImporter.maximumFileBytes + 1) ?? Data()
         try Task.checkCancellation()
-        route = try RouteFileImporter.parse(data: data, filename: url.lastPathComponent)
-        return (route, distance(of: route))
-    }
-
-    nonisolated private static func distance(of route: PreparedRoute) -> Double {
-        zip(route.points, route.points.dropFirst()).reduce(0) { total, pair in
-            total + CLLocation(latitude: pair.0.latitude, longitude: pair.0.longitude)
-                .distance(from: CLLocation(latitude: pair.1.latitude, longitude: pair.1.longitude))
-        }
-    }
-
-    private func importPreview(_ item: Preview) -> some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: OutboundSpacing.section) {
-                    RoutePreviewMap(points: item.route.directedPoints, showsEndpoints: true)
-                        .frame(minHeight: 240)
-                        .clipShape(RoundedRectangle(cornerRadius: OutboundRadius.control))
-                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        Text(item.route.name).outboundTextStyle(.title)
-                        Text(preferences.unitSystem.distanceString(meters: item.distanceM, fractionDigits: 1))
-                            .outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                        Text(RouteFinderStrings.onDevice)
-                            .outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                    }
-                    Button(RouteFinderStrings.save) { save(item) }
-                        .buttonStyle(OutboundButtonStyle(.primary))
-                        .accessibilityIdentifier("route.import.save")
-                }
-                .padding(OutboundSpacing.screen)
-            }
-            .navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel")) { preview = nil }
-                }
-            }
-            .overlay(alignment: .top) {
-                if let saveError { RouteToast(message: saveError).allowsHitTesting(false) }
-            }
-            .task(id: saveError) {
-                guard saveError != nil else { return }
-                do { try await Task.sleep(for: .seconds(4)); saveError = nil }
-                catch { /* Feedback was replaced or the preview closed. */ }
-            }
-        }
-    }
-
-    private func save(_ item: Preview) {
-        guard isActive, preview?.id == item.id, savedAccount == nil else { return }
-        guard item.account == ActivityAccountBoundary.current else { preview = nil; return }
-        guard routes.saveImported(item.route) else {
-            saveError = routes.errorMessage ?? RouteFinderStrings.saveFailed
-            routes.errorMessage = nil
-            ActivityDiagnosticLog.error(.persistence, "route_file_import_save_failed category=local_storage")
-            track("save_failed")
-            return
-        }
-        savedAccount = item.account
-        preview = nil
-        track("saved")
+        return try RouteFileImporter.candidateRoutes(data: data, filename: url.lastPathComponent)
     }
 
     private func reportReadFailure(_ error: Error, operation: String) {

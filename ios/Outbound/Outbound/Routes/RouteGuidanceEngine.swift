@@ -585,7 +585,8 @@ nonisolated enum RouteWorkingGeometry {
 
     static func displayPoints(
         _ points: [RouteCoordinate],
-        maximumCount: Int = 4_096
+        maximumCount: Int = 4_096,
+        preservesFullPath: Bool = false
     ) -> [RouteCoordinate] {
         if let display = boundedRadialPoints(
             points,
@@ -600,7 +601,7 @@ nonisolated enum RouteWorkingGeometry {
         ) {
             return navigation
         }
-        guard points.count > maximumCount, maximumCount > 2 else { return points }
+        guard !preservesFullPath, points.count > maximumCount, maximumCount > 2 else { return points }
         return Array(points.prefix(maximumCount - 1)) + [points[points.count - 1]]
     }
 

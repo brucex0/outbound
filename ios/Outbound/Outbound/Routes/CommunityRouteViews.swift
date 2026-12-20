@@ -29,31 +29,23 @@ struct DebugCommunityRouteLibraryHarness: View {
 }
 #endif
 
-struct SharedGPXRoutePreview: View {
+struct SharedRouteImportPreview: View {
     @ObservedObject var importCoordinator: GPXShareImportCoordinator
+    let draft: RouteImportDraft
+    let isCurrentAccount: () -> Bool
     let close: () -> Void
-    let launch: (PreparedRoute) -> Bool
+    let use: (PreparedRoute) -> Bool
 
     var body: some View {
-        NavigationStack {
-            if let route = importCoordinator.preview {
-                PreparedRoutePreview(
-                    route: route,
-                    onLaunch: launch,
-                    close: { if importCoordinator.preview?.id == route.id { close() } },
-                    onUse: nil
-                )
-                .id(route.id)
-                .onAppear { importCoordinator.visiblePreviewID = route.id }
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "common.close", defaultValue: "Close"), action: close)
-                    }
-                }
-            }
-        }
+        RouteImportPreview(
+            draft: draft, isCurrentAccount: isCurrentAccount,
+            onClose: close,
+            onSaved: { _ in importCoordinator.finishPreview(id: draft.id) },
+            onUse: use
+        )
         .overlay(alignment: .top) {
             GPXShareFeedbackToast(feedback: importCoordinator.feedback)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -105,7 +97,7 @@ private struct PreparedRoutePreview: View {
     var body: some View {
         ScrollView {
         VStack(spacing: 20) {
-            RoutePreviewMap(points: route.withDirection(reversed ? .reverse : .forward).directedPoints).id(reversed).frame(height: 280).clipShape(RoundedRectangle(cornerRadius: 18))
+            RoutePreviewMap(route: route.withDirection(reversed ? .reverse : .forward)).id(reversed).frame(height: 280).clipShape(RoundedRectangle(cornerRadius: 18))
             VStack(spacing: 5) {
                 Text(route.name).font(.title2.bold())
                 if selectionContext.updatesToday {
@@ -125,21 +117,25 @@ private struct PreparedRoutePreview: View {
             }
             Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: $reversed)
             if let attribution = route.attribution { Text(attribution).font(.caption).foregroundStyle(.secondary) }
-            Button(action: {
-                let directed = route.withDirection(reversed ? .reverse : .forward)
-                if let onUse { onUse(directed) }
-                else if !(onLaunch?(directed) ?? store.launch(directed)) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
-            }) {
-                Label(
-                    onUse == nil && !selectionContext.sharedFinderModes
-                        ? String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance")
-                        : (selectionContext.garminActionTitle
-                            ?? String(localized: "route.planner.use_short", defaultValue: "Use")),
-                    systemImage: routeActivitySystemImage(route.activityType)
-                )
-                    .outboundTapTarget()
+            if route.hasSegmentGaps {
+                Text(RouteImportText.guidanceGap).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+            } else {
+                Button(action: {
+                    let directed = route.withDirection(reversed ? .reverse : .forward)
+                    if let onUse { onUse(directed) }
+                    else if !(onLaunch?(directed) ?? store.launch(directed)) { feedbackMessage = store.errorMessage; store.errorMessage = nil }
+                }) {
+                    Label(
+                        onUse == nil && !selectionContext.sharedFinderModes
+                            ? String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance")
+                            : (selectionContext.garminActionTitle
+                                ?? String(localized: "route.planner.use_short", defaultValue: "Use")),
+                        systemImage: routeActivitySystemImage(route.activityType)
+                    )
+                        .outboundTapTarget()
+                }
+                .buttonStyle(OutboundButtonStyle(.primary))
             }
-            .buttonStyle(OutboundButtonStyle(.primary))
             Button(role: .destructive) { showsDeleteConfirmation = true } label: {
                 if isDeleting {
                     ProgressView()
@@ -161,9 +157,8 @@ private struct PreparedRoutePreview: View {
         .padding()
         }
         .task(id: route.id) {
-            let points = route.points
             distanceM = await Task.detached(priority: .userInitiated) {
-                zip(points, points.dropFirst()).reduce(0.0) { $0 + MKMapPoint($1.0.locationCoordinate).distance(to: MKMapPoint($1.1.locationCoordinate)) }
+                route.canonicalDistanceM
             }.value
         }
         .navigationTitle(String(localized: "route.import.preview.title", defaultValue: "Preview Route"))
@@ -240,15 +235,38 @@ struct RoutePreviewMap: View {
     @State private var position: MapCameraPosition = .automatic
 
     init(points: [RouteCoordinate], showsEndpoints: Bool = false) {
+        self.init(segments: [points], waypoints: [], showsEndpoints: showsEndpoints, preservesFullPath: false)
+    }
+
+    init(route: PreparedRoute, showsEndpoints: Bool = false) {
+        self.init(segments: route.directedSegments, waypoints: route.waypoints ?? [],
+                  showsEndpoints: showsEndpoints, preservesFullPath: route.segmentStarts != nil)
+    }
+
+    private init(segments: [[RouteCoordinate]], waypoints: [GPXRouteWaypoint],
+                 showsEndpoints: Bool, preservesFullPath: Bool) {
         self.showsEndpoints = showsEndpoints
-        _geometry = StateObject(wrappedValue: RoutePreviewGeometry(points: points))
+        _geometry = StateObject(wrappedValue: RoutePreviewGeometry(
+            segments: segments, waypoints: waypoints, preservesFullPath: preservesFullPath
+        ))
     }
 
     var body: some View {
         Map(position: $position) {
-            if geometry.coordinates.count > 1 {
-                MapPolyline(coordinates: geometry.coordinates)
+            ForEach(geometry.segments.indices, id: \.self) { index in
+                MapPolyline(coordinates: geometry.segments[index])
                     .stroke(.orange, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            }
+            ForEach(geometry.waypoints.indices, id: \.self) { index in
+                let waypoint = geometry.waypoints[index]
+                Annotation(waypoint.name ?? RouteImportText.stop(index + 1),
+                           coordinate: waypoint.coordinate.locationCoordinate) {
+                    Text((index + 1).formatted())
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(7)
+                        .background(.orange, in: Circle())
+                }
             }
             if showsEndpoints, let start = geometry.start {
                 Annotation(
@@ -288,18 +306,23 @@ struct RoutePreviewMap: View {
 }
 
 private final class RoutePreviewGeometry: ObservableObject {
-    let coordinates: [CLLocationCoordinate2D]
+    let segments: [[CLLocationCoordinate2D]]
+    let waypoints: [GPXRouteWaypoint]
     let mapRect: MKMapRect
     let start: CLLocationCoordinate2D?
     let finish: CLLocationCoordinate2D?
     let endpointsOverlap: Bool
 
-    init(points: [RouteCoordinate]) {
-        coordinates = RouteWorkingGeometry.displayPoints(points).map(\.locationCoordinate)
-        start = coordinates.first
-        finish = coordinates.last
+    init(segments: [[RouteCoordinate]], waypoints: [GPXRouteWaypoint], preservesFullPath: Bool) {
+        self.segments = segments.filter { $0.count > 1 }.map {
+            RouteWorkingGeometry.displayPoints($0, preservesFullPath: preservesFullPath).map(\.locationCoordinate)
+        }
+        self.waypoints = Array(waypoints.prefix(64))
+        start = segments.first?.first?.locationCoordinate
+        finish = segments.last?.last?.locationCoordinate
+        let coordinates = self.segments.flatMap { $0 } + [start, finish].compactMap { $0 }
 
-        let bounds = coordinates.reduce(MKMapRect.null) { partial, coordinate in
+        let bounds = (coordinates + self.waypoints.map { $0.coordinate.locationCoordinate }).reduce(MKMapRect.null) { partial, coordinate in
             let mapPoint = MKMapPoint(coordinate)
             return partial.union(MKMapRect(x: mapPoint.x, y: mapPoint.y, width: 1, height: 1))
         }
@@ -307,7 +330,11 @@ private final class RoutePreviewGeometry: ObservableObject {
             ? .world
             : bounds.insetBy(dx: -2_000, dy: -2_000)
 
-        endpointsOverlap = RouteWorkingGeometry.endpointsOverlap(points)
+        if let first = segments.first?.first, let last = segments.last?.last {
+            endpointsOverlap = RouteWorkingGeometry.endpointsOverlap([first, last])
+        } else {
+            endpointsOverlap = false
+        }
     }
 }
 

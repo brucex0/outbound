@@ -81,6 +81,18 @@
         }
       }
     },
+    "gpx.share.google_ready_title": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Google Maps link ready" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "Google 地图链接已就绪" } }
+      }
+    },
+    "gpx.share.failure_google_link": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Share a Google Maps directions or place link." } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "请分享 Google 地图路线或地点链接。" } }
+      }
+    },
     "gpx.share.ready_detail": {
       "localizations": {
         "en": {
