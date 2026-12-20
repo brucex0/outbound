@@ -15,7 +15,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
     @Published var routeMode = RouteSelectionMode.nearby
 
     /// One substantive route destination; the generator is constructed only on demand.
-    func openRouteSelection(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, initialMode: RouteSelectionMode = .nearby, selectsForGarminExport: Bool = false, onCancel: @escaping () -> Void, onSelect: @escaping (PreparedRoute?) -> Void) {
+    func openRouteSelection(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, initialMode: RouteSelectionMode = .nearby, selectsForGarminExport: Bool = false, finderEntry: RouteFinderEntry, onCancel: @escaping () -> Void, onSelect: @escaping (PreparedRoute?) -> Void) {
         guard belongsToCurrentPresentation else { return }
         routeMode = initialMode
         if routeMode == .generate { preparePlanner(activity: activity, distanceM: distanceM, preferences: preferences, store: store) }
@@ -29,7 +29,7 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
                         guard self?.belongsToCurrentPresentation == true else { return }
                         onSelect(route?.preservingWorkoutContext())
                     })
-                }, onCancel: { dismiss(completion: onCancel) })
+                }, onCancel: { dismiss(completion: onCancel) }, finderEntry: finderEntry)
                 .environmentObject(store).environmentObject(authStore).environmentObject(preferences)
                 .environment(\.analyticsManager, analytics)
                 .environment(\.routeSelectionContext, RouteSelectionContext(updatesToday: usesLaunchPreferences, sharedFinderModes: true, defaultStart: defaultStart, selectsForGarminExport: selectsForGarminExport))
@@ -65,15 +65,9 @@ final class CommunityRouteSelectionDraft: ObservableObject, Identifiable {
             personalRoutes: { await store.plannerPersonalRoutes(matching: $0) },
             nearbyPersonalRoutes: { await store.plannerPersonalRoutes(matching: $0, nearby: true) })
         planner?.session.registerSavedGeometry(store.locallyAvailableFinderSavedRoutes)
-        planner?.initialSavedRoutes = { store.locallyAvailableFinderSavedRoutes }
-        planner?.savedRoutes = { try await store.finderSavedRoutes() }
         objectWillChange.send()
     }
 
-    func openPlanner(activity: ActivityType, distanceM: Double?, preferences: MeasurementPreferences, store: CommunityRouteStore, authStore: AuthStore, analytics: AnalyticsManager?, onCancel: @escaping () -> Void = {}, onSelect: @escaping (PreparedRoute?) -> Void) {
-        openRouteSelection(activity: activity, distanceM: distanceM, preferences: preferences, store: store,
-            authStore: authStore, analytics: analytics, initialMode: .generate, onCancel: onCancel, onSelect: onSelect)
-    }
     private let usesLaunchPreferences: Bool
     private let defaultStart: LoopPlanningPlace?
     let initialSelection: PreparedRoute?

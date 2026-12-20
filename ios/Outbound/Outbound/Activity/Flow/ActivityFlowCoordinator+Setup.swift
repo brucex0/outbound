@@ -834,13 +834,16 @@ extension ActivityFlowCoordinator {
             draft.cancel()
         }
         self.trackFeatureExposure("routes")
+        let finderEntry: RouteFinderEntry = if owner.hasEventRouteScope { .joinedActivity }
+            else if host.isEmbeddedInToday { .today }
+            else { .workoutSetup }
         let draft = CommunityRouteSelectionDraft(initialSelection: setup.plannedIntent?.preparedRoute, presenter: routePlannerPresenter, usesLaunchPreferences: !owner.hasEventRouteScope)
         setup.routeSelectionDraft = draft
         draft.openRouteSelection(activity: setup.plannedIntent?.resolvedActivityType ?? .running,
                           distanceM: setup.currentActivityGoal.targetDistanceMeters,
                           preferences: dependencies.measurementPreferences, store: dependencies.communityRouteStore,
                           authStore: dependencies.authStore, analytics: analyticsManager,
-                          onCancel: { [weak self] in self?.dismissRouteLibrary(draft) }) { [weak self] route in
+                          finderEntry: finderEntry, onCancel: { [weak self] in self?.dismissRouteLibrary(draft) }) { [weak self] route in
             guard let self, self.setup.routeSelectionDraft === draft, draft.belongsToCurrentPresentation else { return }
             self.applyRoute(route)
             self.dismissRouteLibrary(draft)

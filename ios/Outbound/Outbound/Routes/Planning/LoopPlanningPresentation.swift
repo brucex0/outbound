@@ -15,7 +15,7 @@ import Foundation
     }
 
     enum Sheet: Identifiable {
-        case distance, location, options, waypoints, savedRoutes, nearbyTrails
+        case distance, location, options, waypoints, nearbyTrails
         case via(returningTo: WaypointEditor)
         var id: String {
             switch self {
@@ -24,27 +24,16 @@ import Foundation
             case .options: "options"
             case .waypoints: "waypoints"
             case .via: "via"
-            case .savedRoutes: "saved_routes"
             case .nearbyTrails: "nearby_trails"
             }
         }
     }
     let id = UUID()
     let routeFinder = RouteFinderStore()
-    private let attachedRoute: PreparedRoute?
+    let attachedRoute: PreparedRoute?
     private let initialStart: LoopPlanningPlace?
-    private(set) var savedDraft: CommunityRouteSelectionDraft
     let session: LoopPlanningSession
-    var initialSavedRoutes: () -> [PreparedRoute] = { [] }
-    var savedRoutes: () async throws -> [PreparedRoute] = { [] }
-    func showSavedRoutes() { session.showSaved(initial: initialSavedRoutes(), load: savedRoutes) }
-    @Published var sheet: Sheet? {
-        didSet {
-            if case .savedRoutes = oldValue {
-                if case .savedRoutes = sheet {} else { savedDraft.cancel() }
-            }
-        }
-    }
+    @Published var sheet: Sheet?
     @Published var selectedIndex = 0
     private var started = false
     private var requestsVisible = true
@@ -54,7 +43,6 @@ import Foundation
          nearbyPersonalRoutes: @escaping (LoopPlanningRequest) async -> [LoopPlanningSavedRoute] = { _ in [] }) {
         self.initialStart = initialStart
         attachedRoute = initialSelection
-        savedDraft = CommunityRouteSelectionDraft(initialSelection: initialSelection)
         let account = ActivityAccountBoundary.current
         var plannerLocation: any LoopPlanningLocationProvider = location ?? CoreLocationLoopProvider()
 #if DEBUG && targetEnvironment(simulator)
@@ -67,13 +55,6 @@ import Foundation
             cache: account.owner.hasPrefix("account:") ? DiskLoopPlanningCache.shared : nil, account: account,
             isCurrentAccount: { account == ActivityAccountBoundary.current })
         if let initialSelection { session.restoreSelection(initialSelection, defaultStart: initialStart) }
-    }
-    func openSavedRoutes() {
-        guard session.current else { return }
-        if case .savedRoutes = sheet { return }
-        savedDraft.cancel()
-        savedDraft = CommunityRouteSelectionDraft(initialSelection: attachedRoute)
-        sheet = .savedRoutes
     }
     /// A fallback Find result opens the same explicit Create draft without
     /// consuming GPS or restoring an older attachment on its first mount.
@@ -103,7 +84,7 @@ import Foundation
     }
     func activateRequests() { requestsVisible = true }
     func suspendRequests() { requestsVisible = false; suspended = true; sheet = nil; session.suspendRequests() }
-    func cancel() { session.cancel(); savedDraft.cancel(); sheet = nil }
+    func cancel() { session.cancel(); sheet = nil }
 }
 
 #if DEBUG && targetEnvironment(simulator)

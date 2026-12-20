@@ -119,7 +119,31 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
     private var request: RouteFindRequest?
     private var serverSummaries: [RouteFindSummary] = []
     private var localRoutes: [PreparedRoute] = []
-    var search: (RouteFindRequest) async throws -> RouteFindResponse = { try await APIClient.shared.findRoutes($0) }
+    var search: (RouteFindRequest) async throws -> RouteFindResponse = RouteFinderStore.searchRoutes
+
+    private static func searchRoutes(_ request: RouteFindRequest) async throws -> RouteFindResponse {
+        do {
+            return try await APIClient.shared.findRoutes(request)
+        } catch APIError.http(statusCode: 404, _, _) {
+            // Older servers can still provide saved and discoverable community routes.
+            if request.raceOnly == true { return .init(routes: [], nextCursor: nil) }
+            let community: [CommunityRoute]
+            if request.savedOnly == true {
+                let saved = try await APIClient.shared.fetchMyRoutes().routes
+                community = saved.filter { route in
+                    guard let query = request.q else { return true }
+                    return route.name.localizedStandardContains(query) || route.owner.displayName.localizedStandardContains(query)
+                }
+            } else if let near = request.near {
+                community = try await APIClient.shared.fetchNearbyRoutes(
+                    latitude: near.latitude, longitude: near.longitude, radiusKM: near.radiusKm
+                ).routes
+            } else {
+                community = try await APIClient.shared.fetchCommunityRoutes(query: request.q ?? "").routes
+            }
+            return .init(routes: community.map(RouteFindSummary.community), nextCursor: nil)
+        }
+    }
 
     func load(_ request: RouteFindRequest, local: [PreparedRoute], force: Bool = false, append: Bool = false) {
         if account != ActivityAccountBoundary.current {

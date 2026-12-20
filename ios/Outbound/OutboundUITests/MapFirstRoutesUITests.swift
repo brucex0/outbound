@@ -27,7 +27,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         capture(app, "Named race search independent of nearby GPS and workout distance")
         app.staticTexts["Tokyo Half 2026"].tap()
         XCTAssertTrue(app.staticTexts["Race-day access only"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["route.find.use"].isEnabled)
+        XCTAssertFalse(app.buttons["route.find.use"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["route.find.organizer"].firstMatch.isHittable)
         capture(app, "Race-day course preview gates navigation")
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -56,9 +56,9 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
         if !app.buttons["Route"].isHittable { app.buttons["today.overflow"].tap() }
         app.buttons["Route"].tap()
-        XCTAssertTrue(app.buttons["loop.settings"].waitForExistence(timeout: 10))
-        app.buttons["loop.settings"].tap()
-        let saved = menuAction("Saved", excluding: "loop.settings", in: app)
+        XCTAssertTrue(app.buttons["route.find.open"].waitForExistence(timeout: 10))
+        app.buttons["route.find.open"].tap()
+        let saved = app.buttons["route.find.filter.saved"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5)); saved.tap()
         let race = app.staticTexts["Tokyo Marathon 2026"]
         XCTAssertTrue(race.waitForExistence(timeout: 10)); race.tap()
@@ -127,7 +127,8 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["route.find.saved"].exists)
         XCTAssertFalse(app.buttons["route.find.races"].exists)
         XCTAssertFalse(app.textFields["loop.start"].exists)
-        XCTAssertEqual(app.buttons["loop.settings"].label, "Route filters")
+        XCTAssertFalse(app.buttons["loop.settings"].exists)
+        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         capture(app, "Shared Nearby map and persistent modes")
         app.buttons["loop.details"].tap()
@@ -234,10 +235,11 @@ final class MapFirstRoutesUITests: XCTestCase {
         chooseFinderMode("Saved", in: app)
         XCTAssertTrue(app.buttons["route.find.filter.saved"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.searchFields.firstMatch.exists)
-        XCTAssertTrue(app.buttons["loop.library"].exists)
+        XCTAssertFalse(app.buttons["loop.library"].exists)
+        XCTAssertTrue(app.buttons["route.import.empty_saved"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Generate"].exists, "Saved never exposes generation")
         XCTAssertFalse(app.buttons["Try again"].exists)
-        capture(app, "Saved mode retains library management")
+        capture(app, "Today Saved manages routes in Find")
         chooseFinderMode("Nearby", in: app)
         assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         app.buttons["loop.close"].tap()
@@ -285,7 +287,8 @@ final class MapFirstRoutesUITests: XCTestCase {
         assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         XCTAssertEqual(app.buttons["route.find.open"].label, "Search routes or places")
         XCTAssertFalse(app.textFields["loop.start"].exists)
-        XCTAssertEqual(app.buttons["loop.settings"].label, "Route filters")
+        XCTAssertFalse(app.buttons["loop.settings"].exists)
+        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
         XCTAssertFalse(app.buttons["loop.nearby"].exists)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         XCTAssertFalse(app.buttons["route.find.search_area"].exists, "Programmatic route fit is not a pan")
@@ -399,22 +402,79 @@ final class MapFirstRoutesUITests: XCTestCase {
         capture(app, "Browse and Close preserve route attachment and workout goal")
     }
 
+    @MainActor func testTodayImportPreviewPreservesWorkoutAndAttachment() throws {
+        let fixture = try LoopPlannerFixture(mapFirstEnabled: true, routeFindFixture: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundUITestPlannerCacheAccount", "today-import-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundUITestRouteImportFixture"
+        ] + dismissedTips)
+        XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
+        selectLaunchMode("time", in: app)
+        let goal = app.buttons["activity.goal.edit"].label
+        let route = app.buttons["Route"]
+
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        route.tap()
+        let search = app.buttons["route.find.open"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        XCTAssertTrue(app.buttons["route.find.filter.all"].waitForExistence(timeout: 5))
+        app.buttons["route.find.filter.races"].tap()
+        let race = app.staticTexts["Tokyo Marathon 2026"]
+        XCTAssertTrue(race.waitForExistence(timeout: 10))
+        race.tap()
+        let use = app.buttons["route.find.use"]
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        tapStableElement(use, in: app)
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, goal)
+        XCTAssertTrue(app.buttons["tab.start"].exists, "Use leaves Start explicit")
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        XCTAssertEqual(route.value as? String, "Tokyo Marathon 2026")
+
+        route.tap()
+        assertImportCancelLeavesSavedEmpty(in: app, surface: "Today")
+        app.buttons["loop.close"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, goal)
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        XCTAssertEqual(route.value as? String, "Tokyo Marathon 2026")
+
+        route.tap()
+        assertImportSaveShowsPrivateRoute(in: app, surface: "Today")
+        app.navigationBars["Find"].buttons["Close"].tap()
+        app.buttons["loop.close"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, goal)
+        XCTAssertTrue(app.buttons["tab.start"].exists, "Saving a file leaves Start explicit")
+        XCTAssertFalse(app.buttons["activity.finish"].exists)
+        if !route.isHittable { app.buttons["today.overflow"].tap() }
+        XCTAssertEqual(route.value as? String, "Tokyo Marathon 2026", "Saving a file preserves the attached route")
+    }
+
     @MainActor func testSocialImportPreviewRequiresSaveAndShowsRouteInSaved() throws {
         let fixture = try LoopPlannerFixture(mapFirstEnabled: true, routeFindFixture: true)
         defer { fixture.stop() }
         let app = launchFixtureApp(extraArguments: [
             "-OutboundUITestPlannerCacheAccount", "social-import-" + UUID().uuidString,
-            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundUITestSocialRouteImportFixture"
+            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundUITestRouteImportFixture"
         ] + dismissedTips)
         XCTAssertTrue(app.buttons["tab.social"].waitForExistence(timeout: 20))
         app.buttons["tab.social"].tap()
         XCTAssertTrue(app.buttons["Routes"].waitForExistence(timeout: 5))
         app.buttons["Routes"].tap()
+        assertImportCancelLeavesSavedEmpty(in: app, surface: "Social")
+        assertImportSaveShowsPrivateRoute(in: app, surface: "Social")
+        XCTAssertFalse(app.buttons["activity.finish"].exists)
+        XCTAssertFalse(app.buttons["activity.launch.route"].exists, "Saving leaves Social open")
+    }
+
+    @MainActor private func assertImportCancelLeavesSavedEmpty(in app: XCUIApplication, surface: String) {
         let search = app.buttons["route.find.open"]
-        let importFromMap = app.buttons["route.import.open"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
-        XCTAssertTrue(importFromMap.isHittable)
-        capture(app, "Social Routes map with search and Import")
+        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
+        capture(app, "\(surface) Routes map with search and Import")
 
         search.tap()
         let saved = app.buttons["route.find.filter.saved"]
@@ -423,30 +483,32 @@ final class MapFirstRoutesUITests: XCTestCase {
         let importFromSaved = app.buttons["route.import.empty_saved"]
         XCTAssertTrue(importFromSaved.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["loop.library"].exists)
-        capture(app, "Empty Saved in the shared Find list")
+        capture(app, "\(surface) empty Saved in the shared Find list")
         importFromSaved.tap()
 
         let imported = app.staticTexts["Synthetic Lakeside"]
         let save = app.buttons["route.import.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertTrue(imported.exists)
-        capture(app, "GPX preview with explicit Save route")
+        capture(app, "\(surface) GPX preview with explicit Save route")
         app.navigationBars["Route preview"].buttons["Cancel"].tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
         XCTAssertTrue(importFromSaved.isHittable)
         XCTAssertFalse(imported.exists, "Cancel leaves the library empty")
         app.navigationBars["Find"].buttons["Close"].tap()
+    }
 
-        XCTAssertTrue(importFromMap.waitForExistence(timeout: 5))
+    @MainActor private func assertImportSaveShowsPrivateRoute(in app: XCUIApplication, surface: String) {
+        let importFromMap = app.buttons["route.import.open"]
+        XCTAssertTrue(importFromMap.waitForExistence(timeout: 10))
         importFromMap.tap()
+        let save = app.buttons["route.import.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         save.tap()
         XCTAssertTrue(app.navigationBars["Find"].waitForExistence(timeout: 10))
-        XCTAssertTrue(imported.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Synthetic Lakeside"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["On this device"].exists)
-        XCTAssertFalse(app.buttons["activity.finish"].exists)
-        XCTAssertFalse(app.buttons["activity.launch.route"].exists, "Saving leaves Social open")
-        capture(app, "Saved immediately shows the private import")
+        capture(app, "\(surface) Saved immediately shows the private import")
     }
 
     @MainActor func testDarkSocialCompactHeaderFiltersAndCreateStartStayTappable() throws {

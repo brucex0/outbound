@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Owns the native Files → preview → Save sequence for one presentation.
-struct SocialRouteFileImport: ViewModifier {
+struct RouteFileImport: ViewModifier {
     private struct File: Equatable {
         let url: URL
         let account: ActivityAccountContext
@@ -25,6 +25,7 @@ struct SocialRouteFileImport: ViewModifier {
     @State private var fileError: String?
     @State private var saveError: String?
     @State private var savedAccount: ActivityAccountContext?
+    let entry: RouteFinderEntry
     let requestID: Int
     var isActive = true
     let onSaved: () -> Void
@@ -72,12 +73,12 @@ struct SocialRouteFileImport: ViewModifier {
     }
 
     private func openFiles() {
-        guard isActive, !showsFiles, file == nil, preview == nil, savedAccount == nil else { return }
+        guard entry.importAnalyticsFeature != nil, isActive, !showsFiles, file == nil, preview == nil, savedAccount == nil else { return }
         let account = ActivityAccountBoundary.current
         fileError = nil
         track("picker_opened")
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-OutboundUITestSocialRouteImportFixture") {
+        if ProcessInfo.processInfo.arguments.contains("-OutboundUITestRouteImportFixture") {
             file = File(url: URL(fileURLWithPath: "/Synthetic Lakeside.gpx"), account: account)
             return
         }
@@ -118,7 +119,7 @@ struct SocialRouteFileImport: ViewModifier {
         let route: PreparedRoute
         #if DEBUG && targetEnvironment(simulator)
         if url.path == "/Synthetic Lakeside.gpx",
-           ProcessInfo.processInfo.arguments.contains("-OutboundUITestSocialRouteImportFixture") {
+           ProcessInfo.processInfo.arguments.contains("-OutboundUITestRouteImportFixture") {
             let gpx = """
                 <gpx version="1.1"><trk><trkseg>
                 <trkpt lat="47.6101" lon="-122.2015"/>
@@ -161,10 +162,10 @@ struct SocialRouteFileImport: ViewModifier {
                         Text(item.route.name).outboundTextStyle(.title)
                         Text(preferences.unitSystem.distanceString(meters: item.distanceM, fractionDigits: 1))
                             .outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                        Text(SocialRouteStrings.onDevice)
+                        Text(RouteFinderStrings.onDevice)
                             .outboundTextStyle(.supporting).foregroundStyle(.secondary)
                     }
-                    Button(SocialRouteStrings.save) { save(item) }
+                    Button(RouteFinderStrings.save) { save(item) }
                         .buttonStyle(OutboundButtonStyle(.primary))
                         .accessibilityIdentifier("route.import.save")
                 }
@@ -192,9 +193,9 @@ struct SocialRouteFileImport: ViewModifier {
         guard isActive, preview?.id == item.id, savedAccount == nil else { return }
         guard item.account == ActivityAccountBoundary.current else { preview = nil; return }
         guard routes.saveImported(item.route) else {
-            saveError = routes.errorMessage ?? SocialRouteStrings.saveFailed
+            saveError = routes.errorMessage ?? RouteFinderStrings.saveFailed
             routes.errorMessage = nil
-            ActivityDiagnosticLog.error(.persistence, "social_route_import_save_failed category=local_storage")
+            ActivityDiagnosticLog.error(.persistence, "route_file_import_save_failed category=local_storage")
             track("save_failed")
             return
         }
@@ -205,32 +206,33 @@ struct SocialRouteFileImport: ViewModifier {
 
     private func reportReadFailure(_ error: Error, operation: String) {
         guard !(error is CancellationError), (error as? CocoaError)?.code != .userCancelled else { return }
-        ActivityDiagnosticLog.error(.sync, "social_route_import_\(operation)_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-        fileError = (error as? RouteImportError)?.localizedDescription ?? SocialRouteStrings.readFailed
+        ActivityDiagnosticLog.error(.sync, "route_file_import_\(operation)_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+        fileError = (error as? RouteImportError)?.localizedDescription ?? RouteFinderStrings.readFailed
         track("file_failed")
     }
 
     private func track(_ result: String) {
+        guard let feature = entry.importAnalyticsFeature else { return }
         Task { await analytics?.track(.init(.featureExposed, properties: [
-            .feature: .string("social_route_import"), .result: .string(result)
+            .feature: .string(feature), .result: .string(result)
         ])) }
     }
 }
 
-enum SocialRouteStrings {
-    static var importLabel: String { String(localized: "import", defaultValue: "Import", table: "SocialRoutes") }
-    static var onDevice: String { String(localized: "on_device", defaultValue: "On this device", table: "SocialRoutes") }
-    static var save: String { String(localized: "save", defaultValue: "Save route", table: "SocialRoutes") }
-    static var rename: String { String(localized: "rename", defaultValue: "Rename route", table: "SocialRoutes") }
-    static var name: String { String(localized: "name", defaultValue: "Route name", table: "SocialRoutes") }
-    static var manage: String { String(localized: "manage", defaultValue: "Manage", table: "SocialRoutes") }
+enum RouteFinderStrings {
+    static var importLabel: String { String(localized: "import", defaultValue: "Import", table: "RouteFinder") }
+    static var onDevice: String { String(localized: "on_device", defaultValue: "On this device", table: "RouteFinder") }
+    static var save: String { String(localized: "save", defaultValue: "Save route", table: "RouteFinder") }
+    static var rename: String { String(localized: "rename", defaultValue: "Rename route", table: "RouteFinder") }
+    static var name: String { String(localized: "name", defaultValue: "Route name", table: "RouteFinder") }
+    static var manage: String { String(localized: "manage", defaultValue: "Manage", table: "RouteFinder") }
     static var removeFromSaved: String {
-        String(localized: "remove_from_saved_confirm", defaultValue: "Remove route from Saved?", table: "SocialRoutes")
+        String(localized: "remove_from_saved_confirm", defaultValue: "Remove route from Saved?", table: "RouteFinder")
     }
     static var saveFailed: String {
-        String(localized: "save_failed", defaultValue: "Route couldn’t be saved. Try again.", table: "SocialRoutes")
+        String(localized: "save_failed", defaultValue: "Route couldn’t be saved. Try again.", table: "RouteFinder")
     }
     static var readFailed: String {
-        String(localized: "read_failed", defaultValue: "This route file couldn’t be opened. Choose a valid GPX or GeoJSON file and try again.", table: "SocialRoutes")
+        String(localized: "read_failed", defaultValue: "This route file couldn’t be opened. Choose a valid GPX or GeoJSON file and try again.", table: "RouteFinder")
     }
 }

@@ -520,7 +520,7 @@ struct CreateActivityEventView: View {
         }
         let draft = CommunityRouteSelectionDraft(initialSelection: selectedRoute, presenter: routePresenter, usesLaunchPreferences: false, defaultStart: start)
         routeDraft = draft
-        draft.openRouteSelection(activity: .running, distanceM: selectedRoute?.plannerTargetDistanceM, preferences: preferences, store: routeStore, authStore: authStore, analytics: analyticsManager,
+        draft.openRouteSelection(activity: .running, distanceM: selectedRoute?.plannerTargetDistanceM, preferences: preferences, store: routeStore, authStore: authStore, analytics: analyticsManager, finderEntry: .plannedActivity,
             onCancel: { routeDraft = nil }, onSelect: { route in
                 selectedRoute = route; routeChanged = true; routeDraft = nil
             })

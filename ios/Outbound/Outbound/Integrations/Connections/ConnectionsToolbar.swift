@@ -169,7 +169,7 @@ struct ConnectionDestinationView: View {
                 .accessibilityIdentifier("connections.activity_files")
                 .listRowSeparator(.hidden)
                 NavigationLink(connectionsText("route_files")) {
-                    CommunityRouteLibraryView(mode: .mine).onAppear { track("route_file_opened") }
+                    SavedRouteLibrary(entry: .connectionFiles).onAppear { track("route_file_opened") }
                         .modifier(ConnectionSheetDone(onDone: onDone))
                 }
                 .accessibilityIdentifier("connections.route_files")
@@ -241,7 +241,7 @@ struct ConnectionDestinationView: View {
         routeDraft = draft
         track("routes_opened")
         draft.openRouteSelection(activity: .running, distanceM: nil, preferences: preferences, store: routeStore,
-                                 authStore: authStore, analytics: analytics, selectsForGarminExport: true,
+                                 authStore: authStore, analytics: analytics, selectsForGarminExport: true, finderEntry: .garmin,
                                  onCancel: { [weak draft] in
             guard let draft, routeDraft === draft else { return }
             draft.cancel()

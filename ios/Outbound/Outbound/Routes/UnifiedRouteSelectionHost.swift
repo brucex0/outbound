@@ -8,7 +8,6 @@ struct RouteSelectionContext {
     var sharedFinderModes = false
     var defaultStart: LoopPlanningPlace? = nil
     var selectsForGarminExport = false
-    var socialActions: SocialRouteFinderActions? = nil
 
     var garminActionTitle: String? {
         selectsForGarminExport ? String(localized: "connections.flow.garmin_route_select", defaultValue: "Send to Garmin…") : nil
@@ -36,6 +35,38 @@ enum RouteSelectionMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Opts an entry point into direct Saved management and preview-first Files import.
+enum RouteFinderEntry {
+    case today, workoutSetup, social, plannedActivity, joinedActivity, garmin, myRoutes, connectionFiles, debug
+
+    var importAnalyticsFeature: String? {
+        switch self {
+        case .today: "today_route_import"
+        case .workoutSetup: "workout_setup_route_import"
+        case .social: "social_route_import"
+        case .plannedActivity: "planned_activity_route_import"
+        case .joinedActivity: "joined_activity_route_import"
+        case .myRoutes: "my_routes_file_import"
+        case .connectionFiles: "connection_route_file_import"
+        case .garmin, .debug: nil
+        }
+    }
+
+    var libraryTitle: String? {
+        switch self {
+        case .myRoutes, .connectionFiles: String(localized: "library.my_routes", defaultValue: "My Routes")
+        case .debug: String(localized: "route.library.title.explore", defaultValue: "Explore Routes")
+        default: nil
+        }
+    }
+}
+
+struct RouteFinderActions {
+    let entry: RouteFinderEntry
+    let onImport: () -> Void
+    let savedRouteRequest: Int
+}
+
 /// Composes existing planner and library features without starting hidden work.
 struct UnifiedRouteSelectionHost: View {
     @ObservedObject var draft: CommunityRouteSelectionDraft
@@ -48,12 +79,41 @@ struct UnifiedRouteSelectionHost: View {
     let onSelect: (PreparedRoute?) -> Void
     let onCancel: () -> Void
     var isActive = true
+    let finderEntry: RouteFinderEntry
+    var externalImportRequest = 0
+    @State private var fileRequest = 0
+    @State private var savedRouteRequest = 0
+    @State private var handledExternalImportRequest = 0
 
     var body: some View {
+        let actions = RouteFinderActions(entry: finderEntry, onImport: openFiles, savedRouteRequest: savedRouteRequest)
+        planner(actions: actions)
+            .modifier(RouteFileImport(entry: finderEntry, requestID: fileRequest, isActive: isActive) {
+                savedRouteRequest += 1
+            })
+            .onAppear(perform: handleExternalImport)
+            .onChange(of: externalImportRequest) { _, _ in handleExternalImport() }
+            .onChange(of: isActive) { _, active in
+                if active { handleExternalImport() }
+            }
+    }
+
+    private func handleExternalImport() {
+        guard isActive, externalImportRequest > handledExternalImportRequest else { return }
+        handledExternalImportRequest = externalImportRequest
+        openFiles()
+    }
+
+    private func openFiles() {
+        guard isActive, draft.belongsToCurrentPresentation else { return }
+        fileRequest += 1
+    }
+
+    private func planner(actions: RouteFinderActions) -> some View {
         NavigationStack {
             Group {
                 if let planner = draft.planner {
-                    LoopPlannerHost(presentation: planner, onSelect: { onSelect($0) },
+                    LoopPlannerHost(presentation: planner, finderActions: actions, onSelect: { onSelect($0) },
                         onSavedSelection: onSelect, onCancel: onCancel, embedded: true)
                 } else { ProgressView() }
             }
@@ -76,45 +136,51 @@ struct UnifiedRouteSelectionHost: View {
     }
 }
 
-struct SocialRouteFinderActions {
-    let onImport: () -> Void
-    let savedRouteRequest: Int
-}
-
 /// Social owns a private browsing draft; saving never changes the launch dock.
 struct SocialRouteFinderView: View {
     @EnvironmentObject private var store: CommunityRouteStore
     @StateObject private var draft = CommunityRouteSelectionDraft(initialSelection: nil, usesLaunchPreferences: false)
     let importRequestID: Int
     let isActive: Bool
-    @State private var fileRequest = 0
-    @State private var savedRouteRequest = 0
-    @State private var handledImportRequestID = 0
 
     var body: some View {
         UnifiedRouteSelectionHost(draft: draft, activity: .running, distanceM: nil,
-            onSelect: { route in if let route { _ = store.launch(route) } }, onCancel: {}, isActive: isActive)
+            onSelect: { route in if let route { _ = store.launch(route) } }, onCancel: {},
+            isActive: isActive, finderEntry: .social, externalImportRequest: importRequestID)
             .environment(\.routeSelectionContext, RouteSelectionContext(
-                updatesToday: false, isEmbeddedBrowser: true, sharedFinderModes: true,
-                socialActions: .init(onImport: openFiles, savedRouteRequest: savedRouteRequest)
+                updatesToday: false, isEmbeddedBrowser: true, sharedFinderModes: true
             ))
-            .modifier(SocialRouteFileImport(requestID: fileRequest, isActive: isActive) { savedRouteRequest += 1 })
-            .onAppear { presentImportIfNeeded() }
-            .onChange(of: importRequestID) { _, _ in presentImportIfNeeded() }
             .onChange(of: isActive) { _, active in
-                if active { draft.planner?.activateRequests(); draft.planner?.session.resumeRequests(); presentImportIfNeeded() }
+                if active { draft.planner?.activateRequests(); draft.planner?.session.resumeRequests() }
                 else { draft.planner?.suspendRequests() }
             }
     }
+}
 
-    private func presentImportIfNeeded() {
-        guard isActive, importRequestID > handledImportRequestID else { return }
-        handledImportRequestID = importRequestID
-        openFiles()
+/// The My Routes page and Connections share the same list and open the same map for discovery and Create.
+struct SavedRouteLibrary: View {
+    @EnvironmentObject private var routes: CommunityRouteStore
+    @EnvironmentObject private var authStore: AuthStore
+    @EnvironmentObject private var preferences: MeasurementPreferences
+    @Environment(\.analyticsManager) private var analytics
+    @State private var presenter = StableSheetPresenter()
+    @State private var draft: CommunityRouteSelectionDraft?
+    let entry: RouteFinderEntry
+
+    var body: some View {
+        RouteFindView(filter: .saved, entry: entry, showsClose: false, onExplore: openMap)
+            .background { StableSheetPresentationHost(presenter: presenter).frame(width: 0, height: 0) }
     }
 
-    private func openFiles() {
-        guard isActive else { return }
-        fileRequest += 1
+    private func openMap() {
+        guard draft == nil else { return }
+        let opening = CommunityRouteSelectionDraft(initialSelection: nil, presenter: presenter, usesLaunchPreferences: false)
+        draft = opening
+        opening.openRouteSelection(activity: .running, distanceM: nil, preferences: preferences, store: routes,
+                                   authStore: authStore, analytics: analytics, finderEntry: entry,
+                                   onCancel: { draft = nil }, onSelect: { route in
+            draft = nil
+            if let route { _ = routes.launch(route) }
+        })
     }
 }

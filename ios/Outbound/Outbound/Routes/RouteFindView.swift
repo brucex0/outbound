@@ -1,227 +1,234 @@
 import MapKit
 import SwiftUI
 
-/// Shared native search path for both the map-first finder and legacy library.
+/// One search and Saved list. Each entry supplies its route action, navigation and Files permissions.
 struct RouteFindView: View {
-    enum Filter: String, Identifiable {
+    enum Filter: String, Identifiable, CaseIterable {
         case all, saved, races
         var id: Self { self }
-    }
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.analyticsManager) private var analytics
-    @EnvironmentObject private var routes: CommunityRouteStore
-    @StateObject private var finder = RouteFinderStore()
-    @State private var query = ""
-    @State private var savedOnly: Bool
-    @State private var raceOnly: Bool
-    @State private var places: [LoopPlanningPlace] = []
-    @State private var placesFailed = false
-    @State private var importRequest = 0
-    var onSelectPlace: ((LoopPlanningPlace) -> Void)? = nil
-    var onManageSaved: (() -> Void)? = nil
-    let near: RouteFindRequest.Near?
-    let usesSocialSaved: Bool
-    let onUse: (PreparedRoute) -> Void
-    var onCustomize: ((PreparedRoute) -> Void)? = nil
-    init(filter: Filter = .all, near: RouteFindRequest.Near?, finder: RouteFinderStore? = nil,
-         onSelectPlace: ((LoopPlanningPlace) -> Void)? = nil, onManageSaved: (() -> Void)? = nil, usesSocialSaved: Bool = false,
-         onUse: @escaping (PreparedRoute) -> Void, onCustomize: ((PreparedRoute) -> Void)? = nil) {
-        _finder = StateObject(wrappedValue: finder ?? RouteFinderStore())
-        _savedOnly = State(initialValue: filter == .saved); _raceOnly = State(initialValue: filter == .races)
-        self.onSelectPlace = onSelectPlace; self.onManageSaved = onManageSaved
-        self.near = near; self.usesSocialSaved = usesSocialSaved; self.onUse = onUse; self.onCustomize = onCustomize
-    }
-    private var request: RouteFindRequest {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .init(q: text.isEmpty ? nil : text, savedOnly: savedOnly ? true : nil,
-            raceOnly: raceOnly ? true : nil, near: text.isEmpty && !savedOnly && !raceOnly ? near : nil)
-    }
-    var body: some View {
-        if usesSocialSaved {
-            navigation
-                .modifier(SocialRouteFileImport(requestID: importRequest) { query = "" })
-        } else {
-            navigation
+        var title: String {
+            switch self {
+            case .all: String(localized: "route.find.all", defaultValue: "All")
+            case .saved: String(localized: "route.discovery.saved", defaultValue: "Saved")
+            case .races: String(localized: "route.find.races", defaultValue: "Race courses")
+            }
+        }
+        var analyticsResult: String {
+            switch self {
+            case .all: "all_filter"
+            case .saved: "saved_filter"
+            case .races: "race_filter"
+            }
         }
     }
 
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.analyticsManager) private var analytics
+    @EnvironmentObject private var routes: CommunityRouteStore
+    @EnvironmentObject private var authStore: AuthStore
+    @StateObject private var finder: RouteFinderStore
+    @State private var query = ""
+    @State private var filter: Filter
+    @State private var places: [LoopPlanningPlace] = []
+    @State private var placesFailed = false
+    @State private var importRequest = 0
+#if DEBUG
+    @ObservedObject private var activityFlow = ActivityFlowStore.shared
+#endif
+    let entry: RouteFinderEntry
+    let showsClose: Bool
+    let onExplore: (() -> Void)?
+    let near: RouteFindRequest.Near?
+    let initialSelection: PreparedRoute?
+    let onSelectPlace: ((LoopPlanningPlace) -> Void)?
+    let onUse: ((PreparedRoute) -> Void)?
+    let onCustomize: ((PreparedRoute) -> Void)?
+
+    init(filter: Filter = .all, entry: RouteFinderEntry, showsClose: Bool = true,
+         onExplore: (() -> Void)? = nil, near: RouteFindRequest.Near? = nil, finder: RouteFinderStore? = nil, initialSelection: PreparedRoute? = nil,
+         onSelectPlace: ((LoopPlanningPlace) -> Void)? = nil, onUse: ((PreparedRoute) -> Void)? = nil,
+         onCustomize: ((PreparedRoute) -> Void)? = nil) {
+        _finder = StateObject(wrappedValue: finder ?? RouteFinderStore())
+        _filter = State(initialValue: filter)
+        self.entry = entry; self.showsClose = showsClose; self.onExplore = onExplore
+        self.near = near; self.initialSelection = initialSelection
+        self.onSelectPlace = onSelectPlace; self.onUse = onUse; self.onCustomize = onCustomize
+    }
+
+    private var request: RouteFindRequest {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .init(q: text.isEmpty ? nil : text, savedOnly: filter == .saved ? true : nil,
+            raceOnly: filter == .races ? true : nil, near: text.isEmpty && filter == .all ? near : nil)
+    }
+
     private var orderedItems: [RouteFindItem] {
-        guard usesSocialSaved, savedOnly else { return finder.items }
+        guard filter == .saved else { return finder.items }
         let privateIDs = Set(routes.imported.map(\.id))
         let privateItems = finder.items.filter { $0.local.map { privateIDs.contains($0.id) } == true }
         let remaining = finder.items.filter { $0.local.map { privateIDs.contains($0.id) } != true }
         return privateItems + remaining
     }
 
-    private var navigation: some View {
-        NavigationStack {
-            List {
+    var body: some View {
+        List {
+#if DEBUG
+            if !showsClose {
                 Section {
-                    if usesSocialSaved {
-                        OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
-                            socialFilter(.all, title: String(localized: "route.find.all", defaultValue: "All"))
-                            socialFilter(.saved, title: String(localized: "route.discovery.saved", defaultValue: "Saved"))
-                            socialFilter(.races, title: String(localized: "route.find.races", defaultValue: "Race courses"))
+                    Toggle(String(localized: "route.library.test_mode", defaultValue: "Test Mode"), isOn: Binding(
+                        get: { activityFlow.routeTestMode.isEnabled },
+                        set: { activityFlow.setRouteTestMode($0, tracksChange: true, analyticsManager: analytics) }
+                    ))
+                }
+            }
+#endif
+            Section {
+                OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
+                    ForEach(Filter.allCases) { scope in
+                        OutboundGoalPresetButton(title: scope.title, isSelected: filter == scope) { filter = scope }
+                            .accessibilityIdentifier("route.find.filter.\(scope.rawValue)")
+                    }
+                }
+            }.listRowSeparator(.hidden)
+
+            if !showsClose {
+                Section {
+                    if entry.importAnalyticsFeature != nil {
+                        Button { importRequest += 1 } label: {
+                            Label(String(localized: "route.library.action.import", defaultValue: "Import GPX or GeoJSON"),
+                                  systemImage: "square.and.arrow.down").outboundTapTarget()
                         }
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            HStack { filters }
-                            VStack(alignment: .leading) { filters }
-                        }.buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                        .buttonStyle(OutboundButtonStyle(.secondary))
+                        .accessibilityIdentifier("route.import.open")
+                    }
+                    if let onExplore {
+                        Button(action: onExplore) {
+                            Label(String(localized: "route.library.title.explore", defaultValue: "Explore Routes"),
+                                  systemImage: "map").outboundTapTarget()
+                        }
+                        .buttonStyle(OutboundButtonStyle(.secondary))
                     }
                 }.listRowSeparator(.hidden)
-                if savedOnly, let onManageSaved {
-                    Section {
-                        Button(String(localized: "route.finder.manage", defaultValue: "Route library")) {
-                            dismiss(); onManageSaved()
-                        }.accessibilityIdentifier("loop.library")
-                    }
-                }
-                if finder.failed {
-                    Section {
-                        Text(String(localized: "route.find.failed", defaultValue: "Routes couldn’t be loaded. Your available saved routes are still shown."))
-                        Button(String(localized: "Retry")) { load(force: true) }
-                    }
-                }
+            }
+            if finder.failed {
                 Section {
-                    ForEach(orderedItems) { item in
-                        NavigationLink {
-                            RouteFindPreview(item: item, finder: finder, usesSocialSaved: usesSocialSaved, onUse: { route in
-                                onUse(route.preservingWorkoutContext()); dismiss()
-                            }, onCustomize: onCustomize.map { action in { route in action(route); dismiss() } })
-                        } label: {
-                            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                                HStack {
-                                    Text(item.summary.name).outboundTextStyle(.sectionHeading)
-                                    if item.summary.isSaved && !isPrivate(item) {
-                                        Image(systemName: "bookmark.fill")
-                                            .accessibilityLabel(String(localized: "route.discovery.saved", defaultValue: "Saved"))
-                                    }
+                    Text(String(localized: "route.find.failed", defaultValue: "Routes couldn’t be loaded. Your available saved routes are still shown."))
+                    Button(String(localized: "Retry")) { load(force: true) }
+                }
+            }
+            Section {
+                ForEach(orderedItems) { item in
+                    NavigationLink {
+                        RouteFindPreview(item: item, finder: finder,
+                            initialDirection: initialSelection.flatMap {
+                                $0.id == item.summary.id && $0.source.rawValue == item.summary.source ? $0.direction : nil
+                            },
+                            onUse: onUse.map { action in { route in action(route.preservingWorkoutContext()); dismiss() } },
+                            onCustomize: onCustomize.map { action in { route in action(route); dismiss() } })
+                    } label: {
+                        let local = item.local.map { route in routes.imported.contains { $0.id == route.id } } == true
+                        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                            HStack {
+                                Text(item.summary.name).outboundTextStyle(.sectionHeading)
+                                if item.summary.isSaved && !local {
+                                    Image(systemName: "bookmark.fill")
+                                        .accessibilityLabel(String(localized: "route.discovery.saved", defaultValue: "Saved"))
                                 }
-                                RouteFindMetadata(summary: item.summary)
-                                if isPrivate(item) {
-                                    Text(SocialRouteStrings.onDevice)
-                                        .outboundTextStyle(.caption).foregroundStyle(.secondary)
-                                }
-                            }.padding(.vertical, OutboundSpacing.compact).outboundTapTarget()
+                            }
+                            RouteFindMetadata(summary: item.summary)
+                            if local {
+                                Text(RouteFinderStrings.onDevice)
+                                    .outboundTextStyle(.caption).foregroundStyle(.secondary)
+                            }
+                        }.padding(.vertical, OutboundSpacing.compact).outboundTapTarget()
+                    }
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("route.find.result")
+                }
+                if finder.loading { ProgressView().frame(maxWidth: .infinity) }
+                else if finder.items.isEmpty { emptyResults }
+                if let cursor = finder.nextCursor, !finder.loading {
+                    Button(String(localized: "route.find.more", defaultValue: "More results")) {
+                        var next = request; next.cursor = cursor
+                        finder.load(next, local: routes.locallyAvailableFinderSavedRoutes, append: true)
+                    }
+                }
+            }
+            if let onSelectPlace, request.q != nil, filter == .all {
+                Section(String(localized: "route.find.places", defaultValue: "Places")) {
+                    ForEach(places) { place in
+                        Button { track("place_selected"); onSelectPlace(place); dismiss() } label: {
+                            Text(place.name).outboundTapTarget()
                         }
                         .listRowSeparator(.hidden)
-                        .accessibilityIdentifier("route.find.result")
+                        .accessibilityIdentifier("route.find.place")
                     }
-                    if finder.loading { ProgressView().frame(maxWidth: .infinity) }
-                    else if finder.items.isEmpty {
-                        if usesSocialSaved && savedOnly {
-                            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                                if !finder.failed {
-                                    Text(request.q == nil
-                                         ? String(localized: "route.library.empty.saved.title", defaultValue: "No saved routes")
-                                         : String(localized: "route.find.empty", defaultValue: "No routes found. Try another name or filter."))
-                                        .foregroundStyle(.secondary)
-                                }
-                                Button { importRequest += 1 } label: {
-                                    Label(SocialRouteStrings.importLabel, systemImage: "square.and.arrow.down").outboundTapTarget()
-                                }
-                                .buttonStyle(OutboundButtonStyle(.secondary))
-                                .accessibilityIdentifier("route.import.empty_saved")
-                            }.listRowSeparator(.hidden)
-                        } else if !finder.failed {
-                            Text(String(localized: "route.find.empty", defaultValue: "No routes found. Try another name or filter.")).foregroundStyle(.secondary)
-                        }
-                    }
-                    if let cursor = finder.nextCursor, !finder.loading {
-                        Button(String(localized: "route.find.more", defaultValue: "More results")) {
-                            var next = request; next.cursor = cursor
-                            finder.load(next, local: routes.locallyAvailableFinderSavedRoutes, append: true)
-                        }
-                    }
-                }
-                if onSelectPlace != nil, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !savedOnly, !raceOnly {
-                    Section(String(localized: "route.find.places", defaultValue: "Places")) {
-                        ForEach(places) { place in
-                            Button { track("place_selected"); onSelectPlace?(place); dismiss() } label: {
-                                Text(place.name).outboundTapTarget()
-                            }
-                            .listRowSeparator(.hidden)
-                            .accessibilityIdentifier("route.find.place")
-                        }
-                        if placesFailed {
-                            Text(String(localized: "route.find.places_failed", defaultValue: "Places couldn’t be loaded. Try searching again.")).foregroundStyle(.secondary)
-                        }
+                    if placesFailed {
+                        Text(String(localized: "route.find.places_failed", defaultValue: "Places couldn’t be loaded. Try searching again.")).foregroundStyle(.secondary)
                     }
                 }
             }
-            .navigationTitle(String(localized: "route.mode.find", defaultValue: "Find"))
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                prompt: onSelectPlace == nil ? String(localized: "route.find.search", defaultValue: "Search routes") : String(localized: "route.find.search_routes_places", defaultValue: "Search routes or places"))
-            .onSubmit(of: .search) {
-                load()
-                track("search_submitted")
+        }
+        .navigationTitle(showsClose ? String(localized: "route.mode.find", defaultValue: "Find")
+                                    : (entry.libraryTitle ?? String(localized: "route.discovery.saved", defaultValue: "Saved")))
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: onSelectPlace == nil ? String(localized: "route.find.search", defaultValue: "Search routes") : String(localized: "route.find.search_routes_places", defaultValue: "Search routes or places"))
+        .onSubmit(of: .search) { load(); track("search_submitted") }
+        .toolbar {
+            if showsClose {
+                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { dismiss() } }
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { dismiss() } } }
-            .task(id: request) {
-                finder.cancel()
-                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                guard !Task.isCancelled else { return }
-                load()
+        }
+        .task(id: request) {
+            finder.cancel()
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            guard !Task.isCancelled else { return }
+            load()
+        }
+        .task(id: request) { await loadPlaces() }
+        .onChange(of: filter) { _, scope in track(scope.analyticsResult) }
+        .onChange(of: authStore.user?.id) { _, _ in load() }
+        .onChange(of: routes.imported) { _, _ in finder.updateLocal(routes.locallyAvailableFinderSavedRoutes) }
+        .onDisappear { finder.cancel() }
+        .modifier(RouteFileImport(entry: entry, requestID: importRequest) { query = ""; filter = .saved })
+    }
+
+    @ViewBuilder private var emptyResults: some View {
+        if !finder.failed {
+            Text(filter == .saved && request.q == nil
+                 ? String(localized: "route.library.empty.saved.title", defaultValue: "No saved routes")
+                 : String(localized: "route.find.empty", defaultValue: "No routes found. Try another name or filter."))
+                .foregroundStyle(.secondary)
+        }
+        if filter == .saved, entry.importAnalyticsFeature != nil, showsClose {
+            Button { importRequest += 1 } label: {
+                Label(RouteFinderStrings.importLabel, systemImage: "square.and.arrow.down").outboundTapTarget()
             }
-            .task(id: request) {
-                places = []; placesFailed = false
-                guard onSelectPlace != nil, let text = request.q, !savedOnly, !raceOnly else { return }
-                do {
-                    try await Task.sleep(for: .milliseconds(300))
-                    let result = try await MapKitLoopPlaceSearch().search(text, near: near.map { .init(latitude: $0.latitude, longitude: $0.longitude) })
-                    try Task.checkCancellation()
-                    places = result
-                } catch {
-                    guard !Task.isCancelled, !(error is CancellationError) else { return }
-                    placesFailed = true
-                    ActivityDiagnosticLog.error(.sync, "route_find_places_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-                }
-            }
-            .onChange(of: savedOnly) { _, _ in if !usesSocialSaved { track("saved_filter") } }
-            .onChange(of: raceOnly) { _, _ in if !usesSocialSaved { track("race_filter") } }
-            .onChange(of: routes.imported) { _, _ in
-                if usesSocialSaved { finder.updateLocal(routes.locallyAvailableFinderSavedRoutes) }
-            }
-            .onDisappear { finder.cancel() }
+            .buttonStyle(OutboundButtonStyle(.secondary))
+            .accessibilityIdentifier("route.import.empty_saved")
+            .listRowSeparator(.hidden)
         }
     }
-    @ViewBuilder private var filters: some View {
-        Button { savedOnly.toggle() } label: {
-            Label(String(localized: "route.discovery.saved", defaultValue: "Saved"), systemImage: savedOnly ? "checkmark" : "bookmark").outboundTapTarget()
-        }.buttonStyle(OutboundButtonStyle(.choice(isSelected: savedOnly))).accessibilityIdentifier("route.find.filter.saved")
-        Button { raceOnly.toggle() } label: {
-            Label(String(localized: "route.find.races", defaultValue: "Race courses"), systemImage: raceOnly ? "checkmark" : "flag.checkered").outboundTapTarget()
-        }.buttonStyle(OutboundButtonStyle(.choice(isSelected: raceOnly))).accessibilityIdentifier("route.find.filter.races")
-    }
 
-    private func socialFilter(_ filter: Filter, title: String) -> some View {
-        OutboundGoalPresetButton(title: title, isSelected: savedOnly == (filter == .saved) && raceOnly == (filter == .races)) {
-            selectSocialFilter(filter)
-        }
-        .accessibilityIdentifier("route.find.filter.\(filter.rawValue)")
-    }
-
-    private func isPrivate(_ item: RouteFindItem) -> Bool {
-        guard usesSocialSaved, let local = item.local, local.source != .community else { return false }
-        return routes.imported.contains { $0.id == local.id }
-    }
-
-    private func selectSocialFilter(_ filter: Filter) {
-        guard savedOnly != (filter == .saved) || raceOnly != (filter == .races) else { return }
-        savedOnly = filter == .saved
-        raceOnly = filter == .races
-        switch filter {
-        case .all: track("all_filter")
-        case .saved: track("saved_filter")
-        case .races: track("race_filter")
+    private func loadPlaces() async {
+        places = []; placesFailed = false
+        guard onSelectPlace != nil, let text = request.q, filter == .all else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(300))
+            let result = try await MapKitLoopPlaceSearch().search(text, near: near.map { .init(latitude: $0.latitude, longitude: $0.longitude) })
+            try Task.checkCancellation()
+            places = result
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError) else { return }
+            placesFailed = true
+            ActivityDiagnosticLog.error(.sync, "route_find_places_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
         }
     }
 
     private func load(force: Bool = false) {
         finder.load(request, local: routes.locallyAvailableFinderSavedRoutes, force: force)
     }
+
     private func track(_ result: String) {
         Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string(result)])) }
     }
@@ -244,10 +251,11 @@ private struct RouteFindPreview: View {
     @Environment(\.analyticsManager) private var analytics
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var routes: CommunityRouteStore
+    @EnvironmentObject private var preferences: MeasurementPreferences
     let item: RouteFindItem
     @ObservedObject var finder: RouteFinderStore
-    let usesSocialSaved: Bool
-    let onUse: (PreparedRoute) -> Void
+    let initialDirection: RouteDirection?
+    let onUse: ((PreparedRoute) -> Void)?
     let onCustomize: ((PreparedRoute) -> Void)?
     @State private var detail: RouteFindSummary?
     @State private var route: PreparedRoute?
@@ -255,6 +263,7 @@ private struct RouteFindPreview: View {
     @State private var failed = false
     @State private var toast: String?
     @State private var removingSavedRace = false
+    @State private var savingBookmark = false
     @State private var community: CommunityRoute?
     @State private var removingCommunity = false
     @State private var previewIsVisible = false
@@ -267,11 +276,19 @@ private struct RouteFindPreview: View {
         route?.isUsableForGuidance == true && (summary.source != "race_course" || summary.eligibleRaceGeometry)
     }
     private var privateRoute: PreparedRoute? {
-        guard usesSocialSaved, let local = item.local, local.source != .community else { return nil }
+        guard let local = item.local, local.source != .community else { return nil }
         return routes.imported.first { $0.id == local.id }
     }
-    private var busy: Bool { removingCommunity || removingSavedRace }
+    private var busy: Bool { removingCommunity || removingSavedRace || savingBookmark }
     private var name: String { privateRoute?.name ?? summary.name }
+    private var useTitle: String {
+        if let title = context.garminActionTitle { return title }
+        if onUse != nil { return String(localized: "route.planner.use_short", defaultValue: "Use") }
+        if summary.source == "community" {
+            return String(localized: "route.library.action.start", defaultValue: "Start Route Guidance")
+        }
+        return String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance")
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: OutboundSpacing.section) {
@@ -283,10 +300,13 @@ private struct RouteFindPreview: View {
                     Text(name).outboundTextStyle(.title)
                     RouteFindMetadata(summary: summary)
                     if privateRoute != nil {
-                        Text(SocialRouteStrings.onDevice).outboundTextStyle(.caption).foregroundStyle(.secondary)
+                        Text(RouteFinderStrings.onDevice).outboundTextStyle(.caption).foregroundStyle(.secondary)
                         if let attribution = route?.attribution {
                             Text(attribution).outboundTextStyle(.caption).foregroundStyle(.secondary)
                         }
+                    }
+                    if onUse == nil, let community {
+                        communityDetails(community)
                     }
                     if let race = summary.race {
                         Text(String(localized: "route.find.race_source", defaultValue: "Race course")).outboundTextStyle(.caption).foregroundStyle(.secondary)
@@ -294,7 +314,7 @@ private struct RouteFindPreview: View {
                         if let attribution = race.attribution { Text(attribution).outboundTextStyle(.caption).foregroundStyle(.secondary) }
                         if let url = URL(string: race.sourceUrl), ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
                             let title = String(localized: "route.find.organizer", defaultValue: "Organizer’s course map")
-                            if usesSocialSaved && !summary.eligibleRaceGeometry {
+                            if !summary.eligibleRaceGeometry {
                                 Link(destination: url) { Text(title).outboundTapTarget() }
                                     .buttonStyle(OutboundButtonStyle(.primary))
                                     .accessibilityIdentifier("route.find.organizer")
@@ -313,7 +333,7 @@ private struct RouteFindPreview: View {
                         Button(String(localized: "Retry")) { Task { await load() } }.disabled(busy)
                     }
                 }
-                if context.selectsForGarminExport || privateRoute != nil || (usesSocialSaved && community != nil),
+                if context.selectsForGarminExport || privateRoute != nil || (community != nil && onUse != nil),
                    let route, canUse {
                     Toggle(String(localized: "community.routes.reverse", defaultValue: "Follow in reverse"), isOn: Binding(
                         get: { route.direction == .reverse },
@@ -324,6 +344,9 @@ private struct RouteFindPreview: View {
                     HStack(spacing: OutboundSpacing.compact) { actions }
                     VStack(alignment: .leading, spacing: OutboundSpacing.compact) { actions }
                 }.buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
+                if onUse == nil, let community {
+                    GarminExportButton(kind: "course", sourceID: community.id, reverse: route?.direction == .reverse) { toast = $0 }
+                }
             }.padding(OutboundSpacing.screen)
         }
         .navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
@@ -336,8 +359,8 @@ private struct RouteFindPreview: View {
         }
         .onAppear { previewIsVisible = true }
         .onDisappear { previewIsVisible = false }
-        .alert(SocialRouteStrings.rename, isPresented: $showsRename) {
-            TextField(SocialRouteStrings.name, text: $newName)
+        .alert(RouteFinderStrings.rename, isPresented: $showsRename) {
+            TextField(RouteFinderStrings.name, text: $newName)
             Button(String(localized: "Cancel"), role: .cancel) {}
             Button(String(localized: "Save")) { renamePrivateRoute() }
                 .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -360,15 +383,37 @@ private struct RouteFindPreview: View {
             catch { /* Dismissed preview or replaced transient feedback. */ }
         }
     }
+    @ViewBuilder private func communityDetails(_ community: CommunityRoute) -> some View {
+        Text(String(format: String(localized: "route.library.detail.creator_format", defaultValue: "Created by %@"),
+                    locale: .autoupdatingCurrent, community.owner.displayName))
+            .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+        if let elevation = community.elevationGainM {
+            Label(preferences.unitSystem.elevationString(meters: elevation), systemImage: "mountain.2")
+                .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+        }
+        Text(String(format: String(localized: "route.library.detail.stats_format", defaultValue: "Saves: %1$lld · Completions: %2$lld"),
+                    locale: .autoupdatingCurrent, community.bookmarkCount, community.completionCount))
+            .outboundTextStyle(.caption).foregroundStyle(.secondary)
+        if let description = community.description {
+            Text(description).outboundTextStyle(.body)
+        }
+    }
+
     @ViewBuilder private var actions: some View {
-        if !usesSocialSaved || summary.source != "race_course" || canUse {
-            Button(context.garminActionTitle ?? String(localized: "route.planner.use_short", defaultValue: "Use")) {
+        if summary.source != "race_course" || canUse {
+            Button(useTitle) {
                 guard account == ActivityAccountBoundary.current, canUse, let route else { return }
                 guard !context.isEmbeddedBrowser || !ActivityFlowStore.shared.hasUnfinishedSession else {
                     toast = String(localized: "route.find.finish_current", defaultValue: "Finish your current activity before using another route.")
                     return
                 }
-                track("used"); onUse(route)
+                if let onUse { onUse(route) }
+                else if !routes.launch(route) {
+                    toast = routes.errorMessage
+                    routes.errorMessage = nil
+                    return
+                }
+                track("used")
             }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!canUse || busy)
                 .accessibilityIdentifier("route.find.use")
         }
@@ -378,6 +423,15 @@ private struct RouteFindPreview: View {
                 track("customized"); onCustomize(route)
             }.buttonStyle(OutboundButtonStyle(.secondary)).disabled(busy).accessibilityIdentifier("route.find.customize")
         }
+        if onUse == nil, let community, !community.isOwnedByCurrentUser, !community.isBookmarked {
+            Button(RouteFinderStrings.save) {
+                guard !busy, account == ActivityAccountBoundary.current else { return }
+                savingBookmark = true
+                Task { await saveCommunityBookmark() }
+            }
+                .buttonStyle(OutboundButtonStyle(.secondary))
+                .disabled(busy)
+        }
         if summary.source == "race_course", summary.isSaved {
             Button(String(localized: "route.find.remove_saved", defaultValue: "Remove from Saved")) {
                 guard account == ActivityAccountBoundary.current, !removingSavedRace else { return }
@@ -386,14 +440,14 @@ private struct RouteFindPreview: View {
                 .accessibilityIdentifier("route.find.remove_saved")
         }
         if !managementItems.isEmpty {
-            StableActionMenu(accessibilityLabel: SocialRouteStrings.manage,
+            StableActionMenu(accessibilityLabel: RouteFinderStrings.manage,
                              accessibilityIdentifier: "route.find.manage_saved", preservesItemOrder: true,
                              items: managementItems, onAction: { action in
                 guard account == ActivityAccountBoundary.current, !busy else { return }
                 if action == "rename" { newName = name; showsRename = true }
                 else { showsRemoveConfirmation = true }
             }) {
-                Label(SocialRouteStrings.manage, systemImage: "ellipsis").outboundTapTarget()
+                Label(RouteFinderStrings.manage, systemImage: "ellipsis").outboundTapTarget()
             }
             .buttonStyle(OutboundButtonStyle(.secondary))
             .disabled(busy)
@@ -402,10 +456,10 @@ private struct RouteFindPreview: View {
 
     private var managementItems: [StableLaunchMenuItem] {
         if privateRoute != nil {
-            return [.init(id: "rename", title: SocialRouteStrings.rename, symbol: "pencil"),
+            return [.init(id: "rename", title: RouteFinderStrings.rename, symbol: "pencil"),
                     .init(id: "delete_private", title: removalAction, symbol: "trash", destructive: true)]
         }
-        guard usesSocialSaved, let community else { return [] }
+        guard let community else { return [] }
         if community.isOwnedByCurrentUser {
             return [.init(id: "remove_publication", title: removalAction, symbol: "trash", destructive: true)]
         }
@@ -430,7 +484,7 @@ private struct RouteFindPreview: View {
         if community?.isOwnedByCurrentUser == true {
             return String(localized: "route.library.remove_published.confirmation_title", defaultValue: "Remove published route?")
         }
-        return SocialRouteStrings.removeFromSaved
+        return RouteFinderStrings.removeFromSaved
     }
 
     private func renamePrivateRoute() {
@@ -443,7 +497,7 @@ private struct RouteFindPreview: View {
             track("renamed")
         } else {
             ActivityDiagnosticLog.error(.sync, "route_find_rename_private_failed")
-            toast = routes.errorMessage ?? SocialRouteStrings.saveFailed
+            toast = routes.errorMessage ?? RouteFinderStrings.saveFailed
             routes.errorMessage = nil
             track("rename_failed")
         }
@@ -513,6 +567,27 @@ private struct RouteFindPreview: View {
             toast = String(localized: "route.find.remove_failed", defaultValue: "Route couldn’t be removed from Saved. Try again.")
         }
     }
+    private func saveCommunityBookmark() async {
+        defer { savingBookmark = false }
+        guard account == ActivityAccountBoundary.current, let community else { return }
+        let result = await ActivityAccountBoundary.$operation.withValue(account) {
+            await routes.setBookmarked(community, bookmarked: true)
+        }
+        guard account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
+        if result == true {
+            var updated = community
+            updated.isBookmarked = true
+            self.community = updated
+            finder.cancel()
+            finder.updateSaved(summary.identity, saved: true)
+            trackMutation(.routeBookmarkChanged, result: "saved")
+        } else {
+            if previewIsVisible { toast = routes.errorMessage ?? RouteFinderStrings.saveFailed }
+            routes.errorMessage = nil
+            trackMutation(.routeBookmarkChanged, result: "failed")
+        }
+    }
+
     private func load() async {
         loading = true; failed = false
         do {
@@ -523,23 +598,22 @@ private struct RouteFindPreview: View {
                 guard account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
                 detail = fetched; prepared = fetched.previewRace
             } else if summary.source == "community" {
-                let cached = routes.mine.first { $0.id == summary.id }
-                if usesSocialSaved {
-                    community = cached
-                    route = item.local
-                }
-                if let local = item.local, !usesSocialSaved || !summary.isSaved || cached != nil {
+                let cached = routes.mine.first { $0.id == summary.id } ?? routes.discovered.first { $0.id == summary.id }
+                community = cached
+                route = item.local
+                if let local = item.local ?? cached?.prepared, cached != nil {
                     prepared = local
                 } else {
                     let fetched = try await APIClient.shared.fetchCommunityRoute(id: summary.id)
                     guard account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
-                    if usesSocialSaved { community = fetched }
+                    community = fetched
                     prepared = item.local ?? fetched.prepared
                 }
             } else { prepared = privateRoute ?? item.local }
 
             guard account == ActivityAccountBoundary.current, !Task.isCancelled else { return }
-            route = prepared; loading = false; track("previewed")
+            route = prepared.map { route in initialDirection.map { route.withDirection($0) } ?? route }
+            loading = false; track("previewed")
         } catch {
             guard !(error is CancellationError), !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
             loading = false; failed = true

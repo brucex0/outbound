@@ -10,12 +10,13 @@ struct LoopPlannerHost: View {
     @ObservedObject var activityFlow: ActivityFlowStore = .shared
     @ObservedObject var presentation: LoopPlanningPresentation
     private var session: LoopPlanningSession { presentation.session }
+    let finderActions: RouteFinderActions
     let onSelect: (PreparedRoute) -> Void
     let onSavedSelection: (PreparedRoute?) -> Void
     let onCancel: () -> Void
     var embedded = false
     var body: some View {
-        LoopPlannerScreen(activityFlow: activityFlow, presentation: presentation, session: session, onUse: { candidate, number in
+        LoopPlannerScreen(activityFlow: activityFlow, presentation: presentation, session: session, finderActions: finderActions, onUse: { candidate, number in
             guard session.canUse(candidate) else { return false }
             guard !selectionContext.isEmbeddedBrowser || !activityFlow.hasUnfinishedSession else {
                 session.showToast(String(localized: "route.find.finish_current", defaultValue: "Finish your current activity before using another route."))
@@ -120,9 +121,6 @@ private struct LoopPlannerScreen: View {
     @FocusState private var placeSearchFocused: Bool
     @FocusState private var startSearchFocused: Bool
     @State private var searchAreaCenter: CLLocationCoordinate2D?
-    @State private var opensLibraryAfterSearch = false
-    private struct LibrarySelection { let route: PreparedRoute? }
-    @State private var pendingLibrarySelection: LibrarySelection?
     @State private var detailsCandidate: LoopPlanningCandidate?
     @State private var routeSearchFilter: RouteFindView.Filter?
     @State private var query = ""
@@ -138,16 +136,18 @@ private struct LoopPlannerScreen: View {
     @State private var waypointPlacementEditor: LoopPlanningPresentation.WaypointEditor?
     @State private var showingWaypointName: UUID?
     @State private var waypointMarkerSize = CGSize(width: 44, height: 44)
+    let finderActions: RouteFinderActions
     let onSave: (LoopPlanningCandidate, Int) async -> Bool
     let onUse: (LoopPlanningCandidate, Int) async -> Bool
     let onSavedSelection: (PreparedRoute?) -> Void
     let onCancel: () -> Void
     let embedded: Bool
     init(activityFlow: ActivityFlowStore, presentation: LoopPlanningPresentation, session: LoopPlanningSession,
-         onUse: @escaping (LoopPlanningCandidate, Int) async -> Bool,
+         finderActions: RouteFinderActions, onUse: @escaping (LoopPlanningCandidate, Int) async -> Bool,
          onSave: @escaping (LoopPlanningCandidate, Int) async -> Bool,
          onSavedSelection: @escaping (PreparedRoute?) -> Void, onCancel: @escaping () -> Void, embedded: Bool) {
         self.embedded = embedded
+        self.finderActions = finderActions
         self.activityFlow = activityFlow
         self.presentation = presentation; self.session = session
         self.onSave = onSave; self.onUse = onUse; self.onSavedSelection = onSavedSelection; self.onCancel = onCancel
@@ -212,14 +212,7 @@ private struct LoopPlannerScreen: View {
                     if !session.mapFirstEnabled, let toast = session.toast { RouteToast(message: toast) }
                 }
                 .outboundInputBoundary(isActive: presentation.sheet == nil)
-                .sheet(item: $presentation.sheet, onDismiss: {
-                    guard let selection = pendingLibrarySelection else { return }
-                    pendingLibrarySelection = nil
-                    // Wait for the nested presentation to finish before its
-                    // owning picker dismisses or Social enters normal setup.
-                    guard session.current else { return }
-                    onSavedSelection(selection.route)
-                }) { sheet in
+                .sheet(item: $presentation.sheet) { sheet in
                     sheetContent(sheet)
                         // A nested sheet is its own appearance boundary. Reapply
                         // the retained planner's resolved app mode and palette.
@@ -227,29 +220,28 @@ private struct LoopPlannerScreen: View {
                         .preferredColorScheme(colorScheme)
                         .tint(editorTint(for: sheet))
                 }
-                .onChange(of: selectionContext.socialActions?.savedRouteRequest) { _, request in
-                    guard let request, request > 0, session.current else { return }
+                .onChange(of: finderActions.savedRouteRequest) { _, request in
+                    guard request > 0, session.current else { return }
                     if !session.showingNearby { session.showNearby() }
                     openRouteSearch(.saved)
                 }
-                .sheet(item: $routeSearchFilter, onDismiss: {
-                    if opensLibraryAfterSearch { opensLibraryAfterSearch = false; presentation.openSavedRoutes() }
-                }) { filter in
-                    RouteFindView(filter: filter, near: session.start.map {
-                        .init(latitude: $0.latitude, longitude: $0.longitude, radiusKm: session.nearbyRadius.rawValue / 1000)
-                    }, finder: presentation.routeFinder, onSelectPlace: selectionContext.sharedFinderModes ? { place in
-                        session.showNearby(); session.setStart(place.coordinate, label: place.name)
-                        searchAreaCenter = nil
-                    } : nil, onManageSaved: selectionContext.sharedFinderModes && selectionContext.socialActions == nil ? {
-                        opensLibraryAfterSearch = true; routeSearchFilter = nil
-                    } : nil, usesSocialSaved: selectionContext.socialActions != nil, onUse: { route in
-                        guard session.current else { return }
-                        onSavedSelection(route.preservingWorkoutContext())
-                    }, onCustomize: session.supported ? { route in
-                        guard session.current else { return }
-                        session.customizeRoute(route)
-                        needsInputFit = true; fitCandidates()
-                    } : nil)
+                .sheet(item: $routeSearchFilter) { filter in
+                    NavigationStack {
+                        RouteFindView(filter: filter, entry: finderActions.entry,
+                            near: session.start.map {
+                                .init(latitude: $0.latitude, longitude: $0.longitude, radiusKm: session.nearbyRadius.rawValue / 1000)
+                            }, finder: presentation.routeFinder, initialSelection: presentation.attachedRoute, onSelectPlace: { place in
+                                session.showNearby(); session.setStart(place.coordinate, label: place.name)
+                                searchAreaCenter = nil
+                            }, onUse: { route in
+                                guard session.current else { return }
+                                onSavedSelection(route.preservingWorkoutContext())
+                            }, onCustomize: session.supported ? { route in
+                                guard session.current else { return }
+                                session.customizeRoute(route)
+                                needsInputFit = true; fitCandidates()
+                            } : nil)
+                    }
                     .environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
                 }
                 .sheet(isPresented: Binding(get: { detailsCandidate != nil }, set: { if !$0 { detailsCandidate = nil } })) {
@@ -350,7 +342,6 @@ private struct LoopPlannerScreen: View {
                 }
                 .onChange(of: presentation.sheet?.id) { old, new in
                     if old == "location", new == nil { session.clearSearch() }
-                    if old == "saved_routes", new == nil, session.showingSaved { presentation.showSavedRoutes() }
                 }
                 .onChange(of: session.busy) { wasBusy, busy in
                     if busy { needsInputFit = true }
@@ -466,7 +457,7 @@ private struct LoopPlannerScreen: View {
         }
         switch mode {
         case .nearby: returnToNearby()
-        case .saved: presentation.showSavedRoutes()
+        case .saved: openRouteSearch(.saved)
         case .generate:
             session.showCreate()
             if session.candidates.isEmpty { needsInputFit = true; fitCandidates() }
@@ -499,7 +490,7 @@ private struct LoopPlannerScreen: View {
                 Button(String(localized: "route.planner.return_nearby", defaultValue: "Nearby routes")) { returnToNearby() }
                     .accessibilityIdentifier("loop.mode.nearby")
                 Button(String(localized: "route.discovery.saved", defaultValue: "Saved")) {
-                    startSearchFocused = false; presentation.showSavedRoutes()
+                    openRouteSearch(.saved)
                     Task { await analytics?.track(.init(.activityConfigurationChanged, properties: [.changeType: .string("route_finder_mode"), .selectionType: .string("saved")])) }
                 }.accessibilityIdentifier("loop.mode.saved")
             } label: {
@@ -513,23 +504,14 @@ private struct LoopPlannerScreen: View {
         }
     }
     private var finderSettingsMenu: some View {
-        let createsRoute = currentMode == .generate
-        return StableActionMenu(accessibilityLabel: createsRoute
-                            ? String(localized: "route.planner.options", defaultValue: "Route options")
-                            : String(localized: "route.find.filters", defaultValue: "Route filters"),
-                         accessibilityValue: createsRoute ? formattedTargetDistance ?? "" : "",
-                         accessibilityIdentifier: "loop.settings", preservesItemOrder: true,
-                         items: createsRoute ? [
+        StableActionMenu(accessibilityLabel: String(localized: "route.planner.options", defaultValue: "Route options"),
+                         accessibilityValue: formattedTargetDistance ?? "",
+                         accessibilityIdentifier: "loop.settings", preservesItemOrder: true, items: [
                             .init(id: "loop.distance", title: String(localized: "route.planner.distance", defaultValue: "Distance")),
                             .init(id: "loop.options", title: String(localized: "route.planner.options", defaultValue: "Route options"))
-                         ] : [
-                            .init(id: "route.find.saved", title: String(localized: "route.discovery.saved", defaultValue: "Saved"), symbol: "bookmark"),
-                            .init(id: "route.find.races", title: String(localized: "route.find.races", defaultValue: "Race courses"), symbol: "flag.checkered")
                          ], onAction: { id in
             if id == "loop.distance" { openDistanceEditor() }
             else if id == "loop.options" { openOptionsEditor() }
-            else if id == "route.find.saved" { openRouteSearch(.saved) }
-            else if id == "route.find.races" { openRouteSearch(.races) }
         }) {
             Image(systemName: "slider.horizontal.3")
                 .font(.body.weight(.semibold))
@@ -551,7 +533,7 @@ private struct LoopPlannerScreen: View {
                     mapFirstTitleLabel.fixedSize(horizontal: true, vertical: true)
                     Spacer(minLength: 0)
                     if currentMode == .generate { distanceButton.fixedSize() }
-                    if currentMode == .generate || selectionContext.socialActions == nil { finderSettingsMenu }
+                    if currentMode == .generate { finderSettingsMenu }
                 }
                 stackedSharedFinderHeader
             }
@@ -563,7 +545,7 @@ private struct LoopPlannerScreen: View {
                 if !selectionContext.isEmbeddedBrowser { mapFirstCloseButton.fixedSize() }
                 Spacer(minLength: 0)
                 if currentMode == .generate { distanceButton }
-                if currentMode == .generate || selectionContext.socialActions == nil { finderSettingsMenu }
+                if currentMode == .generate { finderSettingsMenu }
             }
             if dynamicTypeSize.isAccessibilitySize {
                 ScrollView(.horizontal) {
@@ -601,15 +583,15 @@ private struct LoopPlannerScreen: View {
             if currentMode == .generate {
                 sharedCreateSearch
             } else {
-                if let actions = selectionContext.socialActions {
+                if finderActions.entry.importAnalyticsFeature != nil {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: OutboundSpacing.compact) {
                             routeSearchButton.fixedSize()
-                            socialImportButton(actions.onImport).fixedSize()
+                            routeImportButton(finderActions.onImport).fixedSize()
                         }
                         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                             routeSearchButton
-                            socialImportButton(actions.onImport)
+                            routeImportButton(finderActions.onImport)
                         }
                     }
                     .buttonStyle(OutboundButtonStyle(.secondary))
@@ -657,9 +639,9 @@ private struct LoopPlannerScreen: View {
             Label(String(localized: "route.find.search_routes_places", defaultValue: "Search routes or places"), systemImage: "magnifyingglass").outboundTapTarget()
         }.accessibilityIdentifier("route.find.open")
     }
-    private func socialImportButton(_ action: @escaping () -> Void) -> some View {
+    private func routeImportButton(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(SocialRouteStrings.importLabel, systemImage: "square.and.arrow.down").outboundTapTarget()
+            Label(RouteFinderStrings.importLabel, systemImage: "square.and.arrow.down").outboundTapTarget()
         }.accessibilityIdentifier("route.import.open")
     }
     private var compactFind: Bool { session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode != .generate }
@@ -1212,7 +1194,7 @@ private struct LoopPlannerScreen: View {
         if session.showingSaved {
             if session.savedLoading { ProgressView() }
             else if session.savedFailed {
-                Button(String(localized: "Retry")) { presentation.showSavedRoutes() }.outboundTapTarget()
+                Button(String(localized: "Retry")) { openRouteSearch(.saved) }.outboundTapTarget()
             } else if session.candidates.isEmpty {
                 Text(String(localized: "route.finder.saved_empty", defaultValue: "No saved routes yet.")).font(.footnote).foregroundStyle(.secondary)
             }
@@ -1294,40 +1276,29 @@ private struct LoopPlannerScreen: View {
             .outboundTapTarget()
     }
     @ViewBuilder private func sheetContent(_ sheet: LoopPlanningPresentation.Sheet) -> some View {
-        switch sheet {
-        case .savedRoutes:
-            NavigationStack {
-                CommunityRouteLibraryView(draft: presentation.savedDraft, onClose: { presentation.sheet = nil }) { route in
-                    guard session.current else { return }
-                    pendingLibrarySelection = LibrarySelection(route: route)
-                    presentation.sheet = nil
-                }.savedRoutesOnly()
-            }
-        default:
-            NavigationStack {
-                ScrollView { editor(sheet).padding(OutboundSpacing.screen) }
-                    .navigationTitle(editorTitle(sheet))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(isDraftEditor(sheet) ? String(localized: "Cancel") : String(localized: "Close")) {
-                                if case .via(let editor) = sheet { returnToWaypointEditor(editor) }
-                                else { placeSearchFocused = false; session.clearSearch(); presentation.sheet = nil }
-                            }
-                        }
-                        if isDraftEditor(sheet) {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(String(localized: "Done")) { applyEditor(sheet) }
-                                    .disabled(sheet.id == "distance" && !session.validDistanceText(distanceDraft))
-                            }
+        NavigationStack {
+            ScrollView { editor(sheet).padding(OutboundSpacing.screen) }
+                .navigationTitle(editorTitle(sheet))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(isDraftEditor(sheet) ? String(localized: "Cancel") : String(localized: "Close")) {
+                            if case .via(let editor) = sheet { returnToWaypointEditor(editor) }
+                            else { placeSearchFocused = false; session.clearSearch(); presentation.sheet = nil }
                         }
                     }
-            }
-            .overlay(alignment: .top) { if let toast = session.toast { RouteToast(message: toast) } }
-            .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
-            .interactiveDismissDisabled(requiresWaypointPickerClose(sheet))
-            .startupUIStabilityDiagnostics("loop_inputs")
+                    if isDraftEditor(sheet) {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "Done")) { applyEditor(sheet) }
+                                .disabled(sheet.id == "distance" && !session.validDistanceText(distanceDraft))
+                        }
+                    }
+                }
         }
+        .overlay(alignment: .top) { if let toast = session.toast { RouteToast(message: toast) } }
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(requiresWaypointPickerClose(sheet))
+        .startupUIStabilityDiagnostics("loop_inputs")
     }
     private func requiresWaypointPickerClose(_ sheet: LoopPlanningPresentation.Sheet) -> Bool {
         // Close returns to the ordered draft. The system dismissal skips it.

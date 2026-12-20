@@ -459,6 +459,63 @@ final class GroupImprovementsUITests: XCTestCase {
     }
 
     @MainActor
+    func testPlanActivityAddRouteImportsAndAttachesOnlyOnUse() throws {
+        let fixture = try GroupImprovementsFixture(standaloneActivity: true)
+        defer { fixture.stop() }
+        let app = try launch(fixture, extraArguments: ["-OutboundUITestRouteImportFixture"], selectGroups: false)
+        app.buttons["Create or add"].tap()
+        app.buttons["Plan an activity"].tap()
+        let choose = app.buttons["group.activity.route.choose"]
+        reveal(choose, in: app, maxSwipes: 12)
+        XCTAssertTrue(choose.isHittable)
+        choose.tap()
+
+        let search = app.buttons["route.find.open"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
+        attach(app, name: "Plan Activity Add route uses the shared map")
+        search.tap()
+        let saved = app.buttons["route.find.filter.saved"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["route.find.filter.all"].exists)
+        XCTAssertTrue(app.buttons["route.find.filter.races"].exists)
+        saved.tap()
+        let importFile = app.buttons["route.import.empty_saved"]
+        XCTAssertTrue(importFile.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["loop.library"].exists)
+        importFile.tap()
+        let save = app.buttons["route.import.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        attach(app, name: "Plan Activity route import requires explicit Save")
+        save.tap()
+
+        let route = app.staticTexts["Synthetic Lakeside"]
+        XCTAssertTrue(route.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["On this device"].exists)
+        app.navigationBars["Find"].buttons["Close"].tap()
+        app.buttons["loop.close"].tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        XCTAssertFalse(route.exists, "Saving a file leaves the activity draft without a route")
+
+        reveal(choose, in: app, maxSwipes: 12)
+        choose.tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        XCTAssertTrue(route.waitForExistence(timeout: 10), "The private import survives closing the picker")
+        route.tap()
+        let use = app.buttons["route.find.use"]
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        tapStableElement(use, in: app)
+        XCTAssertTrue(app.buttons["group.activity.route.remove"].waitForExistence(timeout: 10))
+        reveal(route, in: app, maxSwipes: 5)
+        XCTAssertTrue(route.isHittable, "The activity draft shows the selected route below its preview map")
+        XCTAssertTrue(fixture.bodies("POST /social/activity-events").isEmpty, "Use updates the composer draft")
+        attach(app, name: "Use attaches the saved route to the activity draft")
+    }
+
+    @MainActor
     func testScheduledGroupRouteDraftCancelDirectionAndRemoval() throws {
         try verifyScheduledRouteDraft(standalone: false)
     }

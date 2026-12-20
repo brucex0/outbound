@@ -3087,7 +3087,7 @@ private struct SimplifiedMeView: View {
                         }
                     }
                     NavigationLink {
-                        CommunityRouteLibraryView(mode: .mine)
+                        SavedRouteLibrary(entry: .myRoutes)
                     } label: {
                         OutboundCard {
                             HStack {
