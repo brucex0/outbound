@@ -13,6 +13,7 @@ nonisolated enum GPXShareError: String, Error {
 nonisolated enum GPXShareSource: String, Codable {
     case shareSheet = "share_sheet"
     case openIn = "open_in"
+    case shortcut
 }
 
 nonisolated struct GPXShareFile: Codable {
@@ -29,7 +30,12 @@ nonisolated struct GPXShareFile: Codable {
 
     init(reading url: URL, filename: String, source: GPXShareSource, scope: UUID?) throws {
         guard url.isFileURL, Self.isGPX(filename: filename) else { throw GPXShareError.unsupported }
-        let data = try Self.read(url, limit: Self.maximumFileBytes)
+        try self.init(data: Self.read(url, limit: Self.maximumFileBytes), filename: filename, source: source, scope: scope)
+    }
+
+    init(data: Data, filename: String, source: GPXShareSource, scope: UUID?) throws {
+        guard Self.isGPX(filename: filename) else { throw GPXShareError.unsupported }
+        guard data.count <= Self.maximumFileBytes else { throw GPXShareError.tooLarge }
         guard try GPXRouteParser.parse(data, requiresGPXRoot: true).count >= 2 else {
             throw GPXShareError.invalid
         }

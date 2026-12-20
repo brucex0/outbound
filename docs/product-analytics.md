@@ -304,7 +304,7 @@ Identity completion during onboarding emits `onboarding_identity_prompt_viewed` 
 
 `paginated_list_page_loaded` records additional-page loads for `activity_history`, `activity_feed`, and `connections`. It includes only the list source, a coarse count bucket for newly revealed rows, and a coarse page-depth bucket; activity history also includes success/failure in `result`, so failed retries are observable; activity facts, connection identities, cursors, and exact totals are excluded. Profile history uses `source_type=friend_profile` for first and subsequent successful page loads; detail opens use `activity_detail_opened` with the same source. Neither event includes a person ID.
 
-`route_import_completed` records the app-side result for an iPhone GPX handoff with only `source_type = share_sheet|open_in` and `result = success|failure`. The extension does not emit analytics. Files, filenames, routes, coordinates, URLs, and transfer identifiers are excluded.
+`route_import_completed` records the app-side result for an iPhone GPX handoff with only `source_type = share_sheet|open_in|shortcut` and `result = success|failure`. The Shortcut records validation or staging failures, and the app records the outcome of consuming a staged transfer. A successful inbox write alone emits no success event. The share extension emits no analytics. Files, filenames, routes, coordinates, URLs, and transfer identifiers are excluded.
 
 `route_detail_opened` records independent Android route-detail loading with only `source_type` (`community` or `imported`) and `result` (`success` or `failure`). Route IDs, names, geometry, and location are excluded.
 

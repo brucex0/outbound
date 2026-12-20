@@ -1,14 +1,17 @@
+import AppIntents
 import Combine
 import Foundation
 
 /// Owns the app side of the handoff, including private route persistence and feedback.
 @MainActor
 final class GPXShareImportCoordinator: ObservableObject {
+    static let shared = GPXShareImportCoordinator()
+
     struct Activation: Equatable {
         let authResolved: Bool
         let account: String?
         let canImport: Bool
-        let documentRevision: Int
+        let inboxRevision: Int
     }
 
     struct Feedback: Identifiable {
@@ -17,15 +20,20 @@ final class GPXShareImportCoordinator: ObservableObject {
         let isSuccess: Bool
     }
 
-    @Published private(set) var documentRevision = 0
+    @Published private(set) var inboxRevision = 0
     @Published var preview: PreparedRoute?
     @Published var feedback: Feedback?
     let previewPresenter = StableSheetPresenter()
     var visiblePreviewID: String?
 
     private let io = GPXShareIO()
+    private var analytics: AnalyticsManager?
     private var documentTask: Task<Void, Never>?
     private var activeAccount: String?
+
+    func configureAnalytics(_ analytics: AnalyticsManager) {
+        self.analytics = analytics
+    }
 
     func accountChanged(to account: String?) {
         guard activeAccount != account else { return }
@@ -38,26 +46,40 @@ final class GPXShareImportCoordinator: ObservableObject {
         activeAccount = account
     }
 
-    func openDocument(_ url: URL, analytics: AnalyticsManager) {
+    func openDocument(_ url: URL) {
         guard GPXShareFile.isGPX(filename: url.lastPathComponent) else { return }
         documentTask?.cancel()
         documentTask = Task {
             do {
                 try await io.stageDocument(url)
                 guard !Task.isCancelled else { return }
-                documentRevision += 1
+                inboxRevision += 1
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
                 GPXShareDiagnostics.record("open_document", error)
                 showFailure(error)
-                await track(analytics, source: .openIn, result: "failure")
+                await track(source: .openIn, result: "failure")
             }
         }
     }
 
-    func importIfReady(_ activation: Activation, store: CommunityRouteStore, analytics: AnalyticsManager) async {
+    func openShortcut(_ file: IntentFile) async throws {
+        do {
+            try await io.stageShortcut(file)
+            // The scene might already be active. Publish only after the durable write.
+            inboxRevision += 1
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            GPXShareDiagnostics.record("stage_shortcut", error)
+            await track(source: .shortcut, result: "failure")
+            throw error
+        }
+    }
+
+    func importIfReady(_ activation: Activation, store: CommunityRouteStore) async {
         guard activation.authResolved else { return }
         let scope: UUID?
         do {
@@ -99,7 +121,7 @@ final class GPXShareImportCoordinator: ObservableObject {
             GPXShareDiagnostics.record("parse_shared_route", error)
             showFailure(error)
             await discard(share)
-            await track(analytics, source: share.source, result: "failure")
+            await track(source: share.source, result: "failure")
             return
         }
 
@@ -119,7 +141,7 @@ final class GPXShareImportCoordinator: ObservableObject {
             store.errorMessage = nil
         }
         await discard(share)
-        await track(analytics, source: share.source, result: saved ? "success" : "failure")
+        await track(source: share.source, result: saved ? "success" : "failure")
     }
 
     func showSavedFeedback() {
@@ -155,9 +177,9 @@ final class GPXShareImportCoordinator: ObservableObject {
         catch { GPXShareDiagnostics.record("remove_pending", error) }
     }
 
-    private func track(_ analytics: AnalyticsManager, source: GPXShareSource, result: String) async {
+    private func track(source: GPXShareSource, result: String) async {
         guard !Task.isCancelled else { return }
-        await analytics.track(.init(.routeImportCompleted, properties: [
+        await analytics?.track(.init(.routeImportCompleted, properties: [
             .sourceType: .string(source.rawValue),
             .result: .string(result)
         ]))
@@ -204,6 +226,14 @@ private actor GPXShareIO {
         try inbox.stage(share)
     }
 
+    func stageShortcut(_ file: IntentFile) throws {
+        try Task.checkCancellation()
+        let inbox = try GPXShareInbox()
+        let share = try GPXShareFile(shortcutFile: file, scope: inbox.activeScope())
+        try Task.checkCancellation()
+        try inbox.stage(share)
+    }
+
     func pending() throws -> GPXShareFile? {
         try Task.checkCancellation()
         return try GPXShareInbox().pending()
@@ -216,4 +246,17 @@ private actor GPXShareIO {
     }
 
     func remove(_ share: GPXShareFile) throws { try GPXShareInbox().remove(share) }
+}
+
+extension GPXShareFile {
+    nonisolated init(shortcutFile file: IntentFile, scope: UUID?) throws {
+        if let url = file.fileURL {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            try self.init(reading: url, filename: file.filename, source: .shortcut, scope: scope)
+        } else {
+            // This representation already lives in memory. The same byte and parser limits apply.
+            try self.init(data: file.data, filename: file.filename, source: .shortcut, scope: scope)
+        }
+    }
 }
