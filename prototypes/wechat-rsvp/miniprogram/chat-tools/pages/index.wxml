@@ -1,0 +1,5 @@
+<view class="probe">
+  <text class="title">聊天工具入口测试</text>
+  <text>{{inChatTool ? '已进入聊天工具模式。' : '当前未进入聊天工具模式。'}}</text>
+  <text>本页只检查入口，不读取群聊资料，也不会发送消息。</text>
+</view>

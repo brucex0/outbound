@@ -46,6 +46,7 @@ Read this after `AGENTS.md`. Open only the route needed for the current task.
 | iPhone Nutrition beta guidance, sources, local food logs and privacy | `docs/nutrition-beta.md` |
 | Stretch catalog, editor, generation | `docs/stretch-routines.md` |
 | Groups, membership approval, member invitations, weekly recurrence, and Social | `docs/run-groups.md`, `docs/social.md` |
+| WeChat group RSVP prototype, local demo, and Chat Tools capability probe | `docs/wechat-rsvp.md` |
 | Account-local Monday weeks, timezone initialization, partial plan weeks and cached calendar context | `docs/account-calendar.md` |
 | Account preferences and statistics | `docs/account-preferences.md`, `docs/account-statistics.md` |
 | Git transport problems | `docs/git-transport.md` |

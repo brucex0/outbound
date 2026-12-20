@@ -1,0 +1,110 @@
+<view class="toolbar">
+  <button wx:if="{{mode === 'editor'}}" class="quiet" bindtap="onCancel">取消</button>
+  <view wx:else class="toolbar-spacer"></view>
+  <text class="toolbar-title">{{mode === 'chat' ? '群聊预览' : '群接龙'}}</text>
+  <button wx:if="{{mode === 'editor'}}" class="send" bindtap="onSend">发送</button>
+  <view wx:else class="toolbar-spacer"></view>
+</view>
+
+<view class="local-note">本地模拟 · 不会发送到微信</view>
+<view wx:if="{{mode === 'chat'}}" class="screen">
+  <view class="chat">
+    <text class="sender">P</text>
+    <view class="chat-content">
+      <text class="sender-name">Plainstride 跑团</text>
+      <button class="message" bindtap="onOpen">
+        <text class="message-text">{{message}}</text>
+        <text class="message-link">{{signedUp ? '查看或修改报名' : '查看名单 · 报名'}} ›</text>
+      </button>
+    </view>
+  </view>
+  <view class="arrival">
+    <view class="section-heading">
+      <text class="section-title">到场签到</text>
+      <text class="section-meta">已到场 {{arrivedCount}} / {{roster.length}} 人</text>
+    </view>
+    <text class="clock">{{clock}}</text>
+    <view wx:if="{{signedUp}}" class="arrival-actions">
+      <button class="{{arrived ? 'secondary' : 'send'}}" disabled="{{!canCheckIn}}" bindtap="onArrival">
+        {{arrived ? '撤销到场' : '我到了'}}
+      </button>
+      <text wx:if="{{arrived}}" class="arrived">我已到场</text>
+    </view>
+    <text wx:else class="clock">报名后可签到。</text>
+  </view>
+</view>
+
+<view wx:elif="{{mode}}" class="screen">
+  <view class="run">
+    <text class="run-title">{{event.title}}</text>
+    <text class="date">{{event.date}}</text>
+    <text>{{event.place}}</text>
+    <text>{{event.plan}}</text>
+  </view>
+
+  <view class="roster">
+    <view class="section-heading">
+      <text class="section-title">报名名单</text>
+      <text class="section-meta">已报名 {{roster.length}} 人</text>
+    </view>
+    <view wx:for="{{roster}}" wx:for-item="runner" wx:key="id" class="runner">
+      <text class="number">{{runner.number}}.</text>
+      <text class="runner-name">{{runner.name}}</text>
+      <text wx:if="{{runner.detail}}" class="runner-distance">{{runner.detail}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{mode === 'editor'}}" class="form">
+    <view wx:for="{{draft}}" wx:for-item="entry" wx:key="id" class="runner-fields">
+      <text class="section-title field-title">{{entry.label}}</text>
+      <view class="fields">
+        <view class="name">
+          <text class="field-label">昵称</text>
+          <input id="{{entry.id}}-name" class="field {{error && error.id === entry.id && error.field === 'name' ? 'invalid' : ''}}" aria-label="{{entry.label}}昵称" type="text" maxlength="24"
+            placeholder="填写虚构昵称" placeholder-class="placeholder" value="{{entry.name}}"
+            data-id="{{entry.id}}" data-field="name" bindinput="onInput" />
+          <text wx:if="{{error && error.id === entry.id && error.field === 'name'}}" class="error">{{error.message}}</text>
+        </view>
+        <view class="distance">
+          <text class="field-label">距离（选填）</text>
+          <view class="distance-control">
+            <input id="{{entry.id}}-distance" class="field {{error && error.id === entry.id && error.field === 'distance' ? 'invalid' : ''}}" aria-label="{{entry.label}}距离（选填）" type="digit" maxlength="7"
+              placeholder="—" placeholder-class="placeholder" value="{{entry.distance}}"
+              data-id="{{entry.id}}" data-field="distance" bindinput="onInput" />
+            <picker mode="selector" range="{{units}}" value="{{entry.unitIndex}}"
+              aria-label="{{entry.label}}距离单位" data-id="{{entry.id}}" bindchange="onUnitChange">
+              <view class="field unit">{{entry.unit}} ▾</view>
+            </picker>
+          </view>
+          <text wx:if="{{error && error.id === entry.id && error.field === 'distance'}}" class="error">{{error.message}}</text>
+        </view>
+      </view>
+      <text class="field-label">配速（选填）</text>
+      <view class="pace-control">
+        <input id="{{entry.id}}-pace" class="field {{error && error.id === entry.id && error.field === 'pace' ? 'invalid' : ''}}" aria-label="{{entry.label}}配速（分:秒 / {{entry.unit}}）" type="text" maxlength="5"
+          placeholder="分:秒" placeholder-class="placeholder" value="{{entry.pace}}"
+          data-id="{{entry.id}}" data-field="pace" bindinput="onInput" />
+        <text class="field-label">/ {{entry.unit}}</text>
+      </view>
+      <text wx:if="{{error && error.id === entry.id && error.field === 'pace'}}" class="error">{{error.message}}</text>
+      <button wx:if="{{entry.id !== 'self'}}" class="quiet remove"
+        aria-label="移除{{entry.label}}" data-id="{{entry.id}}" bindtap="onRemoveCompanion">移除</button>
+    </view>
+    <view class="form-actions">
+      <button class="secondary" bindtap="onAddCompanion">＋ 添加同行跑友</button>
+      <button wx:if="{{signedUp}}" class="quiet danger" bindtap="onWithdraw">取消报名</button>
+    </view>
+  </view>
+  <button wx:else class="send rejoin" bindtap="onOpen">继续报名</button>
+</view>
+<view class="footer">
+  <view class="get-app">
+    <button wx:if="{{returnToApp}}" class="app-link" open-type="launchApp" binderror="onAppError">打开 Plainstride</button>
+    <navigator wx:else class="app-link" url="/pages/download/index">下载或打开 Plainstride ↗</navigator>
+    <text wx:if="{{!returnToApp}}">若无法打开，请在 App Store 或 Google Play 搜索 Plainstride。</text>
+  </view>
+  <view wx:if="{{showProbe}}" class="probe">
+    <button class="secondary" disabled="{{probePending}}" bindtap="onProbe">测试聊天工具入口</button>
+    <text wx:if="{{probeStatus}}" class="probe-status">{{probeStatus}}</text>
+  </view>
+</view>

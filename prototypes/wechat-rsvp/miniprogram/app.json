@@ -1,0 +1,35 @@
+{
+  "pages": ["pages/rsvp/index", "pages/download/index"],
+  "window": {
+    "navigationBarBackgroundColor": "#171b19",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#171b19"
+  },
+  "subPackages": [
+    {
+      "root": "chat-tools",
+      "pages": ["pages/index"],
+      "independent": true,
+      "entry": "index.js",
+      "componentFramework": "glass-easel",
+      "renderer": "skyline"
+    }
+  ],
+  "chatTools": [
+    {
+      "root": "chat-tools",
+      "entryPagePath": "pages/index",
+      "desc": "查看聊天工具模式是否打开"
+    }
+  ],
+  "rendererOptions": {
+    "skyline": {
+      "disableABTest": true,
+      "defaultDisplayBlock": true,
+      "defaultContentBox": true,
+      "tagNameStyleIsolation": "legacy",
+      "sdkVersionBegin": "3.7.8",
+      "sdkVersionEnd": "15.255.255"
+    }
+  }
+}

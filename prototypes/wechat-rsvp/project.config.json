@@ -1,0 +1,19 @@
+{
+  "appid": "touristappid",
+  "projectname": "plainstride-wechat-rsvp",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "miniprogram/",
+  "libVersion": "3.7.8",
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "聊天工具入口测试",
+          "pathName": "pages/rsvp/index",
+          "query": "probe=1",
+          "scene": null
+        }
+      ]
+    }
+  }
+}
