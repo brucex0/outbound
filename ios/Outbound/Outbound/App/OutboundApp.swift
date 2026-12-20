@@ -35,7 +35,7 @@ struct OutboundApp: App {
     @StateObject private var liveGroupStore = LiveGroupStore()
     @StateObject private var safetyContactStore = SafetyContactStore()
     @StateObject private var personalizationStore = PersonalizationStore()
-    @StateObject private var togetherStore = TogetherStore()
+    @StateObject private var togetherStore: TogetherStore
     @State private var guestBrowserURL: URL?
     @State private var invitationFailureID: UUID?
     @State private var showsAcceptedRunRoom = false
@@ -98,6 +98,7 @@ struct OutboundApp: App {
         PhoneWorkoutSessionCoordinator.shared.configureAnalytics(manager)
         _authStore = StateObject(wrappedValue: AuthStore(analyticsManager: manager))
         _activityStore = StateObject(wrappedValue: ActivityStore(analyticsManager: manager))
+        _togetherStore = StateObject(wrappedValue: TogetherStore(analyticsManager: manager))
         _recognitionStore = StateObject(wrappedValue: RecognitionStore(analyticsManager: manager))
         _tooltipCoordinator = StateObject(wrappedValue: TooltipCoordinator(analyticsManager: manager))
         Task { await manager.initialize() }
@@ -626,7 +627,7 @@ struct OutboundApp: App {
             activitySyncCoordinator.configure(activities: activityStore, planning: trainingPlanStore,
                 checkIn: dailyCheckInStore, connectivity: connectivityStore,
                 preferences: workoutReminderPreferences, scheduler: workoutNotificationScheduler,
-                goals: goalStore, personalization: personalizationStore)
+                goals: goalStore, personalization: personalizationStore, social: togetherStore)
             await activitySyncCoordinator.activateAccount()
             guard !Task.isCancelled, resolutionKey == authStore.startupResolutionKey else { return }
         }

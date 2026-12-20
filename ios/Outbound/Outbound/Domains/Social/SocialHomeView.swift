@@ -37,6 +37,7 @@ struct SocialHomeView: View {
     @State private var showsNotifications = false
     @State private var showsConnections = false
     @State private var showsAddConnectionSheet = false
+    @State private var showsActivityDiscovery = false
     @State private var toastMessage: String?
     @State private var postPendingReport: TogetherPostDTO?
     @State private var postPendingBlock: TogetherPostDTO?
@@ -46,6 +47,7 @@ struct SocialHomeView: View {
     @State private var hasTrackedUpcomingExposure = false
     @State private var hasTrackedFirstFeedCard = false
     @State private var hasTrackedNotificationPromptExposure = false
+    @State private var upcomingTime = Date.now
     @AppStorage("social.skipPostDeletionConfirmation") private var skipsPostDeletionConfirmation = false
     @StateObject private var liveCheerStore = LiveCheerStore()
 
@@ -126,6 +128,8 @@ struct SocialHomeView: View {
                 }
                 socialTabContent
             }
+            .modifier(SocialEventClock(events: socialStore.state.upcomingRuns,
+                isVisible: isSelected && selectedFeatureTab == .feed && !showsActivityDiscovery, now: $upcomingTime))
             .outboundInputBoundary(isActive: !showsNotifications && !showsConnections && !showsAddConnectionSheet && !isGroupCreationPresented && !isCreateActivityEventPresented && selectedCommentPost == nil && selectedCheersPost == nil && postPendingReport == nil && postPendingBlock == nil && postPendingDeletion == nil)
             .background(OutboundPalette.background)
             .navigationBarTitleDisplayMode(.inline)
@@ -179,6 +183,10 @@ struct SocialHomeView: View {
                     }
                 }
             }
+            .task(id: isSelected && scenePhase == .active) {
+                guard isSelected, scenePhase == .active else { return }
+                await socialStore.refresh()
+            }
             .onChange(of: socialStore.hasLoadedConnections, initial: true) { _, loaded in
                 guard loaded else { return }
                 initializeFeatureTabIfNeeded()
@@ -222,7 +230,6 @@ struct SocialHomeView: View {
             }
             .background {
                 SocialActivityObservation(
-                    postIDs: socialStore.state.posts.map(\.id),
                     sharedActivityIDs: socialStore.state.posts.filter(\.isCurrentUser).compactMap(\.activity?.id)
                 )
             }
@@ -231,6 +238,9 @@ struct SocialHomeView: View {
             }
             .navigationDestination(isPresented: $showsConnections) {
                 SocialConnectionsView()
+            }
+            .navigationDestination(isPresented: $showsActivityDiscovery) {
+                SocialActivityDiscoveryView(isVisible: isSelected)
             }
             .sheet(isPresented: $showsAddConnectionSheet) {
                 AddConnectionSheet()
@@ -423,8 +433,8 @@ struct SocialHomeView: View {
                             feedHeader
                         case .post(let post):
                             feedCard(post)
-                        case .pagination:
-                            feedPagination
+                        case let .pagination(request, isReady):
+                            feedPagination(request, isReady: isReady)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -446,8 +456,8 @@ struct SocialHomeView: View {
         header.append(socialStore.state.posts.isEmpty ? 1 : 0)
         var rows: [SocialFeedRow] = [.header(header)]
         rows.append(contentsOf: socialStore.state.posts.map(SocialFeedRow.post))
-        if let cursor = socialStore.state.nextFeedCursor {
-            rows.append(.pagination(cursor, socialStore.isLoading))
+        if let request = socialStore.nextFeedPage {
+            rows.append(.pagination(request, isReady: !socialStore.isLoading))
         }
         return rows
     }
@@ -535,18 +545,16 @@ struct SocialHomeView: View {
                     .frame(minHeight: 44)
                     .foregroundStyle(OutboundPalette.companion)
 
-                    NavigationLink {
-                        SocialActivityDiscoveryView()
+                    Button {
+                        showsActivityDiscovery = true
+                        trackUpcomingInteraction("see_all")
                     } label: {
                         Text(String(localized: "social.upcoming.see_all", defaultValue: "See all"))
                             .font(.caption.weight(.semibold))
-                            .frame(minHeight: 44)
+                            .outboundTapTarget()
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(OutboundPalette.companion)
-                    .simultaneousGesture(TapGesture().onEnded {
-                        trackUpcomingInteraction("see_all")
-                    })
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 10) {
@@ -571,7 +579,7 @@ struct SocialHomeView: View {
     }
 
     private var prioritizedUpcomingRuns: [ActivityEventDTO] {
-        socialStore.state.upcomingRuns.sorted { lhs, rhs in
+        SocialEventSchedule(state: socialStore.state, now: upcomingTime).upcoming.sorted { lhs, rhs in
             let lhsPriority = upcomingPriority(lhs)
             let rhsPriority = upcomingPriority(rhs)
             return lhsPriority == rhsPriority ? lhs.startsAt < rhs.startsAt : lhsPriority < rhsPriority
@@ -580,7 +588,7 @@ struct SocialHomeView: View {
 
     private func upcomingPriority(_ run: ActivityEventDTO) -> Int {
         if isActionRequired(run) { return 0 }
-        if run.startsAt <= Date().addingTimeInterval(72 * 60 * 60) { return 1 }
+        if run.startsAt <= upcomingTime.addingTimeInterval(72 * 60 * 60) { return 1 }
         return 2
     }
 
@@ -1264,25 +1272,22 @@ struct SocialHomeView: View {
         track(.activityDetailOpened, properties: [.sourceType: .string("social_feed")])
     }
 
-    @ViewBuilder
-    private var feedPagination: some View {
+    private func feedPagination(_ request: SocialFeedPageRequest, isReady: Bool) -> some View {
         // The loader has its own cell, separate from activity cards.
-        if let cursor = socialStore.state.nextFeedCursor {
-            AutomaticPaginationRow(pageID: cursor, isReady: !socialStore.isLoading) {
-                guard let appendedCount = await socialStore.loadMorePosts() else {
-                    toastMessage = String(localized: "social.feed.load_more_failed")
-                    return
-                }
-                guard appendedCount > 0 else { return }
-                let page = Int(ceil(
-                    Double(socialStore.state.posts.count) / Double(Self.feedPageSize)
-                ))
-                await analyticsManager?.track(.init(.paginatedListPageLoaded, properties: [
-                    .sourceType: .string("activity_feed"),
-                    .countBucket: .string(ProductAnalyticsBucket.count(appendedCount)),
-                    .pageDepthBucket: .string(ProductAnalyticsBucket.pageDepth(page))
-                ]))
+        AutomaticPaginationRow(pageID: request, isReady: isReady) {
+            guard let appendedCount = await socialStore.loadMorePosts(request) else {
+                toastMessage = String(localized: "social.feed.load_more_failed")
+                return
             }
+            guard appendedCount > 0 else { return }
+            let page = Int(ceil(
+                Double(socialStore.state.posts.count) / Double(Self.feedPageSize)
+            ))
+            await analyticsManager?.track(.init(.paginatedListPageLoaded, properties: [
+                .sourceType: .string("activity_feed"),
+                .countBucket: .string(ProductAnalyticsBucket.count(appendedCount)),
+                .pageDepthBucket: .string(ProductAnalyticsBucket.pageDepth(page))
+            ]))
         }
     }
 
@@ -1490,19 +1495,11 @@ private extension Double {
     }
 }
 
-/// Activity changes invalidate this leaf, not Social's toolbar/menu owner.
-/// Refresh policy remains in TogetherStore; only relevant IDs start a refresh.
+/// Read locally saved photos without invalidating Social's toolbar/menu owner.
 private struct SocialActivityObservation: View {
-    let postIDs: [String]
     let sharedActivityIDs: [String]
     @EnvironmentObject private var activityStore: ActivityStore
-    @EnvironmentObject private var socialStore: TogetherStore
     @EnvironmentObject private var socialRecognitionStore: SocialRecognitionStore
-    @State private var lastRefreshedActivityIDs: [String]?
-
-    private var syncedActivityIDs: [String] {
-        activityStore.activities.compactMap(\.sync?.serverActivityId).sorted()
-    }
 
     private var sharedPhotoActivities: [SavedActivity] {
         let ids = Set(sharedActivityIDs)
@@ -1512,21 +1509,12 @@ private struct SocialActivityObservation: View {
     }
 
     var body: some View {
+        let photoActivities = sharedPhotoActivities
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .task(id: syncedActivityIDs) {
-                let ids = syncedActivityIDs
-                guard lastRefreshedActivityIDs != ids else { return }
-                let revision = socialStore.homeRefreshRevision
-                await socialStore.refresh()
-                guard !Task.isCancelled, socialStore.homeRefreshRevision > revision else { return }
-                lastRefreshedActivityIDs = ids
-            }
-            .task(id: postIDs) {
-                // Retain the original post-list trigger and read current local
-                // photos without subscribing the toolbar to ActivityStore.
-                for activity in sharedPhotoActivities {
+            .task(id: photoActivities.map(\.id)) {
+                for activity in photoActivities {
                     _ = socialRecognitionStore.registerPhotoFinish(for: activity)
                 }
             }
@@ -1534,18 +1522,21 @@ private struct SocialActivityObservation: View {
 }
 
 private struct SocialActivityDiscoveryView: View {
+    var isVisible = true
     @EnvironmentObject private var socialStore: TogetherStore
+    @State private var upcomingTime = Date.now
 
     var body: some View {
+        let schedule = SocialEventSchedule(state: socialStore.state, now: upcomingTime)
         List {
-            if socialStore.state.upcomingRuns.isEmpty {
+            if schedule.upcoming.isEmpty {
                 ContentUnavailableView(
                     "No activities to discover",
                     systemImage: "figure.run.circle",
                     description: Text("Plans from your connections and groups will appear here.")
                 )
             } else {
-                ForEach(socialStore.state.upcomingRuns) { activity in
+                ForEach(schedule.upcoming) { activity in
                     SharedActivityEventButton(event: activity, entrySource: "social_discovery") {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(activity.title)
@@ -1562,14 +1553,16 @@ private struct SocialActivityDiscoveryView: View {
                     }
                 }
             }
-            if !socialStore.state.pastEvents.isEmpty {
+            if !schedule.past.isEmpty {
                 Section(String(localized: "social.activities.past", defaultValue: "Past activities")) {
-                    ForEach(socialStore.state.pastEvents) { event in
+                    ForEach(schedule.past) { event in
                         PastActivityEventRow(event: event)
                     }
                 }
             }
         }
+        .modifier(SocialEventClock(events: socialStore.state.upcomingRuns,
+            isVisible: isVisible, now: $upcomingTime))
         .navigationTitle(String(localized: "social.upcoming", defaultValue: "Upcoming"))
         .refreshable { await socialStore.refresh() }
     }
@@ -5295,7 +5288,7 @@ func localizedGroupNotificationMessage(_ notification: SocialNotificationDTO) ->
 private enum SocialFeedRow: Identifiable, Equatable {
     case header(Data)
     case post(TogetherPostDTO)
-    case pagination(String, Bool)
+    case pagination(SocialFeedPageRequest, isReady: Bool)
 
     var id: String {
         switch self {

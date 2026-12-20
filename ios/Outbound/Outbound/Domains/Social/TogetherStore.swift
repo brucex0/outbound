@@ -65,6 +65,7 @@ final class TogetherStore: ObservableObject {
 
     private let api: APIClient
     private let defaults: UserDefaults
+    private let analyticsManager: AnalyticsManager?
     private let legacyCacheKey = "together_state_v1"
     private let cacheKeyPrefix = "together_state_v2_account_"
     private let connectionsCacheKeyPrefix = "social_connections_v1_account_"
@@ -74,6 +75,10 @@ final class TogetherStore: ObservableObject {
     private var cheerIdentityRevision = 0
     private var authGeneration = 0
     private var feedRevision = 0
+    // Keep confirmed inserts/updates when a home read started before them.
+    private var ownPostChangesDuringHomeRead: Set<String> = []
+    private var uploadedPostReads: [String: Task<Void, Never>] = [:]
+    private var pendingShareActivityID: String?
     private var profileRelationshipRevisions: [String: Int] = [:]
     @Published private(set) var unavailableProfileIDs: Set<String> = []
     @Published private(set) var nextConnectionsCursor: String?
@@ -83,9 +88,10 @@ final class TogetherStore: ObservableObject {
         nextConnectionsCursor != nil
     }
 
-    init(api: APIClient? = nil, defaults: UserDefaults = .standard) {
+    init(api: APIClient? = nil, defaults: UserDefaults = .standard, analyticsManager: AnalyticsManager? = nil) {
         self.api = api ?? .shared
         self.defaults = defaults
+        self.analyticsManager = analyticsManager
         defaults.removeObject(forKey: legacyCacheKey)
         let hasUITestSeedData = ProcessInfo.processInfo.arguments.contains("-OutboundUITestSeedData")
         state = hasUITestSeedData
@@ -141,9 +147,10 @@ final class TogetherStore: ObservableObject {
     }
 
     func refresh(resetFeed: Bool = false) async {
-        await ActivityEventParticipationSync.shared.flush()
         guard isUITestSeedData || activeUserID != nil else { return }
         let generation = authGeneration
+        await ActivityEventParticipationSync.shared.flush()
+        guard !Task.isCancelled, generation == authGeneration else { return }
         if isUITestSeedData {
             state = Self.uiTestFixture
             errorMessage = nil
@@ -153,11 +160,13 @@ final class TogetherStore: ObservableObject {
         feedRevision += 1
         let revision = feedRevision
         let retainedPostCount = resetFeed ? 0 : state.posts.count
+        ownPostChangesDuringHomeRead.removeAll()
         isLoading = true
         isLoadingMorePosts = false
         defer {
             if generation == authGeneration, revision == feedRevision {
                 isLoading = false
+                ownPostChangesDuringHomeRead.removeAll()
             }
         }
         do {
@@ -166,7 +175,13 @@ final class TogetherStore: ObservableObject {
             }
             try Task.checkCancellation()
             guard generation == authGeneration, revision == feedRevision, activeUserID != nil else { return }
-            state = refreshedState
+            var posts = refreshedState.posts
+            for post in state.posts where ownPostChangesDuringHomeRead.contains(post.id) {
+                posts = SocialFeedPosts.inserting(post, into: posts, nextCursor: refreshedState.nextFeedCursor)
+            }
+            state = TogetherResponseDTO(upcomingRuns: refreshedState.upcomingRuns,
+                pastEvents: refreshedState.pastEvents, groups: refreshedState.groups,
+                posts: posts, nextFeedCursor: refreshedState.nextFeedCursor)
             persist()
             errorMessage = nil
             homeRefreshRevision += 1
@@ -285,21 +300,23 @@ final class TogetherStore: ObservableObject {
         defaults.set(newestPostID, forKey: viewedFeedPostKey(for: activeUserID))
     }
 
-    func loadMorePosts() async -> Int? {
-        guard activeUserID != nil, !isLoading, !isLoadingMorePosts, let cursor = state.nextFeedCursor else { return 0 }
+    var nextFeedPage: SocialFeedPageRequest? {
+        state.nextFeedCursor.map { SocialFeedPageRequest(cursor: $0, revision: feedRevision) }
+    }
+
+    func loadMorePosts(_ request: SocialFeedPageRequest) async -> Int? {
+        guard activeUserID != nil, !isLoading, !isLoadingMorePosts, request == nextFeedPage else { return 0 }
         let generation = authGeneration
-        let revision = feedRevision
         isLoadingMorePosts = true
         defer {
-            if generation == authGeneration, revision == feedRevision {
+            if generation == authGeneration, request.revision == feedRevision {
                 isLoadingMorePosts = false
             }
         }
         do {
-            let page = try await api.fetchTogether(feedCursor: cursor)
+            let page = try await api.fetchTogether(feedCursor: request.cursor)
             try Task.checkCancellation()
-            guard generation == authGeneration, revision == feedRevision,
-                  state.nextFeedCursor == cursor, activeUserID != nil else { return 0 }
+            guard generation == authGeneration, request == nextFeedPage else { return 0 }
             let existingIDs = Set(state.posts.map(\.id))
             let appendedPosts = page.posts.filter { !existingIDs.contains($0.id) }
             state = TogetherResponseDTO(
@@ -313,7 +330,7 @@ final class TogetherStore: ObservableObject {
             errorMessage = nil
             return appendedPosts.count
         } catch {
-            guard !Self.isCancellation(error), revision == feedRevision, generation == authGeneration else { return 0 }
+            guard !Self.isCancellation(error), request == nextFeedPage, generation == authGeneration else { return 0 }
             return nil
         }
     }
@@ -699,10 +716,16 @@ final class TogetherStore: ObservableObject {
             commentsByPostID[post.id] = post.comments
             return
         }
+        let generation = authGeneration
         do {
-            commentsByPostID[post.id] = try await api.fetchSocialComments(postID: post.id).comments
+            let comments = try await api.fetchSocialComments(postID: post.id).comments
+            guard generation == authGeneration, !Task.isCancelled else { return }
+            let pending = commentsByPostID[post.id, default: []].filter { $0.id.hasPrefix("pending-") }
+            commentsByPostID[post.id] = comments + pending
             errorMessage = nil
         } catch {
+            guard generation == authGeneration, !Self.isCancellation(error) else { return }
+            Self.logger.error("Social comments lookup failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
         }
     }
@@ -711,9 +734,8 @@ final class TogetherStore: ObservableObject {
     func addComment(_ body: String, to post: TogetherPostDTO) async -> Bool {
         let cleaned = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return false }
-        let originalComments = commentsByPostID[post.id]
-        let originalState = state
-        let originalProfilePost = profilePostsByID[post.id]
+        let generation = authGeneration
+        let revision = homeRefreshRevision
         let optimisticComment = TogetherCommentDTO(
             id: "pending-\(UUID().uuidString)",
             body: cleaned,
@@ -729,15 +751,35 @@ final class TogetherStore: ObservableObject {
             return true
         }
         do {
-            _ = try await api.commentOnSocialPost(postID: post.id, body: cleaned)
+            let confirmed = try await api.commentOnSocialPost(postID: post.id, body: cleaned)
+            guard generation == authGeneration else { return false }
+            if var comments = commentsByPostID[post.id],
+               let index = comments.firstIndex(where: { $0.id == optimisticComment.id }) {
+                if comments.contains(where: { $0.id == confirmed.id }) {
+                    comments.remove(at: index)
+                } else {
+                    comments[index] = confirmed
+                }
+                commentsByPostID[post.id] = comments
+            }
             await loadComments(for: post)
+            guard generation == authGeneration else { return false }
             persist()
             return true
         } catch {
-            commentsByPostID[post.id] = originalComments
-            state = originalState
-            profilePostsByID[post.id] = originalProfilePost
-            errorMessage = error.localizedDescription
+            guard generation == authGeneration else { return false }
+            commentsByPostID[post.id]?.removeAll { $0.id == optimisticComment.id }
+            // A successful home refresh has already replaced the optimistic feed
+            // count. Roll back only this post, preserving newer feed additions.
+            if revision == homeRefreshRevision {
+                state = replacing(post: post, commentCountDelta: -1)
+            } else if let profilePost = profilePostsByID[post.id] {
+                profilePostsByID[post.id] = shiftingCommentCount(of: profilePost, by: -1)
+            }
+            if !Self.isCancellation(error) {
+                Self.logger.error("Social comment submission failed (\(Self.networkErrorCode(error), privacy: .public))")
+                errorMessage = error.localizedDescription
+            }
             return false
         }
     }
@@ -754,19 +796,123 @@ final class TogetherStore: ObservableObject {
 
     func shareActivity(_ activity: SavedActivity, caption: String?) async -> Bool {
         if isUITestSeedData { return true }
+        guard let userID = activeUserID, !isSocialMutationPending else { return false }
         guard let serverActivityID = activity.sync?.serverActivityId else {
-            errorMessage = "This activity is still syncing. Try sharing again shortly."
+            errorMessage = String(localized: "This activity is still syncing. Try sharing again shortly.")
             return false
         }
+        let generation = authGeneration
+        pendingShareActivityID = serverActivityID
+        isSocialMutationPending = true
+        defer {
+            if generation == authGeneration {
+                pendingShareActivityID = nil
+                isSocialMutationPending = false
+            }
+        }
         do {
-            _ = try await api.shareSocialActivity(activityID: serverActivityID, caption: caption)
-            await refresh()
+            let post = try await api.shareSocialActivity(activityID: serverActivityID, caption: caption)
+            guard generation == authGeneration, pendingShareActivityID == serverActivityID else { return false }
+            guard SocialFeedPosts.matches(post, userID: userID, activityID: serverActivityID) else {
+                Self.logger.error("Social activity share returned a mismatched post")
+                return false
+            }
+            // Older servers can return a post from the share write even when
+            // it was soft-deleted. The posts read enforces feed eligibility.
+            let visiblePost = try await fetchVisibleOwnPost(activityID: serverActivityID,
+                startedAt: SocialFeedPosts.start(of: post), userID: userID, generation: generation)
+            guard generation == authGeneration, pendingShareActivityID == serverActivityID else { return false }
+            guard let visiblePost, visiblePost.id == post.id else {
+                Self.logger.error("Social activity share was absent from visible posts")
+                return false
+            }
+            uploadedPostReads[serverActivityID]?.cancel()
+            applyConfirmedOwnPost(visiblePost)
             errorMessage = nil
             return true
         } catch {
+            guard generation == authGeneration, !Self.isCancellation(error) else { return false }
+            Self.logger.error("Social activity share failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
             return false
         }
+    }
+
+    func applyActivityChange(_ change: ActivityStore.SocialFeedChange, account: ActivityAccountContext) {
+        guard let userID = activeUserID, account.owner == "account:\(userID)",
+              account == ActivityAccountBoundary.current, !isUITestSeedData
+        else { return }
+        switch change {
+        case let .uploaded(activityID, startedAt):
+            guard uploadedPostReads[activityID] == nil,
+                  !state.posts.contains(where: { $0.activity?.id == activityID }),
+                  state.nextFeedCursor == nil || state.posts.last.map({ SocialFeedPosts.start(of: $0) <= startedAt }) != false
+            else { return }
+            let generation = authGeneration
+            uploadedPostReads[activityID] = Task { [weak self] in
+                await self?.loadUploadedPost(activityID: activityID, startedAt: startedAt,
+                    userID: userID, generation: generation)
+            }
+        case let .deleted(activityID):
+            uploadedPostReads[activityID]?.cancel()
+            if pendingShareActivityID == activityID { pendingShareActivityID = nil }
+            removeConfirmedPosts { $0.isCurrentUser && $0.activity?.id == activityID }
+        }
+    }
+
+    private func loadUploadedPost(activityID: String, startedAt: Date, userID: String, generation: Int) async {
+        defer { if generation == authGeneration { uploadedPostReads[activityID] = nil } }
+        let lookupStarted = Date()
+        do {
+            guard let post = try await fetchVisibleOwnPost(activityID: activityID, startedAt: startedAt,
+                userID: userID, generation: generation),
+                generation == authGeneration, !Task.isCancelled,
+                !state.posts.contains(where: { $0.id == post.id || $0.activity?.id == activityID }),
+                applyConfirmedOwnPost(post)
+            else { return }
+            await analyticsManager?.track(.init(.socialActivityPostReconciled, properties: [
+                .latencyBucket: .string(ProductAnalyticsBucket.latency(
+                    milliseconds: Date().timeIntervalSince(lookupStarted) * 1_000))
+            ]))
+        } catch {
+            guard generation == authGeneration, !Self.isCancellation(error) else { return }
+            Self.logger.error("Social uploaded post lookup failed (\(Self.networkErrorCode(error), privacy: .public))")
+        }
+    }
+
+    private func fetchVisibleOwnPost(activityID: String, startedAt: Date, userID: String,
+                                     generation: Int) async throws -> TogetherPostDTO? {
+        var cursor: String?
+        var visitedCursors = Set<String>()
+        repeat {
+            try Task.checkCancellation()
+            let page = try await withTransientNetworkRetry {
+                try await self.api.fetchSocialPosts(userID: userID, cursor: cursor)
+            }
+            try Task.checkCancellation()
+            guard generation == authGeneration else { return nil }
+            if let post = page.posts.first(where: { SocialFeedPosts.matches($0, userID: userID, activityID: activityID) }) {
+                return post
+            }
+            guard let next = page.nextFeedCursor, visitedCursors.insert(next).inserted,
+                  let last = page.posts.last, SocialFeedPosts.start(of: last) >= startedAt.addingTimeInterval(-1)
+            else { return nil }
+            cursor = next
+        } while cursor != nil
+        return nil
+    }
+
+    @discardableResult
+    private func applyConfirmedOwnPost(_ post: TogetherPostDTO) -> Bool {
+        let posts = SocialFeedPosts.inserting(post, into: state.posts, nextCursor: state.nextFeedCursor)
+        if profilePostsByID[post.id] != nil { profilePostsByID[post.id] = post }
+        if isLoading, posts.contains(where: { $0.id == post.id }) {
+            ownPostChangesDuringHomeRead.insert(post.id)
+        }
+        guard posts != state.posts else { return false }
+        state = replacingPosts(posts)
+        persist()
+        return true
     }
 
     func refreshConnections(retainingLoadedPages: Bool = false) async {
@@ -1029,6 +1175,11 @@ final class TogetherStore: ObservableObject {
     }
 
     private func resetState() {
+        feedRevision += 1
+        uploadedPostReads.values.forEach { $0.cancel() }
+        uploadedPostReads.removeAll()
+        ownPostChangesDuringHomeRead.removeAll()
+        pendingShareActivityID = nil
         state = Self.emptyState
         isLoading = false
         isLoadingMorePosts = false
@@ -1525,12 +1676,37 @@ final class TogetherStore: ObservableObject {
     }
 
     func deletePost(_ post: TogetherPostDTO) async {
+        guard activeUserID != nil, post.isCurrentUser else { return }
+        let generation = authGeneration
         do {
             _ = try await api.deleteSocialPost(id: post.id)
-            await refresh()
+            guard generation == authGeneration else { return }
+            if let id = post.activity?.id {
+                uploadedPostReads[id]?.cancel()
+                if pendingShareActivityID == id { pendingShareActivityID = nil }
+            }
+            removeConfirmedPosts { $0.id == post.id }
+            errorMessage = nil
         } catch {
+            guard generation == authGeneration, !Self.isCancellation(error) else { return }
+            Self.logger.error("Social post deletion failed (\(Self.networkErrorCode(error), privacy: .public))")
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func removeConfirmedPosts(where matches: (TogetherPostDTO) -> Bool) {
+        let removedPosts = state.posts.filter(matches) + profilePostsByID.values.filter(matches)
+        for post in removedPosts {
+            commentsByPostID.removeValue(forKey: post.id)
+            profilePostsByID.removeValue(forKey: post.id)
+        }
+        // An older home or page response may still contain a deleted post.
+        feedRevision += 1
+        isLoading = false
+        isLoadingMorePosts = false
+        ownPostChangesDuringHomeRead.removeAll()
+        state = replacingPosts(state.posts.filter { !matches($0) })
+        persist()
     }
 
     func reportComment(_ comment: TogetherCommentDTO) async {
@@ -1600,26 +1776,16 @@ final class TogetherStore: ObservableObject {
             cheers: original.cheers, currentUserCheered: original.currentUserCheered)
     }
 
+    private func shiftingCommentCount(of post: TogetherPostDTO, by delta: Int) -> TogetherPostDTO {
+        var adjusted = post
+        adjusted.commentCount = max(0, post.commentCount + delta)
+        return adjusted
+    }
+
     private func replacing(post: TogetherPostDTO, commentCountDelta: Int) -> TogetherResponseDTO {
-        let updatedPost: (TogetherPostDTO) -> TogetherPostDTO = { current in
-            return TogetherPostDTO(
-                id: current.id,
-                caption: current.caption,
-                createdAt: current.createdAt,
-                isCurrentUser: current.isCurrentUser,
-                user: current.user,
-                activity: current.activity,
-                reactionCount: current.reactionCount,
-                cheers: current.cheers,
-                currentUserCheered: current.currentUserCheered,
-                commentCount: max(0, current.commentCount + commentCountDelta),
-                comments: current.comments,
-                hideRouteEndpoints: current.hideRouteEndpoints
-            )
-        }
-        let posts = state.posts.map { $0.id == post.id ? updatedPost($0) : $0 }
+        let posts = state.posts.map { $0.id == post.id ? shiftingCommentCount(of: $0, by: commentCountDelta) : $0 }
         if let profilePost = profilePostsByID[post.id] {
-            profilePostsByID[post.id] = updatedPost(profilePost)
+            profilePostsByID[post.id] = shiftingCommentCount(of: profilePost, by: commentCountDelta)
         }
         return TogetherResponseDTO(upcomingRuns: state.upcomingRuns, pastEvents: state.pastEvents, groups: state.groups, posts: posts, nextFeedCursor: state.nextFeedCursor)
     }

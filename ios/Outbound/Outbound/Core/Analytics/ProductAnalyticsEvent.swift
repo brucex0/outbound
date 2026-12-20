@@ -109,6 +109,7 @@ enum ProductEventName: String, Sendable, CaseIterable {
     case socialUpcomingSelected = "social_upcoming_selected"
     case socialDiscoveryActionSelected = "social_discovery_action_selected"
     case socialFeedFirstCardVisible = "social_feed_first_card_visible"
+    case socialActivityPostReconciled = "social_activity_post_reconciled"
     case notificationCenterOpened = "notification_center_opened"
     case notificationSectionExposed = "notification_section_exposed"
     case notificationActionSelected = "notification_action_selected"
@@ -491,6 +492,7 @@ enum ProductAnalyticsSchema {
         .socialUpcomingSelected: [.selectionType, .entrySource],
         .socialDiscoveryActionSelected: [.selectionType, .entrySource],
         .socialFeedFirstCardVisible: [.sourceType],
+        .socialActivityPostReconciled: [.latencyBucket],
         .notificationCenterOpened: [.countBucket],
         .notificationSectionExposed: [.section, .countBucket],
         .notificationActionSelected: [.section, .category, .selectionType, .countBucket],

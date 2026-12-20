@@ -474,6 +474,8 @@ The Watch app toggle, automatic Plainstride Watch imports, and allowlisted lap/g
 
 Android Social home/feed refresh emits `social_feed_refresh_result` with only `source_type=manual|automatic` and `result=success|failure`, excluding account IDs, feed contents, timestamps, and raw failures. Manual means Feed pull-to-refresh; automatic covers existing initial, tab, and mutation-follow-up refreshes.
 
+iOS emits `social_activity_post_reconciled` when a confirmed upload adds its canonical post to the loaded feed. The only property is the bucketed lookup-to-insertion duration (`latency_bucket`). Account, activity and post identifiers are excluded.
+
 Android shared inbox/roster refresh emits `social_state_refresh_result` with only `source_type=foreground|push` and `result=success|failure`. It excludes notification content, relationship/account IDs, names, and exact counts.
 
 iOS and Android emit `social_post_map_visibility_changed` for a confirmed activity-post privacy update. It includes only `selection_type=hide_endpoints|show_full_route` and `result=success|failure`. There are no post, activity, or user identifiers, geometry, or coordinates.

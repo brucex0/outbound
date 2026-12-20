@@ -5,6 +5,11 @@ import UIKit
 
 @MainActor
 final class ActivityStore: ObservableObject {
+    enum SocialFeedChange {
+        case uploaded(activityID: String, startedAt: Date)
+        case deleted(activityID: String)
+    }
+
     @Published private(set) var activityRows: [SavedActivity] = []
     /// Lets scoped projections observe replacements without comparing entire activity histories.
     private(set) var activityRowsVersion: UInt64 = 0
@@ -32,6 +37,7 @@ final class ActivityStore: ObservableObject {
     @Published private(set) var latestRecordedActivityAcceptance: RecordedActivityAcceptance?
     private var uploadingActivityIDs: Set<UUID> = []
     var synchronizationRequested: (() -> Void)?
+    var socialFeedChanged: ((SocialFeedChange, ActivityAccountContext) -> Void)?
     func retrySynchronization() {
         let context = ActivityAccountBoundary.current
         Task {
@@ -708,8 +714,9 @@ final class ActivityStore: ObservableObject {
             defer { Task { await refreshAccountStatistics() } }
             if AuthStore.currentUserId != nil {
                 let remoteID = activity.sync?.serverActivityId ?? activity.sync?.clientActivityId ?? activity.id.uuidString
-                _ = try await api.deleteActivity(id: remoteID)
+                let response = try await api.deleteActivity(id: remoteID)
                 try ActivityAccountBoundary.validate()
+                socialFeedChanged?(.deleted(activityID: response.id ?? remoteID), ActivityAccountBoundary.context)
                 invalidateWorkoutLinkCandidate(serverID: remoteID)
             }
             try await persistence.delete(activity)
@@ -1269,6 +1276,11 @@ final class ActivityStore: ObservableObject {
                         )
                     )
                 )
+                try ActivityAccountBoundary.validate()
+                if priorState.serverActivityId == nil {
+                    socialFeedChanged?(.uploaded(activityID: response.id, startedAt: activity.startedAt),
+                        ActivityAccountBoundary.context)
+                }
 
                 if let canonicalID = response.clientActivityId.flatMap(UUID.init(uuidString:)), canonicalID != activity.id {
                     try await persistence.retainAcceptance(response.reconciliation)

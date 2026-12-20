@@ -623,7 +623,7 @@ struct TogetherPostDTO: Codable, Identifiable, Sendable, Equatable {
     let reactionCount: Int
     let cheers: [SocialPersonDTO]
     let currentUserCheered: Bool
-    let commentCount: Int
+    var commentCount: Int
     let comments: [TogetherCommentDTO]
     var hideRouteEndpoints: Bool? = nil
 

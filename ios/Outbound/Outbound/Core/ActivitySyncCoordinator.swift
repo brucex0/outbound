@@ -36,7 +36,8 @@ final class ActivitySyncCoordinator: ObservableObject {
     activities: ActivityStore, planning: TrainingPlanStore,
     checkIn: DailyCheckInStore, connectivity: ConnectivityStore,
     preferences: WorkoutReminderPreferences, scheduler: WorkoutNotificationScheduler,
-    goals: GoalStore? = nil, personalization: PersonalizationStore? = nil
+    goals: GoalStore? = nil, personalization: PersonalizationStore? = nil,
+    social: TogetherStore? = nil
   ) {
     guard !configured else { return }
     configured = true
@@ -48,6 +49,9 @@ final class ActivitySyncCoordinator: ObservableObject {
     self.personalization = personalization
     self.scheduler = scheduler
     activities.synchronizationRequested = { [weak self] in self?.requestSync() }
+    activities.socialFeedChanged = { [weak social] change, account in
+      social?.applyActivityChange(change, account: account)
+    }
     activities.$repositorySnapshot
       .sink { [weak self, weak planning] snapshot in
         let rows = snapshot.activities
