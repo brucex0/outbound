@@ -617,7 +617,7 @@ router.post("/:id/leave", async (c) => {
     const changed = await tx.groupMember.updateMany({ where: { groupId, userId: user.id, status: "active", role: { not: "owner" } }, data: { status: "left" } });
     if (!changed.count) throw new Error("Group membership changed during leave");
     await tx.activityEventParticipant.updateMany({ where: { userId: user.id, startedAt: { not: null }, activityEvent: { groupId } }, data: { voiceEndedAt: now } });
-    await tx.activityEventParticipant.updateMany({ where: { userId: user.id, status: "going", activityEvent: { groupId, startsAt: { gt: now } } }, data: { status: "left", arrivedAt: null } });
+    await tx.activityEventParticipant.updateMany({ where: { userId: user.id, status: "going", activityEvent: { groupId, startsAt: { gt: now } } }, data: { status: "left", arrivedAt: null, finishedAt: null } });
     await tx.liveGroupParticipant.updateMany({ where: { userId: user.id, status: { in: ["active", "stale"] }, session: { activityEvent: { groupId } } }, data: { status: "left", locationConsentConfirmed: false, leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull } });
   });
   await normalizeGroupAfterMembershipChange(c.req.param("id"), user.id);

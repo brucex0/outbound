@@ -12,7 +12,8 @@ export const coachWatchExpiry = (event: { kind: string; startsAt: Date; endsAt: 
 export async function eventAudience(db: Prisma.TransactionClient, eventId: string, now = new Date(), locationUserIds: string[] = []) {
   const event = await db.activityEvent.findUnique({ where: { id: eventId } });
   if (!event) throw new GroupCoachDenied(404);
-  const roster = await db.activityEventParticipant.findMany({ where: { activityEventId: eventId } });
+  const roster = (await db.activityEventParticipant.findMany({ where: { activityEventId: eventId, userId: { not: null } } }))
+    .flatMap(participant => participant.userId === null ? [] : [{ ...participant, userId: participant.userId }]);
   const members = event.groupId ? await db.groupMember.findMany({ where: { groupId: event.groupId, status: "active" } }) : null;
   const group = event.groupId ? await db.socialGroup.findUnique({ where: { id: event.groupId }, select: { lifecycle: true } }) : null;
   const ids = [...new Set([event.creatorId, ...roster.map(p => p.userId), ...(members?.map(m => m.userId) ?? []), ...locationUserIds])];

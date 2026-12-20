@@ -5,7 +5,9 @@ import { assertNoBlockedGroupMember, blockedPairWhere, GroupDomainError } from "
 import { activityEventInviteURL } from "./appInvitationLinks.js";
 import { publicWeeklyRun, GuestError } from "./weeklyRunGuests.js";
 import { lockedGroup } from "./groupLock.js";
+import { acceptRunClaim, isRunClaim, runClaimPreview } from "./runClaim.js";
 import { compactPerson } from "./apiAssetURLs.js";
+import { attendingStatuses, withdrawEventAttendance } from "./activityEventAttendance.js";
 
 // Event policy is shared by transport and Social adapters. Timing-completed scheduled
 // events retain their existing explicit map opt-in; explicit closure never reopens.
@@ -109,7 +111,8 @@ export async function createEventInvitation(eventId: string, senderId: string, r
 }
 
 export async function eligibleEventInvitation(userId: string, lookup: { id: string } | { token: string }, attendanceMode?: string, prisma: Prisma.TransactionClient = getPrismaClient()) {
-  const invitation = await prisma.invitation.findFirst({ where: {
+  const claim = "token" in lookup && isRunClaim(lookup.token);
+  const invitation = claim ? await runClaimPreview(prisma, lookup.token) : await prisma.invitation.findFirst({ where: {
     ...("token" in lookup ? { tokenHash: createHash("sha256").update(lookup.token).digest("hex") } : { id: lookup.id, recipientId: userId }),
     kind: "activityEvent", status: { in: ["pending", "accepted"] }, OR: [{ expiresAt: { gt: new Date() } }, { seriesFamilyId: { not: null }, expiresAt: null }],
   }, include: { activityEvent: true } });
@@ -155,11 +158,11 @@ export function activityEventInvitationReview(userId: string, token: string) {
     });
     const visibleAttendees: Prisma.ActivityEventParticipantWhereInput = {
       activityEventId: authorized.id,
-      status: { in: ["going", "participating"] },
-      user: {
+      status: { in: attendingStatuses },
+      OR: [{ userId: null }, { user: {
         socialBlocksCreated: { none: { blockedId: userId } },
         socialBlocksReceived: { none: { blockerId: userId } },
-      },
+      } }],
     };
     const person = { id: true, username: true, displayName: true, avatarUrl: true } as const;
     const [event, inviter, participantCount, attendees] = await Promise.all([
@@ -173,7 +176,7 @@ export function activityEventInvitationReview(userId: string, token: string) {
       db.user.findUniqueOrThrow({ where: { id: invitation.senderId }, select: person }),
       db.activityEventParticipant.count({ where: visibleAttendees }),
       canPreviewRoster ? db.activityEventParticipant.findMany({
-        where: visibleAttendees,
+        where: { ...visibleAttendees, userId: { not: null } },
         orderBy: [{ joinedAt: "asc" }, { userId: "asc" }],
         take: 3,
         select: { user: { select: { displayName: true } } },
@@ -191,7 +194,7 @@ export function activityEventInvitationReview(userId: string, token: string) {
       inviter: compactPerson(inviter),
       organizer: event.creator.id === inviter.id ? null : compactPerson(event.creator),
       participantCount,
-      rosterPreview: attendees.map(({ user }) => user.displayName),
+      rosterPreview: attendees.flatMap(({ user }) => user ? [user.displayName] : []),
       // A reusable QR may be forwarded. Only a targeted invite exposes detailed meetup text and notes.
       meetupName: (targeted ? event.locationName : null) ?? event.group?.city ?? null,
       note: targeted ? event.note : null,
@@ -202,6 +205,7 @@ export function activityEventInvitationReview(userId: string, token: string) {
 
 export async function acceptEventInvitation(userId: string, lookup: { id: string } | { token: string }, attendanceMode?: string, expectedEventId?: string, expectedStartsAt?: string) {
   const prisma = getPrismaClient();
+  if ("token" in lookup && isRunClaim(lookup.token)) return acceptRunClaim(userId, lookup.token, expectedEventId, expectedStartsAt);
   const invitation = await eligibleEventInvitation(userId, lookup, attendanceMode);
   const event = invitation?.activityEvent;
   if (!invitation || !event || (invitation.seriesFamilyId && (event.id !== expectedEventId || event.startsAt.getTime() !== new Date(expectedStartsAt ?? "").getTime()))) return null;
@@ -227,7 +231,7 @@ export async function acceptEventInvitation(userId: string, lookup: { id: string
       where: { activityEventId_userId: { activityEventId: event.id, userId } },
       create: { activityEventId: event.id, userId, status: "going", attendanceMode },
       // Acceptance retries preserve recording state and resolved results.
-      update: { ...(!existing?.startedAt && !existing?.outcome ? { status: "going" } : {}), ...(attendanceMode ? { attendanceMode, ...(attendanceMode === "virtual" ? { arrivedAt: null } : {}) } : {}) },
+      update: { ...(!existing?.startedAt && !existing?.outcome ? { status: "going" } : {}), ...(attendanceMode ? { attendanceMode, ...(attendanceMode === "virtual" ? { arrivedAt: null, finishedAt: null } : {}) } : {}) },
     });
     return { ...invitation, newlyJoined: !existing || (existing.status === "left" && !existing.startedAt && !existing.outcome) };
   });
@@ -252,9 +256,11 @@ export async function closeActivityEvent(eventId: string, userId: string) {
 export async function leaveActivityEvent(eventId: string, userId: string) {
   const prisma = getPrismaClient();
   return prisma.$transaction(async (tx) => {
-    await tx.activityEventParticipant.updateMany({ where: { activityEventId: eventId, userId }, data: { status: "left", arrivedAt: null, voiceEndedAt: new Date() } });
+    await tx.$queryRaw`SELECT "id" FROM "ActivityEvent" WHERE "id" = ${eventId} FOR UPDATE`;
+    const now = new Date();
+    await withdrawEventAttendance(tx, { activityEventId: eventId, userId }, { voiceEndedAt: now });
     await tx.liveGroupParticipant.updateMany({ where: { userId, session: { activityEventId: eventId } }, data: {
-      status: "left", locationConsentConfirmed: false, leftAt: new Date(), lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
+      status: "left", locationConsentConfirmed: false, leftAt: now, lastLocationAt: null, lastLocation: Prisma.DbNull, lastActivitySnapshot: Prisma.DbNull,
     } });
   });
 }

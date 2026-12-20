@@ -177,12 +177,12 @@ export async function cancelActivityEvents(db: Database, events: ActivityEvent[]
     if (!changed.count) continue;
     await db.liveGroupSession.updateMany({ where: { activityEventId: event.id, status: "active" }, data: { status: "ended", endedAt: new Date() } });
     const [participants, invitations] = await Promise.all([
-      db.activityEventParticipant.findMany({ where: { activityEventId: event.id, status: { in: ["going", "participating"] } }, select: { userId: true } }),
+      db.activityEventParticipant.findMany({ where: { activityEventId: event.id, status: { in: ["going", "participating"] }, userId: { not: null } }, select: { userId: true } }),
       db.invitation.findMany({ where: { activityEventId: event.id, status: "pending" }, select: { id: true, recipientId: true } }),
     ]);
     await db.invitation.updateMany({ where: { activityEventId: event.id, status: "pending" }, data: { status: "cancelled", expiresAt: new Date() } });
     await db.socialNotification.deleteMany({ where: { type: "runInvitation", objectId: { in: invitations.map((invite) => invite.id) } } });
-    const recipients = new Set([...participants.map((p) => p.userId), ...invitations.flatMap((invite) => invite.recipientId ? [invite.recipientId] : [])]);
+    const recipients = new Set([...participants.flatMap((p) => p.userId ? [p.userId] : []), ...invitations.flatMap((invite) => invite.recipientId ? [invite.recipientId] : [])]);
     recipients.delete(actorId);
     await db.socialNotification.createMany({ data: [...recipients].map((recipientId) => ({ recipientId, actorId, type: "activityEventCancelled", objectId: event.id, message: "A planned activity was cancelled.", dedupeKey: `activityEventCancelled:${event.id}:${recipientId}` })), skipDuplicates: true });
   }

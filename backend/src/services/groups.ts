@@ -1,3 +1,4 @@
+import { attendingStatuses } from "./activityEventAttendance.js";
 import { Prisma } from "@prisma/client";
 import { getPrismaClient } from "./prisma.js";
 import { assertInvitationEligibility, membershipControls } from "./groupMembership.js";
@@ -331,7 +332,7 @@ export async function groupPayload(groupId: string, viewerId: string, includeHis
         note: true,
         status: true,
         creator: { select: shareSafeMemberSelect },
-        participants: { where: { status: "going" }, select: { userId: true } },
+        participants: { where: { status: { in: attendingStatuses } }, select: { userId: true, status: true } },
       },
         orderBy: { startsAt: "asc" }, take: 20 }),
       prisma.activityEvent.findMany({ where: { groupId, status: { in: ["reconciling", "completed"] } },
@@ -347,7 +348,7 @@ export async function groupPayload(groupId: string, viewerId: string, includeHis
         note: true,
         status: true,
         creator: { select: shareSafeMemberSelect },
-        participants: { where: { status: "going" }, select: { userId: true } },
+        participants: { where: { status: { in: attendingStatuses } }, select: { userId: true, status: true } },
       },
         orderBy: { startsAt: "desc" }, take: 10 }),
     ]).then((pages) => pages.flat()),
@@ -442,10 +443,10 @@ export async function groupPayload(groupId: string, viewerId: string, includeHis
         status: event.status,
         creator: compactPerson(event.creator),
         attendeeCount: event.participants.length,
-        currentUserGoing: event.participants.some((participant) => participant.userId === viewerId),
+        currentUserGoing: event.participants.some((participant) => participant.userId === viewerId && participant.status === "going"),
         currentUserRole: event.creatorId === viewerId
           ? "owner"
-          : event.participants.some((participant) => participant.userId === viewerId)
+          : event.participants.some((participant) => participant.userId === viewerId && participant.status === "going")
             ? "participant"
             : "viewer",
         currentUserCanCancel: event.creatorId === viewerId || socialGroup.members.some((member) => member.userId === viewerId && ["owner", "admin"].includes(member.role)),
@@ -484,7 +485,7 @@ async function communityGroupPayload(group: any, viewerId: string) {
       : Promise.resolve([]),
     viewerMember ? prisma.groupNoticeRead.findUnique({ where: { groupId_userId: { groupId: group.id, userId: viewerId } }, select: { lastSeenNoticeId: true } }) : Promise.resolve(null),
     group.scheduledActivitiesEnabled
-      ? prisma.activityEvent.findMany({ where: { groupId: group.id, status: { in: ["scheduled", "active"] }, OR: [{ participants: { some: { userId: viewerId, status: "going" } } }, { invitations: { some: { recipientId: viewerId, status: { in: ["pending", "accepted"] } } } }, { group: { members: { some: { userId: viewerId, status: "active" } } } }, { visibility: "public" }] }, select: { id: true, seriesId: true, seriesFamilyId: true, title: true, startsAt: true, endsAt: true, locationName: true, status: true, activityType: true, creatorId: true, participants: { where: { status: "going" }, select: { userId: true, attendanceMode: true } } }, orderBy: { startsAt: "asc" }, take: 20 })
+      ? prisma.activityEvent.findMany({ where: { groupId: group.id, status: { in: ["scheduled", "active"] }, OR: [{ participants: { some: { userId: viewerId, status: "going" } } }, { invitations: { some: { recipientId: viewerId, status: { in: ["pending", "accepted"] } } } }, { group: { members: { some: { userId: viewerId, status: "active" } } } }, { visibility: "public" }] }, select: { id: true, seriesId: true, seriesFamilyId: true, title: true, startsAt: true, endsAt: true, locationName: true, status: true, activityType: true, creatorId: true, participants: { where: { status: { in: attendingStatuses } }, select: { userId: true, status: true, attendanceMode: true } } }, orderBy: { startsAt: "asc" }, take: 20 })
       : Promise.resolve([]),
     !viewerMember && group.joinPolicy !== "open" ? prisma.groupJoinRequest.findUnique({ where: { groupId_requesterId: { groupId: group.id, requesterId: viewerId } }, select: { id: true, status: true } }) : Promise.resolve(null),
     viewerMember
@@ -530,7 +531,7 @@ async function communityGroupPayload(group: any, viewerId: string) {
     pendingRequest,
     members: viewerMember ? group.members.map((member: any) => ({ id: member.id, user: compactPerson(member.user), role: member.role, isCurrentUser: member.userId === viewerId })) : [],
     notices,
-    upcomingActivities: activities.map((event: any) => ({ id: event.id, seriesId: event.seriesId, seriesFamilyId: event.seriesFamilyId, title: event.title, startsAt: event.startsAt, endsAt: event.endsAt, locationName: event.locationName, status: event.status, activityType: event.activityType, attendeeCount: event.participants.length, currentUserGoing: event.participants.some((participant: any) => participant.userId === viewerId), currentUserCanCancel: event.creatorId === viewerId || ["owner", "admin"].includes(viewerMember?.role) })),
+    upcomingActivities: activities.map((event: any) => ({ id: event.id, seriesId: event.seriesId, seriesFamilyId: event.seriesFamilyId, title: event.title, startsAt: event.startsAt, endsAt: event.endsAt, locationName: event.locationName, status: event.status, activityType: event.activityType, attendeeCount: event.participants.length, currentUserGoing: event.participants.some((participant: any) => participant.userId === viewerId && participant.status === "going"), currentUserCanCancel: event.creatorId === viewerId || ["owner", "admin"].includes(viewerMember?.role) })),
     recentMoments: [],
   };
 }

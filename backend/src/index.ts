@@ -19,6 +19,7 @@ import notifications from "./routes/notifications.js";
 import safety from "./routes/safety.js";
 import liveVoice from "./routes/liveVoice.js";
 import invites, { communityInvites } from "./routes/invites.js";
+import { runBoard } from "./routes/runBoard.js";
 import marketing from "./routes/marketing.js";
 import garminRegistration from "./routes/garminRegistration.js";
 import garmin from "./routes/garmin.js";
@@ -83,6 +84,7 @@ app.use("/webhooks/revenuecat", rateLimit({ name: "revenuecat-webhook", limit: 1
 
 app.get("/health", (c) => c.json({ status: "ok", version: "0.1.0" }));
 app.route("/", marketing);
+app.route("/", runBoard);
 app.route("/", invites);
 app.route("/runs", guestPublic);
 app.route("/webhooks/revenuecat", revenueCatWebhooks);

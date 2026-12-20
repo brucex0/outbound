@@ -1,9 +1,9 @@
+import type { Prisma } from "@prisma/client";
 import { assertNoBlockedGroupMember, GroupDomainError } from "./groups.js";
 import { getPrismaClient } from "./prisma.js";
 
 // Visibility alone (for example public discovery) never grants participation.
-export async function eligibleActivityEvent(userId: string, id: string) {
-  const prisma = getPrismaClient();
+export async function eligibleActivityEvent(userId: string, id: string, prisma: Prisma.TransactionClient = getPrismaClient()) {
   const event = await prisma.activityEvent.findUnique({ where: { id } });
   if (!event) return null;
   const blocked = await prisma.socialBlock.findFirst({ where: { OR: [
@@ -14,7 +14,7 @@ export async function eligibleActivityEvent(userId: string, id: string) {
   if (event.groupId) {
     const member = await prisma.groupMember.findFirst({ where: { groupId: event.groupId, userId, status: "active" } });
     if (!member) return null;
-    try { await assertNoBlockedGroupMember(event.groupId, userId); }
+    try { await assertNoBlockedGroupMember(event.groupId, userId, prisma); }
     catch (error) { if (error instanceof GroupDomainError) return null; throw error; }
     return event;
   }

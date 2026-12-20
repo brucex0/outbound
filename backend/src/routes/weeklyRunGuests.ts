@@ -43,7 +43,7 @@ for (const path of ["/:linkId", "/:linkId/review"]) guestPublic.get(path, async 
     const event = invite?.activityEvent;
     if (!event || event.closedAt || event.status === "cancelled" || event.endsAt <= new Date()) throw new GuestError(404, "This activity invitation is unavailable.");
     // Protected/targeted links reveal no event, Group, meetup, participant or sender details.
-    const safe = !invite.recipientId && (!event.groupId && event.visibility === "public");
+    const safe = !invite.recipientId && invite.shareToken && invite.senderId === event.creatorId && (!event.groupId && event.visibility === "public");
     return c.html(guestPage(safe ? event.title : "Activity invitation", `${safe ? `<p>${date(event.startsAt)}</p><p>${escape(event.activityType || "Activity")}</p>` : "<p>You have been invited to an activity. Open Plainstride to review the invitation securely.</p>"}<p>Opening this invitation does not RSVP or share your location.</p><a href="${escape(canonical)}">Open in Plainstride</a><p>Use OPEN in the app banner, or return to the original message after installing.</p>${stores}`, canonical));
   }
   const { event, next, timeZone } = await publicWeeklyRun(token);

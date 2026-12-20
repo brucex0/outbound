@@ -68,6 +68,7 @@ try {
   assert.equal((await request(privatePath + '/confirm', 'POST')).status, 303);
   assert.equal((await request(privatePath + '/confirm', 'POST')).status, 303);
   assert.equal(await db.weeklyRunGuest.count(), 1, 'idempotent confirmation');
+  assert.equal(await db.activityEventParticipant.count({ where: { activityEventId: 'first', userId: null, weeklyGuestId: { not: null }, status: 'going' } }), 1);
   assert.equal(await db.groupMember.count(), 3, 'guest never joins group');
   const confirmed = await (await request(privatePath)).text();
   assert.match(confirmed, /SECRET MEETUP/); assert.match(confirmed, /Directions/); assert.match(confirmed, /Optional/); assert.ok(!confirmed.includes('PRIVATE ROUTE'));
@@ -81,6 +82,7 @@ try {
   assert.equal((await request(privatePath + '/withdraw', 'POST')).status, 303);
   assert.equal((await service.guestCaptainState('first', 'owner')).guestCount, 0);
   await request(privatePath + '/confirm', 'POST');
+  assert.equal(await db.activityEventParticipant.count({ where: { activityEventId: 'first', weeklyGuestId: { not: null }, status: 'left' } }), 1);
   assert.equal((await service.guestCaptainState('first', 'owner')).guestCount, 0, 'confirm retry cannot resurrect withdrawal');
   const reopened = await service.setGuestLink('first', 'owner', true); const newPath = new URL(reopened.invitationURL).pathname;
   assert.notEqual(newPath, path); assert.equal((await request(path)).status, 404);

@@ -34,8 +34,9 @@ import {
 
 import { existingOpenRoomInvitation, activityEventCapabilities, activityEventInvitationReview, closeExpiredAdhocEvents, eligibleEventInvitation, hasActivityEventParticipantView, leaveActivityEvent, ensureAdhocActivityEvent, createActivityEvent, createEventInvitation, acceptEventInvitation, closeActivityEvent } from "../services/activityEvents.js";
 import { eligibleActivityEvent, startEventParticipation } from "../services/activityEventParticipation.js";
+import { attendingStatuses, changeEventAttendance, rsvpIsOpen, saveEventAttendance } from "../services/activityEventAttendance.js";
 
-import { guestCaptainState } from "../services/weeklyRunGuests.js";
+import { guestCaptainProjection } from "../services/weeklyRunGuests.js";
 import { activityDogSelect, activityDogSnapshots } from "../services/activityDogs.js";
 import { recurrenceSchema, occurrenceScopeSchema, createActivitySeries, ensureGroupActivityOccurrences, updateActivitySeries, cancelActivitySeries, SeriesError } from "../services/groupActivitySeries.js";
 
@@ -905,12 +906,12 @@ router.post("/activity-events/:id/cancel", async (c) => {
     }
     await tx.liveGroupSession.updateMany({ where: { activityEventId: id, status: "active" }, data: { status: "ended", endedAt: new Date() } });
     const [participants, invitations] = await Promise.all([
-      tx.activityEventParticipant.findMany({ where: { activityEventId: id, status: { in: ["going", "participating"] } }, select: { userId: true } }),
+      tx.activityEventParticipant.findMany({ where: { activityEventId: id, status: { in: ["going", "participating"] }, userId: { not: null } }, select: { userId: true } }),
       tx.invitation.findMany({ where: { activityEventId: id, status: "pending" }, select: { id: true, recipientId: true } }),
     ]);
     await tx.invitation.updateMany({ where: { activityEventId: id, status: "pending" }, data: { status: "cancelled", expiresAt: new Date() } });
     await tx.socialNotification.deleteMany({ where: { type: "runInvitation", objectId: { in: invitations.map((invite) => invite.id) } } });
-    const recipients = new Set([...participants.map((p) => p.userId), ...invitations.flatMap((invite) => invite.recipientId ? [invite.recipientId] : [])]);
+    const recipients = new Set([...participants.flatMap((p) => p.userId ? [p.userId] : []), ...invitations.flatMap((invite) => invite.recipientId ? [invite.recipientId] : [])]);
     recipients.delete(user.id);
     await tx.socialNotification.createMany({
       data: [...recipients].map((recipientId) => ({ recipientId, actorId: user.id, type: "activityEventCancelled", objectId: id, message: `${event.title} has been cancelled.`, dedupeKey: `activityEventCancelled:${id}:${recipientId}` })),
@@ -948,37 +949,40 @@ router.get("/activity-events/:id", async (c) => {
   if (!activity) return c.json({ error: "Activity event not found." }, 404);
   await refreshActivityEventStatus(activity);
   const blocked = await blockedUserIDs(user.id);
-  activity.participants = activity.participants.filter((p: any) => !blocked.includes(p.userId));
-  return c.json({ ...activityEventPayload(activity, user.id, connections, true), weeklyGuests: await guestCaptainState(activity.id, user.id) });
+  const guestProjection = await guestCaptainProjection(activity.id, user.id);
+  return c.json({ ...activityEventPayload(activity, user.id, connections, true, !!guestProjection, new Set(blocked)), weeklyGuests: guestProjection?.weeklyGuests ?? null });
 });
 
-router.post("/activity-events/:id/arrival", zValidator("json", z.object({ arrived: z.boolean() })), async (c) => {
+router.post("/activity-events/:id/arrival", zValidator("json", z.object({ arrived: z.boolean() })), c => updatePersonalAttendance(c, c.req.param("id"), c.req.valid("json")));
+router.post("/activity-events/:id/finish", zValidator("json", z.object({ finished: z.boolean() })), c => updatePersonalAttendance(c, c.req.param("id"), c.req.valid("json")));
+
+async function updatePersonalAttendance(c: Context<AppEnv>, id: string, change: { arrived: boolean } | { finished: boolean }) {
   const user = await requireSocialUser(c);
   if (user instanceof Response) return user;
   const connections = await acceptedConnectionIDs(user.id);
-  const activity = await visibleActivityEvent(user.id, connections, c.req.param("id"));
+  const activity = await visibleActivityEvent(user.id, connections, id);
   if (!activity) return c.json({ error: "Activity event not found." }, 404);
-  if (!(await eligibleActivityEvent(user.id, activity.id))) return c.json({ error: "Activity unavailable." }, 403);
-  const now = new Date();
-  const arrived = c.req.valid("json").arrived;
-  const accepted = await getPrismaClient().$transaction(async (tx) => {
-    // Serialize with cancellation, RSVP changes, and event reconciliation.
-    const gate = await tx.activityEvent.updateMany({
-      where: { id: activity.id, status: { in: ["scheduled", "active"] }, startsAt: { lte: new Date(now.getTime() + 30 * 60_000) }, endsAt: { gt: now } },
-      data: { updatedAt: now },
-    });
-    if (!gate.count) return false;
-    const participant = await tx.activityEventParticipant.findUnique({ where: { activityEventId_userId: { activityEventId: activity.id, userId: user.id } } });
-    if (!participant || participant.status !== "going" || participant.attendanceMode !== "in_person") return false;
-    await tx.activityEventParticipant.update({
-      where: { id: participant.id },
-      data: { arrivedAt: arrived ? participant.arrivedAt ?? now : null },
-    });
-    return true;
+  const result = await getPrismaClient().$transaction(async tx => {
+    // Use the same event lock as browser signups, cancellation and reconciliation.
+    await tx.$queryRaw`SELECT "id" FROM "ActivityEvent" WHERE "id" = ${id} FOR UPDATE`;
+    const event = await eligibleActivityEvent(user.id, id, tx);
+    if (!event) return "ineligible";
+    const participant = await tx.activityEventParticipant.findUnique({ where: { activityEventId_userId: { activityEventId: id, userId: user.id } } });
+    return changeEventAttendance(tx, event, participant, change, new Date());
   });
-  if (!accepted) return c.json({ error: "Arrival check-in is available to in-person participants from 30 minutes before the start until the scheduled end." }, 409);
+  if (result === "ineligible") return c.json({ error: "Activity unavailable." }, 403);
+  if (result === "unchanged") return c.json({ ok: true });
+  if (result !== "updated") {
+    if (result === "undo_finish_first") return c.json({ error: "Undo finish before undoing arrival." }, 409);
+    if (result === "arrival_required") return c.json({ error: "Check in before changing finish status." }, 409);
+    const message = "arrived" in change
+      ? "Arrival check-in is available to in-person participants from 30 minutes before the start until the scheduled end."
+      : "Finish is available to in-person participants from 30 minutes before the start until the scheduled end.";
+    return c.json({ error: message }, 409);
+  }
+  if ("finished" in change) console.info("[analytics] activity_event_personal_finish", { result: change.finished ? "finish" : "undoFinish" });
   return c.json({ ok: true });
-});
+}
 
 router.post("/activity-events/:id/rsvp", zValidator("json", attendanceModeSchema), async (c) => {
   const user = await requireSocialUser(c);
@@ -988,21 +992,19 @@ router.post("/activity-events/:id/rsvp", zValidator("json", attendanceModeSchema
   if (!activity) return c.json({ error: "Activity event not found." }, 404);
   if (!(await eligibleActivityEvent(user.id, activity.id))) return c.json({ error: "Activity unavailable." }, 403);
   await refreshActivityEventStatus(activity);
-  if (activity.closedAt || !["scheduled", "active"].includes(activity.status)) return c.json({ error: "Activity unavailable." }, 409);
   const attendanceMode = c.req.valid("json").attendanceMode;
-  if (attendanceMode === "virtual" && activity.participationMode !== "hybrid") {
-    return c.json({ error: "This activity is in-person only." }, 422);
-  }
-  const participant = await getPrismaClient().$transaction(async (tx) => {
-    const gate = await tx.activityEvent.updateMany({ where: { id: activity.id, closedAt: null, status: activity.status, endsAt: { gt: new Date() } }, data: { status: activity.status } });
-    if (!gate.count) return null;
-    return tx.activityEventParticipant.upsert({
-      where: { activityEventId_userId: { activityEventId: activity.id, userId: user.id } },
-      create: { activityEventId: activity.id, userId: user.id, status: "going", attendanceMode },
-      update: { status: "going", attendanceMode, ...(attendanceMode === "virtual" ? { arrivedAt: null } : {}) },
-    });
+  const result = await getPrismaClient().$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "ActivityEvent" WHERE "id" = ${activity.id} FOR UPDATE`;
+    const event = await eligibleActivityEvent(user.id, activity.id, tx);
+    if (!event) return "ineligible";
+    if (!rsvpIsOpen(event, new Date())) return "unavailable";
+    if (attendanceMode === "virtual" && event.participationMode !== "hybrid") return "in_person_only";
+    const identity = { activityEventId: activity.id, userId: user.id };
+    return saveEventAttendance(tx, { activityEventId_userId: identity }, identity, attendanceMode);
   });
-  if (!participant) return c.json({ error: "Activity unavailable." }, 409);
+  if (result === "ineligible") return c.json({ error: "Activity unavailable." }, 403);
+  if (result === "unavailable") return c.json({ error: "Activity unavailable." }, 409);
+  if (result === "in_person_only") return c.json({ error: "This activity is in-person only." }, 422);
   if (activity.creatorId !== user.id) {
     await createSocialNotification(activity.creatorId, user.id, "activityEventJoined", activity.id, `${user.displayName} joined ${activity.title}.`);
   }
@@ -1010,6 +1012,7 @@ router.post("/activity-events/:id/rsvp", zValidator("json", attendanceModeSchema
     sourceType: "social",
     sourceReferenceId: `activityEvent:${activity.id}`,
   });
+  const { guestBrowserDigest, guestIndex, guestRunner, weeklyGuestId, ...participant } = result;
   return c.json(participant);
 });
 
@@ -1126,7 +1129,7 @@ router.post("/invitations/:id/decline", async (c) => {
   if (!invitation?.activityEventId) return c.json({ error: "Invitation not found." }, 404);
   await getPrismaClient().$transaction([
     getPrismaClient().invitation.update({ where: { id: invitation.id }, data: { status: "declined" } }),
-    getPrismaClient().activityEventParticipant.updateMany({ where: { activityEventId: invitation.activityEventId, userId: user.id }, data: { status: "left", voiceEndedAt: new Date() } }),
+    getPrismaClient().activityEventParticipant.updateMany({ where: { activityEventId: invitation.activityEventId, userId: user.id }, data: { status: "left", arrivedAt: null, finishedAt: null, voiceEndedAt: new Date() } }),
     getPrismaClient().socialNotification.deleteMany({ where: { recipientId: user.id, type: "runInvitation", objectId: invitation.id } }),
   ]);
   return c.json({ status: "declined", activityEventId: invitation.activityEventId });
@@ -1637,7 +1640,7 @@ async function postPayload(
       if (event && await eligibleActivityEvent(currentUserId, event.id)) {
         const blocked = await blockedUserIDs(currentUserId);
         eventAttribution = { id: event.id, title: event.title, groupName: event.group?.name ?? null,
-          participants: event.participants.filter((p: any) => p.startedAt && p.userId !== post.userId && !blocked.includes(p.userId)).map((p: any) => ({ person: compactPerson(p.user), attendanceMode: p.attendanceMode })) };
+          participants: event.participants.filter((p: any) => p.startedAt && p.user && p.userId !== post.userId && !blocked.includes(p.userId)).map((p: any) => ({ person: compactPerson(p.user), attendanceMode: p.attendanceMode })) };
       } else {
         eventAttribution = { id: null, title: null, groupName: null, participants: [] };
       }
@@ -1881,10 +1884,17 @@ async function visibleActivityEvent(userId: string, connectionIds: string[], id:
   });
 }
 
-function activityEventPayload(activity: any, currentUserId: string, connectionIds: string[], includeParticipants = false) {
-  const going = activity.participants.filter((participant: any) => participant.status === "going");
-  const actual = activity.participants.filter((participant: any) => participant.startedAt);
-  const roster = activity.participants.filter((participant: any) => participant.status === "going" || participant.startedAt);
+function activityEventPayload(activity: any, currentUserId: string, connectionIds: string[], includeParticipants = false, showBrowserGuests = false, blocked?: ReadonlySet<string>) {
+  // Name visibility applies to the roster and preview. Scheduled attendance totals
+  // cover the same occurrence as the anonymous browser counts.
+  const visible = (participant: { userId: string | null }) => !participant.userId || !blocked?.has(participant.userId);
+  const participants = blocked?.size ? activity.participants.filter(visible) : activity.participants;
+  const counted = activity.kind === "scheduled" ? activity.participants : participants;
+  const going = counted.filter((participant: any) => attendingStatuses.includes(participant.status));
+  const actual = participants.filter((participant: any) => participant.user && participant.startedAt);
+  const roster = participants.filter((participant: any) => participant.user
+    ? attendingStatuses.includes(participant.status) || participant.startedAt
+    : showBrowserGuests && participant.guestRunner && participant.status === "going");
   const currentParticipant = activity.participants.find((participant: any) => participant.userId === currentUserId);
   const directInvitation = activity.invitations.find((invitation: any) => invitation.recipientId === currentUserId && invitation.status === "pending");
   const participantView = hasActivityEventParticipantView({
@@ -1933,26 +1943,40 @@ function activityEventPayload(activity: any, currentUserId: string, connectionId
     options: activity.options,
     source,
     attendeeCount: going.length,
+    arrivedCount: going.filter((participant: any) => participant.arrivedAt).length,
+    finishedCount: going.filter((participant: any) => participant.finishedAt).length,
     startedCount: actual.length,
     canParticipate: activity.group ? Boolean(activity.group.members?.some((member: any) => member.userId === currentUserId)) : Boolean(activity.creatorId === currentUserId || currentParticipant || directInvitation || connectionIds.includes(activity.creatorId)),
-    attendeePreview: communityPublicView ? [] : going.slice(0, 3).map((participant: any) => compactPerson(participant.user)),
+    attendeePreview: communityPublicView ? [] : going.filter((participant: any) => participant.user && visible(participant)).slice(0, 3).map((participant: any) => compactPerson(participant.user)),
     currentUserGoing: currentParticipant?.status === "going",
     currentUserOutcome: currentParticipant?.outcome ?? null,
     currentUserAttendanceMode: currentParticipant?.attendanceMode ?? null,
     currentUserArrivedAt: currentParticipant?.arrivedAt ?? null,
+    currentUserFinishedAt: currentParticipant?.finishedAt ?? null,
     currentUserRole: activity.creatorId === currentUserId ? "owner" : currentParticipant?.status === "going" || currentParticipant?.startedAt ? "participant" : "viewer",
     currentUserCanCancel: activity.creatorId === currentUserId || activity.group?.members?.some((member: any) => member.userId === currentUserId && ["owner", "admin"].includes(member.role)) === true,
     compatibility: shareSafeCompatibility(activity.options),
   };
   if (includeParticipants) {
-    const goingUserIds = new Set(going.map((participant: any) => participant.userId));
-    if (!communityPublicView) payload.participants = roster.map((participant: any) => ({ person: compactPerson(participant.user), status: participant.status, outcome: participant.outcome, attendanceMode: participant.attendanceMode, arrivedAt: participant.arrivedAt, startedAt: participant.startedAt, isRecording: Boolean(participant.startedAt && !participant.outcome && participant.user.activeWorkoutPresence?.expiresAt > new Date()) }));
+    const goingUserIds = new Set(going.filter(visible).map((participant: any) => participant.userId));
+    if (!communityPublicView) payload.participants = roster.map((participant: any) => ({
+      person: participant.user ? compactPerson(participant.user) : {
+        id: `guest:${participant.id}`, username: "", displayName: participant.guestRunner.name, avatarUrl: null, isGuest: true,
+      },
+      status: participant.status,
+      outcome: participant.outcome,
+      attendanceMode: participant.attendanceMode,
+      arrivedAt: participant.arrivedAt,
+      finishedAt: participant.finishedAt,
+      startedAt: participant.startedAt,
+      isRecording: Boolean(participant.startedAt && !participant.outcome && participant.user?.activeWorkoutPresence?.expiresAt > new Date()),
+    }));
     if (activity.creatorId === currentUserId) {
       payload.invitedUserIds = activity.invitations
-        .filter((invitation: any) => invitation.recipientId && ["pending", "accepted"].includes(invitation.status))
+        .filter((invitation: any) => invitation.recipientId && !blocked?.has(invitation.recipientId) && ["pending", "accepted"].includes(invitation.status))
         .map((invitation: any) => invitation.recipientId);
       payload.pendingInvitations = activity.invitations
-        .filter((invitation: any) => invitation.status === "pending" && invitation.recipient && !goingUserIds.has(invitation.recipientId))
+        .filter((invitation: any) => invitation.status === "pending" && invitation.recipient && !blocked?.has(invitation.recipientId) && !goingUserIds.has(invitation.recipientId))
         .map((invitation: any) => ({ id: invitation.id, recipient: compactPerson(invitation.recipient), createdAt: invitation.createdAt }));
     }
   }
@@ -1960,7 +1984,7 @@ function activityEventPayload(activity: any, currentUserId: string, connectionId
 }
 
 function activityEventResultsPayload(activity: any, currentUserId: string, connectionIds: string[], status = activity.status) {
-  const participants = activity.participants.filter((participant: any) => participant.startedAt);
+  const participants = activity.participants.filter((participant: any) => participant.user && participant.startedAt);
   const canSeeDetails = (participant: any) => participant.userId === currentUserId || connectionIds.includes(participant.userId);
   const visibleRecorded = participants.filter((participant: any) => participant.recordedActivity && canSeeDetails(participant));
   const resolvedCount = participants.filter((participant: any) => participant.outcome).length;

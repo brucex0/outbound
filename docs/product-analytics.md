@@ -503,7 +503,8 @@ iOS and Android emit `social_post_map_visibility_changed` for a confirmed activi
 
 - Bundled countdown playback continues to report `activity_voice_enqueue` with `source_type=bundled_audio` and success/failed results after playback completion, including audio unavailable at a requested beat. The visible beat awaits rendered playback and its minimum duration; playback failure shows one transient unavailable notice per countdown, independently of full coaching-pack readiness. No audio timing, spoken text, or voice identity is collected.
 
-- Arrival check-in (iOS): `activity_event_arrival_changed` records bounded `selection_type=arrive|undo` and `result=success|failure`, separately from RSVP, recording, and live-map sharing. No location, arrival timestamp, or participant/event identifiers are collected.
+- On iOS, expanding a scheduled roster records `feature_exposed` with `feature=activity_event_roster` and `result=opened`. It includes no names or counts.
+- Scheduled attendance on iOS and Android uses `activity_event_arrival_changed` with `selection_type=arrive` and `activity_event_finish_changed` with `selection_type=finish`. Both record `result=success|failure` separately from RSVP, workout recording and live-map sharing. Existing ad hoc check-in can retain `selection_type=undo`. No location, timestamps or participant or event identifiers are collected.
 
 ### Race goal and planning window
 
@@ -740,6 +741,10 @@ The Garmin shared finder additionally emits `activity_configuration_changed` wit
 ### Apple Health access settings (iOS)
 
 - Reuses `feature_exposed`, fixed `feature=health_access_settings`, bounded `result=authorization_requested|access_checked`. These describe explicit user actions only, with no grant inference or permission, Health sample, account/device, date or identifier properties.
+
+### Browser run signup
+
+- The backend emits `run_board` with `schemaVersion=1` and a bounded `result` of `opened`, `claim_requested`, `save`, `withdraw`, `arrive`, `undoArrival`, `finish` or `undoFinish`. The backend records authenticated finish writes as `activity_event_personal_finish` with `result=finish|undoFinish`. The undo results remain valid for prior API consumers. Refreshes do not count as signups. No identity, event, URL, token, browser cookie, performance or location details are included.
 
 ### Weekly run guest RSVP pilot
 

@@ -1794,6 +1794,7 @@ model ActivityEvent {
   participants      ActivityEventParticipant[]
   guestRSVPs        WeeklyRunGuest[]
   guestAttempts     WeeklyRunGuestAttempt[]
+  runBoardSignups   RunBoardSignup[]
   liveGroupSession  LiveGroupSession?
 
   @@index([startsAt, status])
@@ -1802,25 +1803,32 @@ model ActivityEvent {
 }
 
 model ActivityEventParticipant {
-  id                 String        @id @default(cuid())
+  id                 String          @id @default(cuid())
   activityEventId    String
-  activityEvent      ActivityEvent @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
-  userId             String
-  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  status             String        @default("going")
+  activityEvent      ActivityEvent   @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
+  userId             String?
+  user               User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestBrowserDigest String?
+  guestIndex         Int?
+  guestRunner        Json?
+  weeklyGuestId      String?         @unique
+  weeklyGuest        WeeklyRunGuest? @relation(fields: [weeklyGuestId], references: [id], onDelete: Cascade)
+  status             String          @default("going")
   outcome            String?
   attendanceMode     String?
   arrivedAt          DateTime?
+  finishedAt         DateTime?
   startedAt          DateTime?
   voiceEndedAt       DateTime?
-  recordedActivityId String?       @unique
-  recordedActivity   Activity?     @relation(fields: [recordedActivityId], references: [id], onDelete: SetNull)
-  joinedAt           DateTime      @default(now())
+  recordedActivityId String?         @unique
+  recordedActivity   Activity?       @relation(fields: [recordedActivityId], references: [id], onDelete: SetNull)
+  joinedAt           DateTime        @default(now())
   resolvedAt         DateTime?
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   @@unique([activityEventId, userId])
+  @@unique([activityEventId, guestBrowserDigest, guestIndex], map: "ActivityEventParticipant_event_browser_index_key")
   @@index([userId, status])
 }
 
@@ -2136,6 +2144,22 @@ model GarminExport {
   @@unique([userId, sourceKey, providerHash])
 }
 
+model RunBoardSignup {
+  id                String        @id @default(cuid())
+  activityEventId   String
+  activityEvent     ActivityEvent @relation(fields: [activityEventId], references: [id], onDelete: Cascade)
+  browserDigest     String
+  revision          Int           @default(0)
+  claimHash         String?       @unique
+  claimExpiresAt    DateTime?
+  claimInvitationId String?
+  claimStartsAt     DateTime?
+  revokedAt         DateTime?
+  createdAt         DateTime      @default(now())
+
+  @@unique([activityEventId, browserDigest])
+}
+
 model WeeklyRunGuest {
   id              String @id @default(cuid())
   activityEventId String
@@ -2145,6 +2169,7 @@ model WeeklyRunGuest {
   confirmedAt     DateTime @default(now())
   withdrawnAt     DateTime?
   attempts        WeeklyRunGuestAttempt[]
+  participant     ActivityEventParticipant?
   @@unique([activityEventId, email])
 }
 
