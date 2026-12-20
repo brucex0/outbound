@@ -106,6 +106,8 @@ The support loop is API-backed: each newly synced activity automatically creates
 
 On iOS, a successful first upload looks up the canonical activity through the signed-in runner's authorized posts and integrates the confirmed row into the loaded feed range. Explicit sharing verifies the returned post's visibility through the same read because the share response may still include a soft-deleted post. A failed lookup leaves the feed intact for the next Social refresh; offline saves stay in the activity outbox until upload succeeds.
 
+An upload linked to an event also refreshes the authorized Home event lists and that occurrence's results in the background. The event requests run independently of the feed post lookup and leave loaded feed pages in place.
+
 Completed-activity map policy and the current pause are documented in [Completed Social map privacy](#completed-social-map-privacy).
 
 

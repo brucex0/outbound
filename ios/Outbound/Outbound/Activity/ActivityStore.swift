@@ -7,6 +7,7 @@ import UIKit
 final class ActivityStore: ObservableObject {
     enum SocialFeedChange {
         case uploaded(activityID: String, startedAt: Date)
+        case recordedParticipation(eventID: String)
         case deleted(activityID: String)
     }
 
@@ -1280,6 +1281,9 @@ final class ActivityStore: ObservableObject {
                 if priorState.serverActivityId == nil {
                     socialFeedChanged?(.uploaded(activityID: response.id, startedAt: activity.startedAt),
                         ActivityAccountBoundary.context)
+                    if let eventID = activity.activityEventID {
+                        socialFeedChanged?(.recordedParticipation(eventID: eventID), ActivityAccountBoundary.context)
+                    }
                 }
 
                 if let canonicalID = response.clientActivityId.flatMap(UUID.init(uuidString:)), canonicalID != activity.id {
