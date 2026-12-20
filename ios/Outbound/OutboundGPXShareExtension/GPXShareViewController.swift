@@ -4,7 +4,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-final class GPXShareViewController: UIViewController {
+final class GPXShareViewController: RouteShareViewController {}
+
+final class GoogleMapsShareViewController: RouteShareViewController {
+    override fileprivate var sharesGoogleMapsLink: Bool { true }
+}
+
+class RouteShareViewController: UIViewController {
+    fileprivate var sharesGoogleMapsLink: Bool { false }
+
     private static let logger = Logger(subsystem: "plainstride.outbound", category: "GPXShare")
 
     private let status = GPXShareStatus()
@@ -14,7 +22,11 @@ final class GPXShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let hosted = UIHostingController(rootView: GPXShareView(status: status, close: { [weak self] in self?.close() }))
+        let hosted = UIHostingController(rootView: GPXShareView(
+            status: status,
+            sharesGoogleMapsLink: sharesGoogleMapsLink,
+            close: { [weak self] in self?.close() }
+        ))
         addChild(hosted)
         hosted.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(hosted.view)
@@ -39,35 +51,16 @@ final class GPXShareViewController: UIViewController {
 
     private func loadShare() {
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
-        let providers = items.flatMap { $0.attachments ?? [] }
-        guard (1...4).contains(providers.count) else {
-            showFailure(GPXShareError.unsupported, operation: "select_attachment")
-            return
-        }
-
         work = Task { [weak self] in
             do {
                 let scope = try await Task.detached { try GPXShareInbox().activeScope() }.value
                 guard !Task.isCancelled, let self, !hasClosed else { return }
-                guard providers.count == 1, let provider = providers.first,
-                      let identifier = provider.registeredTypeIdentifiers.first(where: Self.isGPXType) else {
-                    let link = try await self.googleMapsLink(from: providers)
+                if sharesGoogleMapsLink {
+                    let link = try await GoogleMapsShareReader.link(from: items)
                     try Task.checkCancellation()
-                    self.finishLoading(.success(.googleMaps(GoogleMapsRouteShare(link, scope: scope))))
-                    return
-                }
-                let suggestedName = provider.suggestedName
-                progress = provider.loadInPlaceFileRepresentation(forTypeIdentifier: identifier) { [weak self] url, _, error in
-                    // The provider's URL is only valid inside this callback.
-                    let result = Result<RouteShareInboxItem, Error> {
-                        if let error { throw error }
-                        guard let url else { throw GPXShareError.unsupported }
-                        let accessed = url.startAccessingSecurityScopedResource()
-                        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                        let filename = Self.filename(suggestedName: suggestedName, url: url)
-                        return .gpx(try GPXShareFile(reading: url, filename: filename, source: .shareSheet, scope: scope))
-                    }
-                    Task { @MainActor [weak self] in self?.finishLoading(result) }
+                    finishLoading(.success(.googleMaps(GoogleMapsRouteShare(link, scope: scope))))
+                } else {
+                    try loadGPX(from: items, scope: scope)
                 }
             } catch {
                 if !(error is CancellationError) { self?.showFailure(error, operation: "load_share") }
@@ -75,35 +68,41 @@ final class GPXShareViewController: UIViewController {
         }
     }
 
-    private func googleMapsLink(from providers: [NSItemProvider]) async throws -> URL {
-        for type in [UTType.url, .plainText] {
-            for provider in providers where provider.hasItemConformingToTypeIdentifier(type.identifier) {
-                try Task.checkCancellation()
-                let text: String? = await withCheckedContinuation { continuation in
-                    provider.loadItem(forTypeIdentifier: type.identifier, options: nil) { value, _ in
-                        if let data = value as? Data, data.count <= 32_768 {
-                            continuation.resume(returning: String(data: data, encoding: .utf8))
-                        } else {
-                            continuation.resume(returning: (value as? URL)?.absoluteString ?? (value as? String))
-                        }
-                    }
-                }
-                if let text, let link = try? GoogleMapsRouteLinkParser.extractURL(from: text) { return link }
-            }
+    private func loadGPX(from items: [NSExtensionItem], scope: UUID?) throws {
+        let providers = items.flatMap { $0.attachments ?? [] }
+        guard providers.count == 1, let provider = providers.first,
+              let identifier = provider.registeredTypeIdentifiers.first(where: Self.isGPXType) else {
+            throw GPXShareError.unsupported
         }
-        throw GPXShareError.unsupportedLink
+        let suggestedName = provider.suggestedName
+        progress = provider.loadInPlaceFileRepresentation(forTypeIdentifier: identifier) { [weak self] url, _, error in
+            // The provider's URL is only valid inside this callback.
+            let result = Result<RouteShareInboxItem, Error> {
+                if let error { throw error }
+                guard let url else { throw GPXShareError.unsupported }
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                let filename = Self.filename(suggestedName: suggestedName, url: url)
+                return .gpx(try GPXShareFile(reading: url, filename: filename, source: .shareSheet, scope: scope))
+            }
+            Task { @MainActor [weak self] in self?.finishLoading(result) }
+        }
     }
 
     private func finishLoading(_ result: Result<RouteShareInboxItem, Error>) {
         guard !hasClosed else { return }
         switch result {
         case .success(let share):
-            status.isGoogleMaps = share.source == .googleMapsShare
             status.state = .sending
             work = Task { [weak self] in
                 do {
                     try await Task.detached { try GPXShareInbox().stage(share) }.value
-                    self?.openApp()
+                    guard let self, !hasClosed else { return }
+                    if sharesGoogleMapsLink {
+                        status.state = .queued
+                    } else {
+                        openApp()
+                    }
                 } catch {
                     self?.showFailure(error, operation: "stage")
                 }
@@ -180,11 +179,11 @@ private final class GPXShareStatus: ObservableObject {
     }
 
     @Published var state: State = .loading
-    var isGoogleMaps = false
 }
 
 private struct GPXShareView: View {
     @ObservedObject var status: GPXShareStatus
+    let sharesGoogleMapsLink: Bool
     let close: () -> Void
 
     var body: some View {
@@ -196,6 +195,8 @@ private struct GPXShareView: View {
                         ProgressView {
                             if status.state == .opening {
                                 Text("gpx.share.opening", tableName: "Localizable")
+                            } else if sharesGoogleMapsLink {
+                                Text("gpx.share.google_loading", tableName: "Localizable")
                             } else {
                                 Text("gpx.share.loading", tableName: "Localizable")
                             }
@@ -204,7 +205,7 @@ private struct GPXShareView: View {
                     case .queued:
                         ContentUnavailableView {
                             Label {
-                                if status.isGoogleMaps {
+                                if sharesGoogleMapsLink {
                                     Text("gpx.share.google_ready_title", tableName: "Localizable")
                                 } else {
                                     Text("gpx.share.ready_title", tableName: "Localizable")

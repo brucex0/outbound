@@ -18,6 +18,7 @@ APP_BUNDLE_ID="plainstride.outbound"
 APP_APPLE_ID="6800191455"
 EXTENSION_BUNDLE_ID="${APP_BUNDLE_ID}.liveactivity"
 GPX_SHARE_BUNDLE_ID="${APP_BUNDLE_ID}.share"
+LINK_SHARE_BUNDLE_ID="${APP_BUNDLE_ID}.linkshare"
 WATCH_BUNDLE_ID="${APP_BUNDLE_ID}.watchkitapp"
 DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-WT54K7D7VH}"
 RELEASE_DOC="docs/testflight-1.0.md"
@@ -285,9 +286,9 @@ elif [[ "$dry_run" == true && "$beta_setup_only" == false && -z "$upload_only_ip
   log "Warning: tracked files are modified; a real publish would stop"
 fi
 
-version_info="$({ PROJECT_FILE="$PROJECT_FILE" APP_BUNDLE_ID="$APP_BUNDLE_ID" EXTENSION_BUNDLE_ID="$EXTENSION_BUNDLE_ID" GPX_SHARE_BUNDLE_ID="$GPX_SHARE_BUNDLE_ID" WATCH_BUNDLE_ID="$WATCH_BUNDLE_ID" ruby <<'RUBY'
+version_info="$({ PROJECT_FILE="$PROJECT_FILE" APP_BUNDLE_ID="$APP_BUNDLE_ID" EXTENSION_BUNDLE_ID="$EXTENSION_BUNDLE_ID" GPX_SHARE_BUNDLE_ID="$GPX_SHARE_BUNDLE_ID" LINK_SHARE_BUNDLE_ID="$LINK_SHARE_BUNDLE_ID" WATCH_BUNDLE_ID="$WATCH_BUNDLE_ID" ruby <<'RUBY'
 path = ENV.fetch("PROJECT_FILE")
-bundle_ids = [ENV.fetch("APP_BUNDLE_ID"), ENV.fetch("EXTENSION_BUNDLE_ID"), ENV.fetch("GPX_SHARE_BUNDLE_ID"), ENV.fetch("WATCH_BUNDLE_ID")]
+bundle_ids = [ENV.fetch("APP_BUNDLE_ID"), ENV.fetch("EXTENSION_BUNDLE_ID"), ENV.fetch("GPX_SHARE_BUNDLE_ID"), ENV.fetch("LINK_SHARE_BUNDLE_ID"), ENV.fetch("WATCH_BUNDLE_ID")]
 lines = File.readlines(path, encoding: "UTF-8")
 builds = []
 versions = []
@@ -614,9 +615,9 @@ text = File.read(ENV.fetch("RELEASE_DOC"), encoding: "UTF-8")
 end
 RUBY
 
-PROJECT_FILE="$PROJECT_FILE" APP_BUNDLE_ID="$APP_BUNDLE_ID" EXTENSION_BUNDLE_ID="$EXTENSION_BUNDLE_ID" GPX_SHARE_BUNDLE_ID="$GPX_SHARE_BUNDLE_ID" WATCH_BUNDLE_ID="$WATCH_BUNDLE_ID" OLD_VERSION="$current_marketing_version" NEW_VERSION="$marketing_version" OLD_BUILD="$current_build" NEW_BUILD="$next_build" ruby <<'RUBY'
+PROJECT_FILE="$PROJECT_FILE" APP_BUNDLE_ID="$APP_BUNDLE_ID" EXTENSION_BUNDLE_ID="$EXTENSION_BUNDLE_ID" GPX_SHARE_BUNDLE_ID="$GPX_SHARE_BUNDLE_ID" LINK_SHARE_BUNDLE_ID="$LINK_SHARE_BUNDLE_ID" WATCH_BUNDLE_ID="$WATCH_BUNDLE_ID" OLD_VERSION="$current_marketing_version" NEW_VERSION="$marketing_version" OLD_BUILD="$current_build" NEW_BUILD="$next_build" ruby <<'RUBY'
 path = ENV.fetch("PROJECT_FILE")
-bundle_ids = [ENV.fetch("APP_BUNDLE_ID"), ENV.fetch("EXTENSION_BUNDLE_ID"), ENV.fetch("GPX_SHARE_BUNDLE_ID"), ENV.fetch("WATCH_BUNDLE_ID")]
+bundle_ids = [ENV.fetch("APP_BUNDLE_ID"), ENV.fetch("EXTENSION_BUNDLE_ID"), ENV.fetch("GPX_SHARE_BUNDLE_ID"), ENV.fetch("LINK_SHARE_BUNDLE_ID"), ENV.fetch("WATCH_BUNDLE_ID")]
 old_version = ENV.fetch("OLD_VERSION")
 new_version = ENV.fetch("NEW_VERSION")
 old_build = ENV.fetch("OLD_BUILD")

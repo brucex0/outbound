@@ -29,11 +29,6 @@
             SUBQUERY(extensionItems, $item,
                 SUBQUERY($item.attachments, $attachment,
                     ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.topografix.gpx"
-                    OR (
-                        (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
-                         OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text")
-                        AND NOT (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")
-                    )
                 ).@count > 0
             ).@count > 0
             </string>
