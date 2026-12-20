@@ -2814,6 +2814,21 @@ struct ActivityEventDetailView: View {
                     if detail.kind != "adhoc" { rsvpRecoveryAccount = account }
                     isAwaitingAttendanceRefresh = true
                     cancellationToast = String(localized: "group.event.attendance.refresh_failed")
+                    if entrySource == "group_calendar", detail.kind != "adhoc", let groupID = detail.group?.id {
+                        let revision = detailRevision
+                        // Calendar observes GroupStore even after this detail closes.
+                        Task { [groupStore] in
+                            guard account == ActivityAccountBoundary.current,
+                                  await groupStore.refreshGroup(id: groupID),
+                                  account == ActivityAccountBoundary.current,
+                                  revision == detailRevision,
+                                  groupStore.groups.first(where: { $0.id == groupID })?.upcomingActivities.contains(where: {
+                                      $0.id == detail.id && $0.currentUserGoing == isJoining
+                                  }) == true else { return }
+                            // Calendar is current. The next detail read still restores its controls.
+                            rsvpRecoveryAccount = nil
+                        }
+                    }
                 }
                 if isJoining { _ = socialRecognitionStore.registerGroupJoin(groupID: "run:\(run.id)") }
             }
