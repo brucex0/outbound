@@ -36,7 +36,8 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["route.find.use"].isEnabled)
         XCTAssertTrue(fixture.bodies("PUT /routes/race-courses/tokyo-marathon/bookmark").isEmpty)
         XCTAssertFalse(app.buttons["route.find.save"].exists)
-        capture(app, "Verified course with Use and Customize only")
+        XCTAssertFalse(app.buttons["route.find.customize"].exists)
+        capture(app, "Verified course preview offers Use")
         app.buttons["route.find.use"].tap()
         // Explicit Use dismisses the finder and retains the existing workout goal.
         if app.buttons["loop.close"].waitForExistence(timeout: 3) { app.buttons["loop.close"].tap() }
@@ -109,7 +110,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         capture(app, "Social Use opens normal setup populated with its route")
     }
 
-    @MainActor func testSharedModesCustomizeAndWaypointDraftPreserveNearbyAndWorkout() throws {
+    @MainActor func testNearbyPreviewAndCreateWaypointDraftPreserveWorkout() throws {
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true)
         defer { fixture.stop() }
         let app = launchFixtureApp(extraArguments: ["-OutboundUITestPlannerCacheAccount", "shared-finder-" + UUID().uuidString,
@@ -132,8 +133,15 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         capture(app, "Shared Nearby map and persistent modes")
         app.buttons["loop.details"].tap()
-        XCTAssertTrue(app.buttons["loop.customize"].waitForExistence(timeout: 5))
-        app.buttons["loop.customize"].tap()
+        let nearbyPreview = app.navigationBars["Route preview"]
+        XCTAssertTrue(nearbyPreview.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["loop.customize"].exists)
+        capture(app, "Nearby route preview with details and Close")
+        nearbyPreview.buttons["Close"].tap()
+        XCTAssertTrue(nearbyPreview.waitForNonExistence(timeout: 5))
+        assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
+        XCTAssertTrue(app.buttons["loop.use_route"].isEnabled)
+        chooseFinderMode("Create", in: app)
         let waypoints = app.buttons["loop.waypoints"]
         let addWaypoint = app.buttons["loop.add_waypoint"]
         XCTAssertTrue(waypoints.waitForExistence(timeout: 5))
@@ -143,9 +151,10 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Try again"].exists, "An unsearched Create draft uses Generate, including its spoken label")
         XCTAssertFalse(app.scrollViews["loop.cards"].exists, "An empty private draft reserves no comparison panel")
         XCTAssertTrue(app.buttons["loop.generate"].isHittable)
+        XCTAssertTrue(app.buttons["loop.generate"].isEnabled)
         let draftMap = app.descendants(matching: .any).matching(identifier: "loop.map").firstMatch
         XCTAssertGreaterThan(draftMap.frame.height, app.frame.height * 0.4)
-        capture(app, "Private customization draft before generation")
+        capture(app, "Private Create draft before generation")
         let waypointEditor = app.navigationBars["Waypoints"]
         let addFromList = app.buttons["loop.waypoints.add"]
         let emptyWaypoints = app.staticTexts["No waypoints yet."]

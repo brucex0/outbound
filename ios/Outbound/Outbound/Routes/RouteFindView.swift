@@ -43,17 +43,15 @@ struct RouteFindView: View {
     let initialSelection: PreparedRoute?
     let onSelectPlace: ((LoopPlanningPlace) -> Void)?
     let onUse: ((PreparedRoute) -> Void)?
-    let onCustomize: ((PreparedRoute) -> Void)?
 
     init(filter: Filter = .all, entry: RouteFinderEntry, showsClose: Bool = true,
          onExplore: (() -> Void)? = nil, near: RouteFindRequest.Near? = nil, finder: RouteFinderStore? = nil, initialSelection: PreparedRoute? = nil,
-         onSelectPlace: ((LoopPlanningPlace) -> Void)? = nil, onUse: ((PreparedRoute) -> Void)? = nil,
-         onCustomize: ((PreparedRoute) -> Void)? = nil) {
+         onSelectPlace: ((LoopPlanningPlace) -> Void)? = nil, onUse: ((PreparedRoute) -> Void)? = nil) {
         _finder = StateObject(wrappedValue: finder ?? RouteFinderStore())
         _filter = State(initialValue: filter)
         self.entry = entry; self.showsClose = showsClose; self.onExplore = onExplore
         self.near = near; self.initialSelection = initialSelection
-        self.onSelectPlace = onSelectPlace; self.onUse = onUse; self.onCustomize = onCustomize
+        self.onSelectPlace = onSelectPlace; self.onUse = onUse
     }
 
     private var request: RouteFindRequest {
@@ -123,8 +121,7 @@ struct RouteFindView: View {
                             initialDirection: initialSelection.flatMap {
                                 $0.id == item.summary.id && $0.source.rawValue == item.summary.source ? $0.direction : nil
                             },
-                            onUse: onUse.map { action in { route in action(route.preservingWorkoutContext()); dismiss() } },
-                            onCustomize: onCustomize.map { action in { route in action(route); dismiss() } })
+                            onUse: onUse.map { action in { route in action(route.preservingWorkoutContext()); dismiss() } })
                     } label: {
                         let local = item.local.map { route in routes.imported.contains { $0.id == route.id } } == true
                         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
@@ -262,7 +259,6 @@ private struct RouteFindPreview: View {
     @ObservedObject var finder: RouteFinderStore
     let initialDirection: RouteDirection?
     let onUse: ((PreparedRoute) -> Void)?
-    let onCustomize: ((PreparedRoute) -> Void)?
     @State private var detail: RouteFindSummary?
     @State private var route: PreparedRoute?
     @State private var loading = false
@@ -422,12 +418,6 @@ private struct RouteFindPreview: View {
                 track("used")
             }.buttonStyle(OutboundButtonStyle(.primary)).disabled(!canUse || busy)
                 .accessibilityIdentifier("route.find.use")
-        }
-        if let onCustomize, let route, canUse {
-            Button(String(localized: "route.finder.customize", defaultValue: "Customize")) {
-                guard account == ActivityAccountBoundary.current else { return }
-                track("customized"); onCustomize(route)
-            }.buttonStyle(OutboundButtonStyle(.secondary)).disabled(busy).accessibilityIdentifier("route.find.customize")
         }
         if onUse == nil, let community, !community.isOwnedByCurrentUser, !community.isBookmarked {
             Button(RouteFinderStrings.save) {

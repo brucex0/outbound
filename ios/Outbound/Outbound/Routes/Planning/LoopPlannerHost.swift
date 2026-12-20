@@ -236,11 +236,7 @@ private struct LoopPlannerScreen: View {
                             }, onUse: { route in
                                 guard session.current else { return }
                                 onSavedSelection(route.preservingWorkoutContext())
-                            }, onCustomize: session.supported ? { route in
-                                guard session.current else { return }
-                                session.customizeRoute(route)
-                                needsInputFit = true; fitCandidates()
-                            } : nil)
+                            })
                     }
                     .environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
                 }
@@ -251,18 +247,6 @@ private struct LoopPlannerScreen: View {
                                 VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
                                     Text(candidateTitle(candidate, number: selectedIndex + 1)).outboundTextStyle(.title)
                                     candidateSummary(candidate, number: selectedIndex + 1)
-                                    if session.supported {
-                                        Button(String(localized: "route.finder.customize", defaultValue: "Customize")) {
-                                            guard session.current, session.candidates.indices.contains(selectedIndex),
-                                                  session.candidates[selectedIndex].id == candidate.id,
-                                                  session.candidates[selectedIndex].points == candidate.points,
-                                                  isSettledCard(candidate, index: selectedIndex, deck: cardDeckIdentity), session.canUse(candidate) else { return }
-                                            detailsCandidate = nil; session.customize(candidate)
-                                            needsInputFit = true; fitCandidates()
-                                            Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_finder_customize"), .result: .string("started")])) }
-                                        }.buttonStyle(OutboundButtonStyle(.secondary)).disabled(!session.canUse(candidate))
-                                            .accessibilityIdentifier("loop.customize")
-                                    }
                                 }.padding(OutboundSpacing.screen)
                             }.navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
                                 .navigationBarTitleDisplayMode(.inline)
