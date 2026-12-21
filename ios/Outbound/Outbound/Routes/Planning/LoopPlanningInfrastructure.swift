@@ -191,8 +191,20 @@ struct LoopPlanningSavedRoute {
         return try await execute(request)
     }
     private func execute(_ request: MKLocalSearch.Request) async throws -> [LoopPlanningPlace] {
-        let response = try await MKLocalSearch(request: request).start()
-        return response.mapItems.prefix(6).map { .init(id: UUID(), name: $0.name ?? "", coordinate: .init(latitude: $0.placemark.coordinate.latitude, longitude: $0.placemark.coordinate.longitude)) }
+        let search = MKLocalSearch(request: request)
+        let response = try await withTaskCancellationHandler {
+            try await search.start()
+        } onCancel: {
+            search.cancel()
+        }
+        return response.mapItems.prefix(6).compactMap { item in
+            let placemark = item.placemark
+            guard let name = item.name ?? placemark.title, !name.isEmpty else { return nil }
+            let address = placemark.title.flatMap { $0 == name ? nil : $0 }
+            return .init(id: UUID(), name: name,
+                         coordinate: .init(latitude: placemark.coordinate.latitude, longitude: placemark.coordinate.longitude),
+                         address: address)
+        }
     }
 }
 @MainActor final class CoreLocationLoopProvider: LoopPlanningLocationProvider {

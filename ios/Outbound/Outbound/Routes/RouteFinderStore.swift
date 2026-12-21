@@ -4,7 +4,17 @@ import Foundation
 
 /// Wire summaries remain separate from usable, ordered navigation geometry.
 nonisolated struct RouteFindRequest: Encodable, Hashable {
-    struct Near: Encodable, Hashable { let latitude: Double; let longitude: Double; let radiusKm: Double }
+    struct Near: Encodable, Hashable {
+        let latitude: Double
+        let longitude: Double
+        let radiusKm: Double
+
+        func startDistance(to start: RouteCoordinate) -> Double? {
+            guard CLLocationCoordinate2DIsValid(start.locationCoordinate) else { return nil }
+            return CLLocation(latitude: latitude, longitude: longitude).distance(
+                from: CLLocation(latitude: start.latitude, longitude: start.longitude))
+        }
+    }
     var q: String? = nil
     var activityType: String? = nil
     var savedOnly: Bool? = nil
@@ -36,7 +46,7 @@ nonisolated struct RouteFindSummary: Decodable, Identifiable, Hashable {
     let elevationGainM: Double?
     let start: RouteCoordinate?
     var isSaved: Bool
-    let distanceFromSearchM: Double?
+    var distanceFromSearchM: Double?
     let race: Race?
     // Flat detail response extends the same summary contract.
     let points: [RouteCoordinate]?
@@ -71,7 +81,7 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
         var result: [Self] = []
         var seen = Set<String>()
         // Server ranking owns exact names, aliases and years. Enrich those rows
-        // in place; append only unmatched private snapshots afterwards.
+        // in place; only proximity search interleaves unmatched private snapshots.
         for incoming in summaries where incoming.source != "public_trail" {
             guard seen.insert(incoming.identity).inserted else { continue }
             let localRoute = local.first { route in
@@ -80,6 +90,9 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
             }
             var summary = incoming
             if localRoute != nil { summary.isSaved = true }
+            if summary.distanceFromSearchM == nil, let near = request.near, let start = summary.start ?? localRoute?.points.first {
+                summary.distanceFromSearchM = near.startDistance(to: start)
+            }
             result.append(.init(summary: summary, local: localRoute))
         }
         for route in local {
@@ -89,16 +102,26 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
                   request.raceOnly != true || source == "race_course",
                   request.activityType == nil || route.activityType?.rawValue == request.activityType,
                   request.q?.isEmpty != false || route.name.localizedStandardContains(request.q!) else { continue }
+            let startDistance: Double?
             if let near = request.near {
-                guard let point = route.points.first,
-                      CLLocation(latitude: near.latitude, longitude: near.longitude).distance(from: CLLocation(latitude: point.latitude, longitude: point.longitude)) <= near.radiusKm * 1000 else { continue }
+                guard let point = route.points.first, let distance = near.startDistance(to: point),
+                      distance <= near.radiusKm * 1_000 else { continue }
+                startDistance = distance
+            } else {
+                startDistance = nil
             }
             let summary = RouteFindSummary(id: route.id, source: source, name: route.name,
                 activityType: route.activityType?.rawValue ?? "", distanceM: route.canonicalDistanceM, elevationGainM: route.directedElevationGainM,
-                start: route.points.first, isSaved: true, distanceFromSearchM: nil, race: nil, points: nil, routeShape: route.routeShape)
+                start: route.points.first, isSaved: true, distanceFromSearchM: startDistance, race: nil, points: nil,
+                routeShape: route.routeShape)
             seen.insert(identity); result.append(.init(summary: summary, local: route))
         }
-        return result
+        guard request.near != nil else { return result }
+        return result.sorted { first, second in
+            let firstDistance = first.summary.distanceFromSearchM ?? .infinity
+            let secondDistance = second.summary.distanceFromSearchM ?? .infinity
+            return firstDistance == secondDistance ? first.id < second.id : firstDistance < secondDistance
+        }
     }
 }
 
@@ -125,21 +148,27 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
             // Older servers can still provide saved and discoverable community routes.
             if request.raceOnly == true { return .init(routes: [], nextCursor: nil) }
             let community: [CommunityRoute]
-            if request.savedOnly == true {
-                let saved = try await APIClient.shared.fetchMyRoutes().routes
-                community = saved.filter { route in
-                    guard let query = request.q else { return true }
-                    return route.name.localizedStandardContains(query) || route.owner.displayName.localizedStandardContains(query)
-                }
-            } else if let near = request.near {
-                community = try await APIClient.shared.fetchNearbyRoutes(
+            if let near = request.near {
+                let nearby = try await APIClient.shared.fetchNearbyRoutes(
                     latitude: near.latitude, longitude: near.longitude, radiusKM: near.radiusKm
                 ).routes
+                community = nearby.filter { route in
+                    guard let distance = route.distanceFromSearchM, distance <= near.radiusKm * 1_000,
+                          request.savedOnly != true || route.isBookmarked || route.isOwnedByCurrentUser else { return false }
+                    return matchesLegacyQuery(route, query: request.q)
+                }
+            } else if request.savedOnly == true {
+                community = try await APIClient.shared.fetchMyRoutes().routes.filter { matchesLegacyQuery($0, query: request.q) }
             } else {
                 community = try await APIClient.shared.fetchCommunityRoutes(query: request.q ?? "").routes
             }
             return .init(routes: community.map(RouteFindSummary.community), nextCursor: nil)
         }
+    }
+
+    private static func matchesLegacyQuery(_ route: CommunityRoute, query: String?) -> Bool {
+        guard let query else { return true }
+        return route.name.localizedStandardContains(query) || route.owner.displayName.localizedStandardContains(query)
     }
 
     func load(_ request: RouteFindRequest, local: [PreparedRoute], force: Bool = false, append: Bool = false) {
@@ -199,6 +228,12 @@ nonisolated struct RouteFindItem: Identifiable, Hashable {
         updateSaved(summary.identity, saved: false)
         return true
     }
+    func matchesResults(for request: RouteFindRequest) -> Bool {
+        guard account == ActivityAccountBoundary.current, var active = self.request else { return false }
+        active.cursor = nil
+        return active == request
+    }
+
     func cancel() { task?.cancel(); task = nil; revision = UUID(); loading = false }
     func invalidateBookmarks() { cache = [:] }
     func updateLocal(_ routes: [PreparedRoute]) {

@@ -224,9 +224,8 @@ private struct LoopPlannerScreen: View {
                 .sheet(item: $routeSearchFilter) { filter in
                     NavigationStack {
                         RouteFindView(filter: filter, entry: finderActions.entry,
-                            near: session.start.map {
-                                .init(latitude: $0.latitude, longitude: $0.longitude, radiusKm: session.nearbyRadius.rawValue / 1000)
-                            }, finder: presentation.routeFinder, initialSelection: presentation.attachedRoute, onSelectPlace: { place in
+                            nearbyRadius: session.nearbyRadius, finder: presentation.routeFinder,
+                            initialSelection: presentation.attachedRoute, onShowPlaceOnMap: { place in
                                 session.showNearby(); session.setStart(place.coordinate, label: place.name)
                                 searchAreaCenter = nil
                             }, onUse: { route in
@@ -624,7 +623,7 @@ private struct LoopPlannerScreen: View {
     }
     private var routeSearchButton: some View {
         Button { openRouteSearch(.all) } label: {
-            Label(String(localized: "route.find.search_routes_places", defaultValue: "Search routes or places"), systemImage: "magnifyingglass").outboundTapTarget()
+            Label(String(localized: "route.find.search", defaultValue: "Search routes"), systemImage: "magnifyingglass").outboundTapTarget()
         }.accessibilityIdentifier("route.find.open")
     }
     private func routeImportButton(_ action: @escaping () -> Void) -> some View {

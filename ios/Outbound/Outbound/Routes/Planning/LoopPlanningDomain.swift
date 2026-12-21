@@ -37,6 +37,7 @@ nonisolated struct LoopPlanningPlace: Identifiable, Equatable {
     let id: UUID
     let name: String
     let coordinate: LoopPlanningCoordinate
+    var address: String? = nil
 }
 nonisolated struct LoopPlanningCandidate: Identifiable, Codable {
     let id: String

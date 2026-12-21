@@ -14,6 +14,7 @@ final class LoopPlannerFixture: @unchecked Sendable {
     private var rejectGarminExport = false
     func failGarminExport() { lock.lock(); defer { lock.unlock() }; rejectGarminExport = true }
     private let routeFindFixture: Bool
+    private let routeFindNearFixture: Bool
     private var savedRaceIDs = Set<String>()
     func seedHistoricalRaceBookmark() {
         lock.lock(); defer { lock.unlock() }; savedRaceIDs.insert("tokyo-marathon")
@@ -30,8 +31,10 @@ final class LoopPlannerFixture: @unchecked Sendable {
     func delayPublicRoutes(_ seconds: Double) {
         lock.lock(); defer { lock.unlock() }; publicRoutesDelay = seconds
     }
-    init(publicRoutesEnabled: Bool = false, mapFirstEnabled: Bool? = nil, garminExportFixture: Bool = false, routeFindFixture: Bool = false) throws {
+    init(publicRoutesEnabled: Bool = false, mapFirstEnabled: Bool? = nil, garminExportFixture: Bool = false,
+         routeFindFixture: Bool = false, routeFindNearFixture: Bool = false) throws {
         self.routeFindFixture = routeFindFixture
+        self.routeFindNearFixture = routeFindNearFixture
         self.mapFirstEnabled = mapFirstEnabled
         self.garminExportFixture = garminExportFixture
         self.publicRoutesEnabled = publicRoutesEnabled
@@ -120,6 +123,31 @@ final class LoopPlannerFixture: @unchecked Sendable {
         }
     }
 
+    private func destinationRoutes(matching request: [String: Any]) -> [[String: Any]] {
+        let routes: [(id: String, name: String, latitude: Double, longitude: Double, saved: Bool, length: Double)] = [
+            ("boardwalk", "Beach boardwalk loop", 46.353, -124.0549, true, 1_800),
+            ("dunes", "Dunes trail", 46.38, -124.0549, false, 19_000),
+            ("river", "River loop", 44.06, -121.3153, false, 8_000),
+            ("home", "Home loop", 47.6101, -122.2015, false, 5_000),
+        ]
+        let near = request["near"] as? [String: Double]
+        return routes.compactMap { route in
+            if request["raceOnly"] as? Bool == true || (request["savedOnly"] as? Bool == true && !route.saved) { return nil }
+            if let text = request["q"] as? String, !route.name.localizedCaseInsensitiveContains(text) { return nil }
+            var row: [String: Any] = ["id": route.id, "source": "community", "name": route.name,
+                "activityType": "running", "distanceM": route.length, "isSaved": route.saved,
+                "start": ["latitude": route.latitude, "longitude": route.longitude]]
+            if let latitude = near?["latitude"] {
+                // Fixtures share longitude within each destination. The cities are far enough apart
+                // that the latitude difference alone separates their result sets.
+                let distance = abs(route.latitude - latitude) * 111_000
+                guard distance <= (near?["radiusKm"] ?? 0) * 1_000 else { return nil }
+                row["distanceFromSearchM"] = distance
+            }
+            return row
+        }
+    }
+
     private func respond(method: String, path: String, target: String, body: [String: Any]) -> (Int, [String: Any]) {
         if garminExportFixture, method == "POST", path == "/integrations/garmin/export" {
             if rejectGarminExport { return (503, ["error": "synthetic_failure"]) }
@@ -137,6 +165,9 @@ final class LoopPlannerFixture: @unchecked Sendable {
             return path == "/routes/mine" ? (200, ["routes": [route]]) : (200, route)
         }
         if garminExportFixture, path == "/routes/find" { return (404, ["error": "fixture_legacy_find"]) }
+        if routeFindNearFixture, path == "/routes/find" {
+            return (200, ["routes": destinationRoutes(matching: body)])
+        }
         if routeFindFixture {
             func race(_ id: String, publicAccess: Bool) -> [String: Any] {
                 ["id": id, "source": "race_course", "name": publicAccess ? "Tokyo Marathon 2026" : "Tokyo Half 2026",

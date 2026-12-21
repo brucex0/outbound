@@ -36,6 +36,46 @@ import Testing
         #expect(changed[0].local == nil)
         #expect(!changed[0].summary.isSaved)
     }
+    @Test func destinationRanksMatchingPrivateAndCatalogStartsTogether() {
+        let center = RouteFindRequest.Near(latitude: 46.3523, longitude: -124.0549, radiusKm: 10)
+        let catalog = RouteFindSummary(id: "remote", source: "community", name: "Beach loop", activityType: "running",
+            distanceM: 20_000, elevationGainM: nil, start: nil, isSaved: true, distanceFromSearchM: 3_000,
+            race: nil, points: nil, routeShape: "loop")
+        let nearest = PreparedRoute(id: "private-near", name: "Beach private", points: [
+            .init(latitude: 46.36, longitude: -124.0549), .init(latitude: 46.40, longitude: -124.0549)
+        ], source: .imported)
+        let farther = PreparedRoute(id: "private-farther", name: "Beach farther", points: [
+            .init(latitude: 46.40, longitude: -124.0549), .init(latitude: 46.41, longitude: -124.0549)
+        ], source: .imported)
+        let outside = PreparedRoute(id: "private-outside", name: "Beach elsewhere", points: [
+            .init(latitude: 47.61, longitude: -122.20), .init(latitude: 47.62, longitude: -122.20)
+        ], source: .imported)
+        let local = [farther, outside, nearest]
+        let scoped = RouteFindItem.merge([catalog], local: local, request: .init(q: "Beach", savedOnly: true, near: center))
+        #expect(scoped.map(\.summary.id) == [nearest.id, catalog.id, farther.id])
+        #expect(scoped[0].summary.distanceFromSearchM.map { $0 < 3_000 } == true)
+        let narrowed = RouteFindItem.merge([], local: local, request: .init(q: "farther", near: center))
+        #expect(narrowed.map(\.summary.id) == [farther.id])
+        let global = RouteFindItem.merge([catalog], local: local, request: .init(q: "Beach"))
+        #expect(global.map(\.summary.id) == [catalog.id, farther.id, outside.id, nearest.id])
+    }
+
+    @Test func resultsMatchTheirDestinationAndRemainVisibleDuringPagination() {
+        let store = RouteFinderStore()
+        defer { store.cancel() }
+        store.search = { _ in .init(routes: [], nextCursor: nil) }
+        let near = RouteFindRequest(near: .init(latitude: 46.3523, longitude: -124.0549, radiusKm: 10))
+        store.load(near, local: [])
+        #expect(store.matchesResults(for: near))
+        store.cancel()
+        #expect(!store.matchesResults(for: .init()))
+        #expect(!store.matchesResults(for: .init(savedOnly: true, near: near.near)))
+        var page = near
+        page.cursor = "next-page"
+        store.load(page, local: [], append: true)
+        #expect(store.matchesResults(for: near))
+    }
+
     @Test func namedRequestOmitsLocationAndWorkoutTargetAndAllowsCombinedFilters() throws {
         let request = RouteFindRequest(q: "Tokyo 2026", savedOnly: true, raceOnly: true)
         let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])

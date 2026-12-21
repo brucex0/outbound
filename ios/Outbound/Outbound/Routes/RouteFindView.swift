@@ -1,4 +1,3 @@
-import MapKit
 import SwiftUI
 
 /// One search and Saved list. Each entry supplies its route action, navigation and Files permissions.
@@ -29,8 +28,9 @@ struct RouteFindView: View {
     @StateObject private var finder: RouteFinderStore
     @State private var query = ""
     @State private var filter: Filter
-    @State private var places: [LoopPlanningPlace] = []
-    @State private var placesFailed = false
+    @State private var destination: LoopPlanningPlace?
+    @State private var destinationPicker: DestinationPickerOpening?
+    @State private var mapDestination: (LoopPlanningPlace, ActivityAccountContext)?
     @State private var importRequest = 0
     @State private var loadedSavedMembershipRevision: Int?
 #if DEBUG
@@ -39,29 +39,35 @@ struct RouteFindView: View {
     let entry: RouteFinderEntry
     let showsClose: Bool
     let onExplore: (() -> Void)?
-    let near: RouteFindRequest.Near?
+    let nearbyRadius: NearbyRouteRadius
     let initialSelection: PreparedRoute?
-    let onSelectPlace: ((LoopPlanningPlace) -> Void)?
+    let onShowPlaceOnMap: ((LoopPlanningPlace) -> Void)?
     let onUse: ((PreparedRoute) -> Void)?
 
     init(filter: Filter = .all, entry: RouteFinderEntry, showsClose: Bool = true,
-         onExplore: (() -> Void)? = nil, near: RouteFindRequest.Near? = nil, finder: RouteFinderStore? = nil, initialSelection: PreparedRoute? = nil,
-         onSelectPlace: ((LoopPlanningPlace) -> Void)? = nil, onUse: ((PreparedRoute) -> Void)? = nil) {
+         onExplore: (() -> Void)? = nil, nearbyRadius: NearbyRouteRadius = .tenKilometers,
+         finder: RouteFinderStore? = nil, initialSelection: PreparedRoute? = nil,
+         onShowPlaceOnMap: ((LoopPlanningPlace) -> Void)? = nil, onUse: ((PreparedRoute) -> Void)? = nil) {
         _finder = StateObject(wrappedValue: finder ?? RouteFinderStore())
         _filter = State(initialValue: filter)
         self.entry = entry; self.showsClose = showsClose; self.onExplore = onExplore
-        self.near = near; self.initialSelection = initialSelection
-        self.onSelectPlace = onSelectPlace; self.onUse = onUse
+        self.nearbyRadius = nearbyRadius; self.initialSelection = initialSelection
+        self.onShowPlaceOnMap = onShowPlaceOnMap; self.onUse = onUse
     }
 
     private var request: RouteFindRequest {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return .init(q: text.isEmpty ? nil : text, savedOnly: filter == .saved ? true : nil,
-            raceOnly: filter == .races ? true : nil)
+            raceOnly: filter == .races ? true : nil,
+            near: destination.map { .init(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude,
+                                          radiusKm: nearbyRadius.rawValue / 1_000) })
     }
 
+    private var resultsMatchSearch: Bool { finder.matchesResults(for: request) }
+
     private var orderedItems: [RouteFindItem] {
-        guard filter == .saved else { return finder.items }
+        guard resultsMatchSearch else { return [] }
+        guard filter == .saved, destination == nil else { return finder.items }
         let privateIDs = Set(routes.imported.map(\.id))
         let privateItems = finder.items.filter { $0.local.map { privateIDs.contains($0.id) } == true }
         let remaining = finder.items.filter { $0.local.map { privateIDs.contains($0.id) } != true }
@@ -81,6 +87,7 @@ struct RouteFindView: View {
             }
 #endif
             Section {
+                destinationControl
                 OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
                     ForEach(Filter.allCases) { scope in
                         OutboundGoalPresetButton(title: scope.title, isSelected: filter == scope) { filter = scope }
@@ -108,7 +115,7 @@ struct RouteFindView: View {
                     }
                 }.listRowSeparator(.hidden)
             }
-            if finder.failed {
+            if resultsMatchSearch, finder.failed {
                 Section {
                     Text(String(localized: "route.find.failed", defaultValue: "Routes couldn’t be loaded. Your available saved routes are still shown."))
                     Button(String(localized: "Retry")) { load(force: true) }
@@ -142,26 +149,12 @@ struct RouteFindView: View {
                     .listRowSeparator(.hidden)
                     .accessibilityIdentifier("route.find.result")
                 }
-                if finder.loading { ProgressView().frame(maxWidth: .infinity) }
+                if !resultsMatchSearch || finder.loading { ProgressView().frame(maxWidth: .infinity) }
                 else if finder.items.isEmpty { emptyResults }
-                if let cursor = finder.nextCursor, !finder.loading {
+                if resultsMatchSearch, let cursor = finder.nextCursor, !finder.loading {
                     Button(String(localized: "route.find.more", defaultValue: "More results")) {
                         var next = request; next.cursor = cursor
                         finder.load(next, local: routes.locallyAvailableFinderSavedRoutes, append: true)
-                    }
-                }
-            }
-            if let onSelectPlace, request.q != nil, filter == .all {
-                Section(String(localized: "route.find.places", defaultValue: "Places")) {
-                    ForEach(places) { place in
-                        Button { track("place_selected"); onSelectPlace(place); dismiss() } label: {
-                            Text(place.name).outboundTapTarget()
-                        }
-                        .listRowSeparator(.hidden)
-                        .accessibilityIdentifier("route.find.place")
-                    }
-                    if placesFailed {
-                        Text(String(localized: "route.find.places_failed", defaultValue: "Places couldn’t be loaded. Try searching again.")).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -170,34 +163,97 @@ struct RouteFindView: View {
                                     : (entry.libraryTitle ?? String(localized: "route.discovery.saved", defaultValue: "Saved")))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-            prompt: onSelectPlace == nil ? String(localized: "route.find.search", defaultValue: "Search routes") : String(localized: "route.find.search_routes_places", defaultValue: "Search routes or places"))
+            prompt: String(localized: "route.find.search", defaultValue: "Search routes"))
         .onSubmit(of: .search) { load(); track("search_submitted") }
         .toolbar {
             if showsClose {
                 ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { dismiss() } }
             }
         }
-        .task(id: request) {
+        .sheet(item: $destinationPicker, onDismiss: openDestinationOnMap) { opening in
+            RouteFindDestinationPicker(destination: destination, onSelect: { place in
+                guard opening.account == ActivityAccountBoundary.current else { return }
+                destination = place
+                load()
+                track("near_selected")
+                destinationPicker = nil
+            }, onShowOnMap: onShowPlaceOnMap == nil ? nil : { place in
+                guard opening.account == ActivityAccountBoundary.current else { return }
+                mapDestination = (place, opening.account)
+                destinationPicker = nil
+            })
+        }
+        .task(id: query) {
             finder.cancel()
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             guard !Task.isCancelled else { return }
             load()
         }
-        .task(id: request) { await loadPlaces() }
-        .onChange(of: filter) { _, scope in track(scope.analyticsResult) }
-        .onChange(of: authStore.user?.id) { _, _ in load() }
+        .onChange(of: filter) { _, scope in
+            load()
+            track(scope.analyticsResult)
+        }
+        .onChange(of: authStore.user?.id) { _, _ in
+            destinationPicker = nil
+            destination = nil
+            mapDestination = nil
+            load()
+        }
         .onChange(of: routes.imported) { _, _ in finder.updateLocal(routes.locallyAvailableFinderSavedRoutes) }
         .onChange(of: routes.savedMembershipRevision) { _, _ in load() }
         .onDisappear { finder.cancel() }
-        .modifier(RouteFileImport(entry: entry, requestID: importRequest) { query = ""; filter = .saved })
+        .modifier(RouteFileImport(entry: entry, requestID: importRequest) {
+            destination = nil
+            query = ""
+            filter = .saved
+            load()
+        })
+    }
+
+    private var destinationControl: some View {
+        HStack(spacing: OutboundSpacing.compact) {
+            Button { destinationPicker = DestinationPickerOpening() } label: {
+                Label {
+                    if let destination {
+                        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                            Text(String(localized: "route.find.near_place", defaultValue: "Near: \(destination.name)"))
+                            if let address = destination.address {
+                                Text(address).outboundTextStyle(.caption).lineLimit(2)
+                            }
+                        }
+                    } else {
+                        Text(String(localized: "route.find.near", defaultValue: "Near"))
+                    }
+                } icon: {
+                    Image(systemName: "mappin")
+                }
+                .outboundTextStyle(.compactButton)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, OutboundSpacing.standard)
+                .padding(.vertical, OutboundSpacing.compact)
+            }
+            .buttonStyle(OutboundButtonStyle(.choice(isSelected: destination != nil), compact: true))
+            .accessibilityIdentifier("route.find.near")
+            if destination != nil {
+                Button {
+                    destination = nil
+                    load()
+                    track("near_cleared")
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(OutboundIconButtonStyle(.secondary))
+                .accessibilityLabel(String(localized: "route.find.near_clear", defaultValue: "Clear destination"))
+                .accessibilityIdentifier("route.find.near.clear")
+            }
+            Spacer(minLength: 0)
+        }
+        .listRowSeparator(.hidden)
     }
 
     @ViewBuilder private var emptyResults: some View {
         if !finder.failed {
-            Text(filter == .saved && request.q == nil
-                 ? String(localized: "route.library.empty.saved.title", defaultValue: "No saved routes")
-                 : String(localized: "route.find.empty", defaultValue: "No routes found. Try another name or filter."))
-                .foregroundStyle(.secondary)
+            Text(emptyTitle).foregroundStyle(.secondary)
         }
         if filter == .saved, entry.importAnalyticsFeature != nil, showsClose {
             Button { importRequest += 1 } label: {
@@ -209,19 +265,28 @@ struct RouteFindView: View {
         }
     }
 
-    private func loadPlaces() async {
-        places = []; placesFailed = false
-        guard onSelectPlace != nil, let text = request.q, filter == .all else { return }
-        do {
-            try await Task.sleep(for: .milliseconds(300))
-            let result = try await MapKitLoopPlaceSearch().search(text, near: near.map { .init(latitude: $0.latitude, longitude: $0.longitude) })
-            try Task.checkCancellation()
-            places = result
-        } catch {
-            guard !Task.isCancelled, !(error is CancellationError) else { return }
-            placesFailed = true
-            ActivityDiagnosticLog.error(.sync, "route_find_places_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+    private var emptyTitle: String {
+        if destination != nil {
+            return String(localized: "route.find.near_empty", defaultValue: "No matching routes near this place.")
         }
+        if filter == .saved && request.q == nil {
+            return String(localized: "route.library.empty.saved.title", defaultValue: "No saved routes")
+        }
+        return String(localized: "route.find.empty", defaultValue: "No routes found. Try another name or filter.")
+    }
+
+    private func openDestinationOnMap() {
+        guard let (place, account) = mapDestination else { return }
+        mapDestination = nil
+        guard account == ActivityAccountBoundary.current, let onShowPlaceOnMap else { return }
+        track("place_selected")
+        onShowPlaceOnMap(place)
+        dismiss()
+    }
+
+    private struct DestinationPickerOpening: Identifiable {
+        let id = UUID()
+        let account = ActivityAccountBoundary.current
     }
 
     private func load(force: Bool = false) {

@@ -5,6 +5,113 @@ final class MapFirstRoutesUITests: XCTestCase {
         .flatMap { ["-tooltip.\($0).dismissed.v1", "YES"] }
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    @MainActor func testFindRoutesNearDestinationKeepsSearchInSameList() throws {
+        let fixture = try LoopPlannerFixture(mapFirstEnabled: true, routeFindNearFixture: true)
+        defer { fixture.stop() }
+        let app = launchFixtureApp(extraArguments: [
+            "-OutboundUITestPlannerCacheAccount", "near-find-" + UUID().uuidString,
+            "-OutboundAPIBaseURL", try fixture.start(), "-OutboundUITestRouteFindNearPlaces",
+            "-OutboundUITestRouteImportFixture", UUID().uuidString
+        ] + dismissedTips)
+        XCTAssertTrue(app.buttons["activity.launch.workouts"].waitForExistence(timeout: 20))
+        selectLaunchMode("time", in: app)
+        let goal = app.buttons["activity.goal.edit"].label
+        if !app.buttons["Route"].isHittable { app.buttons["today.overflow"].tap() }
+        app.buttons["Route"].tap()
+        let open = app.buttons["route.find.open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
+        open.tap()
+
+        let finder = app.navigationBars["Find"]
+        let near = app.buttons["route.find.near"]
+        let clear = app.buttons["route.find.near.clear"]
+        let home = app.staticTexts["Home loop"]
+        let beach = app.staticTexts["Beach boardwalk loop"]
+        let dunes = app.staticTexts["Dunes trail"]
+        let river = app.staticTexts["River loop"]
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+
+        func selectPlace(_ name: String, detail: String, captureTitle: String? = nil) {
+            tapStableElement(near, in: app)
+            let placeSearch = app.textFields["route.find.near.search"]
+            XCTAssertTrue(placeSearch.waitForExistence(timeout: 5))
+            placeSearch.tap()
+            placeSearch.typeText(name)
+            let place = app.buttons.matching(identifier: "route.find.near.place").firstMatch
+            XCTAssertTrue(place.waitForExistence(timeout: 5))
+            XCTAssertTrue(place.label.contains(detail))
+            if let captureTitle { capture(app, captureTitle) }
+            tapStableElement(place, in: app)
+            XCTAssertTrue(finder.waitForExistence(timeout: 5))
+            XCTAssertTrue(clear.waitForExistence(timeout: 5))
+            XCTAssertTrue(near.label.contains(name))
+        }
+
+        func expectSearch(_ query: String?, latitude: Double?, longitude: Double?, saved: Bool = false) {
+            let matched = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                fixture.bodies("POST /routes/find").contains { body in
+                    let center = body["near"] as? [String: Double]
+                    return body["q"] as? String == query && center?["latitude"] == latitude &&
+                        center?["longitude"] == longitude && center?["radiusKm"] == (latitude == nil ? nil : 10) &&
+                        (body["savedOnly"] as? Bool == true) == saved && body["targetDistanceM"] == nil
+                }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [matched], timeout: 10), .completed)
+        }
+
+        app.buttons["route.find.filter.saved"].tap()
+        selectPlace("Long Beach", detail: "Washington", captureTitle: "Destination results include geography")
+        expectSearch(nil, latitude: 46.3523, longitude: -124.0549, saved: true)
+        XCTAssertTrue(beach.waitForExistence(timeout: 10))
+        XCTAssertFalse(dunes.exists)
+        app.buttons["route.find.filter.all"].tap()
+        XCTAssertTrue(dunes.waitForExistence(timeout: 10))
+        XCTAssertFalse(home.exists)
+        capture(app, "Find lists routes near Long Beach of different lengths")
+
+        tapStableElement(near, in: app)
+        app.navigationBars["Search near"].buttons["Cancel"].tap()
+        XCTAssertTrue(finder.waitForExistence(timeout: 5))
+        XCTAssertTrue(near.label.contains("Long Beach"))
+
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("loop\n")
+        expectSearch("loop", latitude: 46.3523, longitude: -124.0549)
+        XCTAssertTrue(dunes.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(beach.exists)
+
+        selectPlace("Bend", detail: "Oregon")
+        expectSearch("loop", latitude: 44.0582, longitude: -121.3153)
+        XCTAssertTrue(river.waitForExistence(timeout: 10))
+        XCTAssertFalse(beach.exists)
+        capture(app, "Bend results retain the route text query")
+        tapStableElement(clear, in: app)
+        expectSearch("loop", latitude: nil, longitude: nil)
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+
+        selectPlace("Bend", detail: "Oregon")
+        app.buttons["route.find.filter.saved"].tap()
+        let importFile = app.buttons["route.import.empty_saved"]
+        XCTAssertTrue(importFile.waitForExistence(timeout: 10))
+        tapStableElement(importFile, in: app)
+        let save = app.buttons["route.import.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        app.navigationBars["Route preview"].buttons["Cancel"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(near.label.contains("Bend"))
+        tapStableElement(importFile, in: app)
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Synthetic Lakeside"].waitForExistence(timeout: 10))
+        XCTAssertFalse(clear.exists, "Save reveals the route even though it starts outside the active area")
+        finder.buttons["Close"].tap()
+        app.buttons["loop.close"].tap()
+        XCTAssertTrue(app.buttons["activity.goal.edit"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["activity.goal.edit"].label, goal)
+        XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
+    }
+
     @MainActor func testNamedRaceSearchPreviewUseWithoutBookmarkPreservesWorkout() throws {
         let fixture = try LoopPlannerFixture(publicRoutesEnabled: true, mapFirstEnabled: true, routeFindFixture: true)
         defer { fixture.stop() }
