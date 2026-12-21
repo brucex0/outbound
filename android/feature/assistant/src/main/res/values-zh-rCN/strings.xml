@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
 <resources>
-    <string name="assistant_offline_fallback">运动伙伴目前不可用。对话已保存，请联网后重试。</string>
-    <string name="assistant_prompt">询问训练、进度或应用功能</string>
-    <string name="assistant_title">运动伙伴</string>
     <string name="assistant_intro">我可以帮你探索功能、导航、解决问题、构思点子和简单规划。你可以提问，也可以选择下面的建议。</string>
     <string name="assistant_context_title">询问训练计划、快速说明，或需要解决问题时的帮助。</string>
     <string name="assistant_context_screen">为你介绍：%1$s</string>
@@ -13,14 +9,6 @@
     <string name="assistant_thinking">正在思考…</string>
     <string name="assistant_suggestion_discover">我可以先试试什么？</string>
     <string name="assistant_prompt_discover">我刚开始使用。Plainstride 里有什么值得先试试？</string>
-    <string name="assistant_suggestion_support">帮我完成设置</string>
-    <string name="assistant_prompt_support">帮我了解主要设置步骤，以及遇到问题时该去哪里调整。</string>
-    <string name="assistant_suggestion_brainstorm">一起想点子</string>
-    <string name="assistant_prompt_brainstorm">帮我一起想几个新点子，让锻炼更有趣，也更有动力坚持下去。请结合我的目标和近期运动情况来建议；如果还需要了解什么，可以问问我最近遇到了哪些困难。</string>
-    <string name="assistant_suggestion_plan">安排我的一周</string>
-    <string name="assistant_prompt_plan">根据你对我运动情况的了解，帮我简单安排本周的活动。</string>
-    <string name="assistant_suggestion_log_workout">记录锻炼</string>
-    <string name="assistant_prompt_log_workout">记录一次已完成的锻炼</string>
     <string name="assistant_log_workout_reply">打开“我的”并点按“添加活动”，即可检查并保存已完成的训练。</string>
     <string name="assistant_capability_discover">探索</string>
     <string name="assistant_capability_navigate">导航</string>
@@ -36,7 +24,6 @@
     <string name="assistant_fallback_discover">我可以帮你查找功能、了解进度，并选择下一步。点按活动按钮可快速开始，也可以打开“我的”查看历史。</string>
     <string name="assistant_fallback_navigate">我可以带你前往“今日”、“社交”、“我的”、“设置”、活动历史、音乐或健康。告诉我想打开哪里。</string>
     <string name="assistant_fallback_support">告诉我你正在尝试什么，以及发生了什么。我可以协助处理账户设置、伙伴偏好、Health Connect、音乐或活动记录。</string>
-    <string name="assistant_fallback_brainstorm">可以试试这几个点子：\n\n选一条你一直想探索的路线，轻松锻炼时听喜欢的歌单，或约个人一起运动。忙的时候，就安排一次简短、轻松能完成的锻炼。\n\n你现在最大的困难是什么：觉得无聊、没时间，还是缺乏动力？</string>
     <string name="assistant_fallback_plan">先安排一个切实可行的训练周：一次轻松训练、一次有重点的训练，再加一次灵活训练。根据日程和恢复情况调整天数。</string>
     <string name="assistant_fallback_today">我可以调整今天的训练。告诉我你是否时间变少、感觉疲惫或酸痛，或者想了解推荐原因。</string>
     <string name="assistant_product_context">用户请求：%1$s\n\n请以这份最新的 Plainstride 功能目录为准，不要编造页面或功能：\n%2$s</string>
@@ -62,32 +49,11 @@
     <string name="assistant_listening">正在聆听…</string>
     <string name="assistant_stop_listening">停止聆听</string>
     <string name="assistant_speech_error">语音识别暂不可用，你可以改为输入请求。</string>
-    <string name="assistant_today_easier">降低这次训练的难度</string>
-    <string name="assistant_prompt_today_easier">降低今天训练的难度</string>
-    <string name="assistant_today_why">为什么安排这项训练？</string>
-    <string name="assistant_prompt_today_why">为什么今天适合做这次训练？</string>
-    <string name="assistant_today_history">查看运动记录</string>
-    <string name="assistant_prompt_today_history">打开我的运动记录</string>
     <string name="assistant_live_status">我现在状态如何？</string>
     <string name="assistant_prompt_live_status">我现在状态如何？请简短回答，并参考实时活动数据。</string>
     <string name="assistant_live_focus">我接下来应该关注什么？</string>
     <string name="assistant_prompt_live_focus">这次活动剩余时间里，有什么值得专注的一点？</string>
     <string name="assistant_fallback_live">保持舒适的强度，并参考实时数据。如果感觉不适或不安全，请放慢速度或停止。</string>
-    <string name="close">关闭</string>
-    <string name="connect_spotify">连接 Spotify</string>
-    <string name="disconnect">断开连接</string>
-    <string name="listen">语音输入</string>
-    <string name="music_title">运动音乐</string>
-    <string name="next">下一首</string>
-    <string name="pause">暂停</string>
-    <string name="play">播放</string>
-    <string name="queue">播放队列</string>
-    <string name="repeat">循环</string>
-    <string name="reset">重置</string>
-    <string name="search">搜索</string>
-    <string name="search_music">搜索 Spotify</string>
-    <string name="send">发送</string>
-    <string name="shuffle">随机</string>
     <string name="assistant_destination_plan">计划</string>
     <string name="assistant_destination_plan_summary">查看训练计划、日程和调整选项。</string>
 </resources>

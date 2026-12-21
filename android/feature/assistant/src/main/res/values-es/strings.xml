@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
 <resources>
-    <string name="assistant_offline_fallback">El compañero no está disponible ahora. La conversación está guardada; inténtalo cuando tengas conexión.</string>
-    <string name="assistant_prompt">Pregunta sobre entrenamiento, progreso o la app</string>
-    <string name="assistant_title">Compañero</string>
     <string name="assistant_intro">Puedo ayudarte a descubrir funciones, navegar, resolver problemas, pensar ideas y planificar. Haz una pregunta o elige una sugerencia.</string>
     <string name="assistant_context_title">Pide un plan, una explicación rápida o ayuda para resolver algo.</string>
     <string name="assistant_context_screen">Te ayudo con %1$s</string>
@@ -13,14 +9,6 @@
     <string name="assistant_thinking">Pensando…</string>
     <string name="assistant_suggestion_discover">¿Qué debería probar primero?</string>
     <string name="assistant_prompt_discover">Soy nuevo. ¿Qué debería probar primero en Plainstride?</string>
-    <string name="assistant_suggestion_support">Ayúdame a configurarlo</string>
-    <string name="assistant_prompt_support">Explícame los pasos principales de configuración y dónde corregir algo si no funciona bien.</string>
-    <string name="assistant_suggestion_brainstorm">Explorar ideas</string>
-    <string name="assistant_prompt_brainstorm">Ayúdame a pensar en ideas nuevas para disfrutar más de mis entrenamientos y mantener la motivación. Adáptalas a mis objetivos y mi actividad reciente, y pregúntame qué me está dificultando entrenar si necesitas más contexto.</string>
-    <string name="assistant_suggestion_plan">Organiza mi semana</string>
-    <string name="assistant_prompt_plan">Usa lo que sabes de mi actividad para ayudarme a organizar un plan sencillo para esta semana.</string>
-    <string name="assistant_suggestion_log_workout">Registrar un entrenamiento</string>
-    <string name="assistant_prompt_log_workout">Registrar un entrenamiento que ya completé</string>
     <string name="assistant_log_workout_reply">Abre Yo y pulsa Añadir actividad para revisar y guardar un entrenamiento que ya completaste.</string>
     <string name="assistant_capability_discover">Descubrir</string>
     <string name="assistant_capability_navigate">Navegar</string>
@@ -36,7 +24,6 @@
     <string name="assistant_fallback_discover">Estoy aquí para ayudarte a encontrar funciones, entender tu progreso y elegir el siguiente paso. Prueba el botón de actividad para una sesión rápida o abre Yo para ver tu historial.</string>
     <string name="assistant_fallback_navigate">Puedo llevarte a Hoy, Social, Yo, Configuración, el historial, Música o Salud. Dime qué quieres abrir.</string>
     <string name="assistant_fallback_support">Cuéntame qué intentabas hacer y qué ocurrió. Puedo ayudarte con la cuenta, el compañero, Health Connect, la música o el registro de actividades.</string>
-    <string name="assistant_fallback_brainstorm">Aquí tienes algunas ideas para probar:\n\nElige una ruta que te dé curiosidad, escucha tu música favorita durante un entrenamiento suave o invita a alguien a acompañarte. Si tienes un día ocupado, busca una sesión corta y llevadera.\n\n¿Qué te lo está poniendo más difícil ahora: el aburrimiento, la falta de tiempo o la motivación?</string>
     <string name="assistant_fallback_plan">Empieza con una semana realista: una sesión suave, una sesión enfocada y otra flexible. Ajusta los días según tu horario y recuperación.</string>
     <string name="assistant_fallback_today">Puedo adaptar el entrenamiento de hoy. Dime si tienes menos tiempo, te sientes cansado o dolorido, o quieres saber por qué se sugirió.</string>
     <string name="assistant_product_context">Solicitud: %1$s\n\nUsa este catálogo actual de Plainstride como fuente de verdad. No inventes pantallas ni funciones:\n%2$s</string>
@@ -62,32 +49,11 @@
     <string name="assistant_listening">Escuchando…</string>
     <string name="assistant_stop_listening">Dejar de escuchar</string>
     <string name="assistant_speech_error">El reconocimiento de voz no está disponible. Puedes escribir tu solicitud.</string>
-    <string name="assistant_today_easier">Haz este entrenamiento más fácil</string>
-    <string name="assistant_prompt_today_easier">Haz el entrenamiento de hoy más fácil</string>
-    <string name="assistant_today_why">¿Por qué este entrenamiento?</string>
-    <string name="assistant_prompt_today_why">¿Por qué este entrenamiento es adecuado para mí hoy?</string>
-    <string name="assistant_today_history">Abrir historial de actividades</string>
-    <string name="assistant_prompt_today_history">Abre mi historial de actividades</string>
     <string name="assistant_live_status">¿Cómo voy?</string>
     <string name="assistant_prompt_live_status">¿Cómo voy ahora? Sé breve y usa mis datos de actividad en directo.</string>
     <string name="assistant_live_focus">¿En qué debería centrarme?</string>
     <string name="assistant_prompt_live_focus">¿En qué aspecto útil debería centrarme durante el resto de esta actividad?</string>
     <string name="assistant_fallback_live">Mantén un esfuerzo cómodo y usa tus datos en directo como referencia. Si te encuentras mal o no estás seguro, baja el ritmo o detente.</string>
-    <string name="close">Cerrar</string>
-    <string name="connect_spotify">Conectar Spotify</string>
-    <string name="disconnect">Desconectar</string>
-    <string name="listen">Escuchar</string>
-    <string name="music_title">Música para entrenar</string>
-    <string name="next">Siguiente</string>
-    <string name="pause">Pausar</string>
-    <string name="play">Reproducir</string>
-    <string name="queue">Cola</string>
-    <string name="repeat">Repetir</string>
-    <string name="reset">Restablecer</string>
-    <string name="search">Buscar</string>
-    <string name="search_music">Buscar en Spotify</string>
-    <string name="send">Enviar</string>
-    <string name="shuffle">Aleatorio</string>
     <string name="assistant_destination_plan">Plan</string>
     <string name="assistant_destination_plan_summary">Revisa tu plan de entrenamiento, calendario y ajustes.</string>
 </resources>

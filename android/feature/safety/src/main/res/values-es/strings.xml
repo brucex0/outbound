@@ -1,27 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
 <resources>
-    <string name="inbox_additional_count">%1$d más</string>
-    <string name="inbox_cheers_milestones">Ánimos y logros</string>
-    <string name="inbox_detail_title">Notificación</string>
-    <string name="inbox_empty">Estás al día.</string>
-    <string name="inbox_needs_you">Requieren tu atención</string>
-    <string name="inbox_title">Centro de notificaciones</string>
-    <string name="inbox_updates">Novedades</string>
-    <string name="safety_add_contact">Añadir contacto de confianza</string>
-    <string name="safety_allow">Permitir notificaciones</string>
-    <string name="safety_contacts">Contactos de confianza</string>
     <string name="safety_contacts_empty">Aún no hay contactos de confianza. Añade a alguien de tus conexiones.</string>
     <string name="safety_default_contact">Predeterminado</string>
-    <string name="safety_disclaimer">La ubicación en vivo de Plainstride no es un servicio de emergencias. Llama a los servicios locales si necesitas ayuda urgente.</string>
-    <string name="safety_explanation">Comparte un enlace privado y temporal con personas de confianza. Está desactivado por defecto y termina cuando paras o finalizas.</string>
     <string name="safety_notification_body">Permite notificaciones de invitaciones, ánimos y novedades importantes del Círculo. La bandeja seguirá disponible si no aceptas.</string>
-    <string name="safety_notification_title">Mantente al tanto</string>
-    <string name="safety_push">Notificación push</string>
-    <string name="safety_remove_contact">Eliminar contacto</string>
-    <string name="safety_settings">Abrir ajustes</string>
-    <string name="safety_sms">Mensaje de texto</string>
-    <string name="safety_title">Seguridad y ubicación en vivo</string>
     <string name="cheer_title">Anima a %1$s</string><string name="cheer_distance">Distancia</string><string name="cheer_time">Tiempo</string><string name="cheer_pace">Ritmo</string><string name="cheer_average_pace">Ritmo medio</string><string name="cheer_heart_rate">Frecuencia cardíaca</string><string name="cheer_runner_moving">%1$s está en movimiento</string><string name="cheer_activity_ended">La actividad de %1$s ha terminado</string><string name="cheer_hold_to_send">Mantén pulsado para animar</string><string name="cheer_release_to_send">Suelta para enviar</string><string name="cheer_sent">Ánimo de voz enviado</string><string name="cheer_send_failed">No se pudo enviar tu ánimo.</string><string name="cheer_microphone_required">Necesitas permitir el acceso al micrófono para enviar un ánimo de voz.</string><string name="cheer_microphone_ready">El acceso al micrófono está listo. Mantén pulsado otra vez para animar.</string><string name="cheer_record_failed">No se pudo iniciar la grabación. Comprueba que otra aplicación no esté usando el micrófono.</string><string name="cheer_voice_locked">El corredor necesita Plainstride Plus para recibir ánimos de voz.</string><string name="cheer_load_failed">Esta actividad en vivo no está disponible.</string>
     <string name="cheer_status_sent">Enviado</string><string name="cheer_status_delivered">Entregado</string><string name="cheer_status_heard">Escuchado</string><string name="cheer_status_acknowledged">❤️ Te escuché</string><string name="cheer_runner_heard_from">%1$s te animó</string><string name="cheer_runner_acknowledge">❤️ Te escuché</string><string name="cheer_runner_dismiss">Cerrar ánimo</string>
+    <string name="run_together_invite_closed">Este mapa en directo está cerrado. Toca Listo para volver a tu actividad.</string>
+    <string name="run_together_participants">Corredores contigo</string>
+    <string name="run_together_scan_help">Tus amigos pueden escanear este código para revisar la invitación y unirse a tu carrera.</string>
+    <string name="run_together_end_confirmation_message">Esto termina la carrera en grupo y deja de compartir la ubicación de todos. El registro del entrenamiento de cada participante continuará, y cada persona podrá finalizar y guardar su propio entrenamiento.</string>
 </resources>

@@ -49,7 +49,7 @@
     <string name="progress_empty_body">Aquí aparecerán tus totales semanales, mejores marcas y tendencias cuando registres una actividad.</string>
     <string name="progress_empty_title">Guarda tu primera actividad para empezar a ver tus estadísticas.</string>
     <string name="progress_evidence_distance_format">%1$s ahora · %2$s antes</string>
-    <string name="progress_evidence_efficiency_format">%+d%% ritmo · %+d ppm</string>
+    <string name="progress_evidence_efficiency_format">%1$+d%% ritmo · %2$+d ppm</string>
     <string name="progress_evidence_goals_format">%1$d completados · %2$d medidos</string>
     <string name="progress_evidence_intensity_format">%1$d%% de alta intensidad</string>
     <string name="progress_evidence_load_format">%1$.0f de carga ahora · %2$.0f antes</string>
@@ -67,8 +67,8 @@
     <string name="progress_insight_consistency">Constancia</string>
     <string name="progress_insight_consistency_body_format">Registraste actividad en %1$d de las últimas %2$d semanas.</string>
     <string name="progress_insight_efficiency">Eficiencia del ritmo</string>
-    <string name="progress_insight_efficiency_down_format">Tus carreras recientes fueron un %1$d%% más lentas con una frecuencia cardiaca media similar (%+d ppm).</string>
-    <string name="progress_insight_efficiency_up_format">Tus carreras recientes fueron un %1$d%% más rápidas con una frecuencia cardiaca media similar (%+d ppm).</string>
+    <string name="progress_insight_efficiency_down_format">Tus carreras recientes fueron un %1$d%% más lentas con una frecuencia cardiaca media similar (%2$+d ppm).</string>
+    <string name="progress_insight_efficiency_up_format">Tus carreras recientes fueron un %1$d%% más rápidas con una frecuencia cardiaca media similar (%2$+d ppm).</string>
     <string name="progress_insight_endurance">Equilibrio de la tirada larga</string>
     <string name="progress_insight_endurance_body_format">Tu actividad más larga representa el %1$d%% de la distancia semanal.</string>
     <string name="progress_insight_goals">Cumplimiento de objetivos</string>
@@ -97,7 +97,7 @@
     <string name="progress_new">Nuevo</string>
     <string name="progress_new_this_period">Nuevo en este periodo</string>
     <string name="progress_no_trend_data">Guarda actividades de este deporte para ver su tendencia.</string>
-    <string name="progress_percent_signed_format">%+d%%</string>
+    <string name="progress_percent_signed_format">%1$+d%%</string>
     <string name="progress_period_comparisons">Comparativas por periodo</string>
     <string name="progress_personal_records">Récords personales</string>
     <string name="progress_pr_empty">Guarda carreras más largas para descubrir más distancias de récord.</string>
@@ -138,5 +138,5 @@
     <string name="progress_title">Progreso</string>
     <string name="progress_trend_history">Historial de tendencias</string>
     <string name="progress_view_insights">Ver análisis</string>
-    <string name="progress_vs_last_week_format">%+d%% vs. semana pasada</string>
+    <string name="progress_vs_last_week_format">%1$+d%% vs. semana pasada</string>
 </resources>

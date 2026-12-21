@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep visible copy aligned with iOS Localizable.xcstrings and spoken copy with ServerLiveCoachProvider. -->
 <resources>
-    <string name="live_coach_catalog_error">Las opciones no están disponibles ahora. Tu selección guardada no ha cambiado.</string>
-    <string name="live_coach_channel_name">Entrenamiento en vivo</string>
-    <string name="live_coach_coach_me">Guíame</string>
-    <string name="live_coach_cue_adjust">Haz un pequeño ajuste y mantén la fluidez.</string>
     <string name="live_coach_cue_climb">Estás en una subida. Acorta los pasos y deja que baje la velocidad.</string>
     <string name="live_coach_cue_finish">La meta está cerca. Si te sientes cómodo, acelera poco a poco, sin esprintar.</string>
     <string name="live_coach_cue_pause">Entrenamiento en pausa.</string>
@@ -45,20 +41,8 @@
     <string name="live_coach_goal_duration_five_remaining">Faltan cinco minutos para completar el tiempo objetivo.</string>
     <string name="live_coach_goal_duration_one_remaining">Último minuto. Termina con estabilidad.</string>
     <string name="live_coach_goal_duration_complete">Objetivo de tiempo completado. Baja el esfuerzo con suavidad.</string>
-    <string name="live_coach_enable">Entrenar durante las actividades</string>
-    <string name="live_coach_enable_detail">Escucha indicaciones breves y oportunas mientras te mueves.</string>
-    <string name="live_coach_frequency">Frecuencia</string>
-    <string name="live_coach_notification_active">El entrenamiento está activo</string>
-    <string name="live_coach_notification_paused">Entrenamiento en pausa</string>
-    <string name="live_coach_notification_title">Entrenador de Plainstride</string>
-    <string name="live_coach_persona">Estilo de entrenamiento</string>
     <string name="live_coach_plus_upgrade">Conservar el entrenamiento adaptativo</string>
     <string name="live_coach_plus_upgrade_detail">Pásate a Plus para recibir indicaciones personalizadas en vivo.</string>
-    <string name="live_coach_privacy">El entrenador envía un resumen limitado de la actividad para cada indicación. Las analíticas no incluyen la ubicación exacta, el pulso ni el audio hablado.</string>
-    <string name="live_coach_quiet">Tranquilo</string>
-    <string name="live_coach_responsive">Adaptable</string>
-    <string name="live_coach_settings_title">Entrenador en vivo</string>
-    <string name="live_coach_voice">Voz</string>
     <string name="live_coach_voice_warm">Cálida</string>
     <string name="live_coach_voice_warm_detail">Motivadora y natural</string>
     <string name="live_coach_voice_gentle">Suave</string>

@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep visible copy aligned with iOS Localizable.xcstrings and spoken copy with ServerLiveCoachProvider. -->
 <resources>
-    <string name="live_coach_catalog_error">Coaching choices aren’t available right now. Your saved choice is unchanged.</string>
-    <string name="live_coach_channel_name">Live coaching</string>
-    <string name="live_coach_coach_me">Coach me</string>
-    <string name="live_coach_cue_adjust">Make one small adjustment and keep it smooth.</string>
     <string name="live_coach_cue_climb">You are on a climb. Shorten your steps and let your pace slow.</string>
     <string name="live_coach_cue_finish">The finish is near. If comfortable, build speed gradually and avoid sprinting.</string>
     <string name="live_coach_cue_pause">Workout paused.</string>
@@ -45,20 +41,8 @@
     <string name="live_coach_goal_duration_five_remaining">Five minutes left to reach your time goal.</string>
     <string name="live_coach_goal_duration_one_remaining">Last minute of the time goal. Finish steady.</string>
     <string name="live_coach_goal_duration_complete">Time goal covered. Bring it down smoothly.</string>
-    <string name="live_coach_enable">Coach during activities</string>
-    <string name="live_coach_enable_detail">Hear timely, short guidance while you move.</string>
-    <string name="live_coach_frequency">Frequency</string>
-    <string name="live_coach_notification_active">Coaching is active</string>
-    <string name="live_coach_notification_paused">Coaching paused</string>
-    <string name="live_coach_notification_title">Plainstride coach</string>
-    <string name="live_coach_persona">Coaching style</string>
     <string name="live_coach_plus_upgrade">Keep adaptive coaching</string>
     <string name="live_coach_plus_upgrade_detail">Upgrade to Plus for personalized live cues.</string>
-    <string name="live_coach_privacy">Live coach sends a bounded activity snapshot for each cue. Exact location, heart-rate data, and spoken audio are not included in analytics.</string>
-    <string name="live_coach_quiet">Quiet</string>
-    <string name="live_coach_responsive">Responsive</string>
-    <string name="live_coach_settings_title">Live coach</string>
-    <string name="live_coach_voice">Voice</string>
     <string name="live_coach_voice_warm">Warm</string>
     <string name="live_coach_voice_warm_detail">Encouraging and natural</string>
     <string name="live_coach_voice_gentle">Gentle</string>

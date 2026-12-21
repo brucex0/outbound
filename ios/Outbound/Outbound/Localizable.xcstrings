@@ -503,7 +503,7 @@
       }
     },
     "run_together.invite_only": {"comment": "Direct spontaneous-run invitation page. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "You’re not sharing your location with this run. You can still share its invitation."}}, "es": {"stringUnit": {"state": "translated", "value": "No estás compartiendo tu ubicación en esta carrera. Puedes seguir compartiendo su invitación."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "你未在本次跑步中共享位置，但仍可分享邀请。"}}}},
-    "run_together.invite_closed": {"comment": "Direct spontaneous-run invitation page. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "This live map is closed. Tap Done to return to your activity."}}, "es": {"stringUnit": {"state": "translated", "value": "Este mapa en directo está cerrado. Toca Listo para volver a tu actividad."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此实时地图已关闭。轻点“完成”返回运动。"}}}},
+    "run_together.invite_closed": {"comment": "Direct spontaneous-run invitation page. [android-native:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "This live map is closed. Tap Done to return to your activity."}}, "es": {"stringUnit": {"state": "translated", "value": "Este mapa en directo está cerrado. Toca Listo para volver a tu actividad."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此实时地图已关闭。轻点“完成”返回运动。"}}}},
     "run_together.invite_unavailable": {"comment": "Direct spontaneous-run invitation page. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "An invitation isn’t available for this live map."}}, "es": {"stringUnit": {"state": "translated", "value": "No hay una invitación disponible para este mapa en directo."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此实时地图暂无可用邀请。"}}}},
     "run_together.review_queued": {"comment": "Queued run invitation review. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Review run invitation"}}, "es": {"stringUnit": {"state": "translated", "value": "Revisar invitación a correr"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "查看跑步邀请"}}}},
     "run_together.decline": {"comment": "Queued run invitation review. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Decline"}}, "es": {"stringUnit": {"state": "translated", "value": "Rechazar"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "拒绝"}}}},
@@ -520,8 +520,8 @@
     "run_together.location_notice.title": {"comment": "Explicit live location sharing notice.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Share live location?"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "共享实时位置？"}}}},
     "run_together.location_notice.confirm": {"comment": "Explicit live location sharing notice.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Share live location"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "共享实时位置"}}}},
     "run_together.location_notice.message": {"comment": "Explicit live location sharing notice.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "People sharing in this run and the organizer can see your precise location, pace, and distance while you record this workout. You can stop sharing at any time."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "在你记录本次运动期间，本次跑步中共享位置的参与者和组织者可以看到你的精确位置、配速和距离。你可以随时停止共享。"}}}},
-    "run_together.end_confirmation.title": {"comment": "Host confirmation before closing the group run. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "End group run?"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "结束群组跑步？"}}}},
-    "run_together.end_confirmation.message": {"comment": "Host confirmation before closing the group run. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "This ends the group run and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "这将结束集体跑步，并停止所有人的位置共享。每个人的运动记录都会继续，跑友们可以各自结束并保存自己的运动。"}}}},
+    "run_together.end_confirmation.title": {"comment": "Host confirmation before closing the group run. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "End group run?"}}, "es": {"stringUnit": {"state": "translated", "value": "¿Terminar la carrera en grupo?"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "结束群组跑步？"}}}},
+    "run_together.end_confirmation.message": {"comment": "Host confirmation before closing the group run. [android-native:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "This ends the group run and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "这将结束集体跑步，并停止所有人的位置共享。每个人的运动记录都会继续，跑友们可以各自结束并保存自己的运动。"}}}},
     "run_together.end": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "End group run"}}, "es": {"stringUnit": {"state": "translated", "value": "Cerrar el mapa para todos"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "结束群组跑步"}}}},
     "run_together.signal_stale": {"comment": "Live group location checkpoint failure; retained until the checkpoint succeeds.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Group signal is stale."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "群组位置信号已过期。"}}}},
     "run_together.error": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Group sharing is unavailable. Please try again."}}, "es": {"stringUnit": {"state": "translated", "value": "No se puede compartir la carrera. Vuelve a intentarlo."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "暂时无法共享跑步，请重试。"}}}},
@@ -538,13 +538,13 @@
     "run_together.leave": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Leave run"}}, "es": {"stringUnit": {"state": "translated", "value": "Salir de la carrera"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "退出跑步群组"}}}},
     "run_together.left": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Left"}}, "es": {"stringUnit": {"state": "translated", "value": "Ha salido"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已退出"}}}},
     "run_together.live": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Live"}}, "es": {"stringUnit": {"state": "translated", "value": "En directo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "实时"}}}},
-    "run_together.participants": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Runners with you"}}, "es": {"stringUnit": {"state": "translated", "value": "Corredores contigo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "一起跑的伙伴"}}}},
+    "run_together.participants": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android-native:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Runners with you"}}, "es": {"stringUnit": {"state": "translated", "value": "Corredores contigo"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "一起跑的伙伴"}}}},
     "run_together.preparing": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Preparing…"}}, "es": {"stringUnit": {"state": "translated", "value": "Preparando…"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在准备…"}}}},
     "run_together.qr_accessibility": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Run invitation QR code"}}, "es": {"stringUnit": {"state": "translated", "value": "Código QR de invitación a la carrera"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "跑步邀请二维码"}}}},
     "run_together.ready": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "You’re ready. Close this and tap Start whenever you want to run."}}, "es": {"stringUnit": {"state": "translated", "value": "Ya está todo listo. Cierra esta pantalla y toca Iniciar cuando quieras correr."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "准备好了。关闭此页面，想开始跑步时轻点“开始”。"}}}},
     "run_together.review_invite": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Review invite"}}, "es": {"stringUnit": {"state": "translated", "value": "Revisar invitación"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "查看邀请"}}}},
     "run_together.scan": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Scan code"}}, "es": {"stringUnit": {"state": "translated", "value": "Escanear código"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "扫码加入"}}}},
-    "run_together.scan_help": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Friends can scan this code to review and join your run."}}, "es": {"stringUnit": {"state": "translated", "value": "Tus amigos pueden escanear este código para revisar la invitación y unirse a tu carrera."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "朋友可以扫描此二维码，查看邀请并加入你的跑步。"}}}},
+    "run_together.scan_help": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android-native:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Friends can scan this code to review and join your run."}}, "es": {"stringUnit": {"state": "translated", "value": "Tus amigos pueden escanear este código para revisar la invitación y unirse a tu carrera."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "朋友可以扫描此二维码，查看邀请并加入你的跑步。"}}}},
     "run_together.scan_help_camera": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Scan a Plainstride run invitation."}}, "es": {"stringUnit": {"state": "translated", "value": "Escanea una invitación a correr de Plainstride."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "扫描 Plainstride 跑步邀请。"}}}},
     "run_together.scanner_unavailable": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "This device can’t scan codes. Paste an invite link instead."}}, "es": {"stringUnit": {"state": "translated", "value": "Este dispositivo no puede escanear códigos. Pega un enlace de invitación."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此设备无法扫码。请粘贴邀请链接。"}}}},
     "run_together.setup": {"comment": "Spontaneous live-run lobby and explicit location-sharing consent. [android:run_together]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Invite friends and see each other on the live map. Everyone starts and finishes their own recording."}}, "es": {"stringUnit": {"state": "translated", "value": "Invita a tus amigos para verse en el mapa en directo. Cada persona inicia y termina su propia grabación."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "邀请朋友，在实时地图上看到彼此。每个人自行开始和结束运动记录。"}}}},
@@ -1900,7 +1900,7 @@
       }
     },
     "today.plan.scheduled_rest": {
-      "comment": "Active-plan day with no required workout scheduled today. [android:today]",
+      "comment": "Active-plan day with no required workout scheduled today. [platform:ios]",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -5581,7 +5581,7 @@
     }
   },
     "activity.post_save.accessibility": {
-      "comment": "[android:activity] [android:recording_post_save] Accessibility label for the brief animation after an activity is saved.",
+      "comment": "[android:recording_post_save] Accessibility label for the brief animation after an activity is saved.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -5604,7 +5604,7 @@
       }
     },
     "activity.post_save.done": {
-      "comment": "[android:activity] [android:recording_post_save] Button that skips the brief activity-save celebration.",
+      "comment": "[android:recording_post_save] Button that skips the brief activity-save celebration.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -5649,7 +5649,7 @@
       }
     },
     "activity.post_save.message": {
-      "comment": "[android:activity] [android:recording_post_save] Warm message shown after a workout has been durably saved.",
+      "comment": "[android:recording_post_save] Warm message shown after a workout has been durably saved.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -20294,7 +20294,7 @@
       }
     },
     "today.more": {
-      "comment": "Shared with Android today. [android:today]",
+      "comment": "[android-native:today] Android uses separate copy.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -21952,7 +21952,7 @@
       }
     },
     "route.import.action.use": {
-      "comment": "[android:community] Generated Android name: route_import_action_use.",
+      "comment": "[android-native:community] Android resource: route_import_action_use.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -22524,7 +22524,7 @@
       "comment": "[android:community]"
     },
     "route.library.action.start": {
-      "comment": "[android:community] Generated Android name: route_library_action_start.",
+      "comment": "[android-native:community] Android resource: route_library_action_start.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49087,7 +49087,7 @@
       }
     },
     "run.simulation.advance.five_minutes": {
-      "comment": "[android:recording] Debug run simulation time jump.",
+      "comment": "[android-native:recording] Debug run simulation time jump.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49110,7 +49110,7 @@
       }
     },
     "run.simulation.advance.one_minute": {
-      "comment": "[android:recording] Debug run simulation time jump.",
+      "comment": "[android-native:recording] Debug run simulation time jump.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49133,7 +49133,7 @@
       }
     },
     "run.simulation.clock.pause": {
-      "comment": "[android:recording] Debug run simulation accessibility label.",
+      "comment": "[android-native:recording] Debug run simulation accessibility label.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49156,7 +49156,7 @@
       }
     },
     "run.simulation.clock.play": {
-      "comment": "[android:recording] Debug run simulation accessibility label.",
+      "comment": "[android-native:recording] Debug run simulation accessibility label.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49179,7 +49179,7 @@
       }
     },
     "run.simulation.route.name": {
-      "comment": "[android:recording] Debug route display name.",
+      "comment": "[android-native:recording] Debug route display name.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49225,7 +49225,7 @@
       }
     },
     "run.simulation.setup.detail": {
-      "comment": "[android:recording] Debug run simulation setup description.",
+      "comment": "[android-native:recording] Debug run simulation setup description.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49248,7 +49248,7 @@
       }
     },
     "run.simulation.setup.title": {
-      "comment": "[android:recording] Debug run simulation setup title.",
+      "comment": "[android-native:recording] Debug run simulation setup title.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49271,7 +49271,7 @@
       }
     },
     "run.simulation.speed.decrease": {
-      "comment": "[android:recording] Debug run simulation accessibility label.",
+      "comment": "[android-native:recording] Debug run simulation accessibility label.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49294,7 +49294,7 @@
       }
     },
     "run.simulation.speed.format": {
-      "comment": "[android:recording] Debug run simulation speed format. The argument is the whole-number simulated running speed in kilometers per hour.",
+      "comment": "[android-native:recording] Debug run simulation speed format. The argument is the whole-number simulated running speed in kilometers per hour.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49317,7 +49317,7 @@
       }
     },
     "run.simulation.speed.increase": {
-      "comment": "[android:recording] Debug run simulation accessibility label.",
+      "comment": "[android-native:recording] Debug run simulation accessibility label.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49340,7 +49340,7 @@
       }
     },
     "run.simulation.testing.section": {
-      "comment": "[android:recording] Debug setup section heading.",
+      "comment": "[platform:ios] Debug setup section heading.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49363,7 +49363,7 @@
       }
     },
     "run.simulation.time_rate": {
-      "comment": "[android:recording] Debug run simulation accessibility label.",
+      "comment": "[android-native:recording] Debug run simulation accessibility label.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -49386,7 +49386,7 @@
       }
     },
     "run.simulation.title": {
-      "comment": "[android:recording] Debug run simulation title.",
+      "comment": "[android-native:recording] Debug run simulation title.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -50183,7 +50183,7 @@
       }
     },
     "app.social.body": {
-      "comment": "Shared with Android app; generated Android name: social_body. [android:app] Generated Android name: social_body.",
+      "comment": "[android-native:app] Android resource: social_body.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -50482,7 +50482,7 @@
       }
     },
     "app.auth.terms.notice": {
-      "comment": "Shared with Android app; generated Android name: auth_terms_notice. [android:app] Generated Android name: auth_terms_notice.",
+      "comment": "[android-native:app] Android resource: auth_terms_notice.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -53242,7 +53242,7 @@
       }
     },
     "community.routes.nearby": {
-      "comment": "Shared with Android community; generated Android name: routes_nearby. [android:community] Generated Android name: routes_nearby.",
+      "comment": "[android-native:community] Android resource: routes_nearby.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -53978,7 +53978,7 @@
       }
     },
     "livecoach.cue.steady": {
-      "comment": "Shared with Android livecoach; generated Android name: live_coach_cue_steady. [android:livecoach] Generated Android name: live_coach_cue_steady.",
+      "comment": "[android-native:livecoach] Android resource: live_coach_cue_steady.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -54024,7 +54024,7 @@
       }
     },
     "livecoach.cue.climb": {
-      "comment": "Shared with Android livecoach; generated Android name: live_coach_cue_climb. [android:livecoach] Generated Android name: live_coach_cue_climb.",
+      "comment": "[android-native:livecoach] Android resource: live_coach_cue_climb.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -54047,7 +54047,7 @@
       }
     },
     "livecoach.cue.finish": {
-      "comment": "Shared with Android livecoach; generated Android name: live_coach_cue_finish. [android:livecoach] Generated Android name: live_coach_cue_finish.",
+      "comment": "[android-native:livecoach] Android resource: live_coach_cue_finish.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -54070,7 +54070,7 @@
       }
     },
     "livecoach.cue.pause": {
-      "comment": "Shared with Android livecoach; generated Android name: live_coach_cue_pause. [android:livecoach] Generated Android name: live_coach_cue_pause.",
+      "comment": "[android-native:livecoach] Android resource: live_coach_cue_pause.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -54093,7 +54093,7 @@
       }
     },
     "livecoach.cue.resume": {
-      "comment": "Shared with Android livecoach; generated Android name: live_coach_cue_resume. [android:livecoach] Generated Android name: live_coach_cue_resume.",
+      "comment": "[android-native:livecoach] Android resource: live_coach_cue_resume.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -56453,7 +56453,7 @@
       }
     },
     "recording.freestyle": {
-      "comment": "Shared with Android recording; generated Android name: recording_freestyle. [android:recording] Generated Android name: recording_freestyle.",
+      "comment": "[android-native:recording] Android resource: recording_freestyle.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -58316,7 +58316,7 @@
       }
     },
     "safety.safety.notification.body": {
-      "comment": "Shared with Android safety; generated Android name: safety_notification_body. [android:safety] Generated Android name: safety_notification_body.",
+      "comment": "[android-native:safety] Android resource: safety_notification_body.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -58707,7 +58707,7 @@
       }
     },
     "settings.photos.save.activity.detail": {
-      "comment": "Explains that activity photos are automatically exported to the device's Photos library when the activity is saved. [android:settings] Generated Android name: photos_save_activity_detail.",
+      "comment": "Explains that activity photos are automatically exported to the device's Photos library when the activity is saved. [android-native:settings] Android resource: photos_save_activity_detail.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -58845,7 +58845,7 @@
       }
     },
     "settings.open.settings": {
-      "comment": "Shared with Android settings; generated Android name: open_settings. [android:settings] Generated Android name: open_settings.",
+      "comment": "iOS copy; this catalog entry is not routed to Android.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -62403,7 +62403,7 @@
       }
     },
     "today.voice.guide": {
-      "comment": "Shared with Android today; generated Android name: today_voice_guide. [android:today] Generated Android name: today_voice_guide.",
+      "comment": "iOS copy; this catalog entry is not routed to Android.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -62679,7 +62679,7 @@
       }
     },
     "today.updating": {
-      "comment": "Shared with Android today; generated Android name: today_updating. [android:today] Generated Android name: today_updating.",
+      "comment": "iOS copy; this catalog entry is not routed to Android.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -63346,7 +63346,7 @@
       }
     },
     "today.adjust.failed": {
-      "comment": "Shared with Android today; generated Android name: today_adjust_failed. [android:today] Generated Android name: today_adjust_failed.",
+      "comment": "[android-native:today] Android resource: today_adjust_failed.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -63737,7 +63737,7 @@
       }
     },
     "onboarding.profile.required_subtitle": {
-      "comment": "[platform:ios] [android:onboarding]",
+      "comment": "[platform:ios] [android-native:onboarding]",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -64289,7 +64289,7 @@
       }
     },
     "plan_builder.coach_prompt.placeholder": {
-      "comment": "[platform:ios] [android:onboarding]",
+      "comment": "[platform:ios] [android-native:onboarding]",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -65853,7 +65853,7 @@
       }
     },
     "plan_builder.review.week_value": {
-      "comment": "[platform:ios] [android:onboarding]",
+      "comment": "[platform:ios] [android-native:onboarding]",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -70635,7 +70635,7 @@
       }
     },
     "today.route.distance_format": {
-      "comment": "[android:today] Display a route distance with locale-aware decimal formatting.",
+      "comment": "[android-native:today] Display a route distance with locale-aware decimal formatting.",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -74940,7 +74940,7 @@
       }
     },
     "today.change.start.action": {
-      "comment": "[android:today] Android Today Change flow. Generated Android name: today_change_start_action.",
+      "comment": "[android-native:today] Android Today Change flow. Generated Android name: today_change_start_action.",
       "localizations": {
         "en": {
           "stringUnit": {
