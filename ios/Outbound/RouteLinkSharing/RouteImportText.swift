@@ -7,9 +7,18 @@ enum RouteImportText {
     static var preview: String { String(localized: "preview", defaultValue: "Preview", table: "RouteImport") }
     static var badLink: String { String(localized: "bad_link", defaultValue: "Choose a Google Maps directions or place link.", table: "RouteImport") }
     static var loadingLink: String { String(localized: "loading_link", defaultValue: "Reading Google Maps link…", table: "RouteImport") }
+    static var loadingSharedLink: String { String(localized: "share_loading_link", defaultValue: "Reading map link…", table: "RouteImport") }
+    static var unsupportedShare: String { String(localized: "share_unsupported_link", defaultValue: "Share a directions or place link from Apple Maps or Google Maps.", table: "RouteImport") }
     static var loadingFile: String { String(localized: "loading_file", defaultValue: "Reading route file…", table: "RouteImport") }
     static var unavailable: String { String(localized: "unavailable", defaultValue: "Route preview unavailable", table: "RouteImport") }
     static var rebuilt: String { String(localized: "rebuilt", defaultValue: "Rebuilt from your Google Maps stops. The path may differ from Google’s route.", table: "RouteImport") }
+    static func rebuilt(for provider: MapsShareProvider) -> String {
+        if provider == .appleMaps {
+            return String(localized: "apple_rebuilt", defaultValue: "Rebuilt from your Apple Maps stops. The path may differ from the shared route.", table: "RouteImport")
+        }
+        return rebuilt
+    }
+
     static var driving: String { String(localized: "driving", defaultValue: "This driving route was rebuilt for walking.", table: "RouteImport") }
     static var rebuilding: String { String(localized: "rebuilding", defaultValue: "Rebuilding route…", table: "RouteImport") }
     static var retry: String { String(localized: "Retry") }
@@ -28,6 +37,22 @@ enum RouteImportText {
     static var exportFailed: String { String(localized: "export_failed", defaultValue: "This route couldn’t be exported. Try again.", table: "RouteImport") }
     static func stop(_ number: Int) -> String {
         String(format: String(localized: "numbered_stop", defaultValue: "Stop %d", table: "RouteImport"), number)
+    }
+
+    static func shareError(for error: GoogleMapsRouteError, provider: MapsShareProvider) -> String {
+        guard provider == .appleMaps else { return googleError(for: error) }
+        switch error {
+        case .invalidLink, .unsupportedLink:
+            return String(localized: "apple_bad_link", defaultValue: "Choose an Apple Maps directions or place link.", table: "RouteImport")
+        case .redirectFailed:
+            return String(localized: "apple_redirect_failed", defaultValue: "This short link couldn’t be opened. Try sharing it again from Apple Maps.", table: "RouteImport")
+        case .unsupportedTransit:
+            return String(localized: "apple_transit", defaultValue: "Public transit routes can’t be imported. Switch to walking or cycling in Apple Maps.", table: "RouteImport")
+        case .tooManyStops:
+            return String(localized: "apple_too_many_stops", defaultValue: "This link has too many stops. Remove some stops in Apple Maps and share it again.", table: "RouteImport")
+        default:
+            return googleError(for: error)
+        }
     }
 
     static func googleError(for error: Error) -> String {
@@ -50,5 +75,5 @@ enum RouteImportText {
             String(localized: "route_unavailable", defaultValue: "A route could not be built between these stops. Check the stops and try again.", table: "RouteImport")
         }
     }
-    static var untitled: String { String(localized: "untitled", defaultValue: "Imported route", table: "RouteImport") }
+    nonisolated static var untitled: String { String(localized: "untitled", defaultValue: "Imported route", table: "RouteImport") }
 }

@@ -53,14 +53,14 @@ import UniformTypeIdentifiers
 
     private nonisolated static func link(from item: NSSecureCoding?, typeIdentifier: String) -> URL? {
         if let url = item as? URL {
-            return GoogleMapsRouteLinkParser.kind(of: url) == nil ? nil : url
+            return MapsShareProvider.provider(of: url) == nil ? nil : url
         }
         if let text = item as? NSAttributedString { return link(from: text) }
-        if let text = item as? String { return try? GoogleMapsRouteLinkParser.extractURL(from: text) }
+        if let text = item as? String { return try? MapsShareProvider.extractURL(from: text) }
         guard let data = item as? Data, data.count <= 32_768 else { return nil }
         let encoding: String.Encoding = UTType(typeIdentifier)?.conforms(to: .utf16PlainText) == true ? .utf16 : .utf8
         guard let text = String(data: data, encoding: encoding) else { return nil }
-        return try? GoogleMapsRouteLinkParser.extractURL(from: text)
+        return try? MapsShareProvider.extractURL(from: text)
     }
 
     private nonisolated static func link(from content: NSAttributedString) -> URL? {
@@ -69,11 +69,11 @@ import UniformTypeIdentifiers
         var routeURL: URL?
         content.enumerateAttribute(.link, in: NSRange(location: 0, length: content.length)) { value, _, stop in
             let url = (value as? URL) ?? (value as? String).flatMap { URL(string: $0) }
-            if let url, GoogleMapsRouteLinkParser.kind(of: url) != nil {
+            if let url, MapsShareProvider.provider(of: url) != nil {
                 routeURL = url
                 stop.pointee = true
             }
         }
-        return routeURL ?? (try? GoogleMapsRouteLinkParser.extractURL(from: content.string))
+        return routeURL ?? (try? MapsShareProvider.extractURL(from: content.string))
     }
 }

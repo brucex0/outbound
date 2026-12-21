@@ -158,17 +158,17 @@ final class GPXShareImportCoordinator: ObservableObject {
                     feedback = Feedback(message: message, isSuccess: false)
                     if reportedSaveFailureID != save.id {
                         reportedSaveFailureID = save.id
-                        trackShareSave("failure", analytics: analytics)
+                        trackShareSave("failure", source: save.importSource, analytics: analytics)
                     }
                     return
                 }
                 try await io.acknowledgeSave(save)
                 if reportedSaveFailureID == save.id { reportedSaveFailureID = nil }
-                trackShareSave("success", analytics: analytics)
+                trackShareSave("success", source: save.importSource, analytics: analytics)
             }
         } catch {
             guard !Task.isCancelled, canApply() else { return }
-            GPXShareDiagnostics.record("drain_google_maps_share_saves", error)
+            GPXShareDiagnostics.record("drain_maps_share_saves", error)
             feedback = Feedback(message: Self.saveFailureMessage, isSuccess: false)
         }
     }
@@ -178,9 +178,9 @@ final class GPXShareImportCoordinator: ObservableObject {
                defaultValue: "A shared route is waiting to be added. Open Plainstride again to retry.", table: "RouteImport")
     }
 
-    private func trackShareSave(_ result: String, analytics: AnalyticsManager) {
+    private func trackShareSave(_ result: String, source: GPXShareSource, analytics: AnalyticsManager) {
         Task { await analytics.track(.init(.routeImportCompleted, properties: [
-            .sourceType: .string(GPXShareSource.googleMapsShare.rawValue), .result: .string(result)
+            .sourceType: .string(source.rawValue), .result: .string(result)
         ])) }
     }
 

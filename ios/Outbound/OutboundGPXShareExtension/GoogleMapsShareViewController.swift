@@ -32,7 +32,7 @@ private struct GoogleMapsSharePreview: View {
     private enum Content {
         case loading
         case enterStart
-        case preview(RebuiltGoogleMapsRoute, distance: Double)
+        case preview(RebuiltGoogleMapsRoute, distance: Double, provider: MapsShareProvider)
         case failure(String, canRetry: Bool)
         case saved
     }
@@ -44,6 +44,7 @@ private struct GoogleMapsSharePreview: View {
     @State private var routeID = UUID()
     @State private var accountScope: UUID?
     @State private var hasReadScope = false
+    @State private var provider: MapsShareProvider?
     @State private var plan: GoogleMapsRoutePlan?
     @State private var start = ""
     @State private var submittedStart: GoogleMapsRouteStop?
@@ -106,7 +107,7 @@ private struct GoogleMapsSharePreview: View {
     @ViewBuilder private var content: some View {
         switch state {
         case .loading:
-            ProgressView(plan == nil ? RouteImportText.loadingLink : RouteImportText.rebuilding)
+            ProgressView(plan == nil ? RouteImportText.loadingSharedLink : RouteImportText.rebuilding)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
         case .enterStart:
@@ -130,7 +131,7 @@ private struct GoogleMapsSharePreview: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(trimmedStart.isEmpty)
-        case let .preview(route, distance):
+        case let .preview(route, distance, provider):
             RoutePreviewMap(segments: [route.points], waypoints: route.waypoints,
                             showsEndpoints: true, preservesFullPath: true)
                 .frame(height: 240)
@@ -138,7 +139,7 @@ private struct GoogleMapsSharePreview: View {
             Text(distanceLabel(distance))
                 .font(.title2.weight(.semibold))
                 .accessibilityIdentifier("route.import.distance")
-            Text(RouteImportText.rebuilt)
+            Text(RouteImportText.rebuilt(for: provider))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             if route.mode == .driving {
@@ -147,7 +148,7 @@ private struct GoogleMapsSharePreview: View {
                     .foregroundStyle(.secondary)
             }
             Button {
-                save(route)
+                save(route, provider: provider)
             } label: {
                 Group {
                     if saving {
@@ -238,11 +239,17 @@ private struct GoogleMapsSharePreview: View {
                 hasReadScope = true
             }
             let currentPlan: GoogleMapsRoutePlan
-            if let plan {
+            let currentProvider: MapsShareProvider
+            if let plan, let provider {
                 currentPlan = plan
+                currentProvider = provider
             } else {
                 let link = try await readLink()
-                currentPlan = try await rebuilder.plan(for: link)
+                try Task.checkCancellation()
+                guard let linkProvider = MapsShareProvider.provider(of: link) else { throw GPXShareError.unsupportedLink }
+                provider = linkProvider
+                currentProvider = linkProvider
+                currentPlan = try await rebuilder.plan(for: link, provider: linkProvider)
                 try Task.checkCancellation()
                 plan = currentPlan
             }
@@ -253,23 +260,23 @@ private struct GoogleMapsSharePreview: View {
             let route = try await rebuilder.rebuild(currentPlan, start: submittedStart)
             let distance = await Task.detached { route.distanceMeters }.value
             try Task.checkCancellation()
-            state = .preview(route, distance: distance)
+            state = .preview(route, distance: distance, provider: currentProvider)
         } catch {
             guard !Task.isCancelled, !(error is CancellationError) else { return }
-            GPXShareDiagnostics.record("google_maps_share_preview", error)
+            GPXShareDiagnostics.record("maps_share_preview", error)
             switch error {
             case GPXShareError.unsupportedLink:
-                state = .failure(RouteImportText.badLink, canRetry: false)
+                state = .failure(RouteImportText.unsupportedShare, canRetry: false)
             case let issue as GoogleMapsRouteError:
                 let retry = [.redirectFailed, .offline, .rateLimited, .stopNotFound, .routeUnavailable].contains(issue)
-                state = .failure(RouteImportText.googleError(for: issue), canRetry: retry)
+                state = .failure(RouteImportText.shareError(for: issue, provider: provider ?? .googleMaps), canRetry: retry)
             default:
                 state = .failure(String(localized: "share_preview_retry", defaultValue: "Try opening this route again.", table: "RouteImport"), canRetry: true)
             }
         }
     }
 
-    private func save(_ route: RebuiltGoogleMapsRoute) {
+    private func save(_ route: RebuiltGoogleMapsRoute, provider: MapsShareProvider) {
         guard !saving else { return }
         saveFeedback = nil
         guard let accountScope else {
@@ -277,7 +284,7 @@ private struct GoogleMapsSharePreview: View {
             return
         }
         saving = true
-        let request = GoogleMapsRouteSave(id: routeID, scope: accountScope, route: route)
+        let request = GoogleMapsRouteSave(id: routeID, scope: accountScope, route: route, provider: provider)
         // A tap commits this request even if the host closes the extension during the write.
         Task {
             defer { saving = false }
@@ -285,7 +292,7 @@ private struct GoogleMapsSharePreview: View {
                 try await Task.detached { try GPXShareInbox().stageSave(request) }.value
                 state = .saved
             } catch {
-                GPXShareDiagnostics.record("google_maps_share_save", error)
+                GPXShareDiagnostics.record("maps_share_save", error)
                 switch error {
                 case GPXShareError.saveQueueFull:
                     saveFeedback = String(localized: "share_save_queue_full", defaultValue: "Open Plainstride to add the routes you already saved, then try again.", table: "RouteImport")

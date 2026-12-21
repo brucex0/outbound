@@ -16,6 +16,7 @@ nonisolated enum GPXShareSource: String, Codable {
     case shareSheet = "share_sheet"
     case openIn = "open_in"
     case googleMapsShare = "google_maps_share"
+    case appleMapsShare = "apple_maps_share"
     case googleMapsPaste = "google_maps_paste"
     case files
 }
@@ -145,7 +146,7 @@ nonisolated struct GPXShareInbox {
                 if matching.count != saves.count { try writeSaves(matching) }
             } catch {
                 // The new scope still fences old requests. Keep GPX intake available.
-                GPXShareDiagnostics.record("purge_outdated_google_maps_saves", error)
+                GPXShareDiagnostics.record("purge_outdated_maps_share_saves", error)
             }
         }
     }

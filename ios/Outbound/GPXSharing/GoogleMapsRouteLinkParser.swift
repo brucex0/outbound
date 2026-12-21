@@ -17,7 +17,7 @@ nonisolated enum GoogleMapsRouteError: String, Error {
 nonisolated enum GoogleMapsRouteLinkParser {
     enum Kind { case short, full }
 
-    private static let maximumURLBytes = 16_384
+    static let maximumURLBytes = 16_384
     // Exact names keep lookalike hosts, credentials and arbitrary redirect URLs out of the import.
     private static let googleHosts: Set<String> = [
         "google.com", "www.google.com", "maps.google.com",
@@ -35,6 +35,10 @@ nonisolated enum GoogleMapsRouteLinkParser {
     ]
 
     static func extractURL(from text: String) throws -> URL {
+        try extractURL(from: text) { kind(of: $0) != nil }
+    }
+
+    static func extractURL(from text: String, accepting matchesProvider: (URL) -> Bool) throws -> URL {
         guard text.utf8.count <= maximumURLBytes * 2 else { throw GoogleMapsRouteError.invalidLink }
         let linkPattern = #/(?i)https?:\/\/[^\s<>"“”]+/#
         var foundURL = false
@@ -61,7 +65,7 @@ nonisolated enum GoogleMapsRouteLinkParser {
             }
             guard candidate.utf8.count <= maximumURLBytes,
                   let url = URL(string: String(candidate), encodingInvalidCharacters: false),
-                  kind(of: url) != nil else { continue }
+                  matchesProvider(url) else { continue }
             return url
         }
         throw foundURL ? GoogleMapsRouteError.unsupportedLink : GoogleMapsRouteError.invalidLink

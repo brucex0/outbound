@@ -5,6 +5,7 @@ nonisolated struct GoogleMapsRouteStop: Equatable {
         case coordinate(RouteCoordinate)
         case place(String)
         case plusCode(GoogleMapsPlusCode, locality: String?)
+        case applePlaceID(String)
     }
 
     let name: String
@@ -15,7 +16,7 @@ nonisolated struct GoogleMapsRouteStop: Equatable {
         self.init(name: name, input: coordinate.map(Input.coordinate) ?? .place(name))
     }
 
-    fileprivate init(name: String, input: Input, reference: RouteCoordinate? = nil) {
+    init(name: String, input: Input, reference: RouteCoordinate? = nil) {
         self.name = name
         self.input = input
         self.reference = reference
@@ -148,7 +149,7 @@ nonisolated enum GoogleMapsDirectionsParser {
         return try validStopName(decoded)
     }
 
-    private static func validStopName(_ name: String) throws -> String {
+    static func validStopName(_ name: String) throws -> String {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.count <= maximumStopNameLength,
               value.rangeOfCharacter(from: .controlCharacters) == nil else { throw GoogleMapsRouteError.invalidLink }
@@ -166,7 +167,7 @@ nonisolated enum GoogleMapsDirectionsParser {
         return (code, pieces.count == 2 ? String(pieces[1]) : nil)
     }
 
-    private static func coordinate(in name: String) -> RouteCoordinate? {
+    static func coordinate(in name: String) -> RouteCoordinate? {
         let parts = name.split(separator: ",", omittingEmptySubsequences: false)
         guard parts.count == 2 else { return nil }
         return coordinate(latitude: parts[0], longitude: parts[1])

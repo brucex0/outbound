@@ -15,49 +15,51 @@ import OSLog
         self.request = request
     }
 
-    func expandedURL(_ url: URL) async throws -> URL {
+    func expandedURL(_ url: URL, provider: MapsShareProvider = .googleMaps) async throws -> URL {
         var current = url
         var visited: Set<URL> = []
         do {
             for _ in 0..<5 {
                 try Task.checkCancellation()
-                guard let kind = GoogleMapsRouteLinkParser.kind(of: current) else {
-                    logger.error("google_maps_redirect_rejected reason=unsupported_target")
+                guard let kind = provider.linkKind(of: current) else {
+                    logger.error("maps_link_redirect_rejected reason=unsupported_target")
                     throw GoogleMapsRouteError.unsupportedLink
                 }
                 // A full Maps URL already contains all the data available for import.
                 if kind == .full { return current }
                 guard visited.insert(current).inserted else {
-                    logger.error("google_maps_redirect_failed reason=cycle")
+                    logger.error("maps_link_redirect_failed reason=cycle")
                     throw GoogleMapsRouteError.redirectFailed
                 }
-                var response = try await request(current, "HEAD")
-                if (200..<300).contains(response.status) || [403, 405, 501].contains(response.status) {
+                // Apple Maps share URLs can return 404 to HEAD even when GET redirects.
+                var response = try await request(current, provider == .appleMaps ? "GET" : "HEAD")
+                if provider == .googleMaps,
+                   (200..<300).contains(response.status) || [403, 405, 501].contains(response.status) {
                     try Task.checkCancellation()
                     response = try await request(current, "GET")
                 }
                 try Task.checkCancellation()
                 if response.status == 429 {
-                    logger.error("google_maps_redirect_failed status=429")
+                    logger.error("maps_link_redirect_failed status=429")
                     throw GoogleMapsRouteError.rateLimited
                 }
                 guard [301, 302, 303, 307, 308].contains(response.status),
                       let location = response.location,
                       let target = URL(string: location, relativeTo: current)?.absoluteURL else {
-                    logger.error("google_maps_redirect_failed status=\(response.status, privacy: .public)")
+                    logger.error("maps_link_redirect_failed status=\(response.status, privacy: .public)")
                     throw GoogleMapsRouteError.redirectFailed
                 }
                 current = target
             }
-            if GoogleMapsRouteLinkParser.kind(of: current) == .full { return current }
-            logger.error("google_maps_redirect_failed reason=hop_limit")
+            if provider.linkKind(of: current) == .full { return current }
+            logger.error("maps_link_redirect_failed reason=hop_limit")
             throw GoogleMapsRouteError.redirectFailed
         } catch let error as GoogleMapsRouteError {
             throw error
         } catch {
             try Task.checkCancellation()
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
-            logger.error("google_maps_redirect_failed code=\((error as NSError).code, privacy: .public)")
+            logger.error("maps_link_redirect_failed code=\((error as NSError).code, privacy: .public)")
             throw isRouteImportOffline(error) ? GoogleMapsRouteError.offline : GoogleMapsRouteError.redirectFailed
         }
     }

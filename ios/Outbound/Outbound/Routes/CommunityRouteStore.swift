@@ -594,7 +594,7 @@ final class CommunityRouteStore: ObservableObject {
     func applyGoogleMapsShareSave(_ save: GoogleMapsRouteSave) -> Bool {
         if appliedShareIDs.contains(save.id) { return true }
         guard save.route.hasValidGeometry else {
-            ActivityDiagnosticLog.error(.persistence, "google_maps_share_save_failed reason=invalid_geometry")
+            ActivityDiagnosticLog.error(.persistence, "maps_share_save_failed reason=invalid_geometry")
             errorMessage = RouteImportError.invalid.localizedDescription
             return false
         }

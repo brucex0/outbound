@@ -1,11 +1,34 @@
 import CoreLocation
 import Foundation
 
-/// The exact local route confirmed in the share extension. It carries no Google URL or credentials.
+nonisolated enum MapsShareProvider: String, Codable {
+    case googleMaps
+    case appleMaps
+
+    var importSource: GPXShareSource {
+        switch self {
+        case .googleMaps: .googleMapsShare
+        case .appleMaps: .appleMapsShare
+        }
+    }
+}
+
+/// The exact local route confirmed in the share extension. It carries no link or credentials.
 nonisolated struct GoogleMapsRouteSave: Codable, Equatable {
     let id: UUID
     let scope: UUID
     let route: RebuiltGoogleMapsRoute
+    private let provider: MapsShareProvider?
+
+    var importSource: GPXShareSource { (provider ?? .googleMaps).importSource }
+
+    init(id: UUID, scope: UUID, route: RebuiltGoogleMapsRoute, provider: MapsShareProvider = .googleMaps) {
+        self.id = id
+        self.scope = scope
+        self.route = route
+        // Keep the existing Google payload shape, including its implicit provider.
+        self.provider = provider == .googleMaps ? nil : provider
+    }
 }
 
 nonisolated struct RebuiltGoogleMapsRoute: Codable, Equatable {

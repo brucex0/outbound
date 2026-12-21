@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "apple_bad_link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose an Apple Maps directions or place link."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择 Apple 地图中的路线或地点链接。"
+          }
+        }
+      }
+    },
+    "apple_rebuilt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rebuilt from your Apple Maps stops. The path may differ from the shared route."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已使用 Apple 地图中的站点重新规划，实际路径可能与分享的路线不同。"
+          }
+        }
+      }
+    },
+    "apple_redirect_failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This short link couldn’t be opened. Try sharing it again from Apple Maps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开此短链接。请从 Apple 地图重新分享。"
+          }
+        }
+      }
+    },
+    "apple_too_many_stops": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This link has too many stops. Remove some stops in Apple Maps and share it again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此链接中的站点过多。请在 Apple 地图中移除部分站点后重新分享。"
+          }
+        }
+      }
+    },
+    "apple_transit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Public transit routes can’t be imported. Switch to walking or cycling in Apple Maps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法导入公共交通路线。请在 Apple 地图中切换为步行或骑行。"
+          }
+        }
+      }
+    },
     "bad_link": {
       "localizations": {
         "en": {
@@ -553,6 +633,22 @@
         }
       }
     },
+    "share_loading_link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading map link…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取地图链接…"
+          }
+        }
+      }
+    },
     "share_preview": {
       "localizations": {
         "en": {
@@ -741,6 +837,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "请输入不超过 %lld 个字符。"
+          }
+        }
+      }
+    },
+    "share_unsupported_link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share a directions or place link from Apple Maps or Google Maps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请从 Apple 地图或 Google 地图分享路线或地点链接。"
           }
         }
       }
