@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
+<resources>
+    <string name="assistant_fallback_brainstorm">Aquí tienes algunas ideas para probar:\n\nElige una ruta que te dé curiosidad, escucha tu música favorita durante un entrenamiento suave o invita a alguien a acompañarte. Si tienes un día ocupado, busca una sesión corta y llevadera.\n\n¿Qué te lo está poniendo más difícil ahora: el aburrimiento, la falta de tiempo o la motivación?</string>
+    <string name="assistant_offline_fallback">El compañero no está disponible ahora. La conversación está guardada; inténtalo cuando tengas conexión.</string>
+    <string name="assistant_prompt">Pregunta sobre entrenamiento, progreso o la app</string>
+    <string name="assistant_prompt_brainstorm">Ayúdame a pensar en ideas nuevas para disfrutar más de mis entrenamientos y mantener la motivación. Adáptalas a mis objetivos y mi actividad reciente, y pregúntame qué me está dificultando entrenar si necesitas más contexto.</string>
+    <string name="assistant_prompt_log_workout">Registrar un entrenamiento que ya completé</string>
+    <string name="assistant_prompt_plan">Usa lo que sabes de mi actividad para ayudarme a organizar un plan sencillo para esta semana.</string>
+    <string name="assistant_prompt_support">Explícame los pasos principales de configuración y dónde corregir algo si no funciona bien.</string>
+    <string name="assistant_prompt_today_easier">Haz el entrenamiento de hoy más fácil</string>
+    <string name="assistant_prompt_today_history">Abre mi historial de actividades</string>
+    <string name="assistant_prompt_today_why">¿Por qué este entrenamiento es adecuado para mí hoy?</string>
+    <string name="assistant_suggestion_brainstorm">Explorar ideas</string>
+    <string name="assistant_suggestion_log_workout">Registrar un entrenamiento</string>
+    <string name="assistant_suggestion_plan">Organiza mi semana</string>
+    <string name="assistant_suggestion_support">Ayúdame a configurarlo</string>
+    <string name="assistant_title">Compañero</string>
+    <string name="assistant_today_easier">Haz este entrenamiento más fácil</string>
+    <string name="assistant_today_history">Abrir historial de actividades</string>
+    <string name="assistant_today_why">¿Por qué este entrenamiento?</string>
+    <string name="close">Cerrar</string>
+    <string name="connect_spotify">Conectar Spotify</string>
+    <string name="disconnect">Desconectar</string>
+    <string name="listen">Escuchar</string>
+    <string name="music_title">Música para entrenar</string>
+    <string name="next">Siguiente</string>
+    <string name="pause">Pausar</string>
+    <string name="play">Reproducir</string>
+    <string name="queue">Cola</string>
+    <string name="repeat">Repetir</string>
+    <string name="reset">Restablecer</string>
+    <string name="search">Buscar</string>
+    <string name="search_music">Buscar en Spotify</string>
+    <string name="send">Enviar</string>
+    <string name="shuffle">Aleatorio</string>
+</resources>

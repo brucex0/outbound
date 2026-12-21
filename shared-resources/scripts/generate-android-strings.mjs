@@ -29,18 +29,34 @@ function appleFormat(value) {
     .replace(/%(\d+)\$([.0-9]*)([f])/g, (_, _position, precision, type) => `%${precision}${type}`);
 }
 
+const formatPattern = /%(?:%|(?:(\d+)\$)?(\+?)(lld|ld|d|@|s|[.0-9]*f))/g;
+
+function androidConversion(conversion) {
+  if (conversion === "@") return "s";
+  if (conversion === "lld" || conversion === "ld") return "d";
+  return conversion;
+}
+
 function androidFormat(value) {
-  let nextImplicitPosition = 0;
-  return encodeXML(value.replace(/%(?:(\d+)\$)?(?:(lld|ld|d|@)|([.0-9]*f))/g, (match, explicitPosition, conversion, floatingPoint) => {
-    const position = explicitPosition ? Number(explicitPosition) : ++nextImplicitPosition;
-    if (conversion === "@") return `%${position}$s`;
-    if (conversion === "lld" || conversion === "ld" || conversion === "d") return `%${position}$d`;
-    return `%${position}$${floatingPoint}`;
+  // AAPT2 requires positional arguments for multiple substitutions. A literal
+  // percent sign does not consume an argument. Keep explicit locale reorderings.
+  let ordinal = 0;
+  return encodeXML(value.replace(formatPattern, (match, explicitPosition, sign, conversion) => {
+    if (match === "%%") return match;
+    ordinal += 1;
+    return `%${explicitPosition ?? ordinal}$${sign}${androidConversion(conversion)}`;
   }));
 }
 
 function placeholders(value) {
-  return [...value.matchAll(/%(?:\d+\$)?(?:lld|ld|d|s|@|(?:[.0-9]*)f)/g)].map(match => match[0].replace(/%\d+\$/, "%").replace("%@", "%s").replace(/%l?ld/, "%d"));
+  let ordinal = 0;
+  return [...value.matchAll(formatPattern)].filter(([match]) => match !== "%%")
+    .map(([, position, , conversion]) => {
+      ordinal += 1;
+      return [Number(position ?? ordinal), androidConversion(conversion)];
+    })
+    .sort((left, right) => left[0] - right[0] || left[1].localeCompare(right[1]))
+    .map(([position, conversion]) => `%${position}$${conversion}`);
 }
 
 function catalogKey(module, androidName) {

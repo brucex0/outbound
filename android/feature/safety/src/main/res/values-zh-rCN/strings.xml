@@ -1,27 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
 <resources>
-    <string name="inbox_additional_count">另有 %1$d 条</string>
-    <string name="inbox_cheers_milestones">加油与里程碑</string>
-    <string name="inbox_detail_title">通知</string>
-    <string name="inbox_empty">暂无新通知。</string>
-    <string name="inbox_needs_you">待你处理</string>
-    <string name="inbox_title">通知中心</string>
-    <string name="inbox_updates">最新动态</string>
-    <string name="safety_add_contact">添加信任联系人</string>
-    <string name="safety_allow">允许通知</string>
-    <string name="safety_contacts">信任联系人</string>
     <string name="safety_contacts_empty">还没有信任联系人。从你的好友中添加一位。</string>
     <string name="safety_default_contact">默认</string>
-    <string name="safety_disclaimer">Plainstride 实时位置并非紧急救援服务。如需紧急帮助，请联系当地急救机构。</string>
-    <string name="safety_explanation">向信任的人分享有时限的私密链接。实时位置默认关闭，并会在你停止或结束活动时终止。</string>
     <string name="safety_notification_body">允许接收邀请、鼓励和重要圈子动态。即使拒绝权限，站内通知仍然可用。</string>
-    <string name="safety_notification_title">及时了解动态</string>
-    <string name="safety_push">推送通知</string>
-    <string name="safety_remove_contact">移除信任联系人</string>
-    <string name="safety_settings">打开设置</string>
-    <string name="safety_sms">短信</string>
-    <string name="safety_title">安全与实时位置</string>
     <string name="cheer_title">为%1$s加油</string><string name="cheer_distance">距离</string><string name="cheer_time">时间</string><string name="cheer_pace">配速</string><string name="cheer_average_pace">平均配速</string><string name="cheer_heart_rate">心率</string><string name="cheer_runner_moving">%1$s正在运动</string><string name="cheer_activity_ended">%1$s的运动已结束</string><string name="cheer_hold_to_send">按住为好友加油</string><string name="cheer_release_to_send">松开发送</string><string name="cheer_sent">语音加油已发送</string><string name="cheer_send_failed">无法发送语音加油。</string><string name="cheer_microphone_required">需要麦克风权限才能发送语音加油。</string><string name="cheer_microphone_ready">麦克风权限已开启。再次按住即可加油。</string><string name="cheer_record_failed">无法开始录音。请检查麦克风是否正被其他应用使用。</string><string name="cheer_voice_locked">跑者需要开通平步青云 Plus 才能接收语音加油。</string><string name="cheer_load_failed">此实时运动不可用。</string>
     <string name="cheer_status_sent">已发送</string><string name="cheer_status_delivered">已送达</string><string name="cheer_status_heard">已听到</string><string name="cheer_status_acknowledged">❤️ 听到啦</string><string name="cheer_runner_heard_from">%1$s 为你加油了</string><string name="cheer_runner_acknowledge">❤️ 听到啦</string><string name="cheer_runner_dismiss">关闭加油消息</string>
     <string name="run_together_setup_intro">发起群组跑步，通过二维码或邀请链接邀请朋友。参与者可以共享实时位置，在地图上看到彼此，并发送私密语音消息。你可以向全组发送消息，也可以授权其他跑者这样做。</string>
@@ -33,4 +14,8 @@
     <string name="run_together_end_short">结束</string>
     <string name="run_together_join_help">粘贴邀请链接或扫描二维码，加入群组跑步。</string>
     <string name="cheer_picker_invitee_only">只有受邀的 Plainstride 用户才能查看你的实时位置。</string>
+    <string name="run_together_invite_closed">此实时地图已关闭。轻点“完成”返回运动。</string>
+    <string name="run_together_participants">一起跑的伙伴</string>
+    <string name="run_together_scan_help">朋友可以扫描此二维码，加入你的跑步。</string>
+    <string name="run_together_end_confirmation_message">这将关闭房间，并停止所有人的位置共享。每个人的运动记录都会继续，跑友们可以各自结束并保存自己的运动。</string>
 </resources>

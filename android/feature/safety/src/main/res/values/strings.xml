@@ -1,27 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
 <resources>
-    <string name="inbox_additional_count">%1$d more</string>
-    <string name="inbox_cheers_milestones">Cheers &amp; milestones</string>
-    <string name="inbox_detail_title">Notification</string>
-    <string name="inbox_empty">You’re all caught up.</string>
-    <string name="inbox_needs_you">Needs you</string>
-    <string name="inbox_title">Notification Center</string>
-    <string name="inbox_updates">Updates</string>
-    <string name="safety_add_contact">Add trusted contact</string>
-    <string name="safety_allow">Allow notifications</string>
-    <string name="safety_contacts">Trusted contacts</string>
     <string name="safety_contacts_empty">No trusted contacts yet. Add someone from your connections.</string>
     <string name="safety_default_contact">Default</string>
-    <string name="safety_disclaimer">Plainstride live sharing is not an emergency service. Call local emergency services when you need urgent help.</string>
-    <string name="safety_explanation">Share a time-limited private link with people you trust. Live sharing is off by default and ends when you stop or finish.</string>
     <string name="safety_notification_body">Allow notifications for invitations, Cheers, and important Group updates. Your inbox still works if you decline.</string>
-    <string name="safety_notification_title">Stay informed</string>
-    <string name="safety_push">Push notification</string>
-    <string name="safety_remove_contact">Remove trusted contact</string>
-    <string name="safety_settings">Open settings</string>
-    <string name="safety_sms">Text message</string>
-    <string name="safety_title">Safety &amp; live sharing</string>
     <string name="cheer_title">Cheer %1$s on</string><string name="cheer_distance">Distance</string><string name="cheer_time">Time</string><string name="cheer_pace">Pace</string><string name="cheer_average_pace">Avg. pace</string><string name="cheer_heart_rate">Heart rate</string><string name="cheer_runner_moving">%1$s is moving</string><string name="cheer_activity_ended">%1$s’s activity has ended</string><string name="cheer_hold_to_send">Hold to cheer</string><string name="cheer_release_to_send">Release to send</string><string name="cheer_sent">Voice Cheer sent</string><string name="cheer_send_failed">Couldn’t send your Cheer.</string><string name="cheer_microphone_required">Microphone access is needed to send a voice Cheer.</string><string name="cheer_microphone_ready">Microphone access is ready. Hold again to cheer.</string><string name="cheer_record_failed">Couldn’t start recording. Check that your microphone isn’t in use.</string><string name="cheer_voice_locked">Voice Cheers require the runner to have Plainstride Plus.</string><string name="cheer_load_failed">This live activity isn’t available.</string>
     <string name="cheer_status_sent">Sent</string><string name="cheer_status_delivered">Delivered</string><string name="cheer_status_heard">Heard</string><string name="cheer_status_acknowledged">❤️ Heard you</string><string name="cheer_runner_heard_from">%1$s cheered you on</string><string name="cheer_runner_acknowledge">❤️ Heard you</string><string name="cheer_runner_dismiss">Dismiss Cheer</string>
     <string name="run_together_setup_intro">Start a group run and invite friends by QR code or invite link. Participants can share their live location and see each other on the map, send private voice messages. You can message the whole group and give other runners permission to do the same.</string>
@@ -33,4 +14,8 @@
     <string name="run_together_end_short">End</string>
     <string name="run_together_join_help">Paste an invite link or scan a QR code to join a group run.</string>
     <string name="cheer_picker_invitee_only">Only invited Plainstride members can view your live location.</string>
+    <string name="run_together_invite_closed">This group run is closed. Close this page to return to your activity.</string>
+    <string name="run_together_participants">Participants</string>
+    <string name="run_together_scan_help">Friends can scan this code to join your run.</string>
+    <string name="run_together_end_confirmation_message">This ends the group run and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout.</string>
 </resources>

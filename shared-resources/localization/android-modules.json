@@ -17,7 +17,7 @@
     { "keyPrefix": "session.phase", "androidPrefix": "recording_phase_", "resourceRoot": "android/feature/recording/src/main/res", "file": "workout_phases.xml" },
     { "keyPrefix": "fox.companion", "androidPrefix": "fox_companion_", "resourceRoot": "android/app/src/main/res", "file": "fox_companion.xml" },
     { "keyPrefix": "running_cadence", "androidPrefix": "running_cadence_", "resourceRoot": "android/core/designsystem/src/main/res", "file": "running_cadence.xml" },
-    { "keyPrefix": "app", "androidPrefix": "", "resourceRoot": "android/app/src/main/res", "file": "strings.xml" },
+    { "keyPrefix": "app", "androidPrefix": "", "resourceRoot": "android/app/src/main/res", "file": "shared_strings.xml" },
     {
       "keyPrefix": "design",
       "androidPrefix": "",
@@ -27,11 +27,11 @@
         { "keyPrefix": "record.location.chip", "androidPrefix": "location_chip_" }
       ],
       "resourceRoot": "android/core/designsystem/src/main/res",
-      "file": "strings.xml"
+      "file": "shared_strings.xml"
     },
-    { "keyPrefix": "weather", "androidPrefix": "weather_", "resourceRoot": "android/core/weather/src/main/res", "file": "strings.xml" },
-    { "keyPrefix": "activity", "androidPrefix": "activity_", "resourceRoot": "android/feature/activity/src/main/res", "file": "strings.xml" },
-    { "keyPrefix": "assistant", "androidPrefix": "", "resourceRoot": "android/feature/assistant/src/main/res", "file": "strings.xml" },
+    { "keyPrefix": "weather", "androidPrefix": "weather_", "resourceRoot": "android/core/weather/src/main/res", "file": "shared_strings.xml" },
+    { "keyPrefix": "activity", "androidPrefix": "activity_", "resourceRoot": "android/feature/activity/src/main/res", "file": "shared_strings.xml" },
+    { "keyPrefix": "assistant", "androidPrefix": "", "resourceRoot": "android/feature/assistant/src/main/res", "file": "shared_strings.xml" },
     {
       "keyPrefix": "community",
       "androidPrefix": "",
@@ -41,10 +41,10 @@
         { "keyPrefix": "library", "androidPrefix": "library_" }
       ],
       "resourceRoot": "android/feature/community/src/main/res",
-      "file": "strings.xml"
+      "file": "shared_strings.xml"
     },
-    { "keyPrefix": "health", "androidPrefix": "health_", "resourceRoot": "android/feature/health/src/main/res", "file": "strings.xml" },
-    { "keyPrefix": "livecoach", "androidPrefix": "live_coach_", "resourceRoot": "android/feature/livecoach/src/main/res", "file": "strings.xml" },
+    { "keyPrefix": "health", "androidPrefix": "health_", "resourceRoot": "android/feature/health/src/main/res", "file": "shared_strings.xml" },
+    { "keyPrefix": "livecoach", "androidPrefix": "live_coach_", "resourceRoot": "android/feature/livecoach/src/main/res", "file": "shared_strings.xml" },
     {
       "keyPrefix": "onboarding",
       "androidPrefix": "onboarding_",
@@ -55,9 +55,9 @@
         { "keyPrefix": "activity.type", "androidPrefix": "plan_builder_activity_" }
       ],
       "resourceRoot": "android/feature/onboarding/src/main/res",
-      "file": "strings.xml"
+      "file": "shared_strings.xml"
     },
-    { "keyPrefix": "progress", "androidPrefix": "progress_", "resourceRoot": "android/feature/progress/src/main/res", "file": "strings.xml" },
+    { "keyPrefix": "progress", "androidPrefix": "progress_", "resourceRoot": "android/feature/progress/src/main/res", "file": "shared_strings.xml" },
     {
       "keyPrefix": "recording",
       "androidPrefix": "recording_",
@@ -66,7 +66,7 @@
         { "keyPrefix": "run.simulation", "androidPrefix": "recording_simulation_" }
       ],
       "resourceRoot": "android/feature/recording/src/main/res",
-      "file": "strings.xml"
+      "file": "shared_strings.xml"
     },
     {
       "keyPrefix": "recording_finish",
@@ -95,8 +95,8 @@
       "file": "post_save_celebration.xml"
     },
     { "keyPrefix": "run_together", "androidPrefix": "run_together_", "resourceRoot": "android/feature/safety/src/main/res", "file": "run_together.xml" },
-    { "keyPrefix": "safety", "androidPrefix": "", "resourceRoot": "android/feature/safety/src/main/res", "file": "strings.xml" },
-    { "keyPrefix": "settings", "androidPrefix": "", "resourceRoot": "android/feature/settings/src/main/res", "file": "strings.xml" },
+    { "keyPrefix": "safety", "androidPrefix": "", "resourceRoot": "android/feature/safety/src/main/res", "file": "shared_strings.xml" },
+    { "keyPrefix": "settings", "androidPrefix": "", "resourceRoot": "android/feature/settings/src/main/res", "file": "shared_strings.xml" },
     {
       "keyPrefix": "social",
       "androidPrefix": "social_",
@@ -105,10 +105,10 @@
         { "keyPrefix": "group", "androidPrefix": "group_" }
       ],
       "resourceRoot": "android/feature/social/src/main/res",
-      "file": "strings.xml"
+      "file": "shared_strings.xml"
     },
-    { "keyPrefix": "today", "androidPrefix": "today_", "resourceRoot": "android/feature/today/src/main/res", "file": "strings.xml" },
-    { "keyPrefix": "wear", "androidPrefix": "", "resourceRoot": "android/wear/src/main/res", "file": "strings.xml" },
+    { "keyPrefix": "today", "androidPrefix": "today_", "resourceRoot": "android/feature/today/src/main/res", "file": "shared_strings.xml" },
+    { "keyPrefix": "wear", "androidPrefix": "", "resourceRoot": "android/wear/src/main/res", "file": "shared_strings.xml" },
     {
       "keyPrefix": "workout_feedback",
       "androidPrefix": "recording_feedback_",
