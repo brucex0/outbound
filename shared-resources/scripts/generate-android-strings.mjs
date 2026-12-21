@@ -17,7 +17,7 @@ const moduleFilter = process.argv.find(argument => argument.startsWith("--module
 const outputModules = moduleFilter ? config.modules.filter(module => module.keyPrefix === moduleFilter) : config.modules;
 
 function decodeXML(value) {
-  return value.replaceAll("\\'", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+  return value.replaceAll("\\'", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&amp;", "&");
 }
 
 function encodeXML(value) {
