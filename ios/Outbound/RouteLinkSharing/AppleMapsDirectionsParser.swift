@@ -2,7 +2,7 @@ import Foundation
 
 extension MapsShareProvider {
     nonisolated static func provider(of url: URL) -> Self? {
-        if AppleMapsDirectionsParser.kind(of: url) != nil { return .appleMaps }
+        if AppleMapsDirectionsParser.isShareCandidate(url) { return .appleMaps }
         if GoogleMapsRouteLinkParser.kind(of: url) != nil { return .googleMaps }
         return nil
     }
@@ -38,6 +38,25 @@ nonisolated enum AppleMapsDirectionsParser {
             return acceptedPaths.contains(path) ? .full : nil
         default:
             return nil
+        }
+    }
+
+    // A trusted Maps URL may be a homepage or viewport. Skip those while reading share items.
+    static func isShareCandidate(_ url: URL) -> Bool {
+        switch kind(of: url) {
+        case .short: return true
+        case .full:
+            do {
+                _ = try parse(url)
+                return true
+            } catch GoogleMapsRouteError.unsupportedTransit, GoogleMapsRouteError.unsupportedTravelMode,
+                    GoogleMapsRouteError.tooManyStops {
+                // Keep actionable route-specific feedback for these directions links.
+                return true
+            } catch {
+                return false
+            }
+        case nil: return false
         }
     }
 

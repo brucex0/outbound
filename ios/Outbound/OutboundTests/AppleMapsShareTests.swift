@@ -4,7 +4,8 @@ import Testing
 
 @MainActor struct AppleMapsShareTests {
     private func plan(_ link: String) throws -> GoogleMapsRoutePlan {
-        try AppleMapsDirectionsParser.parse(MapsShareProvider.extractURL(from: link))
+        let url = try #require(URL(string: link, encodingInvalidCharacters: false))
+        return try AppleMapsDirectionsParser.parse(url)
     }
 
     @Test func resolvesSharedShortRouteWithGetAndRebuildsItsDirection() async throws {
@@ -127,6 +128,36 @@ import Testing
             try await resolver.expandedURL(short, provider: .appleMaps)
         }
         #expect(visited == [short])
+    }
+
+    @Test(arguments: [
+        "https://maps.apple.com/",
+        "https://maps.apple.com/directions?source=Start",
+        "https://maps.apple.com/place?name=Park",
+        "https://maps.apple.com/?ll=40.70,-74.01"
+    ])
+    func skipsGenericAppleLinksBeforeActionableShareLinks(generic: String) throws {
+        let placeholder = try #require(URL(string: generic))
+        // Share URL attachments and attributed link values use this same candidate check.
+        #expect(MapsShareProvider.provider(of: placeholder) == nil)
+        for link in [
+            "https://maps.apple.com/directions?source=Start&destination=End",
+            "https://www.google.com/maps/dir/Start/End/"
+        ] {
+            let selected = try MapsShareProvider.extractURL(from: "Maps \(generic) Directions \(link)")
+            #expect(selected.absoluteString == link)
+        }
+    }
+
+    @Test func keepsOfficialShortLinksAndSpecificUnsupportedModeErrors() throws {
+        let short = try MapsShareProvider.extractURL(from: "https://maps.apple.com/ https://maps.apple/r/Synthetic")
+        #expect(short.host() == "maps.apple")
+
+        for (mode, issue) in [("transit", GoogleMapsRouteError.unsupportedTransit), ("flying", .unsupportedTravelMode)] {
+            let link = try MapsShareProvider.extractURL(from: "https://maps.apple.com/directions?destination=End&mode=\(mode)")
+            #expect(MapsShareProvider.provider(of: link) == .appleMaps)
+            #expect(throws: issue) { try AppleMapsDirectionsParser.parse(link) }
+        }
     }
 
     @Test func preservesGoogleShareAndPasteProviderBoundaries() throws {
