@@ -17,5 +17,6 @@
     <string name="run_together_invite_closed">此实时地图已关闭。轻点“完成”返回运动。</string>
     <string name="run_together_participants">一起跑的伙伴</string>
     <string name="run_together_scan_help">朋友可以扫描此二维码，加入你的跑步。</string>
+    <string name="run_together_end_confirmation_title">结束群组跑步？</string>
     <string name="run_together_end_confirmation_message">这将关闭房间，并停止所有人的位置共享。每个人的运动记录都会继续，跑友们可以各自结束并保存自己的运动。</string>
 </resources>

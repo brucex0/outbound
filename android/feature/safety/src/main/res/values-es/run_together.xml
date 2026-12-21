@@ -8,7 +8,6 @@
     <string name="run_together_consent">Al unirte, compartes tu ubicación en directo con los participantes de esta carrera mientras grabas tu actividad. Puedes dejar de compartirla cuando quieras.</string>
     <string name="run_together_decline">Rechazar</string>
     <string name="run_together_end">Cerrar el mapa para todos</string>
-    <string name="run_together_end_confirmation_title">¿Terminar la carrera en grupo?</string>
     <string name="run_together_error">No se puede compartir la carrera. Vuelve a intentarlo.</string>
     <string name="run_together_finished">Finalizado</string>
     <string name="run_together_invalid_code">Este código no es una invitación a correr de Plainstride.</string>

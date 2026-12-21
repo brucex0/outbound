@@ -8,7 +8,6 @@
     <string name="run_together_consent">加入后，记录运动期间会向本次跑步的参与者共享你的实时位置。你可以随时停止共享。</string>
     <string name="run_together_decline">拒绝</string>
     <string name="run_together_end">结束群组跑步</string>
-    <string name="run_together_end_confirmation_title">结束群组跑步？</string>
     <string name="run_together_error">暂时无法共享跑步，请重试。</string>
     <string name="run_together_finished">已完成</string>
     <string name="run_together_invalid_code">这不是 Plainstride 跑步邀请。</string>

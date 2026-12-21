@@ -17,5 +17,6 @@
     <string name="run_together_invite_closed">This group run is closed. Close this page to return to your activity.</string>
     <string name="run_together_participants">Participants</string>
     <string name="run_together_scan_help">Friends can scan this code to join your run.</string>
+    <string name="run_together_end_confirmation_title">End group run?</string>
     <string name="run_together_end_confirmation_message">This ends the group run and stops location sharing for everyone. Everyone’s workout recording will continue, and each runner can finish and save their own workout.</string>
 </resources>

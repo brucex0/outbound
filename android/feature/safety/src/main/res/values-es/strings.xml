@@ -8,5 +8,6 @@
     <string name="run_together_invite_closed">Este mapa en directo está cerrado. Toca Listo para volver a tu actividad.</string>
     <string name="run_together_participants">Corredores contigo</string>
     <string name="run_together_scan_help">Tus amigos pueden escanear este código para revisar la invitación y unirse a tu carrera.</string>
+    <string name="run_together_end_confirmation_title">¿Terminar la carrera en grupo?</string>
     <string name="run_together_end_confirmation_message">Esto termina la carrera en grupo y deja de compartir la ubicación de todos. El registro del entrenamiento de cada participante continuará, y cada persona podrá finalizar y guardar su propio entrenamiento.</string>
 </resources>

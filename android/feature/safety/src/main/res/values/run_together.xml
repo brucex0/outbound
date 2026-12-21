@@ -8,7 +8,6 @@
     <string name="run_together_consent">Joining shares your live location with this run’s participants while you record. You can stop sharing at any time.</string>
     <string name="run_together_decline">Decline</string>
     <string name="run_together_end">End group run</string>
-    <string name="run_together_end_confirmation_title">End group run?</string>
     <string name="run_together_error">Group sharing is unavailable. Please try again.</string>
     <string name="run_together_finished">Finished</string>
     <string name="run_together_invalid_code">This isn’t a Plainstride run invitation.</string>
