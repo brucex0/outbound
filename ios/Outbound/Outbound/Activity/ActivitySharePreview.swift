@@ -125,6 +125,7 @@ struct ActivitySharePreview: View {
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.horizontal, OutboundSpacing.screen)
                     .padding(.vertical, OutboundSpacing.standard)
                 }
