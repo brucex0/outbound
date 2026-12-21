@@ -12,6 +12,7 @@ const catalogPath = resolve(dirname(configPath), config.catalog);
 const catalog = JSON.parse(await readFile(catalogPath, "utf8"));
 const check = process.argv.includes("--check");
 const adopt = process.argv.includes("--adopt-existing");
+const nativeResource = process.argv.find(argument => argument.startsWith("--adopt-existing="))?.slice("--adopt-existing=".length);
 const moduleFilter = process.argv.find(argument => argument.startsWith("--module="))?.slice("--module=".length);
 const outputModules = moduleFilter ? config.modules.filter(module => module.keyPrefix === moduleFilter) : config.modules;
 
@@ -24,9 +25,8 @@ function encodeXML(value) {
 }
 
 function appleFormat(value) {
-  return decodeXML(value)
-    .replace(/%(\d+)\$([sd])/g, (_, _position, type) => type === "s" ? "%@" : "%d")
-    .replace(/%(\d+)\$([.0-9]*)([f])/g, (_, _position, precision, type) => `%${precision}${type}`);
+  return decodeXML(value).replace(formatPattern, (match, position, sign, conversion) =>
+    conversion === "s" ? `%${position ? `${position}$` : ""}${sign}@` : match);
 }
 
 const formatPattern = /%(?:%|(?:(\d+)\$)?(\+?)(lld|ld|d|@|s|[.0-9]*f))/g;
@@ -92,27 +92,78 @@ function parseResources(xml) {
 }
 
 async function adoptExisting() {
-  for (const module of config.modules) {
+  for (const module of outputModules) {
     for (const [appleLocale, directory] of Object.entries(config.locales)) {
       const path = join(repo, module.resourceRoot, directory, module.file);
       const resources = parseResources(await readFile(path, "utf8"));
       for (const [name, resource] of resources) {
-        const key = catalogKey(module, name);
-        const entry = catalog.strings[key] ??= { localizations: {} };
-        const marker = ownershipMarker(module.keyPrefix);
-        if (!entry.comment?.includes(marker)) entry.comment = `${entry.comment ? `${entry.comment} ` : ""}${marker} Generated Android name: ${name}.`;
-        entry.localizations ??= {};
-        if (resource.type === "string") {
-          entry.localizations[appleLocale] = { stringUnit: { state: "translated", value: resource.value } };
-        } else {
-          const plural = {};
-          for (const [quantity, value] of Object.entries(resource.forms)) plural[quantity] = { stringUnit: { state: "translated", value } };
-          entry.localizations[appleLocale] = { variations: { plural } };
-        }
+        adoptLocalization(module, catalogKey(module, name), name, appleLocale, resource);
       }
     }
   }
   await writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
+}
+
+function adoptLocalization(module, key, name, locale, resource) {
+  const entry = catalog.strings[key] ??= { localizations: {} };
+  const marker = ownershipMarker(module.keyPrefix);
+  if (!entry.comment?.includes(marker)) {
+    const comment = entry.comment?.replace("[platform:ios]", "").replace(`[android-native:${module.keyPrefix}]`, "").trim();
+    entry.comment = `${comment ? `${comment} ` : ""}${marker} Generated Android name: ${name}.`;
+  }
+  entry.localizations ??= {};
+  const unit = value => ({ stringUnit: { state: "translated", value } });
+  entry.localizations[locale] = resource.type === "string" ? unit(resource.value) : {
+    variations: { plural: Object.fromEntries(Object.entries(resource.forms).map(([quantity, value]) => [quantity, unit(value)])) }
+  };
+}
+
+async function migrateNativeResource(name) {
+  const [module] = outputModules;
+  if (!moduleFilter || !module || module.editorialCatalog || module.file === "strings.xml" || !/^[a-z][a-z0-9_]*$/.test(name)) {
+    throw new Error("Use --module=<configured module> --adopt-existing=<native resource name> to move a resource out of strings.xml");
+  }
+  const matchingKeys = sourceDefinitions(module).flatMap(source => Object.keys(catalog.strings)
+    .filter(key => key.startsWith(`${source.keyPrefix}.`) && androidName(source, key) === name));
+  if (matchingKeys.length > 1) throw new Error(`Multiple catalog keys map to ${name}: ${matchingKeys.join(", ")}`);
+  const key = matchingKeys[0] ?? catalogKey(module, name);
+  const updates = [];
+  const resourcePattern = /<!--[\s\S]*?-->|<(string|plurals)\s+name="([^"]+)"([^>]*)>([\s\S]*?)<\/\1>/g;
+  for (const [locale, directory] of Object.entries(config.locales)) {
+    const path = join(repo, module.resourceRoot, directory, "strings.xml");
+    let xml;
+    try { xml = await readFile(path, "utf8"); } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    const matches = [...xml.matchAll(resourcePattern)].filter(match => match[2] === name);
+    const [match] = matches;
+    if (!match) continue;
+    if (matches.length > 1) throw new Error(`Duplicate native resource ${name} in ${path}`);
+    const [element, type, , attributes, contents] = match;
+    const simpleContent = type === "string" ? !contents.includes("<") : /^(?:\s*<item quantity="[a-z]+">[^<]*<\/item>)+\s*$/.test(contents);
+    if (attributes.trim() || !simpleContent || contents.includes("&#")) {
+      throw new Error(`Cannot migrate attributes or markup for ${name} in ${path}`);
+    }
+    const resource = parseResources(element).get(name);
+    adoptLocalization(module, key, name, locale, resource);
+
+    const before = xml.slice(0, match.index);
+    const after = xml.slice(match.index + element.length);
+    const ownLine = /\n[\t ]*$/.test(before) && /^[\t ]*\r?\n/.test(after);
+    updates.push({ path, xml: ownLine ? before.replace(/[\t ]*$/, "") + after.replace(/^[\t ]*\r?\n/, "") : before + after });
+  }
+  if (updates.length === 0) throw new Error(`No native resource ${name} found in ${module.resourceRoot}/values*/strings.xml`);
+
+  // Validate all translations and outputs before updating the catalog or removing any source definitions.
+  const locales = Object.keys(config.locales);
+  const types = new Set(locales.map(locale => localized(catalog.strings[key], locale, key).type));
+  if (types.size !== 1) throw new Error(`Resource type differs across locales: ${name}`);
+  for (const locale of locales) {
+    if (!parseResources(render(module, locale)).has(name)) throw new Error(`Module ${module.keyPrefix} cannot generate ${name}`);
+  }
+  await writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
+  return updates;
 }
 
 function localized(entry, locale, key) {
@@ -185,7 +236,10 @@ async function renderEditorialPhases(module, locale) {
     '<resources>', ...source, '    <string-array name="curated_workout_phase_text">', ...values, '    </string-array>', '</resources>', ''].join("\n");
 }
 
+if ((adopt || nativeResource !== undefined) && check) throw new Error("Use --check separately from --adopt-existing");
+if (adopt && nativeResource !== undefined) throw new Error("Choose one form of --adopt-existing");
 if (adopt) await adoptExisting();
+const nativeUpdates = nativeResource !== undefined ? await migrateNativeResource(nativeResource) : [];
 
 let stale = false;
 for (const module of outputModules) {
@@ -200,4 +254,5 @@ for (const module of outputModules) {
     if (!check) { await mkdir(dirname(output), { recursive: true }); await writeFile(output, expected); }
   }
 }
+for (const { path, xml } of nativeUpdates) await writeFile(path, xml);
 if (check && stale) process.exitCode = 1;
