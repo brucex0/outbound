@@ -96,6 +96,12 @@ Nearby search initially uses indexed start coordinates and a bounded latitude/lo
 - A failed handoff shows a temporary toast and safe diagnostics. Card presentation emits `feature_exposed` with `feature=route_guidance` and `source_type=live_map`. The shared `route_start_directions_opened` event contains only success/failure. Coordinates stay out of logs and analytics.
 - Manual checks: forward/reverse routes, no GPS yet, on-route/arrival informational states, map/camera and dashboard transitions, recovery, metric/imperial, all three locales, Google Maps installed/absent, and no URL handler. Build-only verification does not establish these device behaviors.
 
+## iPhone Maps Share Arrival
+
+- After Save in the Apple Maps or Google Maps share extension, Route ready explains how to see the route in Plainstride. Done closes the extension. On the next eligible foreground, Plainstride saves the route locally and opens its saved detail. Close returns to the current screen. Use opens the normal workout setup for that route.
+- The local route write also records a replay receipt and the latest pending Maps arrival for the active share scope. This survives relaunch and queue acknowledgement retries. A newly applied batch keeps every route that saved successfully and offers its latest saved route once. Account changes, route deletion, and replayed receipts cannot supply a new arrival. An unfinished session or presented sheet defers opening. Queued GPX and older Google link previews retain priority.
+- Plainstride completes delivery when the sheet appears. An interrupted presentation leaves the saved route eligible for the next opening. Inbox cleanup retries independently of the saved detail. The saved detail includes a dismissible Share faster next time tip on the first opening per installation.
+
 ## Import Validation
 
 - Accept GPX track/route points and GeoJSON `LineString` or `MultiLineString` geometry. Prepared guidance remains one ordered route, so imported multi-line members are consumed in file order.

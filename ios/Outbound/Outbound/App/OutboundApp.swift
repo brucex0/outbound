@@ -441,6 +441,13 @@ struct OutboundApp: App {
             .background {
                 StableSheetPresentationHost(presenter: gpxShareImport.previewPresenter, onReady: presentSharedRoute)
                     .frame(width: 0, height: 0)
+                if let scope = mapsShareArrivalScope, communityRouteStore.mapsShareArrival(scope: scope) != nil {
+                    CompanionPresentationObserver { blocked in
+                        if !blocked { presentSharedRoute() }
+                    }
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+                }
             }
             .onChange(of: gpxShareImport.preview) { _, _ in presentSharedRoute() }
             .onChange(of: gpxShareActivation.canImport) { _, canImport in
@@ -798,9 +805,17 @@ struct OutboundApp: App {
         }
     }
 
+    private var mapsShareArrivalScope: UUID? {
+        guard gpxShareActivation.canImport, !activityFlowStore.hasUnfinishedSession else { return nil }
+        return gpxShareImport.mapsShareArrivalScope(for: invitationAccountKey)
+    }
+
     private func presentSharedRoute() {
-        guard let draft = gpxShareImport.preview, gpxShareActivation.canImport,
-              gpxShareImport.previewPresenter.hasVisibleAnchor else { return }
+        guard gpxShareActivation.canImport, gpxShareImport.previewPresenter.hasVisibleAnchor else { return }
+        guard let draft = gpxShareImport.preview else {
+            presentSavedMapsRoute()
+            return
+        }
         if gpxShareImport.previewPresenter.isPresented {
             if gpxShareImport.presentedPreviewID != draft.id { gpxShareImport.showPendingFeedback() }
             return
@@ -847,6 +862,50 @@ struct OutboundApp: App {
             gpxShareImport.presentedPreviewID = draft.id
         } else if !deferred {
             gpxShareImport.showPendingFeedback()
+        }
+    }
+
+    private func presentSavedMapsRoute() {
+        let presenter = gpxShareImport.previewPresenter
+        guard let scope = mapsShareArrivalScope, !presenter.isPresented, presenter.hasUncoveredAnchor,
+              !showsAcceptedRunRoom, reviewedInvitation == nil, guestBrowserURL == nil,
+              let route = communityRouteStore.mapsShareArrival(scope: scope) else { return }
+
+        let account = invitationAccountKey
+        let accountRevision = invitationAccountRevision
+        let defaults = UserDefaults.standard
+        let tipKey = "maps_share_faster_tip_seen_v1"
+        let showsTip = !defaults.bool(forKey: tipKey)
+        presenter.present(
+            diagnosticName: "maps_share_saved_route",
+            requiresUncoveredRoot: true,
+            onVisible: {
+                guard invitationAccountKey == account, invitationAccountRevision == accountRevision,
+                      presenter.hasForegroundAnchor, !activityFlowStore.hasUnfinishedSession,
+                      communityRouteStore.imported.contains(where: { $0.id == route.id }) else {
+                    presenter.dismiss()
+                    return
+                }
+                communityRouteStore.completeMapsShareArrival(scope: scope, routeID: route.id)
+                if showsTip { defaults.set(true, forKey: tipKey) }
+                Task {
+                    await analyticsManager.track(.init(.featureExposed, properties: [
+                        .feature: .string("maps_share_saved_route"), .result: .string("opened")
+                    ]))
+                }
+            },
+            onDismiss: { Task { @MainActor in presentSharedRoute() } }
+        ) { dismiss in
+            SavedMapsRoutePreview(route: route, showsTip: showsTip, close: { dismiss() }) {
+                guard invitationAccountKey == account, invitationAccountRevision == accountRevision,
+                      !activityFlowStore.hasUnfinishedSession else { return }
+                dismiss {
+                    guard invitationAccountKey == account, invitationAccountRevision == accountRevision,
+                          !activityFlowStore.hasUnfinishedSession, let current = communityRouteStore.imported.first(where: { $0.id == route.id }) else { return }
+                    communityRouteStore.launch(current)
+                }
+            }
+            .environmentObject(measurementPreferences)
         }
     }
 

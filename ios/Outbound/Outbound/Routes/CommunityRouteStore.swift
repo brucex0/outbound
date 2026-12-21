@@ -289,8 +289,22 @@ final class CommunityRouteStore: ObservableObject {
     private struct ImportedRouteLibrary: Codable {
         let routes: [PreparedRoute]
         let appliedShareIDs: [UUID]
+        let pendingMapsShareArrival: MapsShareArrival?
     }
 
+    private struct MapsShareArrival: Codable, Equatable {
+        let id: UUID
+        let scope: UUID
+    }
+
+    enum MapsShareSaveResult: Equatable {
+        case applied
+        case alreadyApplied
+        case failed
+    }
+
+    @Published private var pendingMapsShareArrival: MapsShareArrival?
+    private var needsMapsShareArrivalCompletionRetry = false
     private var appliedShareIDs: [UUID] = []
     private let importedRoutesURL: URL
     private let communityRouteCacheURL: URL
@@ -335,6 +349,7 @@ final class CommunityRouteStore: ObservableObject {
                 if let library = try? decoder.decode(ImportedRouteLibrary.self, from: data) {
                     decoded = library.routes
                     appliedShareIDs = library.appliedShareIDs
+                    pendingMapsShareArrival = library.pendingMapsShareArrival
                 } else {
                     decoded = try decoder.decode([PreparedRoute].self, from: data)
                 }
@@ -351,8 +366,12 @@ final class CommunityRouteStore: ObservableObject {
                     pointCount += route.storedPointCount
                 }
                 imported = retained
+                if let arrival = pendingMapsShareArrival, !retainedIDs.contains(arrival.id.uuidString) {
+                    pendingMapsShareArrival = nil
+                }
                 if retained != decoded {
-                    _ = persistImportedRoutes(retained, appliedShareIDs: appliedShareIDs)
+                    _ = persistImportedRoutes(retained, appliedShareIDs: appliedShareIDs,
+                                              arrival: pendingMapsShareArrival)
                 }
             }
             if fileManager.fileExists(atPath: communityRouteCacheURL.path) {
@@ -590,13 +609,13 @@ final class CommunityRouteStore: ObservableObject {
         }
     }
 
-    /// The receipt and route commit together. A replay cannot replace a rename or undo a deletion.
-    func applyGoogleMapsShareSave(_ save: GoogleMapsRouteSave) -> Bool {
-        if appliedShareIDs.contains(save.id) { return true }
+    /// The route, replay receipt, and pending arrival commit together.
+    func applyGoogleMapsShareSave(_ save: GoogleMapsRouteSave) -> MapsShareSaveResult {
+        if appliedShareIDs.contains(save.id) { return .alreadyApplied }
         guard save.route.hasValidGeometry else {
             ActivityDiagnosticLog.error(.persistence, "maps_share_save_failed reason=invalid_geometry")
             errorMessage = RouteImportError.invalid.localizedDescription
-            return false
+            return .failed
         }
         let route = PreparedRoute(
             id: save.id.uuidString, name: save.route.name, points: save.route.points, source: .imported,
@@ -605,15 +624,36 @@ final class CommunityRouteStore: ObservableObject {
         )
         // Keep a bounded receipt window. The queue drains FIFO and stops when acknowledgement fails.
         let receipts = Array((appliedShareIDs + [save.id]).suffix(GPXShareInbox.maximumQueuedSaves * 2))
-        return saveImported(route, appliedShareIDs: receipts)
+        let arrival = MapsShareArrival(id: save.id, scope: save.scope)
+        return saveImported(route, appliedShareIDs: receipts, arrival: arrival) ? .applied : .failed
+    }
+
+    func mapsShareArrival(scope: UUID) -> PreparedRoute? {
+        guard let arrival = pendingMapsShareArrival, arrival.scope == scope else { return nil }
+        return imported.first { $0.id == arrival.id.uuidString }
+    }
+
+    /// A visible opening completes only its own delivery. An in-memory completion
+    /// prevents repeated openings while the next eligible activation retries a failed write.
+    func completeMapsShareArrival(scope: UUID, routeID: String) {
+        guard let arrival = pendingMapsShareArrival, arrival.scope == scope, arrival.id.uuidString == routeID else { return }
+        pendingMapsShareArrival = nil
+        needsMapsShareArrivalCompletionRetry = true
+        retryMapsShareArrivalCompletion()
+    }
+
+    func retryMapsShareArrivalCompletion() {
+        guard needsMapsShareArrivalCompletionRetry else { return }
+        _ = persistImportedRoutes(imported, appliedShareIDs: appliedShareIDs,
+                                  arrival: pendingMapsShareArrival, reportsFailureToUI: false)
     }
 
     @discardableResult
     func saveImported(_ route: PreparedRoute) -> Bool {
-        saveImported(route, appliedShareIDs: appliedShareIDs)
+        saveImported(route, appliedShareIDs: appliedShareIDs, arrival: pendingMapsShareArrival)
     }
 
-    private func saveImported(_ route: PreparedRoute, appliedShareIDs: [UUID]) -> Bool {
+    private func saveImported(_ route: PreparedRoute, appliedShareIDs: [UUID], arrival: MapsShareArrival?) -> Bool {
         guard route.isValidForLocalStorage else {
             ActivityDiagnosticLog.error(.persistence, "route_local_save_failed reason=invalid_geometry")
             errorMessage = RouteImportError.invalid.localizedDescription
@@ -628,8 +668,9 @@ final class CommunityRouteStore: ObservableObject {
             errorMessage = RouteImportError.storageLimit.localizedDescription
             return false
         }
-        guard persistImportedRoutes(updated, appliedShareIDs: appliedShareIDs) else { return false }
+        guard persistImportedRoutes(updated, appliedShareIDs: appliedShareIDs, arrival: arrival) else { return false }
         self.appliedShareIDs = appliedShareIDs
+        if pendingMapsShareArrival != arrival { pendingMapsShareArrival = arrival }
         imported = updated
         return true
     }
@@ -643,7 +684,9 @@ final class CommunityRouteStore: ObservableObject {
     @discardableResult
     func deleteImported(_ route: PreparedRoute) -> Bool {
         let updated = imported.filter { $0.id != route.id }
-        guard persistImportedRoutes(updated, appliedShareIDs: appliedShareIDs) else { return false }
+        let arrival = pendingMapsShareArrival?.id.uuidString == route.id ? nil : pendingMapsShareArrival
+        guard persistImportedRoutes(updated, appliedShareIDs: appliedShareIDs, arrival: arrival) else { return false }
+        if pendingMapsShareArrival != arrival { pendingMapsShareArrival = arrival }
         imported = updated
         importedRouteRemovalRevision += 1
         return true
@@ -835,17 +878,22 @@ final class CommunityRouteStore: ObservableObject {
         }
     }
 
-    private func persistImportedRoutes(_ routes: [PreparedRoute], appliedShareIDs: [UUID]) -> Bool {
+    private func persistImportedRoutes(
+        _ routes: [PreparedRoute], appliedShareIDs: [UUID], arrival: MapsShareArrival?, reportsFailureToUI: Bool = true
+    ) -> Bool {
         do {
             let encoder = JSONEncoder()
             let data = try appliedShareIDs.isEmpty
                 ? encoder.encode(routes)
-                : encoder.encode(ImportedRouteLibrary(routes: routes, appliedShareIDs: appliedShareIDs))
+                : encoder.encode(ImportedRouteLibrary(routes: routes, appliedShareIDs: appliedShareIDs,
+                                                        pendingMapsShareArrival: arrival))
             try data.write(to: importedRoutesURL, options: .atomic)
+            needsMapsShareArrivalCompletionRetry = false
             return true
         } catch {
-            ActivityDiagnosticLog.error(.persistence, "route_local_save_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
-            errorMessage = String(localized: "Imported routes could not be saved.")
+            let operation = reportsFailureToUI ? "route_local_save_failed" : "maps_share_arrival_completion_failed"
+            ActivityDiagnosticLog.error(.persistence, "\(operation) category=\(ActivityDiagnosticLog.errorCategory(error))")
+            if reportsFailureToUI { errorMessage = String(localized: "Imported routes could not be saved.") }
             return false
         }
     }

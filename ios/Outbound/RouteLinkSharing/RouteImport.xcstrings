@@ -633,6 +633,54 @@
         }
       }
     },
+    "share_faster_detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In the share sheet, tap More → Edit → + beside Plainstride."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在分享菜单中，依次轻点「更多」→「编辑」，再轻点 Plainstride 旁边的 +。"
+          }
+        }
+      }
+    },
+    "share_faster_dismiss": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss tip"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭提示"
+          }
+        }
+      }
+    },
+    "share_faster_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share faster next time"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次分享更快捷"
+          }
+        }
+      }
+    },
     "share_loading_link": {
       "localizations": {
         "en": {
@@ -750,13 +798,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Plainstride to add the route to My Routes."
+            "value": "Open Plainstride to see your route."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 Plainstride，即可将这条路线添加到「我的路线」。"
+            "value": "打开 Plainstride 查看你的路线。"
           }
         }
       }
@@ -766,13 +814,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Route queued"
+            "value": "Route ready"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "路线已暂存"
+            "value": "路线已就绪"
           }
         }
       }

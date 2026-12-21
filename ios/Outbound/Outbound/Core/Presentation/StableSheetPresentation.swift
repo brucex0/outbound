@@ -20,6 +20,14 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
     private var opening: UUID?
     var isPresented: Bool { controller != nil }
     var hasVisibleAnchor: Bool { anchor?.viewIfLoaded?.window?.rootViewController != nil }
+    var hasForegroundAnchor: Bool {
+        guard let window = anchor?.viewIfLoaded?.window else { return false }
+        return window.isKeyWindow && window.windowScene?.activationState == .foregroundActive
+    }
+    var hasUncoveredAnchor: Bool {
+        guard hasForegroundAnchor, let root = anchor?.viewIfLoaded?.window?.rootViewController else { return false }
+        return root.presentedViewController == nil
+    }
     private var afterDismiss: (() -> Void)?
     private var selectionCompletion: (() -> Void)?
     private var dismissRequested = false
@@ -43,9 +51,13 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
     }
 
     @discardableResult
-    func present<Content: View>(diagnosticName: String, fullScreen: Bool = false, detents: [UISheetPresentationController.Detent] = [.large()], onPresented: @escaping () -> Void = {}, whenReady: (() -> Void)? = nil, onDeferred: () -> Void = {}, onDismiss: @escaping () -> Void = {},
-                               content: (StableSheetDismissal) -> Content) -> Bool {
-        guard controller == nil else { return false }
+    func present<Content: View>(
+        diagnosticName: String, fullScreen: Bool = false, detents: [UISheetPresentationController.Detent] = [.large()],
+        requiresUncoveredRoot: Bool = false, onVisible: (() -> Void)? = nil, onPresented: @escaping () -> Void = {},
+        whenReady: (() -> Void)? = nil, onDeferred: () -> Void = {}, onDismiss: @escaping () -> Void = {},
+        content: (StableSheetDismissal) -> Content
+    ) -> Bool {
+        guard controller == nil, !requiresUncoveredRoot || hasUncoveredAnchor else { return false }
         guard let root = anchor?.viewIfLoaded?.window?.rootViewController, let appearance, let values = latestAppearanceValues else {
             ActivityDiagnosticLog.error(.lifecycle, "\(diagnosticName)_present_failed reason=missing_visible_anchor")
             return false
@@ -76,7 +88,15 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
         // the device appearance when the app has selected a different mode.
         hosting.overrideUserInterfaceStyle = values.userInterfaceStyle
         hosting.onRemoved = { [weak self] in self?.finish(opening: id) }
-        hosting.onAppeared = { [weak self] in self?.resumeDismissalAfterTransition(opening: id) }
+        var reportVisible = onVisible
+        hosting.onAppeared = { [weak self] in
+            guard let self, self.opening == id else { return }
+            // Appearance still counts if the user closes before UIKit's completion callback.
+            let callback = reportVisible
+            reportVisible = nil
+            callback?()
+            self.resumeDismissalAfterTransition(opening: id)
+        }
         hosting.modalPresentationStyle = fullScreen ? .fullScreen : .pageSheet
         hosting.sheetPresentationController?.detents = detents
         hosting.presentationController?.delegate = self
@@ -90,6 +110,13 @@ final class StableSheetPresenter: NSObject, UIAdaptivePresentationControllerDele
             // over opening a nested editor when that transition completes.
             if self.dismissRequested { self.dismiss() }
             else { onPresented() }
+        }
+        if requiresUncoveredRoot, hosting.presentingViewController == nil, !hosting.isBeingPresented {
+            // UIKit refused the request. Release the in-flight opening for a later ready event.
+            ActivityDiagnosticLog.error(.lifecycle, "\(diagnosticName)_present_failed reason=unattached_controller")
+            afterDismiss = nil
+            finish(opening: id)
+            return false
         }
         return true
     }

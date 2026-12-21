@@ -65,6 +65,90 @@ struct GPXShareFeedbackToast: View {
     }
 }
 
+struct SavedMapsRoutePreview: View {
+    @EnvironmentObject private var measurementPreferences: MeasurementPreferences
+    @State private var showsTip: Bool
+    @State private var distanceM: Double?
+    let route: PreparedRoute
+    let close: () -> Void
+    let use: () -> Void
+
+    init(route: PreparedRoute, showsTip: Bool, close: @escaping () -> Void, use: @escaping () -> Void) {
+        self.route = route
+        _showsTip = State(initialValue: showsTip)
+        self.close = close
+        self.use = use
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: OutboundSpacing.section) {
+                    RoutePreviewMap(route: route)
+                        .frame(height: 280)
+                        .clipShape(RoundedRectangle(cornerRadius: OutboundRadius.card))
+                    VStack(spacing: OutboundSpacing.compact) {
+                        Text(route.name)
+                            .font(.title2.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        if let distanceM {
+                            Text(measurementPreferences.unitSystem.distanceString(meters: distanceM, fractionDigits: 1))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    Button(action: use) {
+                        Text("route.planner.use_short")
+                            .outboundTapTarget()
+                    }
+                    .buttonStyle(OutboundButtonStyle(.primary))
+                    .accessibilityIdentifier("route.share.saved.use")
+
+                    if showsTip { shareTip }
+                }
+                .padding(OutboundSpacing.screen)
+            }
+            .navigationTitle(RouteImportText.saved)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(RouteImportText.close, action: close)
+                        .accessibilityIdentifier("route.share.saved.close")
+                }
+            }
+            .task {
+                let meters = await Task.detached(priority: .userInitiated) { route.canonicalDistanceM }.value
+                guard !Task.isCancelled else { return }
+                distanceM = meters
+            }
+        }
+    }
+
+    private var shareTip: some View {
+        HStack(alignment: .top, spacing: OutboundSpacing.standard) {
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                Text("share_faster_title", tableName: "RouteImport")
+                    .font(.subheadline.weight(.semibold))
+                Text("share_faster_detail", tableName: "RouteImport")
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                showsTip = false
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(OutboundIconButtonStyle())
+            .accessibilityLabel(Text("share_faster_dismiss", tableName: "RouteImport"))
+            .accessibilityIdentifier("route.share.saved.dismiss_tip")
+        }
+        .padding(OutboundSpacing.standard)
+        .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: OutboundRadius.card))
+    }
+}
+
 private struct PreparedRoutePreview: View {
     @Environment(\.routeSelectionContext) private var selectionContext
     @Environment(\.dismiss) private var dismiss

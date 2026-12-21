@@ -21,6 +21,7 @@ final class GPXShareImportCoordinator: ObservableObject {
 
     @Published private(set) var inboxRevision = 0
     @Published private(set) var preview: RouteImportDraft?
+    @Published private var mapsArrivalScope: UUID?
     @Published var feedback: Feedback?
     let previewPresenter = StableSheetPresenter()
     var presentedPreviewID: UUID?
@@ -36,6 +37,7 @@ final class GPXShareImportCoordinator: ObservableObject {
         if activeAccount != nil {
             documentTask?.cancel()
             preview = nil
+            mapsArrivalScope = nil
             feedback = nil
             reportedSaveFailureID = nil
             previewPresenter.dismiss()
@@ -83,6 +85,7 @@ final class GPXShareImportCoordinator: ObservableObject {
         canApplySaves: () -> Bool
     ) async {
         guard activation.authResolved else { return }
+        mapsArrivalScope = nil
         let scope: UUID?
         do {
             scope = try await io.synchronizeScope(account: activation.account)
@@ -94,7 +97,12 @@ final class GPXShareImportCoordinator: ObservableObject {
         }
 
         guard activation.canImport, let scope, !Task.isCancelled, isCurrentAccount() else { return }
-        if activation.canApplySaves {
+        // Wait for the batch and the existing GPX/link intake before offering an arrival.
+        defer {
+            if !Task.isCancelled, isCurrentAccount(), canApplySaves() { mapsArrivalScope = scope }
+        }
+        if activation.canApplySaves, canApplySaves() {
+            routes.retryMapsShareArrivalCompletion()
             await applyPendingSaves(scope: scope, routes: routes, analytics: analytics) {
                 isCurrentAccount() && canApplySaves()
             }
@@ -152,7 +160,12 @@ final class GPXShareImportCoordinator: ObservableObject {
         do {
             for save in try await io.pendingSaves(scope: scope) {
                 guard !Task.isCancelled, canApply() else { return }
-                guard routes.applyGoogleMapsShareSave(save) else {
+                switch routes.applyGoogleMapsShareSave(save) {
+                case .applied:
+                    trackShareSave("success", source: save.importSource, analytics: analytics)
+                case .alreadyApplied:
+                    break
+                case .failed:
                     let message = routes.errorMessage ?? Self.saveFailureMessage
                     routes.errorMessage = nil
                     feedback = Feedback(message: message, isSuccess: false)
@@ -162,13 +175,20 @@ final class GPXShareImportCoordinator: ObservableObject {
                     }
                     return
                 }
-                try await io.acknowledgeSave(save)
                 if reportedSaveFailureID == save.id { reportedSaveFailureID = nil }
-                trackShareSave("success", source: save.importSource, analytics: analytics)
+                do {
+                    try await io.acknowledgeSave(save)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    // The route is durable. Retry inbox cleanup later without showing an import failure.
+                    GPXShareDiagnostics.record("acknowledge_maps_share_save", error)
+                    return
+                }
             }
         } catch {
             guard !Task.isCancelled, canApply() else { return }
-            GPXShareDiagnostics.record("drain_maps_share_saves", error)
+            GPXShareDiagnostics.record("read_maps_share_saves", error)
             feedback = Feedback(message: Self.saveFailureMessage, isSuccess: false)
         }
     }
@@ -182,6 +202,11 @@ final class GPXShareImportCoordinator: ObservableObject {
         Task { await analytics.track(.init(.routeImportCompleted, properties: [
             .sourceType: .string(source.rawValue), .result: .string(result)
         ])) }
+    }
+
+    func mapsShareArrivalScope(for account: String?) -> UUID? {
+        guard account != nil, activeAccount == account else { return nil }
+        return mapsArrivalScope
     }
 
     func finishPreview(id: UUID) {

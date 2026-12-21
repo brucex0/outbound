@@ -148,7 +148,7 @@ import libxml2
             mode: .cycling
         )
         let save = GoogleMapsRouteSave(id: UUID(), scope: UUID(), route: route)
-        #expect(store.applyGoogleMapsShareSave(save))
+        #expect(store.applyGoogleMapsShareSave(save) == .applied)
         let imported = try #require(store.imported.first)
         #expect(imported.id == save.id.uuidString)
         #expect(imported.points == route.points && imported.waypoints == route.waypoints)
@@ -156,13 +156,107 @@ import libxml2
         #expect(store.renameImported(imported, name: "Riverside"))
 
         let reloaded = CommunityRouteStore(fileManager: fileManager)
-        #expect(reloaded.applyGoogleMapsShareSave(save))
+        #expect(reloaded.applyGoogleMapsShareSave(save) == .alreadyApplied)
         #expect(reloaded.imported.map(\.name) == ["Riverside"])
+        #expect(reloaded.mapsShareArrival(scope: save.scope)?.name == "Riverside")
         #expect(reloaded.deleteImported(imported))
 
         let afterDeletion = CommunityRouteStore(fileManager: fileManager)
-        #expect(afterDeletion.applyGoogleMapsShareSave(save))
+        #expect(afterDeletion.applyGoogleMapsShareSave(save) == .alreadyApplied)
         #expect(afterDeletion.imported.isEmpty)
+        #expect(afterDeletion.mapsShareArrival(scope: save.scope) == nil)
+    }
+
+    @Test func mapsShareArrivalRetriesUntilTheLatestScopedSheetAppears() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileManager = IsolatedRouteFileManager(directory: directory)
+        let store = CommunityRouteStore(fileManager: fileManager)
+        let scope = UUID()
+        let first = makeMapsShareSave(scope: scope, provider: .googleMaps, name: "River path")
+        let latest = makeMapsShareSave(scope: scope, provider: .appleMaps, name: "Park loop")
+
+        #expect(store.applyGoogleMapsShareSave(first) == .applied)
+        #expect(store.applyGoogleMapsShareSave(latest) == .applied)
+        #expect(store.applyGoogleMapsShareSave(first) == .alreadyApplied)
+        #expect(store.mapsShareArrival(scope: UUID()) == nil)
+        #expect(store.mapsShareArrival(scope: scope)?.id == latest.id.uuidString)
+
+        // A request that never reports appearance leaves its saved arrival available.
+        let reloaded = CommunityRouteStore(fileManager: fileManager)
+        #expect(reloaded.imported.map(\.id) == [latest.id.uuidString, first.id.uuidString])
+        #expect(reloaded.mapsShareArrival(scope: scope)?.id == latest.id.uuidString)
+        reloaded.completeMapsShareArrival(scope: UUID(), routeID: latest.id.uuidString)
+        reloaded.completeMapsShareArrival(scope: scope, routeID: first.id.uuidString)
+        #expect(reloaded.mapsShareArrival(scope: scope)?.id == latest.id.uuidString)
+
+        reloaded.completeMapsShareArrival(scope: scope, routeID: latest.id.uuidString)
+        reloaded.completeMapsShareArrival(scope: scope, routeID: latest.id.uuidString)
+        #expect(reloaded.mapsShareArrival(scope: scope) == nil)
+
+        let reopened = CommunityRouteStore(fileManager: fileManager)
+        #expect(reopened.applyGoogleMapsShareSave(latest) == .alreadyApplied)
+        #expect(reopened.mapsShareArrival(scope: scope) == nil)
+        #expect(reopened.imported.count == 2)
+    }
+
+    @Test func failedMapsShareWriteDoesNotOfferAnArrival() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileManager = IsolatedRouteFileManager(directory: directory)
+        let store = CommunityRouteStore(fileManager: fileManager)
+        let save = makeMapsShareSave(scope: UUID(), provider: .appleMaps, name: "A park route")
+        let storageDirectory = directory.appending(path: "Plainstride")
+        try FileManager.default.removeItem(at: storageDirectory)
+        // A file where the route library's parent directory should be forces the local write to fail.
+        try Data().write(to: storageDirectory)
+
+        #expect(store.applyGoogleMapsShareSave(save) == .failed)
+        #expect(store.imported.isEmpty)
+        #expect(store.mapsShareArrival(scope: save.scope) == nil)
+
+        try FileManager.default.removeItem(at: storageDirectory)
+        try FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
+        #expect(store.applyGoogleMapsShareSave(save) == .applied)
+        #expect(store.mapsShareArrival(scope: save.scope)?.id == save.id.uuidString)
+    }
+
+    @Test func mapsShareReceiptWriteFailureSuppressesRepeatAndRetriesWhenStorageRecovers() throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let fileManager = IsolatedRouteFileManager(directory: directory)
+        defer { try? fileManager.removeItem(at: directory) }
+        let store = CommunityRouteStore(fileManager: fileManager)
+        let save = makeMapsShareSave(scope: UUID(), provider: .appleMaps, name: "A park route")
+        #expect(store.applyGoogleMapsShareSave(save) == .applied)
+
+        let storageDirectory = directory.appending(path: "Plainstride")
+        let backupDirectory = directory.appending(path: "backup")
+        try fileManager.moveItem(at: storageDirectory, to: backupDirectory)
+        try Data().write(to: storageDirectory)
+        store.completeMapsShareArrival(scope: save.scope, routeID: save.id.uuidString)
+        #expect(store.mapsShareArrival(scope: save.scope) == nil)
+        #expect(store.applyGoogleMapsShareSave(save) == .alreadyApplied)
+        #expect(store.mapsShareArrival(scope: save.scope) == nil)
+
+        try fileManager.removeItem(at: storageDirectory)
+        try fileManager.moveItem(at: backupDirectory, to: storageDirectory)
+        let reloaded = CommunityRouteStore(fileManager: fileManager)
+        #expect(reloaded.mapsShareArrival(scope: save.scope)?.id == save.id.uuidString)
+        store.retryMapsShareArrivalCompletion()
+
+        let reopened = CommunityRouteStore(fileManager: fileManager)
+        #expect(reopened.mapsShareArrival(scope: save.scope) == nil)
+        #expect(reopened.imported.map(\.id) == [save.id.uuidString])
+    }
+
+    private func makeMapsShareSave(scope: UUID, provider: MapsShareProvider, name: String) -> GoogleMapsRouteSave {
+        let start = RouteCoordinate(latitude: 47.61, longitude: -122.20)
+        let end = RouteCoordinate(latitude: 47.62, longitude: -122.21)
+        let route = RebuiltGoogleMapsRoute(
+            name: name, points: [start, end],
+            waypoints: [.init(name: nil, coordinate: start), .init(name: nil, coordinate: end)], mode: .walking
+        )
+        return GoogleMapsRouteSave(id: UUID(), scope: scope, route: route, provider: provider)
     }
 
     @Test func persistsRenamesAndRoundTripsAnExactRoute() throws {
