@@ -9,6 +9,7 @@
     <string name="group_event_attendance_title">选择参加方式</string>
     <string name="group_event_attendance_arrived">已到场</string>
     <string name="group_event_attendance_check_in">我到了</string>
+    <string name="group_event_attendance_checking">正在确认报名状态…</string>
     <string name="group_event_attendance_counts">%1$d 人参加 · %2$d 人已到场 · %3$d 人已完成</string>
     <string name="group_event_attendance_finish">我完成了</string>
     <string name="group_event_attendance_finished">已完成</string>
@@ -16,6 +17,7 @@
     <string name="group_event_attendance_no_activity_saved">未保存运动</string>
     <string name="group_event_attendance_recorded">已记录</string>
     <string name="group_event_attendance_refresh_failed">已保存出席状态，但无法刷新名单。</string>
+    <string name="group_event_attendance_unavailable">此活动暂不可用。</string>
     <string name="group_event_attendance_update_failed">无法更新出席状态。请重试。</string>
     <string name="group_event_created_by">发起人</string>
     <string name="group_event_duration">时长</string>

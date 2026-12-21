@@ -9,7 +9,7 @@ internal enum class EventAttendanceAction {
 }
 
 internal enum class EventAttendanceFeedback {
-    UPDATE_FAILED, REFRESH_FAILED,
+    UPDATE_FAILED, REFRESH_FAILED, RSVP_JOINED, RSVP_LEFT, RSVP_FAILED,
 }
 
 internal const val EVENT_ROSTER_PREVIEW_LIMIT = 3

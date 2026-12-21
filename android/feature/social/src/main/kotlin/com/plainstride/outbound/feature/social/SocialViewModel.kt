@@ -44,6 +44,7 @@ data class SocialUiState(
     val eventParticipationUpdating: Boolean = false,
     val eventAttendanceNeedsRefresh: Boolean = false,
     val eventRsvpNeedsRefresh: Boolean = false,
+    val eventUnavailable: Boolean = false,
     val feedCursor: String? = null, val feedLoading: Boolean = false,
     val feedLoadFailed: Boolean = false,
     val connectionRequestLoading: Boolean = false,
@@ -52,7 +53,7 @@ data class SocialUiState(
     val connectionProfileLoading: Boolean = false, val connectionProfileCode: String? = null,
     val connectionProfileIsSelf: Boolean = false,
 )
-enum class SocialMessage { ACTION_COMPLETE, ACTION_FAILED, MAP_VISIBILITY_SAVED, MAP_VISIBILITY_FAILED, FEED_REFRESH_FAILED, REPORTED, BLOCKED, GROUP_CREATED, GROUP_PHOTO_FAILED, GROUP_CREATION_FAILED, GROUP_SETTINGS_SAVED, GROUP_SETTINGS_FAILED, GROUP_JOINED, GROUP_MEMBERSHIP_PENDING, GROUP_DECLINED, GROUP_INVITATION_FAILED, EVENT_JOINED, EVENT_LEFT, EVENT_RSVP_FAILED, EVENT_CANCELLATION_FAILED }
+enum class SocialMessage { ACTION_COMPLETE, ACTION_FAILED, MAP_VISIBILITY_SAVED, MAP_VISIBILITY_FAILED, FEED_REFRESH_FAILED, REPORTED, BLOCKED, GROUP_CREATED, GROUP_PHOTO_FAILED, GROUP_CREATION_FAILED, GROUP_SETTINGS_SAVED, GROUP_SETTINGS_FAILED, GROUP_JOINED, GROUP_MEMBERSHIP_PENDING, GROUP_DECLINED, GROUP_INVITATION_FAILED, EVENT_CANCELLATION_FAILED }
 enum class ConnectionFeedback { REQUESTED, ALREADY_PENDING, INCOMING_PENDING, ALREADY_CONNECTED, SELF, UPDATED, REQUEST_FAILED, PROFILE_LOAD_FAILED, INVITE_LINK_FAILED }
 sealed interface ConnectionEffect {
     data class Feedback(val value: ConnectionFeedback, val closeScanner: Boolean) : ConnectionEffect
@@ -584,7 +585,8 @@ sealed interface ConnectionEffect {
         eventEntrySource = entrySource
         mutableState.update {
             it.copy(destinationLoading = true, destinationFailed = false, selectedEvent = null,
-                eventAttendanceNeedsRefresh = false, eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh)
+                eventAttendanceNeedsRefresh = false, eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh,
+                eventUnavailable = freshness.eventUnavailable)
         }
         val revision = eventParticipationRevision
         val cached = if (freshness.accessDenied) null else {
@@ -602,15 +604,18 @@ sealed interface ConnectionEffect {
             mutableState.update {
                 it.copy(selectedEvent = it.selectedEvent.takeUnless { freshness.accessDenied },
                     destinationLoading = false, destinationFailed = freshness.accessDenied || it.selectedEvent == null,
-                    eventRsvpNeedsRefresh = it.eventRsvpNeedsRefresh || freshness.rsvpNeedsRefresh)
+                    eventRsvpNeedsRefresh = it.eventRsvpNeedsRefresh || freshness.rsvpNeedsRefresh,
+                    eventUnavailable = freshness.eventUnavailable)
             }
             return@launch
         }
         result.onSuccess { event ->
-            freshness.acceptDetail()
+            val pendingRsvp = freshness.acceptDetail()
             mutableState.update {
-                it.copy(selectedEvent = event, destinationLoading = false, eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh)
+                it.copy(selectedEvent = event, destinationLoading = false, eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh,
+                    eventUnavailable = false)
             }
+            resolvePendingRsvp(event, pendingRsvp)
             analytics.record(AnalyticsEvent("activity_event_detail_opened", mapOf(AnalyticsProperty.EntrySource to entrySource)))
             destinations.saveEvent(account, event)
         }.onFailure { error ->
@@ -622,12 +627,17 @@ sealed interface ConnectionEffect {
         account: String, eventId: String, operation: String, error: Throwable, opening: Boolean = false,
     ) {
         if (error is CancellationException) throw error
-        val accessDenied = (error as? SocialException)?.reason.let { it == SocialError.FORBIDDEN || it == SocialError.NOT_FOUND }
+        val failure = error as? SocialException
+        val status = failure?.httpStatus
+        val accessDenied = status == 403 || status == 404 ||
+            failure?.reason == SocialError.FORBIDDEN || failure?.reason == SocialError.NOT_FOUND
         if (accessDenied) {
-            destinations.eventFreshness(account, eventId).denyAccess()
+            val freshness = destinations.eventFreshness(account, eventId)
+            freshness.denyAccess(status)
             mutableState.update { state ->
                 if (opening || state.selectedEvent?.id == eventId) {
-                    state.copy(selectedEvent = null, destinationLoading = false, destinationFailed = true)
+                    state.copy(selectedEvent = null, destinationLoading = false, destinationFailed = true,
+                        eventUnavailable = freshness.eventUnavailable)
                 } else state
             }
         }
@@ -940,40 +950,62 @@ sealed interface ConnectionEffect {
         if (event.joined == going) return
         val account = beginEventParticipationChange(eventId) ?: return
         val revision = eventParticipationRevision
-        val entrySource = eventEntrySource
+        val attempt = EventRsvpAttempt(going, eventEntrySource)
         val freshness = destinations.eventFreshness(account, eventId)
-        freshness.beginRsvp()
+        freshness.beginRsvp(attempt)
         mutableState.update { it.copy(eventRsvpNeedsRefresh = true) }
         viewModelScope.launch {
             try {
+                mutableEventAttendanceFeedback.tryEmit(null)
+                // A cancelled request may also have reached the server before this destination was popped.
+                var needsConfirmation = true
                 val result = try {
-                    repository.setEventRsvp(account, eventId, going, mode)
+                    repository.setEventRsvp(account, eventId, going, mode).also { response ->
+                        val error = response.exceptionOrNull()
+                        if (error is CancellationException) throw error
+                        val failure = error as? SocialException
+                        val status = failure?.httpStatus
+                        needsConfirmation = error != null && when (status) {
+                            null -> failure?.reason != SocialError.SIGNED_OUT
+                            408 -> true
+                            in 400..499 -> false
+                            else -> true
+                        }
+                    }
                 } finally {
-                    freshness.finishRsvp()
+                    freshness.finishRsvp(needsConfirmation)
                 }
                 if (accountId != account || eventParticipationRevision != revision) return@launch
-                val outcome = if (result.isSuccess) "success" else "failure"
-                analytics.record(AnalyticsEvent("activity_event_rsvp_result", mapOf(
-                    AnalyticsProperty.EntrySource to entrySource,
-                    AnalyticsProperty.SelectionType to if (going) "join" else "leave",
-                    AnalyticsProperty.Result to outcome,
-                )))
-                analytics.record(AnalyticsEvent("social_event_rsvp_changed", mapOf(AnalyticsProperty.Result to outcome)))
                 result.onFailure { logGroupFailure("event_rsvp", it) }
-                if (mutableState.value.selectedEvent?.id == eventId) {
-                    messages.emit(when {
-                        result.isFailure -> SocialMessage.EVENT_RSVP_FAILED
-                        going -> SocialMessage.EVENT_JOINED
-                        else -> SocialMessage.EVENT_LEFT
-                    })
-                }
-                // A failed response can follow a committed write. The same canonical read resolves both paths.
+                if (needsConfirmation && mutableState.value.selectedEvent?.id != eventId) return@launch
+                if (!needsConfirmation) reportEventRsvpResult(eventId, attempt, result.isSuccess)
                 refreshParticipationDetail(account, eventId, revision, "event_rsvp_refresh")
                 if (result.isSuccess && accountId == account) refresh()
             } finally {
                 finishEventParticipationChange(account, revision)
             }
         }
+    }
+
+    private suspend fun reportEventRsvpResult(eventId: String, attempt: EventRsvpAttempt, success: Boolean) {
+        val outcome = if (success) "success" else "failure"
+        analytics.record(AnalyticsEvent("activity_event_rsvp_result", mapOf(
+            AnalyticsProperty.EntrySource to attempt.entrySource,
+            AnalyticsProperty.SelectionType to if (attempt.going) "join" else "leave",
+            AnalyticsProperty.Result to outcome,
+        )))
+        analytics.record(AnalyticsEvent("social_event_rsvp_changed", mapOf(AnalyticsProperty.Result to outcome)))
+        if (mutableState.value.selectedEvent?.id == eventId) {
+            mutableEventAttendanceFeedback.emit(when {
+                !success -> EventAttendanceFeedback.RSVP_FAILED
+                attempt.going -> EventAttendanceFeedback.RSVP_JOINED
+                else -> EventAttendanceFeedback.RSVP_LEFT
+            })
+        }
+    }
+
+    private suspend fun resolvePendingRsvp(event: SocialEvent, attempt: EventRsvpAttempt?) {
+        if (attempt != null) reportEventRsvpResult(event.id, attempt, success = event.joined == attempt.going)
     }
 
     internal fun changeEventAttendance(eventId: String, action: EventAttendanceAction) {
@@ -1021,19 +1053,22 @@ sealed interface ConnectionEffect {
         val detailRevision = freshness.revision
         val result = repository.event(account, eventId)
         if (accountId != account || eventParticipationRevision != revision || freshness.revision != detailRevision) return null
-        result.onSuccess { publishParticipationChange(account, freshness, it) }
-            .onFailure { handleEventDetailFailure(account, eventId, operation, it) }
+        result.onSuccess {
+            if (freshness.awaitingRsvpConfirmation && mutableState.value.selectedEvent?.id != eventId) return null
+            publishParticipationChange(account, freshness, it)
+        }.onFailure { handleEventDetailFailure(account, eventId, operation, it) }
         return result.isSuccess
     }
 
     private suspend fun publishParticipationChange(account: String, freshness: EventDetailFreshness, updated: SocialEvent) {
-        freshness.acceptDetail()
+        val pendingRsvp = freshness.acceptDetail()
         mutableState.update { state ->
             if (state.selectedEvent?.id == updated.id) {
                 state.copy(selectedEvent = updated, eventAttendanceNeedsRefresh = false,
                     eventRsvpNeedsRefresh = freshness.rsvpNeedsRefresh, destinationFailed = false)
             } else state
         }
+        resolvePendingRsvp(updated, pendingRsvp)
         destinations.saveEvent(account, updated)
     }
 

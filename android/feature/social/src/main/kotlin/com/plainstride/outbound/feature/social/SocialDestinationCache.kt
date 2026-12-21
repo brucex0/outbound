@@ -101,6 +101,8 @@ class SocialDestinationCache @Inject constructor(private val cache: AccountCache
     }
 }
 
+internal data class EventRsvpAttempt(val going: Boolean, val entrySource: String)
+
 /** Shared by event destinations on the main thread, including after a route is popped. */
 internal class EventDetailFreshness {
     var revision = 0L
@@ -111,26 +113,36 @@ internal class EventDetailFreshness {
         private set
     var accessDenied = false
         private set
+    private var accessDenialStatus: Int? = null
+    val eventUnavailable: Boolean get() = accessDenialStatus == 403 || accessDenialStatus == 404
+    private var pendingRsvp: EventRsvpAttempt? = null
+    val awaitingRsvpConfirmation: Boolean get() = pendingRsvp != null && !rsvpUpdating
 
-    fun beginRsvp() {
+    fun beginRsvp(attempt: EventRsvpAttempt) {
         revision++
         rsvpUpdating = true
         rsvpNeedsRefresh = true
+        pendingRsvp = attempt
     }
 
-    fun finishRsvp() {
+    fun finishRsvp(needsConfirmation: Boolean) {
         revision++
         rsvpUpdating = false
+        if (!needsConfirmation) pendingRsvp = null
     }
 
-    fun acceptDetail() {
+    fun acceptDetail(): EventRsvpAttempt? {
         if (accessDenied || (rsvpNeedsRefresh && !rsvpUpdating)) revision++
         accessDenied = false
-        if (!rsvpUpdating) rsvpNeedsRefresh = false
+        accessDenialStatus = null
+        if (rsvpUpdating) return null
+        rsvpNeedsRefresh = false
+        return pendingRsvp.also { pendingRsvp = null }
     }
 
-    fun denyAccess() {
+    fun denyAccess(status: Int?) {
         revision++
         accessDenied = true
+        accessDenialStatus = status
     }
 }

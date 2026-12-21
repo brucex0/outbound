@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
@@ -190,9 +192,6 @@ private fun SocialFeedback(viewModel: SocialViewModel) {
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
             val resource = when (message) {
-                SocialMessage.EVENT_JOINED -> com.plainstride.outbound.core.designsystem.R.string.group_activity_joined
-                SocialMessage.EVENT_LEFT -> com.plainstride.outbound.core.designsystem.R.string.group_activity_left
-                SocialMessage.EVENT_RSVP_FAILED -> com.plainstride.outbound.core.designsystem.R.string.group_activity_rsvp_error
                 SocialMessage.EVENT_CANCELLATION_FAILED -> R.string.group_event_cancel_failed
                 SocialMessage.GROUP_JOINED -> R.string.group_toast_joined
                 SocialMessage.GROUP_MEMBERSHIP_PENDING -> R.string.group_membership_pending
@@ -443,23 +442,32 @@ fun SocialActivityEventDestination(
     }
     val event = state.selectedEvent?.takeIf { it.id == eventId }
     if (event == null) {
-        SocialDestinationStatus(state.destinationFailed, onBack) { viewModel.loadEvent(eventId, entrySource) }
+        SocialDestinationStatus(
+            state.destinationFailed,
+            onBack,
+            unavailableLabel = if (state.eventUnavailable) R.string.group_event_attendance_unavailable
+                else R.string.social_destination_unavailable,
+        ) { viewModel.loadEvent(eventId, entrySource) }
         return
     }
     var inviting by remember(event.id) { mutableStateOf(false) }
     var editing by rememberSaveable(event.id) { mutableStateOf(false) }
     val attendanceSnackbar = remember(accountId, event.id) { SnackbarHostState() }
+    val rsvpSnackbar = remember(accountId, event.id) { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val resources = LocalResources.current
-    LaunchedEffect(viewModel, attendanceSnackbar, lifecycleOwner, resources) {
+    LaunchedEffect(viewModel, attendanceSnackbar, rsvpSnackbar, lifecycleOwner, resources) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             viewModel.eventAttendanceFeedback.collectLatest { feedback ->
-                val message = when (feedback) {
-                    EventAttendanceFeedback.UPDATE_FAILED -> R.string.group_event_attendance_update_failed
-                    EventAttendanceFeedback.REFRESH_FAILED -> R.string.group_event_attendance_refresh_failed
+                val (host, message) = when (feedback) {
+                    EventAttendanceFeedback.UPDATE_FAILED -> attendanceSnackbar to R.string.group_event_attendance_update_failed
+                    EventAttendanceFeedback.REFRESH_FAILED -> attendanceSnackbar to R.string.group_event_attendance_refresh_failed
+                    EventAttendanceFeedback.RSVP_JOINED -> rsvpSnackbar to com.plainstride.outbound.core.designsystem.R.string.group_activity_joined
+                    EventAttendanceFeedback.RSVP_LEFT -> rsvpSnackbar to com.plainstride.outbound.core.designsystem.R.string.group_activity_left
+                    EventAttendanceFeedback.RSVP_FAILED -> rsvpSnackbar to com.plainstride.outbound.core.designsystem.R.string.group_activity_rsvp_error
                     null -> return@collectLatest
                 }
-                attendanceSnackbar.showSnackbar(resources.getString(message))
+                host.showSnackbar(resources.getString(message))
             }
         }
     }
@@ -472,6 +480,7 @@ fun SocialActivityEventDestination(
             state.eventAttendanceNeedsRefresh || state.destinationFailed,
         rsvpNeedsRefresh = state.eventRsvpNeedsRefresh,
         attendanceSnackbar = attendanceSnackbar,
+        rsvpSnackbar = rsvpSnackbar,
         onAttendanceAction = { viewModel.changeEventAttendance(event.id, it) },
         onGuestLink = { enabled, completed -> viewModel.setGuestLink(event.id, enabled, completed) },
         onShareActivity = { weekly, completed -> viewModel.shareActivity(event, weekly, completed) },
@@ -502,7 +511,7 @@ fun SocialProfileDestination(
     SocialFeedback(viewModel)
     val person = state.selectedProfile
     if (person == null) {
-        SocialDestinationStatus(state.destinationFailed, onBack, load)
+        SocialDestinationStatus(state.destinationFailed, onBack, retry = load)
         return
     }
     val resolvedPerson = person
@@ -569,13 +578,18 @@ fun GroupInviteDestination(token: String, viewModel: SocialViewModel, onResolved
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun SocialDestinationStatus(failed: Boolean, onBack: () -> Unit, retry: () -> Unit) {
+private fun SocialDestinationStatus(
+    failed: Boolean,
+    onBack: () -> Unit,
+    unavailableLabel: Int = R.string.social_destination_unavailable,
+    retry: () -> Unit,
+) {
     Scaffold(topBar = { TopAppBar(title = {}, navigationIcon = {
         IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.social_back)) }
     }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             if (failed) {
-                Text(stringResource(R.string.social_destination_unavailable), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(stringResource(unavailableLabel), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 TextButton(retry) { Text(stringResource(R.string.social_destination_retry)) }
             } else CircularProgressIndicator()
         }
@@ -2158,6 +2172,7 @@ private fun SocialEventDetailScreen(
     participationUpdating: Boolean,
     rsvpNeedsRefresh: Boolean,
     attendanceSnackbar: SnackbarHostState,
+    rsvpSnackbar: SnackbarHostState,
     onAttendanceAction: (EventAttendanceAction) -> Unit,
     onGuestLink: (Boolean, () -> Unit) -> Unit = { _, completed -> completed() },
     onShareActivity: (Boolean, () -> Unit) -> Unit = { _, completed -> completed() },
@@ -2367,9 +2382,17 @@ private fun SocialEventDetailScreen(
                                 enabled = !cancelling && !participationUpdating && !rsvpNeedsRefresh,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(if (event.joined) Icons.Outlined.EventBusy else Icons.Outlined.EventAvailable, null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(if (event.joined) R.string.social_leave else R.string.social_join))
+                                if (rsvpNeedsRefresh) {
+                                    Text(
+                                        stringResource(R.string.group_event_attendance_checking),
+                                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Icon(if (event.joined) Icons.Outlined.EventBusy else Icons.Outlined.EventAvailable, null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(if (event.joined) R.string.social_leave else R.string.social_join))
+                                }
                             }
                             if (event.currentUserRole == "owner" && event.status == "scheduled") TextButton(invite, Modifier.fillMaxWidth(), enabled = !cancelling) {
                                 Icon(Icons.Outlined.PersonAddAlt, null)
@@ -2387,6 +2410,8 @@ private fun SocialEventDetailScreen(
                         }
                     }
                 }
+                // RSVP sits just above Start. Keep its transient result clear of both actions.
+                SnackbarHost(rsvpSnackbar, Modifier.padding(insets))
             }
         }
     }

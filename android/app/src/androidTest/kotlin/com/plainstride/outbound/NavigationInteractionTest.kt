@@ -1686,22 +1686,23 @@ class NavigationInteractionTest {
         ui.onNodeWithText(errorLabel).assertDoesNotExist()
         captureEventAttendance("finished", "More")
         val homeReads = requestCounts["/v1/social/home"] ?: 0
+        val checking = context.getString(SocialR.string.group_event_attendance_checking)
         waitForControl("Leave").performClick()
         // The home refresh starts after RSVP has attempted to read canonical detail.
         ui.waitUntil(20_000) { (requestCounts["/v1/social/home"] ?: 0) > homeReads }
-        ui.onNodeWithText("Leave").assertIsNotEnabled()
+        ui.onNodeWithText(checking).assertIsNotEnabled()
         ui.onNodeWithText("Join").assertDoesNotExist()
         startButton.assertIsNotEnabled()
         sharingSwitch.assertIsOff().assertIsNotEnabled()
-        captureEventAttendance("rsvp-refresh-pending", "Leave")
+        captureEventAttendance("rsvp-refresh-pending", checking)
         val detailReads = requestCounts[base] ?: 0
         reopenEvent(event.id)
         shown(event.name)
         ui.waitUntil(5_000) { (requestCounts[base] ?: 0) > detailReads }
-        ui.onNodeWithText("Leave").assertIsNotEnabled()
+        ui.onNodeWithText(checking).assertIsNotEnabled()
         startButton.assertIsNotEnabled()
         sharingSwitch.assertIsOff().assertIsNotEnabled()
-        captureEventAttendance("rsvp-reopened-pending", "Leave")
+        captureEventAttendance("rsvp-reopened-pending", checking)
         statuses.remove(base)
         waitForControl("Join")
         ui.onNodeWithText("Finished").assertDoesNotExist()
@@ -1742,32 +1743,54 @@ class NavigationInteractionTest {
         fun awaitRsvp(label: String) {
             ui.waitUntil(20_000) { ui.onAllNodes(hasText(label) and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         }
-        fun checkPending(label: String, action: () -> Unit) {
+        val checking = context.getString(SocialR.string.group_event_attendance_checking)
+        fun checkPending(action: () -> Unit) {
             val detailReads = requestCounts[base] ?: 0
             statuses[base] = 503
             action()
             ui.waitUntil(4_000) { (requestCounts[base] ?: 0) > detailReads }
-            rsvpControl(label).assertIsNotEnabled()
+            rsvpControl(checking).assertIsNotEnabled()
             start.assertIsNotEnabled()
             share.assertIsOff().assertIsNotEnabled()
         }
 
         awaitRsvp("Join")
         rsvpControl("Join").performScrollTo().performClick()
-        checkPending("Join") { click("Meet in person") }
-        captureEventAttendance("uncertain-join-pending", "Join")
+        checkPending { click("Meet in person") }
+        // Wait for the platform dialog to leave the window before taking the screenshot.
+        ui.waitUntil(2_000) { ui.onAllNodesWithText("Meet in person").fetchSemanticsNodes().isEmpty() }
+        captureEventAttendance("uncertain-join-pending", checking)
         statuses.remove(base)
         awaitRsvp("Leave")
+        val joinedLabel = context.getString(com.plainstride.outbound.core.designsystem.R.string.group_activity_joined)
+        shown(joinedLabel)
+        Assert.assertTrue(ui.onNodeWithText(joinedLabel).assertIsDisplayed().getUnclippedBoundsInRoot().bottom <=
+            rsvpControl("Leave").getUnclippedBoundsInRoot().top)
+        captureEventAttendance("join-confirmed", "Leave")
         start.assertIsEnabled()
         share.assertIsOff().assertIsEnabled()
 
-        checkPending("Leave") { rsvpControl("Leave").performScrollTo().performClick() }
-        captureEventAttendance("uncertain-leave-pending", "Leave")
+        checkPending { rsvpControl("Leave").performScrollTo().performClick() }
+        ui.waitUntil(1_500) { ui.onAllNodesWithText(joinedLabel).fetchSemanticsNodes().isEmpty() }
+        captureEventAttendance("uncertain-leave-pending", checking)
+        reopenEvent(eventId)
+        shown(checking)
+        rsvpControl(checking).assertIsNotEnabled()
+        captureEventAttendance("uncertain-reopened", checking)
+        start.assertIsNotEnabled()
+        share.assertIsOff().assertIsNotEnabled()
         statuses.remove(base)
         awaitRsvp("Join")
         start.assertIsEnabled()
         share.assertIsOff().assertIsEnabled()
         Assert.assertEquals(2, requestCounts[rsvp])
+
+        // A third ambiguous write does not commit. Fresh detail must re-enable Join.
+        rsvpControl("Join").performScrollTo().performClick()
+        checkPending { click("Meet in person") }
+        statuses.remove(base)
+        awaitRsvp("Join")
+        Assert.assertEquals(3, requestCounts[rsvp])
     }
 
     @Test fun eventPollClearsDeniedRosterButKeepsTransientContent() {
@@ -1780,7 +1803,8 @@ class NavigationInteractionTest {
             participants = listOf(SocialEventParticipant(person = guest)),
             weeklyGuests = WeeklyRunGuests(guestCount = 1, guests = listOf(weeklyGuest), seriesEligible = false))
         val weeklyLabel = "${weeklyGuest.name} · Guest"
-        val unavailable = context.getString(SocialR.string.social_destination_unavailable)
+        val unavailable = context.getString(SocialR.string.group_event_attendance_unavailable)
+        val genericUnavailable = context.getString(SocialR.string.social_destination_unavailable)
         responses[base] = PlainstrideJson.encodeToString(event)
         launch("plainstride://notification/event?id=$eventId")
         ui.mainClock.autoAdvance = true
@@ -1797,6 +1821,7 @@ class NavigationInteractionTest {
         ui.onNodeWithText(weeklyLabel).assertDoesNotExist()
         ui.onNodeWithText(guest.displayName).assertDoesNotExist()
         ui.onNodeWithText(event.name).assertDoesNotExist()
+        ui.onNodeWithText(genericUnavailable).assertDoesNotExist()
         ui.onNodeWithText(unavailable).assertIsDisplayed()
         captureEventAttendance("private-roster-unavailable")
         ui.waitUntil(5_000) { runBlocking { dependencies.details().event("fixture-self", eventId) == null } }
@@ -1811,6 +1836,12 @@ class NavigationInteractionTest {
         shown(event.name)
         ui.onNodeWithText(weeklyLabel).assertDoesNotExist()
         ui.onNodeWithText(guest.displayName).assertDoesNotExist()
+
+        statuses[base] = 403
+        reopenEvent(eventId)
+        shown(unavailable)
+        ui.onNodeWithText(genericUnavailable).assertDoesNotExist()
+        ui.onNodeWithText(event.name).assertDoesNotExist()
     }
 
     @Test fun eventAttendanceRequestsKeepTheExpectedAccountDuringTokenLookup() = runBlocking {
