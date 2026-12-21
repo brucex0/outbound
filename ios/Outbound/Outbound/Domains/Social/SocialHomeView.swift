@@ -2473,15 +2473,17 @@ struct ActivityEventDetailView: View {
         guard !isReviewingInvitation, !isGuestLinkUpdating, !isUpdatingAttendance, pendingAttendanceAction == nil else { return }
         let account = ActivityAccountBoundary.current
         let revision = detailRevision
-        guard let updated = await socialStore.activityEventDetail(id: run.id),
+        guard let updated = await socialStore.activityEventDetail(id: run.id), updated.id == run.id,
               revision == detailRevision, !Task.isCancelled, account == ActivityAccountBoundary.current else { return }
+        let isOpening = detail == nil
+        let recoveringRSVP = rsvpRecoveryAccount == account
         detail = updated
         isAwaitingAttendanceRefresh = false
-        if let rsvpRecoveryAccount {
-            self.rsvpRecoveryAccount = nil
-            if rsvpRecoveryAccount == account {
-                groupStore.reconcileActivityEvent(updated)
-            }
+        rsvpRecoveryAccount = nil
+        if entrySource == "group_calendar", isOpening || recoveringRSVP {
+            groupStore.reconcileCalendarAttendance(updated, account: account, recoveringRSVP: recoveringRSVP)
+        } else if recoveringRSVP {
+            groupStore.reconcileActivityEvent(updated)
         }
     }
 

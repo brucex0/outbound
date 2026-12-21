@@ -11757,6 +11757,40 @@
         }
       }
     },
+    "group.event.attendance.checking": {
+      "comment": "[android:social] Scheduled activity feedback while confirming the RSVP after an uncertain response.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking RSVP…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在确认报名状态…"
+          }
+        }
+      }
+    },
+    "group.event.attendance.unavailable": {
+      "comment": "[android:social] Scheduled activity detail message when the activity is unavailable.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This activity is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此活动暂不可用。"
+          }
+        }
+      }
+    },
     "group.event.attendance_title": {
       "comment": "[android:social] Attendance mode selection dialog title.",
       "localizations": {

@@ -180,6 +180,18 @@ final class GroupStore: ObservableObject {
         }
     }
 
+    func reconcileCalendarAttendance(_ event: ActivityEventDetailDTO, account: ActivityAccountContext, recoveringRSVP: Bool) {
+        guard let groupID = event.group?.id, let userID = activeUserID,
+              account == ActivityAccountBoundary.current, account.owner == "account:\(userID)" else { return }
+        let summary = groups.first { $0.id == groupID }?.upcomingActivities.first { $0.id == event.id }
+        if let summary {
+            guard summary.currentUserGoing != event.currentUserGoing || summary.attendeeCount != event.attendeeCount else { return }
+        } else {
+            guard recoveringRSVP else { return }
+        }
+        reconcileActivityEvent(event)
+    }
+
     /// Apply the confirmed occurrence immediately, then reconcile siblings from the
     /// canonical Group endpoint (series edits/cancellations may affect other dates).
     func reconcileActivityEvent(_ event: ActivityEventDetailDTO) {
