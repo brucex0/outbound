@@ -4,11 +4,11 @@ Open when changing the iOS weight journal, scale scanning, or shared measurement
 
 ## iOS entry points and scale photos
 
-- **Log weight** is the scale icon below the Today action-rail toggle for signed-in users with any training motivation. It remains visible while the rail tools are collapsed. It opens the existing editor when the account calendar is available. Dismissing the editor exposes the private history, also reachable from **Progress → Trends → Weight**.
+- **Log weight** is the scale icon below the Today action-rail toggle for signed-in users with any training motivation. It remains visible while the rail tools are collapsed. It opens **Add weigh-in** directly over Today, with the current date in the account calendar and the preferred unit. If the account calendar is unavailable, the sheet offers Retry and Cancel. Save and Cancel return to Today. Private history remains in **Progress → Trends → Weight**. A direct save hydrates the account’s local history before merging the new reading, without waiting for a network history refresh.
 - The camera explains the online option before capture. Each capture asks for permission to send that specific photo to Google Gemini through Plainstride. **Read online** allows an online request on a healthy connection, with an iPhone fallback. **Read on iPhone** keeps recognition local. **Cancel** discards the new capture and returns to the form. **Keep scale photo** separately opts into private attachment when saving.
 - Scale reading shares equipment’s image preparation, Vision OCR extraction, Apple Intelligence image runner, authenticated scan transport, provider selection, and five-second deadline. The scale prompt and validation use literal weight and unit evidence, including an OCR fallback for unsupported devices. A returned reading is a suggestion. The user checks it, explicitly accepts it, chooses a unit if needed, and saves. Manual entry remains available after a missed or timed-out read.
 - Online reading follows the [shared scan contract](#online-scale-scan). Older servers that reject the scale type fall back to local reading or manual entry.
-- iOS `feature_exposed` analytics for `weigh_in` record bounded entry, choice, suggestion, and outcome actions. Events carry no measurements, dates, photos, OCR text, or record identifiers.
+- iOS `feature_exposed` analytics for `weigh_in` record bounded entry, choice, suggestion, and outcome actions. The Today sheet emits `opened_from_today`, then `add_opened` when the editor becomes available. The history screen emits `opened`. Events carry no measurements, dates, photos, OCR text, or record identifiers.
 
 ## Weigh-ins
 

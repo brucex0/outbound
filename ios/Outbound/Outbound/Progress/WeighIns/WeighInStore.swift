@@ -12,6 +12,7 @@ import Observation
     private var readTask: Task<Void, Never>?
     private var lastRefresh: Date?
     private var didTryCache = false
+    private var cacheLoadTask: Task<WeighInPage?, Never>?
 
     enum ReadFailure: Equatable { case history, older }
     var hasAccount: Bool { account.owner != "guest" && account == ActivityAccountBoundary.current }
@@ -76,12 +77,8 @@ import Observation
 
     private func performRead(_ id: UUID, older: Bool) async {
         await ActivityAccountBoundary.$operation.withValue(account) {
-            if !didTryCache {
-                let cached = await WeighInCache.shared.load(owner: account.owner)
-                guard isCurrent(read: id) else { return }
-                didTryCache = true
-                if history == nil { history = cached }
-            }
+            await hydrateHistoryCache()
+            guard isCurrent(read: id) else { return }
             let old = history
             do {
                 var cursor = older ? old?.nextBefore : nil
@@ -112,6 +109,25 @@ import Observation
         }
     }
 
+    // Mutations from the direct editor also merge the last known history page.
+    // Both paths share the local cache read without waiting for a network refresh.
+    private func hydrateHistoryCache() async {
+        guard !didTryCache, hasAccount, !Task.isCancelled else { return }
+        let task: Task<WeighInPage?, Never>
+        if let cacheLoadTask {
+            task = cacheLoadTask
+        } else {
+            let owner = account.owner
+            task = Task { await WeighInCache.shared.load(owner: owner) }
+            cacheLoadTask = task
+        }
+        let cached = await task.value
+        guard !didTryCache, hasAccount, !Task.isCancelled else { return }
+        cacheLoadTask = nil
+        didTryCache = true
+        if history == nil { history = cached }
+    }
+
     private func shouldContinue(_ cursor: WeighInDay?, through existing: WeighInPage?) -> Bool {
         guard let cursor, let existing, let oldest = existing.entries.last?.measuredOn else { return false }
         return cursor > oldest
@@ -128,6 +144,8 @@ import Observation
     }
 
     func save(id: UUID, current: WeighIn?, day: WeighInDay, grams: Int, photo: WeighInPhotoChange) async throws -> WeighIn {
+        await hydrateHistoryCache()
+        try Task.checkCancellation()
         let updated = try await inAccount {
             try await APIClient.shared.saveWeighIn(id: id, current: current, day: day, grams: grams, photo: photo)
         }
@@ -141,6 +159,8 @@ import Observation
     }
 
     func delete(_ entry: WeighIn) async throws {
+        await hydrateHistoryCache()
+        try Task.checkCancellation()
         try await inAccount { try await APIClient.shared.deleteWeighIn(entry) }
         invalidateRead()
         guard let history else { return }

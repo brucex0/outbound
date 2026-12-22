@@ -4,13 +4,10 @@ import SwiftUI
 /// Capture the epoch whenever the authenticated account changes, including relogin.
 struct WeighInDestination: View {
     @EnvironmentObject private var auth: AuthStore
-    var entry: Entry = .progress
-
-    enum Entry { case progress, today }
 
     var body: some View {
         let account = ActivityAccountBoundary.current
-        WeighInView(account: account, entry: entry)
+        WeighInView(account: account)
             .toolbar(.visible, for: .navigationBar)
             .id(account.epoch)
             .accessibilityIdentifier(auth.user == nil ? "weightSignedOut" : "weight")
@@ -18,12 +15,11 @@ struct WeighInDestination: View {
 }
 
 struct WeighInHistoryLink: View {
-    let entry: WeighInDestination.Entry
     let identifier: String
 
     var body: some View {
         NavigationLink {
-            WeighInDestination(entry: entry)
+            WeighInDestination()
         } label: {
             OutboundCard(contentPadding: OutboundSpacing.standard) {
                 HStack(spacing: OutboundSpacing.standard) {
@@ -52,11 +48,8 @@ private struct WeighInView: View {
     @State private var editor: EditorPresentation?
     @State private var toast: String?
     @State private var didTrackOpen = false
-    @State private var didOpenTodayEditor = false
-    let entry: WeighInDestination.Entry
 
-    init(account: ActivityAccountContext, entry: WeighInDestination.Entry) {
-        self.entry = entry
+    init(account: ActivityAccountContext) {
         _store = State(initialValue: WeighInStore.shared(for: account))
     }
 
@@ -123,17 +116,11 @@ private struct WeighInView: View {
             if !didTrackOpen {
                 didTrackOpen = true
                 track(store.hasAccount ? "opened" : "signed_out")
-                if entry == .today { track("opened_from_today") }
             }
             await store.refresh()
         }
         .task {
             if store.hasAccount, today == nil { await activityStore.refreshAccountStatistics() }
-        }
-        .onChange(of: today, initial: true) { _, day in
-            guard entry == .today, !didOpenTodayEditor, day != nil, store.hasAccount else { return }
-            didOpenTodayEditor = true
-            openEditor(nil)
         }
         .refreshable { await refresh() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -267,7 +254,6 @@ private struct WeighInView: View {
 
     private func openEditor(_ entry: WeighIn?) {
         guard let today, store.hasAccount else { return }
-        if entry == nil { didOpenTodayEditor = true }
         editor = .init(model: WeighInEditorModel(store: store, entry: entry, today: today, preferredUnit: unit))
         track(entry == nil ? "add_opened" : "edit_opened")
     }

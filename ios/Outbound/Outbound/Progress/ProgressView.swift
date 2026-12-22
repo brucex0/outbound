@@ -165,7 +165,7 @@ struct RunnerProgressView: View {
     }
 
     private var weighInRow: some View {
-        WeighInHistoryLink(entry: .progress, identifier: "progressWeight")
+        WeighInHistoryLink(identifier: "progressWeight")
     }
 
     @ViewBuilder

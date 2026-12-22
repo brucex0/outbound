@@ -1067,7 +1067,8 @@ private struct SimplifiedTodayView: View {
     @State private var conditionsGroupHeight: CGFloat = 44
     @State private var launchMapFrame = CGRect.zero
     @State private var isTodayContentVisible = false
-    @State private var weightAccount: ActivityAccountContext?
+    @State private var weighInRequest: TodayWeighInRequest?
+    @State private var weighInToast: ProfileToast?
     @State private var showsStretch = false
     @State private var workoutChangePresentation: TodayWorkoutEditPresentation?
     @State private var showsPlannedWorkoutDetails = false
@@ -1090,6 +1091,27 @@ private struct SimplifiedTodayView: View {
     @State private var workoutChangeToast: ProfileToast?
 
     var body: some View {
+        todayContent
+            .sheet(item: $weighInRequest) { request in
+                if request.account == weighInPresentationAccount {
+                    todayWeighInSheet(for: request)
+                }
+            }
+            .onChange(of: weighInPresentationAccount) { _, _ in
+                weighInRequest = nil
+                weighInToast = nil
+            }
+            .overlay(alignment: .top) {
+                if let weighInToast { PrivateMeasurementToast(text: weighInToast.text) }
+            }
+            .task(id: weighInToast?.id) {
+                guard weighInToast != nil else { return }
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                weighInToast = nil
+            }
+    }
+
+    private var todayContent: some View {
         NavigationStack {
             ZStack {
                 VStack(spacing: 0) {
@@ -1180,16 +1202,6 @@ private struct SimplifiedTodayView: View {
                 SocialNotificationsView()
                     .toolbar(.visible, for: .navigationBar)
             }
-            .navigationDestination(isPresented: Binding(
-                get: { weightAccount != nil },
-                set: { if !$0 { weightAccount = nil } }
-            )) {
-                if weightAccount == ActivityAccountBoundary.current { WeighInDestination(entry: .today) }
-            }
-            .onChange(of: ActivityAccountBoundary.current) { _, _ in weightAccount = nil }
-            .onChange(of: isSelected) { _, selected in if !selected { weightAccount = nil } }
-            .onChange(of: activitySessionState) { _, state in if state != .idle { weightAccount = nil } }
-            .onChange(of: isActivityFullscreenVisible) { _, visible in if visible { weightAccount = nil } }
             .toolbarBackground(.hidden, for: .navigationBar)
             // The header is an overlay. An empty native toolbar still asks
             // MapKit for a full-width top edge backdrop on current iOS.
@@ -1605,18 +1617,36 @@ private struct SimplifiedTodayView: View {
     }
 
     private var logWeightAccount: ActivityAccountContext? {
-        guard isSelected, isTodayContentVisible, activitySessionState == .idle,
+        isTodayContentVisible ? weighInPresentationAccount : nil
+    }
+
+    private var weighInPresentationAccount: ActivityAccountContext? {
+        guard isSelected, activitySessionState == .idle,
               !isActivityFullscreenVisible, let userID = authStore.user?.id else { return nil }
         let account = ActivityAccountBoundary.current
         return account.owner == "account:\(userID)" ? account : nil
     }
 
     private func openWeightFromRail() {
-        guard let account = logWeightAccount, weightAccount == nil, canExposeTodayPeerContent,
+        guard let account = logWeightAccount, weighInRequest == nil, canExposeTodayPeerContent,
               isActionRailEligible, !showsSocialInbox, !showsStretch,
               !showsPlannedGroupControls, !showsPlannedWorkoutDetails, !showsRecoveryAdvice,
               workoutChangePresentation == nil else { return }
-        weightAccount = account
+        weighInRequest = .init(account: account)
+    }
+
+    private func todayWeighInSheet(for request: TodayWeighInRequest) -> some View {
+        TodayWeighInSheet(
+            account: request.account,
+            timeZoneID: activityStore.currentAccountStatistics?.timeZone,
+            preferredUnit: measurementPreferences.unitSystem == .metric ? .kilograms : .pounds
+        ) { action in
+            guard weighInRequest?.id == request.id, request.account == weighInPresentationAccount else { return }
+            let message = action == .delete
+                ? String(localized: "weight.deleted", defaultValue: "Weigh-in deleted")
+                : String(localized: "weight.saved", defaultValue: "Weigh-in saved")
+            weighInToast = ProfileToast(text: message, style: .success)
+        }
     }
 
     private var todayStreakTopInset: CGFloat? {
