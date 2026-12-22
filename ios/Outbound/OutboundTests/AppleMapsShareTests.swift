@@ -8,6 +8,13 @@ import Testing
         return try AppleMapsDirectionsParser.parse(url)
     }
 
+    @Test func pastedMapLinksIdentifyGoogleAndAppleProviders() throws {
+        let apple = try MapsShareProvider.extractURL(from: "Route: https://maps.apple.com/directions?destination=Park&mode=walking")
+        let google = try MapsShareProvider.extractURL(from: "Route: https://www.google.com/maps/dir/?api=1&destination=Park")
+        #expect(MapsShareProvider.provider(of: apple) == .appleMaps)
+        #expect(MapsShareProvider.provider(of: google) == .googleMaps)
+    }
+
     @Test func resolvesSharedShortRouteWithGetAndRebuildsItsDirection() async throws {
         // Same /r redirect and parameter order as a native Maps share, with synthetic values.
         let short = try MapsShareProvider.extractURL(from: "Walking route (https://maps.apple/r/SyntheticRoute).")

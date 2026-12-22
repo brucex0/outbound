@@ -54,7 +54,7 @@ final class ConnectionsToolbarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["connections.activity_files"].waitForExistence(timeout: 5))
         app.buttons["connections.route_files"].tap()
         XCTAssertTrue(app.navigationBars["My Routes"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Import GPX or GeoJSON"].exists)
+        XCTAssertTrue(app.buttons["route.import.open"].exists)
 
         app.terminate()
         let unpaired = launch(1, largeText: true, watchState: "notPaired")
@@ -118,7 +118,7 @@ final class ConnectionsToolbarUITests: XCTestCase {
         @MainActor func chooseReverseCourse() {
             routes.tap()
             XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 8))
-            XCTAssertFalse(app.buttons["route.import.open"].exists)
+            XCTAssertFalse(app.segmentedControls["loop.route_mode"].buttons["Import"].exists)
             app.buttons["route.find.open"].tap()
             let saved = app.buttons["route.find.filter.saved"]
             XCTAssertTrue(saved.waitForExistence(timeout: 5))
@@ -185,7 +185,7 @@ final class ConnectionsToolbarUITests: XCTestCase {
             routes.tap()
             XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 8), app.debugDescription)
             XCTAssertFalse(app.buttons["loop.generate"].exists)
-            XCTAssertFalse(app.buttons["route.import.open"].exists)
+            XCTAssertFalse(app.segmentedControls["loop.route_mode"].buttons["Import"].exists)
             app.buttons["route.find.open"].tap()
             let saved = app.buttons["route.find.filter.saved"]
             XCTAssertTrue(saved.waitForExistence(timeout: 5))

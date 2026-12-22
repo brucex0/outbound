@@ -18,6 +18,8 @@ nonisolated enum GPXShareSource: String, Codable {
     case googleMapsShare = "google_maps_share"
     case appleMapsShare = "apple_maps_share"
     case googleMapsPaste = "google_maps_paste"
+    case appleMapsPaste = "apple_maps_paste"
+    case mapsLinkPaste = "maps_link_paste"
     case files
 }
 

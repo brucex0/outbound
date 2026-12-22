@@ -122,12 +122,14 @@ final class MapFirstRoutesUITests: XCTestCase {
         let importFile = app.buttons["route.import.empty_saved"]
         XCTAssertTrue(importFile.waitForExistence(timeout: 10))
         tapStableElement(importFile, in: app)
+        app.buttons["route.import.file"].tap()
         let save = app.buttons["route.import.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         app.navigationBars["Route preview"].buttons["Cancel"].tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
         XCTAssertTrue(near.label.contains("Bend"))
         tapStableElement(importFile, in: app)
+        app.buttons["route.import.file"].tap()
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         save.tap()
         XCTAssertTrue(app.staticTexts["Synthetic Lakeside"].waitForExistence(timeout: 10))
@@ -263,7 +265,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["route.find.races"].exists)
         XCTAssertFalse(app.textFields["loop.start"].exists)
         XCTAssertFalse(app.buttons["loop.settings"].exists)
-        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         capture(app, "Shared Nearby map and persistent modes")
         app.buttons["loop.details"].tap()
@@ -431,7 +433,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertEqual(app.buttons["route.find.open"].label, "Search routes or places")
         XCTAssertFalse(app.textFields["loop.start"].exists)
         XCTAssertFalse(app.buttons["loop.settings"].exists)
-        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
         XCTAssertFalse(app.buttons["loop.nearby"].exists)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         XCTAssertFalse(app.buttons["route.find.search_area"].exists, "Programmatic route fit is not a pan")
@@ -545,7 +547,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         capture(app, "Browse and Close preserve route attachment and workout goal")
     }
 
-    @MainActor func testGoogleMapsPasteShowsTransitErrorInRoutePreview() throws {
+    @MainActor func testMapsLinkPasteShowsProviderSpecificTransitErrors() throws {
         let fixture = try LoopPlannerFixture(mapFirstEnabled: true, routeFindFixture: true)
         defer { fixture.stop() }
         let app = launchFixtureApp(extraArguments: [
@@ -556,17 +558,30 @@ final class MapFirstRoutesUITests: XCTestCase {
         if !app.buttons["Route"].isHittable { app.buttons["today.overflow"].tap() }
         app.buttons["Route"].tap()
         XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 10))
-        chooseFinderMode("Create", in: app)
-
-        let entry = app.buttons["route.import.google"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 10))
-        capture(app, "Create offers Google Maps import")
+        let modes = app.segmentedControls["loop.route_mode"]
+        let entry = modes.buttons["Import"]
+        let sheet = app.navigationBars["Import"]
+        chooseFinderMode("Find", in: app)
+        XCTAssertTrue(entry.isHittable)
+        capture(app, "Find offers Import in the shared switch")
         entry.tap()
-        let link = app.textFields["route.import.google.link"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        sheet.buttons["Cancel"].tap()
+        XCTAssertTrue(modes.buttons["Find"].isSelected)
+
+        chooseFinderMode("Create", in: app)
+        XCTAssertTrue(entry.isHittable)
+        capture(app, "Create offers Import in the shared switch")
+        entry.tap()
+        let link = app.textFields["route.import.maps.link"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Copy a directions or place link from Google Maps or Apple Maps, then paste it here."].exists)
+        XCTAssertTrue(app.buttons["route.import.file"].exists)
+        XCTAssertTrue(app.buttons["route.import.ai_prompt"].exists)
+        capture(app, "Consolidated import route sheet")
         link.tap()
         link.typeText("https://maps.google.com/?saddr=47.61,-122.20&daddr=47.62,-122.20&dirflg=r")
-        app.navigationBars["Import from Google Maps"].buttons["Preview"].tap()
+        app.navigationBars["Import"].buttons["Preview"].tap()
 
         let error = app.staticTexts["Public transit routes can’t be imported. Switch to walking or cycling in Google Maps."]
         XCTAssertTrue(error.waitForExistence(timeout: 10))
@@ -575,8 +590,22 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.buttons["Edit link"].tap()
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         XCTAssertTrue((link.value as? String)?.contains("dirflg=r") == true)
-        app.navigationBars["Import from Google Maps"].buttons["Cancel"].tap()
+        sheet.buttons["Cancel"].tap()
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        XCTAssertTrue(modes.buttons["Create"].isSelected)
+
+        entry.tap()
+        let appleLink = app.textFields["route.import.maps.link"]
+        XCTAssertTrue(appleLink.waitForExistence(timeout: 5))
+        appleLink.tap()
+        appleLink.typeText("https://maps.apple.com/directions?source=47.61,-122.20&destination=47.62,-122.20&mode=transit")
+        app.navigationBars["Import"].buttons["Preview"].tap()
+        let appleError = app.staticTexts["Public transit routes can’t be imported. Switch to walking or cycling in Apple Maps."]
+        XCTAssertTrue(appleError.waitForExistence(timeout: 10))
+        capture(app, "Apple Maps transit feedback")
+        XCTAssertFalse(app.buttons["route.import.save"].exists)
+        app.navigationBars["Route preview"].buttons["Cancel"].tap()
+        XCTAssertTrue(modes.buttons["Create"].isSelected)
         XCTAssertTrue(fixture.bodies("POST /routes/generate").isEmpty)
     }
 
@@ -662,7 +691,7 @@ final class MapFirstRoutesUITests: XCTestCase {
     @MainActor private func assertImportCancelLeavesSavedEmpty(in app: XCUIApplication, surface: String) {
         let search = app.buttons["route.find.open"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
         capture(app, "\(surface) Routes map with search and Import")
 
         search.tap()
@@ -674,6 +703,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["loop.library"].exists)
         capture(app, "\(surface) empty Saved in the shared Find list")
         importFromSaved.tap()
+        app.buttons["route.import.file"].tap()
 
         let imported = app.staticTexts["Synthetic Lakeside"]
         let save = app.buttons["route.import.save"]
@@ -688,9 +718,10 @@ final class MapFirstRoutesUITests: XCTestCase {
     }
 
     @MainActor private func assertImportSaveShowsPrivateRoute(in app: XCUIApplication, surface: String) {
-        let importFromMap = app.buttons["route.import.open"]
+        let importFromMap = app.segmentedControls["loop.route_mode"].buttons["Import"]
         XCTAssertTrue(importFromMap.waitForExistence(timeout: 10))
         importFromMap.tap()
+        app.buttons["route.import.file"].tap()
         let save = app.buttons["route.import.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         save.tap()
@@ -717,7 +748,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(settings.exists)
         XCTAssertFalse(distancePill.exists)
         XCTAssertTrue(app.buttons["route.find.open"].isHittable)
-        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
         capture(app, "Dark Social Routes map with search and Import")
         app.buttons["route.find.open"].tap()
         let saved = app.buttons["route.find.filter.saved"]

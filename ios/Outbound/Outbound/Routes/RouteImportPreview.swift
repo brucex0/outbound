@@ -38,7 +38,7 @@ struct RouteImportPreview: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: OutboundSpacing.section) {
                     if model.loading {
-                        ProgressView(model.isGoogleMaps ? RouteImportText.loadingLink : RouteImportText.loadingFile)
+                        ProgressView(model.isMapsLink ? RouteImportText.loadingLink : RouteImportText.loadingFile)
                     } else if let loadError = model.loadError {
                         ContentUnavailableView {
                             Label(RouteImportText.unavailable, systemImage: "map")
@@ -139,8 +139,8 @@ struct RouteImportPreview: View {
                 .outboundTextStyle(.metric)
                 .accessibilityIdentifier("route.import.distance")
         }
-        if model.isGoogleMaps {
-            Text(RouteImportText.rebuilt).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+        if let provider = model.mapsProvider {
+            Text(RouteImportText.rebuilt(for: provider)).outboundTextStyle(.supporting).foregroundStyle(.secondary)
             if model.walkingInsteadOfDriving {
                 Text(RouteImportText.driving).outboundTextStyle(.supporting).foregroundStyle(.secondary)
             }

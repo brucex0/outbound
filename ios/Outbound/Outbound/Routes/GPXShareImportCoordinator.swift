@@ -137,7 +137,7 @@ final class GPXShareImportCoordinator: ObservableObject {
         do {
             switch share {
             case .gpx(let file): input = .files(try await io.prepareRoutes(file))
-            case .googleMaps(let link): input = .googleMaps(link.url)
+            case .googleMaps(let link): input = .mapsLink(link.url, .googleMaps)
             }
         } catch is CancellationError {
             return

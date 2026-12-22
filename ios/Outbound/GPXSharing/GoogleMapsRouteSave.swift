@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-nonisolated enum MapsShareProvider: String, Codable {
+nonisolated enum MapsShareProvider: String, Codable, Equatable {
     case googleMaps
     case appleMaps
 

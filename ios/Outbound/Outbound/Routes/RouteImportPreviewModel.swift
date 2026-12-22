@@ -4,7 +4,7 @@ import Foundation
 struct RouteImportDraft: Identifiable, Equatable {
     enum Input: Equatable {
         case files([PreparedRoute])
-        case googleMaps(URL)
+        case mapsLink(URL, MapsShareProvider)
         case failure(String)
     }
 
@@ -52,10 +52,12 @@ final class RouteImportPreviewModel: ObservableObject {
 
     init(draft: RouteImportDraft) { self.draft = draft }
 
-    var isGoogleMaps: Bool {
-        if case .googleMaps = draft.input { return true }
-        return false
+    var mapsProvider: MapsShareProvider? {
+        if case .mapsLink(_, let provider) = draft.input { return provider }
+        return nil
     }
+
+    var isMapsLink: Bool { mapsProvider != nil }
 
     var canUseRoute: Bool {
         route != nil && !loading && !rebuilding && routeError == nil
@@ -74,9 +76,9 @@ final class RouteImportPreviewModel: ObservableObject {
             if let first = candidates.first { select(first) }
         case .failure(let message):
             loadError = message
-        case .googleMaps(let url):
+        case .mapsLink(let url, let provider):
             do {
-                let plan = try await rebuilder.plan(for: url)
+                let plan = try await rebuilder.plan(for: url, provider: provider)
                 try Task.checkCancellation()
                 mode = plan.mode
                 walkingInsteadOfDriving = mode == .driving
@@ -95,11 +97,11 @@ final class RouteImportPreviewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                ActivityDiagnosticLog.error(.sync, "google_route_parse_failed category=\(Self.errorCategory(error))")
+                ActivityDiagnosticLog.error(.sync, "maps_route_parse_failed provider=\(provider.rawValue) category=\(Self.errorCategory(error))")
                 if let error = error as? GoogleMapsRouteError {
                     canRetryLoad = [.redirectFailed, .offline, .rateLimited].contains(error)
                 }
-                loadError = RouteImportText.googleError(for: error)
+                loadError = RouteImportText.shareError(for: error, provider: provider)
                 return
             }
         }
@@ -149,7 +151,7 @@ final class RouteImportPreviewModel: ObservableObject {
     }
 
     func rebuild(_ revision: Int) async {
-        guard revision > 0, revision == self.revision, isGoogleMaps else { return }
+        guard revision > 0, revision == self.revision, let provider = mapsProvider else { return }
         defer { if revision == self.revision { rebuilding = false } }
         do {
             try await Task.sleep(for: .milliseconds(350))
@@ -176,12 +178,12 @@ final class RouteImportPreviewModel: ObservableObject {
                 return
             } catch {
                 guard !Task.isCancelled, self.revision == revision else { return }
-                ActivityDiagnosticLog.error(.sync, "google_route_stop_failed index=\(index) category=\(Self.errorCategory(error))")
+                ActivityDiagnosticLog.error(.sync, "maps_route_stop_failed provider=\(provider.rawValue) index=\(index) category=\(Self.errorCategory(error))")
                 if resolved[index].isCurrentLocation {
                     resolved[index].issue = String(localized: "location_unavailable", defaultValue: "Current location is unavailable. Enter a start point.", table: "RouteImport")
                 } else if let issue = error as? GoogleMapsRouteError, issue == .offline || issue == .rateLimited {
                     stops = resolved
-                    routeError = RouteImportText.googleError(for: error)
+                    routeError = RouteImportText.shareError(for: error, provider: provider)
                     return
                 } else {
                     resolved[index].issue = String(localized: "stop_not_found", defaultValue: "Couldn’t find this stop. Tap to fix it.", table: "RouteImport")
@@ -213,8 +215,8 @@ final class RouteImportPreviewModel: ObservableObject {
             return
         } catch {
             guard !Task.isCancelled, revision == self.revision else { return }
-            ActivityDiagnosticLog.error(.sync, "google_route_rebuild_failed category=\(Self.errorCategory(error))")
-            routeError = RouteImportText.googleError(for: error)
+            ActivityDiagnosticLog.error(.sync, "maps_route_rebuild_failed provider=\(provider.rawValue) category=\(Self.errorCategory(error))")
+            routeError = RouteImportText.shareError(for: error, provider: provider)
         }
     }
 

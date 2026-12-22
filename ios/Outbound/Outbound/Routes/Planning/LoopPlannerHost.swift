@@ -462,7 +462,10 @@ private struct LoopPlannerScreen: View {
             RouteFinderModeControl(isCreating: Binding(
                 get: { currentMode == .generate },
                 set: { selectFinderMode($0 ? .generate : .nearby) }
-            ))
+            ), onImport: finderActions.entry.importAnalyticsFeature == nil ? nil : {
+                startSearchFocused = false
+                finderActions.onImport()
+            })
             .background(OutboundPalette.surface, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
         } else if selectionContext.selectsForGarminExport {
             Menu {
@@ -561,35 +564,11 @@ private struct LoopPlannerScreen: View {
             sharedFinderHeader
             if currentMode == .generate {
                 sharedCreateSearch
-                if finderActions.entry.importAnalyticsFeature != nil {
-                    Button(action: finderActions.onImportGoogle) {
-                        Label(RouteImportText.google, systemImage: "link").outboundTapTarget()
-                    }
-                    .buttonStyle(OutboundButtonStyle(.secondary))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("route.import.google")
-                }
             } else {
-                if finderActions.entry.importAnalyticsFeature != nil {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: OutboundSpacing.compact) {
-                            routeSearchButton.fixedSize()
-                            routeImportButton(finderActions.onImport).fixedSize()
-                        }
-                        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                            routeSearchButton
-                            routeImportButton(finderActions.onImport)
-                        }
-                    }
+                routeSearchButton
                     .buttonStyle(OutboundButtonStyle(.secondary))
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    routeSearchButton
-                        .buttonStyle(OutboundButtonStyle(.secondary))
-                        .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
             }
         } else {
         ViewThatFits(in: .horizontal) {
@@ -625,11 +604,6 @@ private struct LoopPlannerScreen: View {
         Button { openRouteSearch(.all) } label: {
             Label(String(localized: "route.find.search", defaultValue: "Search routes"), systemImage: "magnifyingglass").outboundTapTarget()
         }.accessibilityIdentifier("route.find.open")
-    }
-    private func routeImportButton(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(RouteFinderStrings.importLabel, systemImage: "square.and.arrow.down").outboundTapTarget()
-        }.accessibilityIdentifier("route.import.open")
     }
     private var compactFind: Bool { session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode != .generate }
     private var findMapControls: some View {

@@ -519,7 +519,7 @@ final class GroupImprovementsUITests: XCTestCase {
 
         let search = app.buttons["route.find.open"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["route.import.open"].isHittable)
+        XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
         attach(app, name: "Plan Activity Add route uses the shared map")
         search.tap()
         let saved = app.buttons["route.find.filter.saved"]
@@ -531,6 +531,7 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertTrue(importFile.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["loop.library"].exists)
         importFile.tap()
+        app.buttons["route.import.file"].tap()
         let save = app.buttons["route.import.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         attach(app, name: "Plan Activity route import requires explicit Save")

@@ -1,12 +1,24 @@
 import Foundation
 
 enum RouteImportText {
-    static var google: String { String(localized: "google", defaultValue: "Import from Google Maps", table: "RouteImport") }
-    static var link: String { String(localized: "link", defaultValue: "Google Maps link", table: "RouteImport") }
+    static var importRoute: String { String(localized: "import_route", defaultValue: "Import", table: "RouteImport") }
+    static var link: String { String(localized: "link", defaultValue: "Google Maps or Apple Maps link", table: "RouteImport") }
+    static var importInstructions: String {
+        String(localized: "import_instructions", defaultValue: "Copy a directions or place link from Google Maps or Apple Maps, then paste it here.", table: "RouteImport")
+    }
+    static var chooseFile: String { String(localized: "choose_file", defaultValue: "Choose GPX or GeoJSON file", table: "RouteImport") }
+    static var aiPromptHelp: String {
+        String(localized: "ai_prompt_help", defaultValue: "Paste the prompt into your AI tool and fill in the brackets. Save the GPX to Files, then import it here.", table: "RouteImport")
+    }
+    static var copyPrompt: String { String(localized: "copy_prompt", defaultValue: "Copy AI prompt", table: "RouteImport") }
+    static var promptCopied: String { String(localized: "prompt_copied", defaultValue: "Prompt copied", table: "RouteImport") }
+    static var aiPrompt: String {
+        String(localized: "ai_prompt", defaultValue: "Plan a [distance] running loop from [start location] along mapped paths. If you can verify the route on a map, give me a downloadable GPX track. Otherwise, suggest stops I can check in a map app.", table: "RouteImport")
+    }
     static var editLink: String { String(localized: "edit_link", defaultValue: "Edit link", table: "RouteImport") }
     static var preview: String { String(localized: "preview", defaultValue: "Preview", table: "RouteImport") }
-    static var badLink: String { String(localized: "bad_link", defaultValue: "Choose a Google Maps directions or place link.", table: "RouteImport") }
-    static var loadingLink: String { String(localized: "loading_link", defaultValue: "Reading Google Maps link…", table: "RouteImport") }
+    static var badLink: String { String(localized: "bad_link", defaultValue: "Choose a Google Maps or Apple Maps directions or place link.", table: "RouteImport") }
+    static var loadingLink: String { String(localized: "loading_link", defaultValue: "Reading map link…", table: "RouteImport") }
     static var loadingSharedLink: String { String(localized: "share_loading_link", defaultValue: "Reading map link…", table: "RouteImport") }
     static var unsupportedShare: String { String(localized: "share_unsupported_link", defaultValue: "Share a directions or place link from Apple Maps or Google Maps.", table: "RouteImport") }
     static var loadingFile: String { String(localized: "loading_file", defaultValue: "Reading route file…", table: "RouteImport") }
@@ -39,9 +51,9 @@ enum RouteImportText {
         String(format: String(localized: "numbered_stop", defaultValue: "Stop %d", table: "RouteImport"), number)
     }
 
-    static func shareError(for error: GoogleMapsRouteError, provider: MapsShareProvider) -> String {
-        guard provider == .appleMaps else { return googleError(for: error) }
-        switch error {
+    static func shareError(for error: Error, provider: MapsShareProvider) -> String {
+        guard provider == .appleMaps, let routeError = error as? GoogleMapsRouteError else { return googleError(for: error) }
+        switch routeError {
         case .invalidLink, .unsupportedLink:
             return String(localized: "apple_bad_link", defaultValue: "Choose an Apple Maps directions or place link.", table: "RouteImport")
         case .redirectFailed:

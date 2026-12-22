@@ -1,6 +1,38 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "ai_prompt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan a [distance] running loop from [start location] along mapped paths. If you can verify the route on a map, give me a downloadable GPX track. Otherwise, suggest stops I can check in a map app."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请从[起点]出发，沿地图上已有的道路或步道规划一条[距离]的环形跑步路线。如果能在地图上核实路线，请提供可下载的 GPX 轨迹文件。否则，请推荐几个我可以在地图应用里核实的途经点。"
+          }
+        }
+      }
+    },
+    "ai_prompt_help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste the prompt into your AI tool and fill in the brackets. Save the GPX to Files, then import it here."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将提示词粘贴到 AI 工具中，再填入括号中的信息。将 GPX 保存到「文件」后，在这里导入。"
+          }
+        }
+      }
+    },
     "apple_bad_link": {
       "localizations": {
         "en": {
@@ -86,13 +118,45 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a Google Maps directions or place link."
+            "value": "Choose a Google Maps or Apple Maps directions or place link."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请选择 Google 地图的路线或地点链接。"
+            "value": "请选择 Google 地图或 Apple 地图的路线或地点链接。"
+          }
+        }
+      }
+    },
+    "choose_file": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose GPX or GeoJSON file"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择 GPX 或 GeoJSON 文件"
+          }
+        }
+      }
+    },
+    "copy_prompt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy AI prompt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 AI 提示词"
           }
         }
       }
@@ -209,22 +273,6 @@
         }
       }
     },
-    "google": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import from Google Maps"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从 Google 地图导入"
-          }
-        }
-      }
-    },
     "guidance_gap": {
       "localizations": {
         "en": {
@@ -241,18 +289,50 @@
         }
       }
     },
-    "link": {
+    "import_instructions": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Google Maps link"
+            "value": "Copy a directions or place link from Google Maps or Apple Maps, then paste it here."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Google 地图链接"
+            "value": "从 Google 地图或 Apple 地图复制路线或地点链接，然后粘贴到这里。"
+          }
+        }
+      }
+    },
+    "import_route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入"
+          }
+        }
+      }
+    },
+    "link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Maps or Apple Maps link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google 地图或 Apple 地图链接"
           }
         }
       }
@@ -278,13 +358,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reading Google Maps link…"
+            "value": "Reading map link…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在读取 Google 地图链接…"
+            "value": "正在读取地图链接…"
           }
         }
       }
@@ -381,6 +461,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "预览"
+          }
+        }
+      }
+    },
+    "prompt_copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制提示词"
           }
         }
       }
@@ -617,22 +713,6 @@
         }
       }
     },
-    "share_invalid_start": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enter a place or valid latitude and longitude."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请输入地点或有效的经纬度。"
-          }
-        }
-      }
-    },
     "share_faster_detail": {
       "localizations": {
         "en": {
@@ -677,6 +757,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "下次分享更快捷"
+          }
+        }
+      }
+    },
+    "share_invalid_start": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a place or valid latitude and longitude."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入地点或有效的经纬度。"
           }
         }
       }
