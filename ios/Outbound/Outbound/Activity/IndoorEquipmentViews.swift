@@ -493,6 +493,7 @@ struct MeasurementCameraView: View {
     var onLibrary: (() -> Void)? = nil
     let onCapture: (UIImage, Data) -> Void
     let onCancel: () -> Void
+    @Environment(\.outboundTheme) private var theme
     @StateObject private var camera = CameraController(initialPosition: .back)
     @State private var capturing = false
     @State private var failed = false
@@ -552,9 +553,18 @@ struct MeasurementCameraView: View {
     @ViewBuilder private var captureControl: some View {
         if isScale {
             Button(action: capture) {
-                Image(systemName: "camera.fill").font(.title2.weight(.semibold))
+                Circle()
+                    .strokeBorder(theme.actionColor, lineWidth: 3)
+                    .overlay {
+                        Circle()
+                            .fill(theme.actionColor)
+                            .padding(8)
+                    }
+                    .frame(width: 56, height: 56)
+                    .contentShape(Circle())
             }
-            .buttonStyle(OutboundIconButtonStyle(.primary))
+            .buttonStyle(.plain)
+            .opacity(capturing ? 0.4 : 1)
             .accessibilityLabel(String(localized: "weight.photo.take", defaultValue: "Take scale photo"))
         } else {
             Button(action: capture) {
