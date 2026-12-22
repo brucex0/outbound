@@ -6,13 +6,14 @@ struct PostSaveCelebrationView: View {
     let weeklyStreak: WeeklyStreak.Celebration?
     let onWeeklyStreakShown: () -> Void
     let weighInPrompt: PostWorkoutWeighInPrompt?
+    let isCoachPresented: Bool
     let onContinue: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
                 PostSaveActivitySummary(activity: activity, weeklyStreak: weeklyStreak, onWeeklyStreakShown: onWeeklyStreakShown)
-                PostSaveRecapActions(activity: activity, prompt: weighInPrompt)
+                PostSaveRecapActions(activity: activity, prompt: weighInPrompt, isCoachPresented: isCoachPresented)
             }
             .frame(maxWidth: 540)
             .padding(24)

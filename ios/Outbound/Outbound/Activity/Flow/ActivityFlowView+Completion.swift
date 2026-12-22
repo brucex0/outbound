@@ -19,6 +19,7 @@ extension ActivityFlowView {
                             onWeeklyStreakShown: trackWeeklyStreakCelebration,
                             voiceProfileID: model.dependencies.guideCatalog.selectedVoice.id,
                             weighInPrompt: model.review.weighInPrompt,
+                            isCoachPresented: model.showsPostSaveCoach,
                             onExit: model.finishPostSaveStretch
                         )
                     } else {
@@ -27,6 +28,7 @@ extension ActivityFlowView {
                             weeklyStreak: model.review.weeklyStreakCelebration,
                             onWeeklyStreakShown: trackWeeklyStreakCelebration,
                             weighInPrompt: model.review.weighInPrompt,
+                            isCoachPresented: model.showsPostSaveCoach,
                             onContinue: model.finishPostSaveCelebration
                         )
                     }

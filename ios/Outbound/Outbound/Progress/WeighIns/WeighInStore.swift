@@ -62,14 +62,15 @@ import Observation
     }
 
     private func read(older: Bool, force: Bool) async {
-        guard hasAccount, !isReading else { return }
+        guard hasAccount, !isReading, !Task.isCancelled else { return }
         if !force, let lastRefresh, (0..<Self.freshness).contains(Date().timeIntervalSince(lastRefresh)) { return }
         let id = UUID()
         readID = id
         isReading = true
         let task = Task { await performRead(id, older: older) }
         readTask = task
-        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        // The store owns the request so one departing reader cannot strand another screen.
+        await task.value
         if readID == id { cancelRead() }
     }
 
@@ -105,6 +106,7 @@ import Observation
             } catch {
                 guard isCurrent(read: id), !PrivateMeasurementDiagnostics.didCancel(error) else { return }
                 PrivateMeasurementDiagnostics.failure(older ? "weigh_in_older" : "weigh_in_history", error)
+                if !older { lastRefresh = nil }
                 readFailure = older ? .older : .history
             }
         }

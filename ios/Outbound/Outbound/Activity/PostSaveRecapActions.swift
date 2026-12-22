@@ -12,6 +12,7 @@ struct PostSaveRecapActions: View {
     @State private var editor: EditorPresentation?
     let activity: SavedActivity
     let prompt: PostWorkoutWeighInPrompt?
+    let isCoachPresented: Bool
 
     private struct EditorPresentation: Identifiable {
         let id = UUID()
@@ -71,7 +72,7 @@ struct PostSaveRecapActions: View {
     }
 
     private var canShowImpression: Bool {
-        scenePhase == .active && !isSharePresented && editor == nil
+        scenePhase == .active && !isSharePresented && !isCoachPresented && editor == nil
     }
 
     private func card(for period: PostWorkoutWeighInPeriod, prompt: PostWorkoutWeighInPrompt) -> some View {
