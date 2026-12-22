@@ -16,13 +16,24 @@ type ActivityTotals = { distanceM?: number | null; durationSecs?: number | null;
 const totalKeys = { distance: "distanceM", duration: "durationSecs", calories: "energyKilocalories", elevation: "elevationM" } as const;
 type MetricField = keyof typeof totalKeys;
 function isMetricField(field: string): field is MetricField { return Object.hasOwn(totalKeys, field); }
-function validMetric(field: MetricField, data: z.infer<typeof snapshot>, totals: ActivityTotals): boolean {
+function savedMetricMatches(field: MetricField, data: z.infer<typeof snapshot>, totals: ActivityTotals): boolean {
   const metric = correctionSchemas[field].safeParse(data.indoor.correctedTotals[field]);
-  return metric.success && data.manualEdits.editedFields.includes(field)
+  return metric.success
     && metric.data.value === totals[totalKeys[field]] && Date.parse(metric.data.editedAt) <= Date.parse(data.manualEdits.editedAt)
     && (field !== "duration" || metric.data.value >= 1 && Number.isInteger(metric.data.value))
     && (field !== "calories" || Number.isInteger(metric.data.value));
 }
+function validMetric(field: MetricField, data: z.infer<typeof snapshot>, totals: ActivityTotals): boolean {
+  return data.manualEdits.editedFields.includes(field) && savedMetricMatches(field, data, totals);
+}
+
+/** A title or gear edit may replace the edited fields while retaining corrected totals. */
+export function hasSavedEquipmentCorrection(metadata: unknown, totals: ActivityTotals): boolean {
+  const data = snapshot.safeParse(metadata);
+  return data.success && (["distance", "duration", "calories"] as const).some(field =>
+    savedMetricMatches(field, data.data, totals));
+}
+
 function newerMetric(field: MetricField, candidate: z.infer<typeof snapshot>, prior: z.infer<typeof snapshot>, canonicalTotals: ActivityTotals, allowIdentical = false): boolean {
   if (!validMetric(field, prior, canonicalTotals)) return true;
   const incomingMetric = correctionSchemas[field].safeParse(candidate.indoor.correctedTotals[field]);

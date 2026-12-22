@@ -9,7 +9,8 @@ All paths require account authentication and return `Cache-Control: private, no-
 | Method and path | Request and result |
 | --- | --- |
 | `GET /v1/weigh-ins` | Optional `from`, `to`, `before` in `YYYY-MM-DD`, `limit` 1–100 (default 100). Returns `{entries,nextBefore}`. `from` is inclusive. `to` and `before` are exclusive. Dates sort newest first. `nextBefore` is the last returned date when older results exist, or `null`. |
-| `POST /v1/weigh-ins` | `{id,measuredOn,weightGrams,photoUploadId?}` with client UUID. Returns the saved entry with 201, or the existing entry with 200 on an ID retry. |
+| `POST /v1/weigh-ins` | `{id,measuredOn,weightGrams,photoUploadId?}` with client UUID. Returns the saved entry with 201, or the existing entry with 200 on an unchanged retry. Returns 409 `weigh_in_create_conflict` if the existing entry differs. |
+| `GET /v1/weigh-ins/:id` | Returns the current entry and ETag for recovery after an uncertain save. |
 | `PATCH /v1/weigh-ins/:id` | One or more of `{measuredOn,weightGrams,photoUploadId}` with `If-Match: "<revision>"`. Returns the updated entry with 200. An omitted upload ID keeps the photo. An explicit `null` removes it. |
 | `DELETE /v1/weigh-ins/:id` | `If-Match: "<revision>"`. Returns 204. |
 | `GET /v1/weigh-ins/:id/photo` | Returns the attached owner's JPEG with 200, or 404. |

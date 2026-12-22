@@ -8,7 +8,7 @@ export const measurementDate = z.string().date().refine(date => !date.startsWith
 export const weightGrams = z.number().int().min(1).max(1_000_000);
 
 export class WeighInMutationError extends Error {
-  constructor(readonly code: "weigh_in_not_found" | "day_conflict" | "weigh_in_stale_revision" | "measurement_photo_not_found") {
+  constructor(readonly code: "weigh_in_not_found" | "weigh_in_create_conflict" | "day_conflict" | "weigh_in_stale_revision" | "measurement_photo_not_found") {
     super(code);
   }
 }
@@ -32,6 +32,12 @@ export async function listWeighIns(db: PrismaClient, userId: string, range: { fr
   });
   const entries = rows.slice(0, range.limit).map(entryDTO);
   return { entries, nextBefore: rows.length > range.limit ? entries.at(-1)!.measuredOn : null };
+}
+
+export async function findWeighIn(db: PrismaClient, userId: string, id: string) {
+  const entry = await db.weighIn.findUnique({ where: { userId_id: { userId, id } }, select: entrySelection });
+  if (!entry?.measuredOn) throw new WeighInMutationError("weigh_in_not_found");
+  return entryDTO(entry);
 }
 
 // Account date collisions and optimistic edits share one lock across server instances.
@@ -61,6 +67,8 @@ export function createWeighIn(db: PrismaClient, userId: string, input: {
     const saved = await tx.weighIn.findUnique({ where, select: entrySelection });
     if (saved) {
       if (!saved.measuredOn) throw new WeighInMutationError("weigh_in_not_found");
+      if (saved.measuredOn.getTime() !== measuredOn.getTime() || saved.weightGrams !== weightGrams
+        || saved.photo?.id !== photoUploadId) throw new WeighInMutationError("weigh_in_create_conflict");
       return { created: false, entry: entryDTO(saved) };
     }
     await tx.weighIn.create({ data: { userId, id, measuredOn, weightGrams }, select: { id: true } });

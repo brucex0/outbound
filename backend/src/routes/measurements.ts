@@ -5,12 +5,12 @@ import { z } from "zod";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { getAuthenticatedAppUser } from "../services/currentUser.js";
 import { requireDatabase } from "../services/database.js";
-import { acceptsIndoorCorrections } from "../services/indoorCorrections.js";
+import { hasSavedEquipmentCorrection } from "../services/indoorCorrections.js";
 import { maximumMeasurementBase64Length, maximumMeasurementJPEGBytes, normalizeMeasurementJPEG } from "../services/measurementJPEG.js";
 import { measurementPhotoPurposes, purgeExpiredMeasurementPhotos, replaceMeasurementPhoto, stageMeasurementPhoto } from "../services/measurementPhotos.js";
 import { lockPlanningUser } from "../services/planning/persistence.js";
 import { getPrismaClient } from "../services/prisma.js";
-import { createWeighIn, listWeighIns, measurementDate, measurementUUID, updateWeighIn, weightGrams, WeighInMutationError } from "../services/weighIns.js";
+import { createWeighIn, findWeighIn, listWeighIns, measurementDate, measurementUUID, updateWeighIn, weightGrams, WeighInMutationError } from "../services/weighIns.js";
 import type { AppEnv } from "../types/hono.js";
 
 type MeasurementEnv = { Variables: AppEnv["Variables"] & { measurementUserId: string } };
@@ -25,6 +25,7 @@ const errors = {
   measurement_photo_id_conflict: [409, "This upload ID is already in use."],
   measurement_photo_not_found: [404, "Photo not found."],
   weigh_in_not_found: [404, "Weigh-in not found."],
+  weigh_in_create_conflict: [409, "An earlier version of this weigh-in was already saved."],
   day_conflict: [409, "This day already has a weigh-in."],
   weigh_in_stale_revision: [412, "This weigh-in has changed."],
   weigh_in_revision_required: [428, "The current weigh-in revision is required."],
@@ -113,6 +114,12 @@ weighIns.post("/", bodyLimit({ maxSize: 2048, onError: c => problem(c, "weigh_in
   if (saved.created) console.info("weigh_in_mutated", { schema_version: 1, operation: "create" });
   return c.json(saved.entry, saved.created ? 201 : 200, { ETag: `"${saved.entry.revision}"` });
 });
+weighIns.get("/:id", async c => {
+  const id = measurementUUID.safeParse(c.req.param("id"));
+  if (!id.success) return problem(c, "weigh_in_read", "invalid_request");
+  const entry = await findWeighIn(getPrismaClient(), c.get("measurementUserId"), id.data);
+  return c.json(entry, 200, { ETag: `"${entry.revision}"` });
+});
 weighIns.patch("/:id", bodyLimit({ maxSize: 2048, onError: c => problem(c, "weigh_in_update", "request_too_large") }), async c => {
   const id = measurementUUID.safeParse(c.req.param("id"));
   const input = changeSchema.safeParse(await readJSON(c));
@@ -188,7 +195,7 @@ equipmentDisplay.put("/:activityId", bodyLimit({ maxSize: 2048, onError: c => pr
     } });
     if (!activity) throw new MeasurementError("activity_not_found");
     if (photoId && (!["running", "walking", "hiking", "cycling"].includes(activity.type)
-      || !acceptsIndoorCorrections(activity.clientData, null, activity, activity))) {
+      || !hasSavedEquipmentCorrection(activity.clientData, activity))) {
       throw new MeasurementError("equipment_photo_ineligible");
     }
     if (!await replaceMeasurementPhoto(tx, userId, { activityId: activity.id }, photoId)) {

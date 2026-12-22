@@ -117,6 +117,10 @@ test("private weigh-in and equipment photo lifecycle", { timeout: 120_000 }, asy
       const saved = await sameDay.find(r => r.status === 201)!.json();
       assert.deepEqual(saved, { id: saved.id, measuredOn: "2026-03-08", weightGrams: 67000, revision: 1, hasPhoto: false });
       await status(request("POST", weightPath, day(saved.id, "2026-03-08")), 200);
+      await status(request("POST", weightPath, { ...day(saved.id, "2026-03-08"), weightGrams: 67001 }), 409, "weigh_in_create_conflict");
+      await status(request("POST", weightPath, day(saved.id, "2026-03-10")), 409, "weigh_in_create_conflict");
+      assert.deepEqual(await (await status(request("GET", `${weightPath}/${saved.id}`), 200)).json(), saved);
+      await status(request("GET", `${weightPath}/${saved.id}`, undefined, other), 404, "weigh_in_not_found");
       await status(request("POST", weightPath, day(randomUUID(), "2026-03-08"), other), 201);
       await status(request("POST", weightPath, day(randomUUID(), "2026-03-07")), 201);
       await status(request("POST", weightPath, day(randomUUID(), "2026-03-09")), 201);
@@ -204,6 +208,11 @@ test("private weigh-in and equipment photo lifecycle", { timeout: 120_000 }, asy
       await status(request("PUT", `${equipmentPath}/${outdoor.id}`, { photoUploadId: equip }), 409, "equipment_photo_ineligible");
       await status(request("PUT", target, { photoUploadId: equip }, other), 404, "activity_not_found");
       await status(request("PUT", target, { photoUploadId: scale }), 404, "measurement_photo_not_found");
+      await dbClient.activity.update({ where: { id: indoor.id }, data: {
+        title: "Renamed indoor workout",
+        clientData: { indoor: { isIndoor: true, correctedTotals: { distance: { value: 2321, source: "onDeviceScan", editedAt: stamp } } },
+          manualEdits: { editedAt: stamp, editedFields: ["title"] } },
+      } });
       await status(request("PUT", target, { photoUploadId: equip }), 204);
       await status(request("PUT", `${equipmentPath}/${indoor.id}`, { photoUploadId: equip }), 204);
       await status(request("GET", target), 200);
