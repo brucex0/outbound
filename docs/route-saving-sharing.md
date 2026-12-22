@@ -102,6 +102,12 @@ Nearby search initially uses indexed start coordinates and a bounded latitude/lo
 - The local route write also records a replay receipt and the latest pending Maps arrival for the active share scope. This survives relaunch and queue acknowledgement retries. A newly applied batch keeps every route that saved successfully and offers its latest saved route once. Account changes, route deletion, and replayed receipts cannot supply a new arrival. An unfinished session or presented sheet defers opening. Queued GPX and older Google link previews retain priority.
 - Plainstride completes delivery when the sheet appears. An interrupted presentation leaves the saved route eligible for the next opening. Inbox cleanup retries independently of the saved detail. The saved detail includes a dismissible Share faster next time tip on the first opening per installation.
 
+## Android GPX Share Arrival
+
+- Sharing or opening a GPX file in Plainstride opens its preview over the current screen, including Find Routes in the loop planner. Close or Back returns to that screen with its search intact. Save route writes to the private route library. Use opens normal workout setup after the save.
+- The receiving activity keeps deliveries in order while it holds their file permissions. Deliveries wait for navigation, invitation review, or an unfinished recording to settle. A repeated share of the same URI coalesces while it is pending. A session change discards the previous account’s pending previews.
+- Preview exposure and import results use the bounded `shared_route_preview` and `share_sheet` values. Analytics omit filenames, route IDs, and geometry.
+
 ## Import Validation
 
 - Accept GPX track/route points and GeoJSON `LineString` or `MultiLineString` geometry. Prepared guidance remains one ordered route, so imported multi-line members are consumed in file order.

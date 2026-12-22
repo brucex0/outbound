@@ -27,7 +27,17 @@ internal val routeDocumentTypes = arrayOf(
     "application/gpx+xml", "application/geo+json", "application/json", "application/xml", "text/xml", "text/plain",
 )
 
-internal suspend fun readRouteFile(resolver: ContentResolver, uri: Uri, activity: PlannerActivity, fallbackName: String): CommunityRoute = withContext(Dispatchers.IO) {
+/** Shared files can have opaque provider names. The GPX parser still validates the payload. */
+suspend fun readSharedGpx(resolver: ContentResolver, uri: Uri, fallbackName: String): CommunityRoute =
+    readRouteFile(resolver, uri, PlannerActivity.RUNNING, fallbackName, sharedGpx = true)
+
+internal suspend fun readRouteFile(
+    resolver: ContentResolver,
+    uri: Uri,
+    activity: PlannerActivity,
+    fallbackName: String,
+    sharedGpx: Boolean = false,
+): CommunityRoute = withContext(Dispatchers.IO) {
     val filename = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) it.getString(0) else null
     } ?: uri.lastPathSegment.orEmpty()
@@ -42,7 +52,8 @@ internal suspend fun readRouteFile(resolver: ContentResolver, uri: Uri, activity
         }
         output.toByteArray()
     }
-    val points = when (filename.substringAfterLast('.', "").lowercase()) {
+    val extension = if (sharedGpx) "gpx" else filename.substringAfterLast('.', "").lowercase()
+    val points = when (extension) {
         "gpx" -> gpxPoints(bytes)
         "geojson", "json" -> geoJsonRoutePoints(bytes.decodeToString())
         else -> error("unsupported_route_file")

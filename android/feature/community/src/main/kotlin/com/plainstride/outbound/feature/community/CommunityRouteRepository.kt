@@ -21,7 +21,9 @@ class CommunityRouteRepository @Inject constructor(
  private val cache: AccountCacheDao,
  private val analytics: ProductAnalytics,
  @ApplicationContext private val context: Context,
+ database: PlainstrideDatabase,
 ) {
+ private val transactions = RoomTransactionRunner(database)
  fun observe(accountId: String, locale: String, scope: RouteScope): Flow<RouteLibrary> = cache.observe(accountId, "routes", scope.name, locale).map { row -> row?.payloadJson?.let { runCatching { com.plainstride.outbound.core.network.PlainstrideJson.decodeFromString<RoutesResponse>(it) }.getOrNull() }?.let { RouteLibrary(it.routes, row.expiresAtEpochMs?.let { expiry -> expiry < System.currentTimeMillis() } == true) } ?: RouteLibrary() }
  suspend fun refresh(accountId: String, locale: String, scope: RouteScope, query: String = "", latitude: Double? = null, longitude: Double? = null): Result<Unit> {
   val trimmed = query.trim()
@@ -155,9 +157,16 @@ class CommunityRouteRepository @Inject constructor(
  private suspend fun updateImports(accountId: String, owner: AccountRequestContext? = null, update: (List<CommunityRoute>) -> List<CommunityRoute>) {
   importLock.lock()
   try {
-   val routes = observeImports(accountId).first().filter { it.source == CommunityRouteSource.IMPORTED }
-   val row = AccountCacheEntity(accountId, "routes.imported.v2", "library", "und", PlainstrideJson.encodeToString(RoutesResponse(update(routes))), null, System.currentTimeMillis(), null)
-   if (owner == null) cache.upsert(row) else ownedUpsert(owner, row)
+   transactions.inTransaction {
+    owner?.let(::requireCurrent)
+    val routes = cache.get(accountId, "routes.imported.v2", "library", "und")
+     ?.let { decodeSnapshot<RoutesResponse>(it.payloadJson)?.routes }.orEmpty()
+     .filter { it.source == CommunityRouteSource.IMPORTED }.distinctBy { it.id }
+    val row = AccountCacheEntity(accountId, "routes.imported.v2", "library", "und", PlainstrideJson.encodeToString(RoutesResponse(update(routes))), null, System.currentTimeMillis(), null)
+    cache.upsert(row)
+    // An obsolete write must roll back without deleting the account's other routes.
+    owner?.let(::requireCurrent)
+   }
   } finally { importLock.unlock() }
  }
  suspend fun cacheDetail(accountId: String, route: CommunityRoute) {

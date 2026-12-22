@@ -66,6 +66,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -232,6 +233,8 @@ import android.provider.Settings
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.plainstride.outbound.reminders.ReminderViewModel
 
 private enum class TopLevelDestination(
@@ -247,8 +250,9 @@ private enum class TopLevelDestination(
 }
 
 @Composable
-fun PlainstrideApp(
+internal fun PlainstrideApp(
     settingsViewModel: SettingsViewModel,
+    sharedRoutes: SharedRouteViewModel,
     onStartupReady: (Boolean) -> Unit = {},
     transferCode: String? = null,
     onTransferCodeConsumed: () -> Unit = {},
@@ -274,6 +278,10 @@ fun PlainstrideApp(
     androidx.compose.runtime.SideEffect { onStartupReady(startupReady) }
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val context = LocalContext.current
+    LaunchedEffect(sharedRoutes, context) {
+        sharedRoutes.feedback.collect { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show() }
+    }
     LaunchedEffect(authViewModel) {
         authViewModel.messages.collect { snackbar.showSnackbar(resources.getString(authMessageResource(it))) }
     }
@@ -310,6 +318,7 @@ fun PlainstrideApp(
             onConnectionCodeConsumed,
             groupInviteToken,
             onGroupInviteConsumed,
+            sharedRoutes,
         )
     }
 }
@@ -336,6 +345,7 @@ private fun SignedInApp(
     onConnectionCodeConsumed: () -> Unit,
     groupInviteToken: String?,
     onGroupInviteConsumed: () -> Unit,
+    sharedRoutes: SharedRouteViewModel,
 ) {
     val settingsState by settingsViewModel.state.collectAsStateWithLifecycle()
     val measurementUnitSystem = if (settingsState.preferences.measurement == com.plainstride.outbound.feature.settings.MeasurementSystem.Imperial) {
@@ -412,6 +422,12 @@ private fun SignedInApp(
     var cheerPickerVisible by remember { mutableStateOf(false) }
     var addShoeSheetVisible by remember { mutableStateOf(false) }
     val recordingViewModel: RecordingViewModel = hiltViewModel()
+    val sharedRouteRecordingBusy by remember(recordingViewModel) {
+        combine(recordingViewModel.snapshot, recordingViewModel.state) { snapshot, state ->
+            snapshot.status != com.plainstride.outbound.feature.recording.RecordingStatus.IDLE ||
+                state.countdown != null || state.startRequested
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     var todayStartJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val activeRecordingViewModel:ActiveRecordingViewModel=hiltViewModel()
     val activeRecordingAccountId by activeRecordingViewModel.activeAccountId.collectAsStateWithLifecycle()
@@ -443,30 +459,45 @@ private fun SignedInApp(
         launch: RecordingLaunchConfiguration = recordingLaunch,
         expected: com.plainstride.outbound.core.model.ActivitySuggestion? = null,
         tracksStart: Boolean = false,
+        onFailure: (() -> Unit)? = null,
         isCurrent: () -> Boolean = { true },
     ): Boolean {
         appReviewOpportunity = null
         val saved = pendingRecording.prepare(PendingRecordingLaunch(requireNotNull(accountId), launch, expected, tracksStart), isCurrent)
-        if (!saved && isCurrent()) snackbar.showSnackbar(resources.getString(R.string.auth_generic_error))
+        if (!saved && isCurrent()) {
+            if (onFailure != null) onFailure() else snackbar.showSnackbar(resources.getString(R.string.auth_generic_error))
+        }
         return saved
     }
     fun allowRecordingAccount(): Boolean = navController.allowRecordingAccount(
         accountId, recordingViewModel.snapshot.value, activeRecordingAccountId,
     ) { scope.launch { snackbar.showSnackbar(resources.getString(R.string.auth_generic_error)) } }
-    fun openPreparedRecording() {
+    fun openPreparedRecording(
+        canOpen: () -> Boolean = { true },
+        onFailure: (() -> Unit)? = null,
+        beforeOpen: () -> Unit = {},
+        onFinished: (Boolean) -> Unit = {},
+    ) {
         if (!allowRecordingAccount()) return
         val owner = navController.currentBackStackEntry
         val launch = recordingLaunch
         val launchAccount = accountId
-        val isCurrent = { navController.currentBackStackEntry === owner &&
+        val isCurrent = { canOpen() && navController.currentBackStackEntry === owner &&
             when (val session = authViewModel.state.value.session) {
                 is SessionState.SignedIn -> session.accountId
                 is SessionState.Refreshing -> session.accountId
                 else -> null
             } == launchAccount }
-        scope.launch {
-            if (isCurrent() && allowRecordingAccount() && (hasActiveSession || persistRecordingLaunch(launch, isCurrent = isCurrent)) && isCurrent() && allowRecordingAccount()) {
-                navController.navigateWithAppShell(RECORDING_ROUTE)
+        scope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            var opened = false
+            try {
+                if (isCurrent() && allowRecordingAccount() && (hasActiveSession || persistRecordingLaunch(launch, onFailure = onFailure, isCurrent = isCurrent)) && isCurrent() && allowRecordingAccount()) {
+                    beforeOpen()
+                    navController.navigateWithAppShell(RECORDING_ROUTE)
+                    opened = true
+                }
+            } finally {
+                onFinished(opened)
             }
         }
     }
@@ -589,7 +620,12 @@ private fun SignedInApp(
         ?: activeShoes.firstOrNull { it.id.toString() == integration.defaultGearId }
         ?: activeShoes.firstOrNull()
     val selectedTodayShoeIdForLaunch = selectedTodayShoe?.id?.toString()
-    fun openRouteSetup(route: AcceptedPlannerRoute): Boolean {
+    fun openRouteSetup(
+        route: AcceptedPlannerRoute,
+        canOpen: () -> Boolean = { true },
+        fromShare: Boolean = false,
+        onFinished: (Boolean) -> Unit = {},
+    ): Boolean {
         if (route.accountId != accountId || !allowRecordingAccount()) return false
         if (hasActiveSession) {
             android.widget.Toast.makeText(context, com.plainstride.outbound.feature.community.R.string.finder_finish_active, android.widget.Toast.LENGTH_SHORT).show()
@@ -605,7 +641,12 @@ private fun SignedInApp(
         recordingLaunch = RecordingLaunchConfiguration(
             activityKind = sport, entrySource = "community_route", gearId = selectedTodayShoeIdForLaunch,
         ).withTodayRoute(null, route.reverse, route).copy(startImmediately = false)
-        openPreparedRecording()
+        openPreparedRecording(
+            canOpen = canOpen,
+            onFailure = if (fromShare) ({ android.widget.Toast.makeText(context, R.string.auth_generic_error, android.widget.Toast.LENGTH_SHORT).show() }) else null,
+            beforeOpen = { if (fromShare) selectTab(TopLevelDestination.Today.route) },
+            onFinished = onFinished,
+        )
         return true
     }
     val sharedSocialViewModel: SocialViewModel = hiltViewModel(key = "shared_social_$accountId")
@@ -776,7 +817,7 @@ private fun SignedInApp(
                     return@launch
                 }
                 recordingLaunch = configuration
-                if (!recordingStarted && !persistRecordingLaunch(configuration, expected, todayOwner != null, allowLaunch)) {
+                if (!recordingStarted && !persistRecordingLaunch(configuration, expected, todayOwner != null, isCurrent = allowLaunch)) {
                     recordingViewModel.cancelCountdown()
                     return@launch
                 }
@@ -1459,7 +1500,7 @@ private fun SignedInApp(
                             communityRoutesContent = { routeImportRequest ->
                                 RouteFinderHost(
                                     accountId, PlannerActivity.RUNNING, null, measurementUnitSystem, RouteFinderEntry.SOCIAL,
-                                    onAccepted = ::openRouteSetup,
+                                    onAccepted = { openRouteSetup(it) },
                                     onCancel = {}, embedded = true,
                                     bottomContentPadding = PrimaryBottomToolbarClearance,
                                     viewModel = hiltViewModel(key = "social_route_planner"), importRequest = routeImportRequest,
@@ -2202,6 +2243,63 @@ private fun SignedInApp(
         confirmButton = { TextButton(onClick = { authViewModel.deleteAccount(context) }) { Text(stringResource(R.string.delete_account_confirm)) } },
         dismissButton = { TextButton(onClick = authViewModel::cancelDeletion) { Text(stringResource(R.string.cancel)) } },
     )
+    val foreground by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val destinationLifecycle = backStackEntry?.lifecycle?.currentStateFlow?.collectAsState()?.value
+    val groupInviteEntry = backStackEntry?.takeIf {
+        it.destination.route == AppDetailRoutes.Group && !it.arguments?.getString("invitation").isNullOrBlank()
+    }
+    val reviewingGroupInvite = if (groupInviteEntry != null) {
+        val groupOwner: SocialViewModel = hiltViewModel(groupInviteEntry)
+        val groupState by groupOwner.state.collectAsStateWithLifecycle()
+        groupState.selectedGroupDetail?.invitationPreview != false || groupState.groupInvitationResponding
+    } else false
+    val protectedDestination = when (backStackEntry?.destination?.route) {
+        CONNECTION_SCANNER_ROUTE, TODAY_JOIN_GROUP_ROUTE, TODAY_RUN_TOGETHER_ROUTE,
+        AppDetailRoutes.Invitation, AppDetailRoutes.GroupInvite, RECORDING_ROUTE -> true
+        AppDetailRoutes.Event -> backStackEntry?.arguments?.getString("source") == "activity_invitation"
+        AppDetailRoutes.Group -> reviewingGroupInvite
+        else -> false
+    }
+    val showingAcceptedRun = currentRoute == TopLevelDestination.Today.route && todayGroupEvent?.kind == "adhoc"
+    val canPresentSharedRoute = foreground == Lifecycle.State.RESUMED && destinationLifecycle == Lifecycle.State.RESUMED &&
+        !protectedDestination && !showingAcceptedRun && navigationUri == null && connectionCode == null && groupInviteToken == null &&
+        pendingActivityInvite == null && presentedActivityInvite == null && !activityInviteSubmitting &&
+        !groupRunJoining && mapConsent == null && !showNotificationPermissionPrimer && !authState.confirmDeletion &&
+        !cheerPickerVisible && !planningGroupRun && !addShoeSheetVisible && planBuilderSource == null &&
+        pendingRecordingReady && activeRecordingAccountId == null &&
+        !sharedRouteRecordingBusy && todayStartJob?.isActive != true
+    val preview by sharedRoutes.preview.collectAsStateWithLifecycle()
+    val canPresentLatest by rememberUpdatedState(canPresentSharedRoute)
+    preview?.takeIf { canPresentSharedRoute && it.owner.accountId == accountId && sharedRoutes.owns(it) }?.let { arrival ->
+        key(arrival.route.id) {
+            var opening by remember { mutableStateOf(false) }
+            SharedRouteDialog(
+                preview = arrival,
+                openingWorkout = opening,
+                units = measurementUnitSystem,
+                onShown = { sharedRoutes.shown(arrival) },
+                onClose = { sharedRoutes.close(arrival) },
+                onSave = { if (canPresentLatest) sharedRoutes.save(arrival) },
+                onUse = use@{
+                    val canUse = {
+                        canPresentLatest && sharedRoutes.owns(arrival) &&
+                            activeRecordingViewModel.activeAccountId.value == null &&
+                            recordingViewModel.snapshot.value.status == com.plainstride.outbound.feature.recording.RecordingStatus.IDLE &&
+                            recordingViewModel.state.value.countdown == null && !recordingViewModel.state.value.startRequested
+                    }
+                    if (opening || !arrival.saved || !canUse()) return@use
+                    val candidate = asPlannerCandidateForHost(arrival.route) ?: return@use
+                    opening = true
+                    if (!openRouteSetup(AcceptedPlannerRoute(arrival.owner.accountId, candidate, false), canUse, fromShare = true) { opened ->
+                            opening = false
+                            if (opened) sharedRoutes.close(arrival)
+                        }) {
+                        opening = false
+                    }
+                },
+            )
+        }
+    }
     }
     }
 }

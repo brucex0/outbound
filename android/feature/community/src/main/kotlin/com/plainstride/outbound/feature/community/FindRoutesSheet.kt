@@ -288,6 +288,15 @@ fun FindRoutesContent(
 }
 
 @Composable
+fun RouteFilePreview(route: CommunityRoute, units: MeasurementUnitSystem) {
+    val points = remember(route) { route.asPlannerCandidate()?.points.orEmpty() }
+    FindPreviewMap(points)
+    Text(route.name, style = MaterialTheme.typography.titleLarge)
+    Text(findRouteMetadata(route.findSummary(), units))
+    Text(stringResource(R.string.route_library_imported_device_private), style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
 internal fun FindPreviewMap(points: List<PlannerCoordinate>) {
     if (points.isNotEmpty()) {
         PlainstrideRouteMap(points.map { MapCoordinate(it.latitude, it.longitude) }, Modifier.fillMaxWidth().height(240.dp))

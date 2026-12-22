@@ -6,6 +6,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.SideEffect
@@ -23,6 +25,7 @@ import com.plainstride.outbound.di.SpotifyOAuthClient
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @javax.inject.Inject lateinit var configurationSync: com.plainstride.outbound.preferences.AccountConfigurationSync
+    private val sharedRoutes: SharedRouteViewModel by viewModels()
     override fun onResume() {
         super.onResume()
         configurationSync.refresh()
@@ -57,6 +60,7 @@ class MainActivity : ComponentActivity() {
             else savedInstanceState.getString(PENDING_CONNECTION)
         groupInviteToken = if (savedInstanceState == null) intent.groupInviteToken()
             else savedInstanceState.getString(PENDING_GROUP_INVITE)
+        if (savedInstanceState == null) receiveSharedRoute(intent)
         enableEdgeToEdge()
         setContent {
             val settingsViewModel: SettingsViewModel = hiltViewModel()
@@ -86,6 +90,7 @@ class MainActivity : ComponentActivity() {
                     onConnectionCodeConsumed = { connectionCode = null },
                     groupInviteToken = groupInviteToken,
                     onGroupInviteConsumed = { groupInviteToken = null },
+                    sharedRoutes = sharedRoutes,
                 )
             }
         }
@@ -106,12 +111,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // A share is independent of pending invitation and notification links.
+        if (receiveSharedRoute(intent)) return
         setIntent(intent)
         transferCode = intent.transferCode()
         if (intent.action == SpotifyOAuthClient.CALLBACK) SpotifyOAuthClient.complete(intent)
         navigationUri = intent.navigationUri()
         connectionCode = intent.connectionCode()
         groupInviteToken = intent.groupInviteToken()
+    }
+
+    private fun receiveSharedRoute(intent: Intent): Boolean {
+        if (intent.type != "application/gpx+xml") return false
+        val uri = when (intent.action) {
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri
+            Intent.ACTION_VIEW -> intent.data
+            else -> return false
+        }
+        uri?.takeIf { it.scheme == "content" }?.let(sharedRoutes::receive)
+        return true
     }
 
     private fun Intent.transferCode(): String? {

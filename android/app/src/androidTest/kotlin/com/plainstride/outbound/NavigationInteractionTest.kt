@@ -647,6 +647,100 @@ class NavigationInteractionTest {
         shown("Fixture imported trail")
     }
 
+    @Test fun sharedGpxOverLoopPlannerFinderKeepsSearchAndOpensWorkoutSetupOnlyOnUse() {
+        publicRouteFixture(capabilityBody = """{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":false}""")
+        responses["/v1/routes/find"] = """{"routes":[]}"""
+        responses["/v1/routes/mine"] = """{"routes":[]}"""
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.ACCESS_FINE_LOCATION)
+        launch(); me()
+        ui.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .performScrollToNode(hasText("My Routes"))
+        click("My Routes")
+        shown("Explore routes")
+        ui.onNodeWithText("Explore routes").performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); requests.contains("/v1/routes/capabilities") }
+        waitForTag("route.planner.map")
+        click("Search routes")
+        waitForTag("find.routes.search")
+        ui.onNodeWithTag("find.routes.search").performTextInput("Retained search")
+        publicScreenshot("shared-route-finder-original")
+
+        sendGpx("First shared route")
+        waitForTag("shared.route.preview")
+        shown("First shared route")
+        publicScreenshot("shared-route-over-finder")
+        sharedRouteButton("Close").performClick()
+        ui.onNodeWithTag("find.routes.search").assertIsDisplayed().assertTextContains("Retained search")
+        publicScreenshot("shared-route-finder-restored")
+        Assert.assertNull(runBlocking { dependencies.database().accountCacheDao().get("fixture-self", "routes.imported.v2", "library", "und") })
+
+        sendGpx("Second shared route")
+        shown("Second shared route")
+        sharedRouteButton("Save route").performClick()
+        shown("Use")
+        publicScreenshot("shared-route-saved")
+        sharedRouteButton("Use").performClick()
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodesWithTag("shared.route.preview").fetchSemanticsNodes().isEmpty() &&
+                ui.onAllNodesWithTag("find.routes.search").fetchSemanticsNodes().isEmpty() &&
+                ui.onAllNodesWithText("Activity").fetchSemanticsNodes().isNotEmpty()
+        }
+        scenario!!.onActivity {
+            val model = ViewModelProvider(it)[com.plainstride.outbound.feature.recording.RecordingViewModel::class.java]
+            Assert.assertEquals(com.plainstride.outbound.feature.recording.RecordingStatus.IDLE, model.snapshot.value.status)
+            Assert.assertEquals("Second shared route", model.state.value.launch.followedRoute?.name)
+        }
+        publicScreenshot("shared-route-workout-setup")
+        back()
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodes(hasContentDescription("Start") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithTag("find.routes.search").assertDoesNotExist()
+    }
+
+    @Test fun sharedGpxWaitsForInvitationAndDrainsInOrderWithoutRepeating() {
+        directRunFixture()
+        launch(); me()
+        context.startActivity(Intent(context, MainActivity::class.java)
+            .setData(Uri.parse("https://plainstride.ai/invite/activity/fixture-direct-token"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        shown("Join and share live map")
+        sendGpx("Queued first route")
+        sendGpx("Queued first route")
+        sendGpx("Queued second route")
+        ui.mainClock.advanceTimeBy(1000)
+        ui.onNodeWithText("Join and share live map").assertIsDisplayed()
+        ui.onNodeWithTag("shared.route.preview").assertDoesNotExist()
+        publicScreenshot("shared-route-invitation-priority")
+        click("Decline")
+        shown("Queued first route")
+        sharedRouteButton("Close").performClick()
+        shown("Queued second route")
+        publicScreenshot("shared-route-invitation-queue-settled")
+        back()
+        ui.waitUntil(10_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodesWithTag("shared.route.preview").fetchSemanticsNodes().isEmpty()
+        }
+        ui.onNodeWithContentDescription("Settings").assertIsDisplayed()
+    }
+
+    private fun sharedRouteButton(label: String) =
+        ui.onNode(hasText(label) and hasAnyAncestor(hasTestTag("shared.route.preview")))
+
+    private fun sendGpx(name: String) {
+        val file = java.io.File(context.cacheDir, "activity_exports/$name.gpx").apply {
+            parentFile!!.mkdirs()
+            writeText("""<gpx><trk><trkseg><trkpt lat="47.67" lon="-122.10"/><trkpt lat="47.68" lon="-122.11"/></trkseg></trk></gpx>""")
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.activityphotos", file)
+        context.startActivity(Intent(Intent.ACTION_SEND).setPackage(context.packageName).setType("application/gpx+xml")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
     @Test fun sharedFinderSocialEntryKeepsModesAndDraftActionsAboveDock() {
         publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
         responses["/v1/routes/mine"] = """{"routes":[]}"""
@@ -676,7 +770,7 @@ class NavigationInteractionTest {
             override suspend fun validAccessToken() = "saved-fixture"
         }
         val dao = dependencies.database().accountCacheDao()
-        val legacy = CommunityRouteRepository(dependencies.routesApi(), tokens, dao, dependencies.analytics(), context)
+        val legacy = CommunityRouteRepository(dependencies.routesApi(), tokens, dao, dependencies.analytics(), context, dependencies.database())
         fun finder() = FindRouteRepository(dependencies.routesApi(), tokens, dao, legacy)
         val first = FindRouteSummary("fixture-bridge", "community", "Bridge return", "running", isSaved = true)
         val second = first.copy(id = "fixture-green", name = "Bridge to the green")
@@ -705,7 +799,7 @@ class NavigationInteractionTest {
         }
         val dao = dependencies.database().accountCacheDao()
         val api = dependencies.routesApi()
-        val community = CommunityRouteRepository(api, tokens, dao, dependencies.analytics(), context)
+        val community = CommunityRouteRepository(api, tokens, dao, dependencies.analytics(), context, dependencies.database())
         fun finder() = FindRouteRepository(api, tokens, dao, community)
         val pinned = FindRouteSummary("fixture-race", "race_course", "Fixture race", "running", isSaved = true,
             race = RaceCourseMetadata(2026, "marathon", "Seattle", "pinned-edition", "https://example.org/course",
@@ -736,7 +830,7 @@ class NavigationInteractionTest {
             override fun isCurrent(context: com.plainstride.outbound.core.network.AccountRequestContext) = owner.get() == context
         }
         val cache=dependencies.database().accountCacheDao()
-        val repository=CommunityRouteRepository(dependencies.routesApi(),tokens,cache,dependencies.analytics(),context)
+        val repository=CommunityRouteRepository(dependencies.routesApi(),tokens,cache,dependencies.analytics(),context,dependencies.database())
         responses["/v1/routes/mine"]="""{"routes":[]}"""
         Assert.assertTrue(repository.savedRoutes(captured,"en").isEmpty())
         Assert.assertEquals(1,authorizedRequestCounts["Bearer saved-owner-token" to "/v1/routes/mine"])
@@ -753,6 +847,32 @@ class NavigationInteractionTest {
         Assert.assertTrue(runCatching { repository.bookmark(captured,"stale") }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
         Assert.assertFalse(requests.contains("/v1/routes/stale"))
         Assert.assertFalse(requests.contains("/v1/routes/stale/bookmark"))
+    }
+
+    @Test fun sharedRouteSaveRollsBackOnAccountChangeWithoutDeletingPriorImport() = runBlocking {
+        val captured = AccountRequestContext("fixture-self", 1)
+        val database = dependencies.database()
+        val persistentCache = database.accountCacheDao()
+        var current = captured
+        val tokens = object : AccessTokenProvider {
+            override suspend fun validAccessToken(): String? = null
+            override fun isCurrent(context: AccountRequestContext) = context == current
+        }
+        val accountSwitchOnWrite = object : AccountCacheDao by persistentCache {
+            override suspend fun upsert(entity: AccountCacheEntity) {
+                persistentCache.upsert(entity)
+                current = AccountRequestContext("other-fixture", 2)
+            }
+        }
+        val store = CommunityRouteRepository(dependencies.routesApi(), tokens, accountSwitchOnWrite, dependencies.analytics(), context, database)
+        val previous = guidanceRoute("import:existing", "Previously imported route").copy(source = CommunityRouteSource.IMPORTED)
+        dependencies.routes().saveImport(captured.accountId, previous)
+        val before = requireNotNull(store.cachedDetail(captured.accountId, previous.id))
+        val incoming = previous.copy(id = "import:incoming", name = "New shared route")
+        val result = runCatching { store.saveImport(captured, incoming) }
+        Assert.assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        Assert.assertEquals(before, store.cachedDetail(captured.accountId, previous.id))
+        Assert.assertNull(store.cachedDetail(captured.accountId, incoming.id))
     }
 
     @Test fun mapFirstNearbyGenerateReturnAndExplicitUse() {
