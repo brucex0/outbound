@@ -10,6 +10,7 @@ struct WeighInEditor: View {
     @FocusState private var weightFocused: Bool
     @State private var action: WeighInEditorModel.Action?
     @State private var showsCamera = false
+    @State private var cameraOffersCloudReading = false
     @State private var capturedPhoto: (image: UIImage, jpeg: Data, allowsCloudReading: Bool)?
     @State private var showsStoredPhoto = false
 
@@ -114,7 +115,7 @@ struct WeighInEditor: View {
             }
         }
         .fullScreenCover(isPresented: $showsCamera, onDismiss: readCapturedPhoto) {
-            ScaleCameraPresentation(connectivity: connectivity, onCapture: { image, jpeg, allowsCloudReading in
+            ScaleCameraPresentation(offersCloudReading: cameraOffersCloudReading, onCapture: { image, jpeg, allowsCloudReading in
                 guard showsCamera, model.store.hasAccount else { return }
                 capturedPhoto = (image, jpeg, allowsCloudReading)
                 showsCamera = false
@@ -242,6 +243,8 @@ struct WeighInEditor: View {
         Button {
             weightFocused = false
             model.cancelReading()
+            // Keep the shutter's meaning stable while the camera is presented.
+            cameraOffersCloudReading = connectivity.networkQuality == .healthy
             showsCamera = true
             track("camera_opened")
         } label: {
@@ -278,9 +281,8 @@ struct WeighInEditor: View {
     }
 }
 
-/// Observe connection changes inside the presented camera without adding a dependency to the equipment camera.
 private struct ScaleCameraPresentation: View {
-    @ObservedObject var connectivity: ConnectivityStore
+    let offersCloudReading: Bool
     let onCapture: (UIImage, Data, Bool) -> Void
     let onCancel: () -> Void
 
@@ -288,7 +290,7 @@ private struct ScaleCameraPresentation: View {
         NavigationStack {
             MeasurementCameraView(
                 isScale: true,
-                offersScaleCloudReading: connectivity.networkQuality == .healthy,
+                offersScaleCloudReading: offersCloudReading,
                 onCapture: onCapture,
                 onCancel: onCancel
             )

@@ -495,10 +495,9 @@ struct MeasurementCameraView: View {
     let onCapture: (UIImage, Data, Bool) -> Void
     let onCancel: () -> Void
     @StateObject private var camera = CameraController(initialPosition: .back)
-    @State private var activeCaptureAllowsCloudReading: Bool?
+    @State private var capturing = false
     @State private var failed = false
     @State private var isActive = true
-    private var capturing: Bool { activeCaptureAllowsCloudReading != nil }
 
     var body: some View {
         ScrollView {
@@ -553,7 +552,7 @@ struct MeasurementCameraView: View {
     }
     private var captureControls: some View {
         // The title and the captured permission describe the same shutter activation.
-        let allowsCloudReading = activeCaptureAllowsCloudReading ?? (isScale && offersScaleCloudReading)
+        let allowsCloudReading = isScale && offersScaleCloudReading
         return Button {
             capture(allowsCloudReading: allowsCloudReading)
         } label: {
@@ -573,10 +572,10 @@ struct MeasurementCameraView: View {
 
     private func capture(allowsCloudReading: Bool) {
         guard isActive, !capturing else { return }
-        activeCaptureAllowsCloudReading = allowsCloudReading
+        capturing = true
         camera.capturePhoto(portraitScan: true) { image in
             Task { @MainActor in
-                defer { activeCaptureAllowsCloudReading = nil }
+                defer { capturing = false }
                 do {
                     guard let image else { throw URLError(.cannotDecodeContentData) }
                     let jpeg = try await EquipmentImageProcessor.prepare(image, square: true, forMeasurement: isScale)
