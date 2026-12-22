@@ -900,10 +900,12 @@ router.delete("/:id", async (c) => {
       data: { recordedActivityId: null, outcome: null, resolvedAt: null },
     });
     await transaction.user.update({ where: { id: user.id }, data: { statisticsRevision: { increment: 1 } } });
-    return transaction.activity.update({
+    const tombstone = await transaction.activity.update({
       where: { id: activity.id },
       data: { deletedAt: new Date(), clientData: undefined },
     });
+    await transaction.measurementPhoto.deleteMany({ where: { userId: user.id, activityId: activity.id } });
+    return tombstone;
   });
   if (!directGarmin) await reconcileActivityToGroups(user.id, activity.id, true).catch((error) => {
     console.error("[group] activity deletion reconciliation failed", { activityId: activity.id, error });

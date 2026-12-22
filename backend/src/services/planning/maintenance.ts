@@ -2,6 +2,8 @@ import { accountTimeZone, accountDateLabel, validCalendarTimeZone } from "../acc
 import { withIssuanceTransaction } from "./workoutIssuance.js";
 import { isOptionalWorkout } from "./persistence.js";
 import { refreshGeneratedPlan } from "./planRefresh.js";
+import { Prisma } from "@prisma/client";
+import { purgeExpiredMeasurementPhotos } from "../measurementPhotos.js";
 import { getPrismaClient } from "../prisma.js";
 import { enqueuePlanningEvent } from "./events.js";
 import { processDuePlanningEventsForUser } from "./processor.js";
@@ -19,6 +21,10 @@ export async function runPlanningMaintenance(now: Date = new Date()): Promise<Pl
   await prisma.liveVoiceMessage.deleteMany({ where: { expiresAt: { lte: now } } });
   await prisma.safetyLiveShareCheer.deleteMany({ where: { createdAt: { lte: new Date(now.getTime() - 120_000) } } });
   await prisma.liveCoachPreparation.deleteMany({ where: { expiresAt: { lte: now } } });
+  await purgeExpiredMeasurementPhotos(prisma, now).catch(error => {
+    console.warn("measurement_request_failed", { operation: "purge_expired_photos",
+      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : "unexpected" });
+  });
   const activeSince = addDays(now, -activeUserWindowDays());
   const plans = await prisma.trainingPlan.findMany({
     where: {

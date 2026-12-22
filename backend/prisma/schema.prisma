@@ -36,6 +36,8 @@ model User {
   garminDeliveries            GarminDelivery[]
   garminExports               GarminExport[]
   activities                  Activity[]
+  weighIns                    WeighIn[]
+  measurementPhotos           MeasurementPhoto[]
   dogs                        Dog[]
   authIdentities              AuthIdentity[]
   authSessions                AuthSession[]
@@ -470,6 +472,7 @@ model Activity {
   clientUpdatedAt            DateTime?
   deletedAt                  DateTime?
   photos                     Photo[]
+  equipmentPhoto             MeasurementPhoto?
   dogLinks                   ActivityDog[]
   posts                      Post[]
   workoutCompletions         WorkoutCompletion[]
@@ -490,6 +493,40 @@ model Activity {
   @@index([userId, recordingSessionID])
   @@unique([userId, clientActivityId])
   @@index([followedRouteId])
+}
+
+model WeighIn {
+  userId      String
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id          String            @db.Uuid
+  measuredOn  DateTime?         @db.Date
+  weightGrams Int?
+  revision    Int               @default(1)
+  photo       MeasurementPhoto?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @default(now()) @updatedAt
+
+  // Null date and weight retain only the idempotency tombstone after deletion.
+  @@id([userId, id])
+  @@unique([userId, measuredOn])
+}
+
+model MeasurementPhoto {
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         String    @db.Uuid
+  purpose    String
+  jpeg       Bytes
+  digest     String
+  expiresAt  DateTime?
+  weighInId  String?   @db.Uuid
+  weighIn    WeighIn?  @relation(fields: [userId, weighInId], references: [userId, id], onDelete: Cascade)
+  activityId String?   @unique
+  activity   Activity? @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@unique([userId, weighInId])
+  @@index([expiresAt])
 }
 
 model RecognitionAward {

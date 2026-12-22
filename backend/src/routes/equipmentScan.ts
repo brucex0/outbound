@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import sharp from "sharp";
 import type { AppEnv } from "../types/hono.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { aiFailure } from "../services/aiReliability/structuredGeneration.js";
+import { maximumMeasurementJPEGBytes, normalizeMeasurementJPEG } from "../services/measurementJPEG.js";
 import { equipmentTypes, scanEquipment, type EquipmentType } from "../services/equipmentScan.js";
 const router = new Hono<AppEnv>();
-const maximumBytes = 4 * 1024 * 1024;
+const maximumBytes = maximumMeasurementJPEGBytes;
 router.use("*", async (c, next) => {
   const requestId = randomUUID(); c.header("X-Request-ID", requestId);
   if (!c.get("auth")) return c.json({ error: { code: "authentication_required", requestId } }, 401);
@@ -30,12 +30,9 @@ router.post("/", async c => {
     type = candidate as EquipmentType;
     if (file.size > maximumBytes) return fail("image_too_large", 413);
     if (file.type !== "image/jpeg") return fail("unsupported_image", 415);
-    image = Buffer.from(await file.arrayBuffer());
-    const decoded = sharp(image, { limitInputPixels: 16_000_000, failOn: "warning" });
-    const metadata = await decoded.metadata();
-    if (metadata.format !== "jpeg" || !metadata.width || !metadata.height || metadata.width < 64 || metadata.height < 64 || metadata.width > 8192 || metadata.height > 8192) return fail("unsupported_image", 415);
-    // Decode validates image data, auto-orients all EXIF/mirrored variants, strips metadata and bounds model input.
-    image = await decoded.autoOrient().resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    const normalized = await normalizeMeasurementJPEG(Buffer.from(await file.arrayBuffer()));
+    if (!normalized) return fail("unsupported_image", 415);
+    image = normalized;
   } catch { return fail("invalid_image", 400); }
   try {
     const result = await scanEquipment(image, type, c.req.raw.signal);

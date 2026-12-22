@@ -8,9 +8,9 @@ import { accountTimeZone } from "./accountCalendar.js";
 
 type RegistrationProfile = { username?: string; displayName?: string };
 
-export function getAuthenticatedIdentity(c: Context<AppEnv>): AuthContext | null { return c.get("auth"); }
+export function getAuthenticatedIdentity(c: Pick<Context<AppEnv>, "get">): AuthContext | null { return c.get("auth"); }
 
-export async function getAuthenticatedAppUser(c: Context<AppEnv>, profile: RegistrationProfile = {}) {
+export async function getAuthenticatedAppUser(c: Pick<Context<AppEnv>, "get" | "req">, profile: RegistrationProfile = {}) {
   const auth = getAuthenticatedIdentity(c);
   const user = auth ? await resolveAuthenticatedAppUser(auth, profile) : null;
   if (user && !user.calendarTimeZone) await accountTimeZone(user.id, c.req.header("X-Plainstride-Time-Zone"));
