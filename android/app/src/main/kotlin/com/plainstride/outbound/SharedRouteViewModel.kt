@@ -71,6 +71,7 @@ internal class SharedRouteViewModel @Inject constructor(
 ) : ViewModel() {
     private val queue = ArrayDeque<SharedRouteInput>()
     private var queueGeneration = sessions.generation
+    private var queueOwner = tokens.currentContext()
     private var read: Job? = null
     private var mapsPlan: SharedMapsRoutePlan? = null
     private var chosenStart: String? = null
@@ -200,8 +201,10 @@ internal class SharedRouteViewModel @Inject constructor(
     }
 
     private fun checkScope() {
-        val generation = sessions.generation
-        if (generation != queueGeneration || sessions.state.value == SessionState.SignedOut) {
+        val owner = tokens.currentContext()
+        val generation = owner?.generation ?: sessions.generation
+        if (generation != queueGeneration || (queueOwner != null && queueOwner != owner) ||
+            sessions.state.value == SessionState.SignedOut) {
             if (sessions.state.value == SessionState.SignedOut && queue.isNotEmpty()) messages.trySend(R.string.shared_route_sign_in)
             read?.cancel()
             read = null
@@ -209,8 +212,10 @@ internal class SharedRouteViewModel @Inject constructor(
             chosenStart = null
             queue.clear()
             pending.value = null
-            queueGeneration = generation
         }
+        // A cold share can wait without an owner until the existing session is restored.
+        queueGeneration = generation
+        queueOwner = owner
     }
 
     private fun readNext() {
@@ -258,7 +263,9 @@ internal class SharedRouteViewModel @Inject constructor(
         update(preview) { it.copy(content = SharedRouteContent.Loading) }
         read = viewModelScope.launch {
             try {
-                val plan = mapsPlan ?: maps.plan(input.text).also { mapsPlan = it }
+                val plan = mapsPlan ?: maps.plan(input.text)
+                if (!owns(preview)) return@launch
+                mapsPlan = plan
                 val start = chosenStart
                 val content = if (plan.needsStart && start == null) {
                     SharedRouteContent.Start(plan.destination)

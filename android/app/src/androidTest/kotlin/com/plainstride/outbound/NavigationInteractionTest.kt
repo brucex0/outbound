@@ -648,7 +648,8 @@ class NavigationInteractionTest {
         shown("Fixture imported trail")
     }
 
-    @Test fun sharedGpxOverLoopPlannerFinderKeepsSearchAndOpensWorkoutSetupOnlyOnUse() {
+    @Test fun sharedMapsAndGpxOverLoopPlannerPreserveSearchAndQueueOrder() {
+        fixtureMapsRebuild(loop = false)
         publicRouteFixture(capabilityBody = """{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":false}""")
         responses["/v1/routes/find"] = """{"routes":[]}"""
         responses["/v1/routes/mine"] = """{"routes":[]}"""
@@ -675,8 +676,17 @@ class NavigationInteractionTest {
         publicScreenshot("shared-route-finder-restored")
         Assert.assertNull(runBlocking { dependencies.database().accountCacheDao().get("fixture-self", "routes.imported.v2", "library", "und") })
 
+        val google = "https://www.google.com/maps/dir/?api=1&origin=47.67,-122.10&destination=47.68,-122.11&travelmode=walking"
+        sendMaps(google)
+        shown("Rebuilt from the stops in your link. The path may differ from the original.")
+        publicScreenshot("maps-share-over-loop-finder")
+        sendMaps(google)
         sendGpx("Second shared route")
+        shown("Test routing provider")
+        sharedRouteButton("Close").performClick()
         shown("Second shared route")
+        Assert.assertEquals(1, requestCounts["/v1/routes/rebuild"])
+        Assert.assertNull(sharedRouteCache())
         sharedRouteButton("Save route").performClick()
         shown("Use")
         publicScreenshot("shared-route-saved")
@@ -774,8 +784,7 @@ class NavigationInteractionTest {
         statuses["/v1/routes/rebuild"] = 503
         launch(); me()
         val text = "https://maps.apple.com/place?name=Fixture%20Park&coordinate=47.68,-122.11"
-        context.startActivity(Intent(Intent.ACTION_SEND).setPackage(context.packageName).setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        sendMaps(text)
         shown("Start point")
         Assert.assertFalse(requests.contains("/v1/routes/rebuild"))
         publicScreenshot("maps-share-start")
@@ -802,6 +811,49 @@ class NavigationInteractionTest {
         Assert.assertNull(sharedRouteCache())
     }
 
+    @Test fun sharedMapsRebuildAndQueuedFilesAreDiscardedAfterAccountSwitch() {
+        fixtureMapsRebuild(loop = false)
+        launch(); me()
+        gate = CountDownLatch(1)
+        gatedPath = "/v1/routes/rebuild"
+        sendMaps("https://www.google.com/maps/dir/?api=1&origin=47.67,-122.10&destination=47.68,-122.11&travelmode=walking")
+        waitForTag("shared.route.preview")
+        ui.waitUntil(10_000) { requests.contains("/v1/routes/rebuild") }
+        val queuedFile = sharedGpxUri("Old account queued file")
+        lateinit var shares: SharedRouteViewModel
+        scenario!!.onActivity {
+            shares = ViewModelProvider(it)[SharedRouteViewModel::class.java]
+            Assert.assertEquals(SharedRouteContent.Loading, shares.preview.value?.content)
+            shares.receive(SharedRouteInput.Document(queuedFile, SharedRouteFileType.GPX))
+        }
+
+        responses["/v1/auth/me"] = """{"id":"fixture-new","displayName":"Fixture New","onboardingCompleted":true,"onboardingStatus":"completed"}"""
+        runBlocking {
+            dependencies.session().install(SessionCredentials(
+                "new-fixture-access", Long.MAX_VALUE, "new-fixture-refresh", Long.MAX_VALUE,
+                SessionAccount("fixture-new", true, "completed"),
+            ))
+        }
+        gate!!.countDown()
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(500)
+            shares.preview.value == null && ui.onAllNodesWithTag("shared.route.preview").fetchSemanticsNodes().isEmpty()
+        }
+        sendGpx("New account shared file")
+        shown("New account shared file")
+        Assert.assertEquals("fixture-new", shares.preview.value?.owner?.accountId)
+        sharedRouteButton("Close").performClick()
+        Assert.assertNull(sharedRouteCache())
+        Assert.assertNull(runBlocking {
+            dependencies.database().accountCacheDao().get("fixture-new", "routes.imported.v2", "library", "und")
+        })
+    }
+
+    private fun sendMaps(text: String) {
+        context.startActivity(Intent(Intent.ACTION_SEND).setPackage(context.packageName).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     @Test fun sharedGeoJsonViewUsesTheFilePreviewWithoutSavingOnBack() {
         launch(); me()
         val file = java.io.File(context.cacheDir, "activity_exports/Fixture shared GeoJSON.geojson").apply {
@@ -813,9 +865,13 @@ class NavigationInteractionTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
         shown("Fixture shared GeoJSON")
         shown("Save route")
+        publicScreenshot("shared-geojson-preview")
         back()
-        shown("Me")
-        ui.onNodeWithTag("shared.route.preview").assertDoesNotExist()
+        ui.waitUntil(10_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodesWithTag("shared.route.preview").fetchSemanticsNodes().isEmpty()
+        }
+        ui.onNodeWithContentDescription("Settings").assertIsDisplayed()
         Assert.assertNull(sharedRouteCache())
         Assert.assertFalse(requests.contains("/v1/routes/rebuild"))
     }
@@ -837,14 +893,17 @@ class NavigationInteractionTest {
     private fun sharedRouteButton(label: String) =
         ui.onNode(hasText(label) and hasAnyAncestor(hasTestTag("shared.route.preview")))
 
-    private fun sendGpx(name: String) {
+    private fun sharedGpxUri(name: String): Uri {
         val file = java.io.File(context.cacheDir, "activity_exports/$name.gpx").apply {
             parentFile!!.mkdirs()
             writeText("""<gpx><trk><trkseg><trkpt lat="47.67" lon="-122.10"/><trkpt lat="47.68" lon="-122.11"/></trkseg></trk></gpx>""")
         }
-        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.activityphotos", file)
+        return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.activityphotos", file)
+    }
+
+    private fun sendGpx(name: String) {
         context.startActivity(Intent(Intent.ACTION_SEND).setPackage(context.packageName).setType("application/gpx+xml")
-            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_STREAM, sharedGpxUri(name))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 

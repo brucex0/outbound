@@ -133,6 +133,7 @@ internal fun SharedRouteDialog(
                                 Text(stringResource(R.string.shared_route_walking_notice), style = MaterialTheme.typography.bodyMedium)
                             }
                             if (preview.source.isMaps) {
+                                Text(stringResource(RouteR.string.route_import_rebuilt), style = MaterialTheme.typography.bodyMedium)
                                 content.route.plannerSnapshot?.attribution?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
