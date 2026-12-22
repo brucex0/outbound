@@ -27,16 +27,33 @@ internal val routeDocumentTypes = arrayOf(
     "application/gpx+xml", "application/geo+json", "application/json", "application/xml", "text/xml", "text/plain",
 )
 
-/** Shared files can have opaque provider names. The GPX parser still validates the payload. */
-suspend fun readSharedGpx(resolver: ContentResolver, uri: Uri, fallbackName: String): CommunityRoute =
-    readRouteFile(resolver, uri, PlannerActivity.RUNNING, fallbackName, sharedGpx = true)
+enum class SharedRouteFileType(internal val extension: String, val source: ShareRouteSource) {
+    GPX("gpx", ShareRouteSource.GPX),
+    GEOJSON("geojson", ShareRouteSource.GEOJSON);
+
+    companion object {
+        fun fromMimeType(mime: String?): SharedRouteFileType? = when (mime) {
+            "application/gpx+xml", "application/x-gpx+xml" -> GPX
+            "application/geo+json", "application/vnd.geo+json", "application/json" -> GEOJSON
+            else -> null
+        }
+    }
+}
+
+/** Share providers can supply opaque names. The declared format's parser validates the payload. */
+suspend fun readSharedRouteFile(
+    resolver: ContentResolver,
+    uri: Uri,
+    fallbackName: String,
+    type: SharedRouteFileType,
+): CommunityRoute = readRouteFile(resolver, uri, PlannerActivity.RUNNING, fallbackName, type)
 
 internal suspend fun readRouteFile(
     resolver: ContentResolver,
     uri: Uri,
     activity: PlannerActivity,
     fallbackName: String,
-    sharedGpx: Boolean = false,
+    sharedType: SharedRouteFileType? = null,
 ): CommunityRoute = withContext(Dispatchers.IO) {
     val filename = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) it.getString(0) else null
@@ -52,7 +69,7 @@ internal suspend fun readRouteFile(
         }
         output.toByteArray()
     }
-    val extension = if (sharedGpx) "gpx" else filename.substringAfterLast('.', "").lowercase()
+    val extension = sharedType?.extension ?: filename.substringAfterLast('.', "").lowercase()
     val points = when (extension) {
         "gpx" -> gpxPoints(bytes)
         "geojson", "json" -> geoJsonRoutePoints(bytes.decodeToString())

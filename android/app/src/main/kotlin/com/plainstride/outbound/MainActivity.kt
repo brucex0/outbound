@@ -3,6 +3,7 @@ package com.plainstride.outbound
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,6 +19,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import com.plainstride.outbound.core.designsystem.PlainstrideTheme
+import com.plainstride.outbound.feature.community.SharedRouteFileType
 import com.plainstride.outbound.feature.settings.AppearanceMode
 import com.plainstride.outbound.feature.settings.SettingsViewModel
 import com.plainstride.outbound.di.SpotifyOAuthClient
@@ -50,17 +52,20 @@ class MainActivity : ComponentActivity() {
         })
         launchReady = BuildConfig.DEBUG && listOf("debug_activity_repository", "debug_session_effort", "debug_running_plan", "debug_connections")
             .any { intent.getBooleanExtra(it, false) }
-        transferCode = intent.transferCode()
+        val sharedRoute = savedInstanceState == null && receiveSharedRoute(intent)
+        transferCode = if (sharedRoute) null else intent.transferCode()
         if (intent.action == SpotifyOAuthClient.CALLBACK) SpotifyOAuthClient.complete(intent)
         // Navigation restores its own stack. Replaying a consumed launch link would
         // insert its destination again above whichever nested page was restored.
-        navigationUri = if (savedInstanceState == null) intent.navigationUri()
-            else savedInstanceState.getString(PENDING_NAVIGATION)?.let(Uri::parse)
-        connectionCode = if (savedInstanceState == null) intent.connectionCode()
-            else savedInstanceState.getString(PENDING_CONNECTION)
-        groupInviteToken = if (savedInstanceState == null) intent.groupInviteToken()
-            else savedInstanceState.getString(PENDING_GROUP_INVITE)
-        if (savedInstanceState == null) receiveSharedRoute(intent)
+        if (savedInstanceState != null) {
+            navigationUri = savedInstanceState.getString(PENDING_NAVIGATION)?.let(Uri::parse)
+            connectionCode = savedInstanceState.getString(PENDING_CONNECTION)
+            groupInviteToken = savedInstanceState.getString(PENDING_GROUP_INVITE)
+        } else if (!sharedRoute) {
+            navigationUri = intent.navigationUri()
+            connectionCode = intent.connectionCode()
+            groupInviteToken = intent.groupInviteToken()
+        }
         enableEdgeToEdge()
         setContent {
             val settingsViewModel: SettingsViewModel = hiltViewModel()
@@ -122,14 +127,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receiveSharedRoute(intent: Intent): Boolean {
-        if (intent.type != "application/gpx+xml") return false
-        val uri = when (intent.action) {
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.uri
-            Intent.ACTION_VIEW -> intent.data
-            else -> return false
+        val mime = intent.type?.substringBefore(';')?.trim()?.lowercase()
+        val fileType = SharedRouteFileType.fromMimeType(mime)
+        val sendsText = intent.action == Intent.ACTION_SEND && mime == "text/plain"
+        val opensFile = fileType != null &&
+            (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_VIEW && mime != "application/json")
+        if (!sendsText && !opensFile) return false
+        val input = try {
+            val clip = intent.clipData
+            val item = clip?.takeIf { it.itemCount == 1 }?.getItemAt(0)
+            if (clip != null && item == null) null
+            else if (sendsText) {
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: item?.text
+                text?.takeIf { it.length in 1..32_768 }?.let { SharedRouteInput.MapsText(it.toString()) }
+            } else {
+                val uri = if (intent.action == Intent.ACTION_VIEW) intent.data else {
+                    IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: item?.uri
+                }
+                uri?.takeIf { it.scheme == "content" && !it.authority.isNullOrBlank() && it.toString().length <= 16_384 }
+                    ?.let { SharedRouteInput.Document(it, requireNotNull(fileType)) }
+            }
+        } catch (error: RuntimeException) {
+            Log.w("PlainstrideRouteShare", "read_intent failed type=${error.javaClass.simpleName}")
+            null
         }
-        uri?.takeIf { it.scheme == "content" }?.let(sharedRoutes::receive)
+        if (input != null) sharedRoutes.receive(input) else sharedRoutes.invalidInput(sendsText)
         return true
     }
 

@@ -8,11 +8,14 @@ internal enum class MapsLinkProvider(val analyticsSource: String) {
     GOOGLE_MAPS("google_maps_paste"), APPLE_MAPS("apple_maps_paste"),
 }
 
-internal enum class MapsLinkProblem {
-    INVALID, REDIRECT, TRANSIT, MODE, TOO_MANY_STOPS, PLACE, START, NO_ROUTE, UNAVAILABLE, RATE_LIMITED,
+enum class MapsLinkProblem(val eventValue: String, val retryable: Boolean = false) {
+    INVALID("invalid"), REDIRECT("redirect_failed", true), TRANSIT("transit_unsupported"),
+    MODE("mode_unsupported"), TOO_MANY_STOPS("too_many_stops"), PLACE("place_unresolved"),
+    START("start_unresolved"), NO_ROUTE("no_route"), UNAVAILABLE("temporarily_unavailable", true),
+    RATE_LIMITED("rate_limited", true),
 }
 
-internal class MapsLinkException(val problem: MapsLinkProblem) : Exception(problem.name)
+internal class MapsLinkException(val problem: MapsLinkProblem, val diagnostic: String? = null) : Exception(problem.name)
 
 internal enum class MapsTravelMode(val wireName: String) {
     WALKING("walking"), CYCLING("cycling"), DRIVING("walking"),
@@ -65,8 +68,10 @@ internal data class MapsRouteLink(val uri: URI, val provider: MapsLinkProvider, 
         }
 
         fun identify(value: String): MapsRouteLink? {
-            if (value.length > maxUrlBytes || value.toByteArray().size > maxUrlBytes) return null
-            val uri = try { URI(value) } catch (_: java.net.URISyntaxException) { return null }
+            if (value.length > maxUrlBytes) return null
+            val normalized = value.replace("|", "%7C")
+            if (normalized.toByteArray().size > maxUrlBytes) return null
+            val uri = try { URI(normalized) } catch (_: java.net.URISyntaxException) { return null }
             if (!uri.scheme.equals("https", ignoreCase = true) || uri.rawUserInfo != null || uri.port !in setOf(-1, 443)) return null
             val host = uri.host?.lowercase() ?: return null
             val path = uri.rawPath.orEmpty()
@@ -115,17 +120,17 @@ private fun parseGoogle(uri: URI, query: MapsQuery): MapsRoutePlan {
     } else null
     val (stops, needsStart) = when {
         legacyDestination != null -> {
-            val start = query.raw("saddr")?.takeIf(String::isNotBlank)
+            val start = query.raw("saddr").explicitGoogleOrigin()
             listOfNotNull(start) + legacyDestination.split(Regex("""(?i)(?:\+|%20)to(?::|%3A)""")) to (start == null)
         }
         kind == "dir" && query.one("api") == "1" -> {
-            val start = query.raw("origin")?.takeIf(String::isNotBlank)
+            val start = query.raw("origin").explicitGoogleOrigin()
             val waypoints = query.raw("waypoints")?.split(Regex("(?i)\\||%7c")).orEmpty()
             listOfNotNull(start) + waypoints + (query.raw("destination") ?: fail()) to (start == null)
         }
         kind == "dir" -> {
             val raw = path.drop(1).takeWhile { !it.startsWith("@") && !it.startsWith("data=") }.dropLastWhile(String::isEmpty)
-            val missing = raw.firstOrNull() == ""
+            val missing = raw.firstOrNull().explicitGoogleOrigin() == null
             (if (missing) raw.drop(1) else raw) to missing
         }
         kind in setOf("place", "search") && path.getOrNull(1)?.let { it.isNotEmpty() && !it.startsWith("@") && !it.startsWith("data=") } == true ->
@@ -141,7 +146,8 @@ private fun parseApple(uri: URI, query: MapsQuery): MapsRoutePlan {
     val path = uri.rawPath.trim('/')
     val legacyDirections = path != "directions" && path != "place" && (query.raw("saddr") != null || query.raw("daddr") != null)
     if (path == "directions" || legacyDirections) {
-        val start = query.one(if (legacyDirections) "saddr" else "source")?.takeIf(String::isNotBlank)
+        val start = query.one(if (legacyDirections) "saddr" else "source")?.takeUnless(::isCurrentLocation)
+            ?.takeUnless { !legacyDirections && query.one("source-place-id") == "my-location" }
         val end = query.one(if (legacyDirections) "daddr" else "destination") ?: fail()
         val vias = if (legacyDirections) emptyList() else query.all("waypoint")
         val stops = (listOfNotNull(start) + vias + end).map { mapsStop(it) }
@@ -232,6 +238,11 @@ private fun googleDataMode(data: String): String? {
     }
     return null
 }
+
+private fun String?.explicitGoogleOrigin(): String? = this?.takeUnless { isCurrentLocation(decode(it)) }
+
+private fun isCurrentLocation(value: String): Boolean = value.trim().lowercase() in
+    setOf("", "my-location", "my location", "your location", "current location")
 
 private fun decodeGoogleStop(raw: String): String {
     val pieces = raw.split('+', limit = 2)

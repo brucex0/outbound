@@ -153,9 +153,10 @@ class NavigationInteractionTest {
             if (::server.isInitialized) server.shutdown()
         }
     }
-    private fun launch(link: String? = null) {
+    private fun launch(link: String? = null, sharedText: String? = null) {
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         if (link != null) intent.data = Uri.parse(link)
+        if (sharedText != null) intent.setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, sharedText)
         launchIntent = Intent(intent)
         // ActivityScenario awaits the first draw; allow Compose to resolve the
         // production launch gate before switching back to the controlled clock.
@@ -725,6 +726,109 @@ class NavigationInteractionTest {
             ui.onAllNodesWithTag("shared.route.preview").fetchSemanticsNodes().isEmpty()
         }
         ui.onNodeWithContentDescription("Settings").assertIsDisplayed()
+    }
+
+    @Test fun sharedMapsColdPreviewPreservesOrderedStopsAndSavesOnlyOnTap() {
+        fixtureMapsRebuild()
+        context.getSharedPreferences("route_share", 0).edit().clear().commit()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.ACCESS_FINE_LOCATION)
+        launch(sharedText = "Weekend route (https://www.google.com/maps/dir/?api=1&origin=47.67,-122.10&waypoints=47.68,-122.11&destination=47.67,-122.10&travelmode=driving).")
+        shown("This driving route was rebuilt for walking.")
+        Assert.assertEquals(RebuildRouteRequest(listOf(
+            RoutePlanningRequestCoordinate(47.67, -122.10),
+            RoutePlanningRequestCoordinate(47.68, -122.11),
+            RoutePlanningRequestCoordinate(47.67, -122.10),
+        ), "walking"), PlainstrideJson.decodeFromString<RebuildRouteRequest>(requestBodies.getValue("/v1/routes/rebuild")))
+        Assert.assertTrue(authorizedRequestCounts.containsKey("Bearer fixture-access" to "/v1/routes/rebuild"))
+        Assert.assertNull(sharedRouteCache())
+        publicScreenshot("maps-share-preview")
+
+        sharedRouteButton("Save route").performClick()
+        shown("Use")
+        shown("Share faster next time")
+        publicScreenshot("maps-share-saved")
+        Assert.assertNotNull(sharedRouteCache())
+        sharedRouteButton("Dismiss").performScrollTo().performClick()
+        ui.onNodeWithText("Share faster next time").assertDoesNotExist()
+        sharedRouteButton("Use").performScrollTo().performClick()
+        ui.waitUntil(20_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodesWithTag("shared.route.preview").fetchSemanticsNodes().isEmpty() &&
+                ui.onAllNodes(hasText("Start") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        scenario!!.onActivity {
+            val model = ViewModelProvider(it)[com.plainstride.outbound.feature.recording.RecordingViewModel::class.java]
+            Assert.assertEquals(com.plainstride.outbound.feature.recording.RecordingStatus.IDLE, model.snapshot.value.status)
+            Assert.assertEquals(3, model.state.value.launch.followedRoute?.points?.size)
+            Assert.assertEquals(com.plainstride.outbound.feature.recording.ActivityKind.WALKING, model.state.value.launch.activityKind)
+            Assert.assertFalse(model.state.value.launch.startImmediately)
+        }
+        publicScreenshot("maps-share-workout-setup")
+    }
+
+    @Test fun sharedApplePlaceRequestsStartAndRetriesWithoutSavingOnClose() {
+        fixtureMapsRebuild(loop = false)
+        statuses["/v1/routes/rebuild"] = 503
+        launch(); me()
+        val text = "https://maps.apple.com/place?name=Fixture%20Park&coordinate=47.68,-122.11"
+        context.startActivity(Intent(Intent.ACTION_SEND).setPackage(context.packageName).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        shown("Start point")
+        Assert.assertFalse(requests.contains("/v1/routes/rebuild"))
+        publicScreenshot("maps-share-start")
+        ui.onNodeWithTag("shared.route.start").performTextInput("47.67,-122.10")
+        sharedRouteButton("Preview").performClick()
+        shown("Route preview is temporarily unavailable. Try again.")
+        publicScreenshot("maps-share-retry")
+        statuses["/v1/routes/rebuild"] = 422
+        sharedRouteButton("Try again").performClick()
+        shown("Couldn’t build a route from here. Try a different start point.")
+        ui.onNodeWithTag("shared.route.start").assertTextContains("47.67,-122.10")
+        publicScreenshot("maps-share-edit-start")
+
+        statuses["/v1/routes/rebuild"] = 200
+        ui.onNodeWithTag("shared.route.start").performTextReplacement("47.66,-122.09")
+        sharedRouteButton("Preview").performClick()
+        shown("Save route")
+        Assert.assertEquals(RebuildRouteRequest(listOf(
+            RoutePlanningRequestCoordinate(47.66, -122.09), RoutePlanningRequestCoordinate(47.68, -122.11),
+        ), "walking"), PlainstrideJson.decodeFromString<RebuildRouteRequest>(requestBodies.getValue("/v1/routes/rebuild")))
+        sharedRouteButton("Close").performClick()
+        shown("Me")
+        ui.onNodeWithTag("shared.route.preview").assertDoesNotExist()
+        Assert.assertNull(sharedRouteCache())
+    }
+
+    @Test fun sharedGeoJsonViewUsesTheFilePreviewWithoutSavingOnBack() {
+        launch(); me()
+        val file = java.io.File(context.cacheDir, "activity_exports/Fixture shared GeoJSON.geojson").apply {
+            parentFile!!.mkdirs()
+            writeText("""{"type":"LineString","coordinates":[[-122.10,47.67],[-122.11,47.68]]}""")
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.activityphotos", file)
+        context.startActivity(Intent(Intent.ACTION_VIEW).setPackage(context.packageName).setDataAndType(uri, "application/geo+json")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        shown("Fixture shared GeoJSON")
+        shown("Save route")
+        back()
+        shown("Me")
+        ui.onNodeWithTag("shared.route.preview").assertDoesNotExist()
+        Assert.assertNull(sharedRouteCache())
+        Assert.assertFalse(requests.contains("/v1/routes/rebuild"))
+    }
+
+    private fun fixtureMapsRebuild(loop: Boolean = true) {
+        val start = GeneratedRouteCoordinate(47.67, -122.10)
+        val end = GeneratedRouteCoordinate(47.68, -122.11)
+        responses["/v1/routes/rebuild"] = PlainstrideJson.encodeToString(RebuiltRouteResponse(
+            if (loop) listOf(start, end, start) else listOf(start, end),
+            if (loop) 3100.0 else 1550.0,
+            "Test routing provider",
+        ))
+    }
+
+    private fun sharedRouteCache() = runBlocking {
+        dependencies.database().accountCacheDao().get("fixture-self", "routes.imported.v2", "library", "und")
     }
 
     private fun sharedRouteButton(label: String) =

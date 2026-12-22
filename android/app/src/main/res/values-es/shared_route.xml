@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shared_route_sign_in">Inicia sesión para abrir rutas compartidas.</string>
+    <string name="shared_route_invalid_link">Comparte un lugar o una ruta desde Google Maps o Mapas de Apple.</string>
+    <string name="shared_route_redirect_failed">No se pudo abrir el enlace. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="shared_route_transit_unsupported">Las rutas en transporte público no se pueden importar. Selecciona una ruta a pie o en bicicleta en la app de mapas.</string>
+    <string name="shared_route_mode_unsupported">Comparte una ruta a pie, en bicicleta o en coche.</string>
+    <string name="shared_route_too_many_stops">Esta ruta tiene más de 12 paradas. Quita algunas en la app de mapas y vuelve a compartirla.</string>
+    <string name="shared_route_place_unresolved">No se encontró una parada. Revisa las paradas en la app de mapas y vuelve a compartir la ruta.</string>
+    <string name="shared_route_start_hint">Escribe una dirección, un lugar o unas coordenadas.</string>
+    <string name="shared_route_start_unavailable">No se encontró el punto de partida. Prueba con una dirección o unas coordenadas.</string>
+    <string name="shared_route_start_unroutable">No se pudo crear una ruta desde aquí. Prueba con otro punto de partida.</string>
+    <string name="shared_route_preview_action">Vista previa</string>
+    <string name="shared_route_no_route">No se pudo crear una ruta entre estas paradas. Revísalas en la app de mapas y vuelve a compartirla.</string>
+    <string name="shared_route_unavailable">La vista previa no está disponible por el momento. Inténtalo de nuevo.</string>
+    <string name="shared_route_walking_notice">Esta ruta en coche se recalculó para ir a pie.</string>
+    <string name="shared_route_pin_title">Comparte más rápido la próxima vez</string>
+    <string name="shared_route_pin_message">En el menú para compartir de Android, mantén pulsado Plainstride y elige Fijar si aparece la opción.</string>
+    <string name="shared_route_pin_dismiss">Cerrar aviso</string>
+</resources>

@@ -102,11 +102,13 @@ Nearby search initially uses indexed start coordinates and a bounded latitude/lo
 - The local route write also records a replay receipt and the latest pending Maps arrival for the active share scope. This survives relaunch and queue acknowledgement retries. A newly applied batch keeps every route that saved successfully and offers its latest saved route once. Account changes, route deletion, and replayed receipts cannot supply a new arrival. An unfinished session or presented sheet defers opening. Queued GPX and older Google link previews retain priority.
 - Plainstride completes delivery when the sheet appears. An interrupted presentation leaves the saved route eligible for the next opening. Inbox cleanup retries independently of the saved detail. The saved detail includes a dismissible Share faster next time tip on the first opening per installation.
 
-## Android GPX Share Arrival
+## Android Share Arrival
 
-- Sharing or opening a GPX file in Plainstride opens its preview over the current screen, including Find Routes in the loop planner. Close or Back returns to that screen with its search intact. Save route writes to the private route library. Use opens normal workout setup after the save.
-- The receiving activity keeps deliveries in order while it holds their file permissions. Deliveries wait for navigation, invitation review, or an unfinished recording to settle. A repeated share of the same URI coalesces while it is pending. A session change discards the previous account’s pending previews.
-- Preview exposure and import results use the bounded `shared_route_preview` and `share_sheet` values. Analytics omit filenames, route IDs, and geometry.
+- Android shares open the same route preview over the current screen, including Find Routes in the loop planner. Close or Back returns to that screen with its search intact. **Save route** writes to the private device route library. **Use** opens ordinary workout setup after Save.
+- Accept single content-URI GPX and GeoJSON attachments and typed file opening. Google Maps and Apple Maps text shares accept ordered walking and cycling directions. Driving directions rebuild for walking with a notice. A place or a directions link without an origin asks for a start address, place, or coordinates. Transit is unsupported. Apple place identifiers need coordinates, an address, or a place name Android can resolve.
+- Short URLs use bounded provider-only redirects. Apple uses GET. A full URL is parsed locally. Android resolves named stops with its platform geocoder and sends only resolved coordinates and walking/cycling mode to authenticated `POST /v1/routes/rebuild`. Geometry comes from the routing provider. The preview gives its attribution and a retry for temporary failure.
+- The receiving activity queues deliveries while it holds their file permissions. Presentation waits for navigation, invitation review, or an unfinished recording. Identical pending shares coalesce. Session changes discard the previous account’s queue. The **Share faster next time** pin tip appears once per installation after a Maps route saves and can be dismissed.
+- Analytics report bounded `shared_route_preview` and `share_sheet` outcomes and source values `google_maps|apple_maps|gpx|geojson|unknown`. URLs, share text, filenames, route IDs, coordinates, and names are excluded.
 
 ## Import Validation
 

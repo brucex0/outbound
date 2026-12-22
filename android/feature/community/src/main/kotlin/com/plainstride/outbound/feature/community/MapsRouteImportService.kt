@@ -2,7 +2,7 @@ package com.plainstride.outbound.feature.community
 
 import android.util.Log
 import com.plainstride.outbound.core.network.AccessTokenProvider
-import com.plainstride.outbound.core.network.ApiErrorCode
+import com.plainstride.outbound.core.network.AccountRequestContext
 import com.plainstride.outbound.core.network.ApiResult
 import com.plainstride.outbound.core.network.apiCall
 import com.plainstride.outbound.feature.community.planning.AndroidPlannerServices
@@ -11,6 +11,7 @@ import com.plainstride.outbound.feature.community.planning.PlannerCandidate
 import com.plainstride.outbound.feature.community.planning.PlannerSource
 import com.plainstride.outbound.feature.community.planning.asCommunityRoute
 import com.plainstride.outbound.feature.community.planning.canonicalDistance
+import java.io.IOException
 import java.util.UUID
 import com.plainstride.outbound.feature.community.planning.PlannerCoordinate
 import javax.inject.Inject
@@ -37,29 +38,31 @@ internal class MapsRouteImportService @Inject constructor(
 ) {
     private val redirects = MapsRouteRedirect()
 
+    suspend fun parse(link: MapsRouteLink): MapsRoutePlan = redirects.expand(link).parse()
+
     suspend fun plan(link: MapsRouteLink, currentLocation: String): MapsImportDraft {
-        val plan = redirects.expand(link).parse()
-        val stops = buildList {
-            if (plan.needsStart) add(MapsImportStop(MapsStop(currentLocation), currentLocation = true))
-            plan.stops.forEach { add(MapsImportStop(it)) }
-        }
-        return MapsImportDraft(plan.stops.last().name.take(120), plan.mode, stops, plan.reference)
+        val plan = parse(link)
+        val start = if (plan.needsStart) MapsImportStop(MapsStop(currentLocation), currentLocation = true) else null
+        return plan.asImportDraft(start)
     }
 
     suspend fun resolve(draft: MapsImportDraft): MapsImportDraft {
         val stops = ArrayList<MapsImportStop>(draft.stops.size)
         var near = draft.reference
         for ((index, stop) in draft.stops.withIndex()) {
+            var lookupUnavailable = false
             val coordinate = stop.coordinate ?: try {
                 resolveStop(stop, near)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.w("PlainstrideRoutes", "maps_stop_lookup failed index=$index type=${error.javaClass.simpleName}")
+                lookupUnavailable = error is IOException
                 null
             }
             val issue = when {
                 coordinate != null -> null
+                lookupUnavailable -> MapsLinkProblem.UNAVAILABLE
                 stop.currentLocation -> MapsLinkProblem.START
                 else -> MapsLinkProblem.PLACE
             }
@@ -71,10 +74,15 @@ internal class MapsRouteImportService @Inject constructor(
     }
 
     suspend fun rebuild(accountId: String, activity: PlannerActivity, draft: MapsImportDraft): CommunityRoute {
+        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
+        return rebuild(owner, activity, draft)
+    }
+
+    suspend fun rebuild(owner: AccountRequestContext, activity: PlannerActivity, draft: MapsImportDraft): CommunityRoute {
+        if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
         val stops = draft.stops.map { requireNotNull(it.coordinate) }
         val coordinates = stops.map { RoutePlanningRequestCoordinate(it.latitude, it.longitude) }
         if (coordinates.distinct().size < 2) throw MapsLinkException(MapsLinkProblem.NO_ROUTE)
-        val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
         val token = tokens.validAccessToken(owner) ?: throw MapsLinkException(MapsLinkProblem.UNAVAILABLE)
         if (!tokens.isCurrent(owner)) throw CancellationException("account_changed")
         val response = apiCall { api.rebuild("Bearer $token", RebuildRouteRequest(coordinates, draft.mode.wireName)) }
@@ -84,9 +92,10 @@ internal class MapsRouteImportService @Inject constructor(
             is ApiResult.Failure -> {
                 val error = response.error
                 Log.w("PlainstrideRoutes", "maps_rebuild failed status=${error.httpStatus} category=${error.code}")
-                throw MapsLinkException(when {
-                    error.code == ApiErrorCode.RateLimited -> MapsLinkProblem.RATE_LIMITED
-                    error.wireCode == "route_rebuild_unroutable" -> MapsLinkProblem.NO_ROUTE
+                throw MapsLinkException(when (error.httpStatus) {
+                    400, 413 -> MapsLinkProblem.INVALID
+                    422 -> MapsLinkProblem.NO_ROUTE
+                    429 -> MapsLinkProblem.RATE_LIMITED
                     else -> MapsLinkProblem.UNAVAILABLE
                 })
             }
@@ -130,3 +139,6 @@ internal class MapsRouteImportService @Inject constructor(
     private suspend fun search(query: String, near: PlannerCoordinate?): PlannerCoordinate? =
         planner.searchForImport(query, near)
 }
+
+internal fun MapsRoutePlan.asImportDraft(start: MapsImportStop?): MapsImportDraft =
+    MapsImportDraft(stops.last().name.take(120), mode, listOfNotNull(start) + stops.map { MapsImportStop(it) }, reference)

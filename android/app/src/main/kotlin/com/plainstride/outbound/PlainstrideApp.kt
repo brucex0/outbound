@@ -2282,7 +2282,7 @@ private fun SignedInApp(
     val preview by sharedRoutes.preview.collectAsStateWithLifecycle()
     val canPresentLatest by rememberUpdatedState(canPresentSharedRoute)
     preview?.takeIf { canPresentSharedRoute && it.owner.accountId == accountId && sharedRoutes.owns(it) }?.let { arrival ->
-        key(arrival.route.id) {
+        key(arrival.id) {
             var opening by remember { mutableStateOf(false) }
             SharedRouteDialog(
                 preview = arrival,
@@ -2291,6 +2291,11 @@ private fun SignedInApp(
                 onShown = { sharedRoutes.shown(arrival) },
                 onClose = { sharedRoutes.close(arrival) },
                 onSave = { if (canPresentLatest) sharedRoutes.save(arrival) },
+                onStartChanged = { sharedRoutes.updateStart(arrival, it) },
+                onChooseStart = { if (canPresentLatest) sharedRoutes.chooseStart(arrival) },
+                onRetry = { if (canPresentLatest) sharedRoutes.retry(arrival) },
+                onPinTipShown = { sharedRoutes.pinTipShown(arrival) },
+                onDismissPinTip = { sharedRoutes.dismissPinTip(arrival) },
                 onUse = use@{
                     val canUse = {
                         canPresentLatest && sharedRoutes.owns(arrival) &&
@@ -2299,11 +2304,15 @@ private fun SignedInApp(
                             recordingViewModel.state.value.countdown == null && !recordingViewModel.state.value.startRequested
                     }
                     if (opening || !arrival.saved || !canUse()) return@use
-                    val candidate = asPlannerCandidateForHost(arrival.route) ?: return@use
+                    val ready = arrival.content as? SharedRouteContent.Ready ?: return@use
+                    val candidate = asPlannerCandidateForHost(ready.route) ?: return@use
                     opening = true
                     if (!openRouteSetup(AcceptedPlannerRoute(arrival.owner.accountId, candidate, false), canUse, fromShare = true) { opened ->
                             opening = false
-                            if (opened) sharedRoutes.close(arrival)
+                            if (opened) {
+                                sharedRoutes.used(arrival)
+                                sharedRoutes.close(arrival)
+                            }
                         }) {
                         opening = false
                     }

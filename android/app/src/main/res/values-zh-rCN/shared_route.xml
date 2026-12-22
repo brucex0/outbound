@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shared_route_sign_in">登录后即可打开分享的路线。</string>
+    <string name="shared_route_invalid_link">请从 Google 地图或 Apple 地图分享地点或路线。</string>
+    <string name="shared_route_redirect_failed">无法打开地图链接。请检查网络连接后重试。</string>
+    <string name="shared_route_transit_unsupported">无法导入公共交通路线。请在地图中切换到步行或骑行。</string>
+    <string name="shared_route_mode_unsupported">请分享步行、骑行或驾车路线。</string>
+    <string name="shared_route_too_many_stops">这条路线有超过 12 个途经点。请在地图中删减后重新分享。</string>
+    <string name="shared_route_place_unresolved">找不到其中一个途经点。请在地图中检查后重新分享路线。</string>
+    <string name="shared_route_start_hint">输入地址、地点或坐标。</string>
+    <string name="shared_route_start_unavailable">找不到这个起点。请尝试输入地址或坐标。</string>
+    <string name="shared_route_start_unroutable">无法从这里规划路线，请尝试其他起点。</string>
+    <string name="shared_route_preview_action">预览</string>
+    <string name="shared_route_no_route">无法生成连接这些地点的路线。请在地图中检查后重新分享。</string>
+    <string name="shared_route_unavailable">路线暂时无法预览，请重试。</string>
+    <string name="shared_route_walking_notice">此驾车路线已重新规划为步行路线。</string>
+    <string name="shared_route_pin_title">下次分享更快捷</string>
+    <string name="shared_route_pin_message">在 Android 分享面板中长按 Plainstride，如果有“固定”选项，就可以将它固定。</string>
+    <string name="shared_route_pin_dismiss">关闭提示</string>
 </resources>

@@ -1,6 +1,5 @@
 package com.plainstride.outbound.feature.community
 
-import android.util.Log
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
@@ -32,9 +31,9 @@ internal class MapsRouteRedirect(
                     request(current.uri, "GET")
                 } else first
             } catch (error: IOException) {
-                Log.w("PlainstrideRoutes", "maps_redirect failed type=${error.javaClass.simpleName}")
-                throw MapsLinkException(MapsLinkProblem.REDIRECT)
+                throw MapsLinkException(MapsLinkProblem.REDIRECT, error.javaClass.simpleName)
             }
+            if (response.status == 429) throw MapsLinkException(MapsLinkProblem.RATE_LIMITED, "status_429")
             if (response.status !in setOf(301, 302, 303, 307, 308)) redirectFailure("status_${response.status}")
             val destination = response.destination ?: redirectFailure("missing_location")
             if (destination.length > 16_384) redirectFailure("location_too_long")
@@ -48,8 +47,7 @@ internal class MapsRouteRedirect(
     }
 
     private fun redirectFailure(reason: String): Nothing {
-        Log.w("PlainstrideRoutes", "maps_redirect failed reason=$reason")
-        throw MapsLinkException(MapsLinkProblem.REDIRECT)
+        throw MapsLinkException(MapsLinkProblem.REDIRECT, reason)
     }
 }
 

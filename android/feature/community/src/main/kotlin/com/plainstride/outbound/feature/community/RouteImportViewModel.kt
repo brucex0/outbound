@@ -214,8 +214,9 @@ internal class RouteImportViewModel @Inject constructor(
 
     private fun linkFailed(id: String, link: MapsRouteLink?, error: Exception) {
         if (owner(id) == null) return
-        val problem = (error as? MapsLinkException)?.problem ?: MapsLinkProblem.UNAVAILABLE
-        Log.w("PlainstrideRoutes", "maps_import failed provider=${link?.provider} reason=$problem type=${error.javaClass.simpleName}")
+        val linkError = error as? MapsLinkException
+        val problem = linkError?.problem ?: MapsLinkProblem.UNAVAILABLE
+        Log.w("PlainstrideRoutes", "maps_import failed provider=${link?.provider} reason=$problem type=${linkError?.diagnostic ?: error.javaClass.simpleName}")
         mutable.value = state.value.copy(reading = null, linkError = problem, link = link)
         if (state.value.maps == null) complete("failure", link?.provider, isLink = true)
     }

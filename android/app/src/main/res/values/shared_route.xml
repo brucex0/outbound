@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shared_route_sign_in">Sign in to open shared routes.</string>
+    <string name="shared_route_invalid_link">Share a place or directions from Google Maps or Apple Maps.</string>
+    <string name="shared_route_redirect_failed">Couldn’t open the Maps link. Check your connection and try again.</string>
+    <string name="shared_route_transit_unsupported">Transit routes can’t be imported. Switch to walking or cycling in Maps.</string>
+    <string name="shared_route_mode_unsupported">Share a walking, cycling, or driving route.</string>
+    <string name="shared_route_too_many_stops">This route has more than 12 stops. Remove stops in Maps and share it again.</string>
+    <string name="shared_route_place_unresolved">Couldn’t find a stop. Check the stops in Maps and share the route again.</string>
+    <string name="shared_route_start_hint">Enter an address, place, or coordinates.</string>
+    <string name="shared_route_start_unavailable">Couldn’t find that start point. Try an address or coordinates.</string>
+    <string name="shared_route_start_unroutable">Couldn’t build a route from here. Try a different start point.</string>
+    <string name="shared_route_preview_action">Preview</string>
+    <string name="shared_route_no_route">Couldn’t build a route between these stops. Check them in Maps and share again.</string>
+    <string name="shared_route_unavailable">Route preview is temporarily unavailable. Try again.</string>
+    <string name="shared_route_walking_notice">This driving route was rebuilt for walking.</string>
+    <string name="shared_route_pin_title">Share faster next time</string>
+    <string name="shared_route_pin_message">In the Android share sheet, touch and hold Plainstride, then choose Pin if available.</string>
+    <string name="shared_route_pin_dismiss">Dismiss</string>
 </resources>
