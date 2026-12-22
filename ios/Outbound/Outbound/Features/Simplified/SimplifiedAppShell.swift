@@ -1658,10 +1658,10 @@ private struct SimplifiedTodayView: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, OutboundSpacing.standard)
                         .frame(minHeight: 44)
-                        .background(.regularMaterial, in: Capsule())
+                        .background(theme.actionColor, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.primary)
+                .foregroundStyle(theme.actionForegroundColor)
                 .accessibilityLabel(groupParticipationLabel(event))
                 .accessibilityIdentifier("today.group.restore")
                 .accessibilityHint(String(localized: "today.group.restore_hint", defaultValue: "Shows the group run card"))
@@ -1778,10 +1778,14 @@ private struct SimplifiedTodayView: View {
         }
     }
 
+    private var usesCollapsedPlannedWorkoutStyle: Bool {
+        isPlannedWorkoutCardMinimized && !trainingPlanStore.isScheduledRestDay
+    }
+
     private var plannedWorkoutCard: some View {
         // Keep the background action behind independent controls, including the
         // scrolling footer, rather than attaching a tap gesture to their ancestor.
-        OutboundCard(contentPadding: 0) {
+        OutboundCard(style: usesCollapsedPlannedWorkoutStyle ? .action : .standard, contentPadding: 0) {
             plannedWorkoutCardContent
                 .padding([.top, .horizontal], 16)
                 .padding(.bottom, trainingPlanStore.isScheduledRestDay || isPlannedWorkoutCardMinimized ? 16 : OutboundSpacing.compact)
@@ -1812,7 +1816,7 @@ private struct SimplifiedTodayView: View {
                         if trainingPlanStore.completedPlannedWorkoutToday != nil { Image(systemName: "checkmark.circle.fill") }
                     }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(theme.accentColor)
+                        .foregroundStyle(usesCollapsedPlannedWorkoutStyle ? theme.actionForegroundColor : theme.accentColor)
                         .textCase(.uppercase)
                         .allowsHitTesting(false)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1831,9 +1835,9 @@ private struct SimplifiedTodayView: View {
                         Button(action: togglePlannedWorkoutCard) {
                             Image(systemName: isPlannedWorkoutCardMinimized ? "chevron.down" : "chevron.up")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(usesCollapsedPlannedWorkoutStyle ? theme.actionForegroundColor : Color.secondary)
                                 .frame(width: 32, height: 32)
-                                .background(Color.primary.opacity(0.06), in: Circle())
+                                .background((usesCollapsedPlannedWorkoutStyle ? theme.actionForegroundColor : Color.primary).opacity(0.06), in: Circle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(
@@ -1953,6 +1957,8 @@ private struct SimplifiedTodayView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(OutboundPalette.warning)
+                .padding(4)
+                .background(usesCollapsedPlannedWorkoutStyle ? OutboundPalette.surface : Color.clear, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -1978,7 +1984,6 @@ private struct SimplifiedTodayView: View {
                     .font(trainingPlanStore.isScheduledRestDay
                         ? .title3.weight(.bold)
                         : (isPlannedWorkoutCardMinimized ? Font.headline : .title3).weight(.bold))
-                    .foregroundStyle(OutboundPalette.primaryText)
                     .lineLimit(trainingPlanStore.isScheduledRestDay ? nil : 1)
                     .minimumScaleFactor(trainingPlanStore.isScheduledRestDay ? 1 : 0.85)
                     .fixedSize(horizontal: false, vertical: trainingPlanStore.isScheduledRestDay)
@@ -1989,7 +1994,7 @@ private struct SimplifiedTodayView: View {
                 Spacer(minLength: 8)
                 Text(todayTotalDuration)
                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(usesCollapsedPlannedWorkoutStyle ? theme.actionForegroundColor : Color.secondary)
                     .lineLimit(1)
             }
         }

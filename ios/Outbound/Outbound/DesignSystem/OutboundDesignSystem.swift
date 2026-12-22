@@ -451,6 +451,7 @@ struct OutboundCard<Content: View>: View {
     @Environment(\.outboundTheme) private var theme
     enum Style {
         case standard
+        case action
         case companion
         /// Hero geometry with opaque neutral fill and system ink, opt-in for forms.
         case neutralHero
@@ -472,10 +473,10 @@ struct OutboundCard<Content: View>: View {
 
     var body: some View {
         content
-            .environment(\.outboundSurfaceForeground, style == .companion ? theme.heroForegroundColor : Color.primary)
+            .environment(\.outboundSurfaceForeground, foregroundColor)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(contentPadding ?? (style == .standard ? 16 : 22))
-            .foregroundStyle(style == .companion ? theme.heroForegroundColor : OutboundPalette.primaryText)
+            .padding(contentPadding ?? (usesStandardGeometry ? 16 : 22))
+            .foregroundStyle(foregroundColor)
             .background(backgroundStyle, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .shadow(
                 color: style == .companion ? theme.glowColor : Color.black.opacity(0.035),
@@ -483,24 +484,38 @@ struct OutboundCard<Content: View>: View {
                 y: 5
             )
             .overlay {
-                if style == .standard {
+                if usesStandardGeometry {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.07), lineWidth: 1)
+                        .strokeBorder(foregroundColor.opacity(0.07), lineWidth: 1)
                 }
             }
+    }
+
+    private var foregroundColor: Color {
+        switch style {
+        case .standard, .neutralHero: OutboundPalette.primaryText
+        case .action: theme.actionForegroundColor
+        case .companion: theme.heroForegroundColor
+        }
     }
 
     private var backgroundStyle: AnyShapeStyle {
         switch style {
         case .standard, .neutralHero:
             AnyShapeStyle(OutboundPalette.surface)
+        case .action:
+            AnyShapeStyle(theme.actionColor)
         case .companion:
             AnyShapeStyle(theme.heroGradient)
         }
     }
 
+    private var usesStandardGeometry: Bool {
+        style == .standard || style == .action
+    }
+
     private var cornerRadius: CGFloat {
-        style == .standard ? OutboundRadius.card : OutboundRadius.hero
+        usesStandardGeometry ? OutboundRadius.card : OutboundRadius.hero
     }
 }
 
