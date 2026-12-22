@@ -116,6 +116,7 @@ fun PostWorkoutWeighInRecap(
     val period = if (today != null && zone != null) WeighInPromptPeriod(today, zone) else null
     var completed by remember(activity.id) { mutableStateOf(false) }
     var eligible by remember(activity.id) { mutableStateOf<WeighInPromptPeriod?>(null) }
+    var refreshingEligibility by remember(activity.id) { mutableStateOf(false) }
     var presented by remember(activity.id) { mutableStateOf<WeighInPromptPeriod?>(null) }
     var editorDay by remember(activity.id) { mutableStateOf<LocalDate?>(null) }
     val resumed = lifecycle == Lifecycle.State.RESUMED
@@ -126,7 +127,8 @@ fun PostWorkoutWeighInRecap(
             (presented == value || preferences.canPresent(value))
 
     fun isEligible(value: WeighInPromptPeriod): Boolean =
-        eligible == value && value.isCurrentDay() && permits(value) && journal?.confirmedEmptyDayExpiry(value.day) != null
+        eligible == value && !refreshingEligibility && value.isCurrentDay() && permits(value) &&
+            journal?.confirmedEmptyDayExpiry(value.day) != null
 
     LaunchedEffect(journal, resumed, zone) {
         if (journal == null) editorDay = null
@@ -141,17 +143,25 @@ fun PostWorkoutWeighInRecap(
                     delay((expiry - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
                     continue
                 }
-                eligible = null
-                if (readMotivation() != PrimaryMotivation.weightLoss || !permits(period)) break
-                val confirmedUntil = journal.confirmNoEntry(period.day) ?: break
-                if (!permits(period) || !period.isCurrentDay()) break
+                refreshingEligibility = eligible == period
+                val confirmedUntil = if (readMotivation() == PrimaryMotivation.weightLoss && permits(period)) {
+                    journal.confirmNoEntry(period.day)
+                } else null
+                if (confirmedUntil == null || !permits(period) || !period.isCurrentDay()) {
+                    eligible = null
+                    break
+                }
                 eligible = period
+                refreshingEligibility = false
                 delay((confirmedUntil - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            eligible = null
             if (journal.isCurrent) Log.w("PlainstrideWeight", "operation=recap_weigh_in_eligibility type=${error.javaClass.simpleName}")
+        } finally {
+            refreshingEligibility = false
         }
     }
 
@@ -165,11 +175,14 @@ fun PostWorkoutWeighInRecap(
     }
 
     content {
-        // Observe shared history so a mutation or failed refresh retracts the card.
-        if (period != null && history?.page != null && isEligible(period)) {
+        val hasFreshEvidence = period != null && isEligible(period)
+        val keepsLayoutDuringRefresh = period != null && refreshingEligibility && eligible == period &&
+            period.isCurrentDay() && permits(period) &&
+            history?.page?.entries?.none { it.day == period.day } == true
+        if (period != null && (hasFreshEvidence || keepsLayoutDuringRefresh)) {
             var inViewport by remember(period) { mutableStateOf(false) }
             DisposableEffect(period) { onDispose { inViewport = false } }
-            LaunchedEffect(period, inViewport, canImpress) {
+            LaunchedEffect(period, inViewport, canImpress, hasFreshEvidence) {
                 if (inViewport) recordPresentation(period)
             }
             Card(
@@ -185,7 +198,7 @@ fun PostWorkoutWeighInRecap(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             modifier = Modifier.testTag("PostWorkoutWeighInLog"),
-                            enabled = canImpress,
+                            enabled = canImpress && hasFreshEvidence,
                             onClick = {
                                 if (recordPresentation(period)) {
                                     editorDay = period.day
@@ -195,7 +208,7 @@ fun PostWorkoutWeighInRecap(
                         ) { Text(stringResource(R.string.post_workout_weigh_in_log)) }
                         TextButton(
                             modifier = Modifier.testTag("PostWorkoutWeighInHide"),
-                            enabled = canImpress,
+                            enabled = canImpress && hasFreshEvidence,
                             onClick = {
                                 if (recordPresentation(period)) {
                                     preferences.hide()
