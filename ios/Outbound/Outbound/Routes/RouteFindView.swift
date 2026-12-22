@@ -33,6 +33,7 @@ struct RouteFindView: View {
     @State private var mapDestination: (LoopPlanningPlace, ActivityAccountContext)?
     @State private var importRequest = 0
     @State private var loadedSavedMembershipRevision: Int?
+    @State private var promptCopyConfirmation: UUID?
 #if DEBUG
     @ObservedObject private var activityFlow = ActivityFlowStore.shared
 #endif
@@ -105,6 +106,12 @@ struct RouteFindView: View {
                         }
                         .buttonStyle(OutboundButtonStyle(.secondary))
                         .accessibilityIdentifier("route.import.open")
+                    }
+                    if entry == .myRoutes {
+                        ExternalRoutePlanningHint {
+                            promptCopyConfirmation = UUID()
+                            AccessibilityNotification.Announcement(ExternalRoutePlanningHint.copiedMessage).post()
+                        }
                     }
                     if let onExplore {
                         Button(action: onExplore) {
@@ -202,6 +209,20 @@ struct RouteFindView: View {
         .onChange(of: routes.imported) { _, _ in finder.updateLocal(routes.locallyAvailableFinderSavedRoutes) }
         .onChange(of: routes.savedMembershipRevision) { _, _ in load() }
         .onDisappear { finder.cancel() }
+        .overlay(alignment: .top) {
+            if promptCopyConfirmation != nil {
+                RouteToast(message: ExternalRoutePlanningHint.copiedMessage, systemImage: "checkmark.circle.fill")
+                    .padding(.horizontal, OutboundSpacing.screen)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .task(id: promptCopyConfirmation) {
+            guard promptCopyConfirmation != nil else { return }
+            do { try await Task.sleep(for: .seconds(2)) }
+            catch { return }
+            promptCopyConfirmation = nil
+        }
         .modifier(RouteFileImport(entry: entry, requestID: importRequest) {
             destination = nil
             query = ""
@@ -299,6 +320,77 @@ struct RouteFindView: View {
 
     private func track(_ result: String) {
         Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string(result)])) }
+    }
+}
+
+private struct ExternalRoutePlanningHint: View {
+    @Environment(\.analyticsManager) private var analytics
+    @State private var isExpanded = false
+    let onPromptCopied: () -> Void
+
+    static var copiedMessage: String {
+        String(localized: "route.external_plan.copied", defaultValue: "Prompt copied")
+    }
+
+    private var prompt: String {
+        String(localized: "route.external_plan.prompt", defaultValue: "Plan a [distance] running loop from [start location] along mapped paths. If you can verify the route on a map, give me a downloadable GPX track. Otherwise, suggest stops I can check in a map app.")
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                    Text(String(localized: "route.external_plan.ai", defaultValue: "Your AI tool"))
+                        .outboundTextStyle(.sectionHeading)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(String(localized: "route.external_plan.ai_steps", defaultValue: "Paste the prompt into your AI tool and replace the brackets. Save the GPX to Files, then import it here."))
+                        .outboundTextStyle(.supporting)
+                        .foregroundStyle(.secondary)
+                    Button(action: copyPrompt) {
+                        Label(String(localized: "route.external_plan.copy", defaultValue: "Copy prompt"), systemImage: "document.on.document")
+                            .outboundTapTarget()
+                    }
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+                    .accessibilityIdentifier("route.external_plan.copy")
+                }
+                VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                    Text(String(localized: "route.external_plan.maps", defaultValue: "Google Maps and Apple Maps"))
+                        .outboundTextStyle(.sectionHeading)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(String(localized: "route.external_plan.maps_steps", defaultValue: "In Google Maps, share directions. In Apple Maps, share a place or directions. Choose Plainstride in the share sheet (look under More). Enter a start point if asked, then preview and save."))
+                        .outboundTextStyle(.supporting)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, OutboundSpacing.compact)
+        } label: {
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                Text(String(localized: "route.external_plan.title", defaultValue: "Plan in another app"))
+                    .outboundTextStyle(.sectionHeading)
+                Text(String(localized: "route.external_plan.subtitle", defaultValue: "Bring in a route from AI, Google Maps, or Apple Maps."))
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .outboundTapTarget()
+            .accessibilityIdentifier("route.external_plan.open")
+        }
+        .onChange(of: isExpanded) { _, expanded in
+            if expanded { track("opened") }
+        }
+    }
+
+    private func copyPrompt() {
+        UIPasteboard.general.string = prompt
+        onPromptCopied()
+        track("prompt_copied")
+    }
+
+    private func track(_ result: String) {
+        Task { await analytics?.track(.init(.featureExposed, properties: [
+            .feature: .string("external_route_planning"), .result: .string(result)
+        ])) }
     }
 }
 

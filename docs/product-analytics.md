@@ -307,6 +307,8 @@ Identity completion during onboarding emits `onboarding_identity_prompt_viewed` 
 
 `route_import_completed` records the app-side result for an iPhone route import with only `source_type = share_sheet|open_in|files|google_maps_share|apple_maps_share|google_maps_paste` and `result = success|failure`. For hosted Apple Maps and Google Maps shares, the app records the outcome when applying the explicit Save request to My Routes. A replayed Maps save does not emit another completion. The extension does not emit analytics. Files, filenames, routes, coordinates, URLs, and transfer identifiers are excluded.
 
+The My Routes help row tracks `feature_exposed(feature=external_route_planning,result=opened|prompt_copied)` for explicit actions. It sends neither clipboard text nor route data.
+
 The iPhone Maps share arrival emits `feature_exposed(feature=maps_share_saved_route,result=opened)` after the saved route detail appears. It includes no route, transfer, provider, or account identifiers.
 
 `route_detail_opened` records independent Android route-detail loading with only `source_type` (`community` or `imported`) and `result` (`success` or `failure`). Route IDs, names, geometry, and location are excluded.

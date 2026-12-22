@@ -4,6 +4,7 @@ Open when changing route imports, loop generation, its provider, or the full-scr
 
 ## iPhone route import
 
+- **Me → My Routes → Plan in another app** offers a copyable prompt for requesting a GPX track from an AI tool and shows how to share Google Maps and Apple Maps links to Plainstride. The existing Files import handles the downloaded track.
 - From Google Maps, choose **Share directions → Plainstride** in the iOS share sheet’s app row or in **More**. Review the rebuilt map and distance in the share panel. **Save** queues the previewed route for **Me → My Routes**, and **Cancel** closes the panel without writing a route. A link with no start point asks for one in the panel.
 - To move Plainstride forward in the app row, choose **More → Edit**, add **Plainstride** to **Favorites**, and drag it to your preferred position.
 - For a GPX file, choose **Open in Plainstride** from the iOS share sheet’s actions. If iOS sends the document directly, Plainstride opens the preview. If iOS runs the GPX Action, it queues the file and asks to open Plainstride. Open Plainstride to see the queued preview if iOS stays in the source app.
