@@ -8,6 +8,7 @@
     "start:local": "npm run build && node scripts/start-local-stack.mjs",
     "start": "node dist/index.js",
     "load:smoke": "node scripts/load-smoke.mjs",
+    "race-collect": "npm run build && node dist/scripts/collectRaceInventory.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "node dist/scripts/prepareActivityRouteStorage.js && prisma db push --skip-generate",
