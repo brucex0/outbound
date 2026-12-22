@@ -1,6 +1,6 @@
 # Private weight tracking and measurement photos
 
-Open when changing the iOS weight journal or its shared backend photo transport. Journal entries are private account records. They do not populate training-profile weight, planning, statistics, or Social. The device owns scale text recognition and user confirmation. The server has no scale recognition endpoint.
+Open when changing the iOS weight journal, scale scanning, or shared measurement photo transport. Journal entries are private account records. They do not populate training-profile weight, planning, statistics, or Social. The device owns user confirmation and can read photos on device.
 
 ## Weigh-ins
 
@@ -16,6 +16,13 @@ All paths require account authentication and return `Cache-Control: private, no-
 | `GET /v1/weigh-ins/:id/photo` | Returns the attached owner's JPEG with 200, or 404. |
 
 An entry has `{id,measuredOn,weightGrams,revision,hasPhoto}`. `measuredOn` is the selected date in the account calendar. The server stores a date value and applies no UTC or timezone conversion to the user's label. Each account has at most one entry per date. Grams are whole numbers between 1 and 1,000,000 inclusive. `revision` starts at 1 and advances on each successful edit. Mutations return 409 `day_conflict` for an occupied date, 412 `weigh_in_stale_revision` for a stale revision, 428 `weigh_in_revision_required` for a missing `If-Match`, and 404 `weigh_in_not_found` for a missing or deleted entry. An unavailable or inapplicable photo returns 404 `measurement_photo_not_found` and leaves the entry and any prior photo as they were. After deletion, a technical tombstone retains the account and operation ID to prevent a delayed create retry from restoring the measurement. The date, weight and photo are removed in the same transaction.
+
+## Online scale scan
+
+- The backend contract uses authenticated `POST /v1/activities/equipment-scan` with exactly one JPEG `image`, one `type=body_scale`, and one string field `allowCloudReading=true`. Send that field only after explicit permission for the selected photo. Missing, false, duplicate, or non-string consent returns HTTP 400 `cloud_reading_consent_required` before Gemini is called. Unexpected fields return HTTP 400 `invalid_request`.
+- The route shares [equipment scan JPEG normalization, identity throttling, model configuration, deadline, retries and error envelope](indoor-equipment.md#equipment-scan-api). The normalized image is sent to Google Gemini, which processes it under its applicable terms. The scale prompt reads only the final stable body weight and its explicitly displayed `kg` or `lb` unit.
+- A successful scan returns `Cache-Control: private, no-store` and `{contractVersion:"scale-scan-v1",requestId,type:"body_scale",weight:{value,unit,state},warnings}`. `value` is a number preserving the displayed decimal or `null`. A readable weight with an explicit unit is `read`. A plausible number without a supported unit has `unit:null` and `needs_review`, so the client must ask for a unit. Plausibility uses the journal's rounded gram bounds in the explicit unit, or checks whether at least one supported unit could fit when the unit is unknown. Unreadable, conflicting, unstable, out-of-bounds, or non-weight results have `value:null`, `unit:null` and `state:"missing"`. Bounded warnings are `unreadable`, `ambiguous`, `not_body_weight`, and `unknown_weight_unit`.
+- Scanning creates no journal entry or photo attachment. The user confirms and saves the entry separately, using the existing opt-in photo upload only when they choose to keep the photo. Scan logs and analytics omit images, model output, measurements, and identifiers.
 
 ## Upload and attach photos
 

@@ -5,7 +5,7 @@ import { replaceMeasurementPhoto } from "./measurementPhotos.js";
 export const measurementUUID = z.string().uuid().transform(id => id.toLowerCase());
 export const measurementDate = z.string().date().refine(date => !date.startsWith("0000"))
   .transform(date => new Date(`${date}T00:00:00.000Z`));
-export const weightGrams = z.number().int().min(1).max(1_000_000);
+export { weightGrams } from "./weightMeasurement.js";
 
 export class WeighInMutationError extends Error {
   constructor(readonly code: "weigh_in_not_found" | "weigh_in_create_conflict" | "day_conflict" | "weigh_in_stale_revision" | "measurement_photo_not_found") {
