@@ -7,7 +7,7 @@ struct TodayActionRailHintTests {
         let suite = "TodayActionRailHintTests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(3, forKey: "today.action_rail.started_runs.v1.runner")
+        defaults.set(3, forKey: "today.action_rail.started_runs.v2.runner")
 
         let store = TodayActionRailHintStore(defaults: defaults)
         for _ in 0..<3 {

@@ -3,9 +3,9 @@ import Foundation
 /// The rail's discovery budget counts committed running starts, never page visits.
 /// One instance is owned by ActivityFlowStore; UI only reads its projection.
 final class TodayActionRailHintStore {
-    // Revision 2 introduces the scale action. Bump this when a shipped toolbar
+    // Revision 3 updates the bathroom scale icon. Bump this when a shipped toolbar
     // change warrants rediscovery, such as a new tool, icon, or action meaning.
-    private static let toolbarRevision = 2
+    private static let toolbarRevision = 3
     private static let runStartLimit = 3
 
     private let defaults: UserDefaults

@@ -19,6 +19,7 @@ struct TodayActivityActionRail: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .title3) private var weightGlyphSize: CGFloat = 32
     @State private var showsTimedLabels = false
     @State private var explicitlyToggledTo: Bool?
     @State private var pressedAction: RailAction?
@@ -199,8 +200,14 @@ struct TodayActivityActionRail: View {
                                 .offset(x: 5, y: 2)
                         }
                         .frame(width: 34, height: 30)
+                    } else if action == .weight {
+                        let size = min(weightGlyphSize, 34)
+                        Image(decorative: "TodayBathroomScale")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: size, height: size)
                     } else {
-                        Image(systemName: action == .weight ? "scalemass" : action == .stretch ? "figure.flexibility" : "camera.fill")
+                        Image(systemName: action == .stretch ? "figure.flexibility" : "camera.fill")
                             .font(.title3.weight(.semibold))
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
