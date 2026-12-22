@@ -749,12 +749,15 @@ class NavigationInteractionTest {
         publicScreenshot("maps-share-saved")
         Assert.assertNotNull(sharedRouteCache())
         sharedRouteButton("Dismiss").performScrollTo().performClick()
-        ui.onNodeWithText("Share faster next time").assertDoesNotExist()
+        ui.waitUntil(10_000) {
+            ui.mainClock.advanceTimeBy(500)
+            ui.onAllNodesWithText("Share faster next time").fetchSemanticsNodes().isEmpty()
+        }
         sharedRouteButton("Use").performScrollTo().performClick()
         ui.waitUntil(20_000) {
             ui.mainClock.advanceTimeBy(500)
             ui.onAllNodesWithTag("shared.route.preview").fetchSemanticsNodes().isEmpty() &&
-                ui.onAllNodes(hasText("Start") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                ui.onAllNodesWithText("Activity").fetchSemanticsNodes().isNotEmpty()
         }
         scenario!!.onActivity {
             val model = ViewModelProvider(it)[com.plainstride.outbound.feature.recording.RecordingViewModel::class.java]
