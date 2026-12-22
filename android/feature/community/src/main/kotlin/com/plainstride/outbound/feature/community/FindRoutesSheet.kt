@@ -220,8 +220,24 @@ fun FindRoutesContent(
                     Text(fileDraft.name, style = MaterialTheme.typography.titleLarge)
                     Text(findRouteMetadata(fileDraft.findSummary(), units))
                     Text(stringResource(R.string.route_library_imported_device_private), style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = viewModel::saveFile, enabled = !state.changing) {
-                        Text(stringResource(R.string.finder_save))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Button(onClick = viewModel::saveFile, enabled = !state.changing) {
+                            Text(stringResource(R.string.finder_save))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { shareRoute(context, fileDraft) }.onFailure { error ->
+                                    Log.w("PlainstrideRoutes", "find_import_export failed type=${error.javaClass.simpleName}")
+                                    Toast.makeText(context, R.string.route_action_failed, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = fileDraft.guidancePoints().size > 1,
+                        ) {
+                            Text(stringResource(R.string.routes_export))
+                        }
                     }
                 }
                 state.importing -> LinearProgressIndicator(Modifier.fillMaxWidth())
