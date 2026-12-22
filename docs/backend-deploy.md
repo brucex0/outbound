@@ -20,6 +20,12 @@ Open this when deploying or reconfiguring the GCP backend for Outbound.
 - Ably Pub/Sub uses `ABLY_API_KEY` only on the backend. Local `npm run start:local` loads `~/.config/plainstride/ably.env` when present; production must receive it from Secret Manager. Mobile clients receive short-lived, session-scoped tokens and never receive the API key.
 - The Ably key must grant `publish` and `subscribe` on the `plainstride:*` channel namespace. Disable message history/persistence for that namespace because it carries precise, ephemeral location.
 
+## Private weigh-ins — 2026-12-21
+
+- The initial rollout promoted `outbound-api-00461-sug` from `outbound-api-run-rsvp-5472fb34f`. Cloud Build `66e9e316-e48d-42ff-bc3b-b9f8ac1575b7` applied the reviewed private weigh-in and measurement-photo changes to the serving source. The generation-pinned archive matched the 373-file staged manifest. The immutable image digest is `sha256:ffbfbd008d7deab8e4ba10fe0889806ea637ebdcf335d127845e7e3d911227ad`.
+- Schema-only execution `outbound-weight-schema-20261221-wfqgz` applied the reviewed SQL in one repeatable-read transaction. It created `WeighIn` and `MeasurementPhoto`, verified their constraints and indexes, and preserved the counts of all 111 existing tables. The migration runner embedded the exact SQL from the verified archive because its parent directory in the image was unreadable to the runtime user.
+- Candidate and production health returned 200. Unauthenticated weigh-in and measurement-photo requests returned 401. Planning maintenance was pinned to the same image without executing it. The previous revision remains the traffic rollback target. See [Weight tracking](weight-tracking.md) for the API and photo lifecycle.
+
 ## Plan resume previews — 2026-12-17
 
 - Production serves `outbound-api-plan-resume-f87ccd56` at 100%. Cloud Build `e6ce50b3-09b8-47a2-85f8-1fd11cad6f67` applied only the four reviewed runtime files to the pinned race-catalog archive. All 352 source hashes matched the build archive. Image digest `sha256:5728461a5a804c580712d7cc6315b0cc7731dff869b0becfc15bd2bc08b35c30`.
