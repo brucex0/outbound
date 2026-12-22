@@ -57,7 +57,7 @@ private struct WeighInView: View {
 
     init(account: ActivityAccountContext, entry: WeighInDestination.Entry) {
         self.entry = entry
-        _store = State(initialValue: WeighInStore(account: account))
+        _store = State(initialValue: WeighInStore.shared(for: account))
     }
 
     private var unit: WeighInUnit { measurements.unitSystem == .metric ? .kilograms : .pounds }
@@ -143,7 +143,6 @@ private struct WeighInView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             now = Date()
         }
-        .onDisappear { store.cancelRead() }
         .onChange(of: range) { _, value in track(value == .month ? "range_30_days" : "range_90_days") }
     }
 

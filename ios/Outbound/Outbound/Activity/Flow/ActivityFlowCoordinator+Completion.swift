@@ -47,10 +47,10 @@ extension ActivityFlowCoordinator {
 
         let priorActivities = self.dependencies.activityStore.activities
         let activityStore = self.dependencies.activityStore
-        let streakAccount = ActivityAccountBoundary.current
+        let saveAccount = ActivityAccountBoundary.current
         let streakBaseline = activityStore.currentAccountStatistics
         let hasCompleteLocalStreakHistory = AuthStore.currentUserId == nil
-            && activityStore.hasLoadedActivities && activityStore.activityAccountContext == streakAccount
+            && activityStore.hasLoadedActivities && activityStore.activityAccountContext == saveAccount
         let previewProgress = self.dependencies.goalStore.previewProgress(with: resolvedActivity.summary, activities: priorActivities)
         let savedActivityType = self.activeIntent?.resolvedActivityType ?? .running
         let savedSport = SportType(activityType: savedActivityType)
@@ -199,12 +199,13 @@ extension ActivityFlowCoordinator {
         let completedEvent = (self.activeIntent ?? self.setup.plannedIntent)?.activityEvent
         self.postSaveCoachEvent = nil
         self.review.prepareWeeklyStreakRecap(
-            account: streakAccount,
+            account: saveAccount,
             saved: savedActivity,
             baseline: streakBaseline,
             priorLocalActivities: hasCompleteLocalStreakHistory ? priorActivities : nil,
             savedLocalActivities: activityStore.repositorySnapshot.activities
         )
+        self.review.weighInPrompt = PostWorkoutWeighInPrompt(account: saveAccount, type: savedActivity.activityType)
         self.review.postSaveCelebrationActivity = savedActivity
         if let completedEvent, ["owner", "organizer"].contains(completedEvent.role) {
             let savedAccountID = AuthStore.currentUserId

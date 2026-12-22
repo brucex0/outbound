@@ -26,6 +26,14 @@ Give each saved activity a brief, personal moment of recognition. The celebratio
 - Signed-in recap attribution requires the exact creation acknowledgement of the recording and authoritative current-week statistics for the adjacent revisions around that creation. The adjacent snapshots and recording start must share the account day to avoid attributing previously future-dated activities. Local-only mode compares the complete saved rows immediately before and after the exact new recording.
 - Persist a shown week per account or local-only mode to deduplicate repeat renders, edits, or requalification. The separate Four-Week Rhythm award retains its existing rules. Recognition appears in the saved summary with the existing route and stretch presentation and carries the existing Garmin attribution when applicable.
 
+## iOS Weigh-In Prompt
+
+- A durably saved Run can show a compact card after the sharing actions in the recap. The card offers to record a reading already taken. It appears for a signed-in account whose training profile explicitly selects weight loss and whose Weight store confirms that its account-calendar day has no entry. Unknown or failed reads leave the card absent.
+- The recap and Weight journal share the current account's history and read freshness. Coverage from a successful refresh can confirm an empty day for 60 seconds. A cached history loaded from disk without a successful refresh cannot establish absence. Account changes and canceled eligibility tasks suppress stale results.
+- The card records its first visible impression once per Monday-start week in the persisted account timezone. Share and editor sheets pause eligibility checks and impression recording. On return to the recap, the prompt reuses valid coverage or checks again without counting another impression. **Hide these prompts** persists across relaunch and sign-in. This preference and the weekly impression are local to the device and scoped to the account.
+- **Log a weigh-in** opens the existing add editor on that account's today. Save and Cancel return to the same recap. A successful save removes the card and shows the existing weigh-in confirmation toast. The workout, Share, stretch and Done remain available independently of the prompt.
+- Use the focused `OutboundTests/PostWorkoutWeighInPolicyTests` suite for the goal, date/week, duplicate impression, opt-out and stale-account policy checks.
+
 ## Quick Sharing
 
 - iOS leads with “Activity saved”, localized sport, moving duration and measured distance (omitted at zero), then the route postcard and secondary encouragement. Share is a neutral secondary capsule; Done is the persistent bottom primary action. Start stretch lives inside the optional routine card, alongside Choose another; opening routine details retains the existing player setup and start action.

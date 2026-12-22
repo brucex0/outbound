@@ -14,7 +14,10 @@ final class ActivityReviewViewModel: ObservableObject {
         }
     }
     @Published var postSaveStretchContext: PostSavedStretchContext? = nil
-    @Published var postSaveCelebrationActivity: SavedActivity? = nil
+    @Published var postSaveCelebrationActivity: SavedActivity? = nil {
+        didSet { if postSaveCelebrationActivity == nil { weighInPrompt = nil } }
+    }
+    var weighInPrompt: PostWorkoutWeighInPrompt?
     @Published var lastPostSaveCelebrationExposureID: UUID? = nil
     @Published var elevationCorrectionTask: Task<ActivitySummary, Never>? = nil
     private(set) var accountStreakCandidate: WeeklyStreak.AccountCandidate?

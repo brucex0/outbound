@@ -2,6 +2,8 @@ import Foundation
 import Observation
 
 @Observable @MainActor final class WeighInStore {
+    private static var activeStore: WeighInStore?
+    private static let freshness: TimeInterval = 60
     let account: ActivityAccountContext
     private(set) var history: WeighInPage?
     private(set) var isReading = false
@@ -18,6 +20,38 @@ import Observation
         self.account = account
     }
 
+    static func shared(for account: ActivityAccountContext) -> WeighInStore {
+        guard account == ActivityAccountBoundary.current else { return WeighInStore(account: account) }
+        if let activeStore, activeStore.account == account { return activeStore }
+        activeStore?.cancelRead()
+        let store = WeighInStore(account: account)
+        activeStore = store
+        return store
+    }
+
+    /// Confirm absence only when a successful read covers the requested account day.
+    /// Persisted rows are useful for display but carry no freshness proof across launches.
+    func confirmNoEntry(on day: WeighInDay) async -> Bool {
+        guard hasAccount, !Task.isCancelled else { return false }
+        if let readTask { await readTask.value }
+        guard hasAccount, !Task.isCancelled else { return false }
+        if !hasFreshCoverage(of: day) { await refresh() }
+        return !Task.isCancelled && confirmedEmptyDayExpiry(on: day) != nil
+    }
+
+    func confirmedEmptyDayExpiry(on day: WeighInDay) -> Date? {
+        guard hasFreshCoverage(of: day), history?.entries.contains(where: { $0.measuredOn == day }) == false else {
+            return nil
+        }
+        return lastRefresh?.addingTimeInterval(Self.freshness)
+    }
+
+    private func hasFreshCoverage(of day: WeighInDay) -> Bool {
+        guard hasAccount, let history, readFailure != .history, let lastRefresh,
+              (0..<Self.freshness).contains(Date().timeIntervalSince(lastRefresh)) else { return false }
+        return history.nextBefore.map { day >= $0 } ?? true
+    }
+
     func refresh(force: Bool = false) async {
         await read(older: false, force: force)
     }
@@ -29,7 +63,7 @@ import Observation
 
     private func read(older: Bool, force: Bool) async {
         guard hasAccount, !isReading else { return }
-        if !force, let lastRefresh, Date().timeIntervalSince(lastRefresh) < 60 { return }
+        if !force, let lastRefresh, (0..<Self.freshness).contains(Date().timeIntervalSince(lastRefresh)) { return }
         let id = UUID()
         readID = id
         isReading = true

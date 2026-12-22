@@ -129,11 +129,12 @@ struct PostWorkoutStretchView: View {
     let weeklyStreak: WeeklyStreak.Celebration?
     let onWeeklyStreakShown: () -> Void
     let voiceProfileID: String
+    let weighInPrompt: PostWorkoutWeighInPrompt?
     let onExit: () -> Void
     var body: some View {
         StretchSessionView(launch: StretchLaunchContext(entryPoint: .postSave, activityType: context.activityType, isIndoor: activity.indoor?.isIndoor == true), voiceProfileID: voiceProfileID, onExit: onExit) { finish in
             PostSaveActivitySummary(activity: activity, weeklyStreak: weeklyStreak, onWeeklyStreakShown: onWeeklyStreakShown)
-            PostSaveActivityActions(activity: activity)
+            PostSaveRecapActions(activity: activity, prompt: weighInPrompt)
         }
     }
 }

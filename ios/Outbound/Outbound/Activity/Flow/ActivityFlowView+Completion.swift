@@ -18,6 +18,7 @@ extension ActivityFlowView {
                             weeklyStreak: model.review.weeklyStreakCelebration,
                             onWeeklyStreakShown: trackWeeklyStreakCelebration,
                             voiceProfileID: model.dependencies.guideCatalog.selectedVoice.id,
+                            weighInPrompt: model.review.weighInPrompt,
                             onExit: model.finishPostSaveStretch
                         )
                     } else {
@@ -25,11 +26,15 @@ extension ActivityFlowView {
                             activity: postSaveCelebrationActivity,
                             weeklyStreak: model.review.weeklyStreakCelebration,
                             onWeeklyStreakShown: trackWeeklyStreakCelebration,
+                            weighInPrompt: model.review.weighInPrompt,
                             onContinue: model.finishPostSaveCelebration
                         )
                     }
                 }
                 .zIndex(3)
+                .overlay(alignment: .top) {
+                    if let prompt = model.review.weighInPrompt { PostWorkoutWeighInToast(prompt: prompt) }
+                }
                 .onChange(of: confirmedAccountStreak, initial: true) { _, celebration in
                     model.review.confirmWeeklyStreakCelebration(celebration)
                 }

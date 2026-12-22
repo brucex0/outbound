@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "activity.post_save.weigh_in.hide": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Hide these prompts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "不再显示此提示"}}}},
+    "activity.post_save.weigh_in.log": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Log a weigh-in"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "记录体重"}}}},
+    "activity.post_save.weigh_in.message": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Already weighed today? Log it here."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "今天已经称过体重？可以在这里记录。"}}}},
     "equipment.photo.awaiting_sync": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Retry becomes available after the workout syncs."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "运动同步后即可重试。"}}}},
     "equipment.photo.keep": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Keep photo with correction"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "随修正记录保留照片"}}}},
     "equipment.photo.none": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "No equipment photo attached."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "未附加器械屏幕照片。"}}}},

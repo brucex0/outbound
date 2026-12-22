@@ -5,13 +5,14 @@ struct PostSaveCelebrationView: View {
     let activity: SavedActivity
     let weeklyStreak: WeeklyStreak.Celebration?
     let onWeeklyStreakShown: () -> Void
+    let weighInPrompt: PostWorkoutWeighInPrompt?
     let onContinue: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
                 PostSaveActivitySummary(activity: activity, weeklyStreak: weeklyStreak, onWeeklyStreakShown: onWeeklyStreakShown)
-                PostSaveActivityActions(activity: activity)
+                PostSaveRecapActions(activity: activity, prompt: weighInPrompt)
             }
             .frame(maxWidth: 540)
             .padding(24)
@@ -421,8 +422,8 @@ private struct PostcardRunner: View {
 /// Owns sharing presentation so dismissing the preview preserves the post-save page.
 struct PostSaveActivityActions: View {
     let activity: SavedActivity
+    @Binding var isSharePresented: Bool
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
-    @State private var isSharePresented = false
 
     var body: some View {
         Button {
