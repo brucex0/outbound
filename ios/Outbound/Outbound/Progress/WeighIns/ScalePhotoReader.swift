@@ -77,7 +77,8 @@ nonisolated enum ScalePhotoReader {
         for block in blocks {
             let numericPrefix = blocks.contains { $0.canStartNumber && $0.hasSameLineNeighbor(block) }
             let matchesPairedReading = block.strings.contains(where: ScaleReading.looksPaired)
-            if matchesPairedReading || !numericPrefix { candidates.append(block) }
+            let matchesUnitlessReading = block.strings.contains { unitlessAmount($0) != nil }
+            if matchesPairedReading || matchesUnitlessReading || !numericPrefix { candidates.append(block) }
             guard !numericPrefix, !matchesPairedReading, block.canStartNumber else { continue }
             let neighbor = blocks.filter { block.hasSameLineNeighbor($0) }.min { $0.bounds.minX < $1.bounds.minX }
             if let neighbor {
