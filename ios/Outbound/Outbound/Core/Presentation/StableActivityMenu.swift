@@ -258,32 +258,65 @@ struct TodayWindowFrameReader: UIViewRepresentable {
 
 /// Weather trails immediately before the fixed bell target with a shared control gap.
 /// The label chooses its single-line full or compact presentation within that lane.
+/// The optional weight action uses the space before Connections or a leading second row.
 struct TodayConditionsLayout: Layout {
     let railLeading: CGFloat
     private let gap: CGFloat = 8
     private let target: CGFloat = 44
     private let inset: CGFloat = 16
 
-    private func metrics(subviews: Subviews) -> (weather: CGSize, bellX: CGFloat) {
+    private struct Metrics {
+        let weather: CGSize
+        let bellX: CGFloat
+        let connectionsTrailing: CGFloat
+        let firstRowHeight: CGFloat
+        var weightFrame: CGRect? = nil
+
+        var height: CGFloat { max(firstRowHeight, weightFrame?.maxY ?? 0) }
+    }
+
+    private func metrics(width: CGFloat, subviews: Subviews) -> Metrics {
         let bellX = max(0, railLeading - gap - target)
         let capacity = max(0, bellX - gap - inset - target - gap)
         let weather = subviews[1].sizeThatFits(ProposedViewSize(width: capacity, height: nil))
-        return (weather, bellX)
+        let connectionsTrailing = bellX - gap - weather.width - gap
+        let firstRowHeight = max(target, weather.height)
+        var metrics = Metrics(weather: weather, bellX: bellX, connectionsTrailing: connectionsTrailing,
+                              firstRowHeight: firstRowHeight)
+        if subviews.count > 3 {
+            let weight = subviews[3]
+            let idealSize = weight.sizeThatFits(.unspecified)
+            let inlineCapacity = connectionsTrailing - target - gap - inset
+            if idealSize.width <= inlineCapacity, idealSize.height <= firstRowHeight {
+                metrics.weightFrame = CGRect(origin: CGPoint(x: inset, y: (firstRowHeight - idealSize.height) / 2),
+                                             size: idealSize)
+            } else {
+                let rowWidth = max(0, width - 2 * inset)
+                let size = weight.sizeThatFits(ProposedViewSize(width: rowWidth, height: nil))
+                metrics.weightFrame = CGRect(origin: CGPoint(x: inset, y: firstRowHeight + gap), size: size)
+            }
+        }
+        return metrics
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let m = metrics(subviews: subviews)
-        return CGSize(width: proposal.width ?? 0, height: max(target, m.weather.height))
+        let width = proposal.width ?? 0
+        return CGSize(width: width, height: metrics(width: width, subviews: subviews).height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let m = metrics(subviews: subviews)
-        subviews[0].place(at: CGPoint(x: bounds.minX + m.bellX - gap - m.weather.width - gap, y: bounds.midY),
+        let m = metrics(width: bounds.width, subviews: subviews)
+        let firstRowCenterY = bounds.minY + m.firstRowHeight / 2
+        subviews[0].place(at: CGPoint(x: bounds.minX + m.connectionsTrailing, y: firstRowCenterY),
                           anchor: .trailing, proposal: ProposedViewSize(width: target, height: target))
-        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX - gap, y: bounds.midY),
+        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX - gap, y: firstRowCenterY),
                           anchor: .trailing, proposal: ProposedViewSize(m.weather))
-        subviews[2].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.midY),
+        subviews[2].place(at: CGPoint(x: bounds.minX + m.bellX, y: firstRowCenterY),
                           anchor: .leading, proposal: ProposedViewSize(width: target, height: target))
+        if let frame = m.weightFrame {
+            subviews[3].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                              anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
     }
 }
 

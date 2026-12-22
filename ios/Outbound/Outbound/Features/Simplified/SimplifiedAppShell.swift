@@ -1035,7 +1035,6 @@ private struct SimplifiedTodayView: View {
     @Environment(\.outboundTheme) private var theme
     @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject private var authStore: AuthStore
-    @EnvironmentObject private var onboardingStore: OnboardingStore
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var dailyCheckInStore: DailyCheckInStore
     @EnvironmentObject private var personalizationStore: PersonalizationStore
@@ -1141,15 +1140,6 @@ private struct SimplifiedTodayView: View {
                                     TodayWeeklyStreak(canExpose: canExposeTodayPeerContent && isTodayContentVisible) {
                                         appNavigationStore.openSharedDestination(.weeklyStreakProgress)
                                     }
-                                    .layoutPriority(1)
-                                    if canOpenWeight {
-                                        ViewThatFits(in: .vertical) {
-                                            logWeightButton
-                                            Color.clear.frame(height: 0)
-                                                .allowsHitTesting(false).accessibilityHidden(true)
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
                                 }
                             }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { todayStreakHeight = $0 }
@@ -1196,7 +1186,7 @@ private struct SimplifiedTodayView: View {
             )) {
                 if weightAccount == ActivityAccountBoundary.current { WeighInDestination(entry: .today) }
             }
-            .onChange(of: authStore.user?.id) { _, _ in weightAccount = nil }
+            .onChange(of: ActivityAccountBoundary.current) { _, _ in weightAccount = nil }
             .onChange(of: isSelected) { _, selected in if !selected { weightAccount = nil } }
             .onChange(of: activitySessionState) { _, state in if state != .idle { weightAccount = nil } }
             .onChange(of: isActivityFullscreenVisible) { _, visible in if visible { weightAccount = nil } }
@@ -1465,7 +1455,7 @@ private struct SimplifiedTodayView: View {
     private var launchMapTopInset: CGFloat {
         guard launchMapFrame != .zero, conditionsToolbarFrame != .zero else { return 0 }
         // Both measurements use window coordinates, including the top safe
-        // area and the measured single-line weather target at larger text sizes.
+        // area and the measured header, including a second control row when needed.
         return max(0, conditionsToolbarFrame.minY + conditionsGroupHeight - launchMapFrame.minY) + 8
     }
 
@@ -1499,6 +1489,9 @@ private struct SimplifiedTodayView: View {
                 .frame(width: 44, height: 44)
                 .outboundMapIconSurface()
                 .accessibilityIdentifier("today.inbox")
+            if logWeightAccount != nil {
+                logWeightButton
+            }
         }
         .foregroundStyle(theme.accentColor)
         .tint(theme.accentColor)
@@ -1599,24 +1592,34 @@ private struct SimplifiedTodayView: View {
         .task(id: scheduledActivityEventToday?.id) { activityFlowStore.reconcileGroupRouteEligibility() }
     }
 
-    private var canOpenWeight: Bool {
-        canExposeTodayPeerContent && isTodayContentVisible && authStore.user != nil
-            && onboardingStore.hasExplicitWeightLossGoal
-            && !showsSocialInbox && !showsStretch && !showsPlannedGroupControls
-            && !showsPlannedWorkoutDetails && workoutChangePresentation == nil
+    private var logWeightAccount: ActivityAccountContext? {
+        guard isSelected, isTodayContentVisible, activitySessionState == .idle,
+              !isActivityFullscreenVisible, let userID = authStore.user?.id else { return nil }
+        let account = ActivityAccountBoundary.current
+        return account.owner == "account:\(userID)" ? account : nil
     }
 
     private var logWeightButton: some View {
         Button {
-            guard canOpenWeight, weightAccount == nil, isSelected,
-                  activitySessionState == .idle, !isActivityFullscreenVisible else { return }
-            weightAccount = ActivityAccountBoundary.current
+            guard let account = logWeightAccount, weightAccount == nil, canExposeTodayPeerContent,
+                  !activityFlowStore.isActionRailTemporarilyHidden, !showsSocialInbox, !showsStretch,
+                  !showsPlannedGroupControls, !showsPlannedWorkoutDetails, !showsRecoveryAdvice,
+                  workoutChangePresentation == nil else { return }
+            weightAccount = account
         } label: {
-            Label(String(localized: "weight.log", defaultValue: "Log weight"), systemImage: "scalemass")
-                .outboundTextStyle(.compactButton)
-                .outboundTapTarget()
+            Label {
+                Text(String(localized: "weight.log", defaultValue: "Log weight"))
+                    .multilineTextAlignment(.leading)
+            } icon: {
+                Image(systemName: "scalemass")
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+            .outboundTextStyle(.compactButton)
+            .padding(.horizontal, OutboundSpacing.standard)
+            .padding(.vertical, OutboundSpacing.compact)
+            .outboundTapTarget()
         }
-        .buttonStyle(OutboundButtonStyle(.secondary))
+        .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("todayLogWeight")
     }
@@ -3076,7 +3079,6 @@ private struct SimplifiedMeView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    WeighInHistoryLink(entry: .me, identifier: "meWeight")
                     recognitionSection
                     Button(action: onOpenPlan) {
                         OutboundCard {

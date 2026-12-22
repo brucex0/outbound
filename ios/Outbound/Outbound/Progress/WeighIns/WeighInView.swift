@@ -6,7 +6,7 @@ struct WeighInDestination: View {
     @EnvironmentObject private var auth: AuthStore
     var entry: Entry = .progress
 
-    enum Entry { case progress, me, today }
+    enum Entry { case progress, today }
 
     var body: some View {
         let account = ActivityAccountBoundary.current
@@ -123,7 +123,6 @@ private struct WeighInView: View {
             if !didTrackOpen {
                 didTrackOpen = true
                 track(store.hasAccount ? "opened" : "signed_out")
-                if entry == .me { track("opened_from_me") }
                 if entry == .today { track("opened_from_today") }
             }
             await store.refresh()
