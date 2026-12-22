@@ -82,7 +82,7 @@ import UIKit
     }
 
     func readCapturedPhoto(
-        _ image: UIImage, jpeg: Data, allowsCloudReading: Bool,
+        _ image: UIImage, jpeg: Data,
         connectivity: ConnectivityStore, track: @escaping (String) -> Void
     ) {
         guard store.hasAccount else { return }
@@ -99,18 +99,13 @@ import UIKit
 
         photoTask = Task {
             guard captureIsCurrent(generation) else { return }
-            // A healthier connection cannot grant permission after the shutter was tapped.
-            let cloudRead: (() async throws -> ScalePhotoSuggestion?)? = allowsCloudReading ? {
-                guard self.captureIsCurrent(generation) else { throw CancellationError() }
-                return try await APIClient.shared.scanScaleWithConsent(jpeg: jpeg).suggestion
-            } : nil
             do {
                 let outcome = try await store.inAccount {
                     try await DisplayScanCoordinator<ScalePhotoSuggestion>().run(connectivity: connectivity, local: { reportFallback in
                         try await OnDeviceEquipmentScanner.shared.scanScale(jpeg: jpeg) { fallback in
                             await reportFallback(fallback)
                         }
-                    }, cloud: cloudRead, diagnosticContext: "scale")
+                    }, cloud: nil, diagnosticContext: "scale")
                 }
                 guard captureIsCurrent(generation) else { return }
                 isReadingPhoto = false

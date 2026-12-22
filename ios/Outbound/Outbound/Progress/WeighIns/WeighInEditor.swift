@@ -10,8 +10,7 @@ struct WeighInEditor: View {
     @FocusState private var weightFocused: Bool
     @State private var action: WeighInEditorModel.Action?
     @State private var showsCamera = false
-    @State private var cameraOffersCloudReading = false
-    @State private var capturedPhoto: (image: UIImage, jpeg: Data, allowsCloudReading: Bool)?
+    @State private var capturedPhoto: (image: UIImage, jpeg: Data)?
     @State private var showsStoredPhoto = false
 
     var body: some View {
@@ -115,14 +114,7 @@ struct WeighInEditor: View {
             }
         }
         .fullScreenCover(isPresented: $showsCamera, onDismiss: readCapturedPhoto) {
-            ScaleCameraPresentation(offersCloudReading: cameraOffersCloudReading, onCapture: { image, jpeg, allowsCloudReading in
-                guard showsCamera, model.store.hasAccount else { return }
-                capturedPhoto = (image, jpeg, allowsCloudReading)
-                showsCamera = false
-            }, onCancel: {
-                capturedPhoto = nil
-                showsCamera = false
-            })
+            scaleCamera
         }
         .sheet(isPresented: $showsStoredPhoto) {
             if let entry = model.entry {
@@ -159,13 +151,23 @@ struct WeighInEditor: View {
         }
     }
 
+    private var scaleCamera: some View {
+        NavigationStack {
+            MeasurementCameraView(isScale: true, onCapture: { image, jpeg in
+                guard showsCamera, model.store.hasAccount else { return }
+                capturedPhoto = (image, jpeg)
+                showsCamera = false
+            }, onCancel: {
+                capturedPhoto = nil
+                showsCamera = false
+            })
+        }
+    }
+
     private func readCapturedPhoto() {
         guard let capture = capturedPhoto else { return }
         capturedPhoto = nil
-        model.readCapturedPhoto(
-            capture.image, jpeg: capture.jpeg, allowsCloudReading: capture.allowsCloudReading,
-            connectivity: connectivity, track: track
-        )
+        model.readCapturedPhoto(capture.image, jpeg: capture.jpeg, connectivity: connectivity, track: track)
     }
 
     private func photoPreview(_ image: UIImage) -> some View {
@@ -243,8 +245,6 @@ struct WeighInEditor: View {
         Button {
             weightFocused = false
             model.cancelReading()
-            // Keep the shutter's meaning stable while the camera is presented.
-            cameraOffersCloudReading = connectivity.networkQuality == .healthy
             showsCamera = true
             track("camera_opened")
         } label: {
@@ -278,22 +278,5 @@ struct WeighInEditor: View {
         Task { await analytics?.track(.init(.featureExposed, properties: [
             .feature: .string("weigh_in"), .result: .string(result)
         ])) }
-    }
-}
-
-private struct ScaleCameraPresentation: View {
-    let offersCloudReading: Bool
-    let onCapture: (UIImage, Data, Bool) -> Void
-    let onCancel: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            MeasurementCameraView(
-                isScale: true,
-                offersScaleCloudReading: offersCloudReading,
-                onCapture: onCapture,
-                onCancel: onCancel
-            )
-        }
     }
 }
