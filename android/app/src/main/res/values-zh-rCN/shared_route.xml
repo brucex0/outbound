@@ -6,7 +6,7 @@
     <string name="shared_route_transit_unsupported">无法导入公共交通路线。请在地图中切换到步行或骑行。</string>
     <string name="shared_route_mode_unsupported">请分享步行、骑行或驾车路线。</string>
     <string name="shared_route_too_many_stops">这条路线有超过 12 个途经点。请在地图中删减后重新分享。</string>
-    <string name="shared_route_place_unresolved">找不到其中一个途经点。请在地图中检查后重新分享路线。</string>
+    <string name="shared_route_place_unresolved">找不到这条路线中的一个途经点。</string>
     <string name="shared_route_start_hint">输入地址、地点或坐标。</string>
     <string name="shared_route_start_unavailable">找不到这个起点。请尝试输入地址或坐标。</string>
     <string name="shared_route_start_unroutable">无法从这里规划路线，请尝试其他起点。</string>

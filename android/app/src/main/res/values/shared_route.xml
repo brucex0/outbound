@@ -6,7 +6,7 @@
     <string name="shared_route_transit_unsupported">Transit routes can’t be imported. Switch to walking or cycling in Maps.</string>
     <string name="shared_route_mode_unsupported">Share a walking, cycling, or driving route.</string>
     <string name="shared_route_too_many_stops">This route has more than 12 stops. Remove stops in Maps and share it again.</string>
-    <string name="shared_route_place_unresolved">Couldn’t find a stop. Check the stops in Maps and share the route again.</string>
+    <string name="shared_route_place_unresolved">Couldn’t find a stop in this route.</string>
     <string name="shared_route_start_hint">Enter an address, place, or coordinates.</string>
     <string name="shared_route_start_unavailable">Couldn’t find that start point. Try an address or coordinates.</string>
     <string name="shared_route_start_unroutable">Couldn’t build a route from here. Try a different start point.</string>

@@ -6,7 +6,7 @@
     <string name="shared_route_transit_unsupported">Las rutas en transporte público no se pueden importar. Selecciona una ruta a pie o en bicicleta en la app de mapas.</string>
     <string name="shared_route_mode_unsupported">Comparte una ruta a pie, en bicicleta o en coche.</string>
     <string name="shared_route_too_many_stops">Esta ruta tiene más de 12 paradas. Quita algunas en la app de mapas y vuelve a compartirla.</string>
-    <string name="shared_route_place_unresolved">No se encontró una parada. Revisa las paradas en la app de mapas y vuelve a compartir la ruta.</string>
+    <string name="shared_route_place_unresolved">No se encontró una parada de esta ruta.</string>
     <string name="shared_route_start_hint">Escribe una dirección, un lugar o unas coordenadas.</string>
     <string name="shared_route_start_unavailable">No se encontró el punto de partida. Prueba con una dirección o unas coordenadas.</string>
     <string name="shared_route_start_unroutable">No se pudo crear una ruta desde aquí. Prueba con otro punto de partida.</string>

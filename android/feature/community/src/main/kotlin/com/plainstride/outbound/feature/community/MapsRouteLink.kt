@@ -10,7 +10,7 @@ internal enum class MapsLinkProvider(val analyticsSource: String) {
 
 enum class MapsLinkProblem(val eventValue: String, val retryable: Boolean = false) {
     INVALID("invalid"), REDIRECT("redirect_failed", true), TRANSIT("transit_unsupported"),
-    MODE("mode_unsupported"), TOO_MANY_STOPS("too_many_stops"), PLACE("place_unresolved"),
+    MODE("mode_unsupported"), TOO_MANY_STOPS("too_many_stops"), PLACE("place_unresolved", true),
     START("start_unresolved"), NO_ROUTE("no_route"), UNAVAILABLE("temporarily_unavailable", true),
     RATE_LIMITED("rate_limited", true),
 }
