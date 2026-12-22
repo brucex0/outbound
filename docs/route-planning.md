@@ -39,6 +39,24 @@ Open when changing route imports, loop generation, its provider, or the full-scr
 - Rank limited backtracking and geometric diversity ahead of exact target matching. At most three candidates; fewer or none is valid. Geometry overlap uses quantized undirected segments because edge IDs are unavailable.
 - No scenic, quiet or stop-count promises without verified provider evidence. Less climbing ranks returned measured elevation gain, with unknown values last. Place search remains MapKit-owned on iOS; selecting a place is explicit and does not imply its centroid is an entrance.
 
+## Point-to-point rebuild API
+
+`POST /v1/routes/rebuild` uses the same authenticated account as route generation. Android sends coordinates after resolving the shared directions link on-device. Send JSON `{stops:[{latitude,longitude},...],mode:"walking"|"cycling"}` with 2–12 stops, including both endpoints, and at least two distinct locations. Latitudes are within ±90° and longitudes within ±180°.
+
+One OpenRouteService directions request uses `foot-walking` or `cycling-regular` in the supplied stop order. It collapses only consecutive identical coordinates and keeps any later return to a stop. OpenRouteService determines the path, which may differ from the shared directions. The response contains `{points:[{latitude,longitude,altitude?},...],distanceM,attribution}` with 2–50,000 points and positive distance in meters. Altitude is in meters when available.
+
+| HTTP | Code | Client action |
+| --- | --- | --- |
+| 400 | `route_rebuild_invalid` | Check the stop list and mode. |
+| 401 | `authentication_required` | Sign in again if the session expired. |
+| 413 | `route_rebuild_body_too_large` | Keep the request within 2 KiB. |
+| 422 | `route_rebuild_unroutable` | Try closer stops or a different mode. The service could not return usable geometry within its route limits. |
+| 429 | `route_rebuild_rate_limited` | Retry after the `Retry-After` interval. |
+| 503 | `route_rebuild_unavailable` | Retry when the routing service is available. |
+| 499 | Empty response | The caller cancelled. |
+
+The route reuses server-only `ORS_API_KEY` and optional `ORS_API_BASE_URL`. One provider call has an eight-second timeout, and the per-instance limit is six requests per minute per account. The endpoint uses private, non-cacheable responses and does not persist or publish requests or geometry. The server sends only the stop coordinates and routing options to OpenRouteService. Diagnostics contain the bounded `route_rebuild_result` outcome (`success|invalid|unroutable|unavailable|rate_limited`) or the provider failure category and HTTP status. They exclude coordinates, links, identity, payloads, and credentials.
+
 ## Operations and privacy
 
 - Set server-only `ORS_API_KEY`; optionally `ORS_API_BASE_URL` for a compatible hosted/self-hosted deployment. Default: `https://api.heigit.org/openrouteservice`. Do not put keys in either mobile app.

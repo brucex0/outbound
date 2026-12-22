@@ -3,7 +3,7 @@ import { RoutingProviderError, segmentDistance, type NearbyTrail, type Canonical
 import { RoutingTransport } from "./transport.js";
 import { TrailRouter } from "./trailRouter.js";
 import { nearbyTrails } from "./waymarked.js";
-import { OpenRouteService } from "./openRouteService.js";
+import { configuredOpenRouteService } from "./openRouteService.js";
 /** Source-specific circuit breaking: a quota/config failure disables its source only. */
 export class HybridProvider implements RoutingProvider {
   get remoteCalls(){return this.transport.calls;}
@@ -39,7 +39,8 @@ export class HybridProvider implements RoutingProvider {
 export function routingProvider(signal:AbortSignal):HybridProvider {
   const transport=new RoutingTransport(signal),providers:RoutingProvider[]=[];
   if(process.env.ROUTE_HYBRID_ENABLED==="true"&&process.env.TRAIL_ROUTER_BASE_URL?.trim())providers.push(new TrailRouter(transport,process.env.TRAIL_ROUTER_BASE_URL.trim()));
-  if(process.env.ORS_API_KEY?.trim())providers.push(new OpenRouteService(process.env.ORS_API_KEY.trim(),process.env.ORS_API_BASE_URL,transport));
+  const ors = configuredOpenRouteService(transport);
+  if (ors) providers.push(ors);
   if(!providers.length&&!(enrichmentEnabled()&&(process.env.WAYMARKED_API_BASE_URL||process.env.ROUTE_OSM_STORE_DIR)))throw new RoutingProviderError("configuration",true);
   return new HybridProvider(transport,providers);
 }

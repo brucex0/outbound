@@ -16,6 +16,7 @@ import { getPrismaClient } from "../services/prisma.js";
 import { osmNetwork } from "../routePlanning/osmNetwork.js";
 import { lineDistance } from "../routePlanning/domain.js";
 import { generateLoops } from "../routePlanning/generateLoops.js";
+import routeRebuild from "./routeRebuild.js";
 const coordinate = z.object({ latitude: z.number().finite().min(-85).max(85), longitude: z.number().finite().min(-180).max(180) }).strict();
 const schema = z.object({ start: coordinate, via: coordinate.optional(), waypoints: z.array(coordinate).max(5).optional(), targetDistanceM: z.number().finite().min(1000).max(50000), activityType: z.enum(["running", "walking", "hiking", "cycling"]), variationSeed: z.number().int().min(0).max(1000000).optional(), preference: z.enum(["balanced", "less_climbing"]).optional(), shape: z.enum(["loop", "outback_allowed"]).optional(), pageToken:z.string().uuid().optional() }).strict().refine(value => !(value.via && value.waypoints), { message: "Use waypoints or via, not both." });
 const router = new Hono<AppEnv>();
@@ -87,4 +88,5 @@ router.post("/assess",bodyLimit({maxSize:6*1024*1024}),rateLimit({name:"route-as
   if(c.req.raw.signal.aborted)return new Response(null,{status:499});
   return c.json({assessments:routes.map(r=>({distanceM:lineDistance(r.points),quality:osmNetwork().assess(r.points,c.req.raw.signal)}))});
 });
+router.route("/", routeRebuild);
 export default router;
