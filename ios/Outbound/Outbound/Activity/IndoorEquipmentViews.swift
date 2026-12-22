@@ -38,6 +38,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     let additionalMetrics: AdditionalMetrics
     let onAddWeight: (() -> Void)?
     @State private var scanSession = false
+    @State private var keepsEquipmentPhoto = false
     @StateObject private var editor: IndoorTotalsEditorModel
     @StateObject private var scan = EquipmentScanModel()
     @State private var photoSource: EquipmentPhotoSource?
@@ -65,6 +66,17 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                 VStack(alignment: .leading, spacing: OutboundSpacing.compact / 2) { title; editActions }
             }
             totalsCard.padding(.top, OutboundSpacing.standard / 2)
+            if isEditing, authStore.user != nil, retainedPhotoCandidate != nil,
+               editor.hasChanges || !draft.corrections.editedFields.isEmpty {
+                Toggle(String(localized: "equipment.photo.keep", defaultValue: "Keep photo with correction"), isOn: $keepsEquipmentPhoto)
+                    .outboundTextStyle(.body)
+                    .padding(.top, OutboundSpacing.standard)
+            } else if !isEditing, draft.equipmentPhoto != nil, authStore.user != nil {
+                Label(String(localized: "equipment.photo.selected", defaultValue: "Equipment photo selected"), systemImage: "photo")
+                    .outboundTextStyle(.supporting)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, OutboundSpacing.standard)
+            }
         }
         .padding(.horizontal, OutboundSpacing.screen)
         .padding(.top, OutboundSpacing.screen)
@@ -74,6 +86,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             EquipmentPhotoFlow(scan: scan, initialSource: source, onReceive: receive, onSuccess: { result, source in
                 guard isActive, isEditing, editor.isCurrentAccount else { return }
                 editor.accept(result, source: source); track("reviewed")
+                keepsEquipmentPhoto = false
                 photoSource = nil
             }, onClose: {
                 scan.clear(); photoSource = nil; track("cancelled"); track("manual_opened")
@@ -114,7 +127,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                     Image(systemName: "xmark").outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.secondary, compact: true))
                     .accessibilityLabel(String(localized: "indoor.edits.cancel", defaultValue: "Cancel workout detail edits"))
-                Button { focusedField = nil; editor.apply(to: draft); track("applied"); if editor.hasElevationChange { trackElevationApplied() }; endEditing() } label: {
+                Button(action: applyEdits) {
                     Image(systemName: "checkmark").outboundTapTarget()
                 }.buttonStyle(OutboundButtonStyle(.primary, compact: true))
                     .disabled(!editor.valid || showsPhotoFlow || scan.isLoading)
@@ -257,9 +270,32 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
+    private var retainedPhotoCandidate: MeasurementPhoto? { scan.preparedPhoto ?? draft.equipmentPhoto }
     private func beginEditing(scan: Bool) {
-        if !isEditing { editor.reset(summary: summary, energy: energy, unitSystem: unitSystem); isEditing = true; scanSession = scan; track("opened") }
+        if !isEditing {
+            editor.reset(summary: summary, energy: energy, unitSystem: unitSystem)
+            keepsEquipmentPhoto = draft.equipmentPhoto != nil
+            isEditing = true
+            scanSession = scan
+            track("opened")
+        }
         if scan { scanSession = true }
+    }
+    private func applyEdits() {
+        focusedField = nil
+        editor.apply(to: draft)
+        if authStore.user != nil, keepsEquipmentPhoto, !draft.corrections.editedFields.isEmpty,
+           let photo = retainedPhotoCandidate {
+            if photo.clientID != draft.equipmentPhoto?.clientID {
+                Task { await EquipmentDisplayPhotoStore.track("selected", analytics: analytics) }
+            }
+            draft.equipmentPhoto = photo
+        } else {
+            draft.equipmentPhoto = nil
+        }
+        track("applied")
+        if editor.hasElevationChange { trackElevationApplied() }
+        endEditing()
     }
     private func endEditing() {
         focusedField = nil; scan.clear(); photoSource = nil; isEditing = false
@@ -276,7 +312,11 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         editor.beginAttempt(); scan.scan(type: type, connectivity: connectivity)
         track("auto_submitted")
     }
-    private func close() { isActive = false; endEditing() }
+    private func close() {
+        isActive = false
+        draft.equipmentPhoto = nil
+        endEditing()
+    }
     private func trackElevationApplied() {
         Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("indoor_elevation_manual"), .result: .string("applied")])) }
     }
@@ -333,7 +373,7 @@ private struct EquipmentPhotoFlow: View {
         NavigationStack {
             Group {
                 if mode == .camera {
-                    EquipmentCameraView(onLibrary: chooseLibrary, onCapture: receive, onCancel: close)
+                    MeasurementCameraView(onLibrary: chooseLibrary, onCapture: receive, onCancel: close)
                 } else {
                     ScrollView {
                         VStack(spacing: OutboundSpacing.screen) {
@@ -448,8 +488,9 @@ private struct EquipmentPhotoFlow: View {
     }
 }
 
-private struct EquipmentCameraView: View {
-    let onLibrary: () -> Void
+struct MeasurementCameraView: View {
+    var isScale = false
+    var onLibrary: (() -> Void)? = nil
     let onCapture: (UIImage) -> Void
     let onCancel: () -> Void
     @StateObject private var camera = CameraController(initialPosition: .back)
@@ -459,7 +500,9 @@ private struct EquipmentCameraView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: OutboundSpacing.screen) {
-                Text(String(localized: "indoor.scan.guide", defaultValue: "Fit the equipment screen inside the square.")).outboundTextStyle(.supporting)
+                Text(isScale
+                     ? String(localized: "weight.photo.guide", defaultValue: "Fit the scale reading and unit inside the square.")
+                     : String(localized: "indoor.scan.guide", defaultValue: "Fit the equipment screen inside the square.")).outboundTextStyle(.supporting)
                 if camera.authorizationStatus == .authorized {
                     EquipmentSquarePreview(session: camera.session)
                         .aspectRatio(1, contentMode: .fit)
@@ -471,28 +514,42 @@ private struct EquipmentCameraView: View {
                         .accessibilityLabel(String(localized: "indoor.scan.capture_region", defaultValue: "Square photo capture area"))
                     if capturing { ProgressView(String(localized: "indoor.scan.preparing", defaultValue: "Preparing photo…")) }
                     Button { capture() } label: {
-                        Label(String(localized: "indoor.scan.capture", defaultValue: "Capture screen"), systemImage: "camera.fill").outboundTapTarget()
+                        Label(isScale
+                              ? String(localized: "weight.photo.capture", defaultValue: "Capture photo")
+                              : String(localized: "indoor.scan.capture", defaultValue: "Capture screen"),
+                              systemImage: "camera.fill").outboundTapTarget()
                     }.buttonStyle(OutboundButtonStyle(.primary)).disabled(capturing)
                 } else if camera.authorizationStatus == .denied || camera.authorizationStatus == .restricted {
-                    Text(String(localized: "indoor.scan.permission", defaultValue: "Allow camera access in Settings, or choose a photo.")).outboundTextStyle(.body)
+                    Text(isScale
+                         ? String(localized: "weight.photo.permission", defaultValue: "Allow camera access in Settings to take a scale photo.")
+                         : String(localized: "indoor.scan.permission", defaultValue: "Allow camera access in Settings, or choose a photo.")).outboundTextStyle(.body)
                     if let settings = URL(string: UIApplication.openSettingsURLString) { Link(String(localized: "common.settings", defaultValue: "Settings"), destination: settings).buttonStyle(OutboundButtonStyle(.secondary)) }
                 } else { ProgressView() }
             }
             .padding(OutboundSpacing.screen)
         }
-        .navigationTitle(String(localized: "indoor.scan.camera", defaultValue: "Take photo"))
+        .navigationTitle(isScale
+                         ? String(localized: "weight.photo.take", defaultValue: "Take scale photo")
+                         : String(localized: "indoor.scan.camera", defaultValue: "Take photo"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button(String(localized: "common.close", defaultValue: "Close"), action: onCancel) }
-            ToolbarItem(placement: .primaryAction) {
-                Button(action: onLibrary) {
-                    Image(systemName: "photo").outboundTapTarget()
-                }.disabled(capturing).accessibilityLabel(String(localized: "indoor.scan.library", defaultValue: "Choose photo"))
+            if let onLibrary {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: onLibrary) {
+                        Image(systemName: "photo").outboundTapTarget()
+                    }.disabled(capturing).accessibilityLabel(String(localized: "indoor.scan.library", defaultValue: "Choose photo"))
+                }
             }
         }
         .onAppear { isActive = true; camera.start() }.onDisappear { isActive = false; camera.stop() }
         .overlay(alignment: .bottom) {
-            if failed { Text(String(localized: "indoor.photo.failed", defaultValue: "Couldn’t open this photo. Choose another photo or enter totals manually.")).padding().background(.regularMaterial).padding() }
+            if failed {
+                Text(isScale
+                     ? String(localized: "weight.photo.capture_failed", defaultValue: "Couldn’t take the photo. Try again.")
+                     : String(localized: "indoor.photo.failed", defaultValue: "Couldn’t open this photo. Choose another photo or enter totals manually."))
+                    .padding().background(.regularMaterial).padding()
+            }
         }
         .task(id: failed) { guard failed else { return }; do { try await Task.sleep(for: .seconds(4)) } catch { return }; failed = false }
     }
@@ -502,12 +559,17 @@ private struct EquipmentCameraView: View {
             Task { @MainActor in
                 do {
                     guard let image else { throw URLError(.cannotDecodeContentData) }
-                    let jpeg = try await Task.detached(priority: .userInitiated) { try EquipmentImageProcessor.jpeg(image, square: true) }.value
+                    let isScale = isScale
+                    let jpeg = try await Task.detached(priority: .userInitiated) {
+                        if isScale { return try EquipmentImageProcessor.measurementJPEG(image, square: true) }
+                        return try EquipmentImageProcessor.jpeg(image, square: true)
+                    }.value
                     guard let cropped = UIImage(data: jpeg) else { throw URLError(.cannotDecodeContentData) }
                     guard isActive else { return }
                     onCapture(cropped)
                 } catch {
-                    ActivityDiagnosticLog.error(.lifecycle, "equipment_camera_capture_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+                    if isScale { PrivateMeasurementDiagnostics.failure("scale_photo_capture", error) }
+                    else { ActivityDiagnosticLog.error(.lifecycle, "equipment_camera_capture_failed category=\(ActivityDiagnosticLog.errorCategory(error))") }
                     failed = true
                 }
                 capturing = false

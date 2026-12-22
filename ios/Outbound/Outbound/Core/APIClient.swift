@@ -1536,19 +1536,21 @@ final class APIClient {
     }
     #endif
 
-    private func requestData(for request: URLRequest) async throws -> (Data, URLResponse) {
+    private func requestData(for request: URLRequest, session: URLSession) async throws -> (Data, URLResponse) {
         #if DEBUG
         if DebugRepositorySupplementalTransport.enabled, request.url?.host == "repository-auth.invalid" {
             return await DebugRepositorySupplementalTransport.unauthorizedData(request)
         }
         #endif
-        return try await URLSession.shared.data(for: request)
+        return try await session.data(for: request)
     }
 
-    private func authenticatedData(for request: URLRequest, coordinator: SessionCoordinator = .shared) async throws -> (Data, URLResponse) {
+    private func authenticatedData(
+        for request: URLRequest, coordinator: SessionCoordinator = .shared, session: URLSession = .shared
+    ) async throws -> (Data, URLResponse) {
         return try await ActivityAccountBoundary.withAccount {
             try ActivityAccountBoundary.validate()
-            let first = try await requestData(for: request)
+            let first = try await requestData(for: request, session: session)
             try ActivityAccountBoundary.validate()
             guard (first.1 as? HTTPURLResponse)?.statusCode == 401,
                   let replacement = try await coordinator.refreshAfterUnauthorized(
@@ -1557,7 +1559,7 @@ final class APIClient {
             try ActivityAccountBoundary.validate()
             var replay = request
             replay.setValue("Bearer \(replacement)", forHTTPHeaderField: "Authorization")
-            let replayed = try await requestData(for: replay)
+            let replayed = try await requestData(for: replay, session: session)
             try ActivityAccountBoundary.validate()
             return replayed
         }
@@ -1629,6 +1631,123 @@ final class APIClient {
     }()
 
     private struct EmptyBody: Encodable {}
+}
+
+// MARK: - Private measurements
+
+extension APIClient {
+    private static let measurementSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpCookieStorage = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    func fetchWeighIns(from: WeighInDay? = nil, to: WeighInDay? = nil, before: WeighInDay? = nil,
+                       limit: Int = 100) async throws -> WeighInPage {
+        let query = [
+            URLQueryItem(name: "from", value: from?.label),
+            URLQueryItem(name: "to", value: to?.label),
+            URLQueryItem(name: "before", value: before?.label),
+            URLQueryItem(name: "limit", value: String(limit))
+        ].filter { $0.value != nil }
+        let data = try await measurementData("/weigh-ins", query: query)
+        return try decoder.decode(WeighInPage.self, from: data)
+    }
+
+    func saveWeighIn(id: UUID, current: WeighIn?, day: WeighInDay, grams: Int,
+                     photo: WeighInPhotoChange) async throws -> WeighIn {
+        let body = WeighInWrite(id: current == nil ? id : nil, measuredOn: day, weightGrams: grams, photo: photo)
+        let path = current.map { "/weigh-ins/\($0.id.uuidString.lowercased())" } ?? "/weigh-ins"
+        let data = try await measurementData(path, method: current == nil ? "POST" : "PATCH",
+                                             body: try encoder.encode(body), revision: current?.revision)
+        return try decoder.decode(WeighIn.self, from: data)
+    }
+
+    func deleteWeighIn(_ entry: WeighIn) async throws {
+        _ = try await measurementData("/weigh-ins/\(entry.id.uuidString.lowercased())",
+                                      method: "DELETE", revision: entry.revision)
+    }
+
+    func fetchWeighInPhoto(_ id: UUID) async throws -> Data {
+        try await measurementData("/weigh-ins/\(id.uuidString.lowercased())/photo", jpeg: true)
+    }
+
+    private nonisolated struct MeasurementPhotoUpload: Encodable, Sendable {
+        let clientPhotoId: UUID
+        let purpose: MeasurementPhotoPurpose
+        let base64: Data // JSONEncoder's default data strategy is base64.
+    }
+
+    func uploadMeasurementPhoto(_ photo: MeasurementPhoto, purpose: MeasurementPhotoPurpose) async throws -> String {
+        struct Receipt: Decodable { let photoId: String }
+        guard !photo.jpeg.isEmpty, photo.jpeg.count <= 4 * 1024 * 1024 else {
+            throw URLError(.dataLengthExceedsMaximum)
+        }
+        let body = try await Task.detached(priority: .userInitiated) {
+            try JSONEncoder().encode(MeasurementPhotoUpload(clientPhotoId: photo.clientID, purpose: purpose, base64: photo.jpeg))
+        }.value
+        let data = try await measurementData("/media/measurement-photos", method: "POST", body: body)
+        return try decoder.decode(Receipt.self, from: data).photoId
+    }
+
+    func fetchEquipmentDisplayPhoto(activityID: String) async throws -> Data {
+        try await measurementData("/media/equipment-display/\(activityID)", jpeg: true)
+    }
+
+    func setEquipmentDisplayPhoto(activityID: String, uploadID: String?) async throws {
+        struct Body: Encodable {
+            let photoUploadId: String?
+            enum CodingKeys: String, CodingKey { case photoUploadId }
+            func encode(to encoder: Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(photoUploadId, forKey: .photoUploadId)
+            }
+        }
+        _ = try await measurementData("/media/equipment-display/\(activityID)", method: "PUT",
+                                      body: try encoder.encode(Body(photoUploadId: uploadID)))
+    }
+
+    private func measurementData(
+        _ path: String, method: String = "GET", query: [URLQueryItem] = [],
+        body: Data? = nil, revision: Int? = nil, jpeg: Bool = false
+    ) async throws -> Data {
+        try await ActivityAccountBoundary.withAccount {
+            try Task.checkCancellation()
+            guard ActivityAccountBoundary.context.owner != "guest", let token = try await resolvedAuthToken() else {
+                throw APIError.http(statusCode: 401, message: "Authentication required", code: nil)
+            }
+            var request = URLRequest(url: url(for: path, queryItems: query), timeoutInterval: 25)
+            request.httpMethod = method
+            configureLocale(on: &request)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(jpeg ? "image/jpeg" : "application/json", forHTTPHeaderField: "Accept")
+            request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+            if let body {
+                request.httpBody = body
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            if let revision { request.setValue("\"\(revision)\"", forHTTPHeaderField: "If-Match") }
+            let (data, response) = try await authenticatedData(for: request, session: Self.measurementSession)
+            try Task.checkCancellation()
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            guard (200..<300).contains(status) else {
+                struct StructuredError: Decodable {
+                    struct Detail: Decodable { let code: String }
+                    let error: Detail
+                }
+                let code = decodeErrorPayload(from: data)?.code
+                    ?? (try? decoder.decode(StructuredError.self, from: data))?.error.code
+                throw APIError.http(statusCode: status, message: "Private measurement request failed", code: code)
+            }
+            if jpeg {
+                guard (response as? HTTPURLResponse)?.mimeType?.lowercased() == "image/jpeg",
+                      !data.isEmpty, data.count <= 4 * 1024 * 1024 else { throw URLError(.cannotDecodeContentData) }
+            }
+            return data
+        }
+    }
 }
 
 nonisolated enum APIError: LocalizedError, Sendable {

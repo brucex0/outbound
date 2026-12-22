@@ -885,6 +885,14 @@ struct ActivityDetailView: View {
                 ActivityMetadataRow(icon: currentActivity.activityType == .cycling ? "figure.indoor.cycle" : "house", title: currentActivity.activityType == .cycling ? String(localized: "indoor.bike", defaultValue: "Stationary bike") : IndoorEquipmentType(activityType: currentActivity.activityType) != nil ? String(localized: "activity.meta.treadmill", defaultValue: "Treadmill") : String(localized: "indoor.workout", defaultValue: "Indoor workout"), detail: IndoorEquipmentType(activityType: currentActivity.activityType) != nil ? String(localized: "indoor.workout", defaultValue: "Indoor workout") : "")
             }
 
+            if usesStoredActivity, showsPrivateDetails, AuthStore.currentUserId != nil,
+               activityStore.activityAccountContext == ActivityAccountBoundary.current,
+               let ownedActivity = activityStore.activity(id: activity.id),
+               EquipmentDisplayPhotoStore.hasCorrection(ownedActivity) {
+                EquipmentDisplayPhotoSection(activity: ownedActivity, account: activityStore.activityAccountContext)
+                    .id(activityStore.activityAccountContext.epoch)
+            }
+
             if let cadence = currentActivity.cadence,
                cadence.averageStepsPerMinute != nil || cadence.maxStepsPerMinute != nil {
                 ActivityMetadataRow(

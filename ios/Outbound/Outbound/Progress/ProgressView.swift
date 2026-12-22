@@ -54,9 +54,10 @@ struct RunnerProgressView: View {
                 GarminStatisticsAttribution(includesGarminActivities: activityStore.accountStatistics?.includesGarminActivities == true)
                 AccountStatisticsStatus(store: activityStore)
                 if AuthStore.currentUserId != nil && activityStore.accountStatistics == nil {
-                    EmptyView()
+                    weighInRow
                 } else if snapshot.eligibleActivityCount == 0 {
                     weeklyStreakSection
+                    weighInRow
                     emptyState
                 } else {
                     progressTabs
@@ -148,6 +149,7 @@ struct RunnerProgressView: View {
             }
         case .trends:
             VStack(alignment: .leading, spacing: 18) {
+                weighInRow
                 comparisonSection
                 trendsSection
             }
@@ -160,6 +162,25 @@ struct RunnerProgressView: View {
                 racePredictionsSection
             }
         }
+    }
+
+    private var weighInRow: some View {
+        NavigationLink {
+            WeighInDestination()
+        } label: {
+            OutboundCard(contentPadding: OutboundSpacing.standard) {
+                HStack(spacing: OutboundSpacing.standard) {
+                    Label(String(localized: "weight.title", defaultValue: "Weight"), systemImage: "scalemass")
+                        .outboundTextStyle(.sectionHeading)
+                    Spacer()
+                    Image(systemName: "chevron.forward").outboundTextStyle(.caption)
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+            }
+            .outboundTapTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("progressWeight")
     }
 
     @ViewBuilder

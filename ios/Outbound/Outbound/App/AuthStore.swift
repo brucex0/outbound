@@ -181,6 +181,8 @@ final class AuthStore: ObservableObject {
                 try await APIClient.shared.deleteMyAccount(.init(identityToken: credential.identityToken, authorizationCode: credential.authorizationCode, rawNonce: credential.rawNonce))
                 try ActivityAccountBoundary.validate(context)
                 try NutritionLogStore.deleteAccountData(context)
+                do { try await PrivateMeasurementFiles.deleteAccountData(context) }
+                catch { PrivateMeasurementDiagnostics.failure("delete_account_measurements", error) }
                 try await ActivityPersistence.shared.deleteAll()
                 try ActivityAccountBoundary.validate(context)
                 guard await SessionCoordinator.shared.clear(expected: session) else { throw CancellationError() }

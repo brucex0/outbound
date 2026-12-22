@@ -116,18 +116,32 @@ import Foundation
     }
     var elevationUnit: String { elevationFactor == 1 ? "m" : "ft" }
     var hasElevationChange: Bool { elevationEdited && elevationMeters.map { abs($0 - originalElevation) > 0.000001 } == true }
+    private var changedDistance: Double? {
+        distanceMeters.flatMap { abs($0 - originalDistance) > 0.000001 ? $0 : nil }
+    }
+    private var changedDuration: Double? {
+        durationValue.map { $0.rounded() }.flatMap { $0 != originalDuration ? $0 : nil }
+    }
+    private var changedCalories: Double? {
+        Self.number(calories).map { $0.rounded() }.flatMap { $0 != originalCalories ? $0 : nil }
+    }
+    var hasChanges: Bool {
+        hasElevationChange || (distanceSource != nil && changedDistance != nil)
+            || (durationSource != nil && changedDuration != nil)
+            || (caloriesSource != nil && changedCalories != nil)
+    }
     func apply(to draft: IndoorActivityDraft) {
         guard valid else { return }
-        if elevationEdited, let value = elevationMeters, abs(value - originalElevation) > 0.000001 {
+        if hasElevationChange, let value = elevationMeters {
             draft.edit(elevationGainM: value, source: .manual)
         }
-        if let source = distanceSource, let value = distanceMeters, abs(value - originalDistance) > 0.000001 {
+        if let source = distanceSource, let value = changedDistance {
             draft.edit(distanceM: value, source: source)
         }
-        if let source = durationSource, let value = durationValue?.rounded(), value != originalDuration {
+        if let source = durationSource, let value = changedDuration {
             draft.edit(durationSecs: value, source: source)
         }
-        if let source = caloriesSource, let value = Self.number(calories)?.rounded(), value != originalCalories {
+        if let source = caloriesSource, let value = changedCalories {
             draft.edit(calories: value, source: source)
         }
     }

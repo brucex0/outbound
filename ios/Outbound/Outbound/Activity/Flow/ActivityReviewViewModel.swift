@@ -10,6 +10,7 @@ final class ActivityReviewViewModel: ObservableObject {
     @Published var pendingActivity: PendingFinishedActivity? = nil {
         didSet {
             if let pendingActivity { indoorDraft.configure(id: pendingActivity.id, summary: pendingActivity.summary, isIndoor: isIndoorSession) }
+            else { indoorDraft.equipmentPhoto = nil }
         }
     }
     @Published var postSaveStretchContext: PostSavedStretchContext? = nil

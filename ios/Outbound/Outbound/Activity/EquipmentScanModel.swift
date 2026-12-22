@@ -33,6 +33,7 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
 @MainActor final class EquipmentScanModel: ObservableObject {
     private var image: UIImage?
     @Published private(set) var result: EquipmentScanResponse?
+    @Published private(set) var preparedPhoto: MeasurementPhoto?
     enum Stage { case idle, preparingPhoto, checkingConnection, readingScreen, readingOnDevice, reviewResults, reviewOnDeviceResults
         var label: String {
             switch self {
@@ -56,7 +57,7 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
     private var activeAccount: ActivityAccountContext?
     private var task: Task<Void, Never>?
     func invalidateImageSelection() {
-        cancel(); result = nil
+        cancel(); result = nil; preparedPhoto = nil
     }
     func clear() { invalidateImageSelection(); image = nil; resultSource = nil; toast = nil }
     func select(_ image: UIImage) {
@@ -96,6 +97,7 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
                 guard account == ActivityAccountBoundary.current else { cancel(); return }
                 resultSource = outcome.source; networkQuality = outcome.quality
                 stage = outcome.source == .onDevice ? .reviewOnDeviceResults : .reviewResults
+                preparedPhoto = MeasurementPhoto(jpeg: jpeg)
                 result = response
                 isLoading = false
             } catch {
@@ -124,6 +126,14 @@ nonisolated enum EquipmentImageProcessor {
         return UIImage(cgImage: image)
     }
     static func jpeg(_ image: UIImage, square: Bool) throws -> Data {
+        try jpeg(image, square: square, qualities: [0.88])
+    }
+
+    static func measurementJPEG(_ image: UIImage, square: Bool = false) throws -> Data {
+        try jpeg(image, square: square, qualities: [0.88, 0.70, 0.48])
+    }
+
+    private static func jpeg(_ image: UIImage, square: Bool, qualities: [CGFloat]) throws -> Data {
         let size = image.size
         guard size.width > 0, size.height > 0 else { throw URLError(.cannotDecodeContentData) }
         let side = min(size.width, size.height)
@@ -137,7 +147,11 @@ nonisolated enum EquipmentImageProcessor {
                                   y: square ? -(size.height - side) * scale / 2 : 0,
                                   width: size.width * scale, height: size.height * scale))
         }
-        guard let data = normalized.jpegData(compressionQuality: 0.88), data.count <= 4 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
-        return data
+        for quality in qualities {
+            if let data = normalized.jpegData(compressionQuality: quality), data.count <= 4 * 1024 * 1024 {
+                return data
+            }
+        }
+        throw URLError(.dataLengthExceedsMaximum)
     }
 }

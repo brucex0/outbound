@@ -39,11 +39,16 @@ nonisolated struct IndoorCorrectedTotals: Codable, Hashable {
 @MainActor final class IndoorActivityDraft: ObservableObject {
     @Published private(set) var corrections = IndoorCorrectedTotals()
     @Published private(set) var originalSummary: ActivitySummary?
+    @Published var equipmentPhoto: MeasurementPhoto?
     var isIndoor = false
     var measuredEnergy: Int?
     private var activityID: UUID?
     func configure(id: UUID, summary: ActivitySummary, isIndoor: Bool) {
-        if activityID != id { corrections = IndoorCorrectedTotals(); activityID = id }
+        if activityID != id {
+            corrections = IndoorCorrectedTotals()
+            equipmentPhoto = nil
+            activityID = id
+        }
         self.isIndoor = isIndoor
         originalSummary = summary
     }

@@ -59,6 +59,7 @@ final class ActivityStore: ObservableObject {
 
     func activateAccount() async {
         return await ActivityAccountBoundary.withAccount {
+            EquipmentDisplayPhotoStore.shared.activate(ActivityAccountBoundary.context)
             activityRevision += 1
             activities = []
             workoutLinkRemoteRows = []
@@ -201,7 +202,8 @@ final class ActivityStore: ObservableObject {
         dogs: [DogIdentity] = [],
         sessionEffortRating: Int? = nil,
         performedWorkoutReference: PerformedWorkoutReference? = nil,
-        plannedWorkoutCompletionQuality: String? = nil
+        plannedWorkoutCompletionQuality: String? = nil,
+        equipmentPhoto: (photo: MeasurementPhoto, tryOnAcknowledgement: Bool)? = nil
     ) async throws -> SavedActivity {
         return try await ActivityAccountBoundary.withAccount {
             let resolvedTitle = title ?? autoTitle(for: summary.startedAt)
@@ -242,10 +244,22 @@ final class ActivityStore: ObservableObject {
                 throw error
             }
             try ActivityAccountBoundary.validate()
+            if let equipmentPhoto {
+                await EquipmentDisplayPhotoStore.shared.remember(equipmentPhoto.photo, for: activity,
+                    tryOnAcknowledgement: equipmentPhoto.tryOnAcknowledgement)
+            }
             await refreshRepositoryProjection()
             try ActivityAccountBoundary.validate()
             activityRevision += 1
             activities = repositorySnapshot.activities
+            if equipmentPhoto != nil,
+               let accepted = activities.first(where: { candidate in
+                   candidate.sync?.serverActivityId != nil && (candidate.id == activity.id
+                       || (activity.recordingSession != nil
+                           && candidate.recordingSession?.sessionUUID == activity.recordingSession?.sessionUUID))
+               }) {
+                EquipmentDisplayPhotoStore.shared.acknowledged(accepted, analytics: analyticsManager)
+            }
             ActivityDiagnosticLog.notice(
                 .persistence,
                 "Local activity save completed history_count=\(ActivityDiagnosticLog.countBucket(activities.count)) sync_pending=true"
@@ -721,6 +735,10 @@ final class ActivityStore: ObservableObject {
                 invalidateWorkoutLinkCandidate(serverID: remoteID)
             }
             try await persistence.delete(activity)
+            if EquipmentDisplayPhotoStore.hasCorrection(activity) {
+                await EquipmentDisplayPhotoStore.shared.activityDeleted(activity)
+                try ActivityAccountBoundary.validate()
+            }
             WatchWorkoutImportSuppression.remember(activity.recordingSession)
             activityRevision += 1
             activities.removeAll { $0.id == activity.id }
@@ -1318,6 +1336,7 @@ final class ActivityStore: ObservableObject {
                         return // An edit won the race. Keep the original pending and retry its current generation.
                     }
                     try ActivityAccountBoundary.validate()
+                    EquipmentDisplayPhotoStore.shared.acknowledged(adopted, analytics: analyticsManager)
                     await refreshRepositoryProjection()
                     try ActivityAccountBoundary.validate()
                     pendingRemotePhotos[canonicalID] = (remote.photos ?? [], remote.clientData?.photoOrder)
@@ -1341,6 +1360,9 @@ final class ActivityStore: ObservableObject {
                 let accepted = copy(activity, photos: activity.photos, sync: syncedState)
                 let acknowledged = try await persistence.acknowledge(accepted, generation: generation, receipt: response.reconciliation)
                 try ActivityAccountBoundary.validate()
+                if let acknowledged {
+                    EquipmentDisplayPhotoStore.shared.acknowledged(acknowledged, analytics: analyticsManager)
+                }
                 if acknowledged != nil, response.status == "created", activity.source.kind == .outbound,
                    let sessionID = activity.recordingSession?.sessionUUID {
                     latestRecordedActivityAcceptance = RecordedActivityAcceptance(
@@ -1378,6 +1400,7 @@ final class ActivityStore: ObservableObject {
                 }
                 await syncPhotosIfPossible(activityID: activity.id)
             } catch {
+                EquipmentDisplayPhotoStore.shared.deferAutomatic(for: activity)
                 if case let APIError.http(statusCode, _, code) = error,
                    statusCode == 409, code == "performed_workout_conflict" {
                     do { try await persistence.reject(activity.id, generation: generation, category: "performed_workout_conflict") }

@@ -103,7 +103,10 @@ extension ActivityFlowCoordinator {
                 dogs: DogOutingSettings.load(owner: ActivityAccountBoundary.context.owner).primaryDog.map { [$0] } ?? [],
                 sessionEffortRating: sessionEffortRating,
                 performedWorkoutReference: self.activeIntent?.workoutReference?.performedWorkoutReference,
-                plannedWorkoutCompletionQuality: completionQuality
+                plannedWorkoutCompletionQuality: completionQuality,
+                equipmentPhoto: self.review.indoorDraft.equipmentPhoto.map {
+                    (photo: $0, tryOnAcknowledgement: !self.dependencies.connectivityStore.isOffline)
+                }
             )
         } catch {
             ActivityDiagnosticLog.error(
