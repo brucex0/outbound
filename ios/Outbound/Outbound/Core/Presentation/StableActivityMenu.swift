@@ -10,6 +10,8 @@ struct TodayActivityActionRail: View {
     let showsActivityActions: Bool
     let actionTopClearance: CGFloat
     let availableHeight: CGFloat
+    let showsWeight: Bool
+    let onWeight: () -> Void
     let onStretch: () -> Void
     let onToggle: () -> Void
     let onAction: (ActivityOverflowAction) -> Void
@@ -18,13 +20,15 @@ struct TodayActivityActionRail: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsTimedLabels = false
+    @State private var explicitlyToggledTo: Bool?
     @State private var pressedAction: RailAction?
     @State private var actionsHeight: CGFloat = 0
+    @State private var weightRowHeight: CGFloat = 44
 
-    private enum RailAction { case stretch, photo, groupRun }
+    private enum RailAction { case weight, stretch, photo, groupRun }
 
     private var revealAnimation: Animation { reduceMotion ? .linear(duration: 0.12) : .easeInOut(duration: 0.23) }
-    private var labelTaskID: String { "\(isEligible):\(isExpanded):\(showsDiscoveryLabels)" }
+    private var labelTaskID: String { "\(isEligible):\(isExpanded):\(showsDiscoveryLabels):\(showsWeight)" }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: OutboundSpacing.compact) {
@@ -32,6 +36,7 @@ struct TodayActivityActionRail: View {
                 // Cancel the visible hint immediately; the keyed task cancels
                 // pending delay work and schedules the new expansion's hint.
                 showsTimedLabels = false
+                explicitlyToggledTo = !isExpanded
                 pressedAction = nil
                 if reduceMotion {
                     // The parent layout changes immediately. Only
@@ -59,6 +64,12 @@ struct TodayActivityActionRail: View {
             .accessibilityValue(isExpanded
                 ? String(localized: "today.action_rail.expanded", defaultValue: "Expanded")
                 : String(localized: "today.action_rail.collapsed", defaultValue: "Collapsed"))
+            if showsWeight {
+                railButton(.weight, title: String(localized: "weight.log", defaultValue: "Log weight"),
+                           identifier: "todayLogWeight")
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { weightRowHeight = $0 }
+                    .padding(.top, actionTopClearance)
+            }
             if isExpanded {
                 // Scroll only the icon lane. Labels render into the map to
                 // its left but never catch a gesture in their transparent area.
@@ -87,7 +98,7 @@ struct TodayActivityActionRail: View {
                 // room. The scroll view still receives touches in 44 pt only.
                 .frame(width: labelWidth + 44 + OutboundSpacing.compact, alignment: .trailing)
                 .clipped()
-                .padding(.top, actionTopClearance)
+                .padding(.top, showsWeight ? 0 : actionTopClearance)
                 .transition(reduceMotion
                     ? .opacity.animation(.linear(duration: 0.12))
                     : .opacity.combined(with: .offset(y: -8)))
@@ -128,10 +139,14 @@ struct TodayActivityActionRail: View {
         .allowsHitTesting(isEligible)
         .accessibilityHidden(!isEligible)
         .preference(key: TodayActionRailLabelsVisiblePreferenceKey.self,
-                    value: isEligible && isExpanded && ((showsDiscoveryLabels && showsTimedLabels) || pressedAction != nil))
+                    value: isEligible && (showsTimedLabels || pressedAction != nil))
         .task(id: labelTaskID) {
             showsTimedLabels = false
-            guard isEligible, isExpanded, showsDiscoveryLabels else { return }
+            let explicitlyToggled = explicitlyToggledTo == isExpanded
+            explicitlyToggledTo = nil
+            guard isEligible else { return }
+            guard isExpanded || showsWeight else { return }
+            guard showsDiscoveryLabels || explicitlyToggled else { return }
             do { try await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 230)) } catch { return }
             withAnimation(.linear(duration: 0.12)) { showsTimedLabels = true }
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
@@ -140,7 +155,8 @@ struct TodayActivityActionRail: View {
     }
 
     private var actionsViewportHeight: CGFloat {
-        min(actionsHeight, max(0, availableHeight - 44 - OutboundSpacing.compact - actionTopClearance))
+        let weightSlot: CGFloat = showsWeight ? weightRowHeight + OutboundSpacing.compact : 0
+        return min(actionsHeight, max(0, availableHeight - 44 - OutboundSpacing.compact - actionTopClearance - weightSlot))
     }
 
     private var labelWidth: CGFloat {
@@ -159,11 +175,12 @@ struct TodayActivityActionRail: View {
                     else { RoundedRectangle(cornerRadius: OutboundRadius.control).fill(.regularMaterial) }
                 }
                 .frame(width: labelWidth, alignment: .trailing)
-                .opacity((showsDiscoveryLabels && showsTimedLabels) || pressedAction == action ? 1 : 0)
+                .opacity(showsTimedLabels || pressedAction == action ? 1 : 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             Button {
                 switch action {
+                case .weight: onWeight()
                 case .stretch: onStretch()
                 case .photo: onAction(.photo)
                 case .groupRun: onAction(.groupRun)
@@ -183,7 +200,8 @@ struct TodayActivityActionRail: View {
                         }
                         .frame(width: 34, height: 30)
                     } else {
-                        Image(systemName: action == .stretch ? "figure.flexibility" : "camera.fill").font(.title3.weight(.semibold))
+                        Image(systemName: action == .weight ? "scalemass" : action == .stretch ? "figure.flexibility" : "camera.fill")
+                            .font(.title3.weight(.semibold))
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     }
                 }
@@ -258,65 +276,32 @@ struct TodayWindowFrameReader: UIViewRepresentable {
 
 /// Weather trails immediately before the fixed bell target with a shared control gap.
 /// The label chooses its single-line full or compact presentation within that lane.
-/// The optional weight action uses the space before Connections or a leading second row.
 struct TodayConditionsLayout: Layout {
     let railLeading: CGFloat
     private let gap: CGFloat = 8
     private let target: CGFloat = 44
     private let inset: CGFloat = 16
 
-    private struct Metrics {
-        let weather: CGSize
-        let bellX: CGFloat
-        let connectionsTrailing: CGFloat
-        let firstRowHeight: CGFloat
-        var weightFrame: CGRect? = nil
-
-        var height: CGFloat { max(firstRowHeight, weightFrame?.maxY ?? 0) }
-    }
-
-    private func metrics(width: CGFloat, subviews: Subviews) -> Metrics {
+    private func metrics(subviews: Subviews) -> (weather: CGSize, bellX: CGFloat) {
         let bellX = max(0, railLeading - gap - target)
         let capacity = max(0, bellX - gap - inset - target - gap)
         let weather = subviews[1].sizeThatFits(ProposedViewSize(width: capacity, height: nil))
-        let connectionsTrailing = bellX - gap - weather.width - gap
-        let firstRowHeight = max(target, weather.height)
-        var metrics = Metrics(weather: weather, bellX: bellX, connectionsTrailing: connectionsTrailing,
-                              firstRowHeight: firstRowHeight)
-        if subviews.count > 3 {
-            let weight = subviews[3]
-            let idealSize = weight.sizeThatFits(.unspecified)
-            let inlineCapacity = connectionsTrailing - target - gap - inset
-            if idealSize.width <= inlineCapacity, idealSize.height <= firstRowHeight {
-                metrics.weightFrame = CGRect(origin: CGPoint(x: inset, y: (firstRowHeight - idealSize.height) / 2),
-                                             size: idealSize)
-            } else {
-                let rowWidth = max(0, width - 2 * inset)
-                let size = weight.sizeThatFits(ProposedViewSize(width: rowWidth, height: nil))
-                metrics.weightFrame = CGRect(origin: CGPoint(x: inset, y: firstRowHeight + gap), size: size)
-            }
-        }
-        return metrics
+        return (weather, bellX)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 0
-        return CGSize(width: width, height: metrics(width: width, subviews: subviews).height)
+        let m = metrics(subviews: subviews)
+        return CGSize(width: proposal.width ?? 0, height: max(target, m.weather.height))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let m = metrics(width: bounds.width, subviews: subviews)
-        let firstRowCenterY = bounds.minY + m.firstRowHeight / 2
-        subviews[0].place(at: CGPoint(x: bounds.minX + m.connectionsTrailing, y: firstRowCenterY),
+        let m = metrics(subviews: subviews)
+        subviews[0].place(at: CGPoint(x: bounds.minX + m.bellX - gap - m.weather.width - gap, y: bounds.midY),
                           anchor: .trailing, proposal: ProposedViewSize(width: target, height: target))
-        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX - gap, y: firstRowCenterY),
+        subviews[1].place(at: CGPoint(x: bounds.minX + m.bellX - gap, y: bounds.midY),
                           anchor: .trailing, proposal: ProposedViewSize(m.weather))
-        subviews[2].place(at: CGPoint(x: bounds.minX + m.bellX, y: firstRowCenterY),
+        subviews[2].place(at: CGPoint(x: bounds.minX + m.bellX, y: bounds.midY),
                           anchor: .leading, proposal: ProposedViewSize(width: target, height: target))
-        if let frame = m.weightFrame {
-            subviews[3].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                              anchor: .topLeading, proposal: ProposedViewSize(frame.size))
-        }
     }
 }
 

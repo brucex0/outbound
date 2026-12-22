@@ -3,6 +3,22 @@ import Testing
 @testable import Outbound
 
 struct TodayActionRailHintTests {
+    @Test func exhaustedPriorToolbarRevisionGetsFreshBudget() {
+        let suite = "TodayActionRailHintTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(3, forKey: "today.action_rail.started_runs.v1.runner")
+
+        let store = TodayActionRailHintStore(defaults: defaults)
+        for _ in 0..<3 {
+            #expect(store.shouldShowLabels(accountID: "runner"))
+            store.recordRunStarted(accountID: "runner")
+        }
+        let restored = TodayActionRailHintStore(defaults: defaults)
+        #expect(!restored.shouldShowLabels(accountID: "runner"))
+        #expect(restored.shouldShowLabels(accountID: "other"))
+    }
+
     @Test func firstThreeRunSetupsRemainEligibleAcrossStoreRecreation() {
         let suite = "TodayActionRailHintTests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!

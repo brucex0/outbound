@@ -1248,45 +1248,7 @@ private struct SimplifiedTodayView: View {
                 refreshCurrentDayIfNeeded()
             }
         }
-        .overlay {
-            GeometryReader { geometry in
-                todayHeaderAnchors
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, 16)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                todayConditionsControls
-                    .frame(width: geometry.size.width)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conditionsGroupHeight = $0 }
-                    .offset(y: conditionsToolbarFrame.minY - actionRailOverlayFrame.minY)
-                    .opacity(!isSelected || !isTodayContentVisible || isActivityFullscreenVisible || conditionsToolbarFrame == .zero ? 0 : 1)
-                    .allowsHitTesting(isSelected && isTodayContentVisible && !isActivityFullscreenVisible)
-                    .accessibilityHidden(!isSelected || !isTodayContentVisible || isActivityFullscreenVisible)
-                    // Keep the decorative rail fade behind weather and the
-                    // notification badge's semantic foreground/background.
-                    .zIndex(1)
-                TodayActivityActionRail(photo: preActivityPhoto,
-                    isExpanded: isActionRailExpanded,
-                    isEligible: isActionRailEligible,
-                    showsDiscoveryLabels: activityFlowStore.shouldShowActionRailLabels,
-                    availableLabelWidth: min(260, max(166, geometry.size.width - 100)),
-                    showsActivityActions: showsActivityOverflowMenu,
-                    actionTopClearance: max(0, conditionsGroupHeight - 44),
-                    availableHeight: max(0, geometry.size.height
-                        - (actionRailToggleFrame.minY - actionRailOverlayFrame.minY)
-                        - ActivityLaunchLayout.dockHeight - FixedTabBarLayout.embeddedSetupBottomInset),
-                    onStretch: openStretchFromRail,
-                    onToggle: toggleActionRail,
-                    onAction: performActivityOverflowAction)
-                    .background(TodayWindowFrameReader { actionRailFrame = $0 })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.trailing, max(0, actionRailOverlayFrame.maxX - actionRailToggleFrame.maxX))
-                    .padding(.top, actionRailToggleFrame.minY - actionRailOverlayFrame.minY)
-            }
-            .background(TodayWindowFrameReader { actionRailOverlayFrame = $0 })
-            .zIndex(20)
-        }
+        .overlay { todayHeaderOverlay }
         .onPreferenceChange(TodayActionRailLabelsVisiblePreferenceKey.self) { areActionRailLabelsVisible = $0 }
         .fullScreenCover(isPresented: $showsStretch) {
             StretchSessionView(launch: StretchLaunchContext(entryPoint: .today), voiceProfileID: guideCatalog.selectedVoice.id) { showsStretch = false }
@@ -1459,6 +1421,59 @@ private struct SimplifiedTodayView: View {
         return max(0, conditionsToolbarFrame.minY + conditionsGroupHeight - launchMapFrame.minY) + 8
     }
 
+    private var todayHeaderOverlay: some View {
+        GeometryReader { geometry in
+            todayHeaderAnchors
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 16)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            todayConditionsControls
+                .frame(width: geometry.size.width)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conditionsGroupHeight = $0 }
+                .offset(y: conditionsToolbarFrame.minY - actionRailOverlayFrame.minY)
+                .opacity(!isSelected || !isTodayContentVisible || isActivityFullscreenVisible || conditionsToolbarFrame == .zero ? 0 : 1)
+                .allowsHitTesting(isSelected && isTodayContentVisible && !isActivityFullscreenVisible)
+                .accessibilityHidden(!isSelected || !isTodayContentVisible || isActivityFullscreenVisible)
+                // Keep the decorative rail fade behind weather and the
+                // notification badge's semantic foreground/background.
+                .zIndex(1)
+            todayActionRail(in: geometry.size)
+        }
+        .background(TodayWindowFrameReader { actionRailOverlayFrame = $0 })
+        .zIndex(20)
+    }
+
+    private func todayActionRail(in size: CGSize) -> some View {
+        let topInset = actionRailToggleFrame.minY - actionRailOverlayFrame.minY
+        let trailingInset = max(0, actionRailOverlayFrame.maxX - actionRailToggleFrame.maxX)
+        let availableLabelWidth = min(260, max(166, size.width - 100))
+        let actionTopClearance = max(0, conditionsGroupHeight - 44)
+        let availableHeight = max(0, size.height - topInset
+            - ActivityLaunchLayout.dockHeight - FixedTabBarLayout.embeddedSetupBottomInset)
+
+        return TodayActivityActionRail(
+            photo: preActivityPhoto,
+            isExpanded: isActionRailExpanded,
+            isEligible: isActionRailEligible,
+            showsDiscoveryLabels: activityFlowStore.shouldShowActionRailLabels,
+            availableLabelWidth: availableLabelWidth,
+            showsActivityActions: showsActivityOverflowMenu,
+            actionTopClearance: actionTopClearance,
+            availableHeight: availableHeight,
+            showsWeight: logWeightAccount != nil,
+            onWeight: openWeightFromRail,
+            onStretch: openStretchFromRail,
+            onToggle: toggleActionRail,
+            onAction: performActivityOverflowAction
+        )
+        .background(TodayWindowFrameReader { actionRailFrame = $0 })
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .padding(.trailing, trailingInset)
+        .padding(.top, topInset)
+    }
+
     // The overlay inherits Today's measured top safe area. Reserve the same
     // compact targets without creating a native bar or its full-width backdrop.
     private var todayHeaderAnchors: some View {
@@ -1489,9 +1504,6 @@ private struct SimplifiedTodayView: View {
                 .frame(width: 44, height: 44)
                 .outboundMapIconSurface()
                 .accessibilityIdentifier("today.inbox")
-            if logWeightAccount != nil {
-                logWeightButton
-            }
         }
         .foregroundStyle(theme.accentColor)
         .tint(theme.accentColor)
@@ -1599,29 +1611,12 @@ private struct SimplifiedTodayView: View {
         return account.owner == "account:\(userID)" ? account : nil
     }
 
-    private var logWeightButton: some View {
-        Button {
-            guard let account = logWeightAccount, weightAccount == nil, canExposeTodayPeerContent,
-                  !activityFlowStore.isActionRailTemporarilyHidden, !showsSocialInbox, !showsStretch,
-                  !showsPlannedGroupControls, !showsPlannedWorkoutDetails, !showsRecoveryAdvice,
-                  workoutChangePresentation == nil else { return }
-            weightAccount = account
-        } label: {
-            Label {
-                Text(String(localized: "weight.log", defaultValue: "Log weight"))
-                    .multilineTextAlignment(.leading)
-            } icon: {
-                Image(systemName: "scalemass")
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            }
-            .outboundTextStyle(.compactButton)
-            .padding(.horizontal, OutboundSpacing.standard)
-            .padding(.vertical, OutboundSpacing.compact)
-            .outboundTapTarget()
-        }
-        .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("todayLogWeight")
+    private func openWeightFromRail() {
+        guard let account = logWeightAccount, weightAccount == nil, canExposeTodayPeerContent,
+              isActionRailEligible, !showsSocialInbox, !showsStretch,
+              !showsPlannedGroupControls, !showsPlannedWorkoutDetails, !showsRecoveryAdvice,
+              workoutChangePresentation == nil else { return }
+        weightAccount = account
     }
 
     private var todayStreakTopInset: CGFloat? {
