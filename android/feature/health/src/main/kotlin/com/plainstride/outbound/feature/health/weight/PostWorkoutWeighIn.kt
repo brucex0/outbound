@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plainstride.outbound.core.data.AccountWeighIns
+import com.plainstride.outbound.core.data.WeighInHistory
 import com.plainstride.outbound.core.model.PrimaryMotivation
 import com.plainstride.outbound.core.model.activity.ActivityType
 import com.plainstride.outbound.core.model.activity.SavedActivity
@@ -176,10 +177,10 @@ fun PostWorkoutWeighInRecap(
 
     content {
         val hasFreshEvidence = period != null && isEligible(period)
-        val keepsLayoutDuringRefresh = period != null && refreshingEligibility && eligible == period &&
-            period.isCurrentDay() && permits(period) &&
+        val keepsLayoutUntilRechecked = period != null && eligible == period && period.isCurrentDay() &&
+            permits(period) && history?.failure != WeighInHistory.Failure.HISTORY &&
             history?.page?.entries?.none { it.day == period.day } == true
-        if (period != null && (hasFreshEvidence || keepsLayoutDuringRefresh)) {
+        if (period != null && (hasFreshEvidence || keepsLayoutUntilRechecked)) {
             var inViewport by remember(period) { mutableStateOf(false) }
             DisposableEffect(period) { onDispose { inViewport = false } }
             LaunchedEffect(period, inViewport, canImpress, hasFreshEvidence) {
