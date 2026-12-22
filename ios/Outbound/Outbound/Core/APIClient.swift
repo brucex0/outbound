@@ -1656,6 +1656,11 @@ extension APIClient {
         return try decoder.decode(WeighInPage.self, from: data)
     }
 
+    func fetchWeighIn(_ id: UUID) async throws -> WeighIn {
+        let data = try await measurementData("/weigh-ins/\(id.uuidString.lowercased())")
+        return try decoder.decode(WeighIn.self, from: data)
+    }
+
     func saveWeighIn(id: UUID, current: WeighIn?, day: WeighInDay, grams: Int,
                      photo: WeighInPhotoChange) async throws -> WeighIn {
         let body = WeighInWrite(id: current == nil ? id : nil, measuredOn: day, weightGrams: grams, photo: photo)

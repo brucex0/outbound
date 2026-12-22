@@ -110,7 +110,9 @@ struct OutboundApp: App {
                 .nutritionPresentationRoot()
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     switch phase {
-                    case .active: FeedbackDiagnosticHistory.shared.record(.sceneActive)
+                    case .active:
+                        FeedbackDiagnosticHistory.shared.record(.sceneActive)
+                        Task { await PrivateMeasurementAccountCleanup.shared.retry() }
                     case .inactive: FeedbackDiagnosticHistory.shared.record(.sceneInactive)
                     case .background: FeedbackDiagnosticHistory.shared.record(.sceneBackground)
                     @unknown default: break

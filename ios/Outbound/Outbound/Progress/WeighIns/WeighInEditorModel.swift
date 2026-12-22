@@ -30,6 +30,7 @@ import UIKit
     private(set) var text: String
     var day: WeighInDay
     private(set) var photo: Photo = .unchanged
+    var keepsCapturedPhoto = false
     private(set) var reading: ScalePhotoSuggestion?
     private(set) var requiresScaleUnit = false
     private(set) var isReadingPhoto = false
@@ -75,7 +76,7 @@ import UIKit
             unit = reading.unit
             text = reading.unit.number(grams: reading.grams)
             requiresScaleUnit = false
-            textHasKnownUnit = true
+            textHasKnownUnit = false
         case .needsUnit(let amount):
             text = amount.formatted(.number.grouping(.never).precision(.fractionLength(0...3)))
             requiresScaleUnit = true
@@ -98,6 +99,7 @@ import UIKit
                 guard captureIsCurrent(generation) else { return }
                 guard let preview = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
                 photo = .captured(MeasurementPhoto(jpeg: data), preview)
+                keepsCapturedPhoto = false
                 stagedUpload = nil
                 photoUploadFailed = false
                 let detected: ScalePhotoSuggestion?
@@ -149,7 +151,14 @@ import UIKit
         isReadingPhoto = false
     }
 
-    func confirmDuplicate(_ duplicate: WeighIn) {
+    func confirmDuplicate(_ duplicate: WeighIn, withoutPhoto: Bool) {
+        if duplicate.id == newID, duplicate.hasPhoto {
+            switch photo {
+            case .unchanged: photo = .remove
+            case .captured where withoutPhoto || !keepsCapturedPhoto: photo = .remove
+            default: break
+            }
+        }
         entry = duplicate
     }
 
@@ -188,6 +197,10 @@ import UIKit
                 _ = try await store.save(id: newID, current: entry, day: day, grams: grams, photo: change)
                 track(editing ? "updated" : "added")
                 return true
+            } catch let APIError.http(status, _, code) where status == 409 && code == "weigh_in_create_conflict" {
+                await offerDuplicate(withoutPhoto: withoutPhoto, savedCreate: true)
+                track("create_conflict")
+                return false
             } catch let APIError.http(status, _, code) where status == 409 && code == "day_conflict" {
                 if entry == nil {
                     await offerDuplicate(withoutPhoto: withoutPhoto)
@@ -215,7 +228,7 @@ import UIKit
         case .unchanged: return .unchanged
         case .remove: return entry?.hasPhoto == true ? .remove : .unchanged
         case .captured(let photo, _):
-            guard !withoutNewPhoto else { return .unchanged }
+            guard keepsCapturedPhoto, !withoutNewPhoto else { return .unchanged }
             if let stagedUpload, stagedUpload.clientID == photo.clientID { return .attach(stagedUpload.serverID) }
             let upload = try await store.inAccount {
                 try await APIClient.shared.uploadMeasurementPhoto(photo, purpose: .scaleReading)
@@ -226,9 +239,15 @@ import UIKit
         }
     }
 
-    private func offerDuplicate(withoutPhoto: Bool) async {
+    private func offerDuplicate(withoutPhoto: Bool, savedCreate: Bool = false) async {
         do {
-            guard let existing = try await store.entry(on: day) else {
+            let current: WeighIn?
+            if savedCreate {
+                current = try await store.entry(id: newID)
+            } else {
+                current = try await store.entry(on: day)
+            }
+            guard let existing = current else {
                 toast = String(localized: "weight.day.changed", defaultValue: "The weigh-in for this date changed. Try saving again.")
                 return
             }
@@ -258,19 +277,15 @@ import UIKit
     private func loadCurrent() async {
         guard let entry else { return }
         do {
-            var latest = try await store.entry(on: entry.measuredOn)
-            if latest?.id != entry.id {
-                await store.refresh(force: true)
-                latest = store.history?.entries.first { $0.id == entry.id }
-            }
+            let latest = try await store.entry(id: entry.id)
             try ActivityAccountBoundary.validate(store.account)
             try Task.checkCancellation()
-            guard let latest, latest.id == entry.id, latest.revision > entry.revision else {
+            guard latest.revision > entry.revision else {
                 toast = String(localized: "weight.load_latest.unavailable", defaultValue: "The latest weigh-in isn’t available. Close this editor and refresh Weight.")
                 return
             }
             if day == entry.measuredOn { day = latest.measuredOn }
-            if grams == entry.weightGrams {
+            if textHasKnownUnit, grams == entry.weightGrams {
                 text = unit.number(grams: latest.weightGrams)
                 textHasKnownUnit = true
             }

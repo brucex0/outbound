@@ -81,6 +81,10 @@ import Observation
         return cursor > oldest
     }
 
+    func entry(id: UUID) async throws -> WeighIn {
+        try await inAccount { try await APIClient.shared.fetchWeighIn(id) }
+    }
+
     func entry(on day: WeighInDay) async throws -> WeighIn? {
         try await inAccount {
             try await APIClient.shared.fetchWeighIns(from: day, to: day.adding(days: 1), limit: 1).entries.first

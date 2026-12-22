@@ -181,13 +181,13 @@ final class AuthStore: ObservableObject {
                 try await APIClient.shared.deleteMyAccount(.init(identityToken: credential.identityToken, authorizationCode: credential.authorizationCode, rawNonce: credential.rawNonce))
                 try ActivityAccountBoundary.validate(context)
                 try NutritionLogStore.deleteAccountData(context)
-                do { try await PrivateMeasurementFiles.deleteAccountData(context) }
-                catch { PrivateMeasurementDiagnostics.failure("delete_account_measurements", error) }
+                await PrivateMeasurementAccountCleanup.shared.deleteAccountData(context)
                 try await ActivityPersistence.shared.deleteAll()
                 try ActivityAccountBoundary.validate(context)
                 guard await SessionCoordinator.shared.clear(expected: session) else { throw CancellationError() }
                 // Preserve other accounts' retained planning/statistics caches.
                 for key in UserDefaults.standard.dictionaryRepresentation().keys {
+                    if key == PrivateMeasurementAccountCleanup.preferenceKey { continue }
                     if ["personalization_profile_queue_v1", "personalization_readiness_queue_v1", "personalization_feedback_queue_v1"].contains(key) { continue }
                     if key.contains("account:") && !key.hasSuffix(context.owner) { continue }
                     if key.hasPrefix("statistics.monday-v1."), key != "statistics.monday-v1.\(session.userID ?? "")" { continue }

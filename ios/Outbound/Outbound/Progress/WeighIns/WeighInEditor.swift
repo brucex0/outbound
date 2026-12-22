@@ -57,6 +57,7 @@ struct WeighInEditor: View {
             }
             .disabled(action != nil)
             .scrollDismissesKeyboard(.interactively)
+            .outboundDismissKeyboardOnOutsideTap { weightFocused = false }
             .outboundInputBoundary(isActive: !showsCamera && !showsStoredPhoto)
             .navigationTitle(model.entry == nil
                              ? String(localized: "weight.add", defaultValue: "Add weigh-in")
@@ -85,7 +86,7 @@ struct WeighInEditor: View {
                 switch confirmation {
                 case .duplicate(let entry, let withoutPhoto):
                     Button(String(localized: "weight.duplicate.update", defaultValue: "Update weigh-in")) {
-                        model.confirmDuplicate(entry)
+                        model.confirmDuplicate(entry, withoutPhoto: withoutPhoto)
                         start(withoutPhoto ? .saveWithoutPhoto : .save)
                     }
                 case .delete:
@@ -161,6 +162,7 @@ struct WeighInEditor: View {
                     .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: 220)
                     .accessibilityLabel(String(localized: "weight.photo.title", defaultValue: "Scale photo"))
+                Toggle(String(localized: "weight.photo.keep", defaultValue: "Keep scale photo"), isOn: $model.keepsCapturedPhoto)
                 photoAction(replace: true)
                 removePhotoButton
             case .unchanged:
@@ -192,7 +194,7 @@ struct WeighInEditor: View {
                     Text(String(localized: "weight.photo.reading_use", defaultValue: "Use \(value)")).outboundTapTarget()
                 }
             }
-            if model.photoUploadFailed {
+            if model.photoUploadFailed, model.keepsCapturedPhoto {
                 Text(String(localized: "weight.photo.upload_failed", defaultValue: "Couldn’t upload the scale photo. Use Save to retry, or continue without the new photo."))
                     .outboundTextStyle(.supporting)
                 Button { start(.saveWithoutPhoto) } label: {

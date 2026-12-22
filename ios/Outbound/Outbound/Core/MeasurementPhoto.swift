@@ -42,23 +42,18 @@ nonisolated enum PrivateMeasurementDiagnostics {
 
 /// A private app-support directory, never exported or included in device backups.
 nonisolated enum PrivateMeasurementFiles {
-    static func directory(owner: String) throws -> URL {
-        let digest = SHA256.hash(data: Data(owner.utf8)).map { String(format: "%02x", $0) }.joined()
-        return try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                           appropriateFor: nil, create: true)
-            .appendingPathComponent("PrivateMeasurements-v1", isDirectory: true)
-            .appendingPathComponent(digest, isDirectory: true)
+    static func accountKey(_ owner: String) -> String {
+        SHA256.hash(data: Data(owner.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    static func deleteAccountData(_ account: ActivityAccountContext) async throws {
-        try await Task.detached(priority: .utility) {
-            try ActivityAccountBoundary.validate(account)
-            do {
-                try FileManager.default.removeItem(at: directory(owner: account.owner))
-            } catch let error as CocoaError where error.code == .fileNoSuchFile {
-                // This account has no local measurement data.
-            }
-        }.value
+    static func rootDirectory() throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: true)
+            .appendingPathComponent("PrivateMeasurements-v1", isDirectory: true)
+    }
+
+    static func directory(owner: String) throws -> URL {
+        try rootDirectory().appendingPathComponent(accountKey(owner), isDirectory: true)
     }
 
     static func write<Value: Encodable>(_ value: Value, to url: URL) throws {
@@ -68,5 +63,38 @@ nonisolated enum PrivateMeasurementFiles {
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
         try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtection])
+    }
+}
+
+
+actor PrivateMeasurementAccountCleanup {
+    static let shared = PrivateMeasurementAccountCleanup()
+    nonisolated static let preferenceKey = "private_measurement_account_cleanup_v1"
+
+    func deleteAccountData(_ account: ActivityAccountContext) {
+        var pending = UserDefaults.standard.stringArray(forKey: Self.preferenceKey) ?? []
+        let key = PrivateMeasurementFiles.accountKey(account.owner)
+        if !pending.contains(key) { pending.append(key) }
+        UserDefaults.standard.set(pending, forKey: Self.preferenceKey)
+        retry()
+    }
+
+    func retry() {
+        let pending = UserDefaults.standard.stringArray(forKey: Self.preferenceKey) ?? []
+        guard !pending.isEmpty else { return }
+        let remaining = pending.filter { key in
+            guard key.count == 64, key.allSatisfy({ "0123456789abcdef".contains($0) }) else { return false }
+            do {
+                let directory = try PrivateMeasurementFiles.rootDirectory().appendingPathComponent(key, isDirectory: true)
+                try FileManager.default.removeItem(at: directory)
+                return false
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                return false
+            } catch {
+                PrivateMeasurementDiagnostics.failure("delete_account_measurements", error)
+                return true
+            }
+        }
+        UserDefaults.standard.set(remaining, forKey: Self.preferenceKey)
     }
 }
