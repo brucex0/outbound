@@ -13,16 +13,6 @@ enum PlanObjective: String, Codable, CaseIterable, Identifiable {
     static let availableInBuilder: [Self] = [
         .eventPreparation, .endurance, .speed, .weightLoss, .healthEnergy,
     ]
-    var systemImage: String {
-        switch self {
-        case .eventPreparation: "flag.checkered"
-        case .endurance: "arrow.up.right"
-        case .speed: "bolt.fill"
-        case .strength: "dumbbell.fill"
-        case .weightLoss: "scalemass.fill"
-        case .healthEnergy: "heart.fill"
-        }
-    }
     var title: String {
         switch self {
         case .eventPreparation: String(localized: "plan_builder.objective.event", defaultValue: "Prepare for an event")

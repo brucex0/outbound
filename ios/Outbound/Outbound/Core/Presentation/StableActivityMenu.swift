@@ -201,11 +201,7 @@ struct TodayActivityActionRail: View {
                         }
                         .frame(width: 34, height: 30)
                     } else if action == .weight {
-                        let size = min(weightGlyphSize, 34)
-                        Image(decorative: "TodayBathroomScale")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: size, height: size)
+                        BathroomScaleIcon(size: min(weightGlyphSize, 34))
                     } else {
                         Image(systemName: action == .stretch ? "figure.flexibility" : "camera.fill")
                             .font(.title3.weight(.semibold))

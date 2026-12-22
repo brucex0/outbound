@@ -23,8 +23,12 @@ struct WeighInHistoryLink: View {
         } label: {
             OutboundCard(contentPadding: OutboundSpacing.standard) {
                 HStack(spacing: OutboundSpacing.standard) {
-                    Label(String(localized: "weight.title", defaultValue: "Weight"), systemImage: "scalemass")
-                        .outboundTextStyle(.sectionHeading)
+                    Label {
+                        Text(String(localized: "weight.title", defaultValue: "Weight"))
+                    } icon: {
+                        BathroomScaleIcon()
+                    }
+                    .outboundTextStyle(.sectionHeading)
                     Spacer()
                     Image(systemName: "chevron.forward").outboundTextStyle(.caption)
                         .foregroundStyle(.secondary).accessibilityHidden(true)

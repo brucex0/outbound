@@ -199,7 +199,7 @@ struct SimplifiedOnboardingFlow: View {
             } else {
                 LazyVGrid(columns: Self.choiceColumns, spacing: 10) {
                     ForEach(PlanObjective.availableInBuilder) { objective in
-                        optionTile(objective.title, systemImage: objective.systemImage, selected: false) {
+                        optionTile(objective.title, selected: false, icon: { objectiveIcon(objective) }) {
                             selectObjectiveQuickReply(objective)
                         }
                     }
@@ -316,7 +316,9 @@ struct SimplifiedOnboardingFlow: View {
                 )
                 LazyVGrid(columns: Self.choiceColumns, spacing: 10) {
                     ForEach(PlanActivity.availableInBuilder) { activity in
-                        optionTile(activity.title, systemImage: activity.systemImage, selected: draft.activities.contains(activity)) {
+                        optionTile(activity.title, selected: draft.activities.contains(activity), icon: {
+                            Image(systemName: activity.systemImage)
+                        }) {
                             toggleActivity(activity)
                         }
                     }
@@ -2044,11 +2046,28 @@ struct SimplifiedOnboardingFlow: View {
     private func heading(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 8) { Text(title).font(.title2.weight(.semibold)); Text(subtitle).foregroundStyle(.secondary) }
     }
-    private func optionTile(_ title: String, systemImage: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    @ViewBuilder
+    private func objectiveIcon(_ objective: PlanObjective) -> some View {
+        switch objective {
+        case .eventPreparation: Image(systemName: "flag.checkered")
+        case .endurance: Image(systemName: "arrow.up.right")
+        case .speed: Image(systemName: "bolt.fill")
+        case .strength: Image(systemName: "dumbbell.fill")
+        case .weightLoss: BathroomScaleIcon()
+        case .healthEnergy: Image(systemName: "heart.fill")
+        }
+    }
+
+    private func optionTile<Icon: View>(
+        _ title: String,
+        selected: Bool,
+        @ViewBuilder icon: () -> Icon,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Image(systemName: systemImage)
+                    icon()
                     Spacer()
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 }
