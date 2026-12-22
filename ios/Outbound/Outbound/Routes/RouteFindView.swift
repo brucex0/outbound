@@ -25,8 +25,12 @@ struct RouteFindView: View {
     @Environment(\.analyticsManager) private var analytics
     @EnvironmentObject private var routes: CommunityRouteStore
     @EnvironmentObject private var authStore: AuthStore
+    @EnvironmentObject private var preferences: MeasurementPreferences
     @StateObject private var finder: RouteFinderStore
     @State private var query = ""
+    @FocusState private var queryFocused: Bool
+    @Namespace private var listSpace
+    @State private var routeQueryFrame = CGRect.null
     @State private var filter: Filter
     @State private var destination: LoopPlanningPlace?
     @State private var destinationPicker: DestinationPickerOpening?
@@ -88,7 +92,20 @@ struct RouteFindView: View {
             }
 #endif
             Section {
+                routeQueryControl
                 destinationControl
+                if request.q != nil, destination != nil {
+                    Button {
+                        query = ""
+                        clearDestination()
+                        queryFocused = false
+                    } label: {
+                        Text(String(localized: "route.find.reset_search", defaultValue: "Clear search and location"))
+                            .outboundTapTarget()
+                    }
+                    .buttonStyle(OutboundButtonStyle(.quiet))
+                    .accessibilityIdentifier("route.find.reset")
+                }
                 OutboundWrappingFlow(horizontalSpacing: OutboundSpacing.compact, verticalSpacing: OutboundSpacing.compact) {
                     ForEach(Filter.allCases) { scope in
                         OutboundGoalPresetButton(title: scope.title, isSelected: filter == scope) { filter = scope }
@@ -169,9 +186,11 @@ struct RouteFindView: View {
         .navigationTitle(showsClose ? String(localized: "route.mode.find", defaultValue: "Find")
                                     : (entry.libraryTitle ?? String(localized: "route.discovery.saved", defaultValue: "Saved")))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-            prompt: String(localized: "route.find.search", defaultValue: "Search routes"))
-        .onSubmit(of: .search) { load(); track("search_submitted") }
+        .scrollDismissesKeyboard(.interactively)
+        .outboundDismissKeyboardOnOutsideTap(isEnabled: queryFocused, excludingFrame: routeQueryFrame) {
+            queryFocused = false
+        }
+        .coordinateSpace(name: listSpace)
         .toolbar {
             if showsClose {
                 ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { dismiss() } }
@@ -191,8 +210,10 @@ struct RouteFindView: View {
             })
         }
         .task(id: query) {
-            finder.cancel()
-            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            if !resultsMatchSearch {
+                finder.cancel()
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            }
             guard !Task.isCancelled else { return }
             load()
         }
@@ -231,45 +252,92 @@ struct RouteFindView: View {
         })
     }
 
+    private var routeQueryControl: some View {
+        HStack(spacing: OutboundSpacing.compact) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(String(localized: "route.find.query_prompt", defaultValue: "Route or event name"), text: $query)
+                .textFieldStyle(.plain)
+                .outboundInputFocus($queryFocused)
+                .autocorrectionDisabled()
+                .frame(minHeight: 44)
+                .submitLabel(.search)
+                .onSubmit(submitSearch)
+                .accessibilityIdentifier("route.find.query")
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    load()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .outboundTapTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "route.find.query_clear", defaultValue: "Clear route search"))
+                .accessibilityIdentifier("route.find.query.clear")
+            }
+        }
+        // Clearing the inline field keeps it ready for replacement text.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(listSpace)) } action: { routeQueryFrame = $0 }
+    }
+
     private var destinationControl: some View {
         HStack(spacing: OutboundSpacing.compact) {
-            Button { destinationPicker = DestinationPickerOpening() } label: {
-                Label {
-                    if let destination {
-                        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                            Text(String(localized: "route.find.near_place", defaultValue: "Near: \(destination.name)"))
-                            if let address = destination.address {
-                                Text(address).outboundTextStyle(.caption).lineLimit(2)
-                            }
-                        }
-                    } else {
-                        Text(String(localized: "route.find.near", defaultValue: "Near"))
-                    }
-                } icon: {
+            Button {
+                queryFocused = false
+                destinationPicker = DestinationPickerOpening()
+            } label: {
+                HStack(spacing: OutboundSpacing.compact) {
                     Image(systemName: "mappin")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                        if let destination {
+                            Text(String(localized: "route.find.near_place", defaultValue: "Near: \(destination.name)"))
+                                .outboundTextStyle(.sectionHeading)
+                            if let address = destination.address {
+                                Text(address).outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                            }
+                            Text(searchRadiusLabel)
+                                .outboundTextStyle(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(String(localized: "route.find.near", defaultValue: "Near"))
+                                .outboundTextStyle(.sectionHeading)
+                            Text(String(localized: "route.find.near_prompt", defaultValue: "City, hotel, or address"))
+                                .outboundTextStyle(.supporting)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .outboundTextStyle(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
-                .outboundTextStyle(.compactButton)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, OutboundSpacing.standard)
                 .padding(.vertical, OutboundSpacing.compact)
+                .outboundTapTarget()
             }
-            .buttonStyle(OutboundButtonStyle(.choice(isSelected: destination != nil), compact: true))
+            .buttonStyle(.plain)
             .accessibilityIdentifier("route.find.near")
             if destination != nil {
-                Button {
-                    destination = nil
-                    load()
-                    track("near_cleared")
-                } label: {
+                Button(action: clearDestination) {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(OutboundIconButtonStyle(.secondary))
                 .accessibilityLabel(String(localized: "route.find.near_clear", defaultValue: "Clear destination"))
                 .accessibilityIdentifier("route.find.near.clear")
             }
-            Spacer(minLength: 0)
         }
-        .listRowSeparator(.hidden)
+    }
+
+    private var searchRadiusLabel: String {
+        let units = preferences.unitSystem
+        let distance = units.distanceString(meters: nearbyRadius.rawValue, fractionDigits: units == .metric ? 0 : 1)
+        return String(localized: "route.find.within_radius", defaultValue: "Within \(distance)")
     }
 
     @ViewBuilder private var emptyResults: some View {
@@ -316,6 +384,18 @@ struct RouteFindView: View {
         loadedSavedMembershipRevision = revision
         if membershipChanged { finder.invalidateBookmarks() }
         finder.load(request, local: routes.locallyAvailableFinderSavedRoutes, force: force || membershipChanged)
+    }
+
+    private func submitSearch() {
+        queryFocused = false
+        load()
+        track("search_submitted")
+    }
+
+    private func clearDestination() {
+        destination = nil
+        load()
+        track("near_cleared")
     }
 
     private func track(_ result: String) {

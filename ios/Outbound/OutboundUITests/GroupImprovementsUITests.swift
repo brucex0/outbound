@@ -607,7 +607,7 @@ final class GroupImprovementsUITests: XCTestCase {
         XCTAssertTrue(closePicker.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Find"].exists)
         app.buttons["route.find.open"].tap()
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["route.find.query"].waitForExistence(timeout: 5))
         waitFor { !fixture.bodies("POST /routes/find").isEmpty }
         let search = try XCTUnwrap(fixture.bodies("POST /routes/find").last)
         XCTAssertNil(search["near"], "All lists routes across locations even when the map starts at the meetup")

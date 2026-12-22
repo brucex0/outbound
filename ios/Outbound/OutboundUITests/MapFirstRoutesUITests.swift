@@ -25,11 +25,18 @@ final class MapFirstRoutesUITests: XCTestCase {
         let finder = app.navigationBars["Find"]
         let near = app.buttons["route.find.near"]
         let clear = app.buttons["route.find.near.clear"]
+        let search = app.textFields["route.find.query"]
+        let clearSearch = app.buttons["route.find.query.clear"]
+        let reset = app.buttons["route.find.reset"]
         let home = app.staticTexts["Home loop"]
         let beach = app.staticTexts["Beach boardwalk loop"]
         let dunes = app.staticTexts["Dunes trail"]
         let river = app.staticTexts["River loop"]
         XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(search.isHittable)
+        XCTAssertTrue(near.label.contains("City, hotel, or address"))
+        XCTAssertFalse(reset.exists)
+        capture(app, "Find offers distinct route and location inputs")
 
         func selectPlace(_ name: String, detail: String, captureTitle: String? = nil) {
             tapStableElement(near, in: app)
@@ -74,12 +81,25 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(finder.waitForExistence(timeout: 5))
         XCTAssertTrue(near.label.contains("Long Beach"))
 
-        let search = app.searchFields.firstMatch
-        search.tap()
-        search.typeText("loop\n")
+        func enterRouteQuery() {
+            search.tap()
+            search.typeText("loop\n")
+        }
+
+        enterRouteQuery()
         expectSearch("loop", latitude: 46.3523, longitude: -124.0549)
         XCTAssertTrue(dunes.waitForNonExistence(timeout: 10))
         XCTAssertTrue(beach.exists)
+
+        search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        tapStableElement(clearSearch, in: app)
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "Clearing the route query keeps the field focused")
+        XCTAssertTrue(dunes.waitForExistence(timeout: 10))
+        XCTAssertTrue(near.label.contains("Long Beach"))
+        XCTAssertFalse(reset.exists)
+        enterRouteQuery()
+        XCTAssertTrue(dunes.waitForNonExistence(timeout: 10))
 
         selectPlace("Bend", detail: "Oregon")
         expectSearch("loop", latitude: 44.0582, longitude: -121.3153)
@@ -89,6 +109,13 @@ final class MapFirstRoutesUITests: XCTestCase {
         tapStableElement(clear, in: app)
         expectSearch("loop", latitude: nil, longitude: nil)
         XCTAssertTrue(home.waitForExistence(timeout: 10))
+
+        selectPlace("Bend", detail: "Oregon")
+        tapStableElement(reset, in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertFalse(clear.exists)
+        XCTAssertFalse(clearSearch.exists)
+        XCTAssertFalse(reset.exists)
 
         selectPlace("Bend", detail: "Oregon")
         app.buttons["route.find.filter.saved"].tap()
@@ -124,7 +151,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.buttons["Route"].tap()
         XCTAssertTrue(app.buttons["route.find.open"].waitForExistence(timeout: 20))
         app.buttons["route.find.open"].tap()
-        let search = app.searchFields.firstMatch
+        let search = app.textFields["route.find.query"]
         XCTAssertTrue(search.waitForExistence(timeout: 5)); search.tap(); search.typeText("Tokyo\n")
         let submitted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             fixture.bodies("POST /routes/find").contains { $0["q"] as? String == "Tokyo" && $0["near"] == nil && $0["targetDistanceM"] == nil }
@@ -201,7 +228,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.segmentedControls["loop.route_mode"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Find"].exists)
         app.buttons["route.find.open"].tap()
-        let search = app.searchFields.firstMatch
+        let search = app.textFields["route.find.query"]
         XCTAssertTrue(search.waitForExistence(timeout: 5)); search.tap(); search.typeText("Tokyo\n")
         XCTAssertTrue(app.staticTexts["Tokyo Marathon 2026"].waitForExistence(timeout: 10))
         app.staticTexts["Tokyo Marathon 2026"].tap()
@@ -350,7 +377,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         chooseFinderMode("Saved", in: app)
         XCTAssertTrue(app.buttons["route.find.filter.saved"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.searchFields.firstMatch.exists)
+        XCTAssertTrue(app.textFields["route.find.query"].exists)
         XCTAssertFalse(app.buttons["loop.library"].exists)
         XCTAssertTrue(app.buttons["route.import.empty_saved"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Generate"].exists, "Saved never exposes generation")
