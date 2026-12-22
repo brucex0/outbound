@@ -24,11 +24,11 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - The development-signed Release app from that archive installed over 1.7.24 (80) on Bruce main and Rina’s iPhone. Both reported 1.7.25 (81) installed and running. Bruce main initially denied launch from the lock screen; a retry succeeded. Hands-on acceptance and paired Watch behavior remain unverified.
 - Production served `outbound-api-00464-poc` at 100%. Health, Terms, Privacy, and Support returned HTTP 200, and the unauthenticated weigh-in endpoint returned HTTP 401.
 - Apple accepted the same preserved IPA in all 17 chunks on December 21, 2026 at 22:32 Pacific. Upload `c2e70d9e-96c9-4a54-b8c6-b4944fd6b396` completed; processing finished at 22:35. Read-only status confirmed build `VALID`, upload `COMPLETE`, and the complete 88,195,759-byte asset. English (U.S.) beta notes were published and assignment to the existing `Plainstride Team` internal group was confirmed.
-- Public App Store submission is pending. The automated submission attempt stopped before creating a version because Apple's API returned `403 FORBIDDEN_ERROR`: the configured Developer key cannot create App Store versions. Complete the documented signed-in App Store Connect UI flow or use an owner-provided App Manager/Admin key. The English (U.S.) Promotional Text on live 1.7.24 matched this sheet exactly. Bruce directed us to skip hands-on device acceptance for this release; paired Watch behavior was not checked.
+- Bruce reported submitting 1.7.25 (81) for App Review through App Store Connect on December 21, 2026 (Pacific). Before submission, the saved draft was verified with build 81, automatic release after approval, and the approved English (U.S.) Promotional Text, Description, and What's New after save and reload. The post-submission status and copy were not independently checked.
 
 ### Previous Release: 1.7.24 (80)
 
-- Read-only App Store Connect inspection on December 21, 2026 (Pacific) confirmed `READY_FOR_SALE`, automatic release after approval, and exact English (U.S.) Promotional Text. Build 81 is now valid and available to the internal TestFlight group; the public 1.7.25 version has not yet been submitted.
+- Read-only App Store Connect inspection on December 21, 2026 (Pacific) confirmed `READY_FOR_SALE`, automatic release after approval, and exact English (U.S.) Promotional Text. The English (U.S.) Promotional Text matched the release copy approved for 1.7.24.
 - Submitted 1.7.24 (80) for App Review at 07:57 Pacific on December 17, 2026. App Store Connect confirmed `WAITING_FOR_REVIEW` and automatic release after approval (`AFTER_APPROVAL`). Version ID `60cbacd7-286f-442d-b825-306730e1e907`, submission ID `772a3153-fcb5-4dfc-8809-aed7ef406f51`. English (U.S.) Promotional Text matched the live 1.7.23 listing and this sheet before and after saving the draft, before submission, and again after submission. Read-only API verification confirmed the exact promotional copy, What's New, attached build, and release setting.
 - Version 1.7.24 (80) passed unsigned Release compilation, signed archive/export, and packaged validation on December 17, 2026 (Pacific). Packaged preflight verified matching identities for the iPhone app, Watch app, and Live Activity extension. Apple accepted all 17 upload chunks at 07:51:30 and processing completed at 07:54:33. Read-only status confirmed build `VALID`, upload `COMPLETE`, and the complete 85,830,798-byte app asset. English (U.S.) beta notes and existing membership in `Plainstride Team` were confirmed by setup-only reconciliation at 07:55:18; internal beta state is `IN_BETA_TESTING`.
 - Preserved IPA/checkpoint: `~/Library/Application Support/Plainstride/Releases/1.7.24-80/`. Archive source `354d75763849351448ff99efd1b6db7fa3bb3f10` (product cut `ac147f07`); archive `~/Library/Developer/Xcode/Archives/2026-12-17/Plainstride 1.7.24 (80) 07.47.30.xcarchive`; upload/build ID `d0a689e5-f223-4d5b-bcbe-3aec9987fbdb`; IPA SHA-256 `64cf1f4c77c8bcd908f24798df649da5f042eb1a9ca6ba6970b658e461f09c20`. Initial group assignment and the first setup-only retry returned the documented relationship `404 NOT_FOUND`; read-only inspection then showed membership and a final setup-only run succeeded. No accepted upload was rebuilt or deleted.
@@ -103,7 +103,7 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - Existing App Store localization: English (U.S.) only; in-app Spanish and Simplified Chinese support are unchanged.
 - Subtitle: `Daily Plans & Live Guidance`. The requested `Daily Plans & Live Run Guidance` is 31 characters and Apple rejected it.
 - Promotional text: use the approved **App Store Promotional Text** below.
-- Description opens: “Know what to run today. Get a personalized workout, hear guidance during your run, and adjust your training when life changes.” The remaining walking, cycling, and social copy is retained.
+- Description: use the approved routes-first **Description** below for 1.7.25.
 - Keywords: `walk,hike,bike,GPS,tracker,race,workout,training,pace,marathon,5K,fitness,health,cadence,10K`. Inspected and replaced the previous field; no keyword-demand claim is implied.
 - Eight screenshots lead with “Know What to Run Today,” live workout guidance, and race planning. Live sharing shows fictional Sage Runner with populated stats and voice Cheers.
 - Minimum requirements remain iOS 18.0 and watchOS 11.0. Native review prompting is included from merged commit `703f42ba`; no duplicate implementation was added.
@@ -158,7 +158,7 @@ Log private weigh-ins from Today and use your iPhone camera to read your scale. 
 
 ### App Store Promotional Text
 
-Personalized training and race plans, live guidance, warm up and stretch routines, deep insights, run with with friends, share live location with loved ones.
+Pick a distance and plan a loop for your next run or dog walk. Add stops along the way, hear your pace and share your live location with friends.
 
 ### How to Report Feedback
 
@@ -202,46 +202,30 @@ Plainstride provides general fitness guidance and is not a medical service. All 
 
 ## App Store Product Copy
 
-The current live description below is the source for preserving listing copy. The early subtitle and keyword drafts are historical, not instructions to overwrite live fields.
-
-- Subtitle: `Your adaptive running guide`
-- Promotional text: preserve the exact approved **App Store Promotional Text** above; this early draft is not a source for overwriting current listing copy.
-- Keywords: `running,run tracker,training plan,AI guide,GPS,workout,fitness,pace,marathon,5K`
+Bruce approved the December 19 routes-first Promotional Text and Description for the English (U.S.) 1.7.25 listing. Use the saved App Store Connect values for the title, subtitle, keywords, and screenshots.
 
 ### Description
 
-Current live English (U.S.) copy, preserved exactly from App Store Connect on November 21, 2026:
+Choose how far you want to run. Plainstride helps you find a route nearby or plan a loop from your starting point. Add a park, a waterfront path or another spot you want to pass along the way.
 
-Tired of juggling between multiple apps for tracking, training, stretching, and countless paywalls?
-Plainstride bring it all, completely free!
+PLAN YOUR LOOP
+Pick a start and a target distance. Add waypoints on the map, compare available routes and check the distance before you head out. See elevation gain when available. Save a loop you create for another day.
 
-Get a personalized workout, hear guidance during your run,  adjust your training when life changes.
-Run with your group, share live location with your loved ones!
+TRACK YOUR RUN
+Record with GPS and hear your pace, time and distance without checking the screen. Review your route, splits and progress after you finish. Keep track of the miles on each pair of running shoes.
 
-MEET YOUR AI ACTIVITY BUDDY
-Your AI buddy helps you decide what to do today based on your goals, fitness, schedule, readiness, and recent training. Set smart, flexible goals based on distance, time, or calories, and explore a robust library of prebuilt plans and curated workouts. When life changes the plan, Plainstride adapts your workout and explains why, so you can spend less time guessing and more time moving.
-GO SOLO OR BRING THE CREW
-During a group run, walk, or ride, track your distance, time, pace, and route, capture shared moments with photos, and enjoy optional spoken guidance and Apple Music playback. When someone can’t join, share a private live link so they can follow along and cheer you on from wherever they are.
-CELEBRATE & TRACK PROGRESS
-Afterward, celebrate the miles together and see how far you’ve come. Review recent activities, weekly progress, trends, personal records, race predictions, and shoe mileage. Optional Apple Health and local weather integrations keep the experience connected while leaving you in control.
-KEY FEATURES:
-• Multi-Sport Tracking: Full support for running, walking, and biking
-• AI Activity Buddy: Personalized, adaptive guidance for your workouts
-• Smart Goal Setting: Flexible targets based on distance, time, or calories
-• Curated Workouts: A wide variety of prebuilt training plans and guided sessions
-• Group Sessions: Fun, social tracking for group runs, walks, or rides
-• Smart Adjustments: Readiness-aware daily plans that fit real life
-• Live Tracking: Private live-activity sharing with friends and family
-• Memories: Capture photos of memorable miles together
-• Audio Integration: Optional Apple Music playback and spoken guidance
-• Versatile Tracking: Outdoor GPS and indoor activity recording
-• In-Motion Controls: Pause, resume, goal-tracking, and Live Activities support
-• Deep Analytics: Activity history, weekly trends, records, and progress insights
-• Apple Health: Optional Health import and manual workout logging
-• Smart Context: Local weather insights for planning your route
-Move for the goal. Stay for the good company.
-—
-Disclaimer: Plainstride provides fitness guidance, not medical advice. Availability of Apple services and device features varies by region, subscription, hardware, and operating system.
+BRING YOUR DOG
+Add a profile for your dog, set an outing reminder and record your walks together.
+
+RUN WITH FRIENDS
+Organize a group run or invite friends to follow your live location. You choose when to share and who can follow you.
+
+CONNECT YOUR DEVICES
+Record on Apple Watch. Link Garmin Connect to import supported activities. Send eligible routes to Garmin Connect, then sync them to a compatible Garmin device.
+
+Route options depend on the local road and path network. Spoken updates require Voice to be enabled. Live sharing is optional and requires your consent. Friends you invite to follow you must be accepted Plainstride connections. Some features require internet access and permissions.
+
+Plainstride provides fitness guidance. For medical advice, consult a qualified professional. Availability of Apple services and device features varies by region, subscription, hardware, and operating system.
 
 ## URLs and Ownership Blockers
 
