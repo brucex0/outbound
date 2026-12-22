@@ -185,7 +185,7 @@ struct RouteImportPreview: View {
         if model.route?.hasSegmentGaps == true {
             Text(RouteImportText.guidanceGap).outboundTextStyle(.supporting).foregroundStyle(.secondary)
         }
-        VStack(spacing: OutboundSpacing.compact) {
+        actionLayout {
             if !saved {
                 Button(action: save) {
                     Text(RouteFinderStrings.save).outboundTapTarget()
@@ -209,6 +209,17 @@ struct RouteImportPreview: View {
                 showFeedback(RouteImportText.exportFailed)
             }
         }
+    }
+
+    private var actionLayout: AnyLayout {
+        if saved {
+            return AnyLayout(VStackLayout(spacing: OutboundSpacing.compact))
+        }
+        return AnyLayout(OutboundWrappingFlow(
+            horizontalSpacing: OutboundSpacing.compact,
+            verticalSpacing: OutboundSpacing.compact,
+            centersItemsVertically: true
+        ))
     }
 
     private var googleStops: some View {
