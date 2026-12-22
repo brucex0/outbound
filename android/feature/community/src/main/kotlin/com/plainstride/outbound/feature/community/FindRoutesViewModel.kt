@@ -1,7 +1,5 @@
 package com.plainstride.outbound.feature.community
 
-import android.content.ContentResolver
-import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -40,7 +38,6 @@ data class FindRoutesState(val ownerId: String? = null, val presentationId: Stri
     val selected: FindRouteSummary? = null, val preview: PlannerCandidate? = null, val resolving: Boolean = false,
     val changing: Boolean = false, val nextCursor: String? = null,
     val privateRoutes: List<FindRouteSummary> = emptyList(),
-    val importDraft: CommunityRoute? = null, val importing: Boolean = false,
 ) {
     val filter: RouteFindFilter get() = when {
         saved -> RouteFindFilter.SAVED
@@ -76,7 +73,6 @@ internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, update
     private var job: Job? = null
     private var detail: Job? = null
     private var privateRoutesJob: Job? = null
-    private var importRead: Job? = null
     private var revision = 0L
     private var detailRevision = 0L
     private var presentationRevision = 0L
@@ -167,13 +163,6 @@ internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, update
         }
     }
     fun back() {
-        if (state.value.importDraft != null || state.value.importing) {
-            if (state.value.changing) return
-            importRead?.cancel()
-            mutable.value = state.value.copy(importDraft = null, importing = false)
-            importEvent("preview_cancelled")
-            return
-        }
         detail?.cancel()
         ++detailRevision
         mutable.value = state.value.copy(selected = null, preview = null, resolving = false)
@@ -184,57 +173,6 @@ internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, update
         if (onUse(AcceptedPlannerRoute(owner, candidate, reverse))) {
             services.event("find_used", candidate.activity, candidate.source)
             services.event("accepted", candidate.activity, candidate.source)
-        }
-    }
-    fun importEvent(result: String) {
-        analytics.record(AnalyticsEvent("feature_exposed", mapOf(
-            AnalyticsProperty.Feature to entry.importFeature, AnalyticsProperty.Result to result,
-        )))
-    }
-    fun openFile(accountId: String, presentationId: String, resolver: ContentResolver, uri: Uri?, fallbackName: String) {
-        if (account != accountId || state.value.presentationId != presentationId || !guard() || state.value.changing) return
-        if (uri == null) { importEvent("picker_cancelled"); return }
-        importRead?.cancel()
-        val presentation = presentationRevision
-        val sport = activity
-        val isCurrent = guard
-        mutable.value = state.value.copy(importing = true)
-        importRead = viewModelScope.launch {
-            try {
-                val route = readRouteFile(resolver, uri, sport, fallbackName)
-                if (presentation == presentationRevision && isCurrent()) {
-                    mutable.value = state.value.copy(importDraft = route, importing = false)
-                    importEvent("previewed")
-                }
-            } catch (error: CancellationException) { throw error } catch (error: Exception) {
-                Log.w("PlainstrideRoutes", "find_import_read failed type=${error.javaClass.simpleName}")
-                if (presentation == presentationRevision && isCurrent()) {
-                    mutable.value = state.value.copy(importing = false)
-                    importEvent("file_failed")
-                    recordImportOutcome("failure")
-                    feedbackFlow.tryEmit(R.string.finder_import_invalid)
-                }
-            }
-        }
-    }
-    private fun recordImportOutcome(result: String) {
-        analytics.record(AnalyticsEvent("route_imported", mapOf(
-            AnalyticsProperty.Result to result, AnalyticsProperty.Source to "document_picker",
-        )))
-    }
-    fun saveFile() {
-        val draft = state.value.importDraft ?: return
-        change("find_import_save", onFailure = { importEvent("save_failed"); recordImportOutcome("failure") }) { owner ->
-            repository.saveImport(owner, draft)
-            val apply = {
-                importEvent("saved")
-                recordImportOutcome("success")
-                mutable.value = state.value.copy(importDraft = null, selected = null, preview = null)
-                setFilter(RouteFindFilter.SAVED, clearQuery = true)
-                feedbackFlow.tryEmit(R.string.finder_route_saved)
-                Unit
-            }
-            apply
         }
     }
     fun removeSelected() {
@@ -337,7 +275,6 @@ internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, update
         job?.cancel()
         detail?.cancel()
         privateRoutesJob?.cancel()
-        importRead?.cancel()
         ++revision
         ++presentationRevision
         account = null

@@ -1,0 +1,37 @@
+<resources>
+    <string name="route_import_instructions">Copy a directions or place link from Google Maps or Apple Maps, then paste it here.</string>
+    <string name="route_import_maps_link">Google Maps or Apple Maps link</string>
+    <string name="route_import_preview_action">Preview</string>
+    <string name="route_import_choose_file">Choose GPX or GeoJSON file</string>
+    <string name="route_import_copy_prompt">Copy AI prompt</string>
+    <string name="route_import_prompt_copied">Prompt copied</string>
+    <string name="route_import_ai_prompt">Plan a [distance] running loop from [start location] along mapped paths. If you can verify the route on a map, give me a downloadable GPX track. Otherwise, suggest stops I can check in a map app.</string>
+    <string name="route_import_ai_prompt_help">Paste the prompt into your AI tool and fill in the brackets. If it gives you a GPX file, download it and choose it here.</string>
+    <string name="route_import_edit_link">Edit link</string>
+    <string name="route_import_loading_file">Reading route file…</string>
+    <string name="route_import_loading_link">Reading map link…</string>
+    <string name="route_import_rebuilding">Rebuilding route…</string>
+    <string name="route_import_rebuilt">Rebuilt from the stops in your link. The path may differ from the original.</string>
+    <string name="route_import_driving">This driving route was rebuilt for walking.</string>
+    <string name="route_import_current_location">Current location</string>
+    <string name="route_import_name">Route name</string>
+    <string name="route_import_stops">Stops</string>
+    <string name="route_import_numbered_stop">Stop %1$d</string>
+    <string name="route_import_stop_options">Options for stop %1$d</string>
+    <string name="route_import_edit_stop">Edit stop</string>
+    <string name="route_import_stop_input">Place, address or coordinates</string>
+    <string name="route_import_move_up">Move up</string>
+    <string name="route_import_move_down">Move down</string>
+    <string name="route_import_remove_stop">Remove stop</string>
+    <string name="route_import_start_missing">Current location is unavailable. Enter a start point.</string>
+    <string name="route_import_stop_missing">Couldn’t find this stop. Enter an address or coordinates.</string>
+    <string name="route_import_bad_link">Choose a Google Maps or Apple Maps directions or place link.</string>
+    <string name="route_import_redirect_failed">This short link couldn’t be opened. Copy a new link from the map app and try again.</string>
+    <string name="route_import_transit">Public transit routes can’t be imported. Switch to walking or cycling in the map app.</string>
+    <string name="route_import_unsupported_mode">Share a walking, cycling, or driving route.</string>
+    <string name="route_import_too_many_stops">This link has too many stops. Remove some stops in the map app and share it again.</string>
+    <string name="route_import_fix_stops">Fix the stops marked below to rebuild this route.</string>
+    <string name="route_import_no_route">A route could not be built between these stops. Check the stops and try again.</string>
+    <string name="route_import_unavailable">Couldn’t rebuild the route. Check your connection and try again, or choose a GPX file.</string>
+    <string name="route_import_rate_limited">Directions are temporarily limited. Wait a minute, then try again.</string>
+</resources>

@@ -3,8 +3,6 @@ package com.plainstride.outbound.feature.community
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +32,7 @@ import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import com.plainstride.outbound.feature.community.planning.*
 import kotlinx.coroutines.flow.collect
 
-@Composable private fun findRouteMetadata(route: FindRouteSummary, units: MeasurementUnitSystem): String = listOfNotNull(
+@Composable internal fun findRouteMetadata(route: FindRouteSummary, units: MeasurementUnitSystem): String = listOfNotNull(
     route.distanceM?.let { String.format(java.util.Locale.getDefault(),"%.2f %s",it/if(units==MeasurementUnitSystem.metric)1000.0 else 1609.344,if(units==MeasurementUnitSystem.metric)"km" else "mi") }, route.race?.city,
     route.race?.year?.toString(), route.race?.let{stringResource(if(it.distanceCategory=="marathon")R.string.finder_marathon else R.string.finder_half_marathon)},
 ).joinToString(" · ")
@@ -50,7 +48,6 @@ fun FindRoutesSheet(
     onUse: (AcceptedPlannerRoute) -> Boolean,
     initialSelection: AcceptedPlannerRoute? = null,
     initialFilter: RouteFindFilter = RouteFindFilter.ALL,
-    importRequest: Int = 0,
 ) {
     val viewModel: FindRoutesViewModel = hiltViewModel(key = "unified_find_sheet_${entry.name}")
     val presentationId = rememberSaveable(accountId, activity, entry) { java.util.UUID.randomUUID().toString() }
@@ -64,12 +61,13 @@ fun FindRoutesSheet(
             accountId, activity, units, entry, dismiss, { route ->
                 onUse(route).also { accepted -> if (accepted) viewModel.dismiss(presentationId) }
             },
-            initialSelection, initialFilter, importRequest, viewModel = viewModel, presentationId = presentationId, heightFraction = .93f,
+            initialSelection, initialFilter, viewModel = viewModel, presentationId = presentationId,
+            heightFraction = .93f, allowImport = false,
         )
     }
 }
 
-/** Shared search, route detail, Saved management and private file import for every entry. */
+/** Shared search, route detail and Saved management. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FindRoutesContent(
@@ -89,6 +87,7 @@ fun FindRoutesContent(
     viewModel: FindRoutesViewModel = hiltViewModel(key = "unified_find_routes_${entry.name}"),
     presentationId: String = rememberSaveable(accountId, activity, entry) { java.util.UUID.randomUUID().toString() },
     heightFraction: Float = 1f,
+    allowImport: Boolean = true,
 ) {
     val observed by viewModel.state.collectAsStateWithLifecycle()
     val state = observed.takeIf { it.ownerId == accountId && it.presentationId == presentationId } ?: FindRoutesState(loading = true)
@@ -96,35 +95,30 @@ fun FindRoutesContent(
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val selected = state.selected
-    val fileDraft = state.importDraft
     val preview = state.preview
-    val showingPreview = fileDraft != null || state.importing || selected != null
+    val showingPreview = selected != null
     val closeOrBack = {
         if (showingPreview) viewModel.back()
         else { viewModel.dismiss(presentationId); onClose() }
     }
-    val importName = stringResource(R.string.finder_imported_route)
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        viewModel.openFile(accountId, presentationId, context.contentResolver, it, importName)
-    }
-    val launchImport = {
+    var importSheet by rememberSaveable(presentationId) { mutableStateOf(false) }
+    val openImport = {
         onInteraction()
         focus.clearFocus()
-        viewModel.importEvent("picker_opened")
-        importLauncher.launch(routeDocumentTypes)
+        importSheet = true
     }
-    var handledImport by androidx.compose.runtime.saveable.rememberSaveable(accountId) { mutableIntStateOf(0) }
+    var handledImport by rememberSaveable(accountId) { mutableIntStateOf(0) }
     LaunchedEffect(viewModel, accountId, activity, entry, presentationId) { viewModel.configure(accountId, activity, initialFilter, entry, presentationId) }
     LaunchedEffect(state.ownerId, importRequest) {
-        if (state.ownerId == accountId && importRequest > handledImport) {
+        if (allowImport && state.ownerId == accountId && importRequest > handledImport) {
             handledImport = importRequest
-            launchImport()
+            openImport()
         }
     }
     LaunchedEffect(viewModel) {
         viewModel.feedback.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
-    BackHandler(enabled = showClose || showingPreview, onBack = closeOrBack)
+    BackHandler(enabled = !importSheet && (showClose || showingPreview), onBack = closeOrBack)
 
     var reverse by rememberSaveable(presentationId, selected?.identity, preview?.id, initialSelection?.reverse) {
         mutableStateOf(initialSelection?.let {
@@ -136,12 +130,11 @@ fun FindRoutesContent(
 
     Column(Modifier.testTag("find.routes.sheet").fillMaxWidth().fillMaxHeight(heightFraction).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showClose || showingPreview) TextButton(onClick = closeOrBack, enabled = fileDraft == null || !state.changing) {
+            if (showClose || showingPreview) TextButton(onClick = closeOrBack) {
                 Text(stringResource(if (showingPreview) R.string.planner_back else R.string.routes_close))
             }
             Text(
                 stringResource(when {
-                    fileDraft != null || state.importing -> R.string.route_import_preview_title
                     selected != null -> R.string.finder_route_preview
                     else -> R.string.finder_find
                 }),
@@ -149,7 +142,7 @@ fun FindRoutesContent(
                 style = MaterialTheme.typography.titleLarge,
             )
             if (!showingPreview && onCreate != null) TextButton(onClick = onCreate) { Text(stringResource(R.string.finder_create)) }
-            if (!showingPreview) TextButton(onClick = launchImport, enabled = state.ownerId != null) {
+            if (!showingPreview && allowImport) TextButton(onClick = openImport, enabled = state.ownerId != null) {
                 Text(stringResource(R.string.finder_import))
             }
         }
@@ -185,7 +178,6 @@ fun FindRoutesContent(
                 if (!state.loading && !state.failed && rows.isEmpty()) item {
                     if (state.saved && state.query.isBlank()) {
                         Text(stringResource(R.string.finder_saved_empty))
-                        OutlinedButton(onClick = launchImport) { Text(stringResource(R.string.finder_import)) }
                     } else Text(stringResource(R.string.finder_search_empty))
                 }
                 items(rows, key = { it.identity }) { route ->
@@ -215,32 +207,6 @@ fun FindRoutesContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
-                fileDraft != null -> {
-                    FindPreviewMap(fileDraft.asPlannerCandidate()?.points.orEmpty())
-                    Text(fileDraft.name, style = MaterialTheme.typography.titleLarge)
-                    Text(findRouteMetadata(fileDraft.findSummary(), units))
-                    Text(stringResource(R.string.route_library_imported_device_private), style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Button(onClick = viewModel::saveFile, enabled = !state.changing) {
-                            Text(stringResource(R.string.finder_save))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                runCatching { shareRoute(context, fileDraft) }.onFailure { error ->
-                                    Log.w("PlainstrideRoutes", "find_import_export failed type=${error.javaClass.simpleName}")
-                                    Toast.makeText(context, R.string.route_action_failed, Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            enabled = fileDraft.guidancePoints().size > 1,
-                        ) {
-                            Text(stringResource(R.string.routes_export))
-                        }
-                    }
-                }
-                state.importing -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 selected != null -> {
                     val canonical = preview?.points ?: selected.previewCoordinates()
                     FindPreviewMap(if (reverse) canonical.asReversed() else canonical)
@@ -300,6 +266,14 @@ fun FindRoutesContent(
         confirmButton = { TextButton(onClick = { confirmRemoval = false; viewModel.removeSelected() }) { Text(stringResource(R.string.finder_delete)) } },
         dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text(stringResource(R.string.planner_cancel)) } },
     )
+    if (importSheet) RouteImportSheet(
+        accountId, activity ?: PlannerActivity.RUNNING, units, entry,
+        onClose = { importSheet = false },
+        onSaved = {
+            viewModel.back()
+            viewModel.setFilter(RouteFindFilter.SAVED, clearQuery = true)
+        },
+    )
     rename?.let { name ->
         AlertDialog(
             onDismissRequest = { rename = null },
@@ -314,7 +288,7 @@ fun FindRoutesContent(
 }
 
 @Composable
-private fun FindPreviewMap(points: List<PlannerCoordinate>) {
+internal fun FindPreviewMap(points: List<PlannerCoordinate>) {
     if (points.isNotEmpty()) {
         PlainstrideRouteMap(points.map { MapCoordinate(it.latitude, it.longitude) }, Modifier.fillMaxWidth().height(240.dp))
     }

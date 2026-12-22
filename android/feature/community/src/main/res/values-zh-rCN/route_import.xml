@@ -1,0 +1,37 @@
+<resources>
+    <string name="route_import_instructions">从 Google 地图或 Apple 地图复制路线或地点链接，然后粘贴到这里。</string>
+    <string name="route_import_maps_link">Google 地图或 Apple 地图链接</string>
+    <string name="route_import_preview_action">预览</string>
+    <string name="route_import_choose_file">选择 GPX 或 GeoJSON 文件</string>
+    <string name="route_import_copy_prompt">复制 AI 提示词</string>
+    <string name="route_import_prompt_copied">已复制提示词</string>
+    <string name="route_import_ai_prompt">请从[起点]出发，沿地图上已有的道路或步道规划一条[距离]的环形跑步路线。如果能在地图上核实路线，请提供可下载的 GPX 轨迹文件。否则，请推荐几个我可以在地图应用里核实的途经点。</string>
+    <string name="route_import_ai_prompt_help">将提示词粘贴到 AI 工具中，再填入括号中的信息。如果生成了 GPX 文件，请下载并在这里选择该文件。</string>
+    <string name="route_import_edit_link">编辑链接</string>
+    <string name="route_import_loading_file">正在读取路线文件…</string>
+    <string name="route_import_loading_link">正在读取地图链接…</string>
+    <string name="route_import_rebuilding">正在重新规划路线…</string>
+    <string name="route_import_rebuilt">已根据链接中的途经点重新规划，路径可能与原路线不同。</string>
+    <string name="route_import_driving">这条驾车路线已重新规划为步行路线。</string>
+    <string name="route_import_current_location">当前位置</string>
+    <string name="route_import_name">路线名称</string>
+    <string name="route_import_stops">途经点</string>
+    <string name="route_import_numbered_stop">途经点 %1$d</string>
+    <string name="route_import_stop_options">途经点 %1$d 的选项</string>
+    <string name="route_import_edit_stop">编辑途经点</string>
+    <string name="route_import_stop_input">地点、地址或坐标</string>
+    <string name="route_import_move_up">上移</string>
+    <string name="route_import_move_down">下移</string>
+    <string name="route_import_remove_stop">移除途经点</string>
+    <string name="route_import_start_missing">无法获取当前位置，请输入起点。</string>
+    <string name="route_import_stop_missing">找不到此途经点，请输入地址或坐标。</string>
+    <string name="route_import_bad_link">请选择 Google 地图或 Apple 地图的路线或地点链接。</string>
+    <string name="route_import_redirect_failed">无法打开此短链接。请从地图应用复制新的链接，然后重试。</string>
+    <string name="route_import_transit">无法导入公共交通路线。请在地图应用中切换为步行或骑行。</string>
+    <string name="route_import_unsupported_mode">请分享步行、骑行或驾车路线。</string>
+    <string name="route_import_too_many_stops">此链接中的途经点过多。请在地图应用中移除部分途经点后重新分享。</string>
+    <string name="route_import_fix_stops">请修改下方标记的途经点，以重新规划路线。</string>
+    <string name="route_import_no_route">无法规划连接这些途经点的路线，请检查途经点后重试。</string>
+    <string name="route_import_unavailable">无法重新规划路线。请检查网络连接后重试，也可以选择 GPX 文件。</string>
+    <string name="route_import_rate_limited">路线规划暂时受限，请稍后重试。</string>
+</resources>

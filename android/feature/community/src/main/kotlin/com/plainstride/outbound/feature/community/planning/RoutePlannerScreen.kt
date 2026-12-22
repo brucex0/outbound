@@ -59,6 +59,7 @@ import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import com.plainstride.outbound.feature.community.FindRoutesContent
 import com.plainstride.outbound.feature.community.FindRoutesSheet
 import com.plainstride.outbound.feature.community.RouteFinderEntry
+import com.plainstride.outbound.feature.community.RouteImportSheet
 import com.plainstride.outbound.feature.community.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -188,18 +189,18 @@ fun RouteFinderHost(
     var pickingVia by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var waypointNameVisible by remember { mutableStateOf<Int?>(null) }
     var findSheet by rememberSaveable { mutableStateOf(false) }
-    var fileRequest by rememberSaveable { mutableIntStateOf(0) }
+    var importSheet by rememberSaveable { mutableStateOf(false) }
     var handledImport by rememberSaveable { mutableIntStateOf(0) }
     var detailsCandidate by remember { mutableStateOf<Pair<PlannerCandidate, Int>?>(null) }
     var savedCandidates by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    fun openFiles() {
-        fileRequest += 1
-        findSheet = true
+    fun openImport() {
+        focusManager.clearFocus()
+        importSheet = true
     }
     LaunchedEffect(importRequest) {
         if (importRequest > handledImport) {
             handledImport = importRequest
-            openFiles()
+            openImport()
         }
     }
     var showingTrails by rememberSaveable { mutableStateOf(false) }
@@ -326,7 +327,7 @@ fun RouteFinderHost(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         var viewportBounds by remember { mutableStateOf(Rect.Zero) }
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { viewportBounds = it.boundsInRoot() }) {
-        val useModeMenu = density.fontScale > 1.3f || !embedded && maxWidth < 400.dp
+        val useModeMenu = density.fontScale > 1.3f || maxWidth < (if (embedded) 340.dp else 400.dp)
         val summaryMaxHeight = if (state.mapFirst) maxOf(160.dp, maxHeight * if (density.fontScale > 1.3f) .43f else .31f) else maxOf(80.dp, maxHeight * .28f)
         var toolbarBounds by remember { mutableStateOf(Rect.Zero) }
         var panelBounds by remember { mutableStateOf(Rect.Zero) }
@@ -377,10 +378,19 @@ fun RouteFinderHost(
                         }
                         DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
                             modes.forEach { (mode, title) -> DropdownMenuItem(text = { Text(stringResource(title)) }, enabled = mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING, onClick = { modeMenu = false; switchMode(mode) }, trailingIcon = { if (state.finderMode == mode) Icon(Icons.Outlined.Check, null) }) }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.finder_import)) },
+                                onClick = { modeMenu = false; openImport() },
+                            )
                         }
                     }
                 } else FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     modes.forEach { (mode, title) -> FilterChip(selected = state.finderMode == mode, enabled = !state.accepting && (mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING), onClick = { switchMode(mode) }, label = { Text(stringResource(title)) }, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) }
+                    AssistChip(
+                        onClick = ::openImport, enabled = !state.accepting,
+                        label = { Text(stringResource(R.string.finder_import)) },
+                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    )
                 }
                 if (state.finderMode == FinderMode.NEARBY) {
                     PlannerIconButton(filled = true, onClick = {
@@ -423,13 +433,10 @@ fun RouteFinderHost(
         }
         val startControls: @Composable () -> Unit = {
             if (state.mapFirst && state.finderMode != FinderMode.CREATE && !placingOnMap) FlowRow(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { fileRequest = 0; findSheet = true }, enabled = !state.accepting) {
+                OutlinedButton(onClick = { findSheet = true }, enabled = !state.accepting) {
                     Icon(Icons.Outlined.Search, null)
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.finder_search_routes))
-                }
-                OutlinedButton(onClick = ::openFiles, enabled = !state.accepting) {
-                    Text(stringResource(R.string.finder_import))
                 }
             }
             if (!(state.mapFirst && placingOnMap) && (!state.mapFirst || state.finderMode == FinderMode.CREATE)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(if (state.mapFirst) Modifier.padding(bottom = 8.dp) else Modifier), verticalAlignment = Alignment.CenterVertically) {
@@ -667,16 +674,16 @@ fun RouteFinderHost(
     }
     if (findSheet) FindRoutesSheet(
         accountId, state.activity.takeUnless { entry == RouteFinderEntry.SOCIAL }, unitSystem, entry,
-        onClose = { fileRequest = 0; findSheet = false },
+        onClose = { findSheet = false },
         onUse = { accepted ->
             acceptRoute(accepted.copy(plannerTargetDistanceM = state.targetDistanceM)).also { didAccept ->
-                if (didAccept) {
-                    fileRequest = 0
-                    findSheet = false
-                }
+                if (didAccept) findSheet = false
             }
         },
-        initialSelection = initialAccepted, importRequest = fileRequest,
+        initialSelection = initialAccepted,
+    )
+    if (importSheet) RouteImportSheet(
+        accountId, state.activity, unitSystem, entry, onClose = { importSheet = false },
     )
     detailsCandidate?.let { (candidate, number) ->
         ModalBottomSheet(onDismissRequest = { detailsCandidate = null }) {

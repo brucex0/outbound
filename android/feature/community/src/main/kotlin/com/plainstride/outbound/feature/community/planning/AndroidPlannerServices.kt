@@ -236,6 +236,22 @@ class AndroidPlannerServices @Inject constructor(
             }.filter{it.coordinate.valid}
         } catch(e: CancellationException){throw e} catch(e: Exception){Log.w("PlainstridePlanner","place_search failed type=${e.javaClass.simpleName}");throw e}
     }
+    internal suspend fun searchForImport(query: String, near: PlannerCoordinate?): PlannerCoordinate? = withContext(Dispatchers.IO) {
+        if (!Geocoder.isPresent()) return@withContext null
+        @Suppress("DEPRECATION")
+        val result = if (near == null) {
+            Geocoder(context, Locale.getDefault()).getFromLocationName(query, 1)
+        } else {
+            // A nearby stop is a search bias. A long-distance route can still use the global match.
+            val searcher = Geocoder(context, Locale.getDefault())
+            searcher.getFromLocationName(query, 1,
+                (near.latitude - .08).coerceAtLeast(-90.0), (near.longitude - .12).coerceAtLeast(-180.0),
+                (near.latitude + .08).coerceAtMost(90.0), (near.longitude + .12).coerceAtMost(180.0),
+            ).takeUnless { it.isNullOrEmpty() } ?: searcher.getFromLocationName(query, 1)
+        }
+        result?.firstOrNull()?.let { PlannerCoordinate(it.latitude, it.longitude).takeIf(PlannerCoordinate::valid) }
+    }
+
     @SuppressLint("MissingPermission")
     override suspend fun currentLocation(): PlannerPlace? = try {
         val cancellation=CancellationTokenSource()
