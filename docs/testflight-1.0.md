@@ -1,4 +1,4 @@
-# TestFlight and App Store 1.7.24 Submission Sheet
+# TestFlight and App Store 1.7.25 Submission Sheet
 
 Open this for the current TestFlight upload and public App Store release. Product behavior and release mechanics remain in `docs/app-store-release.md`.
 
@@ -7,8 +7,8 @@ Open this for the current TestFlight upload and public App Store release. Produc
 - App Store name: `Plainstride: AI Running Coach`.
 - Developer: `Plainstride Labs Inc.`
 - Bundle ID: `plainstride.outbound`
-- Version: `1.7.24`
-- Build: `80`
+- Version: `1.7.25`
+- Build: `81`
 - SKU suggestion: `plainstride-outbound-ios`
 - Primary language: English (U.S.)
 - Primary category: Health & Fitness
@@ -20,6 +20,15 @@ Open this for the current TestFlight upload and public App Store release. Produc
 
 ## Submission Status
 
+- Version 1.7.25 (81) passed unsigned Release compilation, signed archive and export, and packaged preflight on December 21, 2026 (Pacific). Preflight verified matching identities for the iPhone and Watch apps and three extensions. The 88,195,759-byte IPA is preserved at `~/Library/Application Support/Plainstride/Releases/1.7.25-81/Outbound.ipa`; SHA-256 `b59fb0b24dc2d7fb02eaebc8d24bbfa88d4d828904cbebc8592273879109d276`. Archive source `25b4cd7e1b94b00d4595e52dfb5174cacb11da92` (product cut `73fb61ff5`); archive `~/Library/Developer/Xcode/Archives/2026-12-21/Plainstride 1.7.25 (81) 22.25.04.xcarchive`.
+- The development-signed Release app from that archive installed over 1.7.24 (80) on Bruce main and Rina’s iPhone. Both reported 1.7.25 (81) installed and running. Bruce main initially denied launch from the lock screen; a retry succeeded. Hands-on acceptance and paired Watch behavior remain unverified.
+- Production served `outbound-api-00464-poc` at 100%. Health, Terms, Privacy, and Support returned HTTP 200, and the unauthenticated weigh-in endpoint returned HTTP 401.
+- Apple accepted the same preserved IPA in all 17 chunks on December 21, 2026 at 22:32 Pacific. Processing completed at 22:35; read-only status confirmed build `VALID`, upload `COMPLETE`, and the complete 88,195,759-byte asset. English (U.S.) beta notes were published and assignment to the existing `Plainstride Team` internal group was confirmed.
+- Public App Store submission is pending. The automated submission attempt stopped before creating a version because Apple's API returned `403 FORBIDDEN_ERROR`: the configured Developer key cannot create App Store versions. Complete the documented signed-in App Store Connect UI flow or use an owner-provided App Manager/Admin key. The English (U.S.) Promotional Text on live 1.7.24 matched this sheet exactly. Bruce directed us to skip hands-on device acceptance for this release; paired Watch behavior was not checked.
+
+### Previous Release: 1.7.24 (80)
+
+- Read-only App Store Connect inspection on December 21, 2026 (Pacific) confirmed `READY_FOR_SALE`, automatic release after approval, and exact English (U.S.) Promotional Text. Build 81 is now valid and available to the internal TestFlight group; the public 1.7.25 version has not yet been submitted.
 - Submitted 1.7.24 (80) for App Review at 07:57 Pacific on December 17, 2026. App Store Connect confirmed `WAITING_FOR_REVIEW` and automatic release after approval (`AFTER_APPROVAL`). Version ID `60cbacd7-286f-442d-b825-306730e1e907`, submission ID `772a3153-fcb5-4dfc-8809-aed7ef406f51`. English (U.S.) Promotional Text matched the live 1.7.23 listing and this sheet before and after saving the draft, before submission, and again after submission. Read-only API verification confirmed the exact promotional copy, What's New, attached build, and release setting.
 - Version 1.7.24 (80) passed unsigned Release compilation, signed archive/export, and packaged validation on December 17, 2026 (Pacific). Packaged preflight verified matching identities for the iPhone app, Watch app, and Live Activity extension. Apple accepted all 17 upload chunks at 07:51:30 and processing completed at 07:54:33. Read-only status confirmed build `VALID`, upload `COMPLETE`, and the complete 85,830,798-byte app asset. English (U.S.) beta notes and existing membership in `Plainstride Team` were confirmed by setup-only reconciliation at 07:55:18; internal beta state is `IN_BETA_TESTING`.
 - Preserved IPA/checkpoint: `~/Library/Application Support/Plainstride/Releases/1.7.24-80/`. Archive source `354d75763849351448ff99efd1b6db7fa3bb3f10` (product cut `ac147f07`); archive `~/Library/Developer/Xcode/Archives/2026-12-17/Plainstride 1.7.24 (80) 07.47.30.xcarchive`; upload/build ID `d0a689e5-f223-4d5b-bcbe-3aec9987fbdb`; IPA SHA-256 `64cf1f4c77c8bcd908f24798df649da5f042eb1a9ca6ba6970b658e461f09c20`. Initial group assignment and the first setup-only retry returned the documented relationship `404 NOT_FOUND`; read-only inspection then showed membership and a final setup-only run succeeded. No accepted upload was rebuilt or deleted.
@@ -136,16 +145,16 @@ For this build, pay extra attention to the redesigned activity launch flow:
 
 ### Beta Release Notes
 
-- [iOS] Preserve group setup state and saved race removal
-- [iOS] Unify Find and Create across route pickers
-- [iOS] Bind route search presentation to requested filter
-- [iOS] Keep route finder header compact and Start visible
-- [iOS] Simplify Today route entry and Find/Create
-- Plus 80 more fixes and improvements
+- [iOS] Give the scale camera a 56-point ring shutter
+- [iOS] Use an icon-only shutter for on-device scale reading
+- [iOS] Put route preview actions on one row
+- [iOS] Keep the scale shutter mode stable while the camera is open
+- [iOS] Disclose scale photo sending on the shutter
+- Plus 54 more fixes and improvements
 
 ### App Store What's New
 
-Find nearby and saved routes on one map, or create and customize your own. Organize group runs with guided setup and clearer invitations, and choose when to share your live location. Add dog profiles and outing reminders, and manage Garmin and Apple Health connections more easily.
+Log private weigh-ins from Today and use your iPhone camera to read your scale. Track weekly activity streaks, see upcoming runs in your Group calendar, and share activity cards with photos or routes. Preview shared Apple Maps and Google Maps routes and import GPX files.
 
 ### App Store Promotional Text
 
