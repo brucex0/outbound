@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import com.plainstride.outbound.core.designsystem.LocalPlainstrideThemeColors
 import com.plainstride.outbound.core.designsystem.plainstrideWarningColor
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -1632,12 +1633,23 @@ private fun WorkoutRecommendationCard(
     var showsRecoveryAdvice by rememberSaveable(suggestion?.id, recoveryChangeRecommended) { mutableStateOf(false) }
     val presentation = todayWorkoutPresentation(suggestion, completedWorkout ?: plannedWorkout, completedWorkout != null, completedUnits, plannedCalorieEstimate)
     val toggleDescription = stringResource(if (minimized) R.string.today_expand_card else R.string.today_collapse_card)
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .96f))) {
+    val colors = MaterialTheme.colorScheme
+    val theme = LocalPlainstrideThemeColors.current
+    val usesActionColors = minimized && !scheduledRest
+    val titleColor = if (usesActionColors) theme.actionForeground else colors.onSurface
+    val overlineColor = if (usesActionColors) theme.actionForeground else colors.primary
+    val detailColor = if (usesActionColors) theme.actionForeground else colors.onSurfaceVariant
+    val cardColors = if (usesActionColors) {
+        CardDefaults.cardColors(containerColor = theme.action, contentColor = theme.actionForeground)
+    } else {
+        CardDefaults.cardColors(containerColor = colors.surface.copy(alpha = .96f))
+    }
+    Card(colors = cardColors) {
         Column(Modifier.then(if (scheduledRest) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen)).padding(top = 16.dp, start = 16.dp, end = 16.dp, bottom = if (scheduledRest || minimized) 16.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (completedWorkout != null) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = overlineColor, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
@@ -1645,7 +1657,7 @@ private fun WorkoutRecommendationCard(
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = overlineColor,
                     )
                     if (recoveryChangeRecommended && !scheduledRest) {
                         IconButton(
@@ -1658,6 +1670,9 @@ private fun WorkoutRecommendationCard(
                             Icon(
                                 Icons.Default.Warning,
                                 contentDescription = stringResource(R.string.today_recovery_advice_label),
+                                modifier = if (usesActionColors) {
+                                    Modifier.background(colors.surface, CircleShape).padding(4.dp)
+                                } else Modifier,
                                 tint = plainstrideWarningColor(),
                             )
                         }
@@ -1669,7 +1684,7 @@ private fun WorkoutRecommendationCard(
                         val titleStyle = if (minimized) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge
                         BasicText(
                             if (scheduledRest) stringResource(R.string.today_scheduled_rest_body) else presentation.title,
-                            style = titleStyle.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface),
+                            style = titleStyle.copy(fontWeight = FontWeight.Bold, color = titleColor),
                             maxLines = if (scheduledRest) Int.MAX_VALUE else 1,
                             overflow = TextOverflow.Ellipsis,
                             autoSize = if (scheduledRest) null else TextAutoSize.StepBased(
@@ -1680,7 +1695,7 @@ private fun WorkoutRecommendationCard(
                     }
                     if (!scheduledRest) {
                         Spacer(Modifier.width(8.dp))
-                        Text(presentation.target, maxLines = 1, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(presentation.target, maxLines = 1, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold, color = detailColor)
                     }
                     if (!scheduledRest) {
                         IconButton(
@@ -1689,7 +1704,7 @@ private fun WorkoutRecommendationCard(
                                 contentDescription = toggleDescription
                             },
                         ) {
-                            Icon(if (minimized) Icons.Default.ExpandMore else Icons.Default.ExpandLess, contentDescription = null, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .06f), CircleShape).padding(7.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(if (minimized) Icons.Default.ExpandMore else Icons.Default.ExpandLess, contentDescription = null, modifier = Modifier.size(32.dp).background(titleColor.copy(alpha = .06f), CircleShape).padding(7.dp), tint = detailColor)
                         }
                     }
                 }

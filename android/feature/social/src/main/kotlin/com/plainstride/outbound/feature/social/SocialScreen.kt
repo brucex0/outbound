@@ -2615,12 +2615,12 @@ fun TodayGroupActivity(
                 },
                 modifier = Modifier.semantics { contentDescription = label },
                 shape = RoundedCornerShape(24.dp),
-                color = theme.heroGradient.first(),
-                contentColor = theme.heroForeground,
+                color = theme.action,
+                contentColor = theme.actionForeground,
                 shadowElevation = 4.dp,
             ) {
                 Row(
-                    Modifier.background(Brush.linearGradient(theme.heroGradient)).heightIn(min = 48.dp)
+                    Modifier.heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
