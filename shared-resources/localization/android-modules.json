@@ -44,6 +44,19 @@
       "file": "shared_strings.xml"
     },
     { "keyPrefix": "health", "androidPrefix": "health_", "resourceRoot": "android/feature/health/src/main/res", "file": "shared_strings.xml" },
+    {
+      "keyPrefix": "weight",
+      "locales": ["en", "zh-Hans"],
+      "sources": [
+        { "keyPrefix": "weight", "androidPrefix": "weight_", "includeUnmarked": true },
+        { "keyPrefix": "measurement.photo", "androidPrefix": "weight_stored_photo_", "includeUnmarked": true },
+        { "keyPrefix": "activity", "androidPrefix": "weight_action_", "keys": ["activity.cancel", "activity.save", "activity.back"] },
+        { "keyPrefix": "common", "androidPrefix": "weight_action_", "keys": ["common.retry", "common.done"] },
+        { "keyPrefix": "recording", "androidPrefix": "weight_action_", "keys": ["recording.open.settings"] }
+      ],
+      "resourceRoot": "android/feature/health/src/main/res",
+      "file": "weight_tracking.xml"
+    },
     { "keyPrefix": "livecoach", "androidPrefix": "live_coach_", "resourceRoot": "android/feature/livecoach/src/main/res", "file": "shared_strings.xml" },
     {
       "keyPrefix": "onboarding",

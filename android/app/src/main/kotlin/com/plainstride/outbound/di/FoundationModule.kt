@@ -54,6 +54,9 @@ import com.plainstride.outbound.core.network.AccessTokenProvider
 import com.plainstride.outbound.core.network.AccountApiService
 import com.plainstride.outbound.core.network.PlanningApiService
 import com.plainstride.outbound.core.network.ActivitiesApiService
+import com.plainstride.outbound.core.data.WeighInRepository
+import com.plainstride.outbound.core.network.WeighInApi
+import com.plainstride.outbound.core.network.createWeighInApi
 import com.plainstride.outbound.core.network.createAccountApi
 import com.plainstride.outbound.core.network.createAuthApi
 import com.plainstride.outbound.core.network.createPlanningApi
@@ -151,7 +154,11 @@ object FoundationModule {
                     .header("X-Plainstride-First-Weekday", "2")
                     .header("X-Plainstride-Garmin-Capability", "android-summary-import-v1")
                     .build()
-                val route = "${request.url.scheme}://${request.url.host}${request.url.encodedPath}"
+                val path = request.url.encodedPath
+                val isPrivateMeasurement = path.startsWith("/v1/weigh-ins") ||
+                    path == "/v1/media/measurement-photos"
+                if (isPrivateMeasurement) return@addInterceptor chain.proceed(request)
+                val route = "${request.url.scheme}://${request.url.host}$path"
                 val startedAt = System.nanoTime()
                 Log.d(NETWORK_TAG, "--> ${request.method} $route")
                 try {
@@ -177,6 +184,12 @@ object FoundationModule {
 
     @Provides @Singleton fun accountApi(client: OkHttpClient): AccountApiService =
         createAccountApi(BuildConfig.API_BASE_URL, client)
+
+    @Provides @Singleton fun weighInApi(client: OkHttpClient): WeighInApi =
+        createWeighInApi(BuildConfig.API_BASE_URL, client)
+
+    @Provides @Singleton fun weighInRepository(api: WeighInApi, tokens: AccessTokenProvider, cache: AccountCacheDao) =
+        WeighInRepository(api, tokens, cache)
 
     @Provides @Singleton fun planningApi(client: OkHttpClient): PlanningApiService =
         createPlanningApi(BuildConfig.API_BASE_URL, client)

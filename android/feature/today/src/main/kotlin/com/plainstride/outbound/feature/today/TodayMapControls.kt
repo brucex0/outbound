@@ -112,12 +112,15 @@ private data class RailAction(
     val onClick: () -> Unit,
 )
 
+data class TodayLogWeightAction(val label: String, val onClick: () -> Unit)
+
 internal data class TodayHeaderGeometry(
     val height: Dp = HeaderInset + ControlTarget,
     val actionTop: Dp = HeaderInset + ControlTarget + RailGap,
     val captionClearance: Dp = 0.dp,
+    val persistentToolHeight: Dp = 0.dp,
 ) {
-    val minimumRailBottom: Dp get() = actionTop + ControlTarget + RailGap
+    val minimumRailBottom: Dp get() = actionTop + persistentToolHeight + ControlTarget + RailGap
 }
 
 @Composable
@@ -126,6 +129,7 @@ internal fun TodayMapControls(
     useFahrenheit: Boolean,
     inboxCount: Int,
     railEligible: Boolean,
+    logWeightAction: TodayLogWeightAction?,
     expanded: Boolean,
     discoveryHints: Boolean,
     onDiscoveryLabelsVisible: (Boolean) -> Unit,
@@ -157,14 +161,27 @@ internal fun TodayMapControls(
         if (onOpenRunTogether != null) add(RailAction("group", group, TodayRailEvent.GROUP_RUN, onOpenRunTogether))
     }
     val actionsHeight = ControlTarget * actions.size + RailGap * (actions.size - 1)
-    val viewportHeight = minOf(actionsHeight, (availableHeight - header.actionTop).coerceAtLeast(0.dp))
+    val weightAction = logWeightAction.takeIf { railEligible }
+    val weightSpace = if (weightAction != null) ControlTarget + RailGap else 0.dp
+    val actionTop = header.actionTop + weightSpace
+    val viewportHeight = minOf(actionsHeight, (availableHeight - actionTop).coerceAtLeast(0.dp))
     Box(Modifier.fillMaxWidth()) {
+        weightAction?.let { action ->
+            IconButton(
+                onClick = action.onClick,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = header.actionTop, end = RailTrailingInset)
+                    .size(ControlTarget).railButtonBacking(backing).testTag("today.logWeight")
+                    .semantics { contentDescription = action.label },
+            ) {
+                RailGlyph(PlainstrideIcons.BathroomScale, glow, Modifier.size(32.dp))
+            }
+        }
         if (railEligible && viewportHeight > 0.dp) {
             val offset = if (reduceMotion) 0.dp else 7.dp
             val duration = if (reduceMotion) 120 else RevealMillis
             AnimatedVisibility(
                 visible = expanded,
-                modifier = Modifier.padding(top = header.actionTop),
+                modifier = Modifier.padding(top = actionTop),
                 enter = fadeIn(tween(duration, easing = if (reduceMotion) LinearEasing else RevealEase)) +
                     slideInVertically(tween(duration, easing = RevealEase)) { with(density) { -offset.roundToPx() } },
                 exit = fadeOut(tween(duration, easing = if (reduceMotion) LinearEasing else RevealEase)) +
@@ -185,7 +202,7 @@ internal fun TodayMapControls(
             onToggle = onToggle,
             onInbox = onInbox,
             onWeather = onWeather,
-            onGeometryChanged = onHeaderGeometryChanged,
+            onGeometryChanged = { onHeaderGeometryChanged(it.copy(persistentToolHeight = weightSpace)) },
             modifier = Modifier.fillMaxWidth(),
         )
     }

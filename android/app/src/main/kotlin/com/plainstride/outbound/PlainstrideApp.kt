@@ -212,6 +212,12 @@ import com.plainstride.outbound.feature.community.RouteFinderEntry
 import com.plainstride.outbound.feature.community.RouteScope
 import com.plainstride.outbound.feature.community.guidancePoints
 import com.plainstride.outbound.feature.health.*
+import com.plainstride.outbound.feature.health.R as HealthR
+import com.plainstride.outbound.feature.health.weight.TodayWeighInSheet
+import com.plainstride.outbound.feature.health.weight.WeightHistoryLink
+import com.plainstride.outbound.feature.health.weight.WeightHistoryScreen
+import com.plainstride.outbound.feature.health.weight.WeightJournalViewModel
+import com.plainstride.outbound.feature.today.TodayLogWeightAction
 import com.plainstride.outbound.feature.progress.ProgressRoute
 import com.plainstride.outbound.feature.progress.ProgressUnitSystem
 import com.plainstride.outbound.feature.progress.AddShoeSheet
@@ -415,6 +421,10 @@ private fun SignedInApp(
         is SessionState.Refreshing -> session.accountId
         else -> null
     }
+    val weightJournalViewModel: WeightJournalViewModel = hiltViewModel()
+    val weightAccount by weightJournalViewModel.account.collectAsStateWithLifecycle()
+    val weightJournalAvailable = accountId != null && weightAccount.accountId == accountId && weightAccount.journal != null
+    var showsTodayWeighIn by remember(accountId, weightAccount.journal) { mutableStateOf(false) }
     var meOverviewClear by remember(accountId) { mutableStateOf(false) }
     val hasActiveSession = accountId != null && activeRecordingAccountId == accountId
     var todayCameraReader by remember(accountId) {
@@ -1116,7 +1126,11 @@ private fun SignedInApp(
                             onOpenStretch = { navController.navigate(AppDetailRoutes.stretch("today")) { launchSingleTop = true } },
                             onOpenRunTogether = { navController.navigate(TODAY_RUN_TOGETHER_ROUTE) { launchSingleTop = true } },
                             onJoinGroupRun = { navController.navigate(TODAY_JOIN_GROUP_ROUTE) { launchSingleTop=true } },
-                            externalRailObscured = showNotificationPermissionPrimer || cheerPickerVisible ||
+                            logWeightAction = if (weightJournalAvailable) TodayLogWeightAction(
+                                stringResource(HealthR.string.weight_log),
+                                onClick = { showsTodayWeighIn = true },
+                            ) else null,
+                            externalRailObscured = showsTodayWeighIn || showNotificationPermissionPrimer || cheerPickerVisible ||
                                 addShoeSheetVisible || planBuilderSource != null || presentedActivityInvite != null,
                             mapLocation = startLocation,
                             onMapCameraSnapshotReader = { todayCameraReader = it },
@@ -1815,11 +1829,27 @@ private fun SignedInApp(
                 )
             }
             composable(MUSIC_ROUTE) { entry -> MusicRoute(onClose = { navController.popAppDetail(entry) }) }
-            composable(PROGRESS_ROUTE) { entry ->
+            composable(PROGRESS_ROUTE) {
                 val progress = integration.progress.copy(
                     unitSystem = if (measurementUnitSystem == MeasurementUnitSystem.metric) ProgressUnitSystem.METRIC else ProgressUnitSystem.IMPERIAL,
                 )
-                ProgressRoute(progress, onAnalyticsEvent = integrationViewModel::trackProgressEvent, onRefresh = integrationViewModel::refreshStatistics)
+                ProgressRoute(
+                    progress,
+                    onAnalyticsEvent = integrationViewModel::trackProgressEvent,
+                    onRefresh = integrationViewModel::refreshStatistics,
+                    weightHistoryLink = if (weightJournalAvailable) ({
+                        WeightHistoryLink { navController.navigate(WEIGHT_HISTORY_ROUTE) { launchSingleTop = true } }
+                    }) else null,
+                )
+            }
+            composable(WEIGHT_HISTORY_ROUTE) { entry ->
+                if (weightAccount.accountId == accountId) {
+                    WeightHistoryScreen(
+                        viewModel = weightJournalViewModel,
+                        metric = measurementUnitSystem == MeasurementUnitSystem.metric,
+                        onBack = { navController.popAppDetail(entry) },
+                    )
+                }
             }
             composable(AppDetailRoutes.RouteLibrary, arguments = listOf(
                 navArgument("selection") { type = NavType.BoolType; defaultValue = false },
@@ -2039,6 +2069,13 @@ private fun SignedInApp(
             } },
         )
     }
+    if (showsTodayWeighIn && currentRoute == TopLevelDestination.Today.route && weightJournalAvailable) {
+        TodayWeighInSheet(
+            viewModel = weightJournalViewModel,
+            metric = measurementUnitSystem == MeasurementUnitSystem.metric,
+            onDismiss = { showsTodayWeighIn = false },
+        )
+    }
     if (addShoeSheetVisible) {
         AddShoeSheet(
             units = if (measurementUnitSystem == MeasurementUnitSystem.metric) ProgressUnitSystem.METRIC else ProgressUnitSystem.IMPERIAL,
@@ -2217,6 +2254,7 @@ private const val MUSIC_ROUTE = "music"
 private const val ACTIVITY_HISTORY_ROUTE = "activity_history"
 private const val CONNECTION_SCANNER_ROUTE = "connection_scanner"
 private const val PROGRESS_ROUTE = "progress"
+private const val WEIGHT_HISTORY_ROUTE = "weight_history"
 private const val COMMUNITY_ROUTES_ROUTE = "community_routes"
 private const val SAFETY_ROUTE = "safety"
 private const val GROUP_COACH_ROUTE = "group_coach/{eventId}"

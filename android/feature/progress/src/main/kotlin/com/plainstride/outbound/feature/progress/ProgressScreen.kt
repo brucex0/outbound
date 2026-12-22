@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,16 +98,18 @@ fun ProgressScreen(
     modifier: Modifier = Modifier,
     onAnalyticsEvent: (ProgressAnalyticsEvent) -> Unit = {},
     onRefresh: () -> Unit = {},
+    weightHistoryLink: (@Composable () -> Unit)? = null,
 ) {
     if (!state.isAvailable) {
         Column(modifier.padding(20.dp)) {
             Text(stringResource(R.string.statistics_unavailable), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.statistics_unavailable_message))
             TextButton(onClick = onRefresh) { Text(stringResource(R.string.statistics_retry)) }
+            weightHistoryLink?.invoke()
         }
         return
     }
-    var selectedTab by remember { mutableStateOf(ProgressTab.NOW) }
+    var selectedTab by rememberSaveable { mutableStateOf(ProgressTab.NOW) }
     var selectedRange by remember { mutableStateOf(ProgressTrendRange.FOUR_WEEKS) }
     var selectedMetric by remember { mutableStateOf(ProgressMetric.DISTANCE) }
     var selectedSport by remember(state.bySport.keys) { mutableStateOf(state.bySport.keys.firstOrNull() ?: "running") }
@@ -141,6 +144,7 @@ fun ProgressScreen(
         } }
         if (state.stats.includesGarminActivities) item { Text(stringResource(R.string.progress_garmin_attribution), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (state.stats.eligibleActivityCount == 0) {
+            weightHistoryLink?.let { item { it() } }
             item { EmptyProgressState() }
         } else {
             item {
@@ -172,6 +176,7 @@ fun ProgressScreen(
                     }
                 }
                 ProgressTab.TRENDS -> {
+                    weightHistoryLink?.let { item { it() } }
                     item { ComparisonSection(state.stats.comparisons, state.unitSystem) }
                     item {
                         val availableSports = state.bySport.keys.sorted()

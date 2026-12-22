@@ -1,6 +1,6 @@
 # Private weight tracking and measurement photos
 
-Open when changing the iOS weight journal, scale scanning, or shared measurement photo transport. Journal entries are private account records. They do not populate training-profile weight, planning, statistics, or Social. The device owns user confirmation and can read photos on device.
+Open when changing the iOS or Android weight journal, scale scanning, or shared measurement photo transport. Journal entries are private account records. They do not populate training-profile weight, planning, statistics, or Social. The device owns user confirmation and can read photos on device.
 
 ## iOS entry points and scale photos
 
@@ -9,6 +9,13 @@ Open when changing the iOS weight journal, scale scanning, or shared measurement
 - Scale reading shares equipment’s image preparation, Vision OCR extraction, Apple Intelligence image runner, scan coordinator, and five-second deadline. The scale prompt and validation use literal weight and unit evidence, including an OCR fallback for unsupported devices. A returned reading is a suggestion. The user checks it, explicitly accepts it, chooses a unit if needed, and saves. Manual entry remains available after a missed or timed-out read.
 - The [online scale scan contract](#online-scale-scan) supports older clients that obtain per-photo permission.
 - iOS `feature_exposed` analytics for `weigh_in` record bounded entry, capture, suggestion, and outcome actions. Automatic recognition emits `read_started` after a successful capture. The Today sheet emits `opened_from_today`, then `add_opened` when the editor becomes available. The history screen emits `opened`. Events carry no measurements, dates, photos, OCR text, or record identifiers.
+
+## Android entry points and scale photos
+
+- The scale button in Today’s action rail stays visible when the rail is collapsed. It opens the same editor as **Progress → Trends → Weight**, where the latest reading, 30/90-day chart, weekly averages, and newest-first history are available. The Weight link also appears when workout statistics haven’t loaded or the account has no workouts. The editor uses the date from account statistics and defaults to the account’s measurement preference.
+- `feature:health/weight` owns the editor, history screen, and camera. `core:data/WeighInRepository.kt` owns the journal for the active credential generation and merges successful mutations for both entry points. The account cache displays retained rows while a stale read refreshes the loaded coverage and invalidates it after a mutation. Photo bytes stay out of that cache. Sign-out withdraws the active journal and cancels its reads. Existing account deletion cleanup removes the persisted cache.
+- CameraX captures the scale and bundled ML Kit reads the centered display on device. The form offers a reading only when it finds one plausible number, and explicit acceptance and unit selection are required if recognition leaves the unit unknown. An unreadable or ambiguous photo leaves manual entry available. The **Keep scale photo** switch starts off and opting in uploads a normalized JPEG only when saving. Existing attachments can be viewed, replaced, or removed.
+- Android reuses the private weigh-in and measurement-photo endpoints below. Its `feature_exposed` events use fixed `feature=weigh_in` and bounded actions for opening, ranges, camera, suggestion, and mutation outcomes. Diagnostics use operation, exception category, and HTTP status. Measurements, dates, OCR, photos, and record identifiers are excluded from both.
 
 ## Weigh-ins
 

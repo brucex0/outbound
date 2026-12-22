@@ -70,6 +70,10 @@ function catalogKey(module, androidName) {
 
 const ownershipMarker = keyPrefix => `[android:${keyPrefix}]`;
 
+function moduleLocales(module) {
+  return Object.entries(config.locales).filter(([locale]) => !module.locales || module.locales.includes(locale));
+}
+
 function sourceDefinitions(module) {
   return module.sources ?? [{ keyPrefix: module.keyPrefix, androidPrefix: module.androidPrefix }];
 }
@@ -93,7 +97,7 @@ function parseResources(xml) {
 
 async function adoptExisting() {
   for (const module of outputModules) {
-    for (const [appleLocale, directory] of Object.entries(config.locales)) {
+    for (const [appleLocale, directory] of moduleLocales(module)) {
       const path = join(repo, module.resourceRoot, directory, module.file);
       const resources = parseResources(await readFile(path, "utf8"));
       for (const [name, resource] of resources) {
@@ -129,7 +133,7 @@ async function migrateNativeResource(name) {
   const key = matchingKeys[0] ?? catalogKey(module, name);
   const updates = [];
   const resourcePattern = /<!--[\s\S]*?-->|<(string|plurals)\s+name="([^"]+)"([^>]*)>([\s\S]*?)<\/\1>/g;
-  for (const [locale, directory] of Object.entries(config.locales)) {
+  for (const [locale, directory] of moduleLocales(module)) {
     const path = join(repo, module.resourceRoot, directory, "strings.xml");
     let xml;
     try { xml = await readFile(path, "utf8"); } catch (error) {
@@ -156,7 +160,7 @@ async function migrateNativeResource(name) {
   if (updates.length === 0) throw new Error(`No native resource ${name} found in ${module.resourceRoot}/values*/strings.xml`);
 
   // Validate all translations and outputs before updating the catalog or removing any source definitions.
-  const locales = Object.keys(config.locales);
+  const locales = moduleLocales(module).map(([locale]) => locale);
   const types = new Set(locales.map(locale => localized(catalog.strings[key], locale, key).type));
   if (types.size !== 1) throw new Error(`Resource type differs across locales: ${name}`);
   for (const locale of locales) {
@@ -190,13 +194,14 @@ function render(module, locale) {
   const ownedKeys = sourceDefinitions(module).flatMap(source => {
     const prefix = `${source.keyPrefix}.`;
     return Object.keys(catalog.strings)
-      .filter(key => key.startsWith(prefix) && catalog.strings[key].comment?.includes(ownershipMarker(module.keyPrefix)))
+      .filter(key => key.startsWith(prefix) && (source.keys?.includes(key) || source.includeUnmarked ||
+        catalog.strings[key].comment?.includes(ownershipMarker(module.keyPrefix))))
       .map(key => ({ key, source }));
   }).sort((left, right) => left.key.localeCompare(right.key));
   for (const { key, source } of ownedKeys) {
     const entry = catalog.strings[key];
     const resource = localized(entry, locale, key);
-    const allLocales = Object.keys(config.locales).map(candidate => localized(entry, candidate, key));
+    const allLocales = moduleLocales(module).map(([candidate]) => localized(entry, candidate, key));
     validatePlaceholders(allLocales, key);
     const name = androidName(source, key);
     if (resource.type === "string") rows.push(`    <string name="${name}">${androidFormat(resource.value)}</string>`);
@@ -243,7 +248,7 @@ const nativeUpdates = nativeResource !== undefined ? await migrateNativeResource
 
 let stale = false;
 for (const module of outputModules) {
-  for (const [appleLocale, directory] of Object.entries(config.locales)) {
+  for (const [appleLocale, directory] of moduleLocales(module)) {
     const output = join(repo, module.resourceRoot, directory, module.file);
     const expected = module.editorialCatalog ? await renderEditorialPhases(module, appleLocale) : render(module, appleLocale);
     let actual = "";

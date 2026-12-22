@@ -18,5 +18,6 @@ dependencies {
     implementation(project(":core:network"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
     implementation(libs.androidx.room.ktx)
 }
