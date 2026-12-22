@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -313,7 +314,13 @@ private fun WeightChart(entries: List<WeighIn>, start: LocalDate, end: LocalDate
     val high = maximum + margin
     val dayCount = (end.toEpochDay() - start.toEpochDay()).toDouble()
     val chartLabel = buildList {
-        add(stringResource(R.string.weight_chart_reading))
+        entries.forEach { entry ->
+            add(stringResource(
+                R.string.weight_chart_reading_value_accessibility,
+                entry.day.display(locale),
+                weightValue(unit, entry.grams, locale),
+            ))
+        }
         averages.forEach { average ->
             add(stringResource(R.string.weight_chart_average_week_accessibility, average.monday.display(locale)))
             add(weightValue(unit, average.grams.roundToInt(), locale))
@@ -359,8 +366,41 @@ private fun WeightChart(entries: List<WeighIn>, start: LocalDate, end: LocalDate
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.weight_chart_reading), color = accent, style = MaterialTheme.typography.labelMedium)
-        if (averages.isNotEmpty()) Text(stringResource(R.string.weight_chart_average), style = MaterialTheme.typography.labelMedium)
+        ChartLegendItem(
+            markerColor = accent,
+            diamond = false,
+            label = stringResource(R.string.weight_chart_reading),
+        )
+        if (averages.isNotEmpty()) ChartLegendItem(
+            markerColor = ink,
+            diamond = true,
+            label = stringResource(R.string.weight_chart_average),
+        )
+    }
+}
+
+@Composable
+private fun ChartLegendItem(markerColor: androidx.compose.ui.graphics.Color, diamond: Boolean, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+    ) {
+        Canvas(Modifier.size(12.dp)) {
+            if (diamond) {
+                val half = size.minDimension / 2
+                drawPath(Path().apply {
+                    moveTo(half, 0f)
+                    lineTo(size.width, half)
+                    lineTo(half, size.height)
+                    lineTo(0f, half)
+                    close()
+                }, markerColor)
+            } else {
+                drawCircle(markerColor, size.minDimension / 2)
+            }
+        }
+        Text(label, color = markerColor, style = MaterialTheme.typography.labelMedium)
     }
 }
 

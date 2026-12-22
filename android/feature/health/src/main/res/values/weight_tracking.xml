@@ -19,6 +19,7 @@
     <string name="weight_chart_average">Weekly average</string>
     <string name="weight_chart_average_week_accessibility">Average for week of %1$s</string>
     <string name="weight_chart_reading">Weigh-in</string>
+    <string name="weight_chart_reading_value_accessibility">%1$s: %2$s</string>
     <string name="weight_date">Date</string>
     <string name="weight_day_changed">The weigh-in for this date changed. Try saving again.</string>
     <string name="weight_day_lookup_failed">Couldn’t load the weigh-in for this date. Try saving again.</string>
@@ -45,6 +46,7 @@
     <string name="weight_older_failed">Couldn’t load older weigh-ins.</string>
     <string name="weight_photo_attached">Scale photo attached</string>
     <string name="weight_photo_capture_failed">Couldn’t take the photo. Try again.</string>
+    <string name="weight_photo_discard_capture">Discard captured photo</string>
     <string name="weight_photo_guide">Fit the scale reading and unit inside the square.</string>
     <string name="weight_photo_keep">Keep scale photo</string>
     <string name="weight_photo_manual">Couldn’t read a clear weight and unit. Enter the weight manually or retake the photo.</string>

@@ -19,6 +19,7 @@
     <string name="weight_chart_average">每周平均体重</string>
     <string name="weight_chart_average_week_accessibility">%1$s 当周的平均体重</string>
     <string name="weight_chart_reading">体重记录</string>
+    <string name="weight_chart_reading_value_accessibility">%1$s：%2$s</string>
     <string name="weight_date">日期</string>
     <string name="weight_day_changed">这一天的体重记录已更改，请重新保存。</string>
     <string name="weight_day_lookup_failed">无法加载这一天的体重记录，请重新保存。</string>
@@ -45,6 +46,7 @@
     <string name="weight_older_failed">无法加载更早的体重记录。</string>
     <string name="weight_photo_attached">已附加体重秤照片</string>
     <string name="weight_photo_capture_failed">无法拍摄照片，请重试。</string>
+    <string name="weight_photo_discard_capture">放弃拍摄的照片</string>
     <string name="weight_photo_guide">将体重秤读数和单位放在方框内。</string>
     <string name="weight_photo_keep">保留体重秤照片</string>
     <string name="weight_photo_manual">无法识别清晰的体重读数和单位。请手动输入体重或重新拍照。</string>

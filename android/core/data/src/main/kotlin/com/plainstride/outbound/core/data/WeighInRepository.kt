@@ -210,8 +210,9 @@ class AccountWeighIns internal constructor(
     }
 
     private suspend fun updateCache(update: (WeighInPage?) -> WeighInPage?) {
-        stateLock.withLock {
+        val refreshAfterMutation = stateLock.withLock {
             validateOwner()
+            val refreshAfterMutation = read?.isActive == true
             readVersion++
             read?.cancel()
             read = null
@@ -219,7 +220,9 @@ class AccountWeighIns internal constructor(
             val updated = update(mutableHistory.value.page)
             mutableHistory.value = WeighInHistory(updated)
             if (updated != null) persist(updated)
+            refreshAfterMutation
         }
+        if (refreshAfterMutation) requestHistory(force = true)
     }
 
     private suspend fun hydrate() {

@@ -303,7 +303,11 @@ private fun PhotoActions(state: WeighInEditorState, locale: Locale, onCamera: ()
                     Switch(checked = state.keepPhoto, onCheckedChange = { state.keepPhoto = it }, enabled = !state.busy,
                         modifier = Modifier.semantics { contentDescription = keepLabel })
                 }
-            } else if (hasStoredPhoto) {
+                TextButton(enabled = !state.busy, onClick = state::discardCapturedPhoto) {
+                    Text(stringResource(R.string.weight_photo_discard_capture), color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (hasStoredPhoto) {
                 TextButton(enabled = !state.busy, onClick = state::viewStoredPhoto) {
                     Text(stringResource(R.string.weight_photo_view))
                 }
@@ -312,8 +316,8 @@ private fun PhotoActions(state: WeighInEditorState, locale: Locale, onCamera: ()
                 Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                 Text(stringResource(if (captured != null || hasStoredPhoto) R.string.weight_photo_replace else R.string.weight_photo_take))
             }
-            if (captured != null || hasStoredPhoto) {
-                TextButton(enabled = !state.busy, onClick = state::removePhoto) {
+            if (hasStoredPhoto) {
+                TextButton(enabled = !state.busy, onClick = state::removeSavedPhoto) {
                     Text(stringResource(R.string.weight_stored_photo_remove), color = MaterialTheme.colorScheme.error)
                 }
             }

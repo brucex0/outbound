@@ -152,7 +152,7 @@ internal class WeighInEditorState(
         }
     }
 
-    fun removePhoto() {
+    fun discardCapturedPhoto() {
         readJob?.cancel()
         photo = null
         keepPhoto = false
@@ -161,7 +161,10 @@ internal class WeighInEditorState(
         reading = false
         manualFallback = false
         suggestion = null
-        removeStoredPhoto = entry?.hasPhoto == true
+    }
+
+    fun removeSavedPhoto() {
+        if (entry?.hasPhoto == true) removeStoredPhoto = true
     }
 
     fun viewStoredPhoto() {
