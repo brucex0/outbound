@@ -503,10 +503,6 @@ struct MeasurementCameraView: View {
                 Text(isScale
                      ? String(localized: "weight.photo.guide", defaultValue: "Fit the scale reading and unit inside the square.")
                      : String(localized: "indoor.scan.guide", defaultValue: "Fit the equipment screen inside the square.")).outboundTextStyle(.supporting)
-                if isScale {
-                    Text(String(localized: "weight.photo.online_guide", defaultValue: "You can choose to send the photo to Plainstride’s online image reading service after capture."))
-                        .outboundTextStyle(.supporting).foregroundStyle(.secondary)
-                }
                 if camera.authorizationStatus == .authorized {
                     EquipmentSquarePreview(session: camera.session)
                         .aspectRatio(1, contentMode: .fit)
@@ -517,12 +513,7 @@ struct MeasurementCameraView: View {
                         }
                         .accessibilityLabel(String(localized: "indoor.scan.capture_region", defaultValue: "Square photo capture area"))
                     if capturing { ProgressView(String(localized: "indoor.scan.preparing", defaultValue: "Preparing photo…")) }
-                    Button { capture() } label: {
-                        Label(isScale
-                              ? String(localized: "weight.photo.capture", defaultValue: "Capture photo")
-                              : String(localized: "indoor.scan.capture", defaultValue: "Capture screen"),
-                              systemImage: "camera.fill").outboundTapTarget()
-                    }.buttonStyle(OutboundButtonStyle(.primary)).disabled(capturing)
+                    captureControls
                 } else if camera.authorizationStatus == .denied || camera.authorizationStatus == .restricted {
                     Text(isScale
                          ? String(localized: "weight.photo.permission", defaultValue: "Allow camera access in Settings to take a scale photo.")
@@ -557,7 +548,29 @@ struct MeasurementCameraView: View {
         }
         .task(id: failed) { guard failed else { return }; do { try await Task.sleep(for: .seconds(4)) } catch { return }; failed = false }
     }
+    private var captureControls: some View {
+        VStack(spacing: OutboundSpacing.compact) {
+            if isScale {
+                scaleReadDisclosure.outboundTextStyle(.supporting)
+            }
+            Button { capture() } label: {
+                Label(isScale
+                      ? String(localized: "weight.photo.capture", defaultValue: "Capture & Read")
+                      : String(localized: "indoor.scan.capture", defaultValue: "Capture screen"),
+                      systemImage: "camera.fill").outboundTapTarget()
+            }
+            .buttonStyle(OutboundButtonStyle(.primary))
+            .accessibilityValue(scaleReadDisclosure, isEnabled: isScale)
+            .disabled(capturing)
+        }
+    }
+
+    private var scaleReadDisclosure: Text {
+        Text(String(localized: "weight.photo.online_guide", defaultValue: "By tapping Capture & Read, you allow Plainstride to send this photo to Google Gemini to read the weight and unit when online."))
+    }
+
     private func capture() {
+        guard isActive, !capturing else { return }
         capturing = true
         camera.capturePhoto(portraitScan: true) { image in
             Task { @MainActor in

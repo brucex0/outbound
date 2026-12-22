@@ -3,7 +3,6 @@ import UIKit
 
 @Observable @MainActor final class WeighInEditorModel {
     enum Action: Equatable { case save, saveWithoutPhoto, delete, reload }
-    enum ReadChoice { case online, onDevice }
     enum Photo {
         case unchanged, remove, captured(MeasurementPhoto, UIImage)
     }
@@ -30,7 +29,6 @@ import UIKit
     private(set) var text: String
     var day: WeighInDay
     private(set) var photo: Photo = .unchanged
-    private(set) var pendingPhoto: (photo: MeasurementPhoto, preview: UIImage)?
     var keepsCapturedPhoto = false
     private(set) var reading: ScalePhotoSuggestion?
     private(set) var requiresScaleUnit = false
@@ -83,41 +81,32 @@ import UIKit
         self.reading = nil
     }
 
-    func capture(_ image: UIImage, jpeg: Data) {
+    // The scale camera discloses online processing beside its Capture & Read shutter.
+    func readAuthorizedCapture(_ image: UIImage, jpeg: Data, connectivity: ConnectivityStore, track: @escaping (String) -> Void) {
         guard store.hasAccount else { return }
         cancelReading()
-        pendingPhoto = (MeasurementPhoto(jpeg: jpeg), image)
-    }
-
-    func readPhoto(_ choice: ReadChoice, connectivity: ConnectivityStore, track: @escaping (String) -> Void) {
-        guard let (photo, preview) = pendingPhoto, store.hasAccount else { return }
-        cancelReading()
         let generation = photoGeneration
-        self.photo = .captured(photo, preview)
+        photo = .captured(MeasurementPhoto(jpeg: jpeg), image)
         keepsCapturedPhoto = false
         stagedUpload = nil
         photoUploadFailed = false
         reading = nil
         needsManualReading = false
         isReadingPhoto = true
-        track(choice == .online ? "read_online_selected" : "read_on_device_selected")
+        track("read_started")
 
-        let jpeg = photo.jpeg
-        let cloud: (() async throws -> ScalePhotoSuggestion?)?
-        switch choice {
-        case .online:
-            cloud = { try await APIClient.shared.scanScaleWithConsent(jpeg: jpeg).suggestion }
-        case .onDevice:
-            cloud = nil
-        }
         photoTask = Task {
+            guard captureIsCurrent(generation) else { return }
             do {
                 let outcome = try await store.inAccount {
                     try await DisplayScanCoordinator<ScalePhotoSuggestion>().run(connectivity: connectivity, local: { reportFallback in
                         try await OnDeviceEquipmentScanner.shared.scanScale(jpeg: jpeg) { fallback in
                             await reportFallback(fallback)
                         }
-                    }, cloud: cloud, diagnosticContext: "scale")
+                    }, cloud: {
+                        guard self.captureIsCurrent(generation) else { throw CancellationError() }
+                        return try await APIClient.shared.scanScaleWithConsent(jpeg: jpeg).suggestion
+                    }, diagnosticContext: "scale")
                 }
                 guard captureIsCurrent(generation) else { return }
                 isReadingPhoto = false
@@ -134,10 +123,6 @@ import UIKit
         }
     }
 
-    func cancelPhotoChoice() {
-        pendingPhoto = nil
-    }
-
     func removePhoto() {
         cancelReading()
         photo = entry?.hasPhoto == true ? .remove : .unchanged
@@ -148,7 +133,6 @@ import UIKit
     }
 
     func cancelReading() {
-        cancelPhotoChoice()
         photoGeneration = UUID()
         photoTask?.cancel()
         photoTask = nil
@@ -184,7 +168,7 @@ import UIKit
                 return false
             }
         case .save, .saveWithoutPhoto:
-            guard !needsReload, !isReadingPhoto, pendingPhoto == nil, let grams, day <= today else { return false }
+            guard !needsReload, !isReadingPhoto, let grams, day <= today else { return false }
             let withoutPhoto = action == .saveWithoutPhoto
             let change: WeighInPhotoChange
             do {
