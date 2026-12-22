@@ -10,7 +10,7 @@ struct WeighInEditor: View {
     @FocusState private var weightFocused: Bool
     @State private var action: WeighInEditorModel.Action?
     @State private var showsCamera = false
-    @State private var authorizedCapture: (image: UIImage, jpeg: Data)?
+    @State private var capturedPhoto: (image: UIImage, jpeg: Data, allowsCloudReading: Bool)?
     @State private var showsStoredPhoto = false
 
     var body: some View {
@@ -113,17 +113,15 @@ struct WeighInEditor: View {
                 if let toast = model.toast { PrivateMeasurementToast(text: toast) }
             }
         }
-        .fullScreenCover(isPresented: $showsCamera, onDismiss: readAuthorizedCapture) {
-            NavigationStack {
-                MeasurementCameraView(isScale: true, onCapture: { image, jpeg in
-                    guard showsCamera, model.store.hasAccount else { return }
-                    authorizedCapture = (image, jpeg)
-                    showsCamera = false
-                }, onCancel: {
-                    authorizedCapture = nil
-                    showsCamera = false
-                })
-            }
+        .fullScreenCover(isPresented: $showsCamera, onDismiss: readCapturedPhoto) {
+            ScaleCameraPresentation(connectivity: connectivity, onCapture: { image, jpeg, allowsCloudReading in
+                guard showsCamera, model.store.hasAccount else { return }
+                capturedPhoto = (image, jpeg, allowsCloudReading)
+                showsCamera = false
+            }, onCancel: {
+                capturedPhoto = nil
+                showsCamera = false
+            })
         }
         .sheet(isPresented: $showsStoredPhoto) {
             if let entry = model.entry {
@@ -149,7 +147,7 @@ struct WeighInEditor: View {
             model.toast = nil
         }
         .onChange(of: auth.user?.id) { _, _ in
-            authorizedCapture = nil
+            capturedPhoto = nil
             showsCamera = false
             model.cancelReading()
             action = nil
@@ -160,10 +158,13 @@ struct WeighInEditor: View {
         }
     }
 
-    private func readAuthorizedCapture() {
-        guard let capture = authorizedCapture else { return }
-        authorizedCapture = nil
-        model.readAuthorizedCapture(capture.image, jpeg: capture.jpeg, connectivity: connectivity, track: track)
+    private func readCapturedPhoto() {
+        guard let capture = capturedPhoto else { return }
+        capturedPhoto = nil
+        model.readCapturedPhoto(
+            capture.image, jpeg: capture.jpeg, allowsCloudReading: capture.allowsCloudReading,
+            connectivity: connectivity, track: track
+        )
     }
 
     private func photoPreview(_ image: UIImage) -> some View {
@@ -274,5 +275,23 @@ struct WeighInEditor: View {
         Task { await analytics?.track(.init(.featureExposed, properties: [
             .feature: .string("weigh_in"), .result: .string(result)
         ])) }
+    }
+}
+
+/// Observe connection changes inside the presented camera without adding a dependency to the equipment camera.
+private struct ScaleCameraPresentation: View {
+    @ObservedObject var connectivity: ConnectivityStore
+    let onCapture: (UIImage, Data, Bool) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            MeasurementCameraView(
+                isScale: true,
+                offersScaleCloudReading: connectivity.networkQuality == .healthy,
+                onCapture: onCapture,
+                onCancel: onCancel
+            )
+        }
     }
 }

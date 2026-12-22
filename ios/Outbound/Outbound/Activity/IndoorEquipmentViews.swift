@@ -373,7 +373,7 @@ private struct EquipmentPhotoFlow: View {
         NavigationStack {
             Group {
                 if mode == .camera {
-                    MeasurementCameraView(onLibrary: chooseLibrary, onCapture: { image, _ in receive(image) }, onCancel: close)
+                    MeasurementCameraView(onLibrary: chooseLibrary, onCapture: { image, _, _ in receive(image) }, onCancel: close)
                 } else {
                     ScrollView {
                         VStack(spacing: OutboundSpacing.screen) {
@@ -490,13 +490,16 @@ private struct EquipmentPhotoFlow: View {
 
 struct MeasurementCameraView: View {
     var isScale = false
+    var offersScaleCloudReading = false
     var onLibrary: (() -> Void)? = nil
-    let onCapture: (UIImage, Data) -> Void
+    let onCapture: (UIImage, Data, Bool) -> Void
     let onCancel: () -> Void
     @StateObject private var camera = CameraController(initialPosition: .back)
-    @State private var capturing = false
+    @State private var activeCaptureAllowsCloudReading: Bool?
     @State private var failed = false
     @State private var isActive = true
+    private var capturing: Bool { activeCaptureAllowsCloudReading != nil }
+
     var body: some View {
         ScrollView {
             VStack(spacing: OutboundSpacing.screen) {
@@ -549,43 +552,42 @@ struct MeasurementCameraView: View {
         .task(id: failed) { guard failed else { return }; do { try await Task.sleep(for: .seconds(4)) } catch { return }; failed = false }
     }
     private var captureControls: some View {
-        VStack(spacing: OutboundSpacing.compact) {
-            if isScale {
-                scaleReadDisclosure.outboundTextStyle(.supporting)
-            }
-            Button { capture() } label: {
-                Label(isScale
-                      ? String(localized: "weight.photo.capture", defaultValue: "Capture & Read")
-                      : String(localized: "indoor.scan.capture", defaultValue: "Capture screen"),
-                      systemImage: "camera.fill").outboundTapTarget()
-            }
-            .buttonStyle(OutboundButtonStyle(.primary))
-            .accessibilityValue(scaleReadDisclosure, isEnabled: isScale)
-            .disabled(capturing)
+        // The title and the captured permission describe the same shutter activation.
+        let allowsCloudReading = activeCaptureAllowsCloudReading ?? (isScale && offersScaleCloudReading)
+        return Button {
+            capture(allowsCloudReading: allowsCloudReading)
+        } label: {
+            Label(captureTitle(allowsCloudReading: allowsCloudReading),
+                  systemImage: "camera.fill").outboundTapTarget()
         }
+        .buttonStyle(OutboundButtonStyle(.primary))
+        .disabled(capturing)
     }
 
-    private var scaleReadDisclosure: Text {
-        Text(String(localized: "weight.photo.online_guide", defaultValue: "By tapping Capture & Read, you allow Plainstride to send this photo to Google Gemini to read the weight and unit when online."))
+    private func captureTitle(allowsCloudReading: Bool) -> String {
+        guard isScale else { return String(localized: "indoor.scan.capture", defaultValue: "Capture screen") }
+        return allowsCloudReading
+            ? String(localized: "weight.photo.capture_cloud", defaultValue: "Capture & Send to Gemini")
+            : String(localized: "weight.photo.capture", defaultValue: "Capture & Read")
     }
 
-    private func capture() {
+    private func capture(allowsCloudReading: Bool) {
         guard isActive, !capturing else { return }
-        capturing = true
+        activeCaptureAllowsCloudReading = allowsCloudReading
         camera.capturePhoto(portraitScan: true) { image in
             Task { @MainActor in
+                defer { activeCaptureAllowsCloudReading = nil }
                 do {
                     guard let image else { throw URLError(.cannotDecodeContentData) }
                     let jpeg = try await EquipmentImageProcessor.prepare(image, square: true, forMeasurement: isScale)
                     guard let cropped = UIImage(data: jpeg) else { throw URLError(.cannotDecodeContentData) }
                     guard isActive else { return }
-                    onCapture(cropped, jpeg)
+                    onCapture(cropped, jpeg, allowsCloudReading)
                 } catch {
                     if isScale { PrivateMeasurementDiagnostics.failure("scale_photo_capture", error) }
                     else { ActivityDiagnosticLog.error(.lifecycle, "equipment_camera_capture_failed category=\(ActivityDiagnosticLog.errorCategory(error))") }
                     failed = true
                 }
-                capturing = false
             }
         }
     }
