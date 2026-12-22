@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ios/Outbound/Outbound/Localizable.xcstrings. Do not edit by hand. -->
+<resources>
+    <string name="post_workout_weigh_in_hide">Hide these prompts</string>
+    <string name="post_workout_weigh_in_log">Log a weigh-in</string>
+    <string name="post_workout_weigh_in_message">Already weighed today? Log it here.</string>
+</resources>

@@ -214,6 +214,7 @@ import com.plainstride.outbound.feature.community.RouteScope
 import com.plainstride.outbound.feature.community.guidancePoints
 import com.plainstride.outbound.feature.health.*
 import com.plainstride.outbound.feature.health.R as HealthR
+import com.plainstride.outbound.feature.health.weight.PostWorkoutWeighInRecap
 import com.plainstride.outbound.feature.health.weight.TodayWeighInSheet
 import com.plainstride.outbound.feature.health.weight.WeightHistoryLink
 import com.plainstride.outbound.feature.health.weight.WeightHistoryScreen
@@ -1813,6 +1814,16 @@ private fun SignedInApp(
                         com.plainstride.outbound.feature.safety.GroupVoiceActions(groupVoiceModel,voiceEnabled=sessionSnapshot.liveVoiceGuideEnabled ?: recordingState.launch.voiceGuideEnabled,onParticipantChosen={ onFocus(com.plainstride.outbound.core.model.activity.GroupActivityPerson(it.id,it.displayName,it.avatarUrl)) })
                         GroupCoachAppEntry(recordingState.launch.activityEventId,recordingGroupEvent,accountId,{groupCoachOverlay=it})
                     } },
+                    postSaveRecap = { activity, shareVisible, content ->
+                        PostWorkoutWeighInRecap(
+                            activity = activity,
+                            viewModel = weightJournalViewModel,
+                            metric = measurementUnitSystem == MeasurementUnitSystem.metric,
+                            obscured = shareVisible || groupCoachOverlay != null,
+                            readMotivation = todayViewModel::readCurrentPrimaryMotivation,
+                            content = content,
+                        )
+                    },
                     postSaveGroupCoachContent={ GroupCoachAppEntry(recordingState.launch.activityEventId,recordingGroupEvent,accountId,{id ->
                         groupCoachOverlay=null
                         recordingLaunchCamera=null

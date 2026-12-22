@@ -767,8 +767,14 @@ class TodayViewModel @Inject constructor(
         ),
     )
 
-    suspend fun readGoalProfile(): com.plainstride.outbound.core.model.TrainingProfile? {
-        val result = repository.trainingProfile()
+    suspend fun readGoalProfile(): com.plainstride.outbound.core.model.TrainingProfile? =
+        readGoalProfile(allowCachedFallback = true)
+
+    suspend fun readCurrentPrimaryMotivation(): com.plainstride.outbound.core.model.PrimaryMotivation? =
+        readGoalProfile(allowCachedFallback = false)?.primaryMotivation
+
+    private suspend fun readGoalProfile(allowCachedFallback: Boolean): com.plainstride.outbound.core.model.TrainingProfile? {
+        val result = repository.trainingProfile(allowCachedFallback = allowCachedFallback)
         val error = result.exceptionOrNull()
         if (error is kotlinx.coroutines.CancellationException) throw error
         if (error != null) android.util.Log.w("PlainstrideToday", "goal_profile_read_failed type=${error.javaClass.simpleName}")

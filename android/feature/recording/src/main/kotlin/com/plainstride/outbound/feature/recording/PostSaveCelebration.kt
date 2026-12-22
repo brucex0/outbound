@@ -71,6 +71,7 @@ fun PostSaveCelebration(
     onDone: () -> Unit,
     onShare: () -> Unit,
     completionContent: @Composable () -> Unit = {},
+    recapContent: @Composable () -> Unit = {},
 ) {
     val accessibilityLabel = stringResource(R.string.recording_post_save_accessibility)
 
@@ -99,6 +100,7 @@ fun PostSaveCelebration(
         Spacer(Modifier.height(22.dp))
         completionContent()
         PostSaveActivityActions(onShare = onShare, onDone = onDone)
+        recapContent()
     }
 }
 

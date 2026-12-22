@@ -29,6 +29,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,6 +61,7 @@ data class WeighInHistory(
     val page: WeighInPage? = null,
     val loading: Boolean = false,
     val failure: Failure? = null,
+    internal val refreshedAt: Long? = null,
 ) {
     enum class Failure { HISTORY, OLDER }
 }
@@ -86,24 +88,39 @@ class AccountWeighIns internal constructor(
     private var read: Job? = null
     private var readVersion = 0L
     private var hydrated = false
-    private var refreshedAt: Long? = null
+
+    val isCurrent: Boolean get() = scope.isActive && tokens.isCurrent(owner)
 
     fun requestHistory(force: Boolean = false, older: Boolean = false) {
-        scope.launch {
-            stateLock.withLock {
-                validateOwner()
-                if (read?.isActive == true) return@withLock
-                val previous = mutableHistory.value.page
-                if (older && previous?.nextBefore == null) return@withLock
-                if (!force && !older && refreshedAt?.let { SystemClock.elapsedRealtime() - it < 60_000 } == true) {
-                    return@withLock
-                }
-                mutableHistory.value = mutableHistory.value.copy(loading = true, failure = null)
-                val version = ++readVersion
-                read = scope.launch { readHistory(version, older) }
-            }
-        }
+        scope.launch { startHistoryRead(older) { force || older || it.freshExpiry() == null } }
     }
+
+    /** Use the journal's shared refresh. Hydrated rows alone cannot confirm an empty day. */
+    suspend fun confirmNoEntry(day: LocalDate): Long? {
+        stateLock.withLock { read }?.join()
+        startHistoryRead(older = false) { it.coverageExpiry(day) == null }?.join()
+        validateOwner()
+        return confirmedEmptyDayExpiry(day)
+    }
+
+    fun confirmedEmptyDayExpiry(day: LocalDate): Long? =
+        history.value.emptyDayExpiry(day, SystemClock.elapsedRealtime()).takeIf { isCurrent }
+
+    private suspend fun startHistoryRead(older: Boolean, needsRead: (WeighInHistory) -> Boolean): Job? =
+        stateLock.withLock {
+            validateOwner()
+            read?.takeIf(Job::isActive)?.let { return@withLock it }
+            val previous = mutableHistory.value
+            if ((older && previous.page?.nextBefore == null) || !needsRead(previous)) return@withLock null
+            mutableHistory.value = previous.copy(loading = true, failure = null)
+            val version = ++readVersion
+            scope.launch { readHistory(version, older) }.also { read = it }
+        }
+
+    private fun WeighInHistory.freshExpiry(): Long? = freshExpiry(SystemClock.elapsedRealtime())
+
+    private fun WeighInHistory.coverageExpiry(day: LocalDate): Long? =
+        coverageExpiry(day, SystemClock.elapsedRealtime())
 
     private suspend fun readHistory(version: Long, older: Boolean) {
         try {
@@ -118,7 +135,7 @@ class AccountWeighIns internal constructor(
                 val previousCursor = cursor
                 val page = authorized("history") { api.list(it, before = cursor?.toString()) }.domain()
                 cursor = page.nextBefore
-                if (cursor != null && (page.entries.isEmpty() || previousCursor?.let { cursor >= it } == true)) {
+                if (cursor != null && (page.entries.lastOrNull()?.day != cursor || previousCursor?.let { cursor >= it } == true)) {
                     throw IOException("invalid_history_cursor")
                 }
                 entries += page.entries
@@ -127,8 +144,8 @@ class AccountWeighIns internal constructor(
                 validateOwner()
                 if (readVersion != version) return@withLock
                 val page = WeighInPage(entries.newestFirst(), cursor)
-                if (!older) refreshedAt = SystemClock.elapsedRealtime()
-                mutableHistory.value = WeighInHistory(page)
+                val refreshedAt = if (older) mutableHistory.value.refreshedAt else SystemClock.elapsedRealtime()
+                mutableHistory.value = WeighInHistory(page, refreshedAt = refreshedAt)
                 persist(page)
             }
         } catch (cancelled: CancellationException) {
@@ -137,9 +154,13 @@ class AccountWeighIns internal constructor(
             diagnose(if (older) "older" else "history", error)
             stateLock.withLock {
                 if (readVersion != version || !tokens.isCurrent(owner)) return@withLock
-                if (!older) refreshedAt = null
                 val failure = if (older) WeighInHistory.Failure.OLDER else WeighInHistory.Failure.HISTORY
-                mutableHistory.value = mutableHistory.value.copy(loading = false, failure = failure)
+                val state = mutableHistory.value
+                mutableHistory.value = state.copy(
+                    loading = false,
+                    failure = failure,
+                    refreshedAt = state.refreshedAt.takeIf { older },
+                )
             }
         }
     }
@@ -216,7 +237,6 @@ class AccountWeighIns internal constructor(
             readVersion++
             read?.cancel()
             read = null
-            refreshedAt = null
             val updated = update(mutableHistory.value.page)
             mutableHistory.value = WeighInHistory(updated)
             if (updated != null) persist(updated)
@@ -280,7 +300,7 @@ class AccountWeighIns internal constructor(
 
     private suspend fun validateOwner() {
         currentCoroutineContext().ensureActive()
-        if (!tokens.isCurrent(owner)) throw CancellationException("Weigh-in account changed")
+        if (!isCurrent) throw CancellationException("Weigh-in account changed")
     }
 
     internal fun close() {
@@ -305,3 +325,17 @@ class AccountWeighIns internal constructor(
         }
     }
 }
+
+private const val HISTORY_FRESHNESS_MS = 60_000L
+
+private fun WeighInHistory.freshExpiry(now: Long): Long? =
+    refreshedAt?.takeIf { now - it in 0L until HISTORY_FRESHNESS_MS }?.plus(HISTORY_FRESHNESS_MS)
+
+private fun WeighInHistory.coverageExpiry(day: LocalDate, now: Long): Long? {
+    val page = page ?: return null
+    if (failure == WeighInHistory.Failure.HISTORY || page.nextBefore?.let { day < it } == true) return null
+    return freshExpiry(now)
+}
+
+internal fun WeighInHistory.emptyDayExpiry(day: LocalDate, now: Long): Long? =
+    coverageExpiry(day, now)?.takeIf { page?.entries?.none { it.day == day } == true }

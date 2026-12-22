@@ -17,6 +17,11 @@ Open when changing the iOS or Android weight journal, scale scanning, or shared 
 - CameraX captures the scale and bundled ML Kit reads the centered display on device. The form offers a reading only when it finds one plausible number, and explicit acceptance and unit selection are required if recognition leaves the unit unknown. An unreadable or ambiguous photo leaves manual entry available. The **Keep scale photo** switch starts off and opting in uploads a normalized JPEG only when saving. Existing attachments can be viewed, replaced, or removed.
 - Android reuses the private weigh-in and measurement-photo endpoints below. Its `feature_exposed` events use fixed `feature=weigh_in` and bounded actions for opening, ranges, camera, suggestion, and mutation outcomes. Diagnostics use operation, exception category, and HTTP status. Measurements, dates, OCR, photos, and record identifiers are excluded from both.
 
+## Saved-run recap
+
+- After a run saves successfully, either recap can offer **Log a weigh-in** and **Hide these prompts** beneath the activity actions. Both apps require weight-loss motivation, a known account-local date, and a successful journal read covering that date within its 60-second freshness window. An entry for today, an unavailable calendar or profile, or an unconfirmed empty day suppresses the offer. Android uses the existing journal refresh and the same private editor as Today and Progress.
+- The apps count a visible impression at 25% card visibility, or when the user acts on the card, while the active recap is free of share, coach, and editor overlays. Cadence is one impression per account-local Monday week on that device. **Hide these prompts** persists for the account on that device. A completed save updates the shared journal and closes the prompt.
+
 ## Weigh-ins
 
 All paths require account authentication and return `Cache-Control: private, no-store`.

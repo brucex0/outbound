@@ -226,6 +226,11 @@ fun RecordingRoute(
     cameraVoiceContent: @Composable () -> Unit = {},
     cameraVoiceActions: @Composable () -> Unit = {},
     postSaveGroupCoachContent: @Composable () -> Unit = {},
+    postSaveRecap: @Composable (
+        SavedActivity,
+        shareVisible: Boolean,
+        content: @Composable (@Composable () -> Unit) -> Unit,
+    ) -> Unit = { _, _, content -> content {} },
     onToggleActivityLiveMap: () -> Unit = {},
     onStopActivityLiveMap: () -> Unit = {},
     viewModel: RecordingViewModel = hiltViewModel(),
@@ -848,36 +853,49 @@ fun RecordingRoute(
     }
 
     Box(modifier.fillMaxSize()) {
-        if (postSaveStretchKind != null) {
-            val review = requireNotNull(postSaveReview)
-            val export = postSavePhotoAlbumExport
-            PostWorkoutStretchRoute(
-                onShare = { showPostSaveShare = true },
-                completionContent = { Column { postSaveActivity?.let { GroupWorkoutCompletionPrompt(it, viewModel::groupWorkoutCandidate, viewModel::linkGroupWorkout) }; postSaveGroupCoachContent() } },
-                fetchAudio = viewModel::fetchStretchAudio,
-                voiceProfileId = stretchVoiceProfileId,
-                isIndoor = postSaveIndoor,
-                kind = requireNotNull(postSaveStretchKind),
-                track = review.snapshot.track,
-                sessionKey = review.snapshot.sessionId ?: review.snapshot.recordedAtEpochMilliseconds.toString(),
-                onDone = {
-                    postSaveCelebrationReview = null
-                    postSaveReview = null
-                    postSavePhotoAlbumExport = null
-                    postSaveStretchKind = null
-                    onSaved(review, export)
-                },
-                onEvent = { event -> viewModel.trackStretchEvent(event, requireNotNull(postSaveStretchKind)) },
-            )
-        } else if (postSaveCelebrationReview != null) {
-            val review = requireNotNull(postSaveCelebrationReview)
-            PostSaveCelebration(
-                track = review.snapshot.track,
-                sessionKey = review.snapshot.sessionId ?: review.snapshot.recordedAtEpochMilliseconds.toString(),
-                onShare = { showPostSaveShare = true },
-                onDone = ::finishPostSaveCelebration,
-                completionContent = { Column { postSaveActivity?.let { GroupWorkoutCompletionPrompt(it, viewModel::groupWorkoutCandidate, viewModel::linkGroupWorkout) }; postSaveGroupCoachContent() } },
-            )
+        if (postSaveStretchKind != null || postSaveCelebrationReview != null) {
+            val activity = requireNotNull(postSaveActivity)
+            postSaveRecap(activity, showPostSaveShare) { recapContent ->
+                val completionContent: @Composable () -> Unit = {
+                    Column {
+                        GroupWorkoutCompletionPrompt(activity, viewModel::groupWorkoutCandidate, viewModel::linkGroupWorkout)
+                        postSaveGroupCoachContent()
+                    }
+                }
+                if (postSaveStretchKind != null) {
+                    val review = requireNotNull(postSaveReview)
+                    val export = postSavePhotoAlbumExport
+                    PostWorkoutStretchRoute(
+                        onShare = { showPostSaveShare = true },
+                        completionContent = completionContent,
+                        recapContent = recapContent,
+                        fetchAudio = viewModel::fetchStretchAudio,
+                        voiceProfileId = stretchVoiceProfileId,
+                        isIndoor = postSaveIndoor,
+                        kind = requireNotNull(postSaveStretchKind),
+                        track = review.snapshot.track,
+                        sessionKey = review.snapshot.sessionId ?: review.snapshot.recordedAtEpochMilliseconds.toString(),
+                        onDone = {
+                            postSaveCelebrationReview = null
+                            postSaveReview = null
+                            postSavePhotoAlbumExport = null
+                            postSaveStretchKind = null
+                            onSaved(review, export)
+                        },
+                        onEvent = { event -> viewModel.trackStretchEvent(event, requireNotNull(postSaveStretchKind)) },
+                    )
+                } else {
+                    val review = requireNotNull(postSaveCelebrationReview)
+                    PostSaveCelebration(
+                        track = review.snapshot.track,
+                        sessionKey = review.snapshot.sessionId ?: review.snapshot.recordedAtEpochMilliseconds.toString(),
+                        onShare = { showPostSaveShare = true },
+                        onDone = ::finishPostSaveCelebration,
+                        completionContent = completionContent,
+                        recapContent = recapContent,
+                    )
+                }
+            }
         } else {
             RecordingPhotoContent(content)
             SnackbarHost(saveSnackbar, Modifier.align(Alignment.BottomCenter))

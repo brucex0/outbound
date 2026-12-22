@@ -57,6 +57,15 @@
       "resourceRoot": "android/feature/health/src/main/res",
       "file": "weight_tracking.xml"
     },
+    {
+      "keyPrefix": "activity.post_save.weigh_in",
+      "locales": ["en", "zh-Hans"],
+      "sources": [
+        { "keyPrefix": "activity.post_save.weigh_in", "androidPrefix": "post_workout_weigh_in_", "includeUnmarked": true }
+      ],
+      "resourceRoot": "android/feature/health/src/main/res",
+      "file": "post_workout_weigh_in.xml"
+    },
     { "keyPrefix": "livecoach", "androidPrefix": "live_coach_", "resourceRoot": "android/feature/livecoach/src/main/res", "file": "shared_strings.xml" },
     {
       "keyPrefix": "onboarding",

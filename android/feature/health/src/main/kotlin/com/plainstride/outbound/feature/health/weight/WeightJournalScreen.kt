@@ -405,7 +405,7 @@ private fun ChartLegendItem(markerColor: androidx.compose.ui.graphics.Color, dia
 }
 
 @Composable
-private fun accountDate(zone: ZoneId?): LocalDate? {
+internal fun accountDate(zone: ZoneId?): LocalDate? {
     val lifecycle = LocalLifecycleOwner.current
     return produceState(zone?.let(LocalDate::now), zone, lifecycle) {
         value = zone?.let(LocalDate::now)
@@ -420,4 +420,4 @@ private fun accountDate(zone: ZoneId?): LocalDate? {
     }.value
 }
 
-private fun preferredUnit(metric: Boolean) = if (metric) WeighInUnit.KILOGRAMS else WeighInUnit.POUNDS
+internal fun preferredUnit(metric: Boolean) = if (metric) WeighInUnit.KILOGRAMS else WeighInUnit.POUNDS

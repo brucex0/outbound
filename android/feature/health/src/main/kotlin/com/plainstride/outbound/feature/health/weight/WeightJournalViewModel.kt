@@ -101,6 +101,11 @@ class WeightJournalViewModel @Inject constructor(
         "feature_exposed",
         mapOf(AnalyticsProperty.Feature to "weigh_in", AnalyticsProperty.Result to action.wire),
     ))
+
+    internal fun trackPostWorkoutWeighIn(action: PostWorkoutWeighInAction) = analytics.record(AnalyticsEvent(
+        "feature_exposed",
+        mapOf(AnalyticsProperty.Feature to "post_workout_weigh_in_prompt", AnalyticsProperty.Result to action.wire),
+    ))
 }
 
 enum class WeightJournalAction(internal val wire: String) {

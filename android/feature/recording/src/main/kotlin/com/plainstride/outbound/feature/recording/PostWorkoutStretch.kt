@@ -55,6 +55,7 @@ fun PostWorkoutStretchRoute(
     fetchAudio: suspend (String, String, String) -> ByteArray?,
     isIndoor: Boolean = false,
     completionContent: @Composable () -> Unit = {},
+    recapContent: @Composable () -> Unit = {},
 ) {
     StretchSessionRoute(
         launch = StretchLaunchContext(StretchEntryPoint.POST_SAVE, kind, isIndoor),
@@ -65,6 +66,7 @@ fun PostWorkoutStretchRoute(
             PostSaveCompanionMessage(sessionKey = sessionKey, style = MaterialTheme.typography.titleMedium)
             completionContent()
             PostSaveActivityActions(onShare = onShare, onDone = finish)
+            recapContent()
         },
     )
 }
