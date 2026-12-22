@@ -165,22 +165,7 @@ struct RunnerProgressView: View {
     }
 
     private var weighInRow: some View {
-        NavigationLink {
-            WeighInDestination()
-        } label: {
-            OutboundCard(contentPadding: OutboundSpacing.standard) {
-                HStack(spacing: OutboundSpacing.standard) {
-                    Label(String(localized: "weight.title", defaultValue: "Weight"), systemImage: "scalemass")
-                        .outboundTextStyle(.sectionHeading)
-                    Spacer()
-                    Image(systemName: "chevron.forward").outboundTextStyle(.caption)
-                        .foregroundStyle(.secondary).accessibilityHidden(true)
-                }
-            }
-            .outboundTapTarget()
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("progressWeight")
+        WeighInHistoryLink(entry: .progress, identifier: "progressWeight")
     }
 
     @ViewBuilder

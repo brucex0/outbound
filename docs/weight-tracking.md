@@ -2,6 +2,14 @@
 
 Open when changing the iOS weight journal, scale scanning, or shared measurement photo transport. Journal entries are private account records. They do not populate training-profile weight, planning, statistics, or Social. The device owns user confirmation and can read photos on device.
 
+## iOS entry points and scale photos
+
+- **Me → Weight** and **Progress → Weight** open the private history. Today offers **Log weight** near the weekly streak to signed-in runners whose current training profile explicitly specifies weight loss. It opens the existing editor when the account calendar is available. Dismissing the editor exposes history.
+- The camera explains the online option before capture. Each capture asks for permission to send that specific photo to Google Gemini through Plainstride. **Read online** allows an online request on a healthy connection, with an iPhone fallback. **Read on iPhone** keeps recognition local. **Cancel** discards the new capture and returns to the form. **Keep scale photo** separately opts into private attachment when saving.
+- Scale reading shares equipment’s image preparation, Vision OCR extraction, Apple Intelligence image runner, authenticated scan transport, provider selection, and five-second deadline. The scale prompt and validation use literal weight and unit evidence, including an OCR fallback for unsupported devices. A returned reading is a suggestion. The user checks it, explicitly accepts it, chooses a unit if needed, and saves. Manual entry remains available after a missed or timed-out read.
+- Online reading follows the [shared scan contract](#online-scale-scan). Older servers that reject the scale type fall back to local reading or manual entry.
+- iOS `feature_exposed` analytics for `weigh_in` record bounded entry, choice, suggestion, and outcome actions. Events carry no measurements, dates, photos, OCR text, or record identifiers.
+
 ## Weigh-ins
 
 All paths require account authentication and return `Cache-Control: private, no-store`.

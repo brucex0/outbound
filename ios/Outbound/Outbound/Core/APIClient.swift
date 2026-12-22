@@ -70,22 +70,43 @@ final class APIClient {
     }
 
     func scanEquipment(jpeg: Data, type: IndoorEquipmentType) async throws -> EquipmentScanResponse {
+        let result: EquipmentScanResponse = try await scanDisplay(jpeg: jpeg, type: type.rawValue)
+        guard result.contractVersion == "equipment-scan-v1", result.type == type else { throw URLError(.cannotParseResponse) }
+        return result
+    }
+
+    func scanScaleWithConsent(jpeg: Data) async throws -> ScaleScanResponse {
+        let result: ScaleScanResponse = try await scanDisplay(jpeg: jpeg, type: "body_scale", allowCloudReading: true)
+        guard result.contractVersion == "scale-scan-v1", result.type == "body_scale" else { throw URLError(.cannotParseResponse) }
+        return result
+    }
+
+    private func scanDisplay<Response: Decodable>(jpeg: Data, type: String, allowCloudReading: Bool = false) async throws -> Response {
         try await ActivityAccountBoundary.withAccount {
+            try ActivityAccountBoundary.validate()
+            try Task.checkCancellation()
             let boundary = UUID().uuidString
             var request = URLRequest(url: url(for: "/activities/equipment-scan"))
             request.httpMethod = "POST"; request.timeoutInterval = 5
             configureLocale(on: &request)
-            if let token = try await resolvedAuthToken() { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            if let token = try await resolvedAuthToken() {
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            } else if allowCloudReading {
+                throw APIError.http(statusCode: 401, message: "Display scan requires authentication", code: nil)
+            }
+            try Task.checkCancellation()
             request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-            var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\n\(type.rawValue)\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"screen.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8)
+            var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\n\(type)\r\n".utf8)
+            if allowCloudReading {
+                body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"allowCloudReading\"\r\n\r\ntrue\r\n".utf8))
+            }
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"screen.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8))
             body.append(jpeg); body.append(Data("\r\n--\(boundary)--\r\n".utf8)); request.httpBody = body
             let (data, response) = try await authenticatedData(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 throw APIError.http(statusCode: (response as? HTTPURLResponse)?.statusCode ?? -1, message: "Equipment scan failed", code: nil)
             }
-            let result = try decoder.decode(EquipmentScanResponse.self, from: data)
-            guard result.contractVersion == "equipment-scan-v1", result.type == type else { throw URLError(.cannotParseResponse) }
-            return result
+            return try decoder.decode(Response.self, from: data)
         }
     }
 

@@ -373,7 +373,7 @@ private struct EquipmentPhotoFlow: View {
         NavigationStack {
             Group {
                 if mode == .camera {
-                    MeasurementCameraView(onLibrary: chooseLibrary, onCapture: receive, onCancel: close)
+                    MeasurementCameraView(onLibrary: chooseLibrary, onCapture: { image, _ in receive(image) }, onCancel: close)
                 } else {
                     ScrollView {
                         VStack(spacing: OutboundSpacing.screen) {
@@ -491,7 +491,7 @@ private struct EquipmentPhotoFlow: View {
 struct MeasurementCameraView: View {
     var isScale = false
     var onLibrary: (() -> Void)? = nil
-    let onCapture: (UIImage) -> Void
+    let onCapture: (UIImage, Data) -> Void
     let onCancel: () -> Void
     @StateObject private var camera = CameraController(initialPosition: .back)
     @State private var capturing = false
@@ -503,6 +503,10 @@ struct MeasurementCameraView: View {
                 Text(isScale
                      ? String(localized: "weight.photo.guide", defaultValue: "Fit the scale reading and unit inside the square.")
                      : String(localized: "indoor.scan.guide", defaultValue: "Fit the equipment screen inside the square.")).outboundTextStyle(.supporting)
+                if isScale {
+                    Text(String(localized: "weight.photo.online_guide", defaultValue: "You can choose to send the photo to Plainstride’s online image reading service after capture."))
+                        .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                }
                 if camera.authorizationStatus == .authorized {
                     EquipmentSquarePreview(session: camera.session)
                         .aspectRatio(1, contentMode: .fit)
@@ -559,14 +563,10 @@ struct MeasurementCameraView: View {
             Task { @MainActor in
                 do {
                     guard let image else { throw URLError(.cannotDecodeContentData) }
-                    let isScale = isScale
-                    let jpeg = try await Task.detached(priority: .userInitiated) {
-                        if isScale { return try EquipmentImageProcessor.measurementJPEG(image, square: true) }
-                        return try EquipmentImageProcessor.jpeg(image, square: true)
-                    }.value
+                    let jpeg = try await EquipmentImageProcessor.prepare(image, square: true, forMeasurement: isScale)
                     guard let cropped = UIImage(data: jpeg) else { throw URLError(.cannotDecodeContentData) }
                     guard isActive else { return }
-                    onCapture(cropped)
+                    onCapture(cropped, jpeg)
                 } catch {
                     if isScale { PrivateMeasurementDiagnostics.failure("scale_photo_capture", error) }
                     else { ActivityDiagnosticLog.error(.lifecycle, "equipment_camera_capture_failed category=\(ActivityDiagnosticLog.errorCategory(error))") }

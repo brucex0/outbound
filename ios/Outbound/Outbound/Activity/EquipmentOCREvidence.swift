@@ -1,6 +1,25 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import Vision
+
+nonisolated enum DisplayOCR {
+    static func image(_ jpeg: Data) throws -> CGImage {
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw EquipmentScanFailure.invalidImage }
+        return image
+    }
+
+    static func recognize(_ image: CGImage, level: VNRequestTextRecognitionLevel = .accurate) throws -> [VNRecognizedTextObservation] {
+        try Task.checkCancellation()
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+        return request.results ?? []
+    }
+}
 
 /// OCR supplies independent evidence, never guessed corrections. Coordinates are
 /// used only to associate a value with its nearest visible equipment label.
@@ -19,12 +38,7 @@ nonisolated struct EquipmentOCREvidence: Codable, Sendable {
     let readouts: [Readout]
 
     static func recognize(_ image: CGImage) throws -> Self {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["en-US"]
-        try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
-        let tokens = (request.results ?? []).prefix(80).compactMap { observation -> Token? in
+        let tokens = try DisplayOCR.recognize(image).prefix(80).compactMap { observation -> Token? in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             let text = String(candidate.string.prefix(80))
             let box = observation.boundingBox

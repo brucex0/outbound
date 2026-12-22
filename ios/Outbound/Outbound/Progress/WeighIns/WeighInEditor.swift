@@ -6,9 +6,11 @@ struct WeighInEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.analyticsManager) private var analytics
     @EnvironmentObject private var auth: AuthStore
+    @EnvironmentObject private var connectivity: ConnectivityStore
     @FocusState private var weightFocused: Bool
     @State private var action: WeighInEditorModel.Action?
     @State private var showsCamera = false
+    @State private var capturedPhoto: (UIImage, Data)?
     @State private var showsStoredPhoto = false
 
     var body: some View {
@@ -38,7 +40,11 @@ struct WeighInEditor: View {
                     .environment(\.calendar, WeighInDay.calendar)
                     .environment(\.timeZone, TimeZone.gmt)
                 }
-                photoSection
+                if let preview = model.pendingPhoto?.preview {
+                    readingChoice(preview)
+                } else {
+                    photoSection
+                }
                 if model.needsReload {
                     Section {
                         Button { start(.reload) } label: {
@@ -73,7 +79,7 @@ struct WeighInEditor: View {
                         ProgressView()
                     } else {
                         Button(String(localized: "common.save", defaultValue: "Save")) { start(.save) }
-                            .disabled(model.grams == nil || model.needsReload || model.isReadingPhoto)
+                            .disabled(model.grams == nil || model.needsReload || model.isReadingPhoto || model.pendingPhoto != nil)
                             .accessibilityIdentifier("weighInSave")
                     }
                 }
@@ -111,13 +117,19 @@ struct WeighInEditor: View {
                 if let toast = model.toast { PrivateMeasurementToast(text: toast) }
             }
         }
-        .fullScreenCover(isPresented: $showsCamera) {
+        .fullScreenCover(isPresented: $showsCamera, onDismiss: {
+            if let (image, jpeg) = capturedPhoto { model.capture(image, jpeg: jpeg) }
+            capturedPhoto = nil
+        }) {
             NavigationStack {
-                MeasurementCameraView(isScale: true, onCapture: { image in
-                    guard model.store.hasAccount else { return }
-                    model.capture(image, track: track)
+                MeasurementCameraView(isScale: true, onCapture: { image, jpeg in
+                    guard showsCamera else { return }
+                    if model.store.hasAccount { capturedPhoto = (image, jpeg) }
                     showsCamera = false
-                }, onCancel: { showsCamera = false })
+                }, onCancel: {
+                    capturedPhoto = nil
+                    showsCamera = false
+                })
             }
         }
         .sheet(isPresented: $showsStoredPhoto) {
@@ -153,15 +165,46 @@ struct WeighInEditor: View {
         }
     }
 
+    private func readingChoice(_ preview: UIImage) -> some View {
+        Section {
+            Text(String(localized: "weight.photo.reading_consent", defaultValue: "Read online sends this photo to Google Gemini through Plainstride to read the scale. You can also read it on your iPhone."))
+                .outboundTextStyle(.supporting)
+            Button {
+                model.readPhoto(.online, connectivity: connectivity, track: track)
+            } label: {
+                Text(String(localized: "weight.photo.read_online", defaultValue: "Read online")).outboundTapTarget()
+            }
+            Button {
+                model.readPhoto(.onDevice, connectivity: connectivity, track: track)
+            } label: {
+                Text(String(localized: "weight.photo.read_on_iphone", defaultValue: "Read on iPhone")).outboundTapTarget()
+            }
+            Button(role: .cancel) {
+                model.cancelPhotoChoice()
+                track("reading_choice_cancelled")
+            } label: {
+                Text(String(localized: "common.cancel", defaultValue: "Cancel")).outboundTapTarget()
+            }
+            photoPreview(preview)
+        } header: {
+            Text(String(localized: "weight.photo.reading_choice", defaultValue: "Read scale photo"))
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func photoPreview(_ image: UIImage) -> some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: 220)
+            .accessibilityLabel(String(localized: "weight.photo.title", defaultValue: "Scale photo"))
+    }
+
     private var photoSection: some View {
         Section {
             switch model.photo {
             case .captured(_, let image):
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 220)
-                    .accessibilityLabel(String(localized: "weight.photo.title", defaultValue: "Scale photo"))
+                photoPreview(image)
                 Toggle(String(localized: "weight.photo.keep", defaultValue: "Keep scale photo"), isOn: $model.keepsCapturedPhoto)
                 photoAction(replace: true)
                 removePhotoButton
@@ -190,7 +233,12 @@ struct WeighInEditor: View {
                     .outboundTextStyle(.supporting)
             } else if let reading = model.reading {
                 let value = suggestionLabel(reading)
-                Button { model.acceptReading(reading) } label: {
+                Text(String(localized: "weight.photo.review_reading", defaultValue: "Check the reading against your scale."))
+                    .outboundTextStyle(.supporting)
+                Button {
+                    model.acceptReading(reading)
+                    track("suggestion_accepted")
+                } label: {
                     Text(String(localized: "weight.photo.reading_use", defaultValue: "Use \(value)")).outboundTapTarget()
                 }
             }

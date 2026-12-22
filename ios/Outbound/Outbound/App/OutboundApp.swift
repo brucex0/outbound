@@ -630,10 +630,13 @@ struct OutboundApp: App {
     }
 
     private func refreshTrainingProfile() async {
+        let account = ActivityAccountBoundary.current
+        let revision = onboardingStore.trainingProfileRevision
         guard authStore.user != nil,
-              let profile = try? await APIClient.shared.fetchTrainingProfile()
+              let profile = try? await APIClient.shared.fetchTrainingProfile(),
+              account == ActivityAccountBoundary.current, !Task.isCancelled
         else { return }
-        onboardingStore.applyTrainingProfile(profile)
+        onboardingStore.applyTrainingProfile(profile, readRevision: revision)
     }
 
     private func resolveStartupDestination() async {

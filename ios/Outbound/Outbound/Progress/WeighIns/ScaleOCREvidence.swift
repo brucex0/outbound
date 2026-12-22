@@ -12,35 +12,98 @@ nonisolated enum ScalePhotoSuggestion: Equatable, Sendable {
         case .needsUnit(let amount): amount
         }
     }
+
+    static func validated(_ amount: Double?, unit: String?) -> Self? {
+        guard let amount, amount.isFinite, amount > 0 else { return nil }
+        if let unit {
+            guard let knownUnit = WeighInUnit(rawValue: unit), let grams = knownUnit.grams(amount) else { return nil }
+            return .reading(.init(grams: grams, unit: knownUnit))
+        }
+        guard WeighInUnit.pounds.grams(amount) != nil else { return nil }
+        return .needsUnit(amount)
+    }
 }
 
-nonisolated enum ScalePhotoReader {
-    static func read(jpeg: Data) throws -> ScalePhotoSuggestion? {
-        let original = VNImageRequestHandler(data: jpeg, orientation: .up)
-        switch try recognize(original) {
+nonisolated struct ScaleScanResponse: Decodable, Sendable {
+    struct Weight: Decodable, Sendable {
+        enum State: String, Decodable, Sendable { case read, needsReview = "needs_review", missing }
+        let value: Double?
+        let unit: String?
+        let state: State
+    }
+
+    let contractVersion: String
+    let requestId: String
+    let type: String
+    let weight: Weight
+    let warnings: [String]
+
+    var suggestion: ScalePhotoSuggestion? {
+        guard weight.state != .missing else { return nil }
+        return ScalePhotoSuggestion.validated(weight.value, unit: weight.unit)
+    }
+}
+
+nonisolated struct ScaleOCREvidence {
+    let suggestion: ScalePhotoSuggestion?
+    let isAmbiguous: Bool
+    let promptContext: String
+
+    static func recognize(_ image: CGImage) throws -> Self {
+        let observations = try DisplayOCR.recognize(image)
+        let context = observations.prefix(12).compactMap {
+            $0.topCandidates(1).first.map { String($0.string.prefix(80)).debugDescription }
+        }.joined(separator: "\n")
+        let result: ScalePhotoSuggestion?
+        let ambiguous: Bool
+        switch resolveObservations(observations) {
         case let .result(suggestion, regions):
-            let glyphs = try recognizeText(VNImageRequestHandler(data: jpeg, orientation: .up), level: .fast)
-            return glyphs.contains { glyph in
+            let glyphs = try DisplayOCR.recognize(image, level: .fast)
+            let confirmed = glyphs.contains { glyph in
                 guard regions.contains(where: { $0.intersects(glyph.boundingBox) }),
                       let text = glyph.topCandidates(1).first, text.confidence >= 0.40 else { return false }
                 return confirmsNumber(text, suggestion: suggestion)
-            } ? suggestion : nil
-        case .ambiguous: return nil
-        case .missing: break
+            }
+            result = confirmed ? suggestion : nil
+            ambiguous = !confirmed
+        case .ambiguous:
+            result = nil
+            ambiguous = true
+        case .missing:
+            (result, ambiguous) = try recoverSegmentedDigits(image)
         }
+        return .init(suggestion: result, isAmbiguous: ambiguous, promptContext: context)
+    }
 
+    func validate(_ value: Double?, unit: String?) -> ScalePhotoSuggestion? {
+        guard !isAmbiguous, let proposed = ScalePhotoSuggestion.validated(value, unit: unit) else { return nil }
+        guard let suggestion else {
+            return ScalePhotoSuggestion.validated(value, unit: nil)
+        }
+        guard abs(suggestion.amount - proposed.amount) < 0.002 else { return nil }
+        switch (suggestion, proposed) {
+        case (.reading(let observed), .reading(let inferred)) where observed.unit != inferred.unit:
+            return nil
+        default:
+            // An OCR observation with an unclear unit cannot corroborate a model's unit.
+            return suggestion
+        }
+    }
+
+    private static func recoverSegmentedDigits(_ source: CGImage) throws -> (ScalePhotoSuggestion?, Bool) {
         // Segmented LCD digits can be split into separate strokes. Expand the
         // darker strokes slightly and require both passes to agree on the number.
-        guard let image = CIImage(data: jpeg) else { return nil }
+        let image = CIImage(cgImage: source)
         let context = CIContext()
         let scale = max(image.extent.width, image.extent.height) / 840
         let radius = min(max(scale * 3, 1), 12)
         let lightTouch = try recognize(image, radius: radius, context: context)
         let stronger = try recognize(image, radius: min(radius * 1.67, 18), context: context)
+        if case .missing = lightTouch, case .missing = stronger { return (nil, false) }
         guard case let .result(first, _) = lightTouch,
               case let .result(second, _) = stronger,
-              abs(first.amount - second.amount) < 0.002 else { return nil }
-        return .needsUnit(first.amount)
+              abs(first.amount - second.amount) < 0.002 else { return (nil, true) }
+        return (.needsUnit(first.amount), false)
     }
 
     private enum Observation {
@@ -50,23 +113,11 @@ nonisolated enum ScalePhotoReader {
     private static func recognize(_ image: CIImage, radius: CGFloat, context: CIContext) throws -> Observation {
         let expanded = image.applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: radius])
         guard let processed = context.createCGImage(expanded, from: image.extent) else { return .missing }
-        return try recognize(VNImageRequestHandler(cgImage: processed, orientation: .up))
+        return resolveObservations(try DisplayOCR.recognize(processed))
     }
 
-    private static func recognizeText(
-        _ handler: VNImageRequestHandler,
-        level: VNRequestTextRecognitionLevel
-    ) throws -> [VNRecognizedTextObservation] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = level
-        request.recognitionLanguages = ["en-US"]
-        request.usesLanguageCorrection = false
-        try handler.perform([request])
-        return request.results ?? []
-    }
-
-    private static func recognize(_ handler: VNImageRequestHandler) throws -> Observation {
-        let blocks = try recognizeText(handler, level: .accurate).compactMap { observation -> TextBlock? in
+    private static func resolveObservations(_ observations: [VNRecognizedTextObservation]) -> Observation {
+        let blocks = observations.compactMap { observation -> TextBlock? in
             let candidates = observation.topCandidates(3)
             guard let best = candidates.first, best.confidence >= 0.40 else { return nil }
             return TextBlock(bounds: observation.boundingBox, strings: candidates

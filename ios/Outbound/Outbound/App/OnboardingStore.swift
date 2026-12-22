@@ -434,6 +434,15 @@ final class OnboardingStore: ObservableObject {
     @Published private(set) var completedProfile: OnboardingProfile?
     @Published private(set) var presentationSource: PlanBuilderSource = .onboarding
 
+    @Published private var serverMotivation: (ActivityAccountContext, RunnerPrimaryMotivation)?
+    private(set) var trainingProfileRevision: UInt64 = 0
+
+    var hasExplicitWeightLossGoal: Bool {
+        guard let (account, motivation) = serverMotivation,
+              account.owner != "guest", account == ActivityAccountBoundary.current else { return false }
+        return motivation == .weightLoss
+    }
+
     private let defaults: UserDefaults
     private let completedKeyPrefix = "new_user_onboarding_completed_v2"
     private let profileKeyPrefix = "new_user_onboarding_profile_v2"
@@ -630,7 +639,16 @@ final class OnboardingStore: ObservableObject {
         }
     }
 
-    func applyTrainingProfile(_ profile: TrainingProfileDTO, calendar: Calendar = .current) {
+    func applyTrainingProfile(_ profile: TrainingProfileDTO, calendar: Calendar = .current, readRevision: UInt64? = nil) {
+        let account = ActivityAccountBoundary.context
+        guard account == ActivityAccountBoundary.current else { return }
+        // A read that began before a successful profile write can carry an older motivation.
+        if let readRevision {
+            guard readRevision == trainingProfileRevision else { return }
+        } else {
+            trainingProfileRevision &+= 1
+        }
+        if account.owner != "guest" { serverMotivation = (account, profile.primaryMotivation) }
         let unitSystem = completedProfile?.bodyProfile.unitSystem ?? draft.unitSystem
         draft.unitSystem = unitSystem
         draft.heightText = profile.heightCentimeters.map {

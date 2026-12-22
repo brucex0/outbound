@@ -3,6 +3,7 @@ import UIKit
 
 @Observable @MainActor final class WeighInEditorModel {
     enum Action: Equatable { case save, saveWithoutPhoto, delete, reload }
+    enum ReadChoice { case online, onDevice }
     enum Photo {
         case unchanged, remove, captured(MeasurementPhoto, UIImage)
     }
@@ -23,13 +24,13 @@ import UIKit
     private var photoTask: Task<Void, Never>?
     private var photoGeneration = UUID()
     private var stagedUpload: (clientID: UUID, serverID: String)?
-    private var hasManualInput = false
     private var textHasKnownUnit = true
     private(set) var entry: WeighIn?
     private(set) var unit: WeighInUnit
     private(set) var text: String
     var day: WeighInDay
     private(set) var photo: Photo = .unchanged
+    private(set) var pendingPhoto: (photo: MeasurementPhoto, preview: UIImage)?
     var keepsCapturedPhoto = false
     private(set) var reading: ScalePhotoSuggestion?
     private(set) var requiresScaleUnit = false
@@ -52,7 +53,6 @@ import UIKit
 
     func editText(_ newValue: String) {
         text = newValue
-        hasManualInput = true
         textHasKnownUnit = false
     }
 
@@ -61,13 +61,11 @@ import UIKit
         if requiresScaleUnit {
             unit = value
             requiresScaleUnit = false
-            hasManualInput = true
             return
         }
         guard value != unit else { return }
         if textHasKnownUnit, let grams { text = value.number(grams: grams) }
         unit = value
-        hasManualInput = true
     }
 
     func acceptReading(_ suggestion: ScalePhotoSuggestion) {
@@ -85,54 +83,59 @@ import UIKit
         self.reading = nil
     }
 
-    func capture(_ image: UIImage, track: @escaping (String) -> Void) {
+    func capture(_ image: UIImage, jpeg: Data) {
+        guard store.hasAccount else { return }
+        cancelReading()
+        pendingPhoto = (MeasurementPhoto(jpeg: jpeg), image)
+    }
+
+    func readPhoto(_ choice: ReadChoice, connectivity: ConnectivityStore, track: @escaping (String) -> Void) {
+        guard let (photo, preview) = pendingPhoto, store.hasAccount else { return }
         cancelReading()
         let generation = photoGeneration
-        isReadingPhoto = true
+        self.photo = .captured(photo, preview)
+        keepsCapturedPhoto = false
+        stagedUpload = nil
+        photoUploadFailed = false
         reading = nil
         needsManualReading = false
+        isReadingPhoto = true
+        track(choice == .online ? "read_online_selected" : "read_on_device_selected")
+
+        let jpeg = photo.jpeg
+        let cloud: (() async throws -> ScalePhotoSuggestion?)?
+        switch choice {
+        case .online:
+            cloud = { try await APIClient.shared.scanScaleWithConsent(jpeg: jpeg).suggestion }
+        case .onDevice:
+            cloud = nil
+        }
         photoTask = Task {
             do {
-                let data = try await Task.detached(priority: .userInitiated) {
-                    try EquipmentImageProcessor.measurementJPEG(image)
-                }.value
-                guard captureIsCurrent(generation) else { return }
-                guard let preview = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
-                photo = .captured(MeasurementPhoto(jpeg: data), preview)
-                keepsCapturedPhoto = false
-                stagedUpload = nil
-                photoUploadFailed = false
-                let detected: ScalePhotoSuggestion?
-                do {
-                    let recognition = Task.detached(priority: .userInitiated) { try ScalePhotoReader.read(jpeg: data) }
-                    detected = try await withTaskCancellationHandler {
-                        try await recognition.value
-                    } onCancel: {
-                        recognition.cancel()
-                    }
-                } catch {
-                    guard captureIsCurrent(generation) else { return }
-                    PrivateMeasurementDiagnostics.failure("scale_photo_read", error)
-                    detected = nil
+                let outcome = try await store.inAccount {
+                    try await DisplayScanCoordinator<ScalePhotoSuggestion>().run(connectivity: connectivity, local: { reportFallback in
+                        try await OnDeviceEquipmentScanner.shared.scanScale(jpeg: jpeg) { fallback in
+                            await reportFallback(fallback)
+                        }
+                    }, cloud: cloud, diagnosticContext: "scale")
                 }
                 guard captureIsCurrent(generation) else { return }
                 isReadingPhoto = false
-                if let detected {
-                    if hasManualInput || entry != nil { reading = detected }
-                    else { acceptReading(detected) }
-                    track("read")
-                } else {
-                    needsManualReading = true
-                    track("manual_fallback")
-                }
+                reading = outcome.response
+                track("read")
             } catch {
                 guard captureIsCurrent(generation) else { return }
                 isReadingPhoto = false
-                PrivateMeasurementDiagnostics.failure("scale_photo_prepare", error)
-                toast = String(localized: "weight.photo.prepare_failed", defaultValue: "Couldn’t prepare the photo. Take another photo or enter the weight.")
-                track("prepare_failed")
+                guard !PrivateMeasurementDiagnostics.didCancel(error) else { return }
+                ActivityDiagnosticLog.notice(.lifecycle, "scale_photo_read_failed category=\(EquipmentScanFailure.category(error))")
+                needsManualReading = true
+                track("manual_fallback")
             }
         }
+    }
+
+    func cancelPhotoChoice() {
+        pendingPhoto = nil
     }
 
     func removePhoto() {
@@ -145,6 +148,7 @@ import UIKit
     }
 
     func cancelReading() {
+        cancelPhotoChoice()
         photoGeneration = UUID()
         photoTask?.cancel()
         photoTask = nil
@@ -180,7 +184,7 @@ import UIKit
                 return false
             }
         case .save, .saveWithoutPhoto:
-            guard !needsReload, let grams, day <= today else { return false }
+            guard !needsReload, !isReadingPhoto, pendingPhoto == nil, let grams, day <= today else { return false }
             let withoutPhoto = action == .saveWithoutPhoto
             let change: WeighInPhotoChange
             do {

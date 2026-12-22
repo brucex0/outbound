@@ -62,7 +62,7 @@ struct DebugIndoorEquipmentBenchmarkView: View {
                 return try EquipmentImageProcessor.jpeg(EquipmentImageProcessor.load(data), square: false)
             }.value
             result = try await boundedLocal(jpeg)
-        } catch { failure = EquipmentScanCoordinator.category(error) }
+        } catch { failure = EquipmentScanFailure.category(error) }
         let elapsed = started.duration(to: .now)
         let milliseconds = Double(elapsed.components.seconds) * 1000 + Double(elapsed.components.attoseconds) / 1e15
         let variant: String?

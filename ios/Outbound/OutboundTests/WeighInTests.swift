@@ -26,10 +26,44 @@ struct WeighInTests {
     }
 
     @Test func visionRejectsSeparatedDigitsAndDoesNotGuessTheUnit() throws {
-        #expect(try ScalePhotoReader.read(jpeg: scaleDisplay("724 kg")) == .reading(.init(grams: 724_000, unit: .kilograms)))
-        #expect(try ScalePhotoReader.read(jpeg: scaleDisplay("72.4 kg")) == .reading(.init(grams: 72_400, unit: .kilograms)))
-        #expect(try ScalePhotoReader.read(jpeg: scaleDisplay("72 4 kg")) == nil)
-        #expect(try ScalePhotoReader.read(jpeg: scaleDisplay("72.4")) == .needsUnit(72.4))
+        #expect(try scaleEvidence("724 kg").suggestion == .reading(.init(grams: 724_000, unit: .kilograms)))
+        #expect(try scaleEvidence("72.4 kg").suggestion == .reading(.init(grams: 72_400, unit: .kilograms)))
+        #expect(try scaleEvidence("72 4 kg").suggestion == nil)
+        #expect(try scaleEvidence("72.4").suggestion == .needsUnit(72.4))
+    }
+
+    @Test func modelCannotOverrideConflictingScaleEvidence() throws {
+        let missing = ScaleOCREvidence(suggestion: nil, isAmbiguous: false, promptContext: "")
+        #expect(missing.validate(72.4, unit: "kg") == .needsUnit(72.4))
+
+        let unitless = try scaleEvidence("72.4")
+        #expect(unitless.validate(72.4, unit: "kg") == .needsUnit(72.4))
+        #expect(unitless.validate(724, unit: "kg") == nil)
+
+        let paired = try scaleEvidence("72.4 kg")
+        #expect(paired.validate(72.4, unit: "lb") == nil)
+        #expect(paired.validate(72.4, unit: "kg") == .reading(.init(grams: 72_400, unit: .kilograms)))
+
+        let separated = try scaleEvidence("72 4 kg")
+        #expect(separated.validate(724, unit: "kg") == nil)
+    }
+
+    @Test func cloudScaleContractKeepsUnknownUnitsForExplicitSelection() throws {
+        func decode(_ weight: String) throws -> ScaleScanResponse {
+            let response = """
+            {"contractVersion":"scale-scan-v1","requestId":"fixture","type":"body_scale","weight":\(weight),"warnings":[]}
+            """
+            return try JSONDecoder().decode(ScaleScanResponse.self, from: Data(response.utf8))
+        }
+        let read = try decode(#"{"value":150.5,"unit":"lb","state":"read"}"#)
+        #expect(read.suggestion == .reading(.init(grams: 68_266, unit: .pounds)))
+        #expect(try decode(#"{"value":72.4,"unit":null,"state":"needs_review"}"#).suggestion == .needsUnit(72.4))
+        #expect(try decode(#"{"value":72.4,"unit":"kg","state":"missing"}"#).suggestion == nil)
+        #expect(try decode(#"{"value":1001,"unit":"kg","state":"read"}"#).suggestion == nil)
+    }
+
+    private func scaleEvidence(_ text: String) throws -> ScaleOCREvidence {
+        try ScaleOCREvidence.recognize(DisplayOCR.image(scaleDisplay(text)))
     }
 
     private func scaleDisplay(_ text: String) throws -> Data {

@@ -1034,6 +1034,8 @@ private struct SimplifiedTodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.outboundTheme) private var theme
     @Environment(\.analyticsManager) private var analyticsManager
+    @EnvironmentObject private var authStore: AuthStore
+    @EnvironmentObject private var onboardingStore: OnboardingStore
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var dailyCheckInStore: DailyCheckInStore
     @EnvironmentObject private var personalizationStore: PersonalizationStore
@@ -1066,6 +1068,7 @@ private struct SimplifiedTodayView: View {
     @State private var conditionsGroupHeight: CGFloat = 44
     @State private var launchMapFrame = CGRect.zero
     @State private var isTodayContentVisible = false
+    @State private var weightAccount: ActivityAccountContext?
     @State private var showsStretch = false
     @State private var workoutChangePresentation: TodayWorkoutEditPresentation?
     @State private var showsPlannedWorkoutDetails = false
@@ -1138,6 +1141,15 @@ private struct SimplifiedTodayView: View {
                                     TodayWeeklyStreak(canExpose: canExposeTodayPeerContent && isTodayContentVisible) {
                                         appNavigationStore.openSharedDestination(.weeklyStreakProgress)
                                     }
+                                    .layoutPriority(1)
+                                    if canOpenWeight {
+                                        ViewThatFits(in: .vertical) {
+                                            logWeightButton
+                                            Color.clear.frame(height: 0)
+                                                .allowsHitTesting(false).accessibilityHidden(true)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
                                 }
                             }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { todayStreakHeight = $0 }
@@ -1178,6 +1190,16 @@ private struct SimplifiedTodayView: View {
                 SocialNotificationsView()
                     .toolbar(.visible, for: .navigationBar)
             }
+            .navigationDestination(isPresented: Binding(
+                get: { weightAccount != nil },
+                set: { if !$0 { weightAccount = nil } }
+            )) {
+                if weightAccount == ActivityAccountBoundary.current { WeighInDestination(entry: .today) }
+            }
+            .onChange(of: authStore.user?.id) { _, _ in weightAccount = nil }
+            .onChange(of: isSelected) { _, selected in if !selected { weightAccount = nil } }
+            .onChange(of: activitySessionState) { _, state in if state != .idle { weightAccount = nil } }
+            .onChange(of: isActivityFullscreenVisible) { _, visible in if visible { weightAccount = nil } }
             .toolbarBackground(.hidden, for: .navigationBar)
             // The header is an overlay. An empty native toolbar still asks
             // MapKit for a full-width top edge backdrop on current iOS.
@@ -1575,6 +1597,28 @@ private struct SimplifiedTodayView: View {
             }
         }
         .task(id: scheduledActivityEventToday?.id) { activityFlowStore.reconcileGroupRouteEligibility() }
+    }
+
+    private var canOpenWeight: Bool {
+        canExposeTodayPeerContent && isTodayContentVisible && authStore.user != nil
+            && onboardingStore.hasExplicitWeightLossGoal
+            && !showsSocialInbox && !showsStretch && !showsPlannedGroupControls
+            && !showsPlannedWorkoutDetails && workoutChangePresentation == nil
+    }
+
+    private var logWeightButton: some View {
+        Button {
+            guard canOpenWeight, weightAccount == nil, isSelected,
+                  activitySessionState == .idle, !isActivityFullscreenVisible else { return }
+            weightAccount = ActivityAccountBoundary.current
+        } label: {
+            Label(String(localized: "weight.log", defaultValue: "Log weight"), systemImage: "scalemass")
+                .outboundTextStyle(.compactButton)
+                .outboundTapTarget()
+        }
+        .buttonStyle(OutboundButtonStyle(.secondary))
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("todayLogWeight")
     }
 
     private var todayStreakTopInset: CGFloat? {
@@ -3032,6 +3076,7 @@ private struct SimplifiedMeView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    WeighInHistoryLink(entry: .me, identifier: "meWeight")
                     recognitionSection
                     Button(action: onOpenPlan) {
                         OutboundCard {
@@ -3442,8 +3487,13 @@ private struct SimplifiedMeView: View {
     }
 
     private func loadTrainingProfile() async {
-        guard let profile = try? await APIClient.shared.fetchTrainingProfile() else { return }
-        applyTrainingProfile(profile)
+        let account = ActivityAccountBoundary.current
+        let revision = onboardingStore.trainingProfileRevision
+        guard let profile = try? await APIClient.shared.fetchTrainingProfile(),
+              account == ActivityAccountBoundary.current, !Task.isCancelled,
+              revision == onboardingStore.trainingProfileRevision else { return }
+        applyTrainingProfileSex(profile.sexAtBirth)
+        onboardingStore.applyTrainingProfile(profile, readRevision: revision)
     }
 
     private func applyTrainingProfileSex(_ sex: TrainingProfileSex?) {

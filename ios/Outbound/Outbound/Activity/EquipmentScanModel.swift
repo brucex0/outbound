@@ -69,7 +69,7 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
         cancel(); resultSource = nil; networkQuality = .unknown; let account = ActivityAccountBoundary.current; activeAccount = account; let ticket = generation; result = nil; isLoading = true; stage = .preparingPhoto
         task = Task {
             do {
-                let jpeg = try await Task.detached(priority: .userInitiated) { try EquipmentImageProcessor.jpeg(image, square: false) }.value
+                let jpeg = try await EquipmentImageProcessor.prepare(image)
                 try Task.checkCancellation()
                 guard generation == ticket else { return }
                 guard account == ActivityAccountBoundary.current else { cancel(); return }
@@ -81,16 +81,10 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
                     stage = .readingOnDevice
                     outcome = try await DebugIndoorTotalsFixture.outcome(type: type)
                 } else {
-                outcome = try await EquipmentScanCoordinator().run(jpeg: jpeg, type: type, connectivity: connectivity) { stage in
-                    guard self.generation == ticket, account == ActivityAccountBoundary.current else { return }
-                    self.stage = stage
-                }
+                    outcome = try await runScan(jpeg: jpeg, type: type, connectivity: connectivity, account: account, ticket: ticket)
                 }
                 #else
-                outcome = try await EquipmentScanCoordinator().run(jpeg: jpeg, type: type, connectivity: connectivity) { stage in
-                    guard self.generation == ticket, account == ActivityAccountBoundary.current else { return }
-                    self.stage = stage
-                }
+                outcome = try await runScan(jpeg: jpeg, type: type, connectivity: connectivity, account: account, ticket: ticket)
                 #endif
                 let response = outcome.response
                 guard !Task.isCancelled, generation == ticket else { return }
@@ -104,16 +98,39 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
                 guard !Task.isCancelled, generation == ticket else { return }
                 guard account == ActivityAccountBoundary.current else { cancel(); return }
                 isLoading = false; stage = .idle
-                ActivityDiagnosticLog.error(.lifecycle, "equipment_scan_failed category=\(EquipmentScanCoordinator.category(error))")
+                ActivityDiagnosticLog.error(.lifecycle, "equipment_scan_failed category=\(EquipmentScanFailure.category(error))")
                 needsManualEntry = true
                 toast = String(localized: "indoor.scan.manual_fallback", defaultValue: "Couldn’t read equipment totals. Enter them manually to continue.")
             }
         }
     }
 
+    private func runScan(jpeg: Data, type: IndoorEquipmentType, connectivity: ConnectivityStore,
+                         account: ActivityAccountContext, ticket: UUID) async throws -> EquipmentScanOutcome {
+        try await DisplayScanCoordinator<EquipmentScanResponse>().run(connectivity: connectivity, local: { _ in
+            try await OnDeviceEquipmentScanner.shared.scan(jpeg: jpeg, type: type)
+        }, cloud: {
+            let result = try await APIClient.shared.scanEquipment(jpeg: jpeg, type: type)
+            return result.hasReadableMetrics ? result : nil
+        }, onStage: { stage in
+            guard self.generation == ticket, account == ActivityAccountBoundary.current else { return }
+            self.stage = stage
+        })
+    }
+
 }
 
 nonisolated enum EquipmentImageProcessor {
+    static func prepare(_ image: UIImage, square: Bool = false, forMeasurement: Bool = false) async throws -> Data {
+        let preparation = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try forMeasurement ? measurementJPEG(image, square: square) : jpeg(image, square: square)
+        }
+        return try await withTaskCancellationHandler {
+            try await preparation.value
+        } onCancel: { preparation.cancel() }
+    }
+
     static func load(_ data: Data) throws -> UIImage {
         guard data.count <= 40 * 1024 * 1024,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
