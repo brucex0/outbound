@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -45,6 +46,50 @@ object PlainstrideIcons {
 
     val Routes: ImageVector get() = Icons.Outlined.Map
     val RoutePath: ImageVector get() = Icons.Outlined.Route
+
+    /** Matches the iOS BathroomScale asset's casing, analog dial, and mirrored footprints. */
+    val BathroomScale: ImageVector by lazy {
+        ImageVector.Builder("BathroomScale", 24.dp, 24.dp, 64f, 64f).apply {
+            val ink = SolidColor(Color.Black)
+            path(stroke = ink, strokeLineWidth = 4.4f) {
+                moveTo(17f, 4f)
+                lineTo(47f, 4f)
+                arcTo(12f, 12f, 0f, false, true, 59f, 16f)
+                lineTo(59f, 48f)
+                arcTo(12f, 12f, 0f, false, true, 47f, 60f)
+                lineTo(17f, 60f)
+                arcTo(12f, 12f, 0f, false, true, 5f, 48f)
+                lineTo(5f, 16f)
+                arcTo(12f, 12f, 0f, false, true, 17f, 4f)
+                close()
+            }
+            path(
+                stroke = ink,
+                strokeLineWidth = 3.5f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(15f, 29f)
+                curveTo(17f, 8f, 47f, 8f, 49f, 29f)
+                close()
+                moveTo(32f, 29f)
+                lineTo(36f, 21f)
+            }
+            for (footprintScale in listOf(1f, -1f)) {
+                group(scaleX = footprintScale, pivotX = 32f) {
+                    path(fill = ink) {
+                        moveTo(26.5f, 54f)
+                        curveTo(23.5f, 55f, 20.5f, 54.5f, 20f, 52f)
+                        curveTo(19.5f, 48f, 16f, 44.5f, 16f, 40f)
+                        curveTo(16f, 35.5f, 22f, 34f, 25.5f, 36f)
+                        curveTo(29f, 38f, 26.5f, 43f, 26.5f, 47f)
+                        curveTo(26.5f, 49.5f, 29f, 52.5f, 26.5f, 54f)
+                        close()
+                    }
+                }
+            }
+        }.build()
+    }
 
     /** An original Android vector of the side-lunge flexibility pose used for warm-up. */
     val Stretch: ImageVector by lazy {

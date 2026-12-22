@@ -3,6 +3,7 @@ package com.plainstride.outbound.feature.onboarding
 import com.plainstride.outbound.core.designsystem.EventDistanceInput
 import com.plainstride.outbound.core.designsystem.EventTargetInput
 import com.plainstride.outbound.core.designsystem.EnduranceContextInput
+import com.plainstride.outbound.core.designsystem.PlainstrideIcons
 import com.plainstride.outbound.core.designsystem.SessionLimitInput
 import com.plainstride.outbound.core.designsystem.WeekdayLimitsInput
 import com.plainstride.outbound.core.designsystem.R as FlexR
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TrendingUp
@@ -911,7 +911,7 @@ private val PlanObjective.choiceIcon: ImageVector get() = when (this) {
     PlanObjective.EventPreparation -> Icons.Outlined.Flag
     PlanObjective.Endurance -> Icons.Outlined.TrendingUp
     PlanObjective.Speed -> Icons.Outlined.Bolt
-    PlanObjective.WeightLoss -> Icons.Outlined.MonitorWeight
+    PlanObjective.WeightLoss -> PlainstrideIcons.BathroomScale
     PlanObjective.HealthEnergy -> Icons.Outlined.Favorite
 }
 
