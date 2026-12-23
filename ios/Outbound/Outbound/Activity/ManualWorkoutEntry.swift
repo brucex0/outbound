@@ -45,18 +45,11 @@ struct ManualWorkoutEntryView: View {
     @State private var draft: ManualWorkoutDraft
     @State private var totals: ManualWorkoutTotals
     @StateObject private var scan = EquipmentScanModel()
-    @State private var photoPresentation: PhotoPresentation?
+    @State private var photoPresentation: EquipmentPhotoRequest?
     @State private var isSaving = false
     @State private var errorMessage: String?
 
     let onSaved: ((SavedActivity) -> Void)?
-    private struct PhotoPresentation: Identifiable {
-        let id = UUID()
-        let source: EquipmentPhotoSource
-        let equipment: IndoorEquipmentType
-        let account = ActivityAccountBoundary.current
-    }
-
     init(draft: ManualWorkoutDraft = ManualWorkoutDraft(), onSaved: ((SavedActivity) -> Void)? = nil) {
         var resolved = draft
         resolved.activityType = resolved.activityType ?? .running
@@ -154,30 +147,28 @@ struct ManualWorkoutEntryView: View {
                 }
             }
             .overlay { if isSaving { ProgressView().controlSize(.large) } }
-            .fullScreenCover(item: $photoPresentation) { presentation in
-                EquipmentPhotoFlow(
-                    scan: scan,
-                    initialSource: presentation.source,
-                    onReceive: { image in
-                        guard isCurrent(presentation) else { return }
-                        scan.select(image)
-                        scan.scan(type: presentation.equipment, connectivity: connectivity,
-                                  acceptsResult: ManualWorkoutTotals.hasUsableMetrics)
-                        trackScan("auto_submitted")
-                    },
-                    onSuccess: { result, _ in
-                        guard isCurrent(presentation) else { return }
-                        if totals.acceptScan(result) { trackScan("reviewed") }
-                        closePhotoFlow()
-                    },
-                    onClose: {
-                        guard photoPresentation?.id == presentation.id else { return }
-                        trackScan("cancelled")
-                        closePhotoFlow()
-                    },
-                    track: trackScan
-                )
-            }
+            .modifier(EquipmentPhotoPresentation(
+                request: photoPresentation,
+                scan: scan,
+                onReceive: { presentation, image in
+                    guard isCurrent(presentation) else { return }
+                    scan.select(image)
+                    scan.scan(type: presentation.equipment, connectivity: connectivity,
+                              acceptsResult: ManualWorkoutTotals.hasUsableMetrics)
+                    trackScan("auto_submitted")
+                },
+                onSuccess: { presentation, result, _ in
+                    guard isCurrent(presentation) else { return }
+                    if totals.acceptScan(result) { trackScan("reviewed") }
+                    closePhotoFlow()
+                },
+                onClose: { presentation in
+                    guard photoPresentation?.id == presentation.id else { return }
+                    trackScan("cancelled")
+                    closePhotoFlow()
+                },
+                track: trackScan
+            ))
             .onChange(of: authStore.user?.id) { _, _ in closePhotoFlow() }
             .onChange(of: scan.toast) { _, value in
                 if value != nil { trackScan("failed") }
@@ -220,14 +211,14 @@ struct ManualWorkoutEntryView: View {
         guard !isSaving, photoPresentation == nil else { return }
         focusedInput = nil
         scan.clear()
-        photoPresentation = PhotoPresentation(
+        photoPresentation = EquipmentPhotoRequest(
             source: source,
             equipment: draft.activityType == .cycling ? .stationaryBike : .treadmill
         )
         trackScan(source == .camera ? "camera_opened" : "library_opened")
     }
 
-    private func isCurrent(_ presentation: PhotoPresentation) -> Bool {
+    private func isCurrent(_ presentation: EquipmentPhotoRequest) -> Bool {
         photoPresentation?.id == presentation.id && presentation.account == ActivityAccountBoundary.current && !isSaving
     }
 

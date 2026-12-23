@@ -5,11 +5,12 @@ final class IndoorTotalsEditorUITests: XCTestCase {
     override func setUp() { super.setUp(); continueAfterFailure = false }
 
     @MainActor
-    private func launch(_ scenario: String) -> XCUIApplication {
+    private func launch(_ scenario: String, manualWorkout: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
             "-OutboundDebugIndoorTotals", "-OutboundDisableFirebase", "-OutboundDisableAuthentication",
             "-OutboundIndoorTotalsScenario", scenario, "-measurement_unit_system_v1", "metric"]
+        if manualWorkout { app.launchArguments.append("-OutboundDebugManualWorkoutScan") }
         app.launch()
         return app
     }
@@ -84,11 +85,11 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         app.buttons["Choose photo"].tap()
         let pickerCancel = app.buttons.matching(identifier: "Cancel").firstMatch
         XCTAssertTrue(pickerCancel.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.navigationBars["Scan equipment screen"].exists)
         capture("workout-edit-menu-library-destination")
         pickerCancel.tap()
-        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5), app.debugDescription)
-        app.buttons["Close"].tap()
         XCTAssertTrue(app.textFields["Workout time"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.navigationBars["Scan equipment screen"].exists)
         XCTAssertEqual(app.textFields["Workout time"].value as? String, "30:00")
     }
 
@@ -182,18 +183,17 @@ final class IndoorTotalsEditorUITests: XCTestCase {
     }
 
     @MainActor
-    func testFailureStaysPresentedForRetakeThenCloseReturnsManualEditor() {
+    func testFailureKeepsPreviewAndCloseReturnsManualEditor() {
         let app = launch("failure")
-        let retake = app.buttons["Retake photo"]
-        XCTAssertTrue(retake.waitForExistence(timeout: 15), app.debugDescription)
+        let fallback = app.staticTexts["Couldn’t read equipment totals. Enter them manually to continue."]
+        XCTAssertTrue(fallback.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.navigationBars["Scan equipment screen"].exists)
         XCTAssertFalse(app.textFields["Distance"].isHittable)
-        // Failure recovery remains after the temporary toast expires.
-        XCTAssertTrue(app.staticTexts["Couldn’t read equipment totals. Enter them manually to continue."].waitForNonExistence(timeout: 8), app.debugDescription)
-        XCTAssertTrue(retake.isHittable)
-        capture("failure-stays-presented-with-retake")
-        retake.tap()
-        XCTAssertTrue(app.navigationBars["Take photo"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(fallback.waitForNonExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.images["Equipment screen preview"].exists)
+        XCTAssertFalse(app.buttons["Retake photo"].exists)
+        XCTAssertFalse(app.buttons["Choose photo"].exists)
+        capture("failure-retains-preview-and-close")
         app.buttons["Close"].tap()
         XCTAssertTrue(app.buttons["indoorTotalsDone"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(app.textFields["Workout time"].value as? String, "30:00")
@@ -251,6 +251,26 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         assertCorrection("Time:", value: 1930, source: "onDeviceScan", in: app)
         assertCorrection("Calories:", value: 321, source: "onDeviceScan", in: app)
         capture("library-totals-confirmed-without-saving-activity")
+    }
+
+    @MainActor
+    func testManualWorkoutReadingUsesSharedPreviewAndClosePreservesDraft() {
+        let app = launch("reading", manualWorkout: true)
+        let scan = app.buttons["Scan equipment screen"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 15), app.debugDescription)
+        let duration = app.textFields["Duration"]
+        let originalDuration = duration.value as? String
+        scan.tap()
+        app.buttons["Take photo"].tap()
+
+        XCTAssertTrue(app.staticTexts["Reading on this iPhone…"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.images["Equipment screen preview"].exists)
+        XCTAssertFalse(app.buttons["Take photo"].exists)
+        XCTAssertFalse(app.buttons["Choose photo"].exists)
+        capture("manual-workout-shared-equipment-reader")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.navigationBars["Add Workout"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(duration.value as? String, originalDuration)
     }
 
     @MainActor
