@@ -55,6 +55,7 @@
     <string name="weight_photo_reading">Reading scale photo…</string>
     <string name="weight_photo_reading_use">Use %1$s</string>
     <string name="weight_photo_replace">Replace photo</string>
+    <string name="weight_photo_review_missing_unit">Couldn’t read the scale unit. Check the unit before saving.</string>
     <string name="weight_photo_review_reading">Check the reading against your scale.</string>
     <string name="weight_photo_skip">Save without photo</string>
     <string name="weight_photo_skip_replacement">Save without new photo</string>
@@ -74,8 +75,6 @@
     <string name="weight_stale_title">This weigh-in changed</string>
     <string name="weight_title">Weight</string>
     <string name="weight_unit">Unit</string>
-    <string name="weight_unit_choose">Choose unit</string>
-    <string name="weight_unit_from_scale">Choose the unit shown on the scale.</string>
     <string name="weight_unit_kg">kg</string>
     <string name="weight_unit_lb">lb</string>
     <string name="weight_value_with_unit">%1$s %2$s</string>

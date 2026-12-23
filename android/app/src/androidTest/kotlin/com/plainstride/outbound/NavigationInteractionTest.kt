@@ -3,6 +3,10 @@ package com.plainstride.outbound
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.net.Uri
@@ -25,8 +29,12 @@ import com.plainstride.outbound.feature.social.R as SocialR
 import com.plainstride.outbound.feature.community.*
 import com.plainstride.outbound.feature.safety.*
 import com.plainstride.outbound.core.data.ActivityRepository
+import com.plainstride.outbound.core.designsystem.EventDistanceInput
+import com.plainstride.outbound.core.designsystem.EventTargetInput
+import com.plainstride.outbound.core.designsystem.PlainstrideTheme
 import com.plainstride.outbound.core.model.activity.SavedActivity
 import com.plainstride.outbound.core.model.activity.ActivityType
+import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
@@ -237,6 +245,80 @@ class NavigationInteractionTest {
         }
         screenshot.recycle()
     }
+
+    @Test fun raceUnitChoicesReopenIndependentlyWithoutChangingTargets() {
+        val preferences = context.getSharedPreferences("event_goal_units", 0)
+        check(preferences.edit().clear().commit())
+        try {
+            launch()
+            val open = mutableStateOf(true)
+            val defaults = mutableStateOf(MeasurementUnitSystem.imperial)
+            val distance = mutableStateOf<Double?>(10_000.0)
+            val finishTime = mutableStateOf<Int?>(3_600)
+            scenario!!.onActivity { activity ->
+                activity.setContent {
+                    PlainstrideTheme {
+                        Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+                            if (open.value) {
+                                EventDistanceInput(
+                                    distance.value, defaults.value,
+                                    onChange = { distance.value = it },
+                                    onUnitSelected = {},
+                                )
+                                EventTargetInput(
+                                    finishTime.value, distance.value ?: 0.0, defaults.value,
+                                    onUnitSelected = {},
+                                ) {
+                                    finishTime.value = it
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            fun showPaceUnits() {
+                click("Pace")
+                ui.mainClock.advanceTimeBy(500)
+                ui.waitForIdle()
+            }
+            val perMile = ui.onNodeWithContentDescription("Minutes per mile")
+            val perKilometer = ui.onNodeWithContentDescription("Minutes per kilometer")
+            val kilometers = ui.onNodeWithContentDescription("Kilometers")
+            showPaceUnits()
+            ui.onNodeWithContentDescription("Miles").assertIsSelected()
+            perMile.assertIsSelected()
+            kilometers.performClick()
+            perKilometer.performClick()
+            ui.mainClock.advanceTimeBy(500)
+            perKilometer.assertIsSelected()
+            perMile.performClick()
+            ui.mainClock.advanceTimeBy(500)
+            perMile.assertIsSelected()
+            val screenshot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            java.io.File(context.getExternalFilesDir(null), "race-unit-choices.png").outputStream().use {
+                screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            screenshot.recycle()
+
+            fun reopen(units: MeasurementUnitSystem) {
+                ui.runOnIdle { open.value = false }
+                ui.mainClock.advanceTimeBy(500)
+                ui.runOnIdle { defaults.value = units; open.value = true }
+                showPaceUnits()
+                kilometers.assertIsSelected()
+                perMile.assertIsSelected()
+                ui.runOnIdle {
+                    Assert.assertEquals(10_000.0, requireNotNull(distance.value), 0.0)
+                    Assert.assertEquals(3_600, finishTime.value)
+                }
+            }
+            reopen(MeasurementUnitSystem.metric)
+            reopen(MeasurementUnitSystem.imperial)
+        } finally {
+            check(preferences.edit().clear().commit())
+        }
+    }
+
     @Test fun activityPostMapVisibilityCancelsAndSaves() {
         val owned = post.copy(isCurrentUser = true, hideRouteEndpoints = true)
         val path = "/v1/social/posts/fixture-post/map-visibility"

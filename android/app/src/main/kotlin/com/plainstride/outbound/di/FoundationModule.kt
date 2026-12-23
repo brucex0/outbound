@@ -188,8 +188,12 @@ object FoundationModule {
     @Provides @Singleton fun weighInApi(client: OkHttpClient): WeighInApi =
         createWeighInApi(BuildConfig.API_BASE_URL, client)
 
-    @Provides @Singleton fun weighInRepository(api: WeighInApi, tokens: AccessTokenProvider, cache: AccountCacheDao) =
-        WeighInRepository(api, tokens, cache)
+    @Provides @Singleton fun weighInRepository(
+        @ApplicationContext context: Context,
+        api: WeighInApi,
+        tokens: AccessTokenProvider,
+        cache: AccountCacheDao,
+    ) = WeighInRepository(context, api, tokens, cache)
 
     @Provides @Singleton fun planningApi(client: OkHttpClient): PlanningApiService =
         createPlanningApi(BuildConfig.API_BASE_URL, client)

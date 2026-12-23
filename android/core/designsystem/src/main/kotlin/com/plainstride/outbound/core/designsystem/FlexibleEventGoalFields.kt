@@ -1,5 +1,6 @@
 package com.plainstride.outbound.core.designsystem
 
+import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
@@ -11,40 +12,170 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.plainstride.outbound.core.model.*
+import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
+import com.plainstride.outbound.core.model.activity.SessionFormatting
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
 
-@Composable fun EventDistanceInput(meters: Double?, onChange: (Double?) -> Unit, onConfirm: (() -> Unit)? = null, enabled: Boolean = true) {
-    var input by rememberSaveable { mutableStateOf(meters?.let { (it / 1000).toString() }.orEmpty()) }
-    var miles by rememberSaveable { mutableStateOf(false) }
-    val parsed = eventNumber(input)?.let { it * if (miles) 1609.344 else 1000.0 }?.takeIf { it > 0 && it <= 2000000 }
+@Composable
+fun EventDistanceInput(
+    meters: Double?,
+    defaultUnits: MeasurementUnitSystem,
+    onChange: (Double?) -> Unit,
+    onUnitSelected: () -> Unit,
+    onConfirm: (() -> Unit)? = null,
+    enabled: Boolean = true,
+) {
+    val preferences = rememberEventGoalUnitPreferences()
+    val control = EventGoalUnitPreferences.Control.Distance
+    var units by rememberSaveable { mutableStateOf(preferences.unitsFor(control, defaultUnits)) }
+    var input by rememberSaveable { mutableStateOf(meters?.let { eventDistanceText(it, units) }.orEmpty()) }
+    fun parseDistance(text: String) = eventNumber(text)
+        ?.let { SessionFormatting.distanceMeters(it, units) }
+        ?.takeIf { it > 0 && it <= 2_000_000 }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(input, { input = it; onChange(eventNumber(it)?.let { n -> n * if (miles) 1609.344 else 1000.0 }?.takeIf { n -> n > 0 && n <= 2000000 }) }, label = { Text(stringResource(R.string.event_flex_custom_distance)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), enabled = enabled)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(false to "km", true to "mi").forEach { (value, title) -> FilterChip(enabled = enabled, selected = miles == value, onClick = { miles = value; meters?.let { input = String.format(Locale.ROOT, "%.12g", it / if (value) 1609.344 else 1000.0) } }, label = { Text(title) }) } }
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it; onChange(parseDistance(it)) },
+            label = { Text(stringResource(R.string.event_flex_custom_distance)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            enabled = enabled,
+        )
+        EventGoalUnitChips(units, pace = false, enabled = enabled) { selected ->
+            preferences.save(control, selected)
+            onUnitSelected()
+            if (selected != units) {
+                units = selected
+                meters?.let { input = eventDistanceText(it, selected) }
+            }
+        }
         Text(stringResource(R.string.event_flex_distance_help), style = MaterialTheme.typography.bodySmall)
-        if (onConfirm != null) Button(onClick = onConfirm, enabled = enabled && parsed != null) { Text(stringResource(R.string.event_flex_use_distance)) }
+        if (onConfirm != null) {
+            Button(onClick = onConfirm, enabled = enabled && meters != null && meters > 0 && meters <= 2_000_000) {
+                Text(stringResource(R.string.event_flex_use_distance))
+            }
+        }
     }
 }
 
-@Composable fun EventTargetInput(seconds: Int?, meters: Double, enabled: Boolean = true, onChange: (Int?) -> Unit) {
-    var pace by rememberSaveable { mutableStateOf(false) }; var miles by rememberSaveable { mutableStateOf(false) }
+@Composable
+fun EventTargetInput(
+    seconds: Int?,
+    meters: Double,
+    defaultUnits: MeasurementUnitSystem,
+    onUnitSelected: () -> Unit,
+    enabled: Boolean = true,
+    onChange: (Int?) -> Unit,
+) {
+    val preferences = rememberEventGoalUnitPreferences()
+    val control = EventGoalUnitPreferences.Control.Pace
+    var units by rememberSaveable { mutableStateOf(preferences.unitsFor(control, defaultUnits)) }
+    var pace by rememberSaveable { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(seconds?.let(::eventClock).orEmpty()) }
     var previousMeters by rememberSaveable { mutableStateOf(meters) }
+    fun parsePace(text: String) = eventPaceSeconds(text, meters, units == MeasurementUnitSystem.imperial)
     LaunchedEffect(meters) {
-        if (enabled && previousMeters != meters && pace) onChange(eventPaceSeconds(input, meters, miles))
+        if (enabled && previousMeters != meters && pace) onChange(parsePace(input))
         previousMeters = meters
     }
-    fun displayPace(value: Int?, useMiles: Boolean) = value?.let { total -> val perUnit = (total / (meters / if (useMiles) 1609.344 else 1000.0)).toInt(); String.format(Locale.ROOT, "%d:%02d", perUnit / 60, perUnit % 60) }.orEmpty()
+    fun displayPace(selected: MeasurementUnitSystem) = seconds?.let { total ->
+        val perUnit = (total / SessionFormatting.distance(meters, selected).value).toInt()
+        String.format(Locale.ROOT, "%d:%02d", perUnit / 60, perUnit % 60)
+    }.orEmpty()
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(false to R.string.event_flex_finish_time, true to R.string.event_flex_pace).forEach { (value, label) -> FilterChip(enabled = enabled, selected = pace == value, onClick = { pace = value; input = if (value) displayPace(seconds, miles) else seconds?.let(::eventClock).orEmpty() }, label = { Text(stringResource(label)) }) } }
-        OutlinedTextField(input, { input = it; onChange(if (pace) eventPaceSeconds(it, meters, miles) else eventSeconds(it)) }, label = { Text(stringResource(if (pace) R.string.event_flex_pace_input else R.string.event_flex_time_input)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), enabled = enabled)
-        if (pace) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(false to "/km", true to "/mi").forEach { (value, label) -> FilterChip(enabled = enabled, selected = miles == value, onClick = { miles = value; input = displayPace(seconds, value) }, label = { Text(label) }) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to R.string.event_flex_finish_time, true to R.string.event_flex_pace).forEach { (value, label) ->
+                FilterChip(
+                    enabled = enabled,
+                    selected = pace == value,
+                    onClick = {
+                        pace = value
+                        input = if (value) displayPace(units) else seconds?.let(::eventClock).orEmpty()
+                    },
+                    label = { Text(stringResource(label)) },
+                )
+            }
+        }
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it; onChange(if (pace) parsePace(it) else eventSeconds(it)) },
+            label = { Text(stringResource(if (pace) R.string.event_flex_pace_input else R.string.event_flex_time_input)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+            enabled = enabled,
+        )
+        if (pace) {
+            EventGoalUnitChips(units, pace = true, enabled = enabled) { selected ->
+                preferences.save(control, selected)
+                onUnitSelected()
+                if (selected != units) {
+                    units = selected
+                    input = displayPace(selected)
+                }
+            }
+        }
         Text(stringResource(R.string.event_flex_time_help), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun eventDistanceText(meters: Double, units: MeasurementUnitSystem): String =
+    SessionFormatting.distance(meters, units).value.toString()
+
+@Composable
+private fun EventGoalUnitChips(
+    units: MeasurementUnitSystem,
+    pace: Boolean,
+    enabled: Boolean,
+    onSelect: (MeasurementUnitSystem) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MeasurementUnitSystem.entries.forEach { option ->
+            val metric = option == MeasurementUnitSystem.metric
+            val unitLabel = if (metric) "km" else "mi"
+            val spokenUnit = stringResource(when {
+                pace && metric -> R.string.event_flex_minutes_per_kilometer
+                pace -> R.string.event_flex_minutes_per_mile
+                metric -> R.string.event_flex_kilometers
+                else -> R.string.event_flex_miles
+            })
+            FilterChip(
+                enabled = enabled,
+                selected = units == option,
+                onClick = { onSelect(option) },
+                modifier = Modifier.semantics { contentDescription = spokenUnit },
+                label = {
+                    Text(if (pace) "/$unitLabel" else unitLabel, Modifier.clearAndSetSemantics {})
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberEventGoalUnitPreferences(): EventGoalUnitPreferences {
+    val context = LocalContext.current.applicationContext
+    return remember(context) { EventGoalUnitPreferences(context) }
+}
+
+private class EventGoalUnitPreferences(context: Context) {
+    private val storage = context.getSharedPreferences("event_goal_units", Context.MODE_PRIVATE)
+
+    enum class Control(val key: String) { Distance("distance"), Pace("pace") }
+
+    fun unitsFor(control: Control, defaultUnits: MeasurementUnitSystem): MeasurementUnitSystem {
+        val saved = storage.getString(control.key, null)
+        return MeasurementUnitSystem.entries.firstOrNull { it.name == saved } ?: defaultUnits
+    }
+
+    fun save(control: Control, units: MeasurementUnitSystem) {
+        storage.edit().putString(control.key, units.name).apply()
     }
 }
 

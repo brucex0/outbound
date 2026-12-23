@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="event_flex_kilometers">公里</string>
+    <string name="event_flex_miles">英里</string>
+    <string name="event_flex_minutes_per_kilometer">分钟每公里</string>
+    <string name="event_flex_minutes_per_mile">分钟每英里</string>
     <string name="event_flex_custom_distance">自定义距离</string>
     <string name="event_flex_distance_unit">距离单位</string>
     <string name="event_flex_distance_help">请输入大于 0、不超过 2,000 公里的距离。</string>

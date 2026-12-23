@@ -640,6 +640,11 @@ class TodayViewModel @Inject constructor(
 
     fun trackRaceGoalOpened() = analytics.record(AnalyticsEvent("planning_surface_opened", mapOf(AnalyticsProperty.SourceType to "race_goal_edit", AnalyticsProperty.EntrySource to "plan_details")))
 
+    fun trackEventUnitSelected(changeType: String) {
+        if (changeType != "event_distance_unit" && changeType != "event_pace_unit") return
+        analytics.record(AnalyticsEvent("preference_changed", mapOf(AnalyticsProperty.ChangeType to changeType)))
+    }
+
     fun trackWorkoutStarted(source: String) = analytics.record(
         AnalyticsEvent("workout_started", mapOf(AnalyticsProperty.Source to source)),
     )

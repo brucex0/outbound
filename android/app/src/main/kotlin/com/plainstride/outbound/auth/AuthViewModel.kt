@@ -29,6 +29,7 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.plainstride.outbound.notifications.PlainstrideMessagingService
 import com.plainstride.outbound.feature.safety.LiveShareCoordinator
+import com.plainstride.outbound.core.data.WeighInRepository
 import com.plainstride.outbound.core.database.AccountDatabaseOperations
 import com.plainstride.outbound.subscriptions.RevenueCatCoordinator
 
@@ -49,6 +50,7 @@ class AuthViewModel @Inject constructor(
     private val analytics: ProductAnalytics,
     private val push: LiveShareCoordinator,
     private val accountData: AccountDatabaseOperations,
+    private val weighIns: WeighInRepository,
     private val revenueCat: RevenueCatCoordinator,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -134,6 +136,7 @@ class AuthViewModel @Inject constructor(
                 onSuccess = { token ->
                     repository.deleteAccount(token).also { result ->
                         if (result is ApiResult.Success && accountId != null) {
+                            weighIns.clearUnitPreference(accountId)
                             accountData.clearAccount(accountId)
                             // Presentation receipts are device-local state, not Room data.
                             FoxCompanionAttention(

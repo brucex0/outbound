@@ -52,11 +52,12 @@ fun PlanTabRoute(
             onPlanScheduleWeekToggled = viewModel::trackPlanScheduleWeekToggled,
             onUpdateRunningBenchmark = viewModel::updateRunningBenchmark,
             onRaceGoalOpened = viewModel::trackRaceGoalOpened, onUpdateRaceGoal = viewModel::updateRaceGoal,
+            onEventUnitSelected = viewModel::trackEventUnitSelected,
         )
         if (adjusting) PlanAdjustmentSheet(requireNotNull(planning.plan).id, viewModel, onDismiss = { adjusting = false },
             onEventEditor = { adjusting = false; eventEditor = true }, hasEventGoal = planning.goal?.targetDate != null)
         if (eventEditor) PlanPage(title = stringResource(R.string.plan_workout_race_goal_details), onDismiss = { eventEditor = false }) {
-            RaceGoalCard(planning, unitSystem, viewModel::trackRaceGoalOpened, viewModel::updateRaceGoal)
+            RaceGoalCard(planning, unitSystem, viewModel::trackRaceGoalOpened, viewModel::trackEventUnitSelected, viewModel::updateRaceGoal)
         }
     } else if (state.hasConfirmedNoPlan) {
         PlanPickerDialog(picker = picker.copy(selected = null), embedded = true, headerActions = { com.plainstride.outbound.core.designsystem.ConnectionsAction() }, hasActivePlan = false,

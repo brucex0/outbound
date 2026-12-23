@@ -55,6 +55,7 @@
     <string name="weight_photo_reading">正在读取体重秤照片…</string>
     <string name="weight_photo_reading_use">使用 %1$s</string>
     <string name="weight_photo_replace">更换照片</string>
+    <string name="weight_photo_review_missing_unit">未能识别体重秤上的单位。保存前请核对单位。</string>
     <string name="weight_photo_review_reading">请核对识别结果与体重秤显示是否一致。</string>
     <string name="weight_photo_skip">不附照片并保存</string>
     <string name="weight_photo_skip_replacement">不附新照片并保存</string>
@@ -74,8 +75,6 @@
     <string name="weight_stale_title">这条体重记录已更改</string>
     <string name="weight_title">体重</string>
     <string name="weight_unit">单位</string>
-    <string name="weight_unit_choose">选择单位</string>
-    <string name="weight_unit_from_scale">请选择体重秤上显示的单位。</string>
     <string name="weight_unit_kg">千克</string>
     <string name="weight_unit_lb">磅</string>
     <string name="weight_value_with_unit">%1$s %2$s</string>

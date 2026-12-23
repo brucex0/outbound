@@ -1,5 +1,7 @@
 package com.plainstride.outbound.core.data
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
@@ -7,6 +9,7 @@ import com.plainstride.outbound.core.database.AccountCacheDao
 import com.plainstride.outbound.core.database.AccountCacheEntity
 import com.plainstride.outbound.core.model.weight.WeighIn
 import com.plainstride.outbound.core.model.weight.WeighInPage
+import com.plainstride.outbound.core.model.weight.WeighInUnit
 import com.plainstride.outbound.core.network.AccessTokenProvider
 import com.plainstride.outbound.core.network.AccountRequestContext
 import com.plainstride.outbound.core.network.ApiFailure
@@ -40,10 +43,12 @@ import kotlinx.serialization.json.put
 import retrofit2.Response
 
 class WeighInRepository(
+    context: Context,
     private val api: WeighInApi,
     private val tokens: AccessTokenProvider,
     private val cache: AccountCacheDao,
 ) {
+    private val unitPreferences = context.getSharedPreferences("private_weigh_in_units_v1", Context.MODE_PRIVATE)
     private var active: AccountWeighIns? = null
 
     @Synchronized
@@ -51,9 +56,18 @@ class WeighInRepository(
         val context = accountId?.let(tokens::captureAccount)
         if (context != active?.owner) {
             active?.close()
-            active = context?.let { AccountWeighIns(it, api, tokens, cache) }
+            active = context?.let { AccountWeighIns(it, api, tokens, cache, unitPreferences) }
         }
         return active
+    }
+
+    @Synchronized
+    fun clearUnitPreference(accountId: String) {
+        if (active?.owner?.accountId == accountId) {
+            active?.close()
+            active = null
+        }
+        unitPreferences.edit().remove(accountId).apply()
     }
 }
 
@@ -79,6 +93,7 @@ class AccountWeighIns internal constructor(
     private val api: WeighInApi,
     private val tokens: AccessTokenProvider,
     private val cache: AccountCacheDao,
+    private val unitPreferences: SharedPreferences,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val stateLock = Mutex()
@@ -90,6 +105,16 @@ class AccountWeighIns internal constructor(
     private var hydrated = false
 
     val isCurrent: Boolean get() = scope.isActive && tokens.isCurrent(owner)
+
+    fun selectedUnit(): WeighInUnit? {
+        if (!isCurrent) return null
+        val saved = unitPreferences.getString(owner.accountId, null)
+        return WeighInUnit.entries.firstOrNull { it.name == saved }
+    }
+
+    fun rememberUnit(unit: WeighInUnit) {
+        if (isCurrent) unitPreferences.edit().putString(owner.accountId, unit.name).apply()
+    }
 
     fun requestHistory(force: Boolean = false, older: Boolean = false) {
         scope.launch { startHistoryRead(older) { force || older || it.freshExpiry() == null } }

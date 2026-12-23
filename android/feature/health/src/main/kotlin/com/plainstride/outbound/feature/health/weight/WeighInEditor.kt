@@ -102,9 +102,7 @@ internal fun WeighInEditorSheet(
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val unitSelectorLabel = stringResource(R.string.weight_unit)
-    val unitSelectorValue = stringResource(
-        if (state.requiresUnit) R.string.weight_unit_choose else state.unit.labelResource,
-    )
+    val unitSelectorValue = stringResource(state.unit.labelResource)
     var showCamera by remember { mutableStateOf(false) }
     var showCameraPermission by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
@@ -148,7 +146,7 @@ internal fun WeighInEditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 enabled = !state.busy,
                 singleLine = true,
-                isError = state.text.isNotBlank() && !state.requiresUnit && state.unit.parse(state.text, locale) == null,
+                isError = state.text.isNotBlank() && state.unit.parse(state.text, locale) == null,
                 shape = RoundedCornerShape(16.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -174,7 +172,7 @@ internal fun WeighInEditorSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text(stringResource(if (state.requiresUnit) R.string.weight_unit_choose else state.unit.labelResource))
+                            Text(unitSelectorValue)
                             Icon(Icons.Filled.ExpandMore, contentDescription = null)
                         }
                         DropdownMenu(expanded = showUnitMenu, onDismissRequest = { showUnitMenu = false }) {
@@ -182,10 +180,10 @@ internal fun WeighInEditorSheet(
                                 DropdownMenuItem(
                                     text = { Text(stringResource(unit.labelResource)) },
                                     modifier = Modifier.semantics {
-                                        selected = !state.requiresUnit && state.unit == unit
+                                        selected = state.unit == unit
                                     },
                                     onClick = { state.selectUnit(unit); showUnitMenu = false },
-                                    trailingIcon = if (!state.requiresUnit && state.unit == unit) {
+                                    trailingIcon = if (state.unit == unit) {
                                         { Icon(Icons.Filled.Check, contentDescription = null) }
                                     } else null,
                                 )
@@ -194,9 +192,9 @@ internal fun WeighInEditorSheet(
                     }
                 },
             )
-            if (state.requiresUnit) {
+            if (state.needsScaleUnitReview) {
                 Text(
-                    stringResource(R.string.weight_unit_from_scale),
+                    stringResource(R.string.weight_photo_review_missing_unit),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -388,7 +386,9 @@ private fun PhotoActions(state: WeighInEditorState, locale: Locale, onCamera: ()
                     isGroupingUsed = false
                     maximumFractionDigits = 3
                 }.format(reading.value)
-                Text(stringResource(R.string.weight_photo_review_reading))
+                Text(stringResource(
+                    if (reading.unit == null) R.string.weight_photo_review_missing_unit else R.string.weight_photo_review_reading,
+                ))
                 TextButton(onClick = { state.accept(reading) }, enabled = !state.busy) {
                     Text(stringResource(R.string.weight_photo_reading_use, display))
                 }

@@ -6,6 +6,7 @@
 - Both accept a natural-language goal through `POST /v1/planning/intake/interpret` while retaining structured controls as fallback.
 - Established runners confirm an editable 28-day baseline; new or insufficient-data runners answer the full baseline questions.
 - Event goals collect date, distance, and finish/performance/time intent. Generic goals collect a 4/8/12-week review horizon and optional progress description.
+- Custom event distance and pace use the app measurement setting until the runner selects a unit for that field. Android remembers the two choices independently on the device and reuses them in the saved race-goal editor. Goal data uses meters and finish seconds.
 - Birth date, sex assigned at birth, and weight are required for personalized planning. Health Connect and Apple Health are optional autofill paths; height remains optional.
 - Analytics contain bounded state and source labels only, never answers, measurements, health facts, or conversational text.
 

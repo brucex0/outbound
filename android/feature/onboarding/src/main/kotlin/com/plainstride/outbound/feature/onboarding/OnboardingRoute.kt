@@ -8,6 +8,7 @@ import com.plainstride.outbound.core.designsystem.SessionLimitInput
 import com.plainstride.outbound.core.designsystem.WeekdayLimitsInput
 import com.plainstride.outbound.core.designsystem.R as FlexR
 import com.plainstride.outbound.core.model.eventClock
+import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -152,6 +153,7 @@ fun OnboardingRoute(
         acceptSuggestedSetup = viewModel::acceptSuggestedSetup,
         adjustSuggestedSetup = viewModel::adjustSuggestedSetup,
         trackAnswerEdited = viewModel::trackAnswerEdited,
+        trackEventUnitSelected = viewModel::trackEventUnitSelected,
         confirmObservedBaseline = viewModel::confirmObservedBaseline,
         snackbar = snackbar,
     )
@@ -172,6 +174,7 @@ private fun OnboardingScreen(
     acceptSuggestedSetup: () -> Unit,
     adjustSuggestedSetup: () -> Unit,
     trackAnswerEdited: (String) -> Unit,
+    trackEventUnitSelected: (String) -> Unit,
     confirmObservedBaseline: (Boolean) -> Unit,
     snackbar: SnackbarHostState,
 ) {
@@ -240,7 +243,9 @@ private fun OnboardingScreen(
             when (draft.step) {
                 OnboardingStep.Identity -> IdentityStep(draft, state.account?.verifiedEmail.isNullOrBlank(), update)
                 OnboardingStep.Welcome -> WelcomeStep()
-                OnboardingStep.Objective -> ObjectiveStep(draft, state, update, interpretGoal, chooseObjective, reviseObjective, trackAnswerEdited)
+                OnboardingStep.Objective -> ObjectiveStep(
+                    draft, state, update, interpretGoal, chooseObjective, reviseObjective, trackAnswerEdited, trackEventUnitSelected,
+                )
                 OnboardingStep.Activities -> ActivitiesStep(draft, state.intakeContext?.suggestedSetup, update, acceptSuggestedSetup, adjustSuggestedSetup, trackAnswerEdited)
                 OnboardingStep.Baseline -> BaselineStep(draft, state.intakeContext, update, confirmObservedBaseline)
                 OnboardingStep.Week -> WeekStep(draft, update)
@@ -313,6 +318,7 @@ private fun ObjectiveStep(
     chooseObjective: (PlanObjective) -> Unit,
     reviseObjective: () -> Unit,
     trackAnswerEdited: (String) -> Unit,
+    trackEventUnitSelected: (String) -> Unit,
 ) {
     CoachMessage(R.string.plan_builder_objective_title, R.string.plan_builder_goal_quick_replies)
     val goalMessage = remember(draft.objectiveConfirmed, draft.goalInputText) { mutableStateOf(draft.goalInputText.orEmpty()) }
@@ -363,7 +369,7 @@ private fun ObjectiveStep(
         }
         CoachMessage(stringResource(R.string.plan_builder_conversation_goal_acknowledged, understood))
         TextButton(onClick = reviseObjective, modifier = Modifier.padding(start = 48.dp)) { Text(stringResource(R.string.plan_builder_goal_change)) }
-        if (draft.objective == PlanObjective.EventPreparation) EventFields(draft, update, trackAnswerEdited)
+        if (draft.objective == PlanObjective.EventPreparation) EventFields(draft, update, trackAnswerEdited, trackEventUnitSelected)
         else GenericGoalFields(draft, update, trackAnswerEdited)
     }
 }
@@ -634,7 +640,17 @@ private fun WorkoutRow(workout: PlannedWorkout) {
 }
 
 @Composable
-private fun EventFields(draft: OnboardingDraft, update: ((OnboardingDraft) -> OnboardingDraft) -> Unit, trackAnswerEdited: (String) -> Unit) {
+private fun EventFields(
+    draft: OnboardingDraft,
+    update: ((OnboardingDraft) -> OnboardingDraft) -> Unit,
+    trackAnswerEdited: (String) -> Unit,
+    trackEventUnitSelected: (String) -> Unit,
+) {
+    val defaultUnits = if (draft.measurementSystem == MeasurementSystem.Metric) {
+        MeasurementUnitSystem.metric
+    } else {
+        MeasurementUnitSystem.imperial
+    }
     EnduranceContextInput(draft.enduranceDetails, draft.eventDistanceMeters ?: 0.0) { value ->
         trackAnswerEdited("event_intent")
         update { it.withEnduranceDetails(value) }
@@ -648,7 +664,13 @@ private fun EventFields(draft: OnboardingDraft, update: ((OnboardingDraft) -> On
                 { false },
                 { Icons.Outlined.Flag },
             ) { distance -> update { it.copy(eventDistanceMeters = distance, eventDistanceConfirmed = true, targetTimeConfirmed = false) } }
-            EventDistanceInput(draft.eventDistanceMeters, onChange = { value -> update { it.copy(eventDistanceMeters = value, eventDistanceConfirmed = false, targetTimeConfirmed = false) } }, onConfirm = { trackAnswerEdited("event_distance"); update { it.copy(eventDistanceConfirmed = true) } })
+            EventDistanceInput(
+                draft.eventDistanceMeters,
+                defaultUnits,
+                onChange = { value -> update { it.copy(eventDistanceMeters = value, eventDistanceConfirmed = false, targetTimeConfirmed = false) } },
+                onUnitSelected = { trackEventUnitSelected("event_distance_unit") },
+                onConfirm = { trackAnswerEdited("event_distance"); update { it.copy(eventDistanceConfirmed = true) } },
+            )
         }
         return
     }
@@ -698,7 +720,14 @@ private fun EventFields(draft: OnboardingDraft, update: ((OnboardingDraft) -> On
     if (draft.eventIntent == "targetTime") {
         if (!draft.targetTimeConfirmed) {
             CoachMessage(R.string.plan_builder_conversation_target_time)
-            EventTargetInput(draft.targetTimeSeconds, draft.eventDistanceMeters ?: 5000.0) { value -> update { it.copy(targetTimeSeconds = value, targetTimeConfirmed = false) } }
+            EventTargetInput(
+                draft.targetTimeSeconds,
+                draft.eventDistanceMeters ?: 5000.0,
+                defaultUnits,
+                onUnitSelected = { trackEventUnitSelected("event_pace_unit") },
+            ) { value ->
+                update { it.copy(targetTimeSeconds = value, targetTimeConfirmed = false) }
+            }
             Button(
                 onClick = { trackAnswerEdited("target_time"); update { it.copy(targetTimeConfirmed = true) } },
                 enabled = draft.targetTimeSeconds != null,

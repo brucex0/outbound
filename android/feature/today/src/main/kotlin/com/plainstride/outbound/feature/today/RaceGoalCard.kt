@@ -38,7 +38,13 @@ private fun clock(seconds: Int) = String.format(Locale.ROOT, "%d:%02d:%02d", sec
 private fun displayDate(date: LocalDate) = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 
 @Composable
-internal fun RaceGoalCard(state: PlanningState, units: MeasurementUnitSystem, onOpen: () -> Unit, onSave: suspend (String, RaceGoalUpdateRequest) -> Boolean) {
+internal fun RaceGoalCard(
+    state: PlanningState,
+    units: MeasurementUnitSystem,
+    onOpen: () -> Unit,
+    onEventUnitSelected: (String) -> Unit,
+    onSave: suspend (String, RaceGoalUpdateRequest) -> Boolean,
+) {
     val goal = state.goal ?: return
     var editing by rememberSaveable(goal.id) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
@@ -69,11 +75,17 @@ internal fun RaceGoalCard(state: PlanningState, units: MeasurementUnitSystem, on
             if (state.plan?.source == "generated") TextButton(onClick = { editing = true; onOpen() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_race_goal_edit)) }
         }
     }
-    if (editing) RaceGoalEditor(goal, onDismiss = { editing = false }, onSave = onSave)
+    if (editing) RaceGoalEditor(goal, units, onDismiss = { editing = false }, onEventUnitSelected, onSave)
 }
 
 @Composable
-private fun RaceGoalEditor(goal: TrainingGoal, onDismiss: () -> Unit, onSave: suspend (String, RaceGoalUpdateRequest) -> Boolean) {
+private fun RaceGoalEditor(
+    goal: TrainingGoal,
+    units: MeasurementUnitSystem,
+    onDismiss: () -> Unit,
+    onEventUnitSelected: (String) -> Unit,
+    onSave: suspend (String, RaceGoalUpdateRequest) -> Boolean,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var distance by rememberSaveable(goal.id) { mutableStateOf(goal.targetDistanceMeters ?: 10000.0 as Double?) }
@@ -102,7 +114,13 @@ private fun RaceGoalEditor(goal: TrainingGoal, onDismiss: () -> Unit, onSave: su
         title = { Text(stringResource(R.string.today_race_goal_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                EventDistanceInput(distance, onChange = { if (!saving) distance = it }, enabled = !saving)
+                EventDistanceInput(
+                    distance,
+                    units,
+                    onChange = { if (!saving) distance = it },
+                    onUnitSelected = { onEventUnitSelected("event_distance_unit") },
+                    enabled = !saving,
+                )
                 EnduranceContextInput(contextDraft, distance ?: 0.0, enabled = !saving) { if (!saving) contextDraft = it }
                 OutlinedButton(onClick = {
                     val initial = date ?: LocalDate.now()
@@ -112,7 +130,15 @@ private fun RaceGoalEditor(goal: TrainingGoal, onDismiss: () -> Unit, onSave: su
                 listOf("finish" to R.string.today_race_goal_finish, "perform" to R.string.today_race_goal_perform, "targetTime" to R.string.today_race_goal_target_time).forEach { (value, label) ->
                     FilterChip(selected = intent == value, onClick = { intent = value }, label = { Text(stringResource(label)) }, enabled = !saving)
                 }
-                if (intent == "targetTime") EventTargetInput(targetTime, distance ?: 0.0, enabled = !saving) { if (!saving) targetTime = it }
+                if (intent == "targetTime") {
+                    EventTargetInput(
+                        targetTime,
+                        distance ?: 0.0,
+                        units,
+                        onUnitSelected = { onEventUnitSelected("event_pace_unit") },
+                        enabled = !saving,
+                    ) { if (!saving) targetTime = it }
+                }
                 GoalNumberControl(stringResource(R.string.today_race_goal_days, days), days, 1, 6, 1, !saving) { days = it; selectedDays = selectedDays.take(it); limits = limits.filterKeys { day -> day in selectedDays } }
                 SessionLimitInput(stringResource(FlexR.string.event_flex_usual_limit), cap, enabled = !saving) { if (!saving) cap = it }
                 EventWeekdaysInput(days, selectedDays, enabled = !saving) { if (!saving) { selectedDays = it; limits = limits.filterKeys { day -> day in selectedDays } } }

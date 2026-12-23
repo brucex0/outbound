@@ -70,6 +70,7 @@ internal fun ActivePlanDetailsSheet(
     suggestionStale: Boolean,
     units: com.plainstride.outbound.core.model.activity.MeasurementUnitSystem,
     onRaceGoalOpened: () -> Unit,
+    onEventUnitSelected: (String) -> Unit,
     onUpdateRaceGoal: suspend (String, com.plainstride.outbound.core.network.RaceGoalUpdateRequest) -> Boolean,
     busy: Boolean,
     stale: Boolean,
@@ -133,7 +134,7 @@ internal fun ActivePlanDetailsSheet(
                     )
                 },
             ) { showsRaceGoal = !showsRaceGoal }
-            if (showsRaceGoal) RaceGoalCard(planning, units, onRaceGoalOpened, onUpdateRaceGoal)
+            if (showsRaceGoal) RaceGoalCard(planning, units, onRaceGoalOpened, onEventUnitSelected, onUpdateRaceGoal)
         } else planning.goal?.daysPerWeekTarget?.let {
             Text(stringResource(R.string.plan_workout_weekly_rhythm, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -479,7 +480,7 @@ internal fun PlanDetailsSyncingSheet(onDismiss: () -> Unit, onRefresh: () -> Uni
 fun DebugRunningPlanDetails(planning: PlanningState, suggestion: ActivitySuggestionEnvelope?, onDismiss: () -> Unit, onUpdateRunningBenchmark: suspend (String, com.plainstride.outbound.core.model.RunningBenchmarkReport?) -> Boolean = { _, _ -> false }) {
     ActivePlanDetailsSheet(planning, suggestion, false,
         com.plainstride.outbound.core.model.activity.MeasurementUnitSystem.metric,
-        onRaceGoalOpened = {}, onUpdateRaceGoal = { _, _ -> false }, busy = false, stale = false,
+        onRaceGoalOpened = {}, onEventUnitSelected = {}, onUpdateRaceGoal = { _, _ -> false }, busy = false, stale = false,
         onDismiss = onDismiss, onChangePlan = {}, onEndPlan = {}, onEndConfirmation = {}, onRefresh = {}, onUpdateRunningBenchmark = onUpdateRunningBenchmark)
 }
 

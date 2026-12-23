@@ -10,6 +10,10 @@
     <string name="event_flex_pace_input">Pace (min:sec)</string>
     <string name="event_flex_time_input">Elapsed time (h:mm:ss)</string>
     <string name="event_flex_pace_unit">Pace unit</string>
+    <string name="event_flex_kilometers">Kilometers</string>
+    <string name="event_flex_miles">Miles</string>
+    <string name="event_flex_minutes_per_kilometer">Minutes per kilometer</string>
+    <string name="event_flex_minutes_per_mile">Minutes per mile</string>
     <string name="event_flex_time_help">Hours can exceed 24. Time and pace describe the same finish goal.</string>
     <string name="event_flex_hours">h</string>
     <string name="event_flex_minutes">min</string>

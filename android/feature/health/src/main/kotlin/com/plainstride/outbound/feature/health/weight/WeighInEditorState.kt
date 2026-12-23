@@ -28,23 +28,24 @@ internal class WeighInEditorState(
     private val journal: AccountWeighIns,
     entry: WeighIn?,
     private val today: LocalDate,
-    initialUnit: WeighInUnit,
+    appUnit: WeighInUnit,
     private val locale: Locale,
     private val scope: CoroutineScope,
     private val track: (WeightJournalAction) -> Unit,
 ) {
     private val createId = UUID.randomUUID()
+    private var preferredUnit = journal.selectedUnit() ?: appUnit
     var entry by mutableStateOf(entry)
         private set
     var day by mutableStateOf(entry?.day ?: today)
-    var unit by mutableStateOf(initialUnit)
+    var unit by mutableStateOf(preferredUnit)
         private set
     var text by mutableStateOf(entry?.let { unit.number(it.grams, locale) }.orEmpty())
         private set
     private var enteredValueHasKnownUnit = entry != null
-    var requiresUnit by mutableStateOf(false)
+    var needsScaleUnitReview by mutableStateOf(false)
         private set
-    private val grams get() = unit.parse(text, locale).takeUnless { requiresUnit }
+    private val grams get() = unit.parse(text, locale)
     val canSave get() = !busy && !reading && !stale && day <= today && grams != null
 
     var busy by mutableStateOf(false)
@@ -94,21 +95,24 @@ internal class WeighInEditorState(
     }
 
     fun selectUnit(selected: WeighInUnit) {
-        if (!requiresUnit && selected != unit && enteredValueHasKnownUnit) {
+        if (selected != unit && enteredValueHasKnownUnit) {
             grams?.let { text = selected.number(it, locale) }
         }
         unit = selected
-        requiresUnit = false
+        preferredUnit = selected
+        needsScaleUnitReview = false
+        journal.rememberUnit(selected)
+        track(WeightJournalAction.UNIT_SELECTED)
     }
 
     fun accept(reading: ScaleSuggestion) {
-        reading.unit?.let { unit = it }
+        unit = reading.unit ?: preferredUnit
         text = NumberFormat.getNumberInstance(locale).apply {
             isGroupingUsed = false
             maximumFractionDigits = 3
         }.format(reading.value)
-        requiresUnit = reading.unit == null
-        enteredValueHasKnownUnit = !requiresUnit
+        enteredValueHasKnownUnit = reading.unit != null
+        needsScaleUnitReview = reading.unit == null
         suggestion = null
         track(WeightJournalAction.SUGGESTION_ACCEPTED)
     }

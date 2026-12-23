@@ -174,6 +174,11 @@ class OnboardingViewModel @Inject constructor(
         analytics.record(AnalyticsEvent("plan_intake_answer_edited", mapOf(AnalyticsProperty.SelectionType to field, AnalyticsProperty.SourceType to "conversation")))
     }
 
+    fun trackEventUnitSelected(changeType: String) {
+        if (changeType != "event_distance_unit" && changeType != "event_pace_unit") return
+        analytics.record(AnalyticsEvent("preference_changed", mapOf(AnalyticsProperty.ChangeType to changeType)))
+    }
+
     fun confirmObservedBaseline(accepted: Boolean) {
         update { it.copy(observedBaselineConfirmed = accepted) }
         analytics.record(AnalyticsEvent("plan_intake_baseline_confirmed", mapOf(

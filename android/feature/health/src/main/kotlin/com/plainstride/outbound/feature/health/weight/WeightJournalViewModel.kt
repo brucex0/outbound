@@ -120,6 +120,7 @@ enum class WeightJournalAction(internal val wire: String) {
     READ("read"),
     MANUAL_FALLBACK("manual_fallback"),
     SUGGESTION_ACCEPTED("suggestion_accepted"),
+    UNIT_SELECTED("unit_selected"),
     DUPLICATE_DAY("day_conflict"),
     CREATE_CONFLICT("create_conflict"),
     REVISION_CONFLICT("revision_conflict"),
