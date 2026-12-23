@@ -17,19 +17,57 @@ struct WeighInEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(String(localized: "weight.title", defaultValue: "Weight"),
-                              text: Binding(get: { model.text }, set: model.editText))
-                        .keyboardType(.decimalPad)
-                        .outboundInputFocus($weightFocused)
-                        .accessibilityIdentifier("weighInValue")
-                    Picker(String(localized: "weight.unit", defaultValue: "Unit"),
-                           selection: Binding(get: { model.requiresScaleUnit ? nil : model.unit }, set: model.selectUnit)) {
-                        if model.requiresScaleUnit {
-                            Text(String(localized: "weight.unit.choose", defaultValue: "Choose unit"))
-                                .tag(nil as WeighInUnit?)
+                    HStack(spacing: OutboundSpacing.compact) {
+                        TextField(String(localized: "weight.title", defaultValue: "Weight"),
+                                  text: Binding(get: { model.text }, set: model.editText))
+                            .keyboardType(.decimalPad)
+                            .outboundInputFocus($weightFocused)
+                            .font(.body.monospacedDigit())
+                            .textFieldStyle(.plain)
+                            .accessibilityIdentifier("weighInValue")
+
+                        Menu {
+                            Picker(String(localized: "weight.unit", defaultValue: "Unit"),
+                                   selection: Binding(
+                                    get: { model.requiresScaleUnit ? nil : model.unit },
+                                    set: { if let unit = $0 { model.selectUnit(unit) } }
+                                   )) {
+                                if model.requiresScaleUnit {
+                                    Text(String(localized: "weight.unit.choose", defaultValue: "Choose unit"))
+                                        .tag(nil as WeighInUnit?)
+                                }
+                                ForEach(WeighInUnit.allCases, id: \.self) { unit in
+                                    Text(unit.label).tag(unit as WeighInUnit?)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(model.requiresScaleUnit
+                                     ? String(localized: "weight.unit.choose", defaultValue: "Choose unit")
+                                     : model.unit.label)
+                                Image(systemName: "arrow.up.arrow.down")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .outboundTapTarget()
                         }
-                        ForEach(WeighInUnit.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
+                        .accessibilityLabel(String(localized: "weight.unit", defaultValue: "Unit"))
+                        .accessibilityValue(model.requiresScaleUnit
+                                            ? String(localized: "weight.unit.choose", defaultValue: "Choose unit")
+                                            : model.unit.label)
+                        .accessibilityIdentifier("weighInUnit")
                     }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 56)
+                    .background(OutboundPalette.surface,
+                                in: RoundedRectangle(cornerRadius: OutboundRadius.control, style: .continuous))
+                    .listRowInsets(.init(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                     if model.requiresScaleUnit {
                         Text(String(localized: "weight.unit.from_scale", defaultValue: "Choose the unit shown on the scale."))
                             .outboundTextStyle(.supporting)
@@ -37,8 +75,15 @@ struct WeighInEditor: View {
                     DatePicker(String(localized: "weight.date", defaultValue: "Date"),
                                selection: Binding(get: { model.day.date }, set: { model.day = WeighInDay($0) }),
                                in: ...model.today.date, displayedComponents: .date)
-                    .environment(\.calendar, WeighInDay.calendar)
-                    .environment(\.timeZone, TimeZone.gmt)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 56)
+                        .background(OutboundPalette.surface,
+                                    in: RoundedRectangle(cornerRadius: OutboundRadius.control, style: .continuous))
+                        .listRowInsets(.init(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .environment(\.calendar, WeighInDay.calendar)
+                        .environment(\.timeZone, TimeZone.gmt)
                 }
                 photoSection
                 if model.needsReload {
