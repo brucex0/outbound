@@ -345,14 +345,14 @@ struct IndoorReviewMetric: View {
     }
 }
 
-private enum EquipmentPhotoSource: String, Identifiable {
+enum EquipmentPhotoSource: String, Identifiable {
     case camera, library
     var id: Self { self }
 }
 
 /// Keeps photo acquisition and reading presented until success or explicit Close.
 /// This view owns native picker coverage; the activity review never presents over it.
-private struct EquipmentPhotoFlow: View {
+struct EquipmentPhotoFlow: View {
     @ObservedObject var scan: EquipmentScanModel
     let initialSource: EquipmentPhotoSource
     let onReceive: (UIImage) -> Void

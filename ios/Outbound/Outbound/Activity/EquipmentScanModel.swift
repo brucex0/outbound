@@ -64,7 +64,11 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
         invalidateImageSelection(); self.image = image; result = nil
     }
     func cancel() { generation = UUID(); activeAccount = nil; needsManualEntry = false; task?.cancel(); task = nil; isLoading = false; stage = .idle }
-    func scan(type: IndoorEquipmentType, connectivity: ConnectivityStore) {
+    func scan(
+        type: IndoorEquipmentType,
+        connectivity: ConnectivityStore,
+        acceptsResult: @escaping (EquipmentScanResponse) -> Bool = { $0.hasReadableMetrics }
+    ) {
         guard let image, !isLoading else { return }
         cancel(); resultSource = nil; networkQuality = .unknown; let account = ActivityAccountBoundary.current; activeAccount = account; let ticket = generation; result = nil; isLoading = true; stage = .preparingPhoto
         task = Task {
@@ -80,11 +84,14 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
                 if DebugIndoorTotalsFixture.enabled {
                     stage = .readingOnDevice
                     outcome = try await DebugIndoorTotalsFixture.outcome(type: type)
+                    guard acceptsResult(outcome.response) else { throw EquipmentScanFailure.invalidOutput }
                 } else {
-                    outcome = try await runScan(jpeg: jpeg, type: type, connectivity: connectivity, account: account, ticket: ticket)
+                    outcome = try await runScan(jpeg: jpeg, type: type, connectivity: connectivity, account: account,
+                                                ticket: ticket, acceptsResult: acceptsResult)
                 }
                 #else
-                outcome = try await runScan(jpeg: jpeg, type: type, connectivity: connectivity, account: account, ticket: ticket)
+                outcome = try await runScan(jpeg: jpeg, type: type, connectivity: connectivity, account: account,
+                                            ticket: ticket, acceptsResult: acceptsResult)
                 #endif
                 let response = outcome.response
                 guard !Task.isCancelled, generation == ticket else { return }
@@ -106,12 +113,15 @@ nonisolated struct EquipmentScanResponse: Codable, Sendable {
     }
 
     private func runScan(jpeg: Data, type: IndoorEquipmentType, connectivity: ConnectivityStore,
-                         account: ActivityAccountContext, ticket: UUID) async throws -> EquipmentScanOutcome {
+                         account: ActivityAccountContext, ticket: UUID,
+                         acceptsResult: @escaping (EquipmentScanResponse) -> Bool) async throws -> EquipmentScanOutcome {
         try await DisplayScanCoordinator<EquipmentScanResponse>().run(connectivity: connectivity, local: { _ in
-            try await OnDeviceEquipmentScanner.shared.scan(jpeg: jpeg, type: type)
+            let result = try await OnDeviceEquipmentScanner.shared.scan(jpeg: jpeg, type: type)
+            guard acceptsResult(result) else { throw EquipmentScanFailure.invalidOutput }
+            return result
         }, cloud: {
             let result = try await APIClient.shared.scanEquipment(jpeg: jpeg, type: type)
-            return result.hasReadableMetrics ? result : nil
+            return acceptsResult(result) ? result : nil
         }, onStage: { stage in
             guard self.generation == ticket, account == ActivityAccountBoundary.current else { return }
             self.stage = stage

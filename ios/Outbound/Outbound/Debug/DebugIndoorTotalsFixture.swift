@@ -5,6 +5,9 @@ import UIKit
 /// Explicit, in-memory UI evidence only. No accounts, uploads, persistence or models.
 @MainActor enum DebugIndoorTotalsFixture {
     static var enabled: Bool { ProcessInfo.processInfo.arguments.contains("-OutboundDebugIndoorTotals") }
+    static var isManualWorkout: Bool {
+        enabled && ProcessInfo.processInfo.arguments.contains("-OutboundDebugManualWorkoutScan")
+    }
     static var scenario: String {
         ProcessInfo.processInfo.arguments.drop(while: { $0 != "-OutboundIndoorTotalsScenario" }).dropFirst().first ?? "manual"
     }

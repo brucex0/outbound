@@ -261,7 +261,12 @@ struct OutboundApp: App {
             GroupCoachView(eventID: "coach-fixture", title: "Saturday group run")
         } else if DebugInlineVoiceFixture.isEnabled {
             DebugInlineVoiceFixture()
-        } else if ProcessInfo.processInfo.arguments.contains("-OutboundDebugIndoorTotals") {
+        } else if DebugIndoorTotalsFixture.isManualWorkout {
+            ManualWorkoutEntryView()
+                .environmentObject(connectivityStore)
+                .environmentObject(gearStore)
+                .environmentObject(measurementPreferences)
+        } else if DebugIndoorTotalsFixture.enabled {
             DebugIndoorTotalsHarness()
                 .environmentObject(authStore)
                 .environmentObject(connectivityStore)

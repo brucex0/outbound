@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 struct ManualWorkoutDraft: Equatable {
     var activityType: ActivityType?
@@ -34,28 +35,33 @@ struct ManualWorkoutDraft: Equatable {
 struct ManualWorkoutEntryView: View {
     @FocusState private var focusedInput: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.analyticsManager) private var analytics
+    @EnvironmentObject private var authStore: AuthStore
+    @EnvironmentObject private var connectivity: ConnectivityStore
     @EnvironmentObject private var activityStore: ActivityStore
     @EnvironmentObject private var gearStore: GearStore
     @EnvironmentObject private var measurementPreferences: MeasurementPreferences
 
     @State private var draft: ManualWorkoutDraft
-    @State private var distanceText: String
-    @State private var durationText: String
+    @State private var totals: ManualWorkoutTotals
+    @StateObject private var scan = EquipmentScanModel()
+    @State private var photoPresentation: PhotoPresentation?
     @State private var isSaving = false
     @State private var errorMessage: String?
 
     let onSaved: ((SavedActivity) -> Void)?
-    private let initialDistanceMeters: Double
+    private struct PhotoPresentation: Identifiable {
+        let id = UUID()
+        let source: EquipmentPhotoSource
+        let equipment: IndoorEquipmentType
+        let account = ActivityAccountBoundary.current
+    }
 
     init(draft: ManualWorkoutDraft = ManualWorkoutDraft(), onSaved: ((SavedActivity) -> Void)? = nil) {
         var resolved = draft
         resolved.activityType = resolved.activityType ?? .running
-        resolved.durationMinutes = resolved.durationMinutes ?? 30
         _draft = State(initialValue: resolved)
-        _durationText = State(initialValue: String(resolved.durationMinutes ?? 30))
-        let distance = resolved.distanceMeters ?? 0
-        initialDistanceMeters = distance
-        _distanceText = State(initialValue: "")
+        _totals = State(initialValue: ManualWorkoutTotals(draft: draft))
         self.onSaved = onSaved
     }
 
@@ -81,28 +87,42 @@ struct ManualWorkoutEntryView: View {
                 }
 
                 Section("Details") {
+                    equipmentScanMenu
                     LabeledContent("Duration") {
                         HStack(spacing: 6) {
-                            TextField("30", text: $durationText)
+                            TextField("30", text: Binding(
+                                get: { totals.durationText },
+                                set: { totals.editDuration($0) }
+                            ))
                                 .submitLabel(.done)
                                 .onSubmit { focusedInput = nil }
                                 .outboundInputFocus($focusedInput, equals: "durationText")
-                                .keyboardType(.numberPad)
+                                .keyboardType(totals.usesClockDuration ? .numbersAndPunctuation : .numberPad)
                                 .multilineTextAlignment(.trailing)
-                                .frame(width: 72)
-                            Text("min").foregroundStyle(.secondary)
+                                .frame(width: totals.usesClockDuration ? nil : 72)
+                                .accessibilityLabel(Text("Duration"))
+                                .accessibilityHint(totals.usesClockDuration
+                                    ? Text(String(localized: "indoor.duration.input", defaultValue: "Minutes:seconds or hours:minutes:seconds"))
+                                    : Text(""))
+                            if !totals.usesClockDuration || !totals.durationText.contains(":") {
+                                Text("min").foregroundStyle(.secondary)
+                            }
                         }
                     }
                     LabeledContent("Distance") {
                         HStack(spacing: 6) {
-                            TextField("Optional", text: $distanceText)
+                            TextField("Optional", text: Binding(
+                                get: { totals.distanceText(in: unitSystem) },
+                                set: { totals.editDistance($0, in: unitSystem) }
+                            ))
                                 .submitLabel(.done)
                                 .onSubmit { focusedInput = nil }
                                 .outboundInputFocus($focusedInput, equals: "distanceText")
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 92)
-                            Text(measurementPreferences.unitSystem.distanceUnit).foregroundStyle(.secondary)
+                                .accessibilityLabel(Text("Distance"))
+                            Text(unitSystem.distanceUnit).foregroundStyle(.secondary)
                         }
                     }
                     if draft.activityType == .running, !gearStore.shoes.isEmpty {
@@ -121,6 +141,9 @@ struct ManualWorkoutEntryView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .outboundDismissKeyboardOnOutsideTap(isEnabled: focusedInput != nil) { focusedInput = nil }
+            .outboundInputBoundary(isActive: photoPresentation == nil)
             .navigationTitle("Add Workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -131,12 +154,39 @@ struct ManualWorkoutEntryView: View {
                 }
             }
             .overlay { if isSaving { ProgressView().controlSize(.large) } }
-            .task {
-                guard distanceText.isEmpty, initialDistanceMeters > 0 else { return }
-                distanceText = measurementPreferences.unitSystem.distanceValueString(
-                    meters: initialDistanceMeters,
-                    fractionDigits: 2
+            .fullScreenCover(item: $photoPresentation) { presentation in
+                EquipmentPhotoFlow(
+                    scan: scan,
+                    initialSource: presentation.source,
+                    onReceive: { image in
+                        guard isCurrent(presentation) else { return }
+                        scan.select(image)
+                        scan.scan(type: presentation.equipment, connectivity: connectivity,
+                                  acceptsResult: ManualWorkoutTotals.hasUsableMetrics)
+                        trackScan("auto_submitted")
+                    },
+                    onSuccess: { result, _ in
+                        guard isCurrent(presentation) else { return }
+                        if totals.acceptScan(result) { trackScan("reviewed") }
+                        closePhotoFlow()
+                    },
+                    onClose: {
+                        guard photoPresentation?.id == presentation.id else { return }
+                        trackScan("cancelled")
+                        closePhotoFlow()
+                    },
+                    track: trackScan
                 )
+            }
+            .onChange(of: authStore.user?.id) { _, _ in closePhotoFlow() }
+            .onChange(of: scan.toast) { _, value in
+                if value != nil { trackScan("failed") }
+            }
+            .onChange(of: scan.needsManualEntry) { _, needed in
+                if needed { trackScan("manual_fallback") }
+            }
+            .onChange(of: scan.stage) { _, stage in
+                if !stage.label.isEmpty { UIAccessibility.post(notification: .announcement, argument: stage.label) }
             }
             .alert("Couldn’t save workout", isPresented: Binding(
                 get: { errorMessage != nil },
@@ -145,24 +195,63 @@ struct ManualWorkoutEntryView: View {
         }
     }
 
-    private var isValid: Bool {
-        guard let duration = Int(durationText), duration > 0 else { return false }
-        if !distanceText.isEmpty, parsedDistanceValue == nil { return false }
-        return true
+    private var unitSystem: MeasurementUnitSystem { measurementPreferences.unitSystem }
+    private var isValid: Bool { totals.durationSeconds != nil && totals.distanceMeters(in: unitSystem) != nil }
+
+    private var equipmentScanMenu: some View {
+        let label = String(localized: "indoor.scan.action", defaultValue: "Scan equipment screen")
+        return StableActionMenu(accessibilityLabel: label, preservesItemOrder: true, items: [
+            .init(id: EquipmentPhotoSource.camera.rawValue,
+                  title: String(localized: "indoor.scan.take_photo", defaultValue: "Take photo"), symbol: "camera"),
+            .init(id: EquipmentPhotoSource.library.rawValue,
+                  title: String(localized: "indoor.scan.library", defaultValue: "Choose photo"), symbol: "photo")
+        ], onAction: { action in
+            guard let source = EquipmentPhotoSource(rawValue: action) else { return }
+            openPhotoFlow(source)
+        }) {
+            Label(label, systemImage: "camera.viewfinder")
+                .outboundTapTarget()
+        }
+        .buttonStyle(OutboundButtonStyle(.secondary, compact: true))
+        .disabled(isSaving || photoPresentation != nil)
     }
 
-    private var parsedDistanceValue: Double? {
-        Double(distanceText.replacingOccurrences(of: ",", with: "."))
+    private func openPhotoFlow(_ source: EquipmentPhotoSource) {
+        guard !isSaving, photoPresentation == nil else { return }
+        focusedInput = nil
+        scan.clear()
+        photoPresentation = PhotoPresentation(
+            source: source,
+            equipment: draft.activityType == .cycling ? .stationaryBike : .treadmill
+        )
+        trackScan(source == .camera ? "camera_opened" : "library_opened")
+    }
+
+    private func isCurrent(_ presentation: PhotoPresentation) -> Bool {
+        photoPresentation?.id == presentation.id && presentation.account == ActivityAccountBoundary.current && !isSaving
+    }
+
+    private func closePhotoFlow() {
+        scan.clear()
+        photoPresentation = nil
+    }
+
+    private func trackScan(_ result: String) {
+        Task {
+            await analytics?.track(.init(.featureExposed, properties: [
+                .feature: .string("manual_workout_equipment_scan"),
+                .result: .string(result)
+            ]))
+        }
     }
 
     @MainActor
     private func save() async {
         focusedInput = nil
-        guard let durationMinutes = Int(durationText), durationMinutes > 0 else { return }
+        guard !isSaving, photoPresentation == nil, let durationSeconds = totals.durationSeconds,
+              let distanceM = totals.distanceMeters(in: unitSystem) else { return }
         isSaving = true
         defer { isSaving = false }
-        let distanceM = max(0, measurementPreferences.unitSystem.distanceMeters(from: parsedDistanceValue ?? 0))
-        let durationSeconds = durationMinutes * 60
         let type = draft.activityType ?? .running
         let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedTitle = title.isEmpty ? type.defaultManualTitle : title
