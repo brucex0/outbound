@@ -27,24 +27,22 @@ struct WeighInEditor: View {
                             .accessibilityIdentifier("weighInValue")
 
                         Menu {
-                            Picker(String(localized: "weight.unit", defaultValue: "Unit"),
-                                   selection: Binding(
-                                    get: { model.requiresScaleUnit ? nil : model.unit },
-                                    set: { if let unit = $0 { model.selectUnit(unit) } }
-                                   )) {
-                                if model.requiresScaleUnit {
-                                    Text(String(localized: "weight.unit.choose", defaultValue: "Choose unit"))
-                                        .tag(nil as WeighInUnit?)
+                            ForEach(WeighInUnit.allCases, id: \.self) { unit in
+                                Button {
+                                    model.selectUnit(unit)
+                                    track("unit_selected")
+                                } label: {
+                                    if unit == model.unit {
+                                        Label(unit.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(unit.label)
+                                    }
                                 }
-                                ForEach(WeighInUnit.allCases, id: \.self) { unit in
-                                    Text(unit.label).tag(unit as WeighInUnit?)
-                                }
+                                .accessibilityAddTraits(unit == model.unit ? .isSelected : [])
                             }
                         } label: {
                             HStack(spacing: 6) {
-                                Text(model.requiresScaleUnit
-                                     ? String(localized: "weight.unit.choose", defaultValue: "Choose unit")
-                                     : model.unit.label)
+                                Text(model.unit.label)
                                 Image(systemName: "arrow.up.arrow.down")
                                     .font(.caption.weight(.semibold))
                             }
@@ -56,9 +54,7 @@ struct WeighInEditor: View {
                             .outboundTapTarget()
                         }
                         .accessibilityLabel(String(localized: "weight.unit", defaultValue: "Unit"))
-                        .accessibilityValue(model.requiresScaleUnit
-                                            ? String(localized: "weight.unit.choose", defaultValue: "Choose unit")
-                                            : model.unit.label)
+                        .accessibilityValue(model.unit.label)
                         .accessibilityIdentifier("weighInUnit")
                     }
                     .padding(.horizontal, 12)
@@ -68,8 +64,8 @@ struct WeighInEditor: View {
                     .listRowInsets(.init(top: 6, leading: 16, bottom: 6, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                    if model.requiresScaleUnit {
-                        Text(String(localized: "weight.unit.from_scale", defaultValue: "Choose the unit shown on the scale."))
+                    if model.needsScaleUnitReview {
+                        Text(scaleUnitReviewLabel)
                             .outboundTextStyle(.supporting)
                     }
                     DatePicker(String(localized: "weight.date", defaultValue: "Date"),
@@ -256,7 +252,7 @@ struct WeighInEditor: View {
                     .outboundTextStyle(.supporting)
             } else if let reading = model.reading {
                 let value = suggestionLabel(reading)
-                Text(String(localized: "weight.photo.review_reading", defaultValue: "Check the reading against your scale."))
+                Text(readingReviewLabel(reading))
                     .outboundTextStyle(.supporting)
                 Button {
                     model.acceptReading(reading)
@@ -284,6 +280,19 @@ struct WeighInEditor: View {
         case .reading(let reading): reading.unit.formatted(grams: reading.grams)
         case .needsUnit(let amount): amount.formatted(.number.grouping(.never).precision(.fractionLength(0...3)))
         }
+    }
+
+    private func readingReviewLabel(_ suggestion: ScalePhotoSuggestion) -> String {
+        switch suggestion {
+        case .reading:
+            String(localized: "weight.photo.review_reading", defaultValue: "Check the reading against your scale.")
+        case .needsUnit:
+            scaleUnitReviewLabel
+        }
+    }
+
+    private var scaleUnitReviewLabel: String {
+        String(localized: "weight.photo.review_missing_unit", defaultValue: "Couldn’t read the scale unit. Check the unit before saving.")
     }
 
     private func photoAction(replace: Bool) -> some View {

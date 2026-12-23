@@ -32,6 +32,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
     @EnvironmentObject private var connectivity: ConnectivityStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.analyticsManager) private var analytics
+    @AppStorage("indoor_distance_unit_v1") private var preferredDistanceUnit: IndoorTotalsEditorModel.DistanceUnit?
     let draft: IndoorActivityDraft
     let type: IndoorEquipmentType?
     @Binding var isEditing: Bool
@@ -96,6 +97,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             #if DEBUG
             if DebugIndoorTotalsFixture.enabled, !startedFixture {
                 startedFixture = true
+                if isEditing { resetEditor() }
                 if !["manual", "menu"].contains(DebugIndoorTotalsFixture.scenario) { presentPhotoFlow(.camera) }
             }
             #endif
@@ -166,7 +168,7 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         track(source == .camera ? "camera_opened" : "library_opened")
     }
     private var totalsCard: some View {
-        LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize || (isEditing && editor.unit.isEmpty) ? [GridItem(.flexible(), alignment: .topLeading)] : [GridItem(.adaptive(minimum: isEditing ? 160 : 110), spacing: OutboundSpacing.compact / 2, alignment: .topLeading)], alignment: .leading, spacing: OutboundSpacing.standard / 2) {
+        LazyVGrid(columns: dynamicTypeSize.isAccessibilitySize || (isEditing && editor.distanceUnitNeedsReview) ? [GridItem(.flexible(), alignment: .topLeading)] : [GridItem(.adaptive(minimum: isEditing ? 160 : 110), spacing: OutboundSpacing.compact / 2, alignment: .topLeading)], alignment: .leading, spacing: OutboundSpacing.standard / 2) {
             metric(String(localized: "indoor.metric.distance", defaultValue: "Distance")) {
                 if isEditing {
                     distanceInputLayout {
@@ -174,12 +176,14 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
                             .keyboardType(.decimalPad).outboundInputFocus($focusedField, equals: .distance).font(.title2.weight(.semibold).monospacedDigit())
                             .textFieldStyle(.roundedBorder).frame(minWidth: 80, minHeight: 44).layoutPriority(1)
                             .accessibilityLabel(String(localized: "indoor.metric.distance", defaultValue: "Distance"))
-                        Picker(String(localized: "indoor.distance.unit", defaultValue: "Distance unit"), selection: Binding(get: { editor.unit }, set: editor.editUnit)) {
-                            if editor.unit.isEmpty { Text(String(localized: "indoor.unit.confirm", defaultValue: "Confirm unit")).tag("") }
-                            Text("km").tag("km"); Text("mi").tag("mi"); Text("m").tag("m")
-                        }.pickerStyle(.menu).outboundTapTarget().fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
+                        distanceUnitMenu
                     }
-                    if editor.distanceNeedsReview { reviewHint }
+                    if editor.distanceUnitNeedsReview {
+                        Text(String(localized: "indoor.distance.unit.review", defaultValue: "Check the distance unit before applying."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if editor.distanceNeedsReview {
+                        reviewHint
+                    }
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: OutboundSpacing.compact / 2) {
                         Text(unitSystem.distanceValueString(meters: summary.distanceM)).font(.title2.weight(.semibold).monospacedDigit())
@@ -255,6 +259,32 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: OutboundSpacing.compact / 2))
             : AnyLayout(HStackLayout(spacing: OutboundSpacing.compact / 2))
     }
+    private var distanceUnitMenu: some View {
+        StableActionMenu(
+            accessibilityLabel: String(localized: "indoor.distance.unit", defaultValue: "Distance unit"),
+            accessibilityValue: editor.unit.rawValue,
+            accessibilityIdentifier: "indoorDistanceUnit",
+            preservesItemOrder: true,
+            items: IndoorTotalsEditorModel.DistanceUnit.allCases.map { unit in
+                .init(id: unit.rawValue, title: unit.rawValue, selected: editor.unit == unit)
+            },
+            onAction: { value in
+                guard isEditing, editor.isCurrentAccount,
+                      let unit = IndoorTotalsEditorModel.DistanceUnit(rawValue: value) else { return }
+                editor.editUnit(unit)
+                if preferredDistanceUnit != unit {
+                    preferredDistanceUnit = unit
+                    track("distance_unit_changed")
+                }
+            }
+        ) {
+            HStack(spacing: OutboundSpacing.compact / 2) {
+                Text(editor.unit.rawValue)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            }.outboundTapTarget()
+        }
+        .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
+    }
     private var calorieUnit: some View {
         Text(String(localized: "indoor.calories.unit", defaultValue: "kcal")).font(.footnote).foregroundStyle(.secondary)
     }
@@ -271,9 +301,12 @@ struct IndoorWorkoutDetails<AdditionalMetrics: View>: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private var retainedPhotoCandidate: MeasurementPhoto? { scan.preparedPhoto ?? draft.equipmentPhoto }
+    private func resetEditor() {
+        editor.reset(summary: summary, energy: energy, unitSystem: unitSystem, preferredDistanceUnit: preferredDistanceUnit)
+    }
     private func beginEditing(scan: Bool) {
         if !isEditing {
-            editor.reset(summary: summary, energy: energy, unitSystem: unitSystem)
+            resetEditor()
             keepsEquipmentPhoto = draft.equipmentPhoto != nil
             isEditing = true
             scanSession = scan

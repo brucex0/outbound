@@ -1,10 +1,23 @@
 import Foundation
 import Observation
 
+@MainActor struct WeighInUnitPreference {
+    let owner: String
+    var defaults: UserDefaults = .standard
+
+    private var key: String { "weigh_in_unit_v1.\(owner)" }
+
+    var unit: WeighInUnit? {
+        get { defaults.string(forKey: key).flatMap(WeighInUnit.init(rawValue:)) }
+        nonmutating set { defaults.set(newValue?.rawValue, forKey: key) }
+    }
+}
+
 @Observable @MainActor final class WeighInStore {
     private static var activeStore: WeighInStore?
     private static let freshness: TimeInterval = 60
     let account: ActivityAccountContext
+    private let unitPreference: WeighInUnitPreference
     private(set) var history: WeighInPage?
     private(set) var isReading = false
     private(set) var readFailure: ReadFailure?
@@ -19,6 +32,14 @@ import Observation
 
     init(account: ActivityAccountContext) {
         self.account = account
+        self.unitPreference = WeighInUnitPreference(owner: account.owner)
+    }
+
+    var selectedUnit: WeighInUnit? { hasAccount ? unitPreference.unit : nil }
+
+    func rememberUnit(_ unit: WeighInUnit) {
+        guard hasAccount else { return }
+        unitPreference.unit = unit
     }
 
     static func shared(for account: ActivityAccountContext) -> WeighInStore {

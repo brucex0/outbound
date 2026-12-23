@@ -61,62 +61,95 @@ func eventSeconds(_ text: String, maximum: Int = 2592000) -> Int? {
 }
 
 struct EventDistanceInput: View {
+    @EnvironmentObject private var measurementPreferences: MeasurementPreferences
+    @Environment(\.analyticsManager) private var analytics
+    @AppStorage("race_distance_unit_v1") private var rememberedUnit: MeasurementUnitSystem?
     @Binding var meters: Double?
     var onConfirm: (() -> Void)?
     @State private var text = ""
-    @State private var miles = false
-    @State private var displayedInput: String?
-    private var parsed: Double? { eventNumber(text).map { $0 * (miles ? 1609.344 : 1000) }.flatMap { $0 > 0 && $0 <= 2_000_000 ? $0 : nil } }
+    private var unit: MeasurementUnitSystem { rememberedUnit ?? measurementPreferences.unitSystem }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField(eventText("custom_distance"), text: $text).outboundInputFocus().keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-            Picker(eventText("distance_unit"), selection: $miles) { Text("km").tag(false); Text("mi").tag(true) }.pickerStyle(.segmented)
+            TextField(eventText("custom_distance"), text: Binding(get: { text }, set: editDistance))
+                .outboundInputFocus().keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+            Picker(eventText("distance_unit"), selection: Binding(get: { unit }, set: selectUnit)) {
+                ForEach(MeasurementUnitSystem.allCases) { Text($0.distanceUnit).tag($0) }
+            }.pickerStyle(.segmented)
             Text(eventText("distance_help")).font(.caption).foregroundStyle(.secondary)
-            if let onConfirm { Button(eventText("use_distance"), action: onConfirm).buttonStyle(OutboundButtonStyle(.primary)).disabled(parsed == nil) }
+            if let onConfirm { Button(eventText("use_distance"), action: onConfirm).buttonStyle(OutboundButtonStyle(.primary)).disabled(meters == nil) }
         }
         .onAppear { displayCanonicalDistance() }
-        .onChange(of: text) { _, value in if value == displayedInput { displayedInput = nil } else { meters = parsed } }
-        .onChange(of: miles) { _, _ in displayCanonicalDistance() }
+        .onChange(of: unit) { _, _ in displayCanonicalDistance() }
+    }
+    private func editDistance(_ value: String) {
+        guard text != value else { return }
+        text = value
+        meters = eventNumber(value).map(unit.distanceMeters(from:)).flatMap { $0 > 0 && $0 <= 2_000_000 ? $0 : nil }
+    }
+    private func selectUnit(_ value: MeasurementUnitSystem) {
+        guard rememberedUnit != value else { return }
+        rememberedUnit = value
+        Task { await analytics?.track(.init(.preferenceChanged, properties: [.changeType: .string("event_distance_unit")])) }
     }
     private func displayCanonicalDistance() {
         guard let meters else { return }
-        let next = String(format: "%.12g", meters / (miles ? 1609.344 : 1000))
-        if text != next { displayedInput = next; text = next }
+        text = String(format: "%.12g", unit.distanceValue(meters: meters))
     }
 }
 
 /// Alternate entry derives the single canonical finish time. Invalid input clears it immediately.
 struct EventTargetInput: View {
+    @EnvironmentObject private var measurementPreferences: MeasurementPreferences
+    @Environment(\.analyticsManager) private var analytics
+    @AppStorage("race_pace_unit_v1") private var rememberedUnit: MeasurementUnitSystem?
     @Binding var seconds: Int?
     let meters: Double
     @State private var pace = false
-    @State private var miles = false
     @State private var input = ""
-    @State private var displayedInput: String?
+    private var unit: MeasurementUnitSystem { rememberedUnit ?? measurementPreferences.unitSystem }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Picker(eventText("goal_input"), selection: $pace) { Text(eventText("finish_time")).tag(false); Text(eventText("pace")).tag(true) }.pickerStyle(.segmented)
-            TextField(eventText(pace ? "pace_input" : "time_input"), text: $input).outboundInputFocus().keyboardType(.numbersAndPunctuation).textFieldStyle(.roundedBorder)
-            if pace { Picker(eventText("pace_unit"), selection: $miles) { Text("/km").tag(false); Text("/mi").tag(true) }.pickerStyle(.segmented) }
+            TextField(eventText(pace ? "pace_input" : "time_input"), text: Binding(get: { input }, set: editTarget))
+                .outboundInputFocus().keyboardType(.numbersAndPunctuation).textFieldStyle(.roundedBorder)
+            if pace {
+                Picker(eventText("pace_unit"), selection: Binding(get: { unit }, set: selectUnit)) {
+                    ForEach(MeasurementUnitSystem.allCases) { Text($0.paceUnitSuffix).tag($0) }
+                }.pickerStyle(.segmented)
+            }
             Text(eventText("time_help")).font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { displayCanonical() }
-        .onChange(of: input) { _, value in if value == displayedInput { displayedInput = nil } else { update() } }
-        .onChange(of: miles) { _, _ in displayCanonical() }
+        .onChange(of: unit) { _, _ in if pace { displayCanonical() } }
         .onChange(of: pace) { _, _ in displayCanonical() }
         .onChange(of: meters) { _, _ in update() }
     }
+    private func editTarget(_ value: String) {
+        guard input != value else { return }
+        input = value
+        update()
+    }
+    private func selectUnit(_ value: MeasurementUnitSystem) {
+        guard rememberedUnit != value else { return }
+        rememberedUnit = value
+        Task { await analytics?.track(.init(.preferenceChanged, properties: [.changeType: .string("event_pace_unit")])) }
+    }
     private func displayCanonical() {
-        let next: String
-        if pace, let seconds, meters > 0 { let perUnit = Double(seconds) / (meters / (miles ? 1609.344 : 1000)); next = String(format: "%d:%02d", Int(perUnit) / 60, Int(perUnit) % 60) }
-        else { next = seconds.map(eventClock) ?? "" }
-        if input != next { displayedInput = next; input = next }
+        if pace {
+            let perUnit = seconds.map { Double($0) / unit.distanceValue(meters: meters) }
+            input = perUnit.flatMap { Int(exactly: $0.rounded(.towardZero)) }
+                .map { String(format: "%ld:%02ld", $0 / 60, $0 % 60) } ?? ""
+        } else {
+            input = seconds.map(eventClock) ?? ""
+        }
     }
     private func update() {
         if !pace { seconds = eventSeconds(input); return }
         let parts = input.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, let minutes = Int(parts[0]), (0...119).contains(minutes), let remaining = Int(parts[1]), (0...59).contains(remaining), minutes * 60 + remaining > 0 else { seconds = nil; return }
-        let total = Double(minutes * 60 + remaining) * meters / (miles ? 1609.344 : 1000)
+        let total = Double(minutes * 60 + remaining) * unit.distanceValue(meters: meters)
         seconds = total.isFinite && total >= 1 && total <= 2592000 ? Int(total.rounded()) : nil
     }
 }

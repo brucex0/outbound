@@ -98,7 +98,7 @@ final class IndoorTotalsEditorUITests: XCTestCase {
         let use = app.buttons["indoorTotalsDone"]
         XCTAssertTrue(use.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(app.textFields["Workout time"].value as? String, "30:00")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "km")).firstMatch.tap()
+        app.buttons["indoorDistanceUnit"].tap()
         app.buttons["mi"].firstMatch.tap()
         XCTAssertEqual(app.textFields["Distance"].value as? String, "3.11")
         XCTAssertTrue(use.isEnabled)
@@ -110,20 +110,54 @@ final class IndoorTotalsEditorUITests: XCTestCase {
     }
 
     @MainActor
-    func testUnknownDistanceUnitRequiresConfirmation() {
+    func testUnknownDistanceUnitUsesARealUnitAndRequiresDone() throws {
         let app = launch("unknown")
-        let confirm = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Confirm unit")).firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 15), app.debugDescription)
+        let menu = app.buttons["indoorDistanceUnit"]
+        let review = app.staticTexts["Check the distance unit before applying."]
+        XCTAssertTrue(review.waitForExistence(timeout: 15), app.debugDescription)
+        let initialUnit = try XCTUnwrap(menu.value as? String)
+        XCTAssertTrue(["km", "mi", "m"].contains(initialUnit))
         XCTAssertEqual(app.textFields["Distance"].value as? String, "6.25")
-        XCTAssertFalse(app.buttons["indoorTotalsDone"].isEnabled)
-        capture("unknown-unit-blocks-confirmation")
-        confirm.tap()
-        app.buttons["km"].firstMatch.tap()
         XCTAssertTrue(app.buttons["indoorTotalsDone"].isEnabled)
+        capture("unknown-unit-shows-real-choice-and-review-cue")
+        let newUnit = initialUnit == "m" ? "km" : "m"
+        menu.tap()
+        app.buttons[newUnit].firstMatch.tap()
+        XCTAssertEqual(menu.value as? String, newUnit)
+        XCTAssertEqual(app.textFields["Distance"].value as? String, "6.25")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Distance:")).firstMatch.exists)
         app.buttons["indoorTotalsDone"].tap()
-        assertCorrection("Distance:", value: 6250, source: "onDeviceScan", in: app)
+        assertCorrection("Distance:", value: newUnit == "m" ? 6.25 : 6250, source: "onDeviceScan", in: app)
         assertCorrection("Time:", value: 1930, source: "onDeviceScan", in: app)
         capture("confirmed-unit-applies-scan-provenance")
+    }
+
+    @MainActor
+    func testScanDoesNotOverwriteTheRememberedUnitAcrossLaunches() {
+        let app = launch("manual")
+        let menu = app.buttons["indoorDistanceUnit"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15), app.debugDescription)
+        menu.tap()
+        app.buttons["mi"].firstMatch.tap()
+        XCTAssertEqual(menu.value as? String, "mi")
+        app.buttons["Cancel workout detail edits"].tap()
+        app.terminate()
+
+        let scanApp = launch("success")
+        let scanUnit = scanApp.buttons["indoorDistanceUnit"]
+        let recognized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            scanUnit.exists && scanUnit.value as? String == "km"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [recognized], timeout: 15), .completed, scanApp.debugDescription)
+        scanApp.buttons["indoorTotalsDone"].tap()
+        assertCorrection("Distance:", value: 6250, source: "onDeviceScan", in: scanApp)
+        scanApp.terminate()
+
+        let reopenedApp = launch("manual")
+        let reopenedUnit = reopenedApp.buttons["indoorDistanceUnit"]
+        XCTAssertTrue(reopenedUnit.waitForExistence(timeout: 15), reopenedApp.debugDescription)
+        XCTAssertEqual(reopenedUnit.value as? String, "mi")
+        XCTAssertEqual(reopenedApp.textFields["Distance"].value as? String, "3.11")
     }
 
     @MainActor

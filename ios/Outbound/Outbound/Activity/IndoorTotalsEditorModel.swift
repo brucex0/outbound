@@ -3,6 +3,22 @@ import Foundation
 
 /// One temporary editor. Only confirmation changes the authoritative activity draft.
 @MainActor final class IndoorTotalsEditorModel: ObservableObject {
+    enum DistanceUnit: String, CaseIterable {
+        case kilometers = "km", miles = "mi", meters = "m"
+
+        init(unitSystem: MeasurementUnitSystem) {
+            self = unitSystem == .imperial ? .miles : .kilometers
+        }
+
+        var metersPerUnit: Double {
+            switch self {
+            case .kilometers: MeasurementUnitSystem.metric.distanceMeters(from: 1)
+            case .miles: MeasurementUnitSystem.imperial.distanceMeters(from: 1)
+            case .meters: 1
+            }
+        }
+    }
+
     @Published private(set) var distance: String
     @Published private(set) var duration: String
     @Published private(set) var calories: String
@@ -12,16 +28,21 @@ import Foundation
     private var initialElevationText: String
     private var elevationEdited = false
     @Published private(set) var distanceNeedsReview = false
+    @Published private(set) var distanceUnitNeedsReview = false
     @Published private(set) var durationNeedsReview = false
     @Published private(set) var caloriesNeedsReview = false
-    @Published private(set) var unit: String
+    @Published private(set) var unit: DistanceUnit
     private let account = ActivityAccountBoundary.current
     private var initialDistanceText: String
-    private var initialUnit: String
+    private var initialUnit: DistanceUnit
     private var originalDistance: Double
     private var originalDuration: Double
     private var originalCalories: Double?
-    private var distanceMeters: Double?
+    private var canonicalDistanceMeters: Double?
+    private var distanceWithoutUnit: Double?
+    private var distanceMeters: Double? {
+        distanceUnitNeedsReview ? distanceWithoutUnit.map { $0 * unit.metersPerUnit } : canonicalDistanceMeters
+    }
     private var distanceSource: IndoorMetricCorrection.Source?
     private var durationSource: IndoorMetricCorrection.Source?
     private var caloriesSource: IndoorMetricCorrection.Source?
@@ -29,31 +50,31 @@ import Foundation
     private var revisions = [0, 0, 0]
     private var attemptRevisions = [0, 0, 0]
 
-    init(summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem) {
+    init(summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem, preferredDistanceUnit: DistanceUnit? = nil) {
         let elevationFactor = unitSystem == .imperial ? 0.3048 : 1
         self.elevationFactor = elevationFactor
         originalElevation = summary.elevationGainM
         let elevationText = Self.formatted(summary.elevationGainM / elevationFactor)
         elevation = elevationText; initialElevationText = elevationText
-        let unit = unitSystem == .imperial ? "mi" : "km"
+        let unit = preferredDistanceUnit ?? DistanceUnit(unitSystem: unitSystem)
         self.unit = unit
-        originalDistance = summary.distanceM; distanceMeters = summary.distanceM
+        originalDistance = summary.distanceM; canonicalDistanceMeters = summary.distanceM
         originalDuration = Double(summary.durationSecs); originalCalories = energy.map(Double.init)
-        let distanceText = Self.formatted(summary.distanceM / Self.factor(unit))
+        let distanceText = Self.formatted(summary.distanceM / unit.metersPerUnit)
         distance = distanceText; initialDistanceText = distanceText; initialUnit = unit
         duration = Self.time(summary.durationSecs)
         calories = energy.map(String.init) ?? ""
     }
-    func reset(summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem) {
-        let fresh = IndoorTotalsEditorModel(summary: summary, energy: energy, unitSystem: unitSystem)
+    func reset(summary: ActivitySummary, energy: Int?, unitSystem: MeasurementUnitSystem, preferredDistanceUnit: DistanceUnit?) {
+        let fresh = IndoorTotalsEditorModel(summary: summary, energy: energy, unitSystem: unitSystem, preferredDistanceUnit: preferredDistanceUnit)
         elevationFactor = fresh.elevationFactor
         elevation = fresh.elevation; initialElevationText = fresh.initialElevationText; originalElevation = fresh.originalElevation; elevationEdited = false
         distance = fresh.distance; duration = fresh.duration; calories = fresh.calories; unit = fresh.unit
         initialDistanceText = fresh.initialDistanceText; initialUnit = fresh.initialUnit
         originalDistance = fresh.originalDistance; originalDuration = fresh.originalDuration; originalCalories = fresh.originalCalories
-        distanceMeters = fresh.distanceMeters
+        canonicalDistanceMeters = fresh.canonicalDistanceMeters; distanceWithoutUnit = nil
         distanceSource = nil; durationSource = nil; caloriesSource = nil
-        distanceNeedsReview = false; durationNeedsReview = false; caloriesNeedsReview = false
+        distanceNeedsReview = false; distanceUnitNeedsReview = false; durationNeedsReview = false; caloriesNeedsReview = false
         manuallyEditedFields = [false, false, false]; revisions = [0, 0, 0]; attemptRevisions = [0, 0, 0]
     }
     var previewDistanceMeters: Double { distanceMeters ?? originalDistance }
@@ -62,9 +83,11 @@ import Foundation
         let previousText = distance
         let previousMeters = distanceMeters
         revisions[0] += 1; manuallyEditedFields[0] = true; distanceNeedsReview = false; distance = text; distanceSource = .manual
-        if text == previousText { distanceMeters = previousMeters }
-        else if text == initialDistanceText && unit == initialUnit { distanceMeters = originalDistance }
-        else { distanceMeters = Self.number(text).flatMap { unit.isEmpty ? nil : $0 * Self.factor(unit) } }
+        if distanceUnitNeedsReview {
+            if text != previousText { distanceWithoutUnit = Self.number(text) }
+        } else if text == previousText { canonicalDistanceMeters = previousMeters }
+        else if text == initialDistanceText && unit == initialUnit { canonicalDistanceMeters = originalDistance }
+        else { canonicalDistanceMeters = Self.number(text).map { $0 * unit.metersPerUnit } }
     }
     func editDuration(_ text: String) { revisions[1] += 1; manuallyEditedFields[1] = true; durationNeedsReview = false; duration = text; durationSource = .manual }
     func editElevation(_ text: String) { elevation = text; elevationEdited = true }
@@ -72,12 +95,10 @@ import Foundation
         elevation == initialElevationText ? originalElevation : Self.number(elevation).map { $0 * elevationFactor }
     }
     func editCalories(_ text: String) { revisions[2] += 1; manuallyEditedFields[2] = true; caloriesNeedsReview = false; calories = text; caloriesSource = .manual }
-    func editUnit(_ value: String) {
+    func editUnit(_ value: DistanceUnit) {
         revisions[0] += 1; manuallyEditedFields[0] = true
-        if let meters = distanceMeters, !unit.isEmpty {
-            distance = Self.formatted(meters / Self.factor(value))
-        } else {
-            distanceMeters = Self.number(distance).map { $0 * Self.factor(value) }
+        if !distanceUnitNeedsReview, let meters = canonicalDistanceMeters, value != unit {
+            distance = Self.formatted(meters / value.metersPerUnit)
         }
         unit = value
     }
@@ -87,9 +108,19 @@ import Foundation
         let provenance: IndoorMetricCorrection.Source = source == .onDevice ? .onDeviceScan : .equipmentScan
         let metrics = response.metrics
         if !manuallyEditedFields[0], revisions[0] == attemptRevisions[0], metrics.distance.isAvailable, let value = metrics.distance.value, value <= 500000 {
-            unit = ["km", "mi", "m"].contains(metrics.distance.unit ?? "") ? metrics.distance.unit! : ""
-            distance = Self.formatted(value)
-            distanceMeters = unit.isEmpty ? nil : value * Self.factor(unit)
+            if let scannedUnit = metrics.distance.unit.flatMap(DistanceUnit.init(rawValue:)) {
+                unit = scannedUnit
+                distanceUnitNeedsReview = false
+                distanceWithoutUnit = nil
+                canonicalDistanceMeters = value * scannedUnit.metersPerUnit
+                distance = Self.formatted(value)
+            } else {
+                unit = initialUnit
+                distanceUnitNeedsReview = true
+                distanceWithoutUnit = value
+                canonicalDistanceMeters = nil
+                distance = value.formatted(.number.precision(.significantDigits(1...17)))
+            }
             distanceSource = provenance; distanceNeedsReview = metrics.distance.state == "needs_review"
         }
         if !manuallyEditedFields[1], revisions[1] == attemptRevisions[1], metrics.duration.isAvailable, metrics.duration.unit == "s", let value = metrics.duration.value, (1...86400).contains(value) {
@@ -109,7 +140,7 @@ import Foundation
     var isCurrentAccount: Bool { account == ActivityAccountBoundary.current }
     var valid: Bool {
         isCurrentAccount
-            && (distanceSource == nil || (!unit.isEmpty && distanceMeters.map { $0.isFinite && (0...500000).contains($0) } == true))
+            && (distanceSource == nil || distanceMeters.map { $0.isFinite && (0...500000).contains($0) } == true)
             && (durationSource == nil || durationValue.map { $0.isFinite && (1...86400).contains($0) } == true)
             && (!elevationEdited || elevationMeters.map { $0.isFinite && (0...100000).contains($0) } == true)
             && (caloriesSource == nil || Self.number(calories).map { $0.isFinite && (0...20000).contains($0) } == true)
@@ -145,7 +176,6 @@ import Foundation
             draft.edit(calories: value, source: source)
         }
     }
-    private static func factor(_ unit: String) -> Double { unit == "mi" ? 1609.344 : unit == "km" ? 1000 : 1 }
     private static func formatted(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...2))) }
     private static func number(_ text: String) -> Double? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

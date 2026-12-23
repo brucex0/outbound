@@ -48,7 +48,7 @@ struct WeighInTests {
         #expect(separated.validate(724, unit: "kg") == nil)
     }
 
-    @Test func cloudScaleContractKeepsUnknownUnitsForExplicitSelection() throws {
+    @Test func cloudScaleContractPreservesUnknownUnits() throws {
         func decode(_ weight: String) throws -> ScaleScanResponse {
             let response = """
             {"contractVersion":"scale-scan-v1","requestId":"fixture","type":"body_scale","weight":\(weight),"warnings":[]}
@@ -122,12 +122,36 @@ struct WeighInTests {
         edit.selectUnit(.pounds)
         #expect(edit.grams == existing.weightGrams)
 
+        manual.acceptReading(.reading(.init(grams: 80_000, unit: .kilograms)))
+        #expect(manual.unit == .kilograms)
+        #expect(manual.grams == 80_000)
+
         manual.acceptReading(.needsUnit(180))
-        #expect(manual.grams == nil)
+        #expect(manual.unit == .pounds)
+        #expect(manual.grams == 81_647)
+        #expect(manual.needsScaleUnitReview)
+        manual.editText("180.5")
+        #expect(manual.needsScaleUnitReview)
+        manual.editText("180")
         manual.selectUnit(.kilograms)
+        #expect(manual.grams == 180_000)
+        #expect(!manual.needsScaleUnitReview)
         manual.selectUnit(.pounds)
         #expect(manual.text == "180")
         #expect(manual.grams == 81_647)
+    }
+
+    @Test @MainActor func explicitWeighInUnitIsStoredPerAccount() throws {
+        let suite = "weigh-in-unit-tests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preference = WeighInUnitPreference(owner: "account:first", defaults: defaults)
+        #expect(preference.unit == nil)
+        preference.unit = .pounds
+        let reopened = WeighInUnitPreference(owner: "account:first", defaults: defaults)
+        let otherAccount = WeighInUnitPreference(owner: "account:second", defaults: defaults)
+        #expect(reopened.unit == .pounds)
+        #expect(otherAccount.unit == nil)
     }
     #endif
 

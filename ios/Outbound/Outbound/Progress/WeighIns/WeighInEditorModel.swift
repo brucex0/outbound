@@ -24,6 +24,7 @@ import UIKit
     private var photoGeneration = UUID()
     private var stagedUpload: (clientID: UUID, serverID: String)?
     private var textHasKnownUnit = true
+    private var preferredUnit: WeighInUnit
     private(set) var entry: WeighIn?
     private(set) var unit: WeighInUnit
     private(set) var text: String
@@ -31,22 +32,24 @@ import UIKit
     private(set) var photo: Photo = .unchanged
     var keepsCapturedPhoto = false
     private(set) var reading: ScalePhotoSuggestion?
-    private(set) var requiresScaleUnit = false
+    private(set) var needsScaleUnitReview = false
     private(set) var isReadingPhoto = false
     private(set) var needsManualReading = false
     private(set) var photoUploadFailed = false
     private(set) var needsReload = false
     var confirmation: Confirmation?
     var toast: String?
-    var grams: Int? { requiresScaleUnit ? nil : unit.parse(text) }
+    var grams: Int? { unit.parse(text) }
 
     init(store: WeighInStore, entry: WeighIn?, today: WeighInDay, preferredUnit: WeighInUnit) {
         self.store = store
         self.entry = entry
         self.today = today
-        unit = preferredUnit
+        let initialUnit = store.selectedUnit ?? preferredUnit
+        self.preferredUnit = initialUnit
+        unit = initialUnit
         day = entry?.measuredOn ?? today
-        text = entry.map { preferredUnit.number(grams: $0.weightGrams) } ?? ""
+        text = entry.map { initialUnit.number(grams: $0.weightGrams) } ?? ""
     }
 
     func editText(_ newValue: String) {
@@ -54,16 +57,12 @@ import UIKit
         textHasKnownUnit = false
     }
 
-    func selectUnit(_ value: WeighInUnit?) {
-        guard let value else { return }
-        if requiresScaleUnit {
-            unit = value
-            requiresScaleUnit = false
-            return
-        }
-        guard value != unit else { return }
-        if textHasKnownUnit, let grams { text = value.number(grams: grams) }
+    func selectUnit(_ value: WeighInUnit) {
+        if value != unit, textHasKnownUnit, let grams { text = value.number(grams: grams) }
         unit = value
+        preferredUnit = value
+        needsScaleUnitReview = false
+        store.rememberUnit(value)
     }
 
     func acceptReading(_ suggestion: ScalePhotoSuggestion) {
@@ -71,11 +70,12 @@ import UIKit
         case .reading(let reading):
             unit = reading.unit
             text = reading.unit.number(grams: reading.grams)
-            requiresScaleUnit = false
+            needsScaleUnitReview = false
             textHasKnownUnit = false
         case .needsUnit(let amount):
+            unit = preferredUnit
             text = amount.formatted(.number.grouping(.never).precision(.fractionLength(0...3)))
-            requiresScaleUnit = true
+            needsScaleUnitReview = true
             textHasKnownUnit = false
         }
         self.reading = nil
