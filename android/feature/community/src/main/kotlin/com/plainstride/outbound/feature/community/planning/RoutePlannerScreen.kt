@@ -374,7 +374,7 @@ fun RouteFinderHost(
                     var modeMenu by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
                         FilledTonalButton(onClick = { modeMenu = true }, enabled = !state.accepting, modifier = PlainstrideButtonDefaults.CompactModifier, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) {
-                            Text(stringResource(modes.first { it.first == if (state.finderMode == FinderMode.SAVED) FinderMode.NEARBY else state.finderMode }.second)); Icon(Icons.Outlined.ArrowDropDown, null)
+                            Text(stringResource(if (importSheet) R.string.finder_import else modes.first { it.first == if (state.finderMode == FinderMode.SAVED) FinderMode.NEARBY else state.finderMode }.second)); Icon(Icons.Outlined.ArrowDropDown, null)
                         }
                         DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
                             modes.forEach { (mode, title) -> DropdownMenuItem(text = { Text(stringResource(title)) }, enabled = mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING, onClick = { modeMenu = false; switchMode(mode) }, trailingIcon = { if (state.finderMode == mode) Icon(Icons.Outlined.Check, null) }) }
@@ -384,13 +384,23 @@ fun RouteFinderHost(
                             )
                         }
                     }
-                } else FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    modes.forEach { (mode, title) -> FilterChip(selected = state.finderMode == mode, enabled = !state.accepting && (mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING), onClick = { switchMode(mode) }, label = { Text(stringResource(title)) }, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) }
-                    AssistChip(
-                        onClick = ::openImport, enabled = !state.accepting,
-                        label = { Text(stringResource(R.string.finder_import)) },
-                        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    )
+                } else {
+                    SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                        modes.forEachIndexed { index, (mode, title) ->
+                            SegmentedButton(
+                                selected = !importSheet && state.finderMode == mode,
+                                onClick = { if (!state.accepting) switchMode(mode) },
+                                enabled = !state.accepting && (mode != FinderMode.CREATE || state.activity != PlannerActivity.CYCLING),
+                                shape = SegmentedButtonDefaults.itemShape(index, modes.size + 1),
+                            ) { Text(stringResource(title), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                        SegmentedButton(
+                            selected = importSheet,
+                            onClick = ::openImport,
+                            enabled = !state.accepting,
+                            shape = SegmentedButtonDefaults.itemShape(modes.size, modes.size + 1),
+                        ) { Text(stringResource(R.string.finder_import), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
                 }
                 if (state.finderMode == FinderMode.NEARBY) {
                     PlannerIconButton(filled = true, onClick = {
