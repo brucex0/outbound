@@ -10,7 +10,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,22 +22,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -48,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -57,6 +65,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -89,9 +101,14 @@ internal fun WeighInEditorSheet(
     val state = remember(journal, entry) { WeighInEditorState(journal, entry, today, preferredUnit, locale, scope, track) }
     val context = LocalContext.current
     val focus = LocalFocusManager.current
+    val unitSelectorLabel = stringResource(R.string.weight_unit)
+    val unitSelectorValue = stringResource(
+        if (state.requiresUnit) R.string.weight_unit_choose else state.unit.labelResource,
+    )
     var showCamera by remember { mutableStateOf(false) }
     var showCameraPermission by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
+    var showUnitMenu by remember { mutableStateOf(false) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) showCamera = true
@@ -123,7 +140,7 @@ internal fun WeighInEditorSheet(
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.semantics { heading() },
             )
-            OutlinedTextField(
+            TextField(
                 value = state.text,
                 onValueChange = state::editText,
                 modifier = Modifier.fillMaxWidth().testTag("weighInValue"),
@@ -132,22 +149,63 @@ internal fun WeighInEditorSheet(
                 enabled = !state.busy,
                 singleLine = true,
                 isError = state.text.isNotBlank() && !state.requiresUnit && state.unit.parse(state.text, locale) == null,
-            )
-            Column {
-                Text(stringResource(R.string.weight_unit), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WeighInUnit.entries.forEach { unit ->
-                        FilterChip(
-                            selected = !state.requiresUnit && state.unit == unit,
-                            onClick = { state.selectUnit(unit) },
-                            label = { Text(stringResource(unit.labelResource)) },
-                            enabled = !state.busy,
-                        )
+                shape = RoundedCornerShape(16.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = Color.Transparent,
+                ),
+                trailingIcon = {
+                    Box {
+                        Row(
+                            Modifier.heightIn(min = 48.dp)
+                                .clickable(enabled = !state.busy) { showUnitMenu = true }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = unitSelectorLabel
+                                    stateDescription = unitSelectorValue
+                                }
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(stringResource(if (state.requiresUnit) R.string.weight_unit_choose else state.unit.labelResource))
+                            Icon(Icons.Filled.ExpandMore, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = showUnitMenu, onDismissRequest = { showUnitMenu = false }) {
+                            WeighInUnit.entries.forEach { unit ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(unit.labelResource)) },
+                                    modifier = Modifier.semantics {
+                                        selected = !state.requiresUnit && state.unit == unit
+                                    },
+                                    onClick = { state.selectUnit(unit); showUnitMenu = false },
+                                    trailingIcon = if (!state.requiresUnit && state.unit == unit) {
+                                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                                    } else null,
+                                )
+                            }
+                        }
                     }
-                }
-                if (state.requiresUnit) Text(stringResource(R.string.weight_unit_from_scale))
+                },
+            )
+            if (state.requiresUnit) {
+                Text(
+                    stringResource(R.string.weight_unit_from_scale),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(stringResource(R.string.weight_date), style = MaterialTheme.typography.labelLarge)
                 TextButton(enabled = !state.busy, onClick = { focus.clearFocus(); showDate = true }) {
                     Text(state.day.display(locale))
