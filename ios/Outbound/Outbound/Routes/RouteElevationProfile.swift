@@ -8,6 +8,16 @@ nonisolated struct RouteElevationProfile {
         case candidate([LoopPlanningCoordinate])
     }
 
+    struct Preview {
+        let profile: RouteElevationProfile?
+        let forwardClimbM: Double?
+        let reverseClimbM: Double?
+
+        func climbM(reversed: Bool) -> Double? {
+            reversed ? reverseClimbM : forwardClimbM
+        }
+    }
+
     struct Sample {
         let distanceM: Double
         let elevationM: Double
@@ -17,15 +27,26 @@ nonisolated struct RouteElevationProfile {
     let samples: [Sample]
     let distanceM: Double
     let elevationRangeM: ClosedRange<Double>
+    let overlappingBreaksM: [Double]
 
-    @concurrent static func load(_ geometry: Geometry) async -> Self? {
+    @concurrent static func load(_ geometry: Geometry) async -> Preview? {
         switch geometry {
         case .prepared(let route):
-            return Self(segments: route.directedSegments)
+            let profile = Self(segments: route.directedSegments)
+            guard !Task.isCancelled else { return nil }
+
+            let isForward = route.direction == .forward
+            let knownClimb = isForward ? route.elevationGainM : route.elevationLossM
+            let knownReverseClimb = isForward ? route.elevationLossM : route.elevationGainM
+            let opposite = isForward ? RouteDirection.reverse : .forward
+            return Preview(profile: profile,
+                           forwardClimbM: knownClimb ?? route.directedElevationGainM,
+                           reverseClimbM: knownReverseClimb ?? route.withDirection(opposite).directedElevationGainM)
         case .candidate(let points):
-            return Self(segments: [points.map {
+            let profile = Self(segments: [points.map {
                 RouteCoordinate(latitude: $0.latitude, longitude: $0.longitude, altitude: $0.altitude)
             }])
+            return Preview(profile: profile, forwardClimbM: nil, reverseClimbM: nil)
         }
     }
 
@@ -79,5 +100,9 @@ nonisolated struct RouteElevationProfile {
         self.samples = samples
         distanceM = distance
         elevationRangeM = low...high
+        // Adjacent GPX segments share a cumulative distance even when their endpoints are far apart.
+        overlappingBreaksM = zip(samples, samples.dropFirst()).compactMap { before, after in
+            before.series != after.series && before.distanceM == after.distanceM ? after.distanceM : nil
+        }
     }
 }

@@ -1739,12 +1739,12 @@ private struct LoopPlannerScreen: View {
         // Saved previews retain the original segment boundaries, which are absent from candidate points.
         let geometry: RouteElevationProfile.Geometry = prepared.map { .prepared($0.withDirection(.forward)) }
             ?? .candidate(candidate.points)
-        return RouteElevationProfileReader(geometry: geometry, isCurrent: { session.current }) { profile in
+        return RouteElevationProfileReader(geometry: geometry, isCurrent: { session.current }) { elevation in
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
                         Text(candidateTitle(candidate, number: selectedIndex + 1)).outboundTextStyle(.title)
-                        candidateSummary(currentCandidate, number: selectedIndex + 1, profile: profile,
+                        candidateSummary(currentCandidate, number: selectedIndex + 1, elevation: elevation,
                                          reverseProfile: prepared?.direction == .reverse)
                     }.padding(OutboundSpacing.screen)
                 }
@@ -1758,28 +1758,29 @@ private struct LoopPlannerScreen: View {
     private func candidateSummary(
         _ candidate: LoopPlanningCandidate,
         number: Int,
-        profile: RouteElevationProfile? = nil,
+        elevation: RouteElevationProfile.Preview? = nil,
         reverseProfile: Bool = false
     ) -> some View {
-        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+        let fallbackClimb = elevation?.climbM(reversed: reverseProfile)
+        return VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             if !session.mapFirstEnabled {
                 Text(candidateTitle(candidate, number: number)).font(.title3.weight(.semibold))
             }
             if session.mapFirstEnabled {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: OutboundSpacing.standard) {
-                        candidateMetrics(candidate)
+                        candidateMetrics(candidate, fallbackClimb: fallbackClimb)
                     }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-                        candidateMetrics(candidate)
+                        candidateMetrics(candidate, fallbackClimb: fallbackClimb)
                     }
                 }
             } else {
                 HStack(alignment: .top, spacing: OutboundSpacing.standard) {
-                    candidateMetrics(candidate)
+                    candidateMetrics(candidate, fallbackClimb: fallbackClimb)
                 }
             }
-            if let profile {
+            if let profile = elevation?.profile {
                 RouteElevationProfileChart(profile: profile, units: session.units, surface: .plannerDetails,
                                            reversed: reverseProfile)
                     .padding(.vertical, OutboundSpacing.compact)
@@ -1826,11 +1827,11 @@ private struct LoopPlannerScreen: View {
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    @ViewBuilder private func candidateMetrics(_ candidate: LoopPlanningCandidate) -> some View {
+    @ViewBuilder private func candidateMetrics(_ candidate: LoopPlanningCandidate, fallbackClimb: Double? = nil) -> some View {
         metric(symbol: "arrow.left.and.right", label: String(localized: "route.planner.distance", defaultValue: "Distance"),
                value: session.units.distanceString(meters: candidate.distanceM, fractionDigits: 2))
         metric(symbol: "mountain.2", label: String(localized: "route.planner.climbing", defaultValue: "Climbing"),
-               value: candidate.elevationGainM.map { session.units.elevationString(meters: $0) }
+               value: (candidate.elevationGainM ?? fallbackClimb).map { session.units.elevationString(meters: $0) }
                    ?? String(localized: "route.planner.unknown_elevation", defaultValue: "Unavailable"))
     }
     private func metric(symbol: String, label: String, value: String) -> some View {

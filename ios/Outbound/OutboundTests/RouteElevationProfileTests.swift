@@ -11,6 +11,7 @@ struct RouteElevationProfileTests {
         #expect(profile.samples.map(\.series) == [0, 0, 1, 1, 2, 2])
         #expect(profile.samples[2].distanceM - profile.samples[1].distanceM > 200)
         #expect(profile.samples[4].distanceM == profile.samples[3].distanceM)
+        #expect(profile.overlappingBreaksM == [profile.samples[4].distanceM])
         #expect(profile.distanceM < 600)
 
         let reverse = profile.samples(in: .reverse)
@@ -26,6 +27,22 @@ struct RouteElevationProfileTests {
             [point(0, 40), point(0, 41), point(0.001, nil), point(0.002, 60), point(0.003, .infinity)]
         ]) == nil)
         #expect(RouteElevationProfile(segments: [[point(0, 0), point(0.001, 0)]]) != nil)
+    }
+
+    @Test func preparedPreviewUsesDirectedClimbWhenGPXHasNoCachedTotals() async throws {
+        let points = [point(0, 10), point(0.001, 45), point(0.002, 40),
+                      point(0.002, 100), point(0.003, 90)]
+        let route = PreparedRoute(id: "gpx", name: "GPX", points: points, source: .imported, segmentStarts: [0, 3])
+        let projection = await RouteElevationProfile.load(.prepared(route))
+        let preview = try #require(projection)
+        #expect(preview.climbM(reversed: false) == 35)
+        #expect(preview.climbM(reversed: true) == 15)
+
+        let cached = PreparedRoute(id: "gpx", name: "GPX", points: points, source: .imported,
+                                   elevationGainM: 32, elevationLossM: 12, segmentStarts: [0, 3])
+        let cachedProjection = await RouteElevationProfile.load(.prepared(cached))
+        #expect(cachedProjection?.climbM(reversed: false) == 32)
+        #expect(cachedProjection?.climbM(reversed: true) == 12)
     }
 
     private func point(_ longitude: Double, _ altitude: Double?) -> RouteCoordinate {

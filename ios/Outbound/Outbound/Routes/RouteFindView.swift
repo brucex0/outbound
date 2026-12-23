@@ -447,12 +447,12 @@ private struct RouteFindPreview: View {
 
     var body: some View {
         RouteElevationProfileReader(geometry: route.map { .prepared($0.withDirection(.forward)) },
-                                    isCurrent: { account == ActivityAccountBoundary.current }) { profile in
-            previewContent(profile: profile)
+                                    isCurrent: { account == ActivityAccountBoundary.current }) { preview in
+            previewContent(elevation: preview)
         }
     }
 
-    private func previewContent(profile: RouteElevationProfile?) -> some View {
+    private func previewContent(elevation: RouteElevationProfile.Preview?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: OutboundSpacing.section) {
                 if let route {
@@ -463,13 +463,13 @@ private struct RouteFindPreview: View {
                 VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                     Text(name).outboundTextStyle(.title)
                     RouteFindMetadata(summary: summary)
-                    if let climb = knownClimb {
+                    if let climb = knownClimb ?? elevation?.climbM(reversed: route?.direction == .reverse) {
                         Label(preferences.unitSystem.elevationString(meters: climb), systemImage: "mountain.2")
                             .outboundTextStyle(.supporting).foregroundStyle(.secondary)
                             .accessibilityLabel(String(localized: "route.planner.climbing", defaultValue: "Climbing"))
                             .accessibilityValue(preferences.unitSystem.elevationString(meters: climb))
                     }
-                    if let profile {
+                    if let profile = elevation?.profile {
                         RouteElevationProfileChart(profile: profile, units: preferences.unitSystem, surface: .findPreview,
                                                    reversed: route?.direction == .reverse)
                             .padding(.vertical, OutboundSpacing.standard)

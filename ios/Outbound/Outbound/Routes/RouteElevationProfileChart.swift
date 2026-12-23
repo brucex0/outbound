@@ -5,16 +5,16 @@ import SwiftUI
 struct RouteElevationProfileReader<Content: View>: View {
     let geometry: RouteElevationProfile.Geometry?
     let isCurrent: () -> Bool
-    @ViewBuilder let content: (RouteElevationProfile?) -> Content
-    @State private var loaded: (geometry: RouteElevationProfile.Geometry, profile: RouteElevationProfile?)?
+    @ViewBuilder let content: (RouteElevationProfile.Preview?) -> Content
+    @State private var loaded: (geometry: RouteElevationProfile.Geometry, preview: RouteElevationProfile.Preview?)?
 
     var body: some View {
-        content(loaded?.geometry == geometry ? loaded?.profile : nil)
+        content(loaded?.geometry == geometry ? loaded?.preview : nil)
             .task(id: geometry) {
                 guard let geometry else { loaded = nil; return }
-                let profile = await RouteElevationProfile.load(geometry)
+                let preview = await RouteElevationProfile.load(geometry)
                 guard !Task.isCancelled, isCurrent() else { return }
-                loaded = (geometry, profile)
+                loaded = (geometry, preview)
             }
     }
 }
@@ -74,6 +74,7 @@ struct RouteElevationProfileChart: View {
             PlotPoint(distance: units.distanceValue(meters: $0.distanceM),
                       elevation: units.elevationValue(meters: $0.elevationM), series: $0.series)
         }
+        let breaks = profile.overlappingBreaksM.map { units.distanceValue(meters: reversed ? profile.distanceM - $0 : $0) }
         let x = PlottableProjection<PlotPoint, Double>.value(units.distanceLabel, \.distance)
         let y = PlottableProjection<PlotPoint, Double>.value(units.elevationLabel, \.elevation)
         let series = PlottableProjection<PlotPoint, Int>.value(
@@ -86,7 +87,11 @@ struct RouteElevationProfileChart: View {
                 .accessibilityHidden(true)
             LinePlot(points, x: x, y: y, series: series)
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .butt, lineJoin: .round))
-                .foregroundStyle(theme.accentColor)
+                .foregroundStyle(Color.primary)
+            RulePlot(breaks, x: .value(units.distanceLabel, \.self))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                .foregroundStyle(Color.secondary.opacity(0.55))
+                .accessibilityHidden(true)
         }
         .chartXScale(domain: 0...distance)
         .chartYScale(domain: elevationScale)
