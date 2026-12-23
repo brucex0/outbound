@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "load:smoke": "node scripts/load-smoke.mjs",
     "race-collect": "npm run build && node dist/scripts/collectRaceInventory.js",
+    "race-collect-geometry": "npm run build && node dist/scripts/collectRaceGeometry.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "node dist/scripts/prepareActivityRouteStorage.js && prisma db push --skip-generate",

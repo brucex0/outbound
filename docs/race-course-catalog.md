@@ -1,6 +1,6 @@
 # Race course catalog operations
 
-Open for backend setup, private object storage, manual acquisition, evidence/rights review, publication and withdrawal. This is operator-maintained inventory; there is no user-facing Collections feature. The backend implementation was deployed on 2026-12-17. Broad collection, autonomous fetching and third-party asset publication remain deferred. No real third-party assets are bundled or published.
+Open for backend setup, private object storage, evidence/rights review, publication and withdrawal. This is operator-maintained inventory; there is no user-facing Collections feature. The backend implementation was deployed on 2026-12-17. Use the [laptop collector](race-collection-service.md) to privately acquire geometry from explicitly supplied sources before review. Broad crawling and automatic third-party asset publication remain deferred.
 
 ## Ownership and setup
 
@@ -127,7 +127,7 @@ node dist/scripts/raceCatalog.js withdraw-course stable-event-distance-id
 
 Withdrawal clears affected current pointers with no fallback to earlier geometry. Historical pinned mappings are checked independently of current pointers. Revocation is permanent for that association/revision/year/course identity; an old idempotent collect/associate request does not undo withdrawal. Different evidence can create a new association only while its year, revision and course remain active. A withdrawn revision needs a new reviewed revision; wholly withdrawn year/course identities remain blocked. DELETE bookmark remains available after withdrawal. Read-only published metadata without geometry remains distinct from object corruption, which returns 503.
 
-Review official sources when each year is announced and whenever routes/rights change. New yearly evidence can reuse an unchanged revision. Geometry/provenance/rights changes require new collect/validate/stage/review; do not mutate existing records or infer annual reuse. No automated collector, cron job, live closure feed or broad catalog acquisition is included.
+Review official sources when each year is announced and whenever routes/rights change. New yearly evidence can reuse an unchanged revision. Geometry/provenance/rights changes require new collect/validate/stage/review; do not mutate existing records or infer annual reuse. The local collector runs on demand with operator-supplied sources. Publishing remains a separate reviewed operation.
 
 ## Diagnostics and verification limits
 

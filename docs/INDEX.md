@@ -56,7 +56,7 @@ Read this after `AGENTS.md`. Open only the route needed for the current task.
 | Distance-targeted loop planner, provider setup, API and attachment contract | `docs/route-planning.md` |
 | Unified Find/Create route API and mobile integration | `docs/route-finder-api.md` |
 | Race catalog acquisition, evidence/rights review, publication and withdrawal | `docs/race-course-catalog.md` |
-| Laptop-only discovery of US and Canadian marathon listings, checkpoints and coverage reports | `docs/race-collection-service.md` |
+| Laptop-only US and Canadian marathon course geometry acquisition, coverage reports and listing discovery | `docs/race-collection-service.md` |
 | Public route source comparison, Nearby browsing, catalog import and feature control | `docs/public-route-catalog.md` |
 | iOS and Android private route suggestion cache, 50 m reuse, expiry, account isolation | `docs/route-suggestion-cache.md` |
 | Dog-shaped walking-route prototype, CLI usage and limitations | [`scripts/dog-route-generator/README.md`](../scripts/dog-route-generator/README.md) |
