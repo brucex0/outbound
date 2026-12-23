@@ -436,7 +436,23 @@ private struct RouteFindPreview: View {
         }
         return String(localized: "route.import.action.use", defaultValue: "Use for Route Guidance")
     }
+    private var knownClimb: Double? {
+        let direction = route?.direction ?? item.local?.direction ?? .forward
+        if direction == .reverse, let loss = route?.elevationLossM { return loss }
+        if direction == .forward, let gain = community?.elevationGainM ?? route?.elevationGainM { return gain }
+        let summaryDirection: RouteDirection = summary.source == "community" || summary.source == "race_course"
+            ? .forward : item.local?.direction ?? .forward
+        return direction == summaryDirection ? summary.elevationGainM : nil
+    }
+
     var body: some View {
+        RouteElevationProfileReader(geometry: route.map { .prepared($0.withDirection(.forward)) },
+                                    isCurrent: { account == ActivityAccountBoundary.current }) { profile in
+            previewContent(profile: profile)
+        }
+    }
+
+    private func previewContent(profile: RouteElevationProfile?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: OutboundSpacing.section) {
                 if let route {
@@ -447,6 +463,17 @@ private struct RouteFindPreview: View {
                 VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                     Text(name).outboundTextStyle(.title)
                     RouteFindMetadata(summary: summary)
+                    if let climb = knownClimb {
+                        Label(preferences.unitSystem.elevationString(meters: climb), systemImage: "mountain.2")
+                            .outboundTextStyle(.supporting).foregroundStyle(.secondary)
+                            .accessibilityLabel(String(localized: "route.planner.climbing", defaultValue: "Climbing"))
+                            .accessibilityValue(preferences.unitSystem.elevationString(meters: climb))
+                    }
+                    if let profile {
+                        RouteElevationProfileChart(profile: profile, units: preferences.unitSystem, surface: .findPreview,
+                                                   reversed: route?.direction == .reverse)
+                            .padding(.vertical, OutboundSpacing.standard)
+                    }
                     if privateRoute != nil {
                         Text(RouteFinderStrings.onDevice).outboundTextStyle(.caption).foregroundStyle(.secondary)
                         if let attribution = route?.attribution {
@@ -545,10 +572,6 @@ private struct RouteFindPreview: View {
         Text(String(format: String(localized: "route.library.detail.creator_format", defaultValue: "Created by %@"),
                     locale: .autoupdatingCurrent, community.owner.displayName))
             .outboundTextStyle(.supporting).foregroundStyle(.secondary)
-        if let elevation = community.elevationGainM {
-            Label(preferences.unitSystem.elevationString(meters: elevation), systemImage: "mountain.2")
-                .outboundTextStyle(.supporting).foregroundStyle(.secondary)
-        }
         Text(String(format: String(localized: "route.library.detail.stats_format", defaultValue: "Saves: %1$lld · Completions: %2$lld"),
                     locale: .autoupdatingCurrent, community.bookmarkCount, community.completionCount))
             .outboundTextStyle(.caption).foregroundStyle(.secondary)

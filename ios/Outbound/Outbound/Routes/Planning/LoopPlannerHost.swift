@@ -236,18 +236,7 @@ private struct LoopPlannerScreen: View {
                     .environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
                 }
                 .sheet(isPresented: Binding(get: { detailsCandidate != nil }, set: { if !$0 { detailsCandidate = nil } })) {
-                    if let candidate = detailsCandidate {
-                        NavigationStack {
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
-                                    Text(candidateTitle(candidate, number: selectedIndex + 1)).outboundTextStyle(.title)
-                                    candidateSummary(candidate, number: selectedIndex + 1)
-                                }.padding(OutboundSpacing.screen)
-                            }.navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
-                                .navigationBarTitleDisplayMode(.inline)
-                                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { detailsCandidate = nil } } }
-                        }.environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
-                    }
+                    if let candidate = detailsCandidate { detailsSheet(candidate) }
                 }
                 .onChange(of: session.waypoints.map(\.id)) { _, _ in
                     showingWaypointName = nil; needsInputFit = true; fitCandidates()
@@ -1743,7 +1732,35 @@ private struct LoopPlannerScreen: View {
         .accessibilityIdentifier("loop.waypoint")
         .allowsHitTesting(!session.choosingStart)
     }
-    private func candidateSummary(_ candidate: LoopPlanningCandidate, number: Int) -> some View {
+    private func detailsSheet(_ candidate: LoopPlanningCandidate) -> some View {
+        let saved = session.savedRoute(for: candidate)
+        let currentCandidate = saved.flatMap { _ in session.candidates.first { $0.id == candidate.id } } ?? candidate
+        let prepared = saved ?? session.restoredRoute.flatMap { $0.id == candidate.id ? $0 : nil }
+        // Saved previews retain the original segment boundaries, which are absent from candidate points.
+        let geometry: RouteElevationProfile.Geometry = prepared.map { .prepared($0.withDirection(.forward)) }
+            ?? .candidate(candidate.points)
+        return RouteElevationProfileReader(geometry: geometry, isCurrent: { session.current }) { profile in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: OutboundSpacing.standard) {
+                        Text(candidateTitle(candidate, number: selectedIndex + 1)).outboundTextStyle(.title)
+                        candidateSummary(currentCandidate, number: selectedIndex + 1, profile: profile,
+                                         reverseProfile: prepared?.direction == .reverse)
+                    }.padding(OutboundSpacing.screen)
+                }
+                .navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close")) { detailsCandidate = nil } } }
+            }.environment(\.outboundTheme, theme).preferredColorScheme(colorScheme).tint(theme.accentColor)
+        }
+    }
+
+    private func candidateSummary(
+        _ candidate: LoopPlanningCandidate,
+        number: Int,
+        profile: RouteElevationProfile? = nil,
+        reverseProfile: Bool = false
+    ) -> some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             if !session.mapFirstEnabled {
                 Text(candidateTitle(candidate, number: number)).font(.title3.weight(.semibold))
@@ -1761,6 +1778,11 @@ private struct LoopPlannerScreen: View {
                 HStack(alignment: .top, spacing: OutboundSpacing.standard) {
                     candidateMetrics(candidate)
                 }
+            }
+            if let profile {
+                RouteElevationProfileChart(profile: profile, units: session.units, surface: .plannerDetails,
+                                           reversed: reverseProfile)
+                    .padding(.vertical, OutboundSpacing.compact)
             }
             if session.canSaveAuthoredRoute(candidate), !selectionContext.selectsForGarminExport {
                 Button(String(localized: "Save")) {
