@@ -99,7 +99,12 @@ try {
   assert.deepEqual(recovered.clientData.recognitionBadgeIDs, []); assert.equal(recovered.clientData.guideNudge, "");
   assert.equal((await post({ ...payload, clientActivityId: randomUUID() }, "two")).status, 409);
   assert.equal((await post({ ...payload, clientActivityId: randomUUID(), clientData: { source: { kind: "garmin", externalID: "forged" } } })).status, 409);
+  // Canonical deletion also removes private activity attachments.
+  allowed.add("MeasurementPhoto");
+  allowed.add("ActivityJournal");
   assert.equal((await app.request(`/activities/${original.id}`, { method: "DELETE" })).status, 200);
+  allowed.delete("ActivityJournal");
+  allowed.delete("MeasurementPhoto");
   assert.equal((await post({ ...payload, clientActivityId: randomUUID(), clientUpdatedAt: "2099-01-01T00:00:00.000Z" })).body.id, original.id);
   assert.ok((await db.activity.findUniqueOrThrow({ where: { id: original.id } })).deletedAt);
   assert.equal(await db.activity.count(), 1); assert.deepEqual(calls, []); assert.equal(networkCalls, 0);

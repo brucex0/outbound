@@ -473,6 +473,7 @@ model Activity {
   deletedAt                  DateTime?
   photos                     Photo[]
   equipmentPhoto             MeasurementPhoto?
+  journal                    ActivityJournal?
   dogLinks                   ActivityDog[]
   posts                      Post[]
   workoutCompletions         WorkoutCompletion[]
@@ -493,6 +494,15 @@ model Activity {
   @@index([userId, recordingSessionID])
   @@unique([userId, clientActivityId])
   @@index([followedRouteId])
+}
+
+model ActivityJournal {
+  activityId String   @id
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  revision   Int
+  mutationId String   @db.Uuid
+  note       String
+  tags       String[]
 }
 
 model WeighIn {

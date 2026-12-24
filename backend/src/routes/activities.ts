@@ -7,7 +7,8 @@ import { reconcileUploadedWorkout } from "../services/planning/workoutCompletion
 import { PerformedWorkoutConflictError } from "../services/planning/workoutIssuance.js";
 import { lockPlanningUser } from "../services/planning/persistence.js";
 import { eligibleActivityEvent, startEventParticipation } from "../services/activityEventParticipation.js";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { rebuildGuideProfile } from "../services/guideProfile.js";
 import { completeActivity } from "../services/activityCompletion.js";
 import { z } from "zod";
@@ -15,6 +16,7 @@ import { zValidator } from "@hono/zod-validator";
 import { requireDatabase } from "../services/database.js";
 import { getPrismaClient } from "../services/prisma.js";
 import { getAuthenticatedAppUser } from "../services/currentUser.js";
+import { activityJournalSelect, saveActivityJournal } from "../services/activityJournal.js";
 import { enqueueActivityCompletedEvent } from "../services/planning/planningService.js";
 import { qualifyReferralFromActivity } from "../services/entitlements.js";
 import type { AppEnv } from "../types/hono.js";
@@ -39,8 +41,60 @@ router.route("/equipment-scan", equipmentScan);
 const activityTypes = ["running", "cycling", "hiking", "walking", "swimming", "strength", "mobility"] as const;
 const companionTypes = ["dog"] as const;
 const MAX_ACTIVITY_ROUTE_POINTS = 100_000;
+const ownerCacheControl = "private, no-store";
+
+const safeJournalText = (maxLength: number) => z.string().max(maxLength).refine(
+  // PostgreSQL text rejects NUL. A Unicode match also rejects unpaired surrogates.
+  value => !/[\u0000\uD800-\uDFFF]/u.test(value),
+);
+const journalMutationSchema = z.object({
+  baseRevision: z.number().int().min(0).max(2_147_483_646),
+  mutationId: z.string().uuid().toLowerCase(),
+  note: safeJournalText(50_000),
+  tags: z.array(safeJournalText(500)).max(200),
+}).strict();
+
+function journalRejection(c: Context<AppEnv>, status: 400 | 401 | 404, error: string) {
+  console.warn("activity_journal_request_rejected", { operation: "save", status });
+  return c.json({ error }, status);
+}
+
+router.put("/:id/journal", bodyLimit({
+  // Allow the maximum note and tag content even when JSON uses six-byte Unicode escapes.
+  maxSize: 1_000_000,
+  onError: c => {
+    c.header("Cache-Control", ownerCacheControl);
+    return journalRejection(c, 400, "Invalid activity journal.");
+  },
+}), async c => {
+  c.header("Cache-Control", ownerCacheControl);
+  const unavailable = requireDatabase(c);
+  if (unavailable) {
+    console.warn("activity_journal_request_rejected", { operation: "save", status: 503 });
+    return unavailable;
+  }
+
+  try {
+    const user = await getAuthenticatedAppUser(c);
+    if (!user) return journalRejection(c, 401, "Authentication is required.");
+    const input = journalMutationSchema.safeParse(await c.req.json<unknown>().catch(() => undefined));
+    if (!input.success) return journalRejection(c, 400, "Invalid activity journal.");
+
+    const activityId = c.req.param("id");
+    const compatibility = activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability"));
+    const saved = await saveActivityJournal(getPrismaClient(), user.id, activityId, compatibility, input.data);
+    if (!saved) return journalRejection(c, 404, "Not found");
+    if (saved.changed) console.info("activity_journal_mutated", { schema_version: 1, operation: "save" });
+    return c.json({ result: saved.result, journal: saved.journal });
+  } catch (error) {
+    console.error("activity_journal_request_failed", { operation: "save", status: 503,
+      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : "unexpected" });
+    return c.json({ error: "Activity journal is temporarily unavailable." }, 503);
+  }
+});
 
 router.get("/", async (c) => {
+  c.header("Cache-Control", ownerCacheControl);
   const unavailable = requireDatabase(c);
   if (unavailable) return unavailable;
 
@@ -85,7 +139,7 @@ router.get("/", async (c) => {
         { startedAt: boundary.startedAt, id: { lt: boundary.id } },
       ] } : {}),
     },
-    include: { photos: { orderBy: { takenAt: "asc" } }, dogLinks: activityDogSelect, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } },
+    include: { photos: { orderBy: { takenAt: "asc" } }, dogLinks: activityDogSelect, journal: { select: activityJournalSelect }, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } },
     orderBy: [{ startedAt: "desc" }, { id: "desc" }],
     take: limit + 1,
     skip: boundary ? 0 : offset,
@@ -101,7 +155,7 @@ router.get("/", async (c) => {
   });
 });
 
-function serializeActivity(activity: Prisma.ActivityGetPayload<{ include: { photos: true; dogLinks: typeof activityDogSelect } }> & {
+function serializeActivity(activity: Prisma.ActivityGetPayload<{ include: { photos: true; dogLinks: typeof activityDogSelect; journal: { select: typeof activityJournalSelect } } }> & {
   workoutCompletions?: { prescriptionRevision?: { snapshot: Prisma.JsonValue } | null; plannedWorkoutId: string; plannedWorkout: { planVersionId: string; status: string; durationSeconds: number } }[]
 }, metadataOnly = false) {
   const completion = activity.workoutCompletions?.[0];
@@ -117,6 +171,7 @@ function serializeActivity(activity: Prisma.ActivityGetPayload<{ include: { phot
         planVersionId: completion.plannedWorkout.planVersionId, status: completion.plannedWorkout.status,
         prescribedDurationSeconds: retainedDuration && retainedDuration > 0 ? retainedDuration : completion.plannedWorkout.durationSeconds } : null,
       clientData: activity.clientData ?? emptyClientExtras(),
+      journal: activity.deletedAt ? null : activity.journal,
       activityType: activity.type,
       title: activity.title ?? "Restored Run",
       reflection: activity.reflection,
@@ -154,15 +209,17 @@ function serializeActivity(activity: Prisma.ActivityGetPayload<{ include: { phot
 }
 
 router.post("/cached-changes", zValidator("json", z.object({ records: z.array(z.object({ id: z.string().max(128), updatedAt: z.string().datetime().nullable().optional() })).max(200) })), async c => {
+  c.header("Cache-Control", ownerCacheControl);
   const unavailable = requireDatabase(c); if (unavailable) return unavailable;
   const user = await getAuthenticatedAppUser(c); if (!user) return c.json({ error: "Authentication is required." }, 401);
   const records = c.req.valid("json").records;
   if (!records.length) return c.json({ activities: [], hasMore: false, nextCursor: null });
-  const activities = await getPrismaClient().activity.findMany({ where: { userId: user.id, ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")), OR: records.map(record => ({ id: record.id, ...(record.updatedAt ? { updatedAt: { gt: new Date(record.updatedAt) } } : {}) })) }, include: { photos: true, dogLinks: activityDogSelect, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } }, take: 200 });
+  const activities = await getPrismaClient().activity.findMany({ where: { userId: user.id, ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")), OR: records.map(record => ({ id: record.id, ...(record.updatedAt ? { updatedAt: { gt: new Date(record.updatedAt) } } : {}) })) }, include: { photos: true, dogLinks: activityDogSelect, journal: { select: activityJournalSelect }, workoutCompletions: { include: { plannedWorkout: true, prescriptionRevision: true } } }, take: 200 });
   return c.json({ activities: activities.map(activity => serializeActivity(activity, true)), hasMore: false, nextCursor: null });
 });
 
 router.get("/:id", async (c) => {
+  c.header("Cache-Control", ownerCacheControl);
   const unavailable = requireDatabase(c);
   if (unavailable) return unavailable;
 
@@ -171,7 +228,7 @@ router.get("/:id", async (c) => {
   if (!user) return c.json({ error: "Authentication is required." }, 401);
   const activity = await prisma.activity.findFirst({
     where: { id: c.req.param("id"), userId: user.id, deletedAt: null, ...activityReadCompatibility(user.id, c.req.header("X-Plainstride-Garmin-Capability")) },
-    include: { photos: true, posts: true, dogLinks: activityDogSelect },
+    include: { photos: true, posts: true, dogLinks: activityDogSelect, journal: { select: activityJournalSelect } },
   });
   if (!activity) return c.json({ error: "Not found" }, 404);
   const { routeBlob, routeMetadata, dogLinks, ...activityWithoutRouteBlob } = activity;
@@ -306,7 +363,7 @@ const createSchema = z.object({
     })
     .optional()
     .nullable(),
-  clientData: z.object({ photoOrder: z.array(z.string().uuid()).max(1000).optional(), performedWorkoutReference: z.unknown().optional(), plannedWorkoutCompletionQuality: z.enum(["completed", "feltEasy", "tooHard", "cutShort", "notCompleted"]).optional(), sessionEffortRating: z.number().int().min(1).max(10).nullable().optional() }).passthrough().optional(),
+  clientData: z.object({ photoOrder: z.array(z.string().uuid()).max(1000).optional(), performedWorkoutReference: z.unknown().optional(), plannedWorkoutCompletionQuality: z.enum(["completed", "feltEasy", "tooHard", "cutShort", "notCompleted"]).optional(), sessionEffortRating: z.number().int().min(1).max(10).nullable().optional() }).passthrough().transform(({ journal: _journal, ...clientData }) => clientData).optional(),
   clientUpdatedAt: z.string().datetime().optional(),
   recognitionContext: z.object({
     timeZoneIdentifier: z.string().trim().max(100),
@@ -905,6 +962,7 @@ router.delete("/:id", async (c) => {
       data: { deletedAt: new Date(), clientData: undefined },
     });
     await transaction.measurementPhoto.deleteMany({ where: { userId: user.id, activityId: activity.id } });
+    await transaction.activityJournal.deleteMany({ where: { activityId: activity.id } });
     return tombstone;
   });
   if (!directGarmin) await reconcileActivityToGroups(user.id, activity.id, true).catch((error) => {
