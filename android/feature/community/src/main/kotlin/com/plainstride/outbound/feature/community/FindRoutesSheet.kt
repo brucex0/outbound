@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +52,7 @@ fun FindRoutesSheet(
     onUse: (AcceptedPlannerRoute) -> Boolean,
     initialSelection: AcceptedPlannerRoute? = null,
     initialFilter: RouteFindFilter = RouteFindFilter.ALL,
+    nearRadiusKm: Double = 10.0,
 ) {
     val viewModel: FindRoutesViewModel = hiltViewModel(key = "unified_find_sheet_${entry.name}")
     val presentationId = rememberSaveable(accountId, activity, entry) { java.util.UUID.randomUUID().toString() }
@@ -62,7 +67,7 @@ fun FindRoutesSheet(
                 onUse(route).also { accepted -> if (accepted) viewModel.dismiss(presentationId) }
             },
             initialSelection, initialFilter, viewModel = viewModel, presentationId = presentationId,
-            heightFraction = .93f, allowImport = false,
+            heightFraction = .93f, allowImport = false, nearRadiusKm = nearRadiusKm,
         )
     }
 }
@@ -88,6 +93,7 @@ fun FindRoutesContent(
     presentationId: String = rememberSaveable(accountId, activity, entry) { java.util.UUID.randomUUID().toString() },
     heightFraction: Float = 1f,
     allowImport: Boolean = true,
+    nearRadiusKm: Double = 10.0,
 ) {
     val observed by viewModel.state.collectAsStateWithLifecycle()
     val state = observed.takeIf { it.ownerId == accountId && it.presentationId == presentationId } ?: FindRoutesState(loading = true)
@@ -97,12 +103,20 @@ fun FindRoutesContent(
     val selected = state.selected
     val preview = state.preview
     val showingPreview = selected != null
+    val listState = rememberLazyListState()
+    var pickingDestination by remember(presentationId) { mutableStateOf(false) }
+    fun closeDestination() {
+        focus.clearFocus()
+        pickingDestination = false
+        viewModel.closePlaceSearch(presentationId)
+    }
     val closeOrBack = {
         if (showingPreview) viewModel.back()
         else { viewModel.dismiss(presentationId); onClose() }
     }
     var importSheet by rememberSaveable(presentationId) { mutableStateOf(false) }
     val openImport = {
+        if (pickingDestination) closeDestination()
         onInteraction()
         focus.clearFocus()
         importSheet = true
@@ -118,7 +132,9 @@ fun FindRoutesContent(
     LaunchedEffect(viewModel) {
         viewModel.feedback.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
     }
-    BackHandler(enabled = !importSheet && (showClose || showingPreview), onBack = closeOrBack)
+    BackHandler(enabled = !importSheet && (pickingDestination || showClose || showingPreview)) {
+        if (pickingDestination) closeDestination() else closeOrBack()
+    }
 
     var reverse by rememberSaveable(presentationId, selected?.identity, preview?.id, initialSelection?.reverse) {
         mutableStateOf(initialSelection?.let {
@@ -127,6 +143,18 @@ fun FindRoutesContent(
     }
     var confirmRemoval by remember(selected?.identity) { mutableStateOf(false) }
     var rename by remember(selected?.identity) { mutableStateOf<String?>(null) }
+
+    if (pickingDestination && state.ownerId != null) {
+        DisposableEffect(viewModel, presentationId) {
+            onDispose { viewModel.closePlaceSearch(presentationId) }
+        }
+        FindDestinationPicker(viewModel.placeSearch, heightFraction, onClose = ::closeDestination) { place ->
+            if (viewModel.chooseDestination(place, nearRadiusKm)) {
+                closeDestination()
+            }
+        }
+        return
+    }
 
     Column(Modifier.testTag("find.routes.sheet").fillMaxWidth().fillMaxHeight(heightFraction).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,15 +196,53 @@ fun FindRoutesContent(
                     }, label = { Text(stringResource(label)) })
                 }
             }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val destination = state.destination
+                val pickDestination = {
+                    onInteraction()
+                    focus.clearFocus()
+                    pickingDestination = true
+                }
+                if (destination == null) {
+                    AssistChip(
+                        onClick = pickDestination,
+                        enabled = state.ownerId != null,
+                        label = { Text(stringResource(R.string.finder_near)) },
+                        leadingIcon = { Icon(Icons.Outlined.Place, contentDescription = null, Modifier.size(18.dp)) },
+                    )
+                } else {
+                    FilterChip(
+                        selected = true,
+                        onClick = pickDestination,
+                        modifier = Modifier.weight(1f, fill = false),
+                        label = {
+                            Column(Modifier.padding(vertical = 4.dp)) {
+                                Text(stringResource(R.string.finder_near_place, destination.place.name ?: stringResource(R.string.planner_map_point)))
+                                destination.place.geographicContext?.let { geography ->
+                                    Text(geography, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        },
+                        leadingIcon = { Icon(Icons.Outlined.Place, contentDescription = null, Modifier.size(18.dp)) },
+                    )
+                    IconButton(onClick = { onInteraction(); viewModel.clearDestination() }) {
+                        Icon(Icons.Outlined.Close, stringResource(R.string.finder_near_clear))
+                    }
+                }
+            }
             val rows = state.visibleRoutes
             Box(Modifier.fillMaxWidth().height(4.dp)) { if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                 if (state.failed) item {
                     Text(stringResource(R.string.finder_search_failed))
                     OutlinedButton(onClick = { viewModel.refresh() }) { Text(stringResource(R.string.planner_retry)) }
                 }
                 if (!state.loading && !state.failed && rows.isEmpty()) item {
-                    if (state.saved && state.query.isBlank()) {
+                    if (state.saved && state.query.isBlank() && state.destination == null) {
                         Text(stringResource(R.string.finder_saved_empty))
                     } else Text(stringResource(R.string.finder_search_empty))
                 }
@@ -284,6 +350,37 @@ fun FindRoutesContent(
             } },
             dismissButton = { TextButton(onClick = { rename = null }) { Text(stringResource(R.string.planner_cancel)) } },
         )
+    }
+}
+
+@Composable
+private fun FindDestinationPicker(
+    search: RoutePlaceSearch,
+    heightFraction: Float,
+    onClose: () -> Unit,
+    onSelect: (PlannerPlace) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val results by search.state.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth().fillMaxHeight(heightFraction).imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onClose) { Text(stringResource(R.string.planner_cancel)) }
+            Text(stringResource(R.string.finder_near_title), Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge)
+        }
+        Column(
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RoutePlaceSearchField(
+                query,
+                onQueryChange = { query = it.take(200); search.search(query) },
+                onSubmit = { search.search(query) },
+                label = stringResource(R.string.finder_near_prompt),
+                modifier = Modifier.testTag("find.routes.near.search"),
+            )
+            RoutePlaceSearchResults(results, onRetry = { search.search(query) }, onSelect = onSelect)
+        }
     }
 }
 

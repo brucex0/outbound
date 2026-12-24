@@ -18,6 +18,7 @@ import com.plainstride.outbound.core.network.PlainstrideJson
  val id: String, val name: String, val description: String? = null, val activityType: String, val distanceM: Double,
  val elevationGainM: Double? = null, val routeShape: String, val bookmarkCount: Int = 0, val completionCount: Int = 0,
  val isOwner: Boolean = false, val isBookmarked: Boolean = false, val owner: RouteOwner, val geometry: JsonObject? = null, val source: CommunityRouteSource = CommunityRouteSource.COMMUNITY, val plannerSnapshot: com.plainstride.outbound.feature.community.planning.PlannerCandidate? = null,
+ val distanceFromSearchM: Double? = null,
 )
 @Serializable data class RoutesResponse(val routes: List<CommunityRoute> = emptyList())
 @Serializable data class PublishRouteRequest(val name: String, val description: String? = null)

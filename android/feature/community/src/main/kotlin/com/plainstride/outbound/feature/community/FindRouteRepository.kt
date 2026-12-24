@@ -54,23 +54,14 @@ import javax.inject.Singleton
         val old = cached?.response
         val response = if (cached?.expiresAt?.let { it > System.currentTimeMillis() } == true) old!! else try {
             var unifiedCoverage = true
-            val fresh = try { request(owner) { apiCall { api.find(it, request) } } } catch (error: RouteRequestException) {
+            val fresh = try {
+                val remote = request(owner) { apiCall { api.find(it, request) } }
+                val near = request.near
+                if (near == null) remote else remote.copy(routes = remote.routes.map { it.withNearRank(near) })
+            } catch (error: RouteRequestException) {
                 if (error.status != 404) throw error
                 unifiedCoverage = false
-                // The legacy endpoints only cover community routes.
-                if (request.raceOnly) FindRoutesResponse() else {
-                    val legacy = request(owner) { auth -> apiCall { when {
-                        request.savedOnly -> api.mine(auth)
-                        !request.q.isNullOrBlank() -> api.search(auth, request.q)
-                        request.near != null -> api.nearby(auth, request.near.latitude, request.near.longitude, kotlin.math.ceil(request.near.radiusKm).toInt())
-                        else -> api.search(auth, "")
-                    } } }
-                    val community = legacy.routes.map { it.findSummary().copy(isSaved = request.savedOnly || it.isBookmarked) }
-                    val pinnedRaces = if (request.savedOnly) {
-                        readSavedSnapshot(owner, request).filter { it.source == "race_course" }
-                    } else emptyList()
-                    FindRoutesResponse(community + pinnedRaces)
-                }
+                findLegacy(owner, request)
             }
             current(owner)
             try {
@@ -94,6 +85,34 @@ import javax.inject.Singleton
         response.copy(routes = matchingRoutes(mergeFindRoutes(response.routes, local, request.q.orEmpty(), request.savedOnly, request.raceOnly), request))
     }
 
+    private suspend fun findLegacy(owner: AccountRequestContext, filter: FindRoutesRequest): FindRoutesResponse {
+        if (filter.raceOnly) return FindRoutesResponse()
+        val near = filter.near
+        val legacy = request(owner) { auth -> apiCall {
+            when {
+                near != null -> api.nearby(auth, near.latitude, near.longitude, kotlin.math.ceil(near.radiusKm).toInt())
+                filter.savedOnly -> api.mine(auth)
+                else -> api.search(auth, filter.q.orEmpty())
+            }
+        } }
+        val query = filter.q.orEmpty()
+        val rows = legacy.routes.mapNotNull { route ->
+            if (near != null && query.isNotEmpty() && !route.name.contains(query, ignoreCase = true) &&
+                route.description?.contains(query, ignoreCase = true) != true) return@mapNotNull null
+            val summary = route.findSummary()
+            if (near == null) summary.copy(isSaved = filter.savedOnly || route.isBookmarked)
+            else {
+                val owned = route.isOwner || route.owner.id == owner.accountId
+                summary.copy(isSaved = owned || route.isBookmarked, isOwner = owned,
+                    distanceFromSearchM = route.distanceFromSearchM).withinNear(near, providerScoped = true)
+            }
+        }
+        val saved = if (filter.savedOnly) readSavedSnapshot(owner, filter).filter {
+            if (near == null) it.source == "race_course" else true
+        } else emptyList()
+        return FindRoutesResponse(rows + saved)
+    }
+
     suspend fun cachedSaved(accountId: String, filter: FindRoutesRequest): List<FindRouteSummary> = reads.withLock {
         val owner = tokens.captureAccount(accountId) ?: throw CancellationException("account_changed")
         readSavedSnapshot(owner, filter)
@@ -109,8 +128,16 @@ import javax.inject.Singleton
         val legacy = cache.entries(accountId, "routes").filter { it.cacheKey == RouteScope.MINE.name }.flatMap { row ->
             decodeCache<RoutesResponse>(row.payloadJson)?.routes.orEmpty().map { it.findSummary().copy(isSaved = true) }
         }.filterNot { "*" in completeSports || plannerActivity(it.activityType)?.name?.lowercase() in completeSports }
+        val rows = matchingRoutes(mergeFindRoutes(emptyList(), summaries + legacy, filter.q.orEmpty(), filter.savedOnly, filter.raceOnly), filter)
+        val near = filter.near
+        val scoped = if (near == null) rows else rows.mapNotNull { row ->
+            val withStart = if (row.start == null && row.points.isNullOrEmpty() && row.source == "community") {
+                row.copy(start = routes.cachedDetail(accountId, row.id)?.findStart())
+            } else row
+            withStart.withinNear(near)
+        }
         current(owner)
-        return matchingRoutes(mergeFindRoutes(emptyList(), summaries + legacy, filter.q.orEmpty(), filter.savedOnly, filter.raceOnly), filter)
+        return scoped
     }
 
     private suspend fun updateSavedSnapshot(
@@ -141,7 +168,9 @@ import javax.inject.Singleton
             if (summary.isSaved) {
                 // All and Race courses describe the current edition, even when an older edition is pinned.
                 if (summary.source != "race_course" || (unifiedCoverage && filter.savedOnly)) {
-                    writeSaved(owner, summary.identity, PlainstrideJson.encodeToString(summary.copy(points = null)))
+                    val start = summary.findStart()?.let { RoutePlanningRequestCoordinate(it.latitude, it.longitude) }
+                    val snapshot = summary.copy(start = start, points = null, distanceFromSearchM = null)
+                    writeSaved(owner, summary.identity, PlainstrideJson.encodeToString(snapshot))
                 }
             } else {
                 current(owner)

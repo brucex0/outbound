@@ -8,7 +8,11 @@ import kotlin.math.*
 @Serializable data class PlannerCoordinate(val latitude: Double, val longitude: Double, val altitude: Double? = null) {
     val valid get() = latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0
 }
-@Serializable data class PlannerPlace(val coordinate: PlannerCoordinate, val name: String? = null)
+@Serializable data class PlannerPlace(
+    val coordinate: PlannerCoordinate,
+    val name: String? = null,
+    val geographicContext: String? = null,
+)
 @Serializable enum class PlannerActivity { RUNNING, WALKING, HIKING, CYCLING }
 @Serializable enum class PlannerSource { COMMUNITY, IMPORTED, GENERATED, RACE_COURSE }
 @Serializable data class PlannerCandidate(

@@ -7,11 +7,14 @@ import com.plainstride.outbound.core.analytics.AnalyticsEvent
 import com.plainstride.outbound.core.analytics.AnalyticsProperty
 import com.plainstride.outbound.core.analytics.ProductAnalytics
 import com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute
-import com.plainstride.outbound.feature.community.planning.AndroidPlannerServices
 import com.plainstride.outbound.feature.community.planning.PlannerActivity
 import com.plainstride.outbound.feature.community.planning.PlannerCandidate
 import com.plainstride.outbound.feature.community.planning.PlannerSource
+import com.plainstride.outbound.feature.community.planning.PlannerServices
 import com.plainstride.outbound.feature.community.planning.plannerActivity
+import com.plainstride.outbound.feature.community.planning.PlannerPlace
+import com.plainstride.outbound.feature.community.planning.RoutePlaceSearch
+import com.plainstride.outbound.feature.community.planning.RoutePlaceSearchState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -33,20 +36,32 @@ enum class RouteFinderEntry(val importFeature: String) {
     SAVED_LIBRARY("my_routes_file_import"),
 }
 
+data class FindRouteDestination(val place: PlannerPlace, val radiusKm: Double) {
+    val scope get() = FindRoutesNear(place.coordinate.latitude, place.coordinate.longitude, radiusKm)
+}
+
 data class FindRoutesState(val ownerId: String? = null, val presentationId: String? = null, val query: String = "", val saved: Boolean = false, val races: Boolean = false,
     val routes: List<FindRouteSummary> = emptyList(), val loading: Boolean = false, val failed: Boolean = false,
     val selected: FindRouteSummary? = null, val preview: PlannerCandidate? = null, val resolving: Boolean = false,
     val changing: Boolean = false, val nextCursor: String? = null,
     val privateRoutes: List<FindRouteSummary> = emptyList(),
+    val destination: FindRouteDestination? = null,
 ) {
     val filter: RouteFindFilter get() = when {
         saved -> RouteFindFilter.SAVED
         races -> RouteFindFilter.RACES
         else -> RouteFindFilter.ALL
     }
-    val visibleRoutes: List<FindRouteSummary> get() =
-        if (saved) mergeFindRoutes(mergeFindRoutes(emptyList(), privateRoutes, query, true, false), routes, "", true, false)
-        else mergeFindRoutes(routes, privateRoutes, query, false, races)
+    val visibleRoutes: List<FindRouteSummary> get() {
+        val near = destination?.scope
+        if (near == null) {
+            return if (saved) mergeFindRoutes(mergeFindRoutes(emptyList(), privateRoutes, query, true, false), routes, "", true, false)
+            else mergeFindRoutes(routes, privateRoutes, query, false, races)
+        }
+        val local = privateRoutes.mapNotNull { it.withinNear(near) }
+        return mergeFindRoutes(routes, local, query, saved, races)
+            .sortedWith(compareBy<FindRouteSummary> { it.distanceFromSearchM ?: Double.POSITIVE_INFINITY }.thenBy { it.identity })
+    }
 }
 
 /** A completed bookmark changes membership without reviving a departed preview. */
@@ -60,7 +75,7 @@ internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, update
 
 @HiltViewModel class FindRoutesViewModel @Inject constructor(
     private val repository: FindRouteRepository,
-    private val services: AndroidPlannerServices,
+    private val services: PlannerServices,
     private val analytics: ProductAnalytics,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(FindRoutesState())
@@ -78,6 +93,38 @@ internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, update
     private var presentationRevision = 0L
     private val feedbackFlow = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     val feedback = feedbackFlow.asSharedFlow()
+    internal val placeSearch = RoutePlaceSearch(
+        viewModelScope, services::search, { account != null && guard() },
+        onSettled = { result -> intent(when (result) {
+            is RoutePlaceSearchState.Matches -> if (result.places.isEmpty()) "find_place_empty" else "find_place_results"
+            RoutePlaceSearchState.Unavailable -> "find_place_unavailable"
+            else -> "find_place_failure"
+        }) },
+        onFailure = { error -> Log.w("PlainstrideRoutes", "find_place_search failed type=${error.javaClass.simpleName}") },
+    )
+
+    internal fun closePlaceSearch(presentationId: String) {
+        if (state.value.presentationId == presentationId) placeSearch.clear()
+    }
+
+    internal fun chooseDestination(place: PlannerPlace, radiusKm: Double): Boolean {
+        if (!placeSearch.isSelectable(place) || !place.coordinate.valid) return false
+        val radius = radiusKm.takeIf { it.isFinite() && it > 0 && it <= 500 } ?: 10.0
+        placeSearch.clear()
+        setDestination(FindRouteDestination(place, radius))
+        return true
+    }
+
+    fun clearDestination() {
+        if (state.value.destination != null && guard()) setDestination(null)
+    }
+
+    private fun setDestination(destination: FindRouteDestination?) {
+        mutable.value = state.value.copy(destination = destination, routes = emptyList(), nextCursor = null)
+        intent(if (destination == null) "find_near_cleared" else "find_near_selected")
+        refresh()
+    }
+
     fun configure(accountId: String, sport: PlannerActivity?, initialFilter: RouteFindFilter, source: RouteFinderEntry, presentationId: String) {
         if (account == accountId && activityFilter == sport && entry == source && state.value.presentationId == presentationId && guard()) return
         close()
@@ -127,7 +174,7 @@ internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, update
             if (debounce) delay(300)
             try {
                 val request=FindRoutesRequest(q=value.query.trim().takeIf { it.isNotBlank() },activityType=activityFilter?.name?.lowercase(),
-                    savedOnly=value.saved,raceOnly=value.races,cursor=value.nextCursor.takeIf { more })
+                    savedOnly=value.saved,raceOnly=value.races,near=value.destination?.scope,cursor=value.nextCursor.takeIf { more })
                 if (!more && value.routes.isEmpty()) {
                     val saved = repository.cachedSaved(owner, request)
                     if (token == revision && guard() && saved.isNotEmpty()) {
@@ -272,6 +319,7 @@ internal fun FindRoutesState.bookmarkCompleted(changed: FindRouteSummary, update
     override fun onCleared() { close() }
 
     private fun close() {
+        placeSearch.clear()
         job?.cancel()
         detail?.cancel()
         privateRoutesJob?.cancel()

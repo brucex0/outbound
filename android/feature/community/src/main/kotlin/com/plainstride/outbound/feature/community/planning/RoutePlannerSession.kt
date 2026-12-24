@@ -14,7 +14,6 @@ data class PlannerState(
     val nearbyPlaces: List<PlannerPlace> = emptyList(), val loadingPlaces: Boolean = false,
     val nextPageToken: String? = null, val continuationExhausted: Boolean = false,
     val candidates: List<PlannerCandidate> = emptyList(), val selected: PlannerCandidate? = null,
-    val searchEmpty: Boolean = false, val searchFailed: Boolean = false, val searchResults: List<PlannerPlace> = emptyList(), val searching: Boolean = false,
     val choosingStart: Boolean = false, val locationUnavailable: Boolean = false, val busy: Boolean = false, val locating: Boolean = false, val accepting: Boolean = false,
     val rateLimited: Boolean = false, val resultsCurrent: Boolean = false, val generationUnavailable: Boolean = false, val completed: Boolean = false, val explicitPreview: Boolean = false, val reverse: Boolean = false,
     val nearbyRadiusM: Double = 10000.0, val mapFirst: Boolean = false, val nearbyMode: Boolean = true, val nearbyLoaded: Boolean = false, val nearbyFailed: Boolean = false,
@@ -51,8 +50,15 @@ class RoutePlannerSession(
     private var revision = 0L
     private var job: Job? = null
     private var retainedCandidatesUsable = false
-    private var searchJob: Job? = null
-    private var searchRevision = 0L
+    internal val placeSearch = RoutePlaceSearch(
+        scope, services::search, { current && visible },
+        onSettled = { result -> event(when (result) {
+            is RoutePlaceSearchState.Matches -> if (result.places.isEmpty()) "search_empty" else "search_results"
+            RoutePlaceSearchState.Unavailable -> "search_unavailable"
+            else -> "search_failure"
+        }) },
+        onFailure = { diagnostic("search", it) },
+    )
     private val modeSnapshots = mutableMapOf<FinderMode, PlannerState>()
     private var seed = kotlin.random.Random.nextInt(1, 1000000)
     init {
@@ -145,21 +151,11 @@ class RoutePlannerSession(
         event("options_applied");event("waypoint_count_${waypoints.size}")
     }
     fun search(query: String) {
-        searchJob?.cancel(); val token = ++searchRevision
-        mutable.value = state.value.copy(searchResults = emptyList(), searching = true, searchEmpty = false, searchFailed = false, message = null)
-        searchJob = scope.launch {
-            try {
-                delay(300)
-                val places = services.search(query)
-                if (current && token == searchRevision) {
-                    mutable.value = state.value.copy(searchResults = places, searching = false, searchEmpty = places.isEmpty())
-                    event(if (places.isEmpty()) "search_empty" else "search_results")
-                }
-            } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { diagnostic("search", error); if (current && token == searchRevision) { mutable.value = state.value.copy(searching = false, searchFailed = true); event("search_failure") } }
-        }
+        if (query.isNotBlank()) mutable.value = state.value.copy(message = null)
+        placeSearch.search(query)
     }
-    fun clearSearch() { searchJob?.cancel(); searchRevision++; mutable.value = state.value.copy(searchResults = emptyList(), searching = false, searchEmpty = false, searchFailed = false) }
+    fun clearSearch() = placeSearch.clear()
+
     fun beginChoosingStart() {
         // A map draft stops GPS/search, but leaves the committed intent's generation alive.
         if (state.value.locating) invalidate()
@@ -357,7 +353,7 @@ class RoutePlannerSession(
         capabilitiesReady = state.value.capabilitiesReady,
     )
     private fun saveMode() {
-        modeSnapshots[state.value.finderMode] = state.value.copy(busy = false, locating = false, accepting = false, searching = false, choosingStart = false)
+        modeSnapshots[state.value.finderMode] = state.value.copy(busy = false, locating = false, accepting = false, choosingStart = false)
     }
     fun showCreate() {
         if (!mapFirst || !current || state.value.accepting || state.value.activity == PlannerActivity.CYCLING) return
@@ -465,7 +461,7 @@ class RoutePlannerSession(
         val restoreReadiness = retainedCandidatesUsable && state.value.candidates.isNotEmpty()
         invalidate(); nearbyJob?.cancel(); clearSearch(); capabilitiesJob?.cancel(); placesJob?.cancel(); trailsJob?.cancel()
         if (state.value.locating) locationAttempted = false
-        mutable.value = state.value.copy(busy = false, locating = false, searching = false, accepting = false,
+        mutable.value = state.value.copy(busy = false, locating = false, accepting = false,
             resultsCurrent = state.value.resultsCurrent || restoreReadiness,
             loadingPlaces = false, loadingTrails = false, choosingStart = false)
     }

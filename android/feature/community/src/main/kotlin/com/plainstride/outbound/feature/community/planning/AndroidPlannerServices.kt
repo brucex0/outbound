@@ -12,7 +12,11 @@ import com.plainstride.outbound.core.database.*
 import com.plainstride.outbound.core.network.*
 import com.plainstride.outbound.feature.community.*
 import com.plainstride.outbound.feature.community.R
+import dagger.Binds
+import dagger.Module
+import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
@@ -227,15 +231,8 @@ class AndroidPlannerServices @Inject constructor(
         }
     }
     override fun accountGuard(accountId: String): () -> Boolean { val owner=tokens.captureAccount(accountId);return { owner!=null && tokens.isCurrent(owner) } }
-    override suspend fun search(query: String): List<PlannerPlace> = withContext(Dispatchers.IO) {
-        if(!Geocoder.isPresent() || query.isBlank()) return@withContext emptyList()
-        try {
-            @Suppress("DEPRECATION")
-            Geocoder(context, Locale.getDefault()).getFromLocationName(query.trim(),5).orEmpty().map {
-                PlannerPlace(PlannerCoordinate(it.latitude,it.longitude),it.getAddressLine(0))
-            }.filter{it.coordinate.valid}
-        } catch(e: CancellationException){throw e} catch(e: Exception){Log.w("PlainstridePlanner","place_search failed type=${e.javaClass.simpleName}");throw e}
-    }
+    override suspend fun search(query: String): List<PlannerPlace> = searchAndroidRoutePlaces(context, query)
+
     internal suspend fun searchForImport(query: String, near: PlannerCoordinate?): PlannerCoordinate? = withContext(Dispatchers.IO) {
         if (!Geocoder.isPresent()) return@withContext null
         @Suppress("DEPRECATION")
@@ -406,3 +403,9 @@ class AndroidPlannerServices @Inject constructor(
     }
 }
 private fun PlannerCoordinate.dto() = RoutePlanningRequestCoordinate(latitude,longitude)
+
+@Module
+@InstallIn(SingletonComponent::class)
+internal interface PlannerServicesModule {
+    @Binds fun plannerServices(implementation: AndroidPlannerServices): PlannerServices
+}

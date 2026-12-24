@@ -4,6 +4,9 @@ import com.plainstride.outbound.feature.community.planning.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 @Serializable data class FindRoutesNear(val latitude: Double, val longitude: Double, val radiusKm: Double = 10.0)
 @OptIn(ExperimentalSerializationApi::class)
@@ -38,7 +41,48 @@ fun mergeFindRoutes(server: List<FindRouteSummary>, local: List<FindRouteSummary
     }
     return rows.values.filter { (!savedOnly || it.isSaved) && (!raceOnly || it.source == "race_course") }
 }
-fun CommunityRoute.findSummary() = FindRouteSummary(id, when(source){CommunityRouteSource.RACE_COURSE->"race_course";CommunityRouteSource.IMPORTED->"imported";CommunityRouteSource.GENERATED->"generated";else->"community"}, name, activityType, distanceM, elevationGainM, isSaved = isOwner || isBookmarked || source != CommunityRouteSource.COMMUNITY, race = plannerSnapshot?.race, isOwner = isOwner)
+fun CommunityRoute.findSummary() = FindRouteSummary(
+    id = id,
+    source = when (source) {
+        CommunityRouteSource.RACE_COURSE -> "race_course"
+        CommunityRouteSource.IMPORTED -> "imported"
+        CommunityRouteSource.GENERATED -> "generated"
+        else -> "community"
+    },
+    name = name, activityType = activityType, distanceM = distanceM, elevationGainM = elevationGainM,
+    start = findStart(),
+    isSaved = isOwner || isBookmarked || source != CommunityRouteSource.COMMUNITY,
+    race = plannerSnapshot?.race, isOwner = isOwner,
+)
+
+internal fun CommunityRoute.findStart(): RoutePlanningRequestCoordinate? {
+    val point = plannerSnapshot?.points?.firstOrNull()?.takeIf { it.valid }
+    if (point != null) return RoutePlanningRequestCoordinate(point.latitude, point.longitude)
+    val coordinates = geometry?.get("coordinates") as? JsonArray ?: return null
+    val first = coordinates.firstOrNull()
+    val pair = if (first is JsonPrimitive) coordinates else first as? JsonArray ?: return null
+    val longitude = (pair.getOrNull(0) as? JsonPrimitive)?.doubleOrNull ?: return null
+    val latitude = (pair.getOrNull(1) as? JsonPrimitive)?.doubleOrNull ?: return null
+    return RoutePlanningRequestCoordinate(latitude, longitude).takeIf { PlannerCoordinate(latitude, longitude).valid }
+}
+
+internal fun FindRouteSummary.findStart(): PlannerCoordinate? =
+    start?.let { PlannerCoordinate(it.latitude, it.longitude) }?.takeIf { it.valid }
+        ?: points?.firstOrNull()?.let { PlannerCoordinate(it.latitude, it.longitude) }?.takeIf { it.valid }
+
+private fun FindRouteSummary.startDistance(near: FindRoutesNear): Double? =
+    findStart()?.let { distanceBetween(PlannerCoordinate(near.latitude, near.longitude), it) }
+
+internal fun FindRouteSummary.withinNear(near: FindRoutesNear, providerScoped: Boolean = false): FindRouteSummary? {
+    val distance = startDistance(near)
+        ?: distanceFromSearchM?.takeIf { providerScoped && it.isFinite() && it >= 0.0 }
+    return distance?.takeIf { it <= near.radiusKm * 1_000.0 }?.let { copy(distanceFromSearchM = it) }
+}
+
+/** The unified endpoint already filtered before pagination; retain its rows and ranks. */
+internal fun FindRouteSummary.withNearRank(near: FindRoutesNear): FindRouteSummary =
+    copy(distanceFromSearchM = distanceFromSearchM?.takeIf { it.isFinite() && it >= 0.0 } ?: startDistance(near))
+
 fun PlannerCandidate.findSummary() = asCommunityRoute().findSummary().copy(isSaved = isSaved)
 fun FindRouteSummary.previewCoordinates(): List<PlannerCoordinate> {
     val coordinates=points?.map { PlannerCoordinate(it.latitude,it.longitude,it.altitude) }.orEmpty()

@@ -28,4 +28,9 @@
     <string name="finder_explore_routes">Explore routes</string>
     <string name="finder_import_invalid">Couldn’t read this route. Choose a valid GPX or GeoJSON file.</string>
     <string name="finder_finish_active">Finish your current activity before using another route.</string>
+    <string name="finder_near">Near</string>
+    <string name="finder_near_place">Near %1$s</string>
+    <string name="finder_near_clear">Clear destination</string>
+    <string name="finder_near_title">Search near</string>
+    <string name="finder_near_prompt">City, hotel, or address</string>
 </resources>

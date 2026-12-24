@@ -21,6 +21,37 @@ class FindRoutesTest {
         assertEquals(listOf(imported), state.copy(routes = emptyList(), query = "gpx").visibleRoutes)
     }
 
+    @Test fun nearRanksOnlyMatchingLocalStartsAndKeepsAuthoritativeServerMatches() {
+        val destination = FindRouteDestination(PlannerPlace(PlannerCoordinate(47.6, -122.3), "Fixture"), 10.0)
+        val remote = race().copy(id = "alias", distanceFromSearchM = 450.0)
+        val unknownServer = race().copy(id = "server", points = null)
+        val local = FindRouteSummary("import:close", "imported", "River path", "walking", isSaved = true,
+            start = RoutePlanningRequestCoordinate(47.6002, -122.3))
+        val far = local.copy(id = "import:far", start = RoutePlanningRequestCoordinate(47.8, -122.3),
+            points = listOf(GeneratedRouteCoordinate(47.8, -122.3), GeneratedRouteCoordinate(47.6, -122.3)))
+        val wrongName = local.copy(id = "import:other", name = "Different path")
+        val noStart = local.copy(id = "import:unknown", start = null, distanceFromSearchM = 3.0)
+        val state = FindRoutesState(query = "river alias", destination = destination, routes = listOf(remote, unknownServer),
+            privateRoutes = listOf(local.copy(name = "River alias path"), far.copy(name = "River alias far"), wrongName, noStart.copy(name = "River alias unknown")))
+        assertEquals(listOf(local.id, remote.id, unknownServer.id), state.visibleRoutes.map { it.id })
+        assertEquals(listOf(remote.id, unknownServer.id), state.copy(races = true).visibleRoutes.map { it.id })
+        assertEquals(listOf(local.id), state.copy(saved = true).visibleRoutes.map { it.id })
+        assertEquals(listOf(remote.id, unknownServer.id, local.id, far.id, noStart.id),
+            state.copy(destination = null).visibleRoutes.map { it.id })
+    }
+
+    @Test fun exactNearFallbackUsesStartsAndOnlyTrustsDistanceFromScopedProvider() {
+        val near = FindRoutesNear(47.6, -122.3, 10.0)
+        val summary = race().copy(points = null, distanceFromSearchM = 9_999.5)
+        assertNull(summary.withinNear(near))
+        assertNotNull(summary.withinNear(near, providerScoped = true))
+        assertNull(summary.copy(distanceFromSearchM = 10_000.5).withinNear(near, providerScoped = true))
+        assertNull(summary.copy(start = RoutePlanningRequestCoordinate(47.8, -122.3)).withinNear(near, providerScoped = true))
+        assertEquals(9_999.5, summary.withNearRank(near).distanceFromSearchM!!, .0001)
+        val nearDateLine = FindRoutesNear(0.0, 179.99, 10.0)
+        assertNotNull(summary.copy(start = RoutePlanningRequestCoordinate(0.0, -179.99)).withinNear(nearDateLine))
+    }
+
     @Test fun geoJsonImportRetainsAltitudeAndRejectsInvalidTrack() {
         assertEquals(
             listOf(PlannerCoordinate(47.6, -122.3, 17.0), PlannerCoordinate(47.61, -122.32, 23.0)),

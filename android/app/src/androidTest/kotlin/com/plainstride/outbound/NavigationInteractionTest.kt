@@ -27,6 +27,17 @@ import com.plainstride.outbound.core.network.AccountRequestContext
 import com.plainstride.outbound.feature.social.*
 import com.plainstride.outbound.feature.social.R as SocialR
 import com.plainstride.outbound.feature.community.*
+import com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute
+import com.plainstride.outbound.feature.community.planning.PlannerActivity
+import com.plainstride.outbound.feature.community.planning.PlannerCandidate
+import com.plainstride.outbound.feature.community.planning.PlannerCoordinate
+import com.plainstride.outbound.feature.community.planning.PlannerPlace
+import com.plainstride.outbound.feature.community.planning.PlannerRequest
+import com.plainstride.outbound.feature.community.planning.PlannerResults
+import com.plainstride.outbound.feature.community.planning.PlannerServices
+import com.plainstride.outbound.feature.community.planning.PlannerSource
+import com.plainstride.outbound.feature.community.planning.RoutePlannerScreen
+import com.plainstride.outbound.feature.community.planning.RoutePlannerViewModel
 import com.plainstride.outbound.feature.safety.*
 import com.plainstride.outbound.core.data.ActivityRepository
 import com.plainstride.outbound.core.designsystem.EventDistanceInput
@@ -598,6 +609,129 @@ class NavigationInteractionTest {
         Assert.assertTrue(requestBodies["/v1/planning/workouts/fixture-workout/complete"]!!.contains("candidate-run"))
         publicScreenshot("workout-recorded-unavailable")
         ui.onAllNodesWithText("Undo completion").assertCountEquals(0)
+    }
+
+    private class NamesakePlaces : PlannerServices {
+        val california = PlannerPlace(PlannerCoordinate(33.7701, -118.1937), "Long Beach", "California, United States")
+        val washington = PlannerPlace(PlannerCoordinate(46.3523, -124.0549), "Long Beach", "Washington, United States")
+        var failures = 0
+        var generations = 0
+
+        override fun accountGuard(accountId: String): () -> Boolean = { accountId == "fixture-self" }
+        override suspend fun search(query: String): List<PlannerPlace> {
+            if (failures > 0) {
+                failures--
+                throw java.io.IOException("fixture place provider failed")
+            }
+            return listOf(california, washington).filter { it.name?.contains(query, ignoreCase = true) == true }
+        }
+        override suspend fun currentLocation(): PlannerPlace = california
+        override suspend fun candidates(accountId: String, request: PlannerRequest, onExisting: (List<PlannerCandidate>) -> Unit): PlannerResults {
+            generations++
+            return PlannerResults(emptyList())
+        }
+        override suspend fun accept(accountId: String, candidate: PlannerCandidate) = AcceptedPlannerRoute(accountId, candidate)
+        override fun event(result: String, activity: PlannerActivity, source: PlannerSource?) = Unit
+    }
+
+    @Test fun findNearNamesakePreservesQueryAndFilterAcrossCancelSelectAndClear() {
+        val places = NamesakePlaces()
+        val route = FindRouteSummary("fixture-route", "community", "Beach path", "running", isSaved = true)
+        val path = "/v1/routes/find"
+        responses[path] = PlainstrideJson.encodeToString(FindRoutesResponse(listOf(route)))
+        val tokens = object : AccessTokenProvider { override suspend fun validAccessToken() = "fixture-access" }
+        val dao = dependencies.database().accountCacheDao()
+        val repository = FindRouteRepository(dependencies.routesApi(), tokens, dao, dependencies.routes())
+        val viewModel = FindRoutesViewModel(repository, places, dependencies.analytics())
+        launch()
+        scenario!!.onActivity { activity -> activity.setContent {
+            PlainstrideTheme {
+                FindRoutesContent("fixture-self", PlannerActivity.RUNNING, MeasurementUnitSystem.metric, RouteFinderEntry.TODAY, {}, { false },
+                    initialFilter = RouteFindFilter.SAVED, viewModel = viewModel)
+            }
+        } }
+        val routeSearch = "find.routes.search"
+        val nearSearch = "find.routes.near.search"
+        waitForTag(routeSearch)
+        ui.onNodeWithTag(routeSearch).performTextInput("beach")
+        fun waitForRequest(near: FindRoutesNear?) {
+            ui.waitUntil(20_000) {
+                val request = requestBodies[path]?.let { PlainstrideJson.decodeFromString<FindRoutesRequest>(it) }
+                request?.q == "beach" && request.savedOnly && request.near == near
+            }
+        }
+        waitForRequest(null)
+        click("Near")
+        waitForTag(nearSearch)
+        ui.onNodeWithTag(nearSearch).performTextInput("Long Beach")
+        shown("Washington, United States")
+        click("Cancel")
+        ui.onNodeWithTag(routeSearch).assertTextContains("beach")
+        Assert.assertNull(viewModel.state.value.destination)
+
+        places.failures = 1
+        click("Near")
+        waitForTag(nearSearch)
+        ui.onNodeWithTag(nearSearch).performTextInput("Long Beach")
+        shown("Places could not be loaded. Try again.")
+        publicScreenshot("find-near-retry")
+        click("Retry")
+        shown("California, United States")
+        shown("Washington, United States")
+        ui.onAllNodesWithText("Long Beach").filter(hasClickAction()).assertCountEquals(2)
+        publicScreenshot("find-near-namesakes")
+        click("Washington, United States")
+        waitForRequest(FindRoutesNear(places.washington.coordinate.latitude, places.washington.coordinate.longitude, 10.0))
+        shown("Washington, United States")
+        ui.onNodeWithTag(routeSearch).assertTextContains("beach")
+        Assert.assertEquals(RouteFindFilter.SAVED, viewModel.state.value.filter)
+        Assert.assertEquals(places.washington.coordinate, viewModel.state.value.destination?.place?.coordinate)
+        publicScreenshot("find-near-selected")
+        ui.onNodeWithContentDescription("Clear destination").performClick()
+        shown("Near")
+        ui.onNodeWithTag(routeSearch).assertTextContains("beach")
+        Assert.assertEquals(RouteFindFilter.SAVED, viewModel.state.value.filter)
+        Assert.assertNull(viewModel.state.value.destination)
+    }
+
+    @Test fun createStartAndWaypointUseExactSelectedNamesakesWithoutTypingGeneration() {
+        val places = NamesakePlaces()
+        val viewModel = RoutePlannerViewModel(places)
+        launch()
+        scenario!!.onActivity { activity -> activity.setContent {
+            PlainstrideTheme {
+                RoutePlannerScreen("fixture-self", PlannerActivity.RUNNING, 5_000.0, MeasurementUnitSystem.metric,
+                    onAccepted = { false }, onCancel = {}, embedded = true, mapFirst = true, viewModel = viewModel,
+                    initialStart = places.california)
+            }
+        } }
+        click("Create")
+        val start = "route.planner.start.search"
+        waitForTag(start)
+        ui.onNodeWithTag(start).performTextInput("Long Beach")
+        shown("California, United States")
+        shown("Washington, United States")
+        val session = viewModel.session("fixture-self", PlannerActivity.RUNNING, 5_000.0, null, mapFirst = true)
+        Assert.assertEquals(places.california.coordinate, session.state.value.start?.coordinate)
+        Assert.assertEquals(0, places.generations)
+        ui.onNodeWithText("Washington, United States").performScrollTo().assertIsDisplayed()
+        publicScreenshot("create-start-namesakes")
+        click("Washington, United States")
+        Assert.assertEquals(places.washington.coordinate, session.state.value.start?.coordinate)
+
+        click("Add waypoint")
+        val waypoint = "route.planner.place.search"
+        waitForTag(waypoint)
+        ui.onNodeWithTag(waypoint).performTextInput("Long Beach")
+        shown("California, United States")
+        shown("Washington, United States")
+        Assert.assertTrue(session.state.value.waypoints.isEmpty())
+        ui.onNodeWithText("California, United States").performScrollTo().assertIsDisplayed()
+        publicScreenshot("create-waypoint-namesakes")
+        click("California, United States")
+        click("Done")
+        Assert.assertEquals(listOf(places.california.coordinate), session.state.value.waypoints.map { it.coordinate })
+        Assert.assertEquals(0, places.generations)
     }
 
     @Test fun findNamedRacePreviewUseKeepsWorkoutTarget() {

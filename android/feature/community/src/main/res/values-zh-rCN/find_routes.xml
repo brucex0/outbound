@@ -28,4 +28,9 @@
     <string name="finder_explore_routes">探索路线</string>
     <string name="finder_import_invalid">无法读取此路线。请选择有效的 GPX 或 GeoJSON 文件。</string>
     <string name="finder_finish_active">请先结束当前活动，再使用其他路线。</string>
+    <string name="finder_near">附近</string>
+    <string name="finder_near_place">%1$s附近</string>
+    <string name="finder_near_clear">清除目的地</string>
+    <string name="finder_near_title">搜索目的地附近的路线</string>
+    <string name="finder_near_prompt">城市、酒店或地址</string>
 </resources>

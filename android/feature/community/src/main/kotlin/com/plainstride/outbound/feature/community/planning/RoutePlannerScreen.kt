@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -64,7 +65,7 @@ import com.plainstride.outbound.feature.community.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
-@HiltViewModel class RoutePlannerViewModel @Inject constructor(private val services: AndroidPlannerServices) : ViewModel() {
+@HiltViewModel class RoutePlannerViewModel @Inject constructor(private val services: PlannerServices) : ViewModel() {
     private var session: RoutePlannerSession? = null
     private var owner: String? = null
     suspend fun mapFirstEnabled(accountId: String) = services.mapFirstEnabled(accountId)
@@ -170,8 +171,10 @@ fun RouteFinderHost(
     val divisor = if (metric) 1000.0 else 1609.344
     val session = remember(accountId, viewModel) { viewModel.session(accountId, initialActivity, initialDistanceM ?: if (metric) 5000.0 else 4828.032, initialAccepted, mapFirst, initialStart) }
     val state by session.state.collectAsStateWithLifecycle()
+    val placeResults by session.placeSearch.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var distanceOriginalText by rememberSaveable { mutableStateOf("") }
     var distanceDraft by rememberSaveable { mutableStateOf("") }
     var distanceSheet by rememberSaveable { mutableStateOf(false) }
@@ -233,9 +236,11 @@ fun RouteFinderHost(
         }
     }
     fun closePlacePicker() {
-        val returnToOptions=searchingVia==true
-        searchingVia=null;session.clearSearch()
-        if(returnToOptions)optionsSheet=true
+        val returnToOptions = searchingVia == true
+        query = ""
+        searchingVia = null
+        session.clearSearch()
+        if (returnToOptions) optionsSheet = true
     }
     fun removeDraftWaypoint(index:Int) {
         waypointDraft=waypointDraft.filterIndexed { i,_ -> i!=index }
@@ -279,6 +284,13 @@ fun RouteFinderHost(
         else { session.edit(start = place); session.event("start_selected") }
         focusManager.clearFocus(); query = ""; searchFocused = false
         searchingVia = null; session.clearSearch()
+    }
+    fun chooseSearchResult(place: PlannerPlace, via: Boolean) {
+        if (session.placeSearch.isSelectable(place)) choose(place, via)
+    }
+    fun editPlaceQuery(value: String) {
+        query = value.take(200)
+        session.search(query)
     }
     var cameraReader by remember { mutableStateOf<MapCameraSnapshotReader?>(null) }
     var nearbyCamera by remember { mutableStateOf<MapCameraSnapshot?>(null) }
@@ -458,8 +470,8 @@ fun RouteFinderHost(
             }
             SearchBarDefaults.InputField(
                 query = query,
-                onQueryChange = { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) },
-                onSearch = { focusManager.clearFocus(); searchingVia = false; session.search(it) },
+                onQueryChange = ::editPlaceQuery,
+                onSearch = { keyboard?.hide(); session.search(it) },
                 // The compact map-first fill is drawn behind the native field without constraining text.
                 colors = SearchBarDefaults.inputFieldColors(
                     focusedContainerColor = if (state.mapFirst) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -469,7 +481,11 @@ fun RouteFinderHost(
                 // Expansion is represented by the existing inline suggestions, never a map overlay.
                 expanded = searchFocused,
                 onExpandedChange = {},
-                modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.isFocused },
+                modifier = Modifier.fillMaxWidth().onFocusChanged {
+                    searchFocused = it.isFocused
+                    if (it.isFocused && query.isNotBlank() && placeResults == RoutePlaceSearchState.Idle) session.search(query)
+                    else if (!it.isFocused && searchingVia == null) session.clearSearch()
+                }.testTag("route.planner.start.search"),
                 placeholder = { Text(state.start?.name ?: stringResource(if (state.start == null) R.string.planner_choose_start else R.string.planner_start_point)) },
                 leadingIcon = { IconButton(onClick = { searchingVia = false; session.search(query) }, enabled = !state.accepting) { Icon(Icons.Outlined.Search, stringResource(R.string.planner_search)) } },
                 trailingIcon = { IconButton(onClick = ::myLocation, enabled = !state.accepting) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.planner_current)) } },
@@ -477,11 +493,16 @@ fun RouteFinderHost(
             )
             }
             }
-            if (!(state.mapFirst && placingOnMap) && (!state.mapFirst || state.finderMode == FinderMode.CREATE) && searchFocused && query.isNotBlank() && searchingVia == null) Column(Modifier.fillMaxWidth().heightIn(max = if (!state.mapFirst) 200.dp else if (WindowInsets.isImeVisible) minOf(72.dp, with(density) { overlayBounds.height.toDp() } * .2f) else 144.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-                if (state.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else if (state.searchEmpty) Text(stringResource(R.string.planner_no_places))
-                else if (state.searchFailed) Text(stringResource(R.string.planner_search_failed))
-                state.searchResults.forEach { place -> TextButton(onClick = { choose(place, false) }) { Text(place.name ?: stringResource(R.string.planner_map_point)) } }
+            if (!(state.mapFirst && placingOnMap) && (!state.mapFirst || state.finderMode == FinderMode.CREATE) &&
+                searchFocused && query.isNotBlank() && searchingVia == null
+            ) {
+                val maxResultsHeight = if (state.mapFirst && WindowInsets.isImeVisible && overlayBounds.height > 0f) {
+                    (with(density) { overlayBounds.height.toDp() } * .35f).coerceIn(72.dp, 160.dp)
+                } else 200.dp
+                Column(Modifier.fillMaxWidth().heightIn(max = maxResultsHeight)
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                    RoutePlaceSearchResults(placeResults, onRetry = { session.search(query) }) { chooseSearchResult(it, false) }
+                }
             }
         }
         val plannerMap: @Composable (Modifier) -> Unit = { mapModifier ->
@@ -691,6 +712,7 @@ fun RouteFinderHost(
             }
         },
         initialSelection = initialAccepted,
+        nearRadiusKm = state.nearbyRadiusM / 1000.0,
     )
     if (importSheet) RouteImportSheet(
         accountId, state.activity, unitSystem, entry, onClose = { importSheet = false },
@@ -746,21 +768,24 @@ fun RouteFinderHost(
     if (searchingVia != null) ModalBottomSheet(onDismissRequest = ::closePlacePicker) {
         PlannerInputHeader(stringResource(if (searchingVia == true) R.string.planner_via else R.string.planner_start)) { closePlacePicker() }
         PlannerSheetBody {
-            OutlinedTextField(query, { query = it; if (it.isBlank()) session.clearSearch() else session.search(it) }, label = { Text(stringResource(R.string.planner_search)) }, singleLine = true,
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; session.clearSearch() }) { Icon(Icons.Outlined.Close, stringResource(R.string.planner_clear_search)) } })
+            RoutePlaceSearchField(query, ::editPlaceQuery, { session.search(query) }, stringResource(R.string.planner_search),
+                Modifier.testTag("route.planner.place.search"))
             if (searchingVia == true) {
                 Text(stringResource(R.string.planner_waypoint_help), style = MaterialTheme.typography.bodyMedium)
                 IncludedPlaces(waypointDraft, ::removeDraftWaypoint, ::moveDraftWaypoint)
             }
             if (searchingVia == false) OutlinedButton(onClick = ::myLocation) { Text(stringResource(R.string.planner_current)) }
             OutlinedButton(onClick = { session.beginChoosingStart(); session.event("map_opened"); pickingVia = searchingVia; searchingVia = null; optionsSheet = false; session.clearSearch() }) { Text(stringResource(R.string.planner_map)) }
-            if (state.searching || state.loadingPlaces) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (state.searchEmpty) Text(stringResource(R.string.planner_no_places))
-            else if (state.searchFailed) Text(stringResource(R.string.planner_search_failed))
-            val places = if (query.isBlank() && searchingVia == true) state.nearbyPlaces else state.searchResults
-            if (query.isBlank() && searchingVia == true) Text(stringResource(R.string.planner_recommended_places), style = MaterialTheme.typography.titleSmall)
-            places.forEach { place -> TextButton(onClick = { choose(place, searchingVia == true) }) { Text(place.name ?: stringResource(R.string.planner_map_point)) } }
+            if (query.isNotBlank()) {
+                val via = searchingVia == true
+                RoutePlaceSearchResults(placeResults, onRetry = { session.search(query) }) { chooseSearchResult(it, via) }
+            } else if (searchingVia == true) {
+                if (state.loadingPlaces) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(stringResource(R.string.planner_recommended_places), style = MaterialTheme.typography.titleSmall)
+                state.nearbyPlaces.forEach { place ->
+                    TextButton(onClick = { choose(place, true) }) { Text(place.name ?: stringResource(R.string.planner_map_point)) }
+                }
+            }
         }
     }
 
