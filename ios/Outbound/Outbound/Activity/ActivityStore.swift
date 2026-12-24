@@ -40,6 +40,71 @@ final class ActivityStore: ObservableObject {
         return repositorySnapshot.journalEntries
     }
 
+    var activityStartAreas: [UUID: ActivityStartArea] {
+        guard repositorySnapshot.accountContext == ActivityAccountBoundary.current else { return [:] }
+        return repositorySnapshot.startAreas
+    }
+
+    private let startAreaGeocoder = ActivityStartAreaGeocoder()
+    @Published private var startAreaNoResultUntil: [UUID: Date] = [:]
+
+    var activityStartAreaReadyIDs: [UUID] {
+        guard activityAccountContext == ActivityAccountBoundary.current else { return [] }
+        return activities.compactMap { $0.startAreaCoordinate == nil ? nil : $0.id }
+    }
+
+    func hasUnindexedStartAreas(in ids: [UUID]) -> Bool {
+        ids.contains { canIndexStartArea($0) }
+    }
+
+    func indexHistoryStartAreas(_ ids: [UUID], account: ActivityAccountContext) async -> Bool {
+        await indexStartAreas(ids, account: account, limit: 6)
+    }
+
+    func indexStartArea(for id: UUID) async {
+        _ = await indexStartAreas([id], account: ActivityAccountBoundary.context, limit: 1)
+    }
+
+    private func canIndexStartArea(_ id: UUID) -> Bool {
+        activityStartAreas[id] == nil && (startAreaNoResultUntil[id] ?? .distantPast) <= .now
+    }
+
+    private func indexStartAreas(_ ids: [UUID], account: ActivityAccountContext, limit: Int) async -> Bool {
+        await ActivityAccountBoundary.$operation.withValue(account) {
+            var attempts = 0
+            for id in ids {
+                guard !Task.isCancelled, account == ActivityAccountBoundary.current else { return false }
+                guard attempts < limit else { break }
+                guard canIndexStartArea(id), let coordinate = activity(id: id)?.startAreaCoordinate else { continue }
+                do {
+                    let result = try await startAreaGeocoder.resolve(coordinate, account: account) {
+                        canIndexStartArea(id) && activity(id: id)?.startAreaCoordinate == coordinate
+                    }
+                    switch result {
+                    case .area(let area):
+                        attempts += 1
+                        if try await persistence.storeInferredStartArea(area, for: id, coordinate: coordinate) {
+                            await refreshRepositoryProjection()
+                        }
+                    case .noArea:
+                        attempts += 1
+                        startAreaNoResultUntil[id] = .now.addingTimeInterval(12 * 3600)
+                    case .deferred:
+                        return false
+                    case .skipped:
+                        break
+                    }
+                } catch is CancellationError {
+                    return false
+                } catch {
+                    ActivityDiagnosticLog.error(.persistence, "Activity start area save failed error=\(ActivityDiagnosticLog.errorCategory(error))")
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
     func activityAfterJournalAdoption(_ id: UUID) -> SavedActivity? {
         guard activityAccountContext == ActivityAccountBoundary.current,
               let adoptedID = repositorySnapshot.journalAdoptedIDs[id] else { return nil }
@@ -86,6 +151,7 @@ final class ActivityStore: ObservableObject {
             repositoryProjection = .init()
             repositorySnapshot = .init()
             journalSyncNeedsRetry = false
+            startAreaNoResultUntil.removeAll()
             latestRecordedActivityAcceptance = nil
             accountStatistics = nil
             statisticsAccountKey = nil
@@ -922,7 +988,8 @@ final class ActivityStore: ObservableObject {
         distanceM: Double,
         durationSecs: Int,
         gear: ActivityGearAttachment?,
-        journal: ActivityJournalEdit? = nil
+        journal: ActivityJournalEdit? = nil,
+        startArea: ActivityStartAreaEdit? = nil
     ) async throws {
         return try await ActivityAccountBoundary.withAccount {
             defer { Task { await self.refreshRepositoryProjection() } }
@@ -1011,30 +1078,43 @@ final class ActivityStore: ObservableObject {
                 )
             )
 
-            try await persistence.replace(updated, journal: journal)
+            try await persistence.replace(updated, journal: journal, startArea: startArea)
             try ActivityAccountBoundary.validate()
             activityRevision += 1
             if let index = activities.firstIndex(where: { $0.id == updated.id }) {
                 activities[index] = updated
                 sortActivitiesByStartTime()
             }
-            if let journal, journal.hasChanges {
+            if journal?.hasChanges == true || startArea != nil {
                 await refreshRepositoryProjection()
                 try ActivityAccountBoundary.validate()
+            }
+            if let startArea { await trackStartAreaUpdate(startArea.value) }
+            if let journal, journal.hasChanges {
                 synchronizationRequested?()
                 await trackJournalUpdate(journal.draft)
             }
         }
     }
 
-    func updateJournal(_ journal: ActivityJournalEdit, for id: UUID) async throws {
+    func updatePrivateDetails(journal: ActivityJournalEdit?, startArea: ActivityStartAreaEdit?, for id: UUID) async throws {
         try await ActivityAccountBoundary.withAccount {
-            try await persistence.updateJournal(journal, for: id)
+            try await persistence.updatePrivateDetails(journal: journal, startArea: startArea, for: id)
             await refreshRepositoryProjection()
             try ActivityAccountBoundary.validate()
-            synchronizationRequested?()
-            await trackJournalUpdate(journal.draft)
+            if let startArea { await trackStartAreaUpdate(startArea.value) }
+            if let journal, journal.hasChanges {
+                synchronizationRequested?()
+                await trackJournalUpdate(journal.draft)
+            }
         }
+    }
+
+    private func trackStartAreaUpdate(_ area: ActivityStartArea) async {
+        await analyticsManager?.track(.init(.featureExposed, properties: [
+            .feature: .string("activity_start_area"),
+            .result: .string(area.origin == .cleared ? "cleared" : "saved")
+        ]))
     }
 
     private func trackJournalUpdate(_ journal: ActivityJournalEntry) async {
@@ -1852,7 +1932,10 @@ final class ActivityStore: ObservableObject {
                     lastError: nil,
                     localUpdatedAt: remote.clientUpdatedAt ?? remote.updatedAt
                 )
-                let restored = restoredActivity(remote, id: activityID, extras: clientExtras, local: local, sync: synced, route: preserveCachedRoutes ? local?.route : remote.route)
+                // Full history pages already include routes. Retain a cached track when present,
+                // and let a returned track fill a missing cache for start-area lookup.
+                let route = preserveCachedRoutes ? (local?.route ?? remote.route) : remote.route
+                let restored = restoredActivity(remote, id: activityID, extras: clientExtras, local: local, sync: synced, route: route)
                 guard try await persistence.applyRemoteBaseline(restored, expectedGeneration: baseline?.generation, completion: remote.completion, observesCompletion: remote.completionPolicyVersion == "manual-completion-v1", remoteJournal: remote.journal) else { continue }
                 await refreshRepositoryProjection()
                 activityRevision += 1

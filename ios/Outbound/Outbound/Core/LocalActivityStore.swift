@@ -186,14 +186,22 @@ actor ActivityPersistence {
         try LocalActivityStore.preserveOriginalElevationRoute(route, for: activityID)
     }
 
-    func replace(_ activity: SavedActivity, mutation: Bool = true, journal: ActivityJournalEdit? = nil) throws {
+    func replace(_ activity: SavedActivity, mutation: Bool = true, journal: ActivityJournalEdit? = nil, startArea: ActivityStartAreaEdit? = nil) throws {
         try validateJournalAccount()
-        try LocalActivityStore.replace(activity, mutation: mutation, journal: journal, adoptedID: journalAdoptedIDs[activity.id])
+        try LocalActivityStore.replace(activity, mutation: mutation, journal: journal, startArea: startArea, adoptedID: journalAdoptedIDs[activity.id])
     }
 
     func updateJournal(_ journal: ActivityJournalEdit, for id: UUID) throws {
+        try updatePrivateDetails(journal: journal, for: id)
+    }
+
+    func updatePrivateDetails(journal: ActivityJournalEdit? = nil, startArea: ActivityStartAreaEdit? = nil, for id: UUID) throws {
         try validateJournalAccount()
-        try LocalActivityStore.updateJournal(journal, for: id, adoptedID: journalAdoptedIDs[id])
+        try LocalActivityStore.updatePrivateDetails(journal: journal, startArea: startArea, for: id, adoptedID: journalAdoptedIDs[id])
+    }
+
+    func storeInferredStartArea(_ area: ActivityStartArea, for id: UUID, coordinate: ActivityStartCoordinate) throws -> Bool {
+        try LocalActivityStore.storeInferredStartArea(area, for: id, coordinate: coordinate)
     }
 
 #if DEBUG && targetEnvironment(simulator)
@@ -377,6 +385,10 @@ private nonisolated enum LocalActivityStore {
             activities: load(records: records).sorted { $0.startedAt > $1.startedAt },
             projection: projection(in: manifest, owner: owner),
             journalEntries: journalEntries,
+            startAreas: Dictionary(uniqueKeysWithValues: records.compactMap { record in
+                record.startArea.map { (record.activity.id, $0) }
+            }),
+            accountContext: ActivityAccountBoundary.context,
             journalReadSequence: journalReadSequence
         )
     }
@@ -399,11 +411,12 @@ private nonisolated enum LocalActivityStore {
         removeMediaIfUnreferenced(activity.id, manifest: try readManifest())
     }
 
-    static func replace(_ activity: SavedActivity, mutation: Bool = true, journal entry: ActivityJournalEdit? = nil, adoptedID: UUID? = nil) throws {
+    static func replace(_ activity: SavedActivity, mutation: Bool = true, journal entry: ActivityJournalEdit? = nil,
+                        startArea: ActivityStartAreaEdit? = nil, adoptedID: UUID? = nil) throws {
         var manifest = try readManifest()
         let owner = ActivityAccountBoundary.context.owner
         guard let index = manifest.records.firstIndex(where: { $0.owner == owner && $0.activity.id == activity.id }) else {
-            guard entry != nil else { return }
+            guard entry != nil || startArea != nil else { return }
             if let adoptedID, manifest.records.contains(where: { $0.owner == owner && $0.activity.id == adoptedID }) {
                 throw ActivityJournalWriteConflict.activityMerged
             }
@@ -412,6 +425,9 @@ private nonisolated enum LocalActivityStore {
         if let entry {
             let edited = try entry.checkedValue(current: manifest.records[index].journal)
             manifest.records[index].setLocalJournal(edited)
+        }
+        if let startArea {
+            manifest.records[index].startArea = try startArea.checkedValue(current: manifest.records[index].startArea)
         }
         let nextGeneration = manifest.records[index].generation + (mutation ? 1 : 0)
         let journal = mutation ? try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: nextGeneration) : nil
@@ -423,7 +439,7 @@ private nonisolated enum LocalActivityStore {
         if let journal { try FileManager.default.removeItem(at: journal) }
     }
 
-    static func updateJournal(_ journal: ActivityJournalEdit, for id: UUID, adoptedID: UUID?) throws {
+    static func updatePrivateDetails(journal: ActivityJournalEdit?, startArea: ActivityStartAreaEdit?, for id: UUID, adoptedID: UUID?) throws {
         var manifest = try readManifest()
         let owner = ActivityAccountBoundary.context.owner
         let matchingIndex = manifest.records.firstIndex { $0.owner == owner && $0.activity.id == id }
@@ -431,11 +447,27 @@ private nonisolated enum LocalActivityStore {
             manifest.records.firstIndex { $0.owner == owner && $0.activity.id == adoptedID }
         }
         guard let index = matchingIndex ?? adoptedIndex else { throw ActivityJournalWriteConflict.activityUnavailable }
-        let latest = manifest.records[index].journal
-        let edited = try journal.checkedValue(current: latest)
-        guard latest != edited else { return }
-        manifest.records[index].setLocalJournal(edited)
+        var record = manifest.records[index]
+        if let journal { record.setLocalJournal(try journal.checkedValue(current: record.journal)) }
+        if let startArea { record.startArea = try startArea.checkedValue(current: record.startArea) }
+        guard record.journal != manifest.records[index].journal || record.startArea != manifest.records[index].startArea else { return }
+        manifest.records[index] = record
         try writeManifest(manifest)
+    }
+
+    static func storeInferredStartArea(_ area: ActivityStartArea, for id: UUID, coordinate: ActivityStartCoordinate) throws -> Bool {
+        var manifest = try readManifest()
+        let owner = ActivityAccountBoundary.context.owner
+        guard area.origin == .inferred, area.displayName != nil,
+              let index = manifest.records.firstIndex(where: { $0.owner == owner && $0.activity.id == id }),
+              manifest.records[index].startArea == nil else { return false }
+        let activity = manifest.records[index].activity
+        let route = activity.indoor?.isIndoor == true ? nil : try loadRoute(for: id) ?? activity.route
+        guard let current = activity.withRoute(route).startAreaCoordinate,
+              current.matchesStoredPosition(coordinate) else { return false }
+        manifest.records[index].startArea = area
+        try writeManifest(manifest)
+        return true
     }
 
     static func updatePhotos(
@@ -534,7 +566,8 @@ private nonisolated enum LocalActivityStore {
         let journal = try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: generation)
         try saveRoute(activity.route, for: activity.id)
         let record = ActivityRepositoryRecord(owner: owner, generation: generation, activity: activity.withRoute(nil),
-            journal: index.flatMap { manifest.records[$0].journal }, journalSync: index.flatMap { manifest.records[$0].journalSync })
+            journal: index.flatMap { manifest.records[$0].journal }, journalSync: index.flatMap { manifest.records[$0].journalSync },
+            startArea: index.flatMap { manifest.records[$0].startArea })
         if let index { manifest.records[index] = record } else { manifest.records.append(record) }
         try writeManifest(manifest)
         try FileManager.default.removeItem(at: journal)
@@ -1073,6 +1106,7 @@ private nonisolated enum LocalActivityStore {
         }
         _ = try record.observeJournal(remoteJournal)
         record.setLocalJournal(ActivityJournalEntry.merging(record.journal, with: original.journal))
+        record.startArea = ActivityStartArea.preferred(record.startArea, original.startArea)
         if record.journalSync == nil, original.hasPendingJournal {
             // A source edited back to empty still carries a durable clear intent.
             record.journalSync = .init(pending: true)

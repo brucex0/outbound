@@ -6,6 +6,8 @@ struct ActivityHistoryView: View {
     @EnvironmentObject private var onboardingStore: OnboardingStore
     @EnvironmentObject private var appNavigationStore: AppNavigationStore
     @Environment(\.analyticsManager) private var analyticsManager
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
     @State private var selectedActivityIDs: Set<UUID> = []
     @State private var isSelecting = false
     @State private var confirmsDeletion = false
@@ -16,8 +18,19 @@ struct ActivityHistoryView: View {
     @State private var paginationToast: String?
     @State private var searchText = ""
     @State private var selectedTagID: String?
+    @State private var selectedYear: Int?
+    @State private var startAreaBatch = 0
+    @State private var isIndexingStartAreas = false
+    @State private var pendingRequestedAreaBatch: Int?
+    @State private var hasTrackedYearFilter = false
     @State private var hasTrackedJournalSearch = false
     @State private var hasTrackedJournalTag = false
+
+    private struct StartAreaIndexRequest: Equatable {
+        let account: ActivityAccountContext
+        let readyIDs: [UUID]
+        let batch: Int
+    }
 
     private static let pageSize = 20
 
@@ -25,13 +38,29 @@ struct ActivityHistoryView: View {
         guard activityStore.activityAccountContext == ActivityAccountBoundary.current else { return [] }
         guard filter.isActive else { return Array(activityStore.activities.prefix(visibleActivityCount)) }
         let journals = activityStore.activityJournals
+        let areas = activityStore.activityStartAreas
+        let calendar = historyCalendar
         return activityStore.activities.filter { activity in
-            filter.matches(title: activity.title, displayedTitle: activity.completedWorkoutDisplayTitle, entry: journals[activity.id])
+            filter.matches(title: activity.title, displayedTitle: activity.completedWorkoutDisplayTitle,
+                           entry: journals[activity.id], startArea: areas[activity.id],
+                           startedInYear: calendar.component(.year, from: activity.startedAt))
         }
     }
 
     private var filter: ActivityJournalFilter {
-        ActivityJournalFilter(query: searchText, tagID: selectedTagID)
+        ActivityJournalFilter(query: searchText, tagID: selectedTagID, year: selectedYear)
+    }
+
+    private var historyCalendar: Calendar {
+        var calendar = calendar
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
+    private var availableYears: [Int] {
+        let calendar = historyCalendar
+        return Set(activityStore.activities.map { calendar.component(.year, from: $0.startedAt) })
+            .union(selectedYear.map { [$0] } ?? []).sorted(by: >)
     }
 
     private var canLoadOlderActivities: Bool {
@@ -39,6 +68,8 @@ struct ActivityHistoryView: View {
     }
 
     var body: some View {
+        let indexRequest = StartAreaIndexRequest(account: activityStore.activityAccountContext,
+                                                 readyIDs: activityStore.activityStartAreaReadyIDs, batch: startAreaBatch)
         Group {
             if activityStore.activities.isEmpty {
                 VStack {
@@ -53,7 +84,7 @@ struct ActivityHistoryView: View {
         .searchable(
             text: $searchText,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: String(localized: "activity.journal.search", defaultValue: "Search titles, notes and tags")
+            prompt: String(localized: "activity.history.search", defaultValue: "Search activities or places")
         )
         .toolbar {
             if !activityStore.activities.isEmpty {
@@ -115,6 +146,7 @@ struct ActivityHistoryView: View {
             guard !Task.isCancelled else { return }
             paginationToast = nil
         }
+        .task(id: indexRequest) { await indexStartAreas(indexRequest) }
         .onChange(of: filter) { _, filter in
             selectedActivityIDs.removeAll()
             trackJournalFilterIfNeeded(filter)
@@ -122,6 +154,8 @@ struct ActivityHistoryView: View {
         .onChange(of: activityStore.activityAccountContext) { _, _ in
             searchText = ""
             selectedTagID = nil
+            selectedYear = nil
+            pendingRequestedAreaBatch = nil
             selectedActivityIDs.removeAll()
         }
         .onAppear { trackCalorieExposureIfNeeded() }
@@ -132,11 +166,14 @@ struct ActivityHistoryView: View {
     private var list: some View {
         let visibleRows = visibleActivities
         let tags = activityStore.activityJournalTags
+        let years = availableYears
         return List {
-            if !tags.isEmpty || selectedTagID != nil {
-                tagFilter(tags: tags)
-                    .listRowSeparator(.hidden)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: OutboundSpacing.compact) { filters(tags: tags, years: years) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: OutboundSpacing.compact) { filters(tags: tags, years: years) }
             }
+            .listRowSeparator(.hidden)
             if filter.isActive && visibleRows.isEmpty {
                 ContentUnavailableView(
                     String(localized: "activity.journal.search.empty", defaultValue: "No matching activities"),
@@ -180,9 +217,7 @@ struct ActivityHistoryView: View {
             .deleteDisabled(isSelecting)
 
             if filter.isActive {
-                // Searching uses the local history already loaded, with an explicit
-                // opt-in to fetch older titles. Queries never reach the activity API.
-                if filter.isSearching && selectedTagID == nil && canLoadOlderActivities {
+                if canLoadOlderActivities {
                     Button {
                         Task { await loadOlderSearchResults() }
                     } label: {
@@ -193,12 +228,60 @@ struct ActivityHistoryView: View {
                     .disabled(isLoadingPage)
                     .listRowSeparator(.hidden)
                 }
+                if filter.isSearching {
+                    if isIndexingStartAreas || activityStore.hasUnindexedStartAreas(in: activityStore.activityStartAreaReadyIDs) {
+                        Button {
+                            startAreaBatch += 1
+                            pendingRequestedAreaBatch = startAreaBatch
+                        } label: {
+                            Text(isIndexingStartAreas
+                                 ? String(localized: "activity.history.search.indexing", defaultValue: "Looking up start areas…")
+                                 : String(localized: "activity.history.search.index_more", defaultValue: "Look up more start areas"))
+                                .outboundTapTarget()
+                        }
+                        .buttonStyle(OutboundButtonStyle(.secondary))
+                        .disabled(isIndexingStartAreas)
+                        .listRowSeparator(.hidden)
+                    }
+                    Text(String(localized: "activity.history.search.coverage",
+                                defaultValue: "Search covers activities loaded on this iPhone. Some start areas may be unavailable."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
+                }
             } else if visibleRows.count < activityStore.activities.count || canLoadOlderActivities {
                 paginationRow
                     .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func filters(tags: [String], years: [Int]) -> some View {
+        if !tags.isEmpty || selectedTagID != nil { tagFilter(tags: tags) }
+        yearFilter(years: years)
+    }
+
+    private func yearFilter(years: [Int]) -> some View {
+        Menu {
+            Picker(String(localized: "activity.history.year", defaultValue: "Year"), selection: $selectedYear) {
+                Text(String(localized: "activity.history.year.all", defaultValue: "All years"))
+                    .tag(Int?.none)
+                ForEach(years, id: \.self) { year in
+                    Text(year, format: .number.grouping(.never)).tag(Optional(year))
+                }
+            }
+        } label: {
+            Label(selectedYear.map { $0.formatted(.number.grouping(.never)) }
+                  ?? String(localized: "activity.history.year", defaultValue: "Year"), systemImage: "calendar")
+                .outboundTapTarget()
+        }
+        .buttonStyle(OutboundButtonStyle(.choice(isSelected: selectedYear != nil)))
+        .accessibilityLabel(String(localized: "activity.history.year", defaultValue: "Year"))
+        .accessibilityValue(selectedYear?.formatted(.number.grouping(.never))
+                            ?? String(localized: "activity.history.year.all", defaultValue: "All years"))
+        .accessibilityIdentifier("ActivityHistoryYearFilter")
     }
 
     private func tagFilter(tags: [String]) -> some View {
@@ -225,6 +308,27 @@ struct ActivityHistoryView: View {
         .accessibilityIdentifier("ActivityJournalTagFilter")
     }
 
+    private func indexStartAreas(_ request: StartAreaIndexRequest) async {
+        guard activityStore.hasUnindexedStartAreas(in: request.readyIDs) else {
+            isIndexingStartAreas = false
+            if pendingRequestedAreaBatch == request.batch { pendingRequestedAreaBatch = nil }
+            return
+        }
+        isIndexingStartAreas = true
+        // Visible rows can hydrate their existing thumbnails together. Coalesce that burst.
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+        let succeeded = await activityStore.indexHistoryStartAreas(request.readyIDs, account: request.account)
+        guard !Task.isCancelled else { return }
+        isIndexingStartAreas = false
+        if pendingRequestedAreaBatch == request.batch {
+            pendingRequestedAreaBatch = nil
+            if !succeeded {
+                paginationToast = String(localized: "activity.history.search.lookup_failed",
+                                         defaultValue: "Couldn’t look up start areas. Try again later.")
+            }
+        }
+    }
+
     private func loadOlderSearchResults() async {
         guard !isLoadingPage else { return }
         isLoadingPage = true
@@ -242,6 +346,14 @@ struct ActivityHistoryView: View {
         if selectedTagID != nil && !hasTrackedJournalTag {
             hasTrackedJournalTag = true
             trackJournalInteraction("filtered_by_tag")
+        }
+        if selectedYear != nil && !hasTrackedYearFilter {
+            hasTrackedYearFilter = true
+            Task {
+                await analyticsManager?.track(.init(.featureExposed, properties: [
+                    .feature: .string("activity_start_area"), .result: .string("filtered_by_year")
+                ]))
+            }
         }
     }
 

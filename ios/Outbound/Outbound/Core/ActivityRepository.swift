@@ -77,6 +77,7 @@ nonisolated struct ActivityRepositoryRecord: Codable {
   var rejection: String? = nil
   var journal: ActivityJournalEntry? = nil
   var journalSync: ActivityJournalSyncState? = nil
+  var startArea: ActivityStartArea? = nil
 
   var hasPendingJournal: Bool {
     owner.hasPrefix("account:") && (journalSync?.pending ?? (journal?.isEmpty == false))
@@ -134,6 +135,8 @@ nonisolated struct ActivityRepositorySnapshot {
   var activities: [SavedActivity] = []
   var projection = ActivityRepositoryProjection()
   var journalEntries: [UUID: ActivityJournalEntry] = [:]
+  var startAreas: [UUID: ActivityStartArea] = [:]
+  var accountContext: ActivityAccountContext? = nil
   var journalAdoptedIDs: [UUID: UUID] = [:]
   var journalReadSequence: UInt64 = 0
 }

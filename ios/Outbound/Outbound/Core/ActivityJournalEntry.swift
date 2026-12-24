@@ -93,20 +93,26 @@ nonisolated struct ActivityJournalFilter: Equatable {
     private let query: String
     private let tagID: String?
 
-    init(query: String, tagID: String?) {
+    private let year: Int?
+
+    init(query: String, tagID: String?, year: Int? = nil) {
         self.query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         self.tagID = tagID
+        self.year = year
     }
 
     var isSearching: Bool { !query.isEmpty }
-    var isActive: Bool { isSearching || tagID != nil }
+    var isActive: Bool { isSearching || tagID != nil || year != nil }
 
-    func matches(title: String, displayedTitle: String, entry: ActivityJournalEntry?) -> Bool {
+    func matches(title: String, displayedTitle: String, entry: ActivityJournalEntry?,
+                 startArea: ActivityStartArea? = nil, startedInYear: Int? = nil) -> Bool {
+        if let year, startedInYear != year { return false }
         let tags = entry?.tags ?? []
         if let tagID, !tags.contains(where: { ActivityJournalEntry.tagID($0) == tagID }) { return false }
         guard isSearching else { return true }
         return title.localizedStandardContains(query) || displayedTitle.localizedStandardContains(query)
             || entry?.note.localizedStandardContains(query) == true
             || tags.contains(where: { $0.localizedStandardContains(query) })
+            || startArea?.matches(query) == true
     }
 }

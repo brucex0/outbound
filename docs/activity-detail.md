@@ -62,8 +62,14 @@ Limitations vs Strava and category expectations:
 ## iPhone activity journal
 
 - Open Journal below Photos in a saved or imported activity to read a private note and tags. In Edit Activity, tap Journal below Photos to open the fields and focus the note. Close the section to keep the draft and dismiss the keyboard. Use an existing tag to reuse its label. Save commits the draft and Cancel discards it. Add a note in post-run review to save it with the activity. Discard or an interrupted review drops the unsaved note with the other review-only drafts.
-- My Activities searches saved titles, notes, and tags on this iPhone. A tag filter matches the full tag and can be combined with search. Load older activities during title search to include more synced history.
+- My Activities searches loaded titles, notes, tags, and saved start areas. The exact tag and local calendar year filters combine with text search. Load older activities from any filtered result, including a tag or year alone.
 - Signed-in journals save on the iPhone first and sync privately with the account when connected. Guest journals stay on the iPhone. Social posts, share cards, route exports, and AI features never receive notes or tags. See [activity repositories](activity-repository.md) for persistence.
+
+## iPhone start area trial
+
+- Edit Activity can set or clear a city, region, or country even without a route. The owner's activity detail shows the saved area. My Activities matches city, region, country name, and exact country code. The year menu lists years present in the loaded history, using its displayed date calendar and time zone.
+- While history or owned detail is open, Apple reverse geocoding can fill in a missing area from an existing route start or accurate saved indoor start. History looks up a bounded batch of available starts and offers **Look up more start areas** during search. Loading older history makes any returned route starts available to the lookup. Place results are available after a successful lookup or a manual edit.
+- Saved areas and manual edits work offline and stay private to the owner on this iPhone. Sharing, route exports, and AI do not receive the start area. The lookup uses the recorded start coordinate and stores only the locality, region, and country returned by Apple. It never requests current location or sends typed search text.
 
 ## Strava Comparison
 
