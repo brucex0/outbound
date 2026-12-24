@@ -135,6 +135,74 @@ struct ActivityPersistenceTests {
         #expect(abs(restored.routePoints[1].latitude - saved.routePoints[1].latitude) < 0.000001)
     }
 
+    @Test func privateJournalSurvivesRefreshAndCanonicalAdoption() async throws {
+        let persistence = ActivityPersistence.shared
+        let source = try await saveJournalFixture(persistence)
+        let targetEntry = ActivityJournalEntry(note: "Early ferry", tags: ["Travel", "Boston"])
+        let target = try await saveJournalFixture(persistence, journal: targetEntry)
+        defer {
+            Task {
+                try? await persistence.delete(source)
+                try? await persistence.delete(target)
+            }
+        }
+
+        let baseline = try #require(await persistence.uploadSnapshot(for: source.id))
+        #expect(try await persistence.snapshot().journalEntries[source.id] == nil)
+        #expect(try await persistence.snapshot().journalEntries[target.id] == targetEntry)
+        let sourceEntry = ActivityJournalEntry(note: "Rain at mile twenty", tags: ["travel", "Marathon"])
+        try await persistence.updateJournal(sourceEntry, for: source.id)
+        let journalOnly = try #require(await persistence.uploadSnapshot(for: source.id))
+        #expect(journalOnly.generation == baseline.generation)
+        #expect(journalOnly.activity.sync == baseline.activity.sync)
+        let uploaded = try JSONEncoder().encode(ActivityClientExtras(from: journalOnly.activity))
+        #expect(!String(decoding: uploaded, as: UTF8.self).contains(sourceEntry.note))
+
+        let targetSynced = target.withSync(SavedActivitySyncState(
+            clientActivityId: target.id.uuidString,
+            serverActivityId: "synthetic-canonical",
+            lastAttemptAt: nil,
+            syncedAt: Date(),
+            lastError: nil,
+            localUpdatedAt: nil
+        ))
+        try await persistence.replaceOrInsert(targetSynced)
+        let targetGeneration = try #require(await persistence.generation(for: target.id))
+        let refreshed = try await persistence.applyRemoteBaseline(targetSynced, expectedGeneration: targetGeneration)
+        #expect(refreshed)
+        #expect(try await persistence.snapshot().journalEntries[target.id] == targetEntry)
+
+        let canonicalGeneration = try #require(await persistence.generation(for: target.id))
+        let receipt = ActivityReconciliationReceipt(planningRevision: 0, statisticsRevision: 0, completion: nil)
+        let adopted = try await persistence.adoptCanonical(targetSynced, replacing: source, generation: baseline.generation,
+            canonicalGeneration: canonicalGeneration, receipt: receipt)
+        #expect(adopted?.id == target.id)
+        let adoptedJournals = try await persistence.snapshot().journalEntries
+        #expect(adoptedJournals[source.id] == nil)
+        #expect(adoptedJournals[target.id] == ActivityJournalEntry(
+            note: "Early ferry\n\nRain at mile twenty", tags: ["Travel", "Boston", "Marathon"]
+        ))
+
+        try await persistence.updateJournal(ActivityJournalEntry(), for: target.id)
+        #expect(try await persistence.snapshot().journalEntries[target.id] == nil)
+        try await persistence.updateJournal(targetEntry, for: target.id)
+        try await persistence.delete(target)
+        #expect(try await persistence.snapshot().journalEntries[target.id] == nil)
+    }
+
+    private func saveJournalFixture(_ persistence: ActivityPersistence, journal: ActivityJournalEntry? = nil) async throws -> SavedActivity {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let summary = ActivitySummary(startedAt: start, endedAt: start.addingTimeInterval(900), durationSecs: 900,
+            distanceM: 3000, avgPace: 300, trackPoints: [])
+        return try await persistence.save(
+            summary: summary, photos: [], activityType: .running, title: "Journal persistence test",
+            guideNudge: "", reflection: nil, goal: nil, energyKilocalories: nil, source: .outboundRecorded,
+            gear: nil, manualEdits: nil, indoor: nil, cadence: nil, heartRateZones: nil,
+            recordingSession: nil, activityEventID: nil, followedRoute: nil, recognitionBadgeIDs: [],
+            companionType: nil, journal: journal
+        )
+    }
+
     @MainActor
     private func makeTestImage() -> UIImage {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8))

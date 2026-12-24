@@ -75,6 +75,7 @@ nonisolated struct ActivityRepositoryRecord: Codable {
   var generation: UInt64
   var activity: SavedActivity
   var rejection: String? = nil
+  var journal: ActivityJournalEntry? = nil
 }
 
 /// The activity, exact receipt, ownership and outbox are published with one atomic file rename.
@@ -105,6 +106,8 @@ nonisolated struct ActivityRepositoryProjection: Equatable {
 nonisolated struct ActivityRepositorySnapshot {
   var activities: [SavedActivity] = []
   var projection = ActivityRepositoryProjection()
+  var journalEntries: [UUID: ActivityJournalEntry] = [:]
+  var journalReadSequence: UInt64 = 0
 }
 
 nonisolated struct ActivityUploadSnapshot {

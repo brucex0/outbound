@@ -25,7 +25,7 @@ struct PostRunSummaryView: View {
     let completedWorkoutContext: CompletedWorkoutDisplayContext?
     let onGuidanceFeedback: (LiveGuidanceFeedback) -> Void
     let onDiscardPrompted: () -> Void
-    let onSave: ([(UIImage, PhotoMetadata)], FinishReflection, Int?, String?) async -> Bool
+    let onSave: ([(UIImage, PhotoMetadata)], FinishReflection, Int?, String?, ActivityJournalEntry?) async -> Bool
     let onDiscard: () -> Void
     @State private var draftPhotos: [PostRunPhoto]
     @State private var selectedPhotoIDs: Set<UUID> = []
@@ -42,6 +42,7 @@ struct PostRunSummaryView: View {
     @State private var didTrackSaveIneligible = false
     @State private var isWeightInputPresented = false
     @State private var isDiscardConfirmationPresented = false
+    @State private var journalNote = ""
 
     init(
         summary: ActivitySummary,
@@ -57,7 +58,7 @@ struct PostRunSummaryView: View {
         completedWorkoutContext: CompletedWorkoutDisplayContext? = nil,
         onGuidanceFeedback: @escaping (LiveGuidanceFeedback) -> Void = { _ in },
         onDiscardPrompted: @escaping () -> Void = {},
-        onSave: @escaping ([(UIImage, PhotoMetadata)], FinishReflection, Int?, String?) async -> Bool,
+        onSave: @escaping ([(UIImage, PhotoMetadata)], FinishReflection, Int?, String?, ActivityJournalEntry?) async -> Bool,
         onDiscard: @escaping () -> Void
     ) {
         self.recordedSummary = summary
@@ -199,7 +200,10 @@ struct PostRunSummaryView: View {
                 statsSection
             }
             reflectionSection
-            if isSaveEligible { feedbackEntryPoint }
+            if isSaveEligible {
+                journalEntryPoint
+                feedbackEntryPoint
+            }
             if let primaryRecognition = recognitionPreviews.first { recognitionSection(primaryRecognition) }
             if activityType == .running, let cadence = summary.cadence {
                 RunningCadenceChartView(summary: cadence, titleFont: .title3.weight(.semibold))
@@ -211,6 +215,26 @@ struct PostRunSummaryView: View {
             if showsMotivationalHighlight { motivationSection }
         }
         .padding(.bottom, 24)
+    }
+
+    private var journalEntryPoint: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                ActivityJournalPrivacyLabel()
+                ActivityJournalNoteField(note: $journalNote)
+            }
+            .padding(.top, OutboundSpacing.compact)
+        } label: {
+            Label(
+                String(localized: "activity.journal.add_note", defaultValue: "Add a note"),
+                systemImage: "square.and.pencil"
+            )
+            .outboundTextStyle(.sectionHeading)
+            .outboundTapTarget()
+        }
+        .padding(.horizontal, OutboundSpacing.screen)
+        .padding(.top, OutboundSpacing.compact)
+        .disabled(isSubmitting)
     }
 
     private var indoorWorkoutDetails: some View {
@@ -677,7 +701,13 @@ struct PostRunSummaryView: View {
                 onGuidanceFeedback(selectedGuidanceFeedback)
             }
             Task {
-                let didSave = await onSave(draftPhotos.map { ($0.image, $0.metadata) }, reflection, activityType == .running ? sessionEffortRating : nil, selectedEffort.map { $0 == .tooHard ? "tooHard" : $0 == .easy ? "feltEasy" : "completed" })
+                let didSave = await onSave(
+                    draftPhotos.map { ($0.image, $0.metadata) },
+                    reflection,
+                    activityType == .running ? sessionEffortRating : nil,
+                    selectedEffort.map { $0 == .tooHard ? "tooHard" : $0 == .easy ? "feltEasy" : "completed" },
+                    ActivityJournalEntry(note: journalNote).storedValue
+                )
                 if !didSave {
                     isSubmitting = false
                 }
@@ -848,7 +878,7 @@ struct DebugPostRunSummaryHarness: View {
                 progressNote: nil
             ),
             recognitionPreviews: [],
-            onSave: { selectedPhotos, reflection, rating, quality in
+            onSave: { selectedPhotos, reflection, rating, quality, journal in
                 saveAttempts += 1
                 if ProcessInfo.processInfo.arguments.contains("-OutboundDebugFailFirstEffortSave"), saveAttempts == 1 { return false }
                 let receipt = ProcessInfo.processInfo.arguments.contains("-OutboundDebugReceiptRoundtrip")
@@ -859,7 +889,7 @@ struct DebugPostRunSummaryHarness: View {
                         title: "Synthetic effort roundtrip", guideNudge: "", reflection: reflection, goal: nil, energyKilocalories: nil,
                         source: .outboundRecorded, gear: nil, manualEdits: nil, indoor: nil, cadence: nil, heartRateZones: nil,
                         recordingSession: nil, activityEventID: nil, followedRoute: nil, recognitionBadgeIDs: [], companionType: nil,
-                        sessionEffortRating: rating, performedWorkoutReference: receipt, plannedWorkoutCompletionQuality: quality)
+                        sessionEffortRating: rating, performedWorkoutReference: receipt, plannedWorkoutCompletionQuality: quality, journal: journal)
                     savedForCleanup = saved
                     let loaded = try await ActivityPersistence.shared.load().first { $0.id == saved.id }
                     let copied = saved.withRoute(saved.route)

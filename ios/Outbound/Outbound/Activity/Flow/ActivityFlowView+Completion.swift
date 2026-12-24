@@ -107,8 +107,9 @@ extension ActivityFlowView {
                 properties[.photoCountBucket] = .string(ProductAnalyticsBucket.count(activity.photos.count))
                 model.track(.init(.activityDiscardPrompted, properties: properties))
             },
-            onSave: { selectedPhotos, reflection, rating, quality in
-                await model.savePendingActivity(activity, photos: selectedPhotos, reflection: reflection, sessionEffortRating: rating, completionQuality: quality)
+            onSave: { selectedPhotos, reflection, rating, quality, journal in
+                await model.savePendingActivity(activity, photos: selectedPhotos, reflection: reflection,
+                    sessionEffortRating: rating, completionQuality: quality, journal: journal)
             },
             onDiscard: model.discardPendingActivity
         )

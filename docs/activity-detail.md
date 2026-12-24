@@ -44,7 +44,7 @@ The Share Activity Card action renders a 9:16 image built from a full-bleed, hig
 Limitations vs Strava and category expectations:
 - Share is persistent in the navigation bar rather than a fixed bottom social toolbar
 - No comparison to previous activities
-- No mood/training context tags
+- iPhone journal tags are free-form. There is no automatic mood or training classification.
 
 ## Activity editor
 
@@ -58,6 +58,12 @@ Limitations vs Strava and category expectations:
 - The shared thumbnail constrains its image before laying out captions, preserving fill/crop behavior while keeping caption text inside the tile. Shared controls retain their own accessibility identifiers instead of inheriting a container identifier.
 - Automated simulator coverage: `./scripts/run-ui-flow.sh activity-photos` checks the save-page regression, edit preview/selection/delete, mixed-photo drag order, camera/library import, Cancel, metadata save, real album export, and relaunch persistence. All five cases passed on iOS 26.5 on 2026-10-30; screenshot review confirmed captions and restored photo ordering.
 - Remaining manual checks: failed save/retry, album export disabled, remote-only images, rotated/mirrored imports, and physical camera capture.
+
+## iPhone activity journal
+
+- Open a saved or imported activity and use Edit Activity to write a private note or comma-separated tags. Use an existing tag to reuse its label. Save commits the draft and Cancel discards it. Add a note in post-run review to save it with the activity. Discard or an interrupted review drops the unsaved note with the other review-only drafts.
+- My Activities searches saved titles, notes, and tags on this iPhone. A tag filter matches the full tag and can be combined with search. Load older activities during title search to include more synced history.
+- Plainstride keeps journal entries on the iPhone that saved them. The owner sees the note and tags in activity detail. Social posts, share cards, and route exports never receive them. See [activity repositories](activity-repository.md) for persistence.
 
 ## Strava Comparison
 

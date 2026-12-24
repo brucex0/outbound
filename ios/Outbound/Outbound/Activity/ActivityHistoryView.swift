@@ -14,11 +14,28 @@ struct ActivityHistoryView: View {
     @State private var hasTrackedCalorieExposure = false
     @State private var isLoadingPage = false
     @State private var paginationToast: String?
+    @State private var searchText = ""
+    @State private var selectedTagID: String?
+    @State private var hasTrackedJournalSearch = false
+    @State private var hasTrackedJournalTag = false
 
     private static let pageSize = 20
 
     private var visibleActivities: [SavedActivity] {
-        Array(activityStore.activities.prefix(visibleActivityCount))
+        guard activityStore.activityAccountContext == ActivityAccountBoundary.current else { return [] }
+        guard filter.isActive else { return Array(activityStore.activities.prefix(visibleActivityCount)) }
+        let journals = activityStore.activityJournals
+        return activityStore.activities.filter { activity in
+            filter.matches(title: activity.title, displayedTitle: activity.completedWorkoutDisplayTitle, entry: journals[activity.id])
+        }
+    }
+
+    private var filter: ActivityJournalFilter {
+        ActivityJournalFilter(query: searchText, tagID: selectedTagID)
+    }
+
+    private var canLoadOlderActivities: Bool {
+        activityStore.hasMoreRemoteActivities && AuthStore.currentUserId != nil
     }
 
     var body: some View {
@@ -33,6 +50,11 @@ struct ActivityHistoryView: View {
             }
         }
         .navigationTitle("My Activities")
+        .searchable(
+            text: $searchText,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: String(localized: "activity.journal.search", defaultValue: "Search titles, notes and tags")
+        )
         .toolbar {
             if !activityStore.activities.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -93,14 +115,36 @@ struct ActivityHistoryView: View {
             guard !Task.isCancelled else { return }
             paginationToast = nil
         }
+        .onChange(of: filter) { _, filter in
+            selectedActivityIDs.removeAll()
+            trackJournalFilterIfNeeded(filter)
+        }
+        .onChange(of: activityStore.activityAccountContext) { _, _ in
+            searchText = ""
+            selectedTagID = nil
+            selectedActivityIDs.removeAll()
+        }
         .onAppear { trackCalorieExposureIfNeeded() }
         .onChange(of: visibleActivities) { _, _ in trackCalorieExposureIfNeeded() }
         .onChange(of: onboardingStore.latestWeightKilograms) { _, _ in trackCalorieExposureIfNeeded() }
     }
 
     private var list: some View {
-        List {
-            ForEach(visibleActivities) { activity in
+        let visibleRows = visibleActivities
+        let tags = activityStore.activityJournalTags
+        return List {
+            if !tags.isEmpty || selectedTagID != nil {
+                tagFilter(tags: tags)
+                    .listRowSeparator(.hidden)
+            }
+            if filter.isActive && visibleRows.isEmpty {
+                ContentUnavailableView(
+                    String(localized: "activity.journal.search.empty", defaultValue: "No matching activities"),
+                    systemImage: "magnifyingglass"
+                )
+                .listRowSeparator(.hidden)
+            }
+            ForEach(visibleRows) { activity in
                 HStack(spacing: 12) {
                     if isSelecting {
                         Image(systemName: selectedActivityIDs.contains(activity.id) ? "checkmark.circle.fill" : "circle")
@@ -125,7 +169,7 @@ struct ActivityHistoryView: View {
             }
             .onDelete { indexSet in
                 let activitiesToDelete = indexSet.compactMap { index in
-                    visibleActivities.indices.contains(index) ? visibleActivities[index] : nil
+                    visibleRows.indices.contains(index) ? visibleRows[index] : nil
                 }
                 Task {
                     for activity in activitiesToDelete {
@@ -135,12 +179,79 @@ struct ActivityHistoryView: View {
             }
             .deleteDisabled(isSelecting)
 
-            if visibleActivities.count < activityStore.activities.count || activityStore.hasMoreRemoteActivities && AuthStore.currentUserId != nil {
+            if filter.isActive {
+                // Searching uses the local history already loaded, with an explicit
+                // opt-in to fetch older titles. Queries never reach the activity API.
+                if filter.isSearching && selectedTagID == nil && canLoadOlderActivities {
+                    Button {
+                        Task { await loadOlderSearchResults() }
+                    } label: {
+                        Text(String(localized: "activity.journal.search.older", defaultValue: "Load older activities"))
+                            .outboundTapTarget()
+                    }
+                    .buttonStyle(OutboundButtonStyle(.secondary))
+                    .disabled(isLoadingPage)
+                    .listRowSeparator(.hidden)
+                }
+            } else if visibleRows.count < activityStore.activities.count || canLoadOlderActivities {
                 paginationRow
                     .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
+    }
+
+    private func tagFilter(tags: [String]) -> some View {
+        let selectedTag = tags.first { ActivityJournalEntry.tagID($0) == selectedTagID }
+        return Menu {
+            Picker(
+                String(localized: "activity.journal.tags", defaultValue: "Tags"),
+                selection: $selectedTagID
+            ) {
+                Text(String(localized: "activity.journal.tags.all", defaultValue: "All tags"))
+                    .tag(String?.none)
+                ForEach(tags, id: \.self) { tag in
+                    Text(verbatim: tag).tag(Optional(ActivityJournalEntry.tagID(tag)))
+                }
+            }
+        } label: {
+            Label(
+                selectedTag ?? String(localized: "activity.journal.tags.filter", defaultValue: "Filter by tag"),
+                systemImage: "tag"
+            )
+            .outboundTapTarget()
+        }
+        .buttonStyle(OutboundButtonStyle(.choice(isSelected: selectedTagID != nil)))
+        .accessibilityIdentifier("ActivityJournalTagFilter")
+    }
+
+    private func loadOlderSearchResults() async {
+        guard !isLoadingPage else { return }
+        isLoadingPage = true
+        defer { isLoadingPage = false }
+        if !(await activityStore.loadMoreRemoteActivities()) {
+            paginationToast = String(localized: "activity.history.load_more.failed", defaultValue: "Couldn’t load older activities. Please try again.")
+        }
+    }
+
+    private func trackJournalFilterIfNeeded(_ filter: ActivityJournalFilter) {
+        if filter.isSearching && !hasTrackedJournalSearch {
+            hasTrackedJournalSearch = true
+            trackJournalInteraction("searched")
+        }
+        if selectedTagID != nil && !hasTrackedJournalTag {
+            hasTrackedJournalTag = true
+            trackJournalInteraction("filtered_by_tag")
+        }
+    }
+
+    private func trackJournalInteraction(_ result: String) {
+        Task {
+            await analyticsManager?.track(.init(.featureExposed, properties: [
+                .feature: .string("activity_journal"),
+                .result: .string(result)
+            ]))
+        }
     }
 
     private var paginationRow: some View {
@@ -153,7 +264,7 @@ struct ActivityHistoryView: View {
         guard !isLoadingPage else { return }
         isLoadingPage = true
         defer { isLoadingPage = false }
-        let priorCount = visibleActivities.count
+        let priorCount = min(activityStore.activities.count, visibleActivityCount)
         let targetCount = visibleActivityCount + Self.pageSize
         var succeeded = true
         while activityStore.activities.count < targetCount && activityStore.hasMoreRemoteActivities && AuthStore.currentUserId != nil {
@@ -164,8 +275,8 @@ struct ActivityHistoryView: View {
             }
         }
         visibleActivityCount = min(activityStore.activities.count, targetCount)
-        let appendedCount = max(0, visibleActivities.count - priorCount)
-        let page = Int(ceil(Double(visibleActivities.count) / Double(Self.pageSize)))
+        let appendedCount = max(0, visibleActivityCount - priorCount)
+        let page = Int(ceil(Double(visibleActivityCount) / Double(Self.pageSize)))
         await analyticsManager?.track(.init(.paginatedListPageLoaded, properties: [
             .sourceType: .string("activity_history"),
             .countBucket: .string(ProductAnalyticsBucket.count(appendedCount)),

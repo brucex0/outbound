@@ -35,6 +35,16 @@ final class ActivityStore: ObservableObject {
     private var invalidatedWorkoutLinkIDs: Set<String> = []
     @Published private(set) var repositoryProjection = ActivityRepositoryProjection()
     @Published private(set) var repositorySnapshot = ActivityRepositorySnapshot()
+    var activityJournals: [UUID: ActivityJournalEntry] {
+        guard activityAccountContext == ActivityAccountBoundary.current else { return [:] }
+        return repositorySnapshot.journalEntries
+    }
+
+    var activityJournalTags: [String] {
+        ActivityJournalEntry.uniqueTags(activityJournals.values.flatMap(\.tags).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        })
+    }
     @Published private(set) var latestRecordedActivityAcceptance: RecordedActivityAcceptance?
     private var uploadingActivityIDs: Set<UUID> = []
     var synchronizationRequested: (() -> Void)?
@@ -105,6 +115,7 @@ final class ActivityStore: ObservableObject {
             do {
                 let snapshot = try await persistence.snapshot()
                 try ActivityAccountBoundary.validate()
+                guard snapshot.journalReadSequence >= repositorySnapshot.journalReadSequence else { return }
                 repositoryProjection = snapshot.projection
                 activities = snapshot.activities
                 repositorySnapshot = snapshot
@@ -203,7 +214,8 @@ final class ActivityStore: ObservableObject {
         sessionEffortRating: Int? = nil,
         performedWorkoutReference: PerformedWorkoutReference? = nil,
         plannedWorkoutCompletionQuality: String? = nil,
-        equipmentPhoto: (photo: MeasurementPhoto, tryOnAcknowledgement: Bool)? = nil
+        equipmentPhoto: (photo: MeasurementPhoto, tryOnAcknowledgement: Bool)? = nil,
+        journal: ActivityJournalEntry? = nil
     ) async throws -> SavedActivity {
         return try await ActivityAccountBoundary.withAccount {
             let resolvedTitle = title ?? autoTitle(for: summary.startedAt)
@@ -234,7 +246,8 @@ final class ActivityStore: ObservableObject {
                     recognitionBadgeIDs: recognitionBadgeIDs,
                     companionType: companionType,
                     dogs: dogs,
-                    sessionEffortRating: sessionEffortRating, performedWorkoutReference: performedWorkoutReference, plannedWorkoutCompletionQuality: plannedWorkoutCompletionQuality
+                    sessionEffortRating: sessionEffortRating, performedWorkoutReference: performedWorkoutReference, plannedWorkoutCompletionQuality: plannedWorkoutCompletionQuality,
+                    journal: journal
                 )
                 } catch {
                 ActivityDiagnosticLog.error(
@@ -264,6 +277,7 @@ final class ActivityStore: ObservableObject {
                 .persistence,
                 "Local activity save completed history_count=\(ActivityDiagnosticLog.countBucket(activities.count)) sync_pending=true"
             )
+            if let journal, !journal.isEmpty { await trackJournalUpdate(journal) }
             await exportPhotosToAlbumIfNeeded(activity)
             return activity
         }
@@ -899,7 +913,8 @@ final class ActivityStore: ObservableObject {
         startedAt: Date,
         distanceM: Double,
         durationSecs: Int,
-        gear: ActivityGearAttachment?
+        gear: ActivityGearAttachment?,
+        journal: ActivityJournalEntry? = nil
     ) async throws {
         return try await ActivityAccountBoundary.withAccount {
             defer { Task { await self.refreshRepositoryProjection() } }
@@ -988,13 +1003,35 @@ final class ActivityStore: ObservableObject {
                 )
             )
 
-            try await persistence.replace(updated)
+            try await persistence.replace(updated, journal: journal)
+            try ActivityAccountBoundary.validate()
             activityRevision += 1
             if let index = activities.firstIndex(where: { $0.id == updated.id }) {
                 activities[index] = updated
                 sortActivitiesByStartTime()
             }
+            if let journal {
+                await refreshRepositoryProjection()
+                try ActivityAccountBoundary.validate()
+                await trackJournalUpdate(journal)
+            }
         }
+    }
+
+    func updateJournal(_ journal: ActivityJournalEntry, for id: UUID) async throws {
+        try await ActivityAccountBoundary.withAccount {
+            try await persistence.updateJournal(journal, for: id)
+            await refreshRepositoryProjection()
+            try ActivityAccountBoundary.validate()
+            await trackJournalUpdate(journal)
+        }
+    }
+
+    private func trackJournalUpdate(_ journal: ActivityJournalEntry) async {
+        await analyticsManager?.track(.init(.featureExposed, properties: [
+            .feature: .string("activity_journal"),
+            .result: .string(journal.isEmpty ? "cleared" : "saved")
+        ]))
     }
 
     func updatePhotos(

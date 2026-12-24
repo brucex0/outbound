@@ -4,6 +4,7 @@ import UIKit
 
 actor ActivityPersistence {
     static let shared = ActivityPersistence()
+    private var journalReadSequence: UInt64 = 0
 
     nonisolated static func imageURL(for photo: SavedPhoto) -> URL {
         LocalActivityStore.imageURL(for: photo)
@@ -32,7 +33,8 @@ actor ActivityPersistence {
         dogs: [DogIdentity] = [],
         sessionEffortRating: Int? = nil,
         performedWorkoutReference: PerformedWorkoutReference? = nil,
-        plannedWorkoutCompletionQuality: String? = nil
+        plannedWorkoutCompletionQuality: String? = nil,
+        journal: ActivityJournalEntry? = nil
     ) throws -> SavedActivity {
         try LocalActivityStore.save(
             summary: summary,
@@ -55,7 +57,8 @@ actor ActivityPersistence {
             recognitionBadgeIDs: recognitionBadgeIDs,
             companionType: companionType,
             dogs: dogs,
-            sessionEffortRating: sessionEffortRating, performedWorkoutReference: performedWorkoutReference, plannedWorkoutCompletionQuality: plannedWorkoutCompletionQuality
+            sessionEffortRating: sessionEffortRating, performedWorkoutReference: performedWorkoutReference, plannedWorkoutCompletionQuality: plannedWorkoutCompletionQuality,
+            journal: journal
         )
     }
 
@@ -71,7 +74,8 @@ actor ActivityPersistence {
     #endif
 
     func snapshot() throws -> ActivityRepositorySnapshot {
-        try ActivityRepositorySnapshot(activities: LocalActivityStore.load().sorted { $0.startedAt > $1.startedAt }, projection: LocalActivityStore.projection())
+        journalReadSequence &+= 1
+        return try LocalActivityStore.snapshot(journalReadSequence: journalReadSequence)
     }
 
     func reject(_ id: UUID, generation: UInt64, category: String) throws {
@@ -145,8 +149,12 @@ actor ActivityPersistence {
         try LocalActivityStore.preserveOriginalElevationRoute(route, for: activityID)
     }
 
-    func replace(_ activity: SavedActivity, mutation: Bool = true) throws {
-        try LocalActivityStore.replace(activity, mutation: mutation)
+    func replace(_ activity: SavedActivity, mutation: Bool = true, journal: ActivityJournalEntry? = nil) throws {
+        try LocalActivityStore.replace(activity, mutation: mutation, journal: journal)
+    }
+
+    func updateJournal(_ journal: ActivityJournalEntry, for id: UUID) throws {
+        try LocalActivityStore.updateJournal(journal, for: id)
     }
 
 #if DEBUG && targetEnvironment(simulator)
@@ -217,7 +225,8 @@ private nonisolated enum LocalActivityStore {
         dogs: [DogIdentity] = [],
         sessionEffortRating: Int? = nil,
         performedWorkoutReference: PerformedWorkoutReference? = nil,
-        plannedWorkoutCompletionQuality: String? = nil
+        plannedWorkoutCompletionQuality: String? = nil,
+        journal: ActivityJournalEntry? = nil
     ) throws -> SavedActivity {
         let activityId = UUID()
         let activityDirectory = try directory(for: activityId)
@@ -289,7 +298,7 @@ private nonisolated enum LocalActivityStore {
 
         var activities = try load()
         activities.insert(activity, at: 0)
-        try saveManifest(activities)
+        try saveManifest(activities, newJournal: journal.map { (activityId, $0) })
         return activity
     }
 
@@ -313,9 +322,27 @@ private nonisolated enum LocalActivityStore {
 
     static func load() throws -> [SavedActivity] {
         try ActivityAccountBoundary.validate()
-        let manifestActivities = try readManifest().records
-            .filter { $0.owner == ActivityAccountBoundary.context.owner }.map(\.activity)
-        return try manifestActivities.map { activity in
+        return try load(records: readManifest().records.filter { $0.owner == ActivityAccountBoundary.context.owner })
+    }
+
+    static func snapshot(journalReadSequence: UInt64) throws -> ActivityRepositorySnapshot {
+        let manifest = try readManifest()
+        let owner = ActivityAccountBoundary.context.owner
+        let records = manifest.records.filter { $0.owner == owner }
+        let journalEntries = Dictionary(uniqueKeysWithValues: records.compactMap { record in
+            record.journal.map { (record.activity.id, $0) }
+        })
+        return try ActivityRepositorySnapshot(
+            activities: load(records: records).sorted { $0.startedAt > $1.startedAt },
+            projection: projection(in: manifest, owner: owner),
+            journalEntries: journalEntries,
+            journalReadSequence: journalReadSequence
+        )
+    }
+
+    private static func load(records: [ActivityRepositoryRecord]) throws -> [SavedActivity] {
+        try records.map { record in
+            let activity = record.activity
             guard activity.route == nil else {
                 try? saveRoute(activity.route!, for: activity.id)
                 return activity.withRoute(try loadRoute(for: activity.id))
@@ -331,17 +358,32 @@ private nonisolated enum LocalActivityStore {
         removeMediaIfUnreferenced(activity.id, manifest: try readManifest())
     }
 
-    static func replace(_ activity: SavedActivity, mutation: Bool = true) throws {
+    static func replace(_ activity: SavedActivity, mutation: Bool = true, journal entry: ActivityJournalEntry? = nil) throws {
         var manifest = try readManifest()
-        guard let index = manifest.records.firstIndex(where: { $0.owner == ActivityAccountBoundary.context.owner && $0.activity.id == activity.id }) else { return }
+        guard let index = manifest.records.firstIndex(where: { $0.owner == ActivityAccountBoundary.context.owner && $0.activity.id == activity.id }) else {
+            if entry != nil { throw CocoaError(.fileNoSuchFile) }
+            return
+        }
         let nextGeneration = manifest.records[index].generation + (mutation ? 1 : 0)
         let journal = mutation ? try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: nextGeneration) : nil
         if mutation { try saveRoute(activity.route, for: activity.id) }
         manifest.records[index].activity = activity.withRoute(nil)
         manifest.records[index].generation = nextGeneration
         if mutation { manifest.records[index].rejection = nil }
+        if let entry { manifest.records[index].journal = entry.storedValue }
         try writeManifest(manifest)
         if let journal { try FileManager.default.removeItem(at: journal) }
+    }
+
+    static func updateJournal(_ journal: ActivityJournalEntry, for id: UUID) throws {
+        var manifest = try readManifest()
+        let owner = ActivityAccountBoundary.context.owner
+        guard let index = manifest.records.firstIndex(where: { $0.owner == owner && $0.activity.id == id }) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        guard manifest.records[index].journal != journal.storedValue else { return }
+        manifest.records[index].journal = journal.storedValue
+        try writeManifest(manifest)
     }
 
     static func updatePhotos(
@@ -439,7 +481,8 @@ private nonisolated enum LocalActivityStore {
         let generation = (index.map { manifest.records[$0].generation } ?? 0) + 1
         let journal = try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: generation)
         try saveRoute(activity.route, for: activity.id)
-        let record = ActivityRepositoryRecord(owner: owner, generation: generation, activity: activity.withRoute(nil))
+        let record = ActivityRepositoryRecord(owner: owner, generation: generation, activity: activity.withRoute(nil),
+            journal: index.flatMap { manifest.records[$0].journal })
         if let index { manifest.records[index] = record } else { manifest.records.append(record) }
         try writeManifest(manifest)
         try FileManager.default.removeItem(at: journal)
@@ -615,7 +658,7 @@ private nonisolated enum LocalActivityStore {
         try encoder.encode(manifest).write(to: try manifestURL(), options: .atomic)
     }
 
-    private static func saveManifest(_ activities: [SavedActivity], mutatedIDs: Set<UUID> = []) throws {
+    private static func saveManifest(_ activities: [SavedActivity], newJournal: (UUID, ActivityJournalEntry)? = nil) throws {
         try ActivityAccountBoundary.validate()
         let owner = ActivityAccountBoundary.context.owner
         var manifest = try readManifest()
@@ -623,15 +666,18 @@ private nonisolated enum LocalActivityStore {
         manifest.records.removeAll { $0.owner == owner }
         manifest.records += activities.map { activity in
             let prior = old[activity.id]
-            let changed = mutatedIDs.contains(activity.id)
-            return ActivityRepositoryRecord(owner: owner, generation: (prior?.generation ?? 0) + (prior == nil || changed ? 1 : 0), activity: activity, rejection: changed ? nil : prior?.rejection)
+            let journal = newJournal?.0 == activity.id ? newJournal?.1.storedValue : prior?.journal
+            return ActivityRepositoryRecord(owner: owner, generation: prior?.generation ?? 1, activity: activity,
+                rejection: prior?.rejection, journal: journal)
         }
         try writeManifest(manifest)
     }
 
     static func projection() throws -> ActivityRepositoryProjection {
-        try ActivityAccountBoundary.validate()
-        let manifest = try readManifest(), owner = ActivityAccountBoundary.context.owner
+        try projection(in: readManifest(), owner: ActivityAccountBoundary.context.owner)
+    }
+
+    private static func projection(in manifest: ActivityRepositoryManifest, owner: String) -> ActivityRepositoryProjection {
         let pending = manifest.records.filter { $0.owner == owner && $0.activity.sync?.isSynced != true && $0.rejection == nil }
             .compactMap { $0.activity.performedWorkoutReference?.plannedWorkoutId }
         let rejected = manifest.records.filter { $0.owner == owner && $0.rejection != nil }
@@ -685,7 +731,7 @@ private nonisolated enum LocalActivityStore {
         let journal = try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: (index.map { manifest.records[$0].generation } ?? 0) + 1)
         try saveRoute(activity.route, for: activity.id)
         let baseline = index.map { activity.withPhotos(manifest.records[$0].activity.photos) } ?? activity
-        let record = ActivityRepositoryRecord(owner: owner, generation: (index.map { manifest.records[$0].generation } ?? 0) + 1, activity: baseline.withRoute(nil))
+        let record = ActivityRepositoryRecord(owner: owner, generation: (index.map { manifest.records[$0].generation } ?? 0) + 1, activity: baseline.withRoute(nil), journal: index.flatMap { manifest.records[$0].journal })
         if let index { manifest.records[index] = record } else { manifest.records.append(record) }
         if observesCompletion, let serverID = activity.sync?.serverActivityId {
             var associations = manifest.confirmedCompletions[owner] ?? []
@@ -886,7 +932,8 @@ private nonisolated enum LocalActivityStore {
             try FileManager.default.copyItem(at: originalRoute, to: targetOriginal)
         }
         manifest.records.removeAll { $0.owner == owner && ($0.activity.id == source.id || $0.activity.id == canonical.id) }
-        manifest.records.append(.init(owner: owner, generation: generation, activity: canonical.withRoute(nil)))
+        manifest.records.append(.init(owner: owner, generation: generation, activity: canonical.withRoute(nil),
+            journal: ActivityJournalEntry.merging(target?.journal, with: original.journal)))
         retain(receipt, in: &manifest)
         try writeManifest(manifest)
         try FileManager.default.removeItem(at: journal)

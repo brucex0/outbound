@@ -9,7 +9,8 @@ extension ActivityFlowCoordinator {
         photos: [(UIImage, PhotoMetadata)],
         reflection: FinishReflection,
         sessionEffortRating: Int?,
-        completionQuality: String? = nil
+        completionQuality: String? = nil,
+        journal: ActivityJournalEntry? = nil
     ) async -> Bool {
         guard self.review.pendingActivity?.id == activity.id else {
             ActivityDiagnosticLog.error(.persistence, "Post-run save rejected reason=pending_activity_changed")
@@ -106,7 +107,8 @@ extension ActivityFlowCoordinator {
                 plannedWorkoutCompletionQuality: completionQuality,
                 equipmentPhoto: self.review.indoorDraft.equipmentPhoto.map {
                     (photo: $0, tryOnAcknowledgement: !self.dependencies.connectivityStore.isOffline)
-                }
+                },
+                journal: journal
             )
         } catch {
             ActivityDiagnosticLog.error(

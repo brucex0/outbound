@@ -84,6 +84,11 @@ struct ActivityDetailView: View {
         return activityStore.activity(id: activity.id) ?? activity
     }
 
+    private var journalEntry: ActivityJournalEntry? {
+        guard usesStoredActivity, showsPrivateDetails else { return nil }
+        return activityStore.activityJournals[activity.id]
+    }
+
     private var activityRecognitions: [ActivityRecognitionDisplay] {
         recognitionStore.activityDisplays(for: currentActivity.id)
     }
@@ -378,7 +383,11 @@ struct ActivityDetailView: View {
             Alert(title: Text(String(localized: "activity.share_route.unable", defaultValue: "Unable to Share Route")), message: Text(error.message))
         }
         .sheet(isPresented: $isEditPresented) {
-            EditActivityView(activity: currentActivity)
+            EditActivityView(
+                activity: currentActivity,
+                journal: usesStoredActivity && showsPrivateDetails ? (journalEntry ?? ActivityJournalEntry()) : nil,
+                account: activityStore.activityAccountContext
+            )
                 .environmentObject(activityStore)
                 .environmentObject(gearStore)
         }
@@ -499,6 +508,7 @@ struct ActivityDetailView: View {
                                 .padding(.top, 14)
                         }
                         statsHeroSection
+                        if let journalEntry { ActivityJournalDetailSection(entry: journalEntry) }
                         if showsPrivateDetails, showsMetadataSection { metadataSection }
                         if showsPrivateDetails, currentActivity.activityType == .running,
                            let cadence = currentActivity.cadence, !(cadence.samples ?? []).isEmpty {
@@ -2129,6 +2139,10 @@ private struct EditActivityView: View {
     @State private var initialDistanceText = ""
     @State private var units: MeasurementUnitSystem = .metric
     @State private var confirmDiscard = false
+    @State private var openedJournal: ActivityJournalEntry?
+    @State private var editorAccount: ActivityAccountContext
+    @State private var journalNote: String
+    @State private var journalTagsText: String
     @State private var shoeID: UUID?
     @State private var isSaving = false
     @State private var saveError: String?
@@ -2140,8 +2154,12 @@ private struct EditActivityView: View {
     @State private var isImporting = false
     @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
 
-    init(activity: SavedActivity) {
+    init(activity: SavedActivity, journal: ActivityJournalEntry?, account: ActivityAccountContext) {
         self.activity = activity
+        _openedJournal = State(initialValue: journal)
+        _editorAccount = State(initialValue: account)
+        _journalNote = State(initialValue: journal?.note ?? "")
+        _journalTagsText = State(initialValue: journal?.tags.joined(separator: ", ") ?? "")
         _draftPhotos = State(initialValue: activity.photos.map(EditableActivityPhoto.saved))
         _title = State(initialValue: activity.title)
         _startedAt = State(initialValue: activity.startedAt)
@@ -2167,6 +2185,10 @@ private struct EditActivityView: View {
                                 .accessibilityIdentifier("EditActivityTitle")
                         }
                         DatePicker("Date", selection: $startedAt)
+                    }
+
+                    if openedJournal != nil {
+                        editorCard("activity.journal.title") { journalFields }
                     }
 
                     ActivityPhotoReviewSection(
@@ -2233,7 +2255,7 @@ private struct EditActivityView: View {
                 }
                 .buttonStyle(OutboundButtonStyle(.primary))
                 .controlSize(.large)
-                .disabled(isSaving || isImporting || !hasChanges || !validMetrics)
+                .disabled(isSaving || isImporting || !canSave)
                 .padding()
                 .background(.bar)
             }
@@ -2247,6 +2269,9 @@ private struct EditActivityView: View {
             }
         }
         .interactiveDismissDisabled(hasChanges || isSaving || isImporting)
+        .onChange(of: activityStore.activityAccountContext) { _, account in
+            if account != editorAccount { dismiss() }
+        }
         .onAppear {
             guard initialDistanceText.isEmpty else { return }
             units = measurementPreferences.unitSystem
@@ -2326,6 +2351,57 @@ private struct EditActivityView: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var journalFields: some View {
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            ActivityJournalPrivacyLabel()
+            ActivityJournalNoteField(note: $journalNote)
+            TextField(
+                String(localized: "activity.journal.tags", defaultValue: "Tags"),
+                text: $journalTagsText
+            )
+            .textFieldStyle(.roundedBorder)
+            .outboundInputFocus($focusedInput, equals: "journalTags")
+            .submitLabel(.done)
+            .onSubmit { focusedInput = nil }
+            .accessibilityIdentifier("ActivityJournalTags")
+            Text(String(localized: "activity.journal.tags.hint", defaultValue: "Separate tags with commas."))
+                .outboundTextStyle(.caption)
+                .foregroundStyle(.secondary)
+            if !reusableJournalTags.isEmpty {
+                Menu {
+                    ForEach(reusableJournalTags, id: \.self) { tag in
+                        Button {
+                            journalTagsText = (journalDraft.tags + [tag]).joined(separator: ", ")
+                        } label: {
+                            Text(verbatim: tag)
+                        }
+                    }
+                } label: {
+                    Label(
+                        String(localized: "activity.journal.tags.reuse", defaultValue: "Use an existing tag"),
+                        systemImage: "tag"
+                    )
+                    .outboundTapTarget()
+                }
+                .buttonStyle(OutboundButtonStyle(.secondary))
+            }
+        }
+    }
+
+    private var journalDraft: ActivityJournalEntry {
+        ActivityJournalEntry(note: journalNote, tags: ActivityJournalEntry.parseTags(journalTagsText))
+    }
+
+    private var reusableJournalTags: [String] {
+        let currentIDs = Set(journalDraft.tags.map(ActivityJournalEntry.tagID))
+        return activityStore.activityJournalTags.filter { !currentIDs.contains(ActivityJournalEntry.tagID($0)) }
+    }
+
+    private var journalChange: ActivityJournalEntry? {
+        guard let openedJournal, journalDraft != openedJournal else { return nil }
+        return journalDraft
     }
 
     private var photoMetadata: PhotoMetadata {
@@ -2452,7 +2528,7 @@ private struct EditActivityView: View {
         return units.paceString(secondsPerKilometer: pace)
     }
 
-    private var hasChanges: Bool {
+    private var hasActivityChanges: Bool {
         let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let distanceM = editedDistance
         let durationSecs = editedDuration
@@ -2465,39 +2541,55 @@ private struct EditActivityView: View {
             || photosChanged
     }
 
+    private var hasChanges: Bool { hasActivityChanges || journalChange != nil }
+    private var canSave: Bool { hasChanges && (!hasActivityChanges || validMetrics) }
+
     private func save() async {
         focusedInput = nil
-        guard !isSaving, !isImporting, hasChanges, validMetrics else { return }
+        guard !isSaving, !isImporting, canSave else { return }
         isSaving = true
         defer { isSaving = false }
         let distanceM = editedDistance
         let durationSecs = editedDuration
         let selectedShoe = shoeID.flatMap { id in gearStore.shoes.first { $0.id == id } }
+        let journal = journalChange
         do {
-            try await activityStore.updateActivity(
-                activity,
-                title: title,
-                startedAt: startedAt,
-                distanceM: distanceM,
-                durationSecs: durationSecs,
-                gear: gearStore.attachment(for: selectedShoe)
-            )
-            if photosChanged {
-                let kept = draftPhotos.compactMap { photo -> SavedPhoto? in
-                    if case .saved(let saved) = photo { return saved }; return nil
+            try await ActivityAccountBoundary.$operation.withValue(editorAccount) {
+                try ActivityAccountBoundary.validate()
+                if hasActivityChanges {
+                    try await activityStore.updateActivity(
+                        activity,
+                        title: title,
+                        startedAt: startedAt,
+                        distanceM: distanceM,
+                        durationSecs: durationSecs,
+                        gear: gearStore.attachment(for: selectedShoe),
+                        journal: journal
+                    )
+                    if let journal { openedJournal = journal }
+                } else if let journal {
+                    try await activityStore.updateJournal(journal, for: activity.id)
                 }
-                let added = draftPhotos.compactMap { photo -> PostRunPhoto? in
-                    if case .added(let added) = photo { return added }; return nil
+                if photosChanged {
+                    let kept = draftPhotos.compactMap { photo -> SavedPhoto? in
+                        if case .saved(let saved) = photo { return saved }; return nil
+                    }
+                    let added = draftPhotos.compactMap { photo -> PostRunPhoto? in
+                        if case .added(let added) = photo { return added }; return nil
+                    }
+                    let baseIDs = kept.map(\.id) + added.map(\.id)
+                    let order = draftPhotos.compactMap { photo in baseIDs.firstIndex(of: photo.id) }
+                    try await activityStore.updatePhotos(for: activity, keeping: kept,
+                        adding: added.map { ($0.image, $0.metadata) }, photoOrder: order)
                 }
-                let baseIDs = kept.map(\.id) + added.map(\.id)
-                let order = draftPhotos.compactMap { photo in baseIDs.firstIndex(of: photo.id) }
-                try await activityStore.updatePhotos(for: activity, keeping: kept,
-                    adding: added.map { ($0.image, $0.metadata) }, photoOrder: order)
+                try ActivityAccountBoundary.validate()
             }
             await analyticsManager?.track(.init(.featureExposed, properties: [
                 .feature: .string("activity_editor_saved")
             ]))
             dismiss()
+        } catch is CancellationError {
+            // The editor is dismissed when its owning account changes.
         } catch {
             NSLog("Activity metadata save failed: domain=%@ code=%ld", (error as NSError).domain, (error as NSError).code)
             saveError = error.localizedDescription
