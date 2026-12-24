@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -688,25 +689,32 @@ fun RouteFinderHost(
         if (state.mapFirst) {
             // The map owns the entire viewport; only interactive overlays consume insets.
             plannerMap(Modifier.fillMaxSize())
-            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(overlayInsets)
-                .onGloballyPositioned { overlayBounds = it.boundsInRoot() }) {
-                if (!placingOnMap) Box(Modifier.align(Alignment.TopCenter).onGloballyPositioned { toolbarBounds = it.boundsInRoot() }.testTag("route.planner.toolbar")) {
-                    finderToolbar()
+            val bottomInsets = overlayInsets.only(WindowInsetsSides.Bottom)
+            val frameInsets = overlayInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                .union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+            Box(Modifier.fillMaxSize().windowInsetsPadding(frameInsets)) {
+                Box(Modifier.fillMaxSize().windowInsetsPadding(bottomInsets)
+                    .onGloballyPositioned { overlayBounds = it.boundsInRoot() }) {
+                    if (!placingOnMap) Box(Modifier.align(Alignment.TopCenter).onGloballyPositioned { toolbarBounds = it.boundsInRoot() }.testTag("route.planner.toolbar")) {
+                        finderToolbar()
+                    }
                 }
                 Surface(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .heightIn(max = maxHeight * if (WindowInsets.isImeVisible) .85f else .65f)
                         .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                         .testTag("route.planner.bottom_panel"),
                     color = MaterialTheme.colorScheme.surface,
-                    shape = MaterialTheme.shapes.large,
+                    shape = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)),
                     tonalElevation = 3.dp,
                 ) {
-                    Column {
-                        startControls()
-                        if (showingProgress && progressInPanel) progressContent(Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                            plannerBottomContent()
+                    // Keep the controls and height limit inside the safe area while the surface fills the inset.
+                    BoxWithConstraints(Modifier.windowInsetsPadding(bottomInsets), propagateMinConstraints = true) {
+                        Column(Modifier.heightIn(max = maxHeight * if (WindowInsets.isImeVisible) .85f else .65f)) {
+                            startControls()
+                            if (showingProgress && progressInPanel) progressContent(Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                plannerBottomContent()
+                            }
                         }
                     }
                 }
