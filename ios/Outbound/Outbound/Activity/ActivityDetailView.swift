@@ -2786,8 +2786,9 @@ private struct EditActivityView: View {
         do {
             try await ActivityAccountBoundary.$operation.withValue(editorAccount) {
                 try ActivityAccountBoundary.validate()
+                let savedStartArea: ActivityStartArea?
                 if hasActivityChanges && !privateDetailsOnly {
-                    try await activityStore.updateActivity(
+                    savedStartArea = try await activityStore.updateActivity(
                         activity,
                         title: title,
                         startedAt: startedAt,
@@ -2798,11 +2799,13 @@ private struct EditActivityView: View {
                         startArea: startArea
                     )
                 } else if hasPrivateChanges {
-                    try await activityStore.updatePrivateDetails(journal: journal, startArea: startArea, for: activity.id)
+                    savedStartArea = try await activityStore.updatePrivateDetails(journal: journal, startArea: startArea, for: activity.id)
+                } else {
+                    savedStartArea = nil
                 }
                 if let journal, journal.hasChanges { openedJournal = journal.draft }
-                if let startArea {
-                    startAreaDraft = ActivityStartAreaDraft(startArea.value)
+                if let savedStartArea {
+                    startAreaDraft = ActivityStartAreaDraft(savedStartArea)
                 }
                 if photosChanged && !privateDetailsOnly {
                     let kept = draftPhotos.compactMap { photo -> SavedPhoto? in

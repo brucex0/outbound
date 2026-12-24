@@ -138,9 +138,10 @@ struct ActivityPersistenceTests {
     @Test func privateStartAreaSurvivesRefreshAdoptionAndRejectsLateInference() async throws {
         let persistence = ActivityPersistence.shared
         let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let routeLocations = [CLLocation(latitude: 37.3317654, longitude: -122.0301798),
-                              CLLocation(latitude: 37.3321, longitude: -122.0310)]
-        let source = try await saveJournalFixture(persistence, locations: routeLocations)
+        let location = CLLocation(coordinate: .init(latitude: 37.3317654, longitude: -122.0301798),
+                                  altitude: 0, horizontalAccuracy: 12, verticalAccuracy: -1, timestamp: start)
+        let indoor = ActivityIndoorMetadata(isIndoor: true, mode: nil, workoutLocation: .init(location))
+        let source = try await saveJournalFixture(persistence, indoor: indoor)
         let target = try await saveJournalFixture(persistence)
         defer {
             Task {
@@ -151,7 +152,7 @@ struct ActivityPersistenceTests {
         let generation = try #require(await persistence.generation(for: source.id))
         let coordinate = try #require(source.startAreaCoordinate)
         let inferred = ActivityStartArea(city: "Cupertino", origin: .inferred, modifiedAt: start)
-        let wrongCoordinate = try #require(ActivityStartCoordinate(routeLocations[1].coordinate))
+        let wrongCoordinate = try #require(ActivityStartCoordinate(.init(latitude: 37.3321, longitude: -122.0310)))
         #expect(try await persistence.storeInferredStartArea(inferred, for: source.id, coordinate: wrongCoordinate) == false)
         #expect(try await persistence.storeInferredStartArea(inferred, for: source.id, coordinate: coordinate))
         let clear = ActivityStartArea(origin: .cleared, modifiedAt: start.addingTimeInterval(1))
@@ -183,6 +184,61 @@ struct ActivityPersistenceTests {
         #expect(!String(decoding: clientExtras, as: UTF8.self).contains("Palo Alto"))
         try await persistence.delete(synced)
         #expect(try await persistence.snapshot().startAreas[target.id] == nil)
+    }
+
+    @Test func staleStartAreaDraftPreservesPersistedRouteAndOtherEdits() async throws {
+        let persistence = ActivityPersistence.shared
+        let stale = try await saveJournalFixture(persistence)
+        let source = try await saveJournalFixture(persistence)
+        defer {
+            Task {
+                try? await persistence.delete(source)
+                try? await persistence.delete(stale)
+            }
+        }
+        #expect(!stale.hasRoute)
+        let start = stale.startedAt
+        let route = SavedRoute.original(from: [[
+            CLLocation(latitude: 37.3317, longitude: -122.0301),
+            CLLocation(latitude: 37.3321, longitude: -122.0310)
+        ]])
+        let synced = stale.withSync(.init(clientActivityId: stale.id.uuidString, serverActivityId: "synthetic-route-race",
+                                        lastAttemptAt: nil, syncedAt: start, lastError: nil, localUpdatedAt: nil))
+        try await persistence.replaceOrInsert(synced)
+        let targetGeneration = try #require(await persistence.generation(for: stale.id))
+        let sourceGeneration = try #require(await persistence.generation(for: source.id))
+        let receipt = ActivityReconciliationReceipt(planningRevision: 0, statisticsRevision: 0, completion: nil)
+        let adopted = try await persistence.adoptCanonical(synced.withRoute(route), replacing: source,
+            generation: sourceGeneration, canonicalGeneration: targetGeneration, receipt: receipt)
+        #expect(adopted?.id == stale.id)
+        let hydrated = try #require(await persistence.load().first { $0.id == stale.id })
+        let savedRoute = try #require(hydrated.route)
+        let coordinate = try #require(hydrated.startAreaCoordinate)
+        let inferred = ActivityStartArea(city: "Cupertino", origin: .inferred, modifiedAt: start)
+        #expect(try await persistence.storeInferredStartArea(inferred, for: stale.id, coordinate: coordinate))
+
+        let areaDraft = ActivityStartAreaEdit(baseline: nil, value: .init(city: "Other city", origin: .manual))
+        let journal = ActivityJournalEntry(note: "Keep this edit", tags: ["Morning"])
+        let ignoredAdoptedArea = try await persistence.updatePrivateDetails(
+            journal: .init(baseline: .init(), draft: journal), startArea: areaDraft, for: source.id
+        )
+        #expect(ignoredAdoptedArea == nil)
+        #expect(try await persistence.snapshot().journalEntries[stale.id] == journal)
+        #expect(try await persistence.snapshot().startAreas[stale.id] == inferred)
+
+        let edited = SavedActivity(id: stale.id, title: "Edited title", guideNudge: stale.guideNudge,
+            reflection: stale.reflection, createdAt: stale.createdAt, startedAt: start, endedAt: stale.endedAt,
+            durationSecs: stale.durationSecs, distanceM: stale.distanceM, avgPace: stale.avgPace, route: stale.route,
+            photos: stale.photos, sync: stale.sync)
+        let saved = try await persistence.replaceMetadata(edited, journal: nil, startArea: areaDraft)
+        #expect(saved.savedStartArea == nil)
+        #expect(saved.activity.route == savedRoute)
+        let final = try await persistence.snapshot()
+        let reloaded = try #require(final.activities.first { $0.id == stale.id })
+        #expect(reloaded.title == edited.title)
+        #expect(reloaded.route == savedRoute)
+        #expect(final.startAreas[stale.id] == inferred)
+        #expect(final.journalEntries[stale.id] == journal)
     }
 
     @Test func privateJournalSurvivesRefreshAndCanonicalAdoption() async throws {
@@ -362,14 +418,14 @@ struct ActivityPersistenceTests {
     }
 
     private func saveJournalFixture(_ persistence: ActivityPersistence, journal: ActivityJournalEntry? = nil,
-                                    locations: [CLLocation] = []) async throws -> SavedActivity {
+                                    indoor: ActivityIndoorMetadata? = nil) async throws -> SavedActivity {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let summary = ActivitySummary(startedAt: start, endedAt: start.addingTimeInterval(900), durationSecs: 900,
-            distanceM: 3000, avgPace: 300, trackPoints: locations)
+            distanceM: 3000, avgPace: 300, trackPoints: [])
         return try await persistence.save(
             summary: summary, photos: [], activityType: .running, title: "Journal persistence test",
             guideNudge: "", reflection: nil, goal: nil, energyKilocalories: nil, source: .outboundRecorded,
-            gear: nil, manualEdits: nil, indoor: nil, cadence: nil, heartRateZones: nil,
+            gear: nil, manualEdits: nil, indoor: indoor, cadence: nil, heartRateZones: nil,
             recordingSession: nil, activityEventID: nil, followedRoute: nil, recognitionBadgeIDs: [],
             companionType: nil, journal: journal
         )

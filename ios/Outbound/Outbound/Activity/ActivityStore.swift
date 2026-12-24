@@ -981,6 +981,7 @@ final class ActivityStore: ObservableObject {
         }
     }
 
+    @discardableResult
     func updateActivity(
         _ activity: SavedActivity,
         title: String,
@@ -990,7 +991,7 @@ final class ActivityStore: ObservableObject {
         gear: ActivityGearAttachment?,
         journal: ActivityJournalEdit? = nil,
         startArea: ActivityStartAreaEdit? = nil
-    ) async throws {
+    ) async throws -> ActivityStartArea? {
         return try await ActivityAccountBoundary.withAccount {
             defer { Task { await self.refreshRepositoryProjection() } }
             // Nested editors may have already committed photos since this editor opened.
@@ -1078,35 +1079,37 @@ final class ActivityStore: ObservableObject {
                 )
             )
 
-            try await persistence.replace(updated, journal: journal, startArea: startArea)
+            let (persisted, savedStartArea) = try await persistence.replaceMetadata(updated, journal: journal, startArea: startArea)
             try ActivityAccountBoundary.validate()
             activityRevision += 1
-            if let index = activities.firstIndex(where: { $0.id == updated.id }) {
-                activities[index] = updated
+            if let index = activities.firstIndex(where: { $0.id == persisted.id }) {
+                activities[index] = persisted
                 sortActivitiesByStartTime()
             }
-            if journal?.hasChanges == true || startArea != nil {
+            if journal?.hasChanges == true || savedStartArea != nil {
                 await refreshRepositoryProjection()
                 try ActivityAccountBoundary.validate()
             }
-            if let startArea { await trackStartAreaUpdate(startArea.value) }
+            if let savedStartArea { await trackStartAreaUpdate(savedStartArea) }
             if let journal, journal.hasChanges {
                 synchronizationRequested?()
                 await trackJournalUpdate(journal.draft)
             }
+            return savedStartArea
         }
     }
 
-    func updatePrivateDetails(journal: ActivityJournalEdit?, startArea: ActivityStartAreaEdit?, for id: UUID) async throws {
-        try await ActivityAccountBoundary.withAccount {
-            try await persistence.updatePrivateDetails(journal: journal, startArea: startArea, for: id)
+    func updatePrivateDetails(journal: ActivityJournalEdit?, startArea: ActivityStartAreaEdit?, for id: UUID) async throws -> ActivityStartArea? {
+        return try await ActivityAccountBoundary.withAccount {
+            let savedStartArea = try await persistence.updatePrivateDetails(journal: journal, startArea: startArea, for: id)
             await refreshRepositoryProjection()
             try ActivityAccountBoundary.validate()
-            if let startArea { await trackStartAreaUpdate(startArea.value) }
+            if let savedStartArea { await trackStartAreaUpdate(savedStartArea) }
             if let journal, journal.hasChanges {
                 synchronizationRequested?()
                 await trackJournalUpdate(journal.draft)
             }
+            return savedStartArea
         }
     }
 
