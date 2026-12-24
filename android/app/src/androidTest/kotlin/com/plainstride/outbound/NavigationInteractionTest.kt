@@ -679,7 +679,9 @@ class NavigationInteractionTest {
         click(context.getString(com.plainstride.outbound.feature.community.R.string.planner_retry))
         shown("California, United States")
         shown("Washington, United States")
-        ui.onAllNodesWithText("Long Beach").filter(hasClickAction()).assertCountEquals(2)
+        ui.onAllNodesWithText("Long Beach").filter(
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button),
+        ).assertCountEquals(2)
         publicScreenshot("find-near-namesakes")
         click("Washington, United States")
         waitForRequest(FindRoutesNear(places.washington.coordinate.latitude, places.washington.coordinate.longitude, 10.0))
