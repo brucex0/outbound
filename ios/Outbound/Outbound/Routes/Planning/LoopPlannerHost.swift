@@ -175,8 +175,13 @@ private struct LoopPlannerScreen: View {
                 }
                 .safeAreaInset(edge: .bottom) {
                     VStack(spacing: 0) {
-                        if sharedMapPlacement { placementControls }
-                        else {
+                        if sharedMapPlacement {
+                            if compactFind {
+                                findMapRouteCredit.frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, OutboundSpacing.screen)
+                            }
+                            placementControls
+                        } else {
                             if compactFind { findMapControls }
                             else if session.mapFirstEnabled && !selectionContext.sharedFinderModes { mapControls }
                             comparison
@@ -600,13 +605,53 @@ private struct LoopPlannerScreen: View {
                     searchAreaCenter = nil
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("route_find"), .result: .string("area_searched")])) }
                 }.buttonStyle(OutboundButtonStyle(.secondary)).accessibilityIdentifier("route.find.search_area")
+                    .layoutPriority(1)
             }
+            findMapRouteCredit
             Spacer(minLength: 0)
             Button { searchAreaCenter = nil; useMyLocation() } label: { Image(systemName: "location.fill") }
                 .buttonStyle(OutboundIconButtonStyle(.secondary))
                 .accessibilityLabel(String(localized: "route.planner.my_location", defaultValue: "My location"))
                 .accessibilityIdentifier("loop.my_location").disabled(session.locating)
         }.padding(.horizontal, OutboundSpacing.screen).padding(.bottom, OutboundSpacing.compact)
+    }
+    @ViewBuilder private var findMapRouteCredit: some View {
+        if let credit = findMapRouteAttribution, let terms = URL(string: "https://www.openstreetmap.org/copyright") {
+            Link(destination: terms) {
+                Text(credit)
+                    .font(.caption2).underline().foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, OutboundSpacing.compact)
+                    .padding(.vertical, OutboundSpacing.compact / 2)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
+                    .outboundTapTarget()
+            }.buttonStyle(.plain)
+                .environment(\.openURL, OpenURLAction { _ in
+                    Task { await analytics?.track(.init(.featureExposed, properties: [
+                        .feature: .string("route_find"), .result: .string("map_attribution_opened")])) }
+                    return .systemAction
+                })
+        }
+    }
+    private var findMapRouteAttribution: String? {
+        guard session.candidates.indices.contains(selectedIndex) else { return nil }
+        let candidate = session.candidates[selectedIndex]
+        guard candidate.points.count > 1 else { return nil }
+        let osmCredit = String(localized: "route.find.osm_attribution", defaultValue: "© OpenStreetMap contributors")
+        let credit: String
+        switch candidate.provenance?.provider {
+        case "osm":
+            return osmCredit
+        case "ors", "trailrouter", "waymarked":
+            credit = candidate.provenance?.attribution ?? ""
+        default:
+            // Older OpenRouteService snapshots can carry credit without typed provenance.
+            credit = candidate.attribution
+            guard credit.localizedCaseInsensitiveContains("OpenStreetMap")
+                || credit.localizedCaseInsensitiveContains("openrouteservice") else { return nil }
+        }
+        if credit.localizedCaseInsensitiveContains("OpenStreetMap") { return credit }
+        return credit.isEmpty ? osmCredit : "\(credit) · \(osmCredit)"
     }
     private func openRouteSearch(_ filter: RouteFindView.Filter) {
         startSearchFocused = false; routeSearchFilter = filter
@@ -1053,9 +1098,6 @@ private struct LoopPlannerScreen: View {
                 } else { mapFirstComparisonHeader(candidate, index: index, deck: deck) }
                 RouteElevationProfileReader(geometry: geometry, isCurrent: { session.current }) { elevation in
                     compactFindMetrics(candidate, elevation: elevation, reversed: reversed)
-                }
-                if !candidate.attribution.isEmpty {
-                    Text(candidate.attribution).outboundTextStyle(.caption).foregroundStyle(.secondary)
                 }
                 if session.showingSaved && !usesAccessibleGarminCard {
                     savedDirectionControl(candidate)
