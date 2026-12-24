@@ -244,12 +244,22 @@ final class LoopPlannerFixture: @unchecked Sendable {
                 let points: [[String: Double]] = (0...180).map { step in
                     let angle = Double(step) * 2 * Double.pi / 180
                     let north = radius * (cos(angle) - 1), east = radius * sin(angle)
-                    return ["latitude": latitude + (north * cos(bearing) - east * sin(bearing)) / 111320,
-                            "longitude": longitude + (east * cos(bearing) + north * sin(bearing)) / (111320 * cos(latitude * Double.pi / 180))]
+                    var point = ["latitude": latitude + (north * cos(bearing) - east * sin(bearing)) / 111320,
+                                 "longitude": longitude + (east * cos(bearing) + north * sin(bearing)) / (111320 * cos(latitude * Double.pi / 180))]
+                    if mapFirstEnabled == true && index == 0 { point["altitude"] = 20 + 5 * (1 - cos(angle)) }
+                    return point
                 }
-                return ["id": "synthetic-loop-\(index)", "points": points, "distanceM": distance,
-                        "deviationFraction": 0, "requestedStart": start, "snappedStart": start,
-                        "elevationGainM": 10 + index, "attribution": "Synthetic HTTP regression fixture"]
+                var candidate: [String: Any] = ["id": "synthetic-loop-\(index)", "points": points, "distanceM": distance,
+                                                "deviationFraction": 0, "requestedStart": start, "snappedStart": start,
+                                                "elevationGainM": 10 + index, "attribution": "Synthetic HTTP regression fixture"]
+                if mapFirstEnabled == true && index < 2 {
+                    let provider = index == 0 ? "trailrouter" : "ors"
+                    let name = index == 0 ? "Trail Router" : "© openrouteservice by HeiGIT"
+                    let attribution = "\(name) | © OpenStreetMap contributors"
+                    candidate["attribution"] = attribution
+                    candidate["provenance"] = ["provider": provider, "attribution": attribution, "canonical": false]
+                }
+                return candidate
             }
             return (200, ["candidates": candidates])
         }

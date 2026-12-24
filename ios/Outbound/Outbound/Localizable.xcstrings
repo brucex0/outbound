@@ -185,6 +185,7 @@
     "route.finder.manage": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Route library"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "路线库"}}}},
     "route.finder.customize": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Customize"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "自定义"}}}},
     "route.finder.tap_waypoint": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tap the map to add a waypoint."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "轻点地图以添加途经点。"}}}},
+    "route.planner.save_route": {"extractionState": "manual", "comment": "Accessibility label for saving a generated route as a private route.", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Save route"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "保存路线"}}}},
     "route.finder.saved": {"comment": "Shared route finder. [platform:ios]", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Route saved."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "路线已保存。"}}}},
     "garmin.export.failure_short": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Send unconfirmed. Check Garmin Connect."}},"zh-Hans":{"stringUnit":{"state":"translated","value":"发送结果尚未确认。请查看 Garmin Connect。"}}}},
 

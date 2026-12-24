@@ -176,13 +176,11 @@ private struct LoopPlannerScreen: View {
                 .safeAreaInset(edge: .bottom) {
                     VStack(spacing: 0) {
                         if sharedMapPlacement {
-                            if compactFind {
-                                findMapRouteCredit.frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, OutboundSpacing.screen)
-                            }
+                            if compactFind || sharedCreate { mapRouteCreditRow }
                             placementControls
                         } else {
                             if compactFind { findMapControls }
+                            else if sharedCreate { mapRouteCreditRow }
                             else if session.mapFirstEnabled && !selectionContext.sharedFinderModes { mapControls }
                             comparison
                         }
@@ -588,6 +586,7 @@ private struct LoopPlannerScreen: View {
         }.accessibilityIdentifier("route.find.open")
     }
     private var compactFind: Bool { session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode != .generate }
+    private var sharedCreate: Bool { session.mapFirstEnabled && selectionContext.sharedFinderModes && currentMode == .generate }
     private var findMapControls: some View {
         HStack(spacing: OutboundSpacing.compact) {
             if let center = searchAreaCenter {
@@ -599,7 +598,7 @@ private struct LoopPlannerScreen: View {
                 }.buttonStyle(OutboundButtonStyle(.secondary)).accessibilityIdentifier("route.find.search_area")
                     .layoutPriority(1)
             }
-            findMapRouteCredit
+            mapRouteCredit
             Spacer(minLength: 0)
             Button { searchAreaCenter = nil; useMyLocation() } label: { Image(systemName: "location.fill") }
                 .buttonStyle(OutboundIconButtonStyle(.secondary))
@@ -607,8 +606,12 @@ private struct LoopPlannerScreen: View {
                 .accessibilityIdentifier("loop.my_location").disabled(session.locating)
         }.padding(.horizontal, OutboundSpacing.screen).padding(.bottom, OutboundSpacing.compact)
     }
-    @ViewBuilder private var findMapRouteCredit: some View {
-        if let credit = findMapRouteAttribution, let terms = URL(string: "https://www.openstreetmap.org/copyright") {
+    private var mapRouteCreditRow: some View {
+        mapRouteCredit.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, OutboundSpacing.screen)
+    }
+    @ViewBuilder private var mapRouteCredit: some View {
+        if let credit = mapRouteAttribution, let terms = URL(string: "https://www.openstreetmap.org/copyright") {
             Link(destination: terms) {
                 Text(credit)
                     .font(.caption2).underline().foregroundStyle(.primary)
@@ -618,18 +621,39 @@ private struct LoopPlannerScreen: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
                     .outboundTapTarget()
             }.buttonStyle(.plain)
+                .accessibilityIdentifier("loop.map_attribution")
                 .environment(\.openURL, OpenURLAction { _ in
                     Task { await analytics?.track(.init(.featureExposed, properties: [
-                        .feature: .string("route_find"), .result: .string("map_attribution_opened")])) }
+                        .feature: .string(sharedCreate ? "loop_planner" : "route_find"),
+                        .result: .string("map_attribution_opened")])) }
                     return .systemAction
                 })
         }
     }
-    private var findMapRouteAttribution: String? {
+    private var osmCredit: String {
+        String(localized: "route.find.osm_attribution", defaultValue: "© OpenStreetMap contributors")
+    }
+    private var mapRouteAttribution: String? {
+        if sharedCreate {
+            // Create draws the full comparison. Combine their credits in one link.
+            let credits = session.candidates.compactMap { mapRouteAttribution(for: $0) }
+            guard !credits.isEmpty else { return nil }
+            var seen = Set<String>()
+            let providers = credits.flatMap { $0.components(separatedBy: " | ") }
+                .flatMap { $0.components(separatedBy: " · ") }
+                .filter { credit in
+                    let normalized = credit.lowercased()
+                    return credit != osmCredit && normalized != "© openstreetmap contributors"
+                        && normalized != "openstreetmap contributors" && normalized != "data from openstreetmap"
+                        && seen.insert(credit).inserted
+                }
+            return (providers + [osmCredit]).joined(separator: " · ")
+        }
         guard session.candidates.indices.contains(selectedIndex) else { return nil }
-        let candidate = session.candidates[selectedIndex]
+        return mapRouteAttribution(for: session.candidates[selectedIndex])
+    }
+    private func mapRouteAttribution(for candidate: LoopPlanningCandidate) -> String? {
         guard candidate.points.count > 1 else { return nil }
-        let osmCredit = String(localized: "route.find.osm_attribution", defaultValue: "© OpenStreetMap contributors")
         let credit: String
         switch candidate.provenance?.provider {
         case "osm":
@@ -933,7 +957,7 @@ private struct LoopPlannerScreen: View {
                         } else {
                             mapFirstComparisonHeader(candidate, index: index, deck: deck)
                                 .frame(height: cardHeaderHeight)
-                            candidatePage(candidate, index: index)
+                            candidatePage(candidate, index: index, createDeck: sharedCreate ? deck : nil)
                                 .environment(\.isScrollEnabled, true)
                                 .frame(maxHeight: .infinity)
                         }
@@ -1062,16 +1086,19 @@ private struct LoopPlannerScreen: View {
                 .accessibilityHidden(!settled)
         }
     }
-    private func compactFindCard(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
-        // Keep the profile on its own card while it swipes away. A prefetched
-        // card can request a profile only after it becomes the settled page.
-        let showsElevation = cardTargetDeck == deck && settledCardID == candidate.id
-        let prepared = showsElevation ? (session.savedRoute(for: candidate)
-            ?? session.restoredRoute.flatMap { $0.id == candidate.id ? $0 : nil }) : nil
+    private func cardElevation(_ candidate: LoopPlanningCandidate, deck: [LoopPlanningCardIdentity]) -> (geometry: RouteElevationProfile.Geometry?, reversed: Bool) {
+        // The departing card keeps its profile until the next page settles.
+        // Prefetched cards do not project geometry before selection.
+        guard cardTargetDeck == deck, settledCardID == candidate.id else { return (nil, false) }
+        let prepared = session.savedRoute(for: candidate)
+            ?? session.restoredRoute.flatMap { $0.id == candidate.id ? $0 : nil }
         // Prepared routes retain original segment boundaries lost in candidate points.
-        let geometry: RouteElevationProfile.Geometry? = showsElevation
-            ? (prepared.map { .prepared($0.withDirection(.forward)) } ?? .candidate(candidate.points)) : nil
-        let reversed = prepared?.direction == .reverse
+        let geometry: RouteElevationProfile.Geometry = prepared.map { .prepared($0.withDirection(.forward)) }
+            ?? .candidate(candidate.points)
+        return (geometry, prepared?.direction == .reverse)
+    }
+    private func compactFindCard(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
+        let route = cardElevation(candidate, deck: deck)
         return ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                 if dynamicTypeSize.isAccessibilitySize {
@@ -1086,8 +1113,8 @@ private struct LoopPlannerScreen: View {
                         mapFirstComparisonAction(candidate, index: index, deck: deck)
                     }
                 } else { mapFirstComparisonHeader(candidate, index: index, deck: deck) }
-                RouteElevationProfileReader(geometry: geometry, isCurrent: { session.current }) { elevation in
-                    compactFindMetrics(candidate, elevation: elevation, reversed: reversed)
+                RouteElevationProfileReader(geometry: route.geometry, isCurrent: { session.current }) { elevation in
+                    compactFindMetrics(candidate, elevation: elevation, reversed: route.reversed)
                 }
                 if session.showingSaved && !usesAccessibleGarminCard {
                     savedDirectionControl(candidate)
@@ -1108,8 +1135,39 @@ private struct LoopPlannerScreen: View {
                     candidateMetrics(candidate, fallbackClimb: fallbackClimb)
                 }
             }
-            if let profile = elevation?.profile {
-                RouteElevationProfileChart(profile: profile, units: session.units, surface: .plannerCard, reversed: reversed)
+            cardElevationChart(elevation, reversed: reversed)
+        }
+    }
+    @ViewBuilder private func cardElevationChart(_ elevation: RouteElevationProfile.Preview?, reversed: Bool) -> some View {
+        if let profile = elevation?.profile {
+            RouteElevationProfileChart(profile: profile, units: session.units, surface: .plannerCard, reversed: reversed)
+        }
+    }
+    private func createCardMetrics(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) -> some View {
+        let route = cardElevation(candidate, deck: deck)
+        return RouteElevationProfileReader(geometry: route.geometry, isCurrent: { session.current }) { elevation in
+            let climb = elevation?.climbM(reversed: route.reversed)
+            VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                HStack(spacing: OutboundSpacing.compact) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: OutboundSpacing.standard) {
+                            candidateMetrics(candidate, fallbackClimb: climb)
+                        }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+                            candidateMetrics(candidate, fallbackClimb: climb)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if session.canSaveAuthoredRoute(candidate), !selectionContext.selectsForGarminExport {
+                        Button { saveAuthoredRoute(candidate, index: index, deck: deck) } label: {
+                            Image(systemName: "bookmark")
+                        }.buttonStyle(OutboundIconButtonStyle(.secondary))
+                            .disabled(saving || !isSettledCard(candidate, index: index, deck: deck))
+                            .accessibilityLabel(String(localized: "route.planner.save_route", defaultValue: "Save route"))
+                            .accessibilityIdentifier("loop.save_route")
+                    }
+                }.frame(minHeight: 44)
+                cardElevationChart(elevation, reversed: route.reversed)
             }
         }
     }
@@ -1126,7 +1184,7 @@ private struct LoopPlannerScreen: View {
                 useButton(candidate, mayUse: { isSettledCard(candidate, index: index, deck: deck) })
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier(settled ? "loop.use_route" : "loop.use_route.inactive.\(index)")
-                candidateSummary(candidate, number: index + 1)
+                candidateSummary(candidate, number: index + 1, createDeck: sharedCreate ? deck : nil)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.scrollIndicators(.visible).scrollBounceBehavior(.basedOnSize)
             .accessibilityIdentifier("loop.garmin_accessible_card")
@@ -1139,9 +1197,9 @@ private struct LoopPlannerScreen: View {
             }
         )).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("loop.saved_reverse")
     }
-    private func candidatePage(_ candidate: LoopPlanningCandidate, index: Int) -> some View {
+    private func candidatePage(_ candidate: LoopPlanningCandidate, index: Int, createDeck: [LoopPlanningCardIdentity]? = nil) -> some View {
         ScrollView(.vertical) {
-            candidateSummary(candidate, number: index + 1)
+            candidateSummary(candidate, number: index + 1, createDeck: createDeck)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     if abs((summaryHeights[candidate.id] ?? 0) - height) > 0.5 {
@@ -1214,9 +1272,9 @@ private struct LoopPlannerScreen: View {
     private var comparisonSummaryHeight: CGFloat {
         if session.mapFirstEnabled {
             if compactFind { return dynamicTypeSize.isAccessibilitySize ? 200 : 125 + OutboundSpacing.compact }
-            // One bounded content area across both sets. Optional details and
-            // public credit scroll within it instead of moving map controls.
-            let limit = min(dynamicTypeSize.isAccessibilitySize ? 220 : 144, max(120, CGFloat(viewportHeight) * 0.30))
+            // Keep the standard Create chart in view while optional metadata scrolls.
+            let minimum: CGFloat = sharedCreate ? 44 + OutboundSpacing.compact + RouteElevationProfileChart.compactBaseHeight : 120
+            let limit = min(dynamicTypeSize.isAccessibilitySize ? 220 : 144, max(minimum, CGFloat(viewportHeight) * 0.30))
             // Editing gives unused summary space back to the map above the
             // native keyboard; normal comparison retains its stable footprint.
             if startSearchFocused, session.candidates.indices.contains(selectedIndex),
@@ -1774,12 +1832,14 @@ private struct LoopPlannerScreen: View {
         .accessibilityIdentifier("loop.waypoint")
         .allowsHitTesting(!session.choosingStart)
     }
-    private func candidateSummary(_ candidate: LoopPlanningCandidate, number: Int) -> some View {
+    private func candidateSummary(_ candidate: LoopPlanningCandidate, number: Int, createDeck: [LoopPlanningCardIdentity]? = nil) -> some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             if !session.mapFirstEnabled {
                 Text(candidateTitle(candidate, number: number)).font(.title3.weight(.semibold))
             }
-            if session.mapFirstEnabled {
+            if let createDeck {
+                createCardMetrics(candidate, index: number - 1, deck: createDeck)
+            } else if session.mapFirstEnabled {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: OutboundSpacing.standard) {
                         candidateMetrics(candidate)
@@ -1793,33 +1853,35 @@ private struct LoopPlannerScreen: View {
                     candidateMetrics(candidate)
                 }
             }
-            if session.canSaveAuthoredRoute(candidate), !selectionContext.selectsForGarminExport {
+            if createDeck == nil, session.canSaveAuthoredRoute(candidate), !selectionContext.selectsForGarminExport {
                 Button(String(localized: "Save")) {
-                    guard !saving, session.canSaveAuthoredRoute(candidate),
-                          session.candidates.indices.contains(number - 1),
-                          isSettledCard(candidate, index: number - 1, deck: cardDeckIdentity) else { return }
-                    saving = true
-                    Task { @MainActor in
-                        defer { saving = false }
-                        let accepted = await onSave(candidate, number)
-                        guard session.current else { return }
-                        session.showToast(accepted
-                            ? String(localized: "route.finder.saved", defaultValue: "Route saved.")
-                            : String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again."))
-                        await analytics?.track(.init(.featureExposed, properties: [
-                            .feature: .string("route_finder_explicit_save"), .result: .string(accepted ? "success" : "failure")]))
-                    }
+                    saveAuthoredRoute(candidate, index: number - 1, deck: cardDeckIdentity)
                 }.buttonStyle(OutboundButtonStyle(.secondary))
                     .buttonBorderShape(.roundedRectangle(radius: OutboundRadius.control))
                     .disabled(saving).accessibilityIdentifier("loop.save_route")
             }
             if session.showingSaved && !usesAccessibleGarminCard { savedDirectionControl(candidate) }
             candidateContext(candidate)
-            if session.mapFirstEnabled && !candidate.attribution.isEmpty {
+            if createDeck == nil && session.mapFirstEnabled && !candidate.attribution.isEmpty {
                 Text(candidate.attribution).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.vertical, OutboundSpacing.compact)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func saveAuthoredRoute(_ candidate: LoopPlanningCandidate, index: Int, deck: [LoopPlanningCardIdentity]) {
+        guard !saving, session.canSaveAuthoredRoute(candidate), session.candidates.indices.contains(index),
+              isSettledCard(candidate, index: index, deck: deck) else { return }
+        saving = true
+        Task { @MainActor in
+            defer { saving = false }
+            let accepted = await onSave(candidate, index + 1)
+            guard session.current else { return }
+            session.showToast(accepted
+                ? String(localized: "route.finder.saved", defaultValue: "Route saved.")
+                : String(localized: "route.planner.save_failed", defaultValue: "Route could not be saved on this device. Try again."))
+            await analytics?.track(.init(.featureExposed, properties: [
+                .feature: .string("route_finder_explicit_save"), .result: .string(accepted ? "success" : "failure")]))
+        }
     }
     @ViewBuilder private func candidateContext(_ candidate: LoopPlanningCandidate) -> some View {
         if let association = candidate.provenance?.trailName, candidate.name != association {

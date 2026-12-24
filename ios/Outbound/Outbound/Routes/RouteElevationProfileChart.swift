@@ -25,6 +25,8 @@ struct RouteElevationProfileChart: View {
         case plannerCard = "planner_card"
     }
 
+    static let compactBaseHeight: CGFloat = 72
+
     let profile: RouteElevationProfile
     let units: MeasurementUnitSystem
     let surface: Surface
@@ -32,8 +34,8 @@ struct RouteElevationProfileChart: View {
 
     @Environment(\.outboundTheme) private var theme
     @Environment(\.analyticsManager) private var analytics
-    @ScaledMetric(relativeTo: .caption) private var previewHeight = 150.0
-    @ScaledMetric(relativeTo: .caption) private var cardHeight = 72.0
+    @ScaledMetric(relativeTo: .caption) private var previewHeight: CGFloat = 150
+    @ScaledMetric(relativeTo: .caption) private var cardHeight = RouteElevationProfileChart.compactBaseHeight
     @State private var trackedExposure = false
 
     private var title: String {
