@@ -2141,6 +2141,28 @@ private enum EditableActivityPhoto: Identifiable {
     }
 }
 
+private struct EditActivitySaveButtonStyle: ButtonStyle {
+    @Environment(\.outboundTheme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        // Resolve the ink and fill together, including while a save is in flight.
+        let kind: OutboundButtonKind = isEnabled ? .primary : .secondary
+
+        configuration.label
+            .outboundTextStyle(.button)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, OutboundSpacing.standard)
+            .padding(.vertical, OutboundSpacing.compact)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(kind.foreground(in: theme))
+            .background(kind.surface(in: theme), in: Capsule())
+            .contentShape(Capsule())
+            .scaleEffect(isEnabled && configuration.isPressed ? 0.98 : 1)
+    }
+}
+
 private struct EditActivityView: View {
     @FocusState private var focusedInput: String?
     @Environment(\.dismiss) private var dismiss
@@ -2284,11 +2306,8 @@ private struct EditActivityView: View {
                     Task { await save() }
                 } label: {
                     Text(isSaving ? String(localized: "Saving…") : String(localized: "activity.edit.save"))
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(OutboundButtonStyle(.primary))
-                .controlSize(.large)
+                .buttonStyle(EditActivitySaveButtonStyle())
                 .disabled(isSaving || isImporting || !canSave)
                 .padding()
                 .background(.bar)
