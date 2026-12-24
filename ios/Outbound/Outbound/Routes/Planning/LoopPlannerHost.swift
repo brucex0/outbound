@@ -475,56 +475,47 @@ private struct LoopPlannerScreen: View {
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: OutboundRadius.control))
         }
     }
-    private var finderSettingsMenu: some View {
-        StableActionMenu(accessibilityLabel: String(localized: "route.planner.options", defaultValue: "Route options"),
-                         accessibilityValue: formattedTargetDistance ?? "",
-                         accessibilityIdentifier: "loop.settings", preservesItemOrder: true, items: [
-                            .init(id: "loop.distance", title: String(localized: "route.planner.distance", defaultValue: "Distance")),
-                            .init(id: "loop.options", title: String(localized: "route.planner.options", defaultValue: "Route options"))
-                         ], onAction: { id in
-            if id == "loop.distance" { openDistanceEditor() }
-            else if id == "loop.options" { openOptionsEditor() }
-        }) {
-            Image(systemName: "slider.horizontal.3")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .outboundMapIconSurface()
-                .contentShape(Circle())
-        }
-        // Constrain the UIKit anchor as well as its label. An unbounded menu
-        // can accept the map's height proposal and stretch the header.
-        .frame(width: 44, height: 44)
-    }
-    @ViewBuilder private var sharedFinderHeader: some View {
-        if dynamicTypeSize.isAccessibilitySize { stackedSharedFinderHeader }
-        else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: OutboundSpacing.compact) {
-                    if !selectionContext.isEmbeddedBrowser { mapFirstCloseButton.fixedSize() }
-                    mapFirstTitleLabel.fixedSize(horizontal: true, vertical: true)
-                    Spacer(minLength: 0)
-                    if currentMode == .generate { distanceButton.fixedSize() }
-                    if currentMode == .generate { finderSettingsMenu }
-                }
-                stackedSharedFinderHeader
-            }
-        }
-    }
-    private var stackedSharedFinderHeader: some View {
-        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+    private var sharedFinderHeader: some View {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: OutboundSpacing.compact) {
-                if !selectionContext.isEmbeddedBrowser { mapFirstCloseButton.fixedSize() }
+                if !selectionContext.isEmbeddedBrowser { sharedFinderCloseButton }
+                mapFirstTitleLabel.fixedSize()
                 Spacer(minLength: 0)
-                if currentMode == .generate { distanceButton }
-                if currentMode == .generate { finderSettingsMenu }
+                if currentMode == .generate {
+                    distanceButton.fixedSize()
+                    sharedFinderOptionsButton
+                }
             }
-            if dynamicTypeSize.isAccessibilitySize {
-                ScrollView(.horizontal) {
-                    mapFirstTitleLabel.fixedSize(horizontal: true, vertical: true)
-                }.scrollIndicators(.hidden)
-            } else { mapFirstTitleLabel.fixedSize(horizontal: false, vertical: true) }
+
+            VStack(spacing: OutboundSpacing.compact) {
+                HStack(spacing: OutboundSpacing.compact) {
+                    if !selectionContext.isEmbeddedBrowser { sharedFinderCloseButton }
+                    ViewThatFits(in: .horizontal) {
+                        mapFirstTitleLabel.fixedSize()
+                        ScrollView(.horizontal) {
+                            mapFirstTitleLabel.fixedSize()
+                        }
+                        .scrollIndicators(.hidden)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if currentMode == .generate { sharedFinderOptionsButton }
+                }
+
+                if currentMode == .generate {
+                    distanceButton.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
         }
+    }
+    // Bound only the icon-only actions so the native mode control keeps room
+    // to scroll at the largest text sizes and still scales its titles fully.
+    private var sharedFinderCloseButton: some View {
+        mapFirstCloseButton.dynamicTypeSize(...DynamicTypeSize.xxxLarge).fixedSize()
+    }
+    private var sharedFinderOptionsButton: some View {
+        optionsButton.dynamicTypeSize(...DynamicTypeSize.xxxLarge).fixedSize()
     }
     private var sharedCreateSearch: some View {
         VStack(spacing: OutboundSpacing.compact) {

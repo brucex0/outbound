@@ -264,7 +264,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["route.find.saved"].exists)
         XCTAssertFalse(app.buttons["route.find.races"].exists)
         XCTAssertFalse(app.textFields["loop.start"].exists)
-        XCTAssertFalse(app.buttons["loop.settings"].exists)
+        XCTAssertFalse(app.buttons["loop.options"].exists)
         XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
         let card = app.scrollViews["loop.candidate.0"]
@@ -277,6 +277,21 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["loop.use_route"].isEnabled)
         capture(app, "Shared Nearby map with inline elevation and Use")
         chooseFinderMode("Create", in: app)
+        let close = app.buttons["loop.close"]
+        let modes = app.segmentedControls["loop.route_mode"]
+        let options = app.buttons["loop.options"]
+        assertCompactHeader(options, modes: modes, in: app)
+        XCTAssertTrue(close.isHittable)
+        XCTAssertEqual(close.frame.midY, modes.frame.midY, accuracy: 2)
+        XCTAssertLessThanOrEqual(close.frame.maxX, modes.frame.minX)
+        XCTAssertTrue(modes.buttons["Import"].isHittable)
+        XCTAssertTrue(app.buttons["loop.distance"].isHittable)
+        capture(app, "Standalone Create keeps Close, modes and Route options in one row")
+        options.tap()
+        let optionsEditor = app.navigationBars["Route options"]
+        XCTAssertTrue(optionsEditor.waitForExistence(timeout: 5))
+        capture(app, "Standalone Create opens Route options from one tap")
+        optionsEditor.buttons["Cancel"].tap()
         let waypoints = app.buttons["loop.waypoints"]
         let addWaypoint = app.buttons["loop.add_waypoint"]
         XCTAssertTrue(waypoints.waitForExistence(timeout: 5))
@@ -305,7 +320,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         app.buttons["loop.waypoint_map"].tap()
         let map = app.descendants(matching: .any).matching(identifier: "loop.map").firstMatch
         XCTAssertTrue(map.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["loop.settings"].exists)
+        XCTAssertFalse(app.buttons["loop.options"].exists)
         XCTAssertFalse(app.textFields["loop.start"].exists)
         XCTAssertFalse(addWaypoint.exists)
         XCTAssertFalse(waypoints.exists)
@@ -367,7 +382,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 5))
         app.buttons["Choose on map"].tap()
         XCTAssertTrue(app.buttons["loop.placement_cancel"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["loop.settings"].exists)
+        XCTAssertFalse(app.buttons["loop.options"].exists)
         XCTAssertFalse(app.textFields["loop.start"].exists)
         capture(app, "Start placement keeps only its instruction and Cancel")
         app.buttons["loop.placement_cancel"].tap()
@@ -431,7 +446,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         assertSettledCard(in: app, position: "1 of 10", title: "Synthetic riverside trail")
         XCTAssertEqual(app.buttons["route.find.open"].label, "Search routes or places")
         XCTAssertFalse(app.textFields["loop.start"].exists)
-        XCTAssertFalse(app.buttons["loop.settings"].exists)
+        XCTAssertFalse(app.buttons["loop.options"].exists)
         XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
         XCTAssertFalse(app.buttons["loop.nearby"].exists)
         XCTAssertFalse(app.buttons["loop.generate"].exists)
@@ -474,7 +489,7 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["route.find.search_area"].exists)
         chooseFinderMode("Create", in: app)
         XCTAssertTrue(app.textFields["loop.start"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["loop.settings"].exists)
+        XCTAssertTrue(app.buttons["loop.options"].exists)
         XCTAssertTrue(app.buttons["loop.add_waypoint"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "loop.generate").count, 1)
         XCTAssertEqual(app.buttons["loop.generate"].label, "Generate")
@@ -746,9 +761,9 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Routes"].waitForExistence(timeout: 5)); app.buttons["Routes"].tap()
         let modes = app.segmentedControls["loop.route_mode"]
         XCTAssertTrue(modes.waitForExistence(timeout: 20))
-        let settings = app.buttons["loop.settings"]
+        let options = app.buttons["loop.options"]
         let distancePill = app.buttons["loop.distance"]
-        XCTAssertFalse(settings.exists)
+        XCTAssertFalse(options.exists)
         XCTAssertFalse(distancePill.exists)
         XCTAssertTrue(app.buttons["route.find.open"].isHittable)
         XCTAssertTrue(app.segmentedControls["loop.route_mode"].buttons["Import"].isHittable)
@@ -771,23 +786,23 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [requestedRace], timeout: 10), .completed)
         app.navigationBars.buttons["Close"].tap()
         chooseFinderMode("Create", in: app)
-        assertCompactHeader(settings, modes: modes, in: app)
-        XCTAssertEqual(settings.label, "Route options")
+        assertCompactHeader(options, modes: modes, in: app)
+        XCTAssertEqual(options.label, "Route options")
         XCTAssertTrue(distancePill.isHittable)
         XCTAssertGreaterThanOrEqual(distancePill.frame.width, 44)
         XCTAssertGreaterThanOrEqual(distancePill.frame.height, 44)
-        XCTAssertLessThanOrEqual(distancePill.frame.maxX, settings.frame.minX)
+        XCTAssertFalse(distancePill.frame.intersects(options.frame))
+        XCTAssertFalse(distancePill.frame.intersects(modes.frame))
         let originalDistance = try XCTUnwrap(distancePill.value as? String)
         XCTAssertFalse(originalDistance.isEmpty)
-        XCTAssertEqual(settings.value as? String, originalDistance)
         let start = app.textFields["loop.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         XCTAssertTrue(start.isHittable)
         XCTAssertGreaterThanOrEqual(start.frame.height, 44)
         XCTAssertGreaterThan(start.frame.width, 120)
-        XCTAssertGreaterThanOrEqual(start.frame.minY, settings.frame.maxY)
+        XCTAssertGreaterThanOrEqual(start.frame.minY, max(options.frame.maxY, distancePill.frame.maxY))
         XCTAssertLessThan(start.frame.maxY, app.frame.midY, "Start belongs under the compact header instead of behind the bottom card or dock")
-        capture(app, "Dark Social Create distance and settings above Start")
+        capture(app, "Dark Social Create Distance and Route options above Start")
         distancePill.tap()
         let distanceEditor = app.navigationBars["Distance"]
         XCTAssertTrue(distanceEditor.waitForExistence(timeout: 5))
@@ -795,10 +810,10 @@ final class MapFirstRoutesUITests: XCTestCase {
         capture(app, "Distance pill opens the preset editor")
         distanceEditor.buttons["Cancel"].tap()
         XCTAssertEqual(distancePill.value as? String, originalDistance)
-        settings.tap()
-        let distance = app.buttons.matching(NSPredicate(format: "label == %@ AND value != %@", "Distance", originalDistance)).firstMatch
-        XCTAssertTrue(distance.waitForExistence(timeout: 5)); distance.tap()
-        XCTAssertTrue(distanceEditor.waitForExistence(timeout: 5)); distanceEditor.buttons["Cancel"].tap()
+        options.tap()
+        let optionsEditor = app.navigationBars["Route options"]
+        XCTAssertTrue(optionsEditor.waitForExistence(timeout: 5))
+        optionsEditor.buttons["Cancel"].tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5)); start.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         capture(app, "Create Start remains visible and tappable with native keyboard")
@@ -824,15 +839,16 @@ final class MapFirstRoutesUITests: XCTestCase {
         XCTAssertEqual(fixture.bodies("POST /routes/generate").count, 1, "Editing distance keeps Generate explicit")
     }
 
-    @MainActor private func assertCompactHeader(_ settings: XCUIElement, modes: XCUIElement, in app: XCUIApplication,
+    @MainActor private func assertCompactHeader(_ options: XCUIElement, modes: XCUIElement, in app: XCUIApplication,
                                                file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(settings.waitForExistence(timeout: 5), file: file, line: line)
-        XCTAssertTrue(settings.isHittable, file: file, line: line)
-        XCTAssertEqual(settings.frame.width, 44, accuracy: 1, file: file, line: line)
-        XCTAssertEqual(settings.frame.height, 44, accuracy: 1, file: file, line: line)
+        XCTAssertTrue(options.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertTrue(options.isHittable, file: file, line: line)
+        XCTAssertEqual(options.frame.width, 44, accuracy: 1, file: file, line: line)
+        XCTAssertEqual(options.frame.height, 44, accuracy: 1, file: file, line: line)
         XCTAssertLessThan(modes.frame.width, app.frame.width * 0.65, file: file, line: line)
         XCTAssertGreaterThan(modes.frame.width, 90, file: file, line: line)
-        XCTAssertLessThanOrEqual(modes.frame.maxX, settings.frame.minX, file: file, line: line)
+        XCTAssertLessThanOrEqual(modes.frame.maxX, options.frame.minX, file: file, line: line)
+        XCTAssertEqual(modes.frame.midY, options.frame.midY, accuracy: 2, file: file, line: line)
     }
 
     @MainActor private func assertSettledCard(in app: XCUIApplication, position: String, title: String? = nil,
@@ -864,19 +880,8 @@ final class MapFirstRoutesUITests: XCTestCase {
         } else { picker.buttons[title == "Nearby" ? "Find" : title].tap() }
     }
 
-    @MainActor private func openFinderOptions(in app: XCUIApplication) {
-        app.buttons["loop.settings"].tap()
-        let action = menuAction("Route options", excluding: "loop.settings", in: app)
-        XCTAssertTrue(action.waitForExistence(timeout: 5))
-        action.tap()
-    }
-
-    @MainActor private func menuAction(_ title: String, excluding anchor: String, in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", title, anchor)).firstMatch
-    }
-
     @MainActor private func chooseRadius(_ radius: String, in app: XCUIApplication) {
-        openFinderOptions(in: app)
+        app.buttons["loop.options"].tap()
         let picker = app.buttons["loop.nearby_radius"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5), app.debugDescription)
         picker.tap()
