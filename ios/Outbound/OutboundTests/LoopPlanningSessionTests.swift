@@ -688,6 +688,54 @@ import Testing
         session.cancel()
     }
 
+    @Test func namesakePlaceSelectionWaitsForExactResolutionAndDiscardsCancelledResult() async throws {
+        let search = DeferredPlaces(), resolution = DeferredPlaceResolution()
+        let session = LoopPlanningSession(activity: .running, distanceM: nil, units: .metric, repository: Repository(),
+            placeSearch: search, location: Location(), isCurrentAccount: { true })
+        let first = LoopPlanningPlace(id: UUID(), name: "Fixture", coordinate: origin, address: "First region")
+        let second = LoopPlanningPlace(id: UUID(), name: "Fixture",
+            coordinate: .init(latitude: 49, longitude: -123), address: "Second region")
+        let match = LoopPlanningPlaceMatch(name: second.name, address: second.address) { try await resolution.resolve() }
+        let matches = [LoopPlanningPlaceMatch(first), match]
+        var chosen: LoopPlanningPlace?
+
+        session.search("fixture")
+        try await settle { search.pending != nil }
+        search.finishMatches(matches)
+        try await settle { session.placeSearchState == .ready }
+        #expect(session.places.map(\.address) == [first.address, second.address])
+        #expect(chosen == nil)
+
+        session.selectPlace(match.id) { chosen = $0 }
+        try await settle { resolution.pending != nil }
+        #expect(session.placeSearchState == .resolving(match.id))
+        #expect(chosen == nil)
+        session.search("new query")
+        resolution.finish(.success(second))
+        try await settle { search.pending != nil }
+        #expect(chosen == nil)
+        search.finishMatches([])
+        try await settle { session.placeSearchState == .empty }
+
+        session.search("fixture")
+        try await settle { search.pending != nil }
+        search.finishMatches(matches)
+        try await settle { session.placeSearchState == .ready }
+        session.selectPlace(match.id) { chosen = $0 }
+        try await settle { resolution.pending != nil }
+        resolution.finish(.failure(URLError(.notConnectedToInternet)))
+        try await settle { session.placeSearchState == .selectionFailed(match.id) }
+        #expect(session.places.count == 2)
+        #expect(chosen == nil)
+
+        session.selectPlace(match.id) { chosen = $0 }
+        try await settle { resolution.pending != nil }
+        resolution.finish(.success(second))
+        try await settle { chosen != nil }
+        #expect(chosen == second)
+        #expect(session.placeSearchState == .idle)
+    }
+
     @Test(arguments: [1000.0, 10000.0, 50000.0])
     func suppliedWorkoutDistanceStaysExactInImperialUnits(_ meters: Double) async throws {
         let repository = Repository()
@@ -868,15 +916,31 @@ import Testing
         func cancel() { let current = pending; pending = nil; current?.resume(throwing: CancellationError()) }
     }
     private final class DeferredPlaces: LoopPlanningPlaceSearch {
-        var pending: CheckedContinuation<[LoopPlanningPlace], Error>?
-        func search(_ query: String, near: LoopPlanningCoordinate?) async throws -> [LoopPlanningPlace] {
+        var pending: CheckedContinuation<[LoopPlanningPlaceMatch], Error>?
+        func search(_ query: String) async throws -> [LoopPlanningPlaceMatch] {
             try await withCheckedThrowingContinuation { pending = $0 }
         }
         func parks(near: LoopPlanningCoordinate) async throws -> [LoopPlanningPlace] { [] }
-        func finish(_ places: [LoopPlanningPlace]) { let current = pending; pending = nil; current?.resume(returning: places) }
+        func finish(_ places: [LoopPlanningPlace]) { finishMatches(places.map(LoopPlanningPlaceMatch.init)) }
+        func finishMatches(_ matches: [LoopPlanningPlaceMatch]) {
+            let current = pending
+            pending = nil
+            current?.resume(returning: matches)
+        }
+    }
+    private final class DeferredPlaceResolution {
+        var pending: CheckedContinuation<LoopPlanningPlace, Error>?
+        func resolve() async throws -> LoopPlanningPlace {
+            try await withCheckedThrowingContinuation { pending = $0 }
+        }
+        func finish(_ result: Result<LoopPlanningPlace, Error>) {
+            let current = pending
+            pending = nil
+            current?.resume(with: result)
+        }
     }
     private struct Places: LoopPlanningPlaceSearch {
-        func search(_ query: String, near: LoopPlanningCoordinate?) async throws -> [LoopPlanningPlace] { [] }
+        func search(_ query: String) async throws -> [LoopPlanningPlaceMatch] { [] }
         func parks(near: LoopPlanningCoordinate) async throws -> [LoopPlanningPlace] { [] }
     }
 }

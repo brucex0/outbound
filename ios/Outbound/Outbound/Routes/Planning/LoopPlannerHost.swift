@@ -263,6 +263,7 @@ private struct LoopPlannerScreen: View {
                     case .ready: result = "results"
                     case .empty: result = "empty"
                     case .failed: result = "failure"
+                    case .selectionFailed: result = "selection_failure"
                     default: return
                     }
                     Task { await analytics?.track(.init(.featureExposed, properties: [.feature: .string("loop_planner_place_search"), .result: .string(result)])) }
@@ -304,13 +305,13 @@ private struct LoopPlannerScreen: View {
                     fitCandidates()
                 }
                 .onChange(of: startSearchFocused) { _, focused in
-                    if !focused, presentation.sheet == nil { session.clearSearch() }
+                    if !focused, presentation.sheet?.id != "location" { session.clearSearch() }
                     else if session.mapFirstEnabled && focused && !startQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         session.queryChanged(startQuery)
                     }
                 }
                 .onChange(of: presentation.sheet?.id) { old, new in
-                    if old == "location", new == nil { session.clearSearch() }
+                    if new == nil, old == "location" || old == "via" { session.clearSearch() }
                 }
                 .onChange(of: session.busy) { wasBusy, busy in
                     if busy { needsInputFit = true }
@@ -733,9 +734,7 @@ private struct LoopPlannerScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { startResultsHeight = $0 }
             }
-            .scrollDismissesKeyboard(session.mapFirstEnabled ? .interactively : .automatic)
-            .scrollBounceBehavior(session.mapFirstEnabled ? .always : .automatic, axes: .vertical)
-            .simultaneousGesture(dismissSearchKeyboardOnDrag)
+            .scrollDismissesKeyboard(.never)
             .frame(maxHeight: session.mapFirstEnabled ? min(startSearchResultsLimit, max(44, startResultsHeight)) : 240)
         }
     }
@@ -1868,9 +1867,16 @@ private struct LoopPlannerScreen: View {
                 Text(String(localized: "route.planner.search_failed", defaultValue: "Places could not be loaded. Try again.")).foregroundStyle(.secondary)
             }
             ForEach(Array(session.places.enumerated()), id: \.element.id) { index, place in
-                Button { onChoose(place) } label: {
-                    Text(place.name).frame(maxWidth: .infinity, alignment: .leading).outboundTapTarget()
-                }.accessibilityIdentifier("loop.place.\(index)")
+                Button { session.selectPlace(place.id, onResolved: onChoose) } label: {
+                    RoutePlaceSearchResultLabel(
+                        name: place.name,
+                        address: place.address,
+                        isResolving: session.placeSearchState == .resolving(place.id),
+                        selectionFailed: session.placeSearchState == .selectionFailed(place.id)
+                    )
+                }
+                .disabled(session.placeSearchState.isResolving)
+                .accessibilityIdentifier("loop.place.\(index)")
             }
         }.font(.body).padding(.vertical, OutboundSpacing.compact)
     }

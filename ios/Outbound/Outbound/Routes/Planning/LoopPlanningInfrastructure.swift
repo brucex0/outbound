@@ -1,6 +1,5 @@
 import CoreLocation
 import Foundation
-import MapKit
 
 nonisolated struct LoopPlanningResponse: Decodable {
     struct CandidateDTO: Decodable {
@@ -176,35 +175,6 @@ struct LoopPlanningSavedRoute {
     }
     nonisolated private static func distance(_ a: LoopPlanningCoordinate, _ b: LoopPlanningCoordinate) -> Double {
         CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
-    }
-}
-@MainActor struct MapKitLoopPlaceSearch: LoopPlanningPlaceSearch {
-    func search(_ query: String, near: LoopPlanningCoordinate?) async throws -> [LoopPlanningPlace] {
-        let request = MKLocalSearch.Request(); request.naturalLanguageQuery = query
-        if let near { request.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: near.latitude, longitude: near.longitude), latitudinalMeters: 15000, longitudinalMeters: 15000) }
-        return try await execute(request)
-    }
-    func parks(near: LoopPlanningCoordinate) async throws -> [LoopPlanningPlace] {
-        let request = MKLocalSearch.Request(); request.pointOfInterestFilter = MKPointOfInterestFilter(including: [.park, .nationalPark])
-        request.resultTypes = .pointOfInterest; request.naturalLanguageQuery = "parks"
-        request.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: near.latitude, longitude: near.longitude), latitudinalMeters: 10000, longitudinalMeters: 10000)
-        return try await execute(request)
-    }
-    private func execute(_ request: MKLocalSearch.Request) async throws -> [LoopPlanningPlace] {
-        let search = MKLocalSearch(request: request)
-        let response = try await withTaskCancellationHandler {
-            try await search.start()
-        } onCancel: {
-            search.cancel()
-        }
-        return response.mapItems.prefix(6).compactMap { item in
-            let placemark = item.placemark
-            guard let name = item.name ?? placemark.title, !name.isEmpty else { return nil }
-            let address = placemark.title.flatMap { $0 == name ? nil : $0 }
-            return .init(id: UUID(), name: name,
-                         coordinate: .init(latitude: placemark.coordinate.latitude, longitude: placemark.coordinate.longitude),
-                         address: address)
-        }
     }
 }
 @MainActor final class CoreLocationLoopProvider: LoopPlanningLocationProvider {

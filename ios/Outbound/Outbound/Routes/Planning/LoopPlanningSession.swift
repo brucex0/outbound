@@ -316,9 +316,16 @@ import Foundation
     @Published private(set) var start: LoopPlanningCoordinate?
     @Published private(set) var waypoints: [LoopPlanningPlace] = []
     @Published private(set) var candidates: [LoopPlanningCandidate] = []
-    enum PlaceSearchState: Equatable { case idle, loading, ready, empty, failed }
+    enum PlaceSearchState: Equatable {
+        case idle, loading, ready, empty, failed, resolving(UUID), selectionFailed(UUID)
+
+        var isResolving: Bool {
+            if case .resolving = self { return true }
+            return false
+        }
+    }
     @Published private(set) var placeSearchState = PlaceSearchState.idle
-    @Published private(set) var places: [LoopPlanningPlace] = []
+    @Published private(set) var places: [LoopPlanningPlaceMatch] = []
     @Published private(set) var recommendations: [LoopPlanningPlace] = []
     @Published private(set) var busy = false
     @Published private(set) var resultsCurrent = false
@@ -696,7 +703,7 @@ import Foundation
                 if debounce { try await Task.sleep(for: .milliseconds(300)) }
                 guard current, searchRevision == token, !Task.isCancelled else { return }
                 ActivityDiagnosticLog.notice(.sync, "route_planner_place_search state=started")
-                let response = try await placeSearch.search(query, near: start)
+                let response = try await placeSearch.search(query)
                 guard current, searchRevision == token, !Task.isCancelled else { return }
                 places = response; placeSearchState = response.isEmpty ? .empty : .ready
                 ActivityDiagnosticLog.notice(.sync, "route_planner_place_search state=completed result_bucket=\(ActivityDiagnosticLog.countBucket(response.count))")
@@ -704,6 +711,28 @@ import Foundation
                 guard current, searchRevision == token, !Task.isCancelled, !(error is CancellationError) else { return }
                 placeSearchState = .failed
                 ActivityDiagnosticLog.error(.sync, "route_planner_place_search_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
+            }
+        }
+    }
+    func selectPlace(_ id: UUID, onResolved: @escaping (LoopPlanningPlace) -> Void) {
+        guard current, let match = places.first(where: { $0.id == id }) else { return }
+        switch placeSearchState {
+        case .ready, .selectionFailed: break
+        default: return
+        }
+        let token = searchRevision
+        placeSearchState = .resolving(id)
+        placeTask = Task { [weak self] in
+            do {
+                let place = try await match.resolve()
+                guard let self, current, searchRevision == token, !Task.isCancelled else { return }
+                placeTask = nil
+                clearSearch()
+                onResolved(place)
+            } catch {
+                guard let self, current, searchRevision == token, !Task.isCancelled, !(error is CancellationError) else { return }
+                placeSearchState = .selectionFailed(id)
+                ActivityDiagnosticLog.error(.sync, "route_planner_place_resolution_failed category=\(ActivityDiagnosticLog.errorCategory(error))")
             }
         }
     }
@@ -829,7 +858,9 @@ import Foundation
     }
     func clearSearch() {
         if placeSearchState == .loading { ActivityDiagnosticLog.notice(.sync, "route_planner_place_search state=cancelled") }
-        searchRevision = UUID(); placeTask?.cancel(); places = []; submittedQuery = nil; placeSearchState = .idle
+        searchRevision = UUID()
+        placeTask?.cancel(); placeTask = nil
+        places = []; submittedQuery = nil; placeSearchState = .idle
     }
     func showToast(_ message: String) {
         toastTask?.cancel(); toast = message

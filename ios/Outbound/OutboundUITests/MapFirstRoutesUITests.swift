@@ -44,9 +44,13 @@ final class MapFirstRoutesUITests: XCTestCase {
             XCTAssertTrue(placeSearch.waitForExistence(timeout: 5))
             placeSearch.tap()
             placeSearch.typeText(name)
-            let place = app.buttons.matching(identifier: "route.find.near.place").firstMatch
+            let results = app.buttons.matching(identifier: "route.find.near.place")
+            let place = results.matching(NSPredicate(format: "label CONTAINS %@", detail)).firstMatch
             XCTAssertTrue(place.waitForExistence(timeout: 5))
-            XCTAssertTrue(place.label.contains(detail))
+            if name == "Long Beach" {
+                XCTAssertEqual(results.count, 2)
+                XCTAssertTrue(results.matching(NSPredicate(format: "label CONTAINS %@", "California")).firstMatch.exists)
+            }
             if let captureTitle { capture(app, captureTitle) }
             tapStableElement(place, in: app)
             XCTAssertTrue(finder.waitForExistence(timeout: 5))

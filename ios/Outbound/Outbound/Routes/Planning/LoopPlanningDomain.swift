@@ -39,6 +39,23 @@ nonisolated struct LoopPlanningPlace: Identifiable, Equatable {
     let coordinate: LoopPlanningCoordinate
     var address: String? = nil
 }
+/// A displayed match may only acquire its coordinate after an explicit selection.
+nonisolated struct LoopPlanningPlaceMatch: Identifiable {
+    let id = UUID()
+    let name: String
+    let address: String?
+    let resolve: @MainActor () async throws -> LoopPlanningPlace
+
+    init(name: String, address: String?, resolve: @escaping @MainActor () async throws -> LoopPlanningPlace) {
+        self.name = name
+        self.address = address
+        self.resolve = resolve
+    }
+
+    init(_ place: LoopPlanningPlace) {
+        self.init(name: place.name, address: place.address) { place }
+    }
+}
 nonisolated struct LoopPlanningCandidate: Identifiable, Codable {
     let id: String
     let name: String?
@@ -79,7 +96,7 @@ nonisolated struct LoopPlanningCandidate: Identifiable, Codable {
     func nearbyTrails(start: LoopPlanningCoordinate, activity: LoopPlanningActivity) async throws -> [LoopPlanningTrail]
 }
 @MainActor protocol LoopPlanningPlaceSearch {
-    func search(_ query: String, near: LoopPlanningCoordinate?) async throws -> [LoopPlanningPlace]
+    func search(_ query: String) async throws -> [LoopPlanningPlaceMatch]
     func parks(near: LoopPlanningCoordinate) async throws -> [LoopPlanningPlace]
 }
 @MainActor protocol LoopPlanningLocationProvider {
