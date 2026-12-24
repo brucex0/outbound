@@ -536,6 +536,27 @@ private struct RouteFindPreview: View {
         }
         .navigationTitle(String(localized: "route.find.preview", defaultValue: "Route preview"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let symbol = communityRemovalSymbol {
+                let removalItem = ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        guard !busy, communityRemovalSymbol != nil else { return }
+                        showsRemoveConfirmation = true
+                    } label: {
+                        Image(systemName: symbol)
+                    }
+                    .buttonStyle(OutboundIconButtonStyle(.secondary))
+                    .disabled(busy)
+                    .accessibilityLabel(removalAction)
+                    .accessibilityIdentifier("route.find.remove_community")
+                }
+                if #available(iOS 26.0, *) {
+                    removalItem.sharedBackgroundVisibility(.hidden)
+                } else {
+                    removalItem
+                }
+            }
+        }
         .overlay(alignment: .top) { if let toast { RouteToast(message: toast) } }
         .task { await load() }
         .task(id: removingSavedRace) {
@@ -614,10 +635,10 @@ private struct RouteFindPreview: View {
             }.buttonStyle(OutboundButtonStyle(.secondary)).disabled(loading || busy)
                 .accessibilityIdentifier("route.find.remove_saved")
         }
-        if !managementItems.isEmpty {
+        if !privateManagementItems.isEmpty {
             StableActionMenu(accessibilityLabel: RouteFinderStrings.manage,
                              accessibilityIdentifier: "route.find.manage_saved", preservesItemOrder: true,
-                             items: managementItems, onAction: { action in
+                             items: privateManagementItems, onAction: { action in
                 guard account == ActivityAccountBoundary.current, !busy else { return }
                 if action == "rename" { newName = name; showsRename = true }
                 else { showsRemoveConfirmation = true }
@@ -629,20 +650,16 @@ private struct RouteFindPreview: View {
         }
     }
 
-    private var managementItems: [StableLaunchMenuItem] {
-        guard !context.selectsForGarminExport else { return [] }
-        if privateRoute != nil {
-            return [.init(id: "rename", title: RouteFinderStrings.rename, symbol: "pencil"),
-                    .init(id: "delete_private", title: removalAction, symbol: "trash", destructive: true)]
-        }
-        guard let community else { return [] }
-        if community.isOwnedByCurrentUser {
-            return [.init(id: "remove_publication", title: removalAction, symbol: "trash", destructive: true)]
-        }
-        if community.isBookmarked {
-            return [.init(id: "remove_bookmark", title: removalAction, symbol: "bookmark.slash", destructive: true)]
-        }
-        return []
+    private var privateManagementItems: [StableLaunchMenuItem] {
+        guard !context.selectsForGarminExport, privateRoute != nil else { return [] }
+        return [.init(id: "rename", title: RouteFinderStrings.rename, symbol: "pencil"),
+                .init(id: "delete_private", title: removalAction, symbol: "trash", destructive: true)]
+    }
+
+    private var communityRemovalSymbol: String? {
+        guard !context.selectsForGarminExport, account == ActivityAccountBoundary.current, let community else { return nil }
+        if community.isOwnedByCurrentUser { return "trash" }
+        return community.isBookmarked ? "bookmark.slash" : nil
     }
 
     private var removalAction: String {
@@ -693,7 +710,7 @@ private struct RouteFindPreview: View {
     }
 
     private func confirmCommunityRemoval() {
-        guard !busy, account == ActivityAccountBoundary.current else { return }
+        guard !busy, communityRemovalSymbol != nil else { return }
         removingCommunity = true
         // A confirmed remote mutation must reconcile Saved even when the preview closes.
         Task { await removeCommunity() }
