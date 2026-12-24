@@ -6,9 +6,11 @@ import android.location.Geocoder
 import android.os.Build
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.FutureTask
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -55,8 +57,19 @@ private suspend fun Geocoder.globalMatches(query: String): List<Address> =
             })
         }
     } else {
-        // Interrupting the pre-33 binder call is unsupported. Dispatchers.IO keeps it
-        // off the main thread, and cancelled lookups cannot publish their results.
-        @Suppress("DEPRECATION")
-        getFromLocationName(query, MATCH_LIMIT).orEmpty()
+        suspendCancellableCoroutine { continuation ->
+            // A legacy binder call can outlive the lookup's deadline. Don't wait
+            // for its thread to return before reporting cancellation or timeout.
+            val request = FutureTask {
+                try {
+                    @Suppress("DEPRECATION")
+                    val addresses = getFromLocationName(query, MATCH_LIMIT).orEmpty()
+                    continuation.resume(addresses)
+                } catch (error: Exception) {
+                    continuation.resumeWithException(error)
+                }
+            }
+            continuation.invokeOnCancellation { request.cancel(true) }
+            Dispatchers.IO.asExecutor().execute(request)
+        }
     }

@@ -1148,6 +1148,37 @@ class NavigationInteractionTest {
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
     }
 
+    @Test fun legacyNearDoesNotDiscardKnownSavedRouteStart() = runBlocking {
+        val account = "fixture-self"
+        val tokens = object : AccessTokenProvider {
+            override suspend fun validAccessToken() = "saved-fixture"
+        }
+        val api = dependencies.routesApi()
+        val database = dependencies.database()
+        val dao = database.accountCacheDao()
+        val community = CommunityRouteRepository(api, tokens, dao, dependencies.analytics(), context, database)
+        fun finder() = FindRouteRepository(api, tokens, dao, community)
+
+        val start = RoutePlanningRequestCoordinate(47.67, -122.10)
+        val saved = FindRouteSummary("legacy-near-saved", "community", "Saved route", "running",
+            start = start, isSaved = true)
+        responses["/v1/routes/find"] = PlainstrideJson.encodeToString(FindRoutesResponse(listOf(saved)))
+        Assert.assertEquals(listOf(saved), finder().find(account, FindRoutesRequest(savedOnly = true)).routes)
+
+        val legacy = CommunityRoute(saved.id, saved.name, activityType = "running", distanceM = 4800.0,
+            routeShape = "loop", isBookmarked = true, owner = RouteOwner("fixture-other", "Fixture owner"),
+            distanceFromSearchM = 100.0)
+        val near = FindRoutesRequest(near = FindRoutesNear(start.latitude, start.longitude))
+        statuses["/v1/routes/find"] = 404
+        responses["/v1/routes/nearby"] = PlainstrideJson.encodeToString(RoutesResponse(listOf(legacy)))
+        Assert.assertEquals(saved.id, finder().find(account, near).routes.single().id)
+
+        statuses["/v1/routes/find"] = 503
+        val offline = finder().find(account, near)
+        Assert.assertTrue(offline.refreshFailed)
+        Assert.assertEquals(start, offline.routes.single().start)
+    }
+
     @Test fun findSavedFallbackSurvivesOfflineReopenAndConfirmedRemoval() = runBlocking {
         val account = "fixture-self"
         val tokens = object : com.plainstride.outbound.core.network.AccessTokenProvider {

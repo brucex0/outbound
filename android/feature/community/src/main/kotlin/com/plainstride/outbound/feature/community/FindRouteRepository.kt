@@ -169,6 +169,11 @@ import javax.inject.Singleton
                 // All and Race courses describe the current edition, even when an older edition is pinned.
                 if (summary.source != "race_course" || (unifiedCoverage && filter.savedOnly)) {
                     val start = summary.findStart()?.let { RoutePlanningRequestCoordinate(it.latitude, it.longitude) }
+                        ?: if (!unifiedCoverage && filter.near != null) {
+                            // Legacy Nearby returns a distance for this query, without the route's start.
+                            cache.get(accountId, savedNamespace, summary.identity, "und")
+                                ?.let { decodeCache<FindRouteSummary>(it.payloadJson)?.start }
+                        } else null
                     val snapshot = summary.copy(start = start, points = null, distanceFromSearchM = null)
                     writeSaved(owner, summary.identity, PlainstrideJson.encodeToString(snapshot))
                 }
