@@ -374,7 +374,7 @@ private fun FindDestinationPicker(
 ) {
     var query by remember { mutableStateOf("") }
     val results by search.state.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().fillMaxHeight(heightFraction).imePadding()) {
+    Column(Modifier.fillMaxWidth().fillMaxHeight(heightFraction).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onClose) { Text(stringResource(R.string.planner_cancel)) }
             Text(stringResource(R.string.finder_near_title), Modifier.weight(1f).semantics { heading() },
