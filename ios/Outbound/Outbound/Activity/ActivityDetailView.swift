@@ -94,6 +94,10 @@ struct ActivityDetailView: View {
         return activityStore.activityStartAreas[currentActivity.id]
     }
 
+    private var displayedStartArea: String? {
+        currentActivity.hasRoute ? nil : startArea?.displayName
+    }
+
     private var activityRecognitions: [ActivityRecognitionDisplay] {
         recognitionStore.activityDisplays(for: currentActivity.id)
     }
@@ -894,7 +898,7 @@ struct ActivityDetailView: View {
 
     private var metadataSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let area = startArea?.displayName {
+            if let area = displayedStartArea {
                 ActivityMetadataRow(icon: "mappin", title: String(localized: "activity.start_area.title", defaultValue: "Start area"), detail: area)
             }
 
@@ -949,7 +953,7 @@ struct ActivityDetailView: View {
     }
 
     private var showsMetadataSection: Bool {
-        startArea?.displayName != nil
+        displayedStartArea != nil
             || currentActivity.source.kind != .outbound
             || currentActivity.gear != nil
             || currentActivity.indoor?.isIndoor == true
@@ -2257,6 +2261,8 @@ private struct EditActivityView: View {
 
                     if openedJournal != nil {
                         journalDisclosure
+                    }
+                    if canEditStartArea {
                         startAreaRow
                     }
 
@@ -2325,6 +2331,13 @@ private struct EditActivityView: View {
         .onChange(of: activityStore.activityAccountContext) { _, account in
             if account != editorAccount { dismiss() }
         }
+        .onChange(of: canEditStartArea) { _, canEdit in
+            guard !canEdit else { return }
+            showsStartAreaEditor = false
+            showsStartAreaConflict = false
+            latestStartArea = nil
+            startAreaDraft = ActivityStartAreaDraft(startAreaDraft.baseline)
+        }
         .onAppear {
             guard initialDistanceText.isEmpty else { return }
             units = measurementPreferences.unitSystem
@@ -2377,7 +2390,7 @@ private struct EditActivityView: View {
             String(localized: "activity.journal.activity_merged.title", defaultValue: "Activity merged"),
             isPresented: $showsMergedActivity
         ) {
-            if startAreaDraft.hasChanges {
+            if hasStartAreaChanges {
                 Button(String(localized: "activity.start_area.merged.save", defaultValue: "Save private edits")) {
                     Task { await save(privateDetailsOnly: true) }
                 }
@@ -2388,7 +2401,7 @@ private struct EditActivityView: View {
             }
             Button(String(localized: "summary.discard.confirmation.keep_editing", defaultValue: "Keep editing"), role: .cancel) {}
         } message: {
-            if startAreaDraft.hasChanges {
+            if hasStartAreaChanges {
                 Text(String(localized: "activity.start_area.merged.message",
                             defaultValue: "You can save the start area and journal on the merged activity. Your other edits will be discarded."))
             } else if journalEdit?.hasChanges == true {
@@ -2420,7 +2433,9 @@ private struct EditActivityView: View {
         }
         .outboundInputBoundary(isActive: !showsStartAreaEditor && !isCameraPresented && previewedPhotoID == nil)
         .sheet(isPresented: $showsStartAreaEditor) {
-            ActivityStartAreaForm(draft: startAreaDraft) { startAreaDraft = $0 }
+            ActivityStartAreaForm(draft: startAreaDraft) { draft in
+                if canEditStartArea { startAreaDraft = draft }
+            }
         }
         .fullScreenCover(isPresented: $isCameraPresented) {
             PostRunCameraView { image in
@@ -2546,6 +2561,16 @@ private struct EditActivityView: View {
         }
     }
 
+    private var canEditStartArea: Bool {
+        guard openedJournal != nil, activityStore.activityAccountContext == editorAccount else { return false }
+        let currentActivity = activityStore.activity(id: activity.id)
+            ?? activityStore.activityAfterJournalAdoption(activity.id)
+            ?? activity
+        return !currentActivity.hasRoute
+    }
+
+    private var hasStartAreaChanges: Bool { canEditStartArea && startAreaDraft.hasChanges }
+
     private var startAreaRow: some View {
         let area = startAreaDraft.edit()?.value ?? startAreaDraft.baseline
         let summary = area?.displayName ?? String(localized: "activity.start_area.none", defaultValue: "No start area")
@@ -2555,7 +2580,7 @@ private struct EditActivityView: View {
             : AnyLayout(HStackLayout(spacing: OutboundSpacing.compact))
 
         return Button {
-            guard !showsStartAreaEditor else { return }
+            guard canEditStartArea, !showsStartAreaEditor else { return }
             focusedInput = nil
             showsStartAreaEditor = true
             Task {
@@ -2743,14 +2768,14 @@ private struct EditActivityView: View {
             || photosChanged
     }
 
-    private var hasPrivateChanges: Bool { journalEdit?.hasChanges == true || startAreaDraft.hasChanges }
+    private var hasPrivateChanges: Bool { journalEdit?.hasChanges == true || hasStartAreaChanges }
     private var hasChanges: Bool { hasActivityChanges || hasPrivateChanges }
     private var canSave: Bool { hasChanges && (!hasActivityChanges || validMetrics) }
 
     private func save(privateDetailsOnly: Bool = false) async {
         focusedInput = nil
         let journal = journalEdit
-        let startArea = startAreaDraft.edit()
+        let startArea = canEditStartArea ? startAreaDraft.edit() : nil
         let hasSaveableDraft = privateDetailsOnly ? hasPrivateChanges : canSave
         guard !isSaving, !isImporting, hasSaveableDraft else { return }
         isSaving = true
@@ -2798,9 +2823,11 @@ private struct EditActivityView: View {
             ]))
             dismiss()
         } catch ActivityStartAreaConflict.changed(let latest) {
-            latestStartArea = latest
-            showsStartAreaConflict = true
             ActivityDiagnosticLog.notice(.persistence, "Activity start area save requires review reason=start_area_changed")
+            if canEditStartArea {
+                latestStartArea = latest
+                showsStartAreaConflict = true
+            }
         } catch ActivityJournalWriteConflict.changed(let latest) {
             latestJournal = latest
             showsJournalConflict = true
