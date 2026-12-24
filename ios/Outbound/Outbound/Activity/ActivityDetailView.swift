@@ -81,12 +81,12 @@ struct ActivityDetailView: View {
 
     private var currentActivity: SavedActivity {
         guard usesStoredActivity else { return activity }
-        return activityStore.activity(id: activity.id) ?? activity
+        return activityStore.activity(id: activity.id) ?? activityStore.activityAfterJournalAdoption(activity.id) ?? activity
     }
 
     private var journalEntry: ActivityJournalEntry? {
         guard usesStoredActivity, showsPrivateDetails else { return nil }
-        return activityStore.activityJournals[activity.id]
+        return activityStore.activityJournals[currentActivity.id]
     }
 
     private var activityRecognitions: [ActivityRecognitionDisplay] {
@@ -897,7 +897,7 @@ struct ActivityDetailView: View {
 
             if usesStoredActivity, showsPrivateDetails, AuthStore.currentUserId != nil,
                activityStore.activityAccountContext == ActivityAccountBoundary.current,
-               let ownedActivity = activityStore.activity(id: activity.id),
+               let ownedActivity = activityStore.activity(id: currentActivity.id),
                EquipmentDisplayPhotoStore.hasCorrection(ownedActivity) {
                 EquipmentDisplayPhotoSection(activity: ownedActivity, account: activityStore.activityAccountContext)
                     .id(activityStore.activityAccountContext.epoch)
@@ -2129,7 +2129,7 @@ private struct EditActivityView: View {
     @EnvironmentObject var gearStore: GearStore
 
     @EnvironmentObject var measurementPreferences: MeasurementPreferences
-    let activity: SavedActivity
+    @State private var activity: SavedActivity
     @State private var title: String
     @State private var startedAt: Date
     @State private var distanceText: String
@@ -2139,6 +2139,9 @@ private struct EditActivityView: View {
     @State private var initialDistanceText = ""
     @State private var units: MeasurementUnitSystem = .metric
     @State private var confirmDiscard = false
+    @State private var showsJournalConflict = false
+    @State private var latestJournal: ActivityJournalEntry?
+    @State private var showsMergedActivity = false
     @State private var openedJournal: ActivityJournalEntry?
     @State private var editorAccount: ActivityAccountContext
     @State private var journalNote: String
@@ -2155,7 +2158,7 @@ private struct EditActivityView: View {
     @EnvironmentObject private var tooltipCoordinator: TooltipCoordinator
 
     init(activity: SavedActivity, journal: ActivityJournalEntry?, account: ActivityAccountContext) {
-        self.activity = activity
+        _activity = State(initialValue: activity)
         _openedJournal = State(initialValue: journal)
         _editorAccount = State(initialValue: account)
         _journalNote = State(initialValue: journal?.note ?? "")
@@ -2244,6 +2247,8 @@ private struct EditActivityView: View {
                 .padding(16)
             }
             .background(Color(.systemGroupedBackground))
+            .scrollDismissesKeyboard(.interactively)
+            .outboundDismissKeyboardOnOutsideTap(isEnabled: focusedInput != nil) { focusedInput = nil }
             .disabled(isSaving || isImporting)
             .safeAreaInset(edge: .bottom) {
                 Button {
@@ -2281,14 +2286,56 @@ private struct EditActivityView: View {
                 .feature: .string("activity_editor")
             ])) }
         }
-        .outboundInputBoundary(isActive: !confirmDiscard)
+        .outboundInputBoundary(isActive: !confirmDiscard && !showsJournalConflict && !showsMergedActivity)
         .confirmationDialog("activity.edit.discard", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("activity.edit.discard.action", role: .destructive) { dismiss() }
             Button("Cancel", role: .cancel) {}
         }
+        .alert(
+            String(localized: "activity.journal.conflict.title", defaultValue: "Journal updated"),
+            isPresented: $showsJournalConflict,
+            presenting: latestJournal
+        ) { latest in
+            Button(String(localized: "activity.journal.conflict.review", defaultValue: "Review combined draft")) {
+                guard let journalEdit else { return }
+                let review = journalEdit.reviewDraft(including: latest)
+                openedJournal = latest
+                journalNote = review.note
+                journalTagsText = review.tags.joined(separator: ", ")
+            }
+            Button(String(localized: "summary.discard.confirmation.keep_editing", defaultValue: "Keep editing"), role: .cancel) {}
+        } message: { _ in
+            Text(String(
+                localized: "activity.journal.conflict.message",
+                defaultValue: "The saved journal changed while you were editing. Combine the latest changes with your draft and review it before saving."
+            ))
+        }
+        .alert(
+            String(localized: "activity.journal.activity_merged.title", defaultValue: "Activity merged"),
+            isPresented: $showsMergedActivity
+        ) {
+            if journalEdit?.hasChanges == true {
+                Button(String(localized: "activity.journal.activity_merged.save_journal", defaultValue: "Save journal only")) {
+                    Task { await save(journalOnly: true) }
+                }
+            }
+            Button(String(localized: "summary.discard.confirmation.keep_editing", defaultValue: "Keep editing"), role: .cancel) {}
+        } message: {
+            if journalEdit?.hasChanges == true {
+                Text(String(
+                    localized: "activity.journal.activity_merged.journal_message",
+                    defaultValue: "You can save your journal on the merged activity. Your other edits will be discarded."
+                ))
+            } else {
+                Text(String(
+                    localized: "activity.journal.activity_merged.message",
+                    defaultValue: "Your draft is still here. Open the merged activity to make changes to the saved copy."
+                ))
+            }
+        }
         .overlay(alignment: .top) {
-            if saveError != nil {
-                Text("Couldn’t save activity")
+            if let saveError {
+                Text(saveError)
                     .font(.subheadline.weight(.semibold))
                     .padding()
                     .background(.regularMaterial, in: Capsule())
@@ -2356,7 +2403,7 @@ private struct EditActivityView: View {
     private var journalFields: some View {
         VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
             ActivityJournalPrivacyLabel()
-            ActivityJournalNoteField(note: $journalNote)
+            ActivityJournalNoteField(note: $journalNote, focus: $focusedInput, field: "journalNote")
             TextField(
                 String(localized: "activity.journal.tags", defaultValue: "Tags"),
                 text: $journalTagsText
@@ -2399,9 +2446,8 @@ private struct EditActivityView: View {
         return activityStore.activityJournalTags.filter { !currentIDs.contains(ActivityJournalEntry.tagID($0)) }
     }
 
-    private var journalChange: ActivityJournalEntry? {
-        guard let openedJournal, journalDraft != openedJournal else { return nil }
-        return journalDraft
+    private var journalEdit: ActivityJournalEdit? {
+        openedJournal.map { ActivityJournalEdit(baseline: $0, draft: journalDraft) }
     }
 
     private var photoMetadata: PhotoMetadata {
@@ -2541,22 +2587,23 @@ private struct EditActivityView: View {
             || photosChanged
     }
 
-    private var hasChanges: Bool { hasActivityChanges || journalChange != nil }
+    private var hasChanges: Bool { hasActivityChanges || journalEdit?.hasChanges == true }
     private var canSave: Bool { hasChanges && (!hasActivityChanges || validMetrics) }
 
-    private func save() async {
+    private func save(journalOnly: Bool = false) async {
         focusedInput = nil
-        guard !isSaving, !isImporting, canSave else { return }
+        let journal = journalEdit
+        let hasSaveableDraft = journalOnly ? journal?.hasChanges == true : canSave
+        guard !isSaving, !isImporting, hasSaveableDraft else { return }
         isSaving = true
         defer { isSaving = false }
         let distanceM = editedDistance
         let durationSecs = editedDuration
         let selectedShoe = shoeID.flatMap { id in gearStore.shoes.first { $0.id == id } }
-        let journal = journalChange
         do {
             try await ActivityAccountBoundary.$operation.withValue(editorAccount) {
                 try ActivityAccountBoundary.validate()
-                if hasActivityChanges {
+                if hasActivityChanges && !journalOnly {
                     try await activityStore.updateActivity(
                         activity,
                         title: title,
@@ -2566,11 +2613,11 @@ private struct EditActivityView: View {
                         gear: gearStore.attachment(for: selectedShoe),
                         journal: journal
                     )
-                    if let journal { openedJournal = journal }
-                } else if let journal {
+                    if let journal, journal.hasChanges { openedJournal = journal.draft }
+                } else if let journal, journal.hasChanges {
                     try await activityStore.updateJournal(journal, for: activity.id)
                 }
-                if photosChanged {
+                if photosChanged && !journalOnly {
                     let kept = draftPhotos.compactMap { photo -> SavedPhoto? in
                         if case .saved(let saved) = photo { return saved }; return nil
                     }
@@ -2588,11 +2635,21 @@ private struct EditActivityView: View {
                 .feature: .string("activity_editor_saved")
             ]))
             dismiss()
+        } catch ActivityJournalWriteConflict.changed(let latest) {
+            latestJournal = latest
+            showsJournalConflict = true
+            ActivityDiagnosticLog.notice(.persistence, "Activity journal save requires review reason=journal_changed")
+        } catch ActivityJournalWriteConflict.activityMerged {
+            showsMergedActivity = true
+            ActivityDiagnosticLog.notice(.persistence, "Activity edit requires review reason=activity_merged")
+        } catch ActivityJournalWriteConflict.activityUnavailable {
+            saveError = String(localized: "activity.journal.activity_unavailable", defaultValue: "This activity is unavailable. Your draft is still here.")
+            ActivityDiagnosticLog.notice(.persistence, "Activity edit failed reason=activity_unavailable")
         } catch is CancellationError {
             // The editor is dismissed when its owning account changes.
         } catch {
             NSLog("Activity metadata save failed: domain=%@ code=%ld", (error as NSError).domain, (error as NSError).code)
-            saveError = error.localizedDescription
+            saveError = String(localized: "Couldn’t save activity")
         }
     }
 }

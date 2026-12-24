@@ -40,6 +40,12 @@ final class ActivityStore: ObservableObject {
         return repositorySnapshot.journalEntries
     }
 
+    func activityAfterJournalAdoption(_ id: UUID) -> SavedActivity? {
+        guard activityAccountContext == ActivityAccountBoundary.current,
+              let adoptedID = repositorySnapshot.journalAdoptedIDs[id] else { return nil }
+        return activity(id: adoptedID)
+    }
+
     var activityJournalTags: [String] {
         ActivityJournalEntry.uniqueTags(activityJournals.values.flatMap(\.tags).sorted {
             $0.localizedStandardCompare($1) == .orderedAscending
@@ -914,7 +920,7 @@ final class ActivityStore: ObservableObject {
         distanceM: Double,
         durationSecs: Int,
         gear: ActivityGearAttachment?,
-        journal: ActivityJournalEntry? = nil
+        journal: ActivityJournalEdit? = nil
     ) async throws {
         return try await ActivityAccountBoundary.withAccount {
             defer { Task { await self.refreshRepositoryProjection() } }
@@ -1010,20 +1016,20 @@ final class ActivityStore: ObservableObject {
                 activities[index] = updated
                 sortActivitiesByStartTime()
             }
-            if let journal {
+            if let journal, journal.hasChanges {
                 await refreshRepositoryProjection()
                 try ActivityAccountBoundary.validate()
-                await trackJournalUpdate(journal)
+                await trackJournalUpdate(journal.draft)
             }
         }
     }
 
-    func updateJournal(_ journal: ActivityJournalEntry, for id: UUID) async throws {
+    func updateJournal(_ journal: ActivityJournalEdit, for id: UUID) async throws {
         try await ActivityAccountBoundary.withAccount {
             try await persistence.updateJournal(journal, for: id)
             await refreshRepositoryProjection()
             try ActivityAccountBoundary.validate()
-            await trackJournalUpdate(journal)
+            await trackJournalUpdate(journal.draft)
         }
     }
 

@@ -151,7 +151,7 @@ struct ActivityPersistenceTests {
         #expect(try await persistence.snapshot().journalEntries[source.id] == nil)
         #expect(try await persistence.snapshot().journalEntries[target.id] == targetEntry)
         let sourceEntry = ActivityJournalEntry(note: "Rain at mile twenty", tags: ["travel", "Marathon"])
-        try await persistence.updateJournal(sourceEntry, for: source.id)
+        try await persistence.updateJournal(ActivityJournalEdit(baseline: .init(), draft: sourceEntry), for: source.id)
         let journalOnly = try #require(await persistence.uploadSnapshot(for: source.id))
         #expect(journalOnly.generation == baseline.generation)
         #expect(journalOnly.activity.sync == baseline.activity.sync)
@@ -177,17 +177,61 @@ struct ActivityPersistenceTests {
         let adopted = try await persistence.adoptCanonical(targetSynced, replacing: source, generation: baseline.generation,
             canonicalGeneration: canonicalGeneration, receipt: receipt)
         #expect(adopted?.id == target.id)
-        let adoptedJournals = try await persistence.snapshot().journalEntries
-        #expect(adoptedJournals[source.id] == nil)
-        #expect(adoptedJournals[target.id] == ActivityJournalEntry(
+        let adoptedSnapshot = try await persistence.snapshot()
+        #expect(adoptedSnapshot.journalAdoptedIDs[source.id] == target.id)
+        #expect(adoptedSnapshot.journalEntries[source.id] == nil)
+        let merged = try #require(adoptedSnapshot.journalEntries[target.id])
+        #expect(merged == ActivityJournalEntry(
             note: "Early ferry\n\nRain at mile twenty", tags: ["Travel", "Boston", "Marathon"]
         ))
 
-        try await persistence.updateJournal(ActivityJournalEntry(), for: target.id)
+        // A stale target editor may have opened before canonical adoption combined the journals.
+        let targetDraft = ActivityJournalEntry(note: "Took the early ferry", tags: ["Travel", "Boston", "Ferry"])
+        let targetEdit = ActivityJournalEdit(baseline: targetEntry, draft: targetDraft)
+        do {
+            try await persistence.replace(targetSynced, journal: targetEdit)
+            Issue.record("A stale target editor replaced the merged journal")
+        } catch ActivityJournalWriteConflict.changed(let latest) {
+            #expect(latest == merged)
+        }
+        #expect(try await persistence.snapshot().journalEntries[target.id] == merged)
+        #expect(try await persistence.generation(for: target.id) == baseline.generation)
+
+        // An editor opened on the old source can still address the journal, while a mixed
+        // metadata/photo save is rejected before writing to the canonical activity.
+        let sourceDraft = ActivityJournalEntry(note: "Rain eased at mile twenty", tags: ["travel", "Marathon"])
+        let sourceEdit = ActivityJournalEdit(baseline: sourceEntry, draft: sourceDraft)
+        do {
+            try await persistence.replace(source, journal: sourceEdit)
+            Issue.record("Mixed edits were accepted after the source was removed")
+        } catch ActivityJournalWriteConflict.activityMerged {}
+        do {
+            try await persistence.updateJournal(sourceEdit, for: source.id)
+            Issue.record("A stale source editor replaced the merged journal")
+        } catch ActivityJournalWriteConflict.changed(let latest) {
+            #expect(latest == merged)
+        }
+
+        let reviewedTarget = targetEdit.reviewDraft(including: merged)
+        try await persistence.updateJournal(ActivityJournalEdit(baseline: merged, draft: reviewedTarget), for: target.id)
+        let reviewedSource = sourceEdit.reviewDraft(including: reviewedTarget)
+        try await persistence.updateJournal(ActivityJournalEdit(baseline: reviewedTarget, draft: reviewedSource), for: source.id)
+        #expect(try await persistence.snapshot().journalEntries[target.id] == ActivityJournalEntry(
+            note: "Took the early ferry\n\nRain eased at mile twenty", tags: ["travel", "Marathon", "Boston", "Ferry"]
+        ))
+        #expect(try await persistence.generation(for: target.id) == baseline.generation)
+
+        try await persistence.updateJournal(ActivityJournalEdit(baseline: reviewedSource, draft: .init()), for: target.id)
         #expect(try await persistence.snapshot().journalEntries[target.id] == nil)
-        try await persistence.updateJournal(targetEntry, for: target.id)
+        try await persistence.updateJournal(ActivityJournalEdit(baseline: .init(), draft: targetEntry), for: target.id)
         try await persistence.delete(target)
-        #expect(try await persistence.snapshot().journalEntries[target.id] == nil)
+        let deletedSnapshot = try await persistence.snapshot()
+        #expect(deletedSnapshot.journalEntries[target.id] == nil)
+        #expect(deletedSnapshot.journalAdoptedIDs[source.id] == nil)
+        do {
+            try await persistence.updateJournal(sourceEdit, for: source.id)
+            Issue.record("The old source could still be edited after canonical deletion")
+        } catch ActivityJournalWriteConflict.activityUnavailable {}
     }
 
     private func saveJournalFixture(_ persistence: ActivityPersistence, journal: ActivityJournalEntry? = nil) async throws -> SavedActivity {

@@ -107,6 +107,7 @@ nonisolated struct ActivityRepositorySnapshot {
   var activities: [SavedActivity] = []
   var projection = ActivityRepositoryProjection()
   var journalEntries: [UUID: ActivityJournalEntry] = [:]
+  var journalAdoptedIDs: [UUID: UUID] = [:]
   var journalReadSequence: UInt64 = 0
 }
 

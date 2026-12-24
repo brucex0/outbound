@@ -31,4 +31,16 @@ struct ActivityJournalFilterTests {
             title: title, displayedTitle: displayedTitle, entry: nil
         ))
     }
+
+    @Test func staleEditRequiresReviewBeforeReplacingMergedJournal() throws {
+        let baseline = ActivityJournalEntry(note: "Mile twenty", tags: ["Marathon", "Road"])
+        let draft = ActivityJournalEntry(note: "Rain at mile twenty", tags: ["Marathon", "Rain"])
+        let merged = ActivityJournalEntry(note: "Mile twenty\n\nEarly ferry", tags: ["Marathon", "Road", "Travel"])
+        let edit = ActivityJournalEdit(baseline: baseline, draft: draft)
+        #expect(throws: ActivityJournalWriteConflict.self) { try edit.checkedValue(current: merged) }
+        let reviewed = edit.reviewDraft(including: merged)
+        #expect(reviewed == ActivityJournalEntry(note: "Rain at mile twenty\n\nEarly ferry", tags: ["Marathon", "Rain", "Travel"]))
+        let retry = ActivityJournalEdit(baseline: merged, draft: reviewed)
+        #expect(try retry.checkedValue(current: merged) == reviewed)
+    }
 }

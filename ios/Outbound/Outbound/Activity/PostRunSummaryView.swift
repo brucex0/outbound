@@ -4,6 +4,8 @@ import SwiftUI
 import UIKit
 
 struct PostRunSummaryView: View {
+    private enum Field: Hashable { case journal }
+    @FocusState private var focusedInput: Field?
     @EnvironmentObject var measurementPreferences: MeasurementPreferences
     @EnvironmentObject var personalizationStore: PersonalizationStore
     @EnvironmentObject private var onboardingStore: OnboardingStore
@@ -111,6 +113,9 @@ struct PostRunSummaryView: View {
             reviewContent
         }
         .scrollDismissesKeyboard(.interactively)
+        .modifier(PostRunOutsideInputDismissal(isEnabled: focusedInput != nil || isIndoorTotalsEditing))
+        .outboundInputBoundary(isActive: !isSubmitting && !isFeedbackPresented && !isWeightInputPresented
+            && !isDiscardConfirmationPresented && !isCameraPresented && previewedPhotoID == nil)
         .ignoresSafeArea(edges: .top)
         .sheet(isPresented: $isFeedbackPresented) {
             WorkoutFeedbackView(
@@ -221,7 +226,7 @@ struct PostRunSummaryView: View {
         DisclosureGroup {
             VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
                 ActivityJournalPrivacyLabel()
-                ActivityJournalNoteField(note: $journalNote)
+                ActivityJournalNoteField(note: $journalNote, focus: $focusedInput, field: .journal)
             }
             .padding(.top, OutboundSpacing.compact)
         } label: {
@@ -735,6 +740,15 @@ struct PostRunSummaryView: View {
         .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
         .accessibilityLabel(saveButtonAccessibilityLabel)
         .accessibilityIdentifier("SavePostRunSummaryButton")
+    }
+}
+
+private struct PostRunOutsideInputDismissal: ViewModifier {
+    @Environment(\.outboundEndInputEditing) private var endInputEditing
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        content.outboundDismissKeyboardOnOutsideTap(isEnabled: isEnabled, endInputEditing)
     }
 }
 

@@ -1,7 +1,9 @@
 import SwiftUI
 
-struct ActivityJournalNoteField: View {
+struct ActivityJournalNoteField<Field: Hashable>: View {
     @Binding var note: String
+    let focus: FocusState<Field?>.Binding
+    let field: Field
 
     var body: some View {
         TextField(
@@ -11,7 +13,7 @@ struct ActivityJournalNoteField: View {
         )
         .lineLimit(3...8)
         .outboundTextStyle(.body)
-        .outboundInputFocus()
+        .outboundInputFocus(focus, equals: field)
         .padding(OutboundSpacing.compact)
         .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: OutboundRadius.control))
         .accessibilityIdentifier("ActivityJournalNote")

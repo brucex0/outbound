@@ -5,6 +5,18 @@ import UIKit
 actor ActivityPersistence {
     static let shared = ActivityPersistence()
     private var journalReadSequence: UInt64 = 0
+    // Open editor drafts live only for the current account session.
+    private var journalAccountContext: ActivityAccountContext?
+    private var journalAdoptedIDs: [UUID: UUID] = [:]
+
+    private func validateJournalAccount() throws {
+        try ActivityAccountBoundary.validate()
+        let context = ActivityAccountBoundary.context
+        if journalAccountContext != context {
+            journalAccountContext = context
+            journalAdoptedIDs.removeAll()
+        }
+    }
 
     nonisolated static func imageURL(for photo: SavedPhoto) -> URL {
         LocalActivityStore.imageURL(for: photo)
@@ -74,8 +86,11 @@ actor ActivityPersistence {
     #endif
 
     func snapshot() throws -> ActivityRepositorySnapshot {
+        try validateJournalAccount()
         journalReadSequence &+= 1
-        return try LocalActivityStore.snapshot(journalReadSequence: journalReadSequence)
+        var snapshot = try LocalActivityStore.snapshot(journalReadSequence: journalReadSequence)
+        snapshot.journalAdoptedIDs = journalAdoptedIDs
+        return snapshot
     }
 
     func reject(_ id: UUID, generation: UInt64, category: String) throws {
@@ -126,7 +141,14 @@ actor ActivityPersistence {
     }
 
     func adoptCanonical(_ canonical: SavedActivity, replacing source: SavedActivity, generation: UInt64, canonicalGeneration: UInt64?, receipt: ActivityReconciliationReceipt) throws -> SavedActivity? {
-        try LocalActivityStore.adoptCanonical(canonical, replacing: source, generation: generation, canonicalGeneration: canonicalGeneration, receipt: receipt)
+        try validateJournalAccount()
+        guard let adopted = try LocalActivityStore.adoptCanonical(canonical, replacing: source, generation: generation,
+            canonicalGeneration: canonicalGeneration, receipt: receipt) else { return nil }
+        for priorID in journalAdoptedIDs.keys.filter({ journalAdoptedIDs[$0] == source.id }) {
+            journalAdoptedIDs[priorID] = adopted.id
+        }
+        journalAdoptedIDs[source.id] = adopted.id
+        return adopted
     }
 
     func verifiedLegacyActivity(serverID: String, clientID: UUID) throws -> SavedActivity? {
@@ -142,19 +164,23 @@ actor ActivityPersistence {
     }
 
     func delete(_ activity: SavedActivity) throws {
+        try validateJournalAccount()
         try LocalActivityStore.delete(activity)
+        journalAdoptedIDs = journalAdoptedIDs.filter { $0.key != activity.id && $0.value != activity.id }
     }
 
     func preserveOriginalElevationRoute(_ route: SavedRoute, for activityID: UUID) throws {
         try LocalActivityStore.preserveOriginalElevationRoute(route, for: activityID)
     }
 
-    func replace(_ activity: SavedActivity, mutation: Bool = true, journal: ActivityJournalEntry? = nil) throws {
-        try LocalActivityStore.replace(activity, mutation: mutation, journal: journal)
+    func replace(_ activity: SavedActivity, mutation: Bool = true, journal: ActivityJournalEdit? = nil) throws {
+        try validateJournalAccount()
+        try LocalActivityStore.replace(activity, mutation: mutation, journal: journal, adoptedID: journalAdoptedIDs[activity.id])
     }
 
-    func updateJournal(_ journal: ActivityJournalEntry, for id: UUID) throws {
-        try LocalActivityStore.updateJournal(journal, for: id)
+    func updateJournal(_ journal: ActivityJournalEdit, for id: UUID) throws {
+        try validateJournalAccount()
+        try LocalActivityStore.updateJournal(journal, for: id, adoptedID: journalAdoptedIDs[id])
     }
 
 #if DEBUG && targetEnvironment(simulator)
@@ -169,7 +195,9 @@ actor ActivityPersistence {
     }
 
     func deleteAll() throws {
+        try validateJournalAccount()
         try LocalActivityStore.deleteAll()
+        journalAdoptedIDs.removeAll()
     }
 
     func exportRoute(for activity: SavedActivity, format: RouteExportFormat) throws -> URL {
@@ -358,11 +386,18 @@ private nonisolated enum LocalActivityStore {
         removeMediaIfUnreferenced(activity.id, manifest: try readManifest())
     }
 
-    static func replace(_ activity: SavedActivity, mutation: Bool = true, journal entry: ActivityJournalEntry? = nil) throws {
+    static func replace(_ activity: SavedActivity, mutation: Bool = true, journal entry: ActivityJournalEdit? = nil, adoptedID: UUID? = nil) throws {
         var manifest = try readManifest()
-        guard let index = manifest.records.firstIndex(where: { $0.owner == ActivityAccountBoundary.context.owner && $0.activity.id == activity.id }) else {
-            if entry != nil { throw CocoaError(.fileNoSuchFile) }
-            return
+        let owner = ActivityAccountBoundary.context.owner
+        guard let index = manifest.records.firstIndex(where: { $0.owner == owner && $0.activity.id == activity.id }) else {
+            guard entry != nil else { return }
+            if let adoptedID, manifest.records.contains(where: { $0.owner == owner && $0.activity.id == adoptedID }) {
+                throw ActivityJournalWriteConflict.activityMerged
+            }
+            throw ActivityJournalWriteConflict.activityUnavailable
+        }
+        if let entry {
+            manifest.records[index].journal = try entry.checkedValue(current: manifest.records[index].journal)
         }
         let nextGeneration = manifest.records[index].generation + (mutation ? 1 : 0)
         let journal = mutation ? try prepareCanonicalJournal(sourceID: activity.id, targetID: activity.id, generation: nextGeneration) : nil
@@ -370,19 +405,22 @@ private nonisolated enum LocalActivityStore {
         manifest.records[index].activity = activity.withRoute(nil)
         manifest.records[index].generation = nextGeneration
         if mutation { manifest.records[index].rejection = nil }
-        if let entry { manifest.records[index].journal = entry.storedValue }
         try writeManifest(manifest)
         if let journal { try FileManager.default.removeItem(at: journal) }
     }
 
-    static func updateJournal(_ journal: ActivityJournalEntry, for id: UUID) throws {
+    static func updateJournal(_ journal: ActivityJournalEdit, for id: UUID, adoptedID: UUID?) throws {
         var manifest = try readManifest()
         let owner = ActivityAccountBoundary.context.owner
-        guard let index = manifest.records.firstIndex(where: { $0.owner == owner && $0.activity.id == id }) else {
-            throw CocoaError(.fileNoSuchFile)
+        let matchingIndex = manifest.records.firstIndex { $0.owner == owner && $0.activity.id == id }
+        let adoptedIndex = adoptedID.flatMap { adoptedID in
+            manifest.records.firstIndex { $0.owner == owner && $0.activity.id == adoptedID }
         }
-        guard manifest.records[index].journal != journal.storedValue else { return }
-        manifest.records[index].journal = journal.storedValue
+        guard let index = matchingIndex ?? adoptedIndex else { throw ActivityJournalWriteConflict.activityUnavailable }
+        let latest = manifest.records[index].journal
+        let edited = try journal.checkedValue(current: latest)
+        guard latest != edited else { return }
+        manifest.records[index].journal = edited
         try writeManifest(manifest)
     }
 
