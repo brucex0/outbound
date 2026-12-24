@@ -67,7 +67,8 @@ Limitations vs Strava and category expectations:
 
 ## iPhone start area trial
 
-- Edit Activity can set or clear a city, region, or country even without a route. The owner's activity detail shows the saved area. My Activities matches city, region, country name, and exact country code. The year menu lists years present in the loaded history, using its displayed date calendar and time zone.
+- Tap the Start area row in Edit Activity to set or clear a city, region, or country even without a route. Done updates the Edit Activity draft, and Cancel or swiping the form down discards changes made in the form. Save Changes saves the draft. The owner's activity detail shows the saved area. My Activities matches city, region, country name, and exact country code. The year menu lists years present in the loaded history, using its displayed date calendar and time zone.
+- If the saved area changes while you edit, Use saved area replaces the draft. Keep my draft preserves the form text and compares it with the latest saved area.
 - While history or owned detail is open, Apple reverse geocoding can fill in a missing area from an existing route start or accurate saved indoor start. History looks up a bounded batch of available starts and offers **Look up more start areas** during search. Loading older history makes any returned route starts available to the lookup. Place results are available after a successful lookup or a manual edit.
 - Saved areas and manual edits work offline and stay private to the owner on this iPhone. Sharing, route exports, and AI do not receive the start area. The lookup uses the recorded start coordinate and stores only the locality, region, and country returned by Apple. It never requests current location or sends typed search text.
 

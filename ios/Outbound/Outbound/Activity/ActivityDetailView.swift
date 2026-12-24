@@ -2166,6 +2166,7 @@ private struct EditActivitySaveButtonStyle: ButtonStyle {
 private struct EditActivityView: View {
     @FocusState private var focusedInput: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.analyticsManager) private var analyticsManager
     @EnvironmentObject var activityStore: ActivityStore
     @EnvironmentObject var gearStore: GearStore
@@ -2185,8 +2186,8 @@ private struct EditActivityView: View {
     @State private var latestJournal: ActivityJournalEntry?
     @State private var showsMergedActivity = false
     @State private var openedJournal: ActivityJournalEntry?
-    @State private var openedStartArea: ActivityStartArea?
     @State private var startAreaDraft: ActivityStartAreaDraft
+    @State private var showsStartAreaEditor = false
     @State private var latestStartArea: ActivityStartArea?
     @State private var showsStartAreaConflict = false
     @State private var showsJournalFields = false
@@ -2208,7 +2209,6 @@ private struct EditActivityView: View {
     init(activity: SavedActivity, journal: ActivityJournalEntry?, account: ActivityAccountContext, startArea: ActivityStartArea?) {
         _activity = State(initialValue: activity)
         _openedJournal = State(initialValue: journal)
-        _openedStartArea = State(initialValue: startArea)
         _startAreaDraft = State(initialValue: ActivityStartAreaDraft(startArea))
         _editorAccount = State(initialValue: account)
         _journalNote = State(initialValue: journal?.note ?? "")
@@ -2257,7 +2257,7 @@ private struct EditActivityView: View {
 
                     if openedJournal != nil {
                         journalDisclosure
-                        startAreaFields
+                        startAreaRow
                     }
 
                     editorCard("activity.edit.details") {
@@ -2365,11 +2365,10 @@ private struct EditActivityView: View {
             presenting: latestStartArea
         ) { latest in
             Button(String(localized: "activity.start_area.conflict.use_saved", defaultValue: "Use saved area")) {
-                openedStartArea = latest
                 startAreaDraft = ActivityStartAreaDraft(latest)
             }
             Button(String(localized: "activity.start_area.conflict.keep_draft", defaultValue: "Keep my draft"), role: .cancel) {
-                openedStartArea = latest
+                startAreaDraft.rebase(onto: latest)
             }
         } message: { latest in
             Text(latest.displayName ?? String(localized: "activity.start_area.none", defaultValue: "No start area"))
@@ -2419,7 +2418,10 @@ private struct EditActivityView: View {
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             saveError = nil
         }
-        .outboundInputBoundary(isActive: !isCameraPresented && previewedPhotoID == nil)
+        .outboundInputBoundary(isActive: !showsStartAreaEditor && !isCameraPresented && previewedPhotoID == nil)
+        .sheet(isPresented: $showsStartAreaEditor) {
+            ActivityStartAreaForm(draft: startAreaDraft) { startAreaDraft = $0 }
+        }
         .fullScreenCover(isPresented: $isCameraPresented) {
             PostRunCameraView { image in
                 draftPhotos.append(.added(PostRunPhoto(image: image, metadata: photoMetadata)))
@@ -2544,38 +2546,52 @@ private struct EditActivityView: View {
         }
     }
 
-    private var startAreaFields: some View {
-        editorCard("activity.start_area.title") {
-            ActivityJournalPrivacyLabel(isAccountJournal: false)
-            startAreaField("activity.start_area.city", text: $startAreaDraft.city, id: "City")
-            startAreaField("activity.start_area.region", text: $startAreaDraft.region, id: "Region")
-            startAreaField("activity.start_area.country", text: $startAreaDraft.country, id: "Country")
-            if startAreaDraft.hasText {
-                Button(role: .destructive) {
-                    startAreaDraft.clear()
-                } label: {
-                    Text("activity.start_area.clear").outboundTapTarget()
-                }
-                .accessibilityIdentifier("EditActivityClearStartArea")
+    private var startAreaRow: some View {
+        let area = startAreaDraft.edit()?.value ?? startAreaDraft.baseline
+        let summary = area?.displayName ?? String(localized: "activity.start_area.none", defaultValue: "No start area")
+        let stacksText = dynamicTypeSize.isAccessibilitySize
+        let textLayout = stacksText
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: OutboundSpacing.compact))
+            : AnyLayout(HStackLayout(spacing: OutboundSpacing.compact))
+
+        return Button {
+            guard !showsStartAreaEditor else { return }
+            focusedInput = nil
+            showsStartAreaEditor = true
+            Task {
+                await analyticsManager?.track(.init(.featureExposed, properties: [
+                    .feature: .string("activity_start_area"), .result: .string("opened_editor")
+                ]))
             }
+        } label: {
+            HStack(spacing: OutboundSpacing.compact) {
+                textLayout {
+                    Text("activity.start_area.title")
+                        .outboundTextStyle(.sectionHeading)
+                        .layoutPriority(1)
+                    if !stacksText { Spacer(minLength: 0) }
+                    Text(verbatim: summary)
+                        .outboundTextStyle(.supporting)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(stacksText ? .leading : .trailing)
+                        .lineLimit(stacksText ? 2 : 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, OutboundSpacing.screen)
+            .padding(.vertical, OutboundSpacing.standard)
+            .outboundTapTarget()
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: OutboundRadius.card))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("activity.start_area.title"))
+        .accessibilityValue(Text(verbatim: summary))
+        .accessibilityIdentifier("EditActivityStartAreaRow")
     }
-
-    private func startAreaField(_ label: LocalizedStringKey, text: Binding<String>, id: String) -> some View {
-        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
-            Text(label).font(.subheadline).accessibilityHidden(true)
-            TextField("", text: text)
-                .textInputAutocapitalization(.words)
-                .outboundInputFocus($focusedInput, equals: "startArea" + id)
-                .padding(.horizontal, OutboundSpacing.compact)
-                .frame(minHeight: 44)
-                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: OutboundRadius.control))
-                .accessibilityLabel(Text(label))
-                .accessibilityIdentifier("EditActivityStartArea" + id)
-        }
-    }
-
-    private var startAreaEdit: ActivityStartAreaEdit? { startAreaDraft.edit(against: openedStartArea) }
 
     private var journalDraft: ActivityJournalEntry {
         ActivityJournalEntry(note: journalNote, tags: ActivityJournalEntry.parseTags(journalTagsText))
@@ -2734,7 +2750,7 @@ private struct EditActivityView: View {
     private func save(privateDetailsOnly: Bool = false) async {
         focusedInput = nil
         let journal = journalEdit
-        let startArea = startAreaEdit
+        let startArea = startAreaDraft.edit()
         let hasSaveableDraft = privateDetailsOnly ? hasPrivateChanges : canSave
         guard !isSaving, !isImporting, hasSaveableDraft else { return }
         isSaving = true
@@ -2761,7 +2777,6 @@ private struct EditActivityView: View {
                 }
                 if let journal, journal.hasChanges { openedJournal = journal.draft }
                 if let startArea {
-                    openedStartArea = startArea.value
                     startAreaDraft = ActivityStartAreaDraft(startArea.value)
                 }
                 if photosChanged && !privateDetailsOnly {
@@ -2801,6 +2816,84 @@ private struct EditActivityView: View {
         } catch {
             NSLog("Activity metadata save failed: domain=%@ code=%ld", (error as NSError).domain, (error as NSError).code)
             saveError = String(localized: "Couldn’t save activity")
+        }
+    }
+}
+
+private struct ActivityStartAreaForm: View {
+    private enum Field: String {
+        case city = "City"
+        case region = "Region"
+        case country = "Country"
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: Field?
+    @State private var draft: ActivityStartAreaDraft
+    let onDone: (ActivityStartAreaDraft) -> Void
+
+    init(draft: ActivityStartAreaDraft, onDone: @escaping (ActivityStartAreaDraft) -> Void) {
+        _draft = State(initialValue: draft)
+        self.onDone = onDone
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    areaField("activity.start_area.city", text: $draft.city, field: .city)
+                    areaField("activity.start_area.region", text: $draft.region, field: .region)
+                    areaField("activity.start_area.country", text: $draft.country, field: .country)
+                } footer: {
+                    ActivityJournalPrivacyLabel(isAccountJournal: false)
+                }
+
+                if draft.hasText {
+                    Section {
+                        Button("activity.start_area.clear", role: .destructive) {
+                            focusedField = nil
+                            draft.clear()
+                        }
+                        .accessibilityIdentifier("EditActivityClearStartArea")
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .outboundDismissKeyboardOnOutsideTap(isEnabled: focusedField != nil) { focusedField = nil }
+            .navigationTitle(Text("activity.start_area.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "common.cancel", defaultValue: "Cancel")) { dismiss() }
+                        .accessibilityIdentifier("EditActivityStartAreaCancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "common.done", defaultValue: "Done")) {
+                        focusedField = nil
+                        onDone(draft)
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("EditActivityStartAreaDone")
+                }
+            }
+        }
+    }
+
+    private func areaField(_ label: LocalizedStringKey, text: Binding<String>, field: Field) -> some View {
+        VStack(alignment: .leading, spacing: OutboundSpacing.compact) {
+            Text(label)
+                .outboundTextStyle(.supporting)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("", text: text)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.words)
+                .outboundInputFocus($focusedField, equals: field)
+                .submitLabel(.done)
+                .onSubmit { focusedField = nil }
+                .frame(minHeight: 44)
+                .accessibilityLabel(Text(label))
+                .accessibilityIdentifier("EditActivityStartArea" + field.rawValue)
         }
     }
 }

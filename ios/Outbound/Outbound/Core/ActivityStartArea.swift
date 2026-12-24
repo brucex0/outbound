@@ -95,23 +95,33 @@ extension SavedActivity {
     }
 }
 
-/// The editor's text stays stable if inference completes while the sheet is open.
+/// Keeps the editor's text stable through inference and conflict review.
 nonisolated struct ActivityStartAreaDraft: Equatable {
     var city: String
     var region: String
     var country: String
-    private let initial: ActivityStartArea?
+    private(set) var baseline: ActivityStartArea?
+    private let initialCountryText: String?
+    private let initialCountryCode: String?
 
     init(_ baseline: ActivityStartArea?) {
-        initial = baseline
+        self.baseline = baseline
         city = baseline?.city ?? ""
         region = baseline?.region ?? ""
-        country = baseline?.country ?? baseline?.countryCode ?? ""
+        initialCountryText = baseline?.country ?? baseline?.countryCode
+        initialCountryCode = baseline?.countryCode
+        country = initialCountryText ?? ""
+    }
+
+    private var baselineCountryText: String? { baseline?.country ?? baseline?.countryCode }
+
+    mutating func rebase(onto latest: ActivityStartArea) {
+        baseline = latest
     }
 
     var hasChanges: Bool {
-        ActivityStartArea.cleaned(city) != initial?.city || ActivityStartArea.cleaned(region) != initial?.region
-            || ActivityStartArea.cleaned(country) != (initial?.country ?? initial?.countryCode)
+        ActivityStartArea.cleaned(city) != baseline?.city || ActivityStartArea.cleaned(region) != baseline?.region
+            || ActivityStartArea.cleaned(country) != baselineCountryText
     }
 
     var hasText: Bool { [city, region, country].contains { ActivityStartArea.cleaned($0) != nil } }
@@ -122,16 +132,23 @@ nonisolated struct ActivityStartAreaDraft: Equatable {
         country = ""
     }
 
-    func edit(against baseline: ActivityStartArea?) -> ActivityStartAreaEdit? {
+    func edit() -> ActivityStartAreaEdit? {
         guard hasChanges else { return nil }
         let city = ActivityStartArea.cleaned(city)
         let region = ActivityStartArea.cleaned(region)
         let country = ActivityStartArea.cleaned(country)
-        let initialCountry = initial?.country ?? initial?.countryCode
         guard city != nil || region != nil || country != nil else {
             return .init(baseline: baseline, value: .init(origin: .cleared))
         }
-        let code = country == initialCountry ? initial?.countryCode : country.flatMap(Self.countryCode)
+        let code: String?
+        if country == baselineCountryText {
+            code = baseline?.countryCode
+        } else if country == initialCountryText {
+            // A retained saved label can be in a different language from the current locale.
+            code = initialCountryCode
+        } else {
+            code = country.flatMap(Self.countryCode)
+        }
         let name = country?.uppercased() == code ? code.flatMap { Locale.current.localizedString(forRegionCode: $0) } ?? country : country
         return .init(baseline: baseline, value: .init(city: city, region: region, country: name, countryCode: code, origin: .manual))
     }

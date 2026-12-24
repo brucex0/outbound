@@ -56,10 +56,10 @@ struct ActivityJournalFilterTests {
     @Test func startAreaDraftDoesNotOverwriteLaterInferenceUntilEdited() throws {
         let inferred = ActivityStartArea(city: "Boulder", country: "United States", countryCode: "US", origin: .inferred)
         var draft = ActivityStartAreaDraft(nil)
-        #expect(draft.edit(against: nil) == nil)
+        #expect(draft.edit() == nil)
         draft.city = "  Fort    Collins "
         draft.country = "US"
-        let manual = try #require(draft.edit(against: nil))
+        let manual = try #require(draft.edit())
         #expect(try manual.checkedValue(current: inferred).city == "Fort Collins")
         #expect(manual.value.countryCode == "US")
         let concurrent = ActivityStartArea(city: "Denver", origin: .manual)
@@ -67,11 +67,44 @@ struct ActivityJournalFilterTests {
         #expect(ActivityStartArea.preferred(inferred, manual.value) == manual.value)
         var clearingDraft = ActivityStartAreaDraft(manual.value)
         clearingDraft.clear()
-        let clear = try #require(clearingDraft.edit(against: manual.value)?.value)
+        let clear = try #require(clearingDraft.edit()?.value)
         #expect(clear.origin == .cleared)
         #expect(clear.displayName == nil)
         #expect(!clear.matches("Fort Collins"))
         #expect(ActivityStartArea.preferred(clear, inferred) == clear)
+    }
+
+    @Test func keepingStartAreaDraftRebasesComparisonAndPreservesTypedFields() throws {
+        let original = ActivityStartArea(city: "Portland", region: "Oregon", country: "Saved US label",
+                                         countryCode: "US", origin: .inferred)
+        let latest = ActivityStartArea(city: "Seattle", region: "Washington", country: "Canada",
+                                       countryCode: "CA", origin: .manual)
+        var draft = ActivityStartAreaDraft(original)
+        draft.city = "  Tacoma  "
+        let pending = try #require(draft.edit())
+        #expect(throws: ActivityStartAreaConflict.self) { try pending.checkedValue(current: latest) }
+
+        let matchingLatest = ActivityStartArea(city: "Tacoma", region: original.region, country: original.country,
+                                               countryCode: original.countryCode, origin: .manual, modifiedAt: .distantPast)
+        #expect(throws: ActivityStartAreaConflict.self) { try pending.checkedValue(current: matchingLatest) }
+        var matchingDraft = draft
+        matchingDraft.rebase(onto: matchingLatest)
+        #expect(matchingDraft.city == "  Tacoma  ")
+        #expect(!matchingDraft.hasChanges)
+        #expect(matchingDraft.edit() == nil)
+
+        draft.rebase(onto: latest)
+        #expect(draft.city == "  Tacoma  ")
+        #expect(draft.region == "Oregon")
+        #expect(draft.country == "Saved US label")
+        draft.city = "Portland"
+
+        #expect(draft.hasChanges)
+        let retry = try #require(draft.edit())
+        #expect(retry.baseline == latest)
+        let resolved = try retry.checkedValue(current: latest)
+        #expect(resolved.displayName == "Portland, Oregon, Saved US label")
+        #expect(resolved.countryCode == "US")
     }
 
     @Test func staleEditRequiresReviewBeforeReplacingMergedJournal() throws {
