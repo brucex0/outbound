@@ -12,4 +12,14 @@
     <string name="finder_manage_saved">Manage saved routes</string>
     <string name="finder_saved_empty">No saved routes yet. Create a route or import one.</string>
     <string name="finder_saved_failed">Saved routes could not refresh. Try again.</string>
+    <string name="finder_elevation_profile">Elevation profile</string>
+    <string name="finder_elevation_profile_range">%1$s. %2$s to %3$s over %4$s.</string>
+    <string name="finder_elevation_profile_flat">%1$s. %2$s over %3$s.</string>
+    <string name="finder_elevation_meters">%1$.0f m</string>
+    <string name="finder_elevation_feet">%1$.0f ft</string>
+    <string name="finder_distance_kilometers">%1$s km</string>
+    <string name="finder_distance_miles">%1$s mi</string>
+    <string name="finder_osm_credit">© OpenStreetMap contributors</string>
+    <string name="finder_route_credit_with_osm">%1$s · %2$s</string>
+    <string name="finder_route_climbing">Climbing: %1$s</string>
 </resources>

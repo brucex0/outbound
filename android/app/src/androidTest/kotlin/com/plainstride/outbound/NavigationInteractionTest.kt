@@ -740,7 +740,7 @@ class NavigationInteractionTest {
             race=RaceCourseMetadata(2025,"half_marathon","Seattle","fixture-revision","https://example.org/course","Fixture organizer","verified_public",true))
         val saved = FindRouteSummary("fixture-saved", "community", "Saved fixture path", "running", 5100.0, isSaved = true)
         responses["/v1/routes/find"] = PlainstrideJson.encodeToString(FindRoutesResponse.serializer(), FindRoutesResponse(listOf(summary, saved)))
-        responses["/v1/routes/race-courses/fixture-half"]=PlainstrideJson.encodeToString(FindRouteSummary.serializer(),summary.copy(points=listOf(GeneratedRouteCoordinate(47.6,-122.3),GeneratedRouteCoordinate(47.7,-122.2)),routeShape="point_to_point"))
+        responses["/v1/routes/race-courses/fixture-half"]=PlainstrideJson.encodeToString(FindRouteSummary.serializer(),summary.copy(points=listOf(GeneratedRouteCoordinate(47.6,-122.3,22.0), GeneratedRouteCoordinate(47.64,-122.24,81.0), GeneratedRouteCoordinate(47.7,-122.2,34.0)),routeShape="point_to_point"))
         responses["/v1/routes/race-courses/fixture-half/bookmark"]="""{"ok":true}"""
         responses["/v1/routes/nearby"]="""{"routes":[]}""";responses["/v1/routes/mine"]="""{"routes":[]}"""
         var accepted:com.plainstride.outbound.feature.community.planning.AcceptedPlannerRoute?=null
@@ -776,6 +776,8 @@ class NavigationInteractionTest {
         click("Seattle Half Marathon"); shown("Verified public route"); shown("Fixture organizer")
         ui.onNodeWithText("Customize").assertDoesNotExist()
         ui.onNodeWithText("Save route").assertDoesNotExist()
+        ui.waitUntil(10_000) { ui.onAllNodesWithTag("route.elevation_profile").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("route.elevation_profile").performScrollTo().assertIsDisplayed()
         val routePreviewUse = hasText("Use") and hasAnyAncestor(hasTestTag("find.routes.sheet")) and isEnabled()
         ui.waitUntil(20_000) { ui.onAllNodes(routePreviewUse).fetchSemanticsNodes().isNotEmpty() }
         publicScreenshot("find-named-race-preview")
@@ -783,7 +785,7 @@ class NavigationInteractionTest {
         ui.onNodeWithTag("find.routes.search").assertIsDisplayed().assertTextContains("Seattle half 2025")
         click("Seattle Half Marathon")
         ui.waitUntil(20_000) { ui.onAllNodes(routePreviewUse).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNode(routePreviewUse).performClick()
+        ui.onNode(routePreviewUse).performScrollTo().performClick()
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); accepted != null }
         Assert.assertEquals(com.plainstride.outbound.feature.community.planning.PlannerSource.RACE_COURSE, accepted!!.candidate.source)
         Assert.assertEquals(5000.0, accepted!!.plannerTargetDistanceM!!, .01)
@@ -1259,7 +1261,12 @@ class NavigationInteractionTest {
 
     @Test fun mapFirstNearbyGenerateReturnAndExplicitUse() {
         publicRouteFixture(capabilityBody="""{"mapFirstRouteFinderEnabled":true,"publicRoutesEnabled":true}""")
-        responses["/v1/routes/public-routes"] = responses.getValue("/v1/routes/public-routes").replace("\"section\":true","\"section\":false").replace("\"distanceM\":2700", "\"distanceM\":4700").replace("\"latitude\":47.69", "\"latitude\":47.71")
+        responses["/v1/routes/public-routes"] = responses.getValue("/v1/routes/public-routes")
+            .replace("\"section\":true", "\"section\":false")
+            .replace("\"distanceM\":2700", "\"distanceM\":4700,\"elevationGainM\":49")
+            .replace("\"latitude\":47.67,\"longitude\":-122.10", "\"latitude\":47.67,\"longitude\":-122.10,\"altitude\":24")
+            .replace("\"latitude\":47.68,\"longitude\":-122.11", "\"latitude\":47.68,\"longitude\":-122.11,\"altitude\":73")
+            .replace("\"latitude\":47.69,\"longitude\":-122.12", "\"latitude\":47.71,\"longitude\":-122.12,\"altitude\":38")
         responses["/v1/routes/nearby"] = """{"routes":[]}"""
         responses["/v1/routes/mine"] = """{"routes":[]}"""
         responses["/v1/routes/generate"] = """{"candidates":[]}"""
@@ -1275,10 +1282,9 @@ class NavigationInteractionTest {
             }
         } }
         shown("Initial route")
-        click("Details"); shown("Route preview")
-        ui.onNodeWithText("Customize").assertDoesNotExist()
-        publicScreenshot("nearby-details-preview")
-        click("Close"); shown("Initial route")
+        ui.onNodeWithText("Details").assertDoesNotExist()
+        ui.onNodeWithTag("route.elevation_profile").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Use").assertIsDisplayed()
         ui.waitUntil(20_000) { ui.mainClock.advanceTimeBy(500); ui.onAllNodes(hasContentDescription("1 of 2")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Previous route").assertDoesNotExist()
         ui.onNodeWithContentDescription("Next route").assertDoesNotExist()
@@ -1304,6 +1310,9 @@ class NavigationInteractionTest {
         Assert.assertNull(accepted)
         Assert.assertFalse(requests.contains("/v1/routes/generate"))
         ui.onNodeWithText("More routes").assertDoesNotExist()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(100); ui.onNodeWithTag("route.elevation_profile").isDisplayed() }
+        ui.onNodeWithTag("route.map_attribution").assertIsDisplayed()
+        ui.onNode(hasTestTag("route.map_attribution") and hasAnyAncestor(hasTestTag("route.planner.card.1"))).assertDoesNotExist()
         publicScreenshot("map-first-nearby")
         ui.onNodeWithContentDescription("Choose a start point").performClick()
         ui.waitUntil(20_000) {
@@ -1367,6 +1376,29 @@ class NavigationInteractionTest {
         gate!!.countDown()
         shown("No matching loops found. Try another start or distance.")
         publicScreenshot("map-first-generated-empty")
+        responses["/v1/routes/generate"] = """{"candidates":[{
+            "id":"fixture-loop","name":"Fixture Hill Loop","distanceM":5220,"elevationGainM":58,
+            "attribution":"© openrouteservice by HeiGIT | © OpenStreetMap contributors",
+            "requestedStart":{"latitude":47.67,"longitude":-122.10},
+            "snappedStart":{"latitude":47.67,"longitude":-122.10},
+            "points":[{"latitude":47.67,"longitude":-122.10,"altitude":20},
+                      {"latitude":47.68,"longitude":-122.10,"altitude":45},
+                      {"latitude":47.68,"longitude":-122.12,"altitude":78},
+                      {"latitude":47.67,"longitude":-122.12,"altitude":43},
+                      {"latitude":47.67,"longitude":-122.10,"altitude":20}]}]}"""
+        click("Generate")
+        shown("Loop 1")
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(100); ui.onNodeWithTag("route.elevation_profile").isDisplayed() }
+        val saveRoute = ui.onNodeWithContentDescription("Save route")
+        saveRoute.assertIsDisplayed().assertIsEnabled()
+        ui.onNodeWithText("Save route").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Use").assertIsDisplayed().assertIsEnabled()
+        ui.onNodeWithTag("route.map_attribution").assertIsDisplayed()
+        publicScreenshot("map-first-generated-elevation")
+        saveRoute.performClick()
+        ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(100); !saveRoute.isDisplayed() }
+        ui.onNodeWithContentDescription("Use").assertIsEnabled()
+        Assert.assertNull(accepted)
         click("Find");shown("Fixture Public Trail")
         ui.onNodeWithContentDescription("Use").performClick()
         ui.waitUntil(10_000) { ui.mainClock.advanceTimeBy(500); accepted!=null }

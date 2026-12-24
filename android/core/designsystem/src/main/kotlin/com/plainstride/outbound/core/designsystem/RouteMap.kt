@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -256,7 +257,9 @@ fun PlainstrideRouteMap(
         }.getOrDefault(false)
     }
     if (!configured) {
-        Box(modifier, contentAlignment = Alignment.Center) { Text(stringResource(R.string.route_map_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Box(modifier.padding(top = topContentPadding, bottom = bottomContentPadding), contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.route_map_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         return
     }
     val initialCoordinate = followCoordinate ?: initialCameraCoordinate ?: initialCameraSnapshot?.target

@@ -60,6 +60,10 @@ import com.plainstride.outbound.core.model.activity.MeasurementUnitSystem
 import com.plainstride.outbound.feature.community.FindRoutesContent
 import com.plainstride.outbound.feature.community.FindRoutesSheet
 import com.plainstride.outbound.feature.community.RouteFinderEntry
+import com.plainstride.outbound.feature.community.RouteElevationChart
+import com.plainstride.outbound.feature.community.RouteMapCredit
+import com.plainstride.outbound.feature.community.formatRouteElevation
+import com.plainstride.outbound.feature.community.routeElevation
 import com.plainstride.outbound.feature.community.RouteImportSheet
 import com.plainstride.outbound.feature.community.R
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -194,7 +198,6 @@ fun RouteFinderHost(
     var findSheet by rememberSaveable { mutableStateOf(false) }
     var importSheet by rememberSaveable { mutableStateOf(false) }
     var handledImport by rememberSaveable { mutableIntStateOf(0) }
-    var detailsCandidate by remember { mutableStateOf<Pair<PlannerCandidate, Int>?>(null) }
     var savedCandidates by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     fun openImport() {
         focusManager.clearFocus()
@@ -340,7 +343,10 @@ fun RouteFinderHost(
         var viewportBounds by remember { mutableStateOf(Rect.Zero) }
         BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { viewportBounds = it.boundsInRoot() }) {
         val useModeMenu = density.fontScale > 1.3f || maxWidth < (if (embedded) 340.dp else 400.dp)
-        val summaryMaxHeight = if (state.mapFirst) maxOf(160.dp, maxHeight * if (density.fontScale > 1.3f) .43f else .31f) else maxOf(80.dp, maxHeight * .28f)
+        val summaryMaxHeight = if (state.mapFirst) {
+            val minimum = if (state.finderMode == FinderMode.SAVED) 160.dp else 208.dp
+            maxOf(minimum, maxHeight * if (density.fontScale > 1.3f) .43f else .31f)
+        } else maxOf(80.dp, maxHeight * .28f)
         var toolbarBounds by remember { mutableStateOf(Rect.Zero) }
         var panelBounds by remember { mutableStateOf(Rect.Zero) }
         var overlayBounds by remember { mutableStateOf(Rect.Zero) }
@@ -538,6 +544,16 @@ fun RouteFinderHost(
                 initialCameraCoordinate = state.start?.coordinate?.let { MapCoordinate(it.latitude, it.longitude) },
                 onMapClick = { point -> focusManager.clearFocus(); searchFocused = false; pickingVia?.let { via -> choose(PlannerPlace(PlannerCoordinate(point.latitude, point.longitude)), via); pickingVia = null } },
             )
+            if (state.mapFirst && state.finderMode != FinderMode.SAVED && !placingOnMap &&
+                !WindowInsets.isImeVisible && overlaysMeasured
+            ) {
+                displayedRoutes.singleOrNull()?.let { displayed ->
+                    RouteMapCredit(displayed, Modifier.align(Alignment.BottomStart)
+                        .padding(start = 12.dp, end = 12.dp, bottom = bottomOverlayPadding + 24.dp)) {
+                        session.event("map_attribution_opened")
+                    }
+                }
+            }
             if (showingProgress && !progressInPanel) {
                 Box(Modifier.fillMaxSize().then(
                     if (state.mapFirst) Modifier.padding(top = topOverlayPadding, bottom = bottomOverlayPadding) else Modifier
@@ -614,29 +630,55 @@ fun RouteFinderHost(
                                             }
                                         }, enabled = settled && session.canUse(candidate) && pickingVia == null, contentPadding = PlainstrideButtonDefaults.CompactContentPadding) { Text(stringResource(if (state.mapFirst) R.string.finder_use else R.string.planner_use)) }
                                     }
-                                    if (state.nearbyMode) TextButton(
-                                        onClick = { detailsCandidate = candidate to (page + 1) },
-                                        enabled = settled && !state.accepting,
-                                    ) { Text(stringResource(R.string.finder_details)) }
-                                    if (state.finderMode == FinderMode.CREATE && candidate.source == PlannerSource.GENERATED &&
-                                        !candidate.isSaved && !state.explicitPreview && candidate.id !in savedCandidates
-                                    ) OutlinedButton(
-                                        onClick = {
-                                            if (settledPlannerCard(page, pagerState.settledPage, pagerState.isScrollInProgress,
-                                                    candidate, cardDeck, session.state.value.candidates, session.state.value.selected?.id)) {
-                                                saveGenerated(candidate.copy(name = session.candidateTitle(candidate, page + 1, context)))
-                                            }
-                                        },
-                                        enabled = settled && session.canUse(candidate), modifier = PlainstrideButtonDefaults.CompactModifier,
-                                        contentPadding = PlainstrideButtonDefaults.CompactContentPadding,
-                                    ) { Text(stringResource(R.string.finder_save)) }
                                     if (state.nearbyMode && state.nearbyFailed) moreAction()
-                                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled, true, showTitle = false)
+                                    Column(
+                                        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        val inlineProfile = state.finderMode != FinderMode.SAVED
+                                        val profileActive = inlineProfile && settled && !findSheet
+                                        val elevation by routeElevation(candidate.points, active = profileActive)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                CandidateMetrics(candidate, unitSystem, elevation?.gainM)
+                                            }
+                                            if (state.finderMode == FinderMode.CREATE && candidate.source == PlannerSource.GENERATED &&
+                                                !candidate.isSaved && !state.explicitPreview && candidate.id !in savedCandidates
+                                            ) {
+                                                PlannerIconButton(
+                                                    filled = true,
+                                                    onClick = {
+                                                        val current = session.state.value
+                                                        if (settledPlannerCard(page, pagerState.settledPage, pagerState.isScrollInProgress,
+                                                                candidate, cardDeck, current.candidates, current.selected?.id)) {
+                                                            saveGenerated(candidate.copy(name = session.candidateTitle(candidate, page + 1, context)))
+                                                        }
+                                                    },
+                                                    enabled = settled && session.canUse(candidate),
+                                                ) { Icon(Icons.Outlined.Bookmark, stringResource(R.string.finder_save)) }
+                                            }
+                                        }
+                                        if (inlineProfile) elevation?.let {
+                                            key(candidate.id, state.finderMode) {
+                                                RouteElevationChart(it, unitSystem, compact = true, active = profileActive) {
+                                                    if (session.current) session.event(
+                                                        if (state.nearbyMode) "planner_card_elevation" else "create_card_elevation",
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        CandidateContext(candidate, metric, state.enrichmentEnabled)
+                                        // A community candidate's attribution is its author, not a map data credit.
+                                        if (candidate.source == PlannerSource.COMMUNITY || !inlineProfile) {
+                                            candidate.attribution?.takeIf(String::isNotBlank)?.let {
+                                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
                                     }
                                 }
                             } else Column(Modifier.fillMaxWidth().heightIn(max = summaryMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), metric, state.enrichmentEnabled)
+                                CandidateSummary(candidate, session.candidateTitle(candidate, page + 1, context), unitSystem, state.enrichmentEnabled)
                             }
                         }
                     }
@@ -717,16 +759,6 @@ fun RouteFinderHost(
     if (importSheet) RouteImportSheet(
         accountId, state.activity, unitSystem, entry, onClose = { importSheet = false },
     )
-    detailsCandidate?.let { (candidate, number) ->
-        ModalBottomSheet(onDismissRequest = { detailsCandidate = null }) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.finder_route_preview), style = MaterialTheme.typography.titleLarge)
-                CandidateSummary(candidate, session.candidateTitle(candidate, number, context), metric, state.enrichmentEnabled, true)
-                TextButton(onClick = { detailsCandidate = null }) { Text(stringResource(R.string.routes_close)) }
-            }
-        }
-    }
     if (distanceSheet) ModalBottomSheet(onDismissRequest = { distanceSheet = false }) {
         val meters = if (distanceDraft == distanceOriginalText) state.targetDistanceM else distanceDraft.replace(',', '.').toDoubleOrNull()?.times(divisor)
         PlannerDraftEditor(stringResource(R.string.planner_distance), onCancel = { distanceSheet = false }, doneEnabled = meters != null && meters.isFinite() && meters in 1000.0..50000.0, onDone = {
@@ -814,41 +846,47 @@ fun RouteFinderHost(
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 private fun routeDistance(meters: Double, metric: Boolean, decimals: Int = 2): String = String.format(java.util.Locale.getDefault(), "%.$decimals" + "f %s", meters / if (metric) 1000.0 else 1609.344, if (metric) "km" else "mi")
-@Composable private fun CandidateSummary(candidate: PlannerCandidate, title: String, metric: Boolean, enriched: Boolean, showAttribution: Boolean = false, showTitle: Boolean = true) {
-    if (showTitle) Text(title, style = MaterialTheme.typography.titleMedium)
-    if (showAttribution) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Outlined.Straighten, stringResource(R.string.planner_distance))
-            Text(routeDistance(candidate.distanceM, metric), style = MaterialTheme.typography.titleMedium)
-        }
-        Row(Modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Outlined.Terrain, stringResource(R.string.planner_climbing))
-            Text(candidate.elevationGainM?.let { String.format(java.util.Locale.getDefault(), "%.0f %s", if (metric) it else it * 3.28084, if (metric) "m" else "ft") } ?: stringResource(R.string.planner_elevation_unknown), style = MaterialTheme.typography.titleMedium)
-        }
-    }
-    } else {
+@Composable
+private fun CandidateSummary(candidate: PlannerCandidate, title: String, units: MeasurementUnitSystem, enriched: Boolean) {
+    Text(title, style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Outlined.Straighten, stringResource(R.string.planner_distance))
-            Text(routeDistance(candidate.distanceM, metric), style = MaterialTheme.typography.titleMedium)
-        }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Outlined.Terrain, stringResource(R.string.planner_climbing))
-            Text(candidate.elevationGainM?.let { String.format(java.util.Locale.getDefault(), "%.0f %s", if (metric) it else it * 3.28084, if (metric) "m" else "ft") } ?: stringResource(R.string.planner_elevation_unknown), style = MaterialTheme.typography.titleMedium)
-        }
+        CandidateMetrics(candidate, units, distanceModifier = Modifier.weight(1f), climbModifier = Modifier.weight(1f))
     }
+    CandidateContext(candidate, units == MeasurementUnitSystem.metric, enriched)
+}
+
+@Composable
+private fun CandidateMetrics(
+    candidate: PlannerCandidate,
+    units: MeasurementUnitSystem,
+    fallbackClimb: Double? = null,
+    distanceModifier: Modifier = Modifier,
+    climbModifier: Modifier = Modifier,
+) {
+    Row(distanceModifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Outlined.Straighten, stringResource(R.string.planner_distance))
+        Text(routeDistance(candidate.distanceM, units == MeasurementUnitSystem.metric), style = MaterialTheme.typography.titleMedium)
     }
+    Row(climbModifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Outlined.Terrain, stringResource(R.string.planner_climbing))
+        val climb = candidate.elevationGainM?.takeIf(Double::isFinite) ?: fallbackClimb
+        Text(climb?.let { formatRouteElevation(it, units) } ?: stringResource(R.string.planner_elevation_unknown),
+            style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun CandidateContext(candidate: PlannerCandidate, metric: Boolean, enriched: Boolean) {
     if (candidate.startDisplacementM >= 50) Text(stringResource(R.string.planner_start_displacement, routeDistance(candidate.startDisplacementM, metric)), style = MaterialTheme.typography.bodySmall)
     if (enriched) CrossingEvidence(candidate)
-    if (candidate.isSaved) Text(stringResource(R.string.route_discovery_saved),style=MaterialTheme.typography.labelMedium)
+    if (candidate.isSaved) Text(stringResource(R.string.route_discovery_saved), style = MaterialTheme.typography.labelMedium)
     candidate.race?.let { race ->
-        Text("${race.year} · ${race.city}",style=MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.finder_public_access),style=MaterialTheme.typography.bodySmall)
+        Text("${race.year} · ${race.city}", style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.finder_public_access), style = MaterialTheme.typography.bodySmall)
     }
-    if (showAttribution) candidate.attribution?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     candidate.provenance?.trailName?.takeIf { it != candidate.name }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
+
 @Composable private fun CrossingEvidence(candidate: PlannerCandidate) {
     val quality = candidate.quality
     Text(when {

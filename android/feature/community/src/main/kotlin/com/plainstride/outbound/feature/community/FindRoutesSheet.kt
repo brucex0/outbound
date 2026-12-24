@@ -274,11 +274,23 @@ fun FindRoutesContent(
         ) {
             when {
                 selected != null -> {
-                    val canonical = preview?.points ?: selected.previewCoordinates()
+                    val canonical = preview?.points ?: remember(selected) { selected.previewCoordinates() }
+                    val elevation by routeElevation(canonical)
                     FindPreviewMap(if (reverse) canonical.asReversed() else canonical)
                     Text(selected.name, style = MaterialTheme.typography.titleLarge)
                     val metadata = findRouteMetadata(selected, units)
                     if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodyMedium)
+                    val climb = if (reverse) preview?.elevationLossM ?: elevation?.lossM
+                        else preview?.elevationGainM ?: selected.elevationGainM ?: elevation?.gainM
+                    climb?.takeIf(Double::isFinite)?.let {
+                        Text(stringResource(R.string.finder_route_climbing, formatRouteElevation(it, units)),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    elevation?.let {
+                        RouteElevationChart(it, units, compact = false, reverse = reverse) {
+                            viewModel.intent("find_preview_elevation")
+                        }
+                    }
                     if (state.resolving) LinearProgressIndicator(Modifier.fillMaxWidth())
                     selected.race?.let { race ->
                         Text(stringResource(when (race.access) {

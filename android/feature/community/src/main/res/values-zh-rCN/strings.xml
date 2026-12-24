@@ -12,4 +12,14 @@
     <string name="finder_manage_saved">管理已存路线</string>
     <string name="finder_saved_empty">暂无已存路线。请先创建或导入路线。</string>
     <string name="finder_saved_failed">无法刷新已存路线，请重试。</string>
+    <string name="finder_elevation_profile">海拔曲线</string>
+    <string name="finder_elevation_profile_range">%1$s。%4$s 内的海拔为 %2$s 至 %3$s。</string>
+    <string name="finder_elevation_profile_flat">%1$s。%3$s 内的海拔为 %2$s。</string>
+    <string name="finder_elevation_meters">%1$.0f 米</string>
+    <string name="finder_elevation_feet">%1$.0f 英尺</string>
+    <string name="finder_distance_kilometers">%1$s 公里</string>
+    <string name="finder_distance_miles">%1$s 英里</string>
+    <string name="finder_osm_credit">© OpenStreetMap 贡献者</string>
+    <string name="finder_route_credit_with_osm">%1$s · %2$s</string>
+    <string name="finder_route_climbing">累计爬升：%1$s</string>
 </resources>
