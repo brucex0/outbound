@@ -1867,7 +1867,15 @@ private struct LoopPlannerScreen: View {
                 Text(String(localized: "route.planner.search_failed", defaultValue: "Places could not be loaded. Try again.")).foregroundStyle(.secondary)
             }
             ForEach(Array(session.places.enumerated()), id: \.element.id) { index, place in
-                Button { session.selectPlace(place.id, onResolved: onChoose) } label: {
+                Button {
+                    let searchSheetID = presentation.sheet?.id
+                    session.selectPlace(place.id) { resolved in
+                        // Resolution can finish before SwiftUI delivers the focus-change callback.
+                        guard presentation.sheet?.id == searchSheetID,
+                              searchSheetID != nil || startSearchFocused else { return }
+                        onChoose(resolved)
+                    }
+                } label: {
                     RoutePlaceSearchResultLabel(
                         name: place.name,
                         address: place.address,
